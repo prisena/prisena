@@ -16,7 +16,6 @@ import type {
   IcebergFileIdentityItem,
   AvroFileRoute,
   InspectionRoute,
-  InspectionPageDetailState,
   InspectionSessionBinding,
   IcebergInspectorActions,
   IcebergInspectorData,
@@ -47,7 +46,6 @@ import type {
   ParquetFileRoute,
   ParquetInspectorData,
   ParquetPage,
-  InspectionPreviewScope,
   QueryResult,
   RunRoutePage,
 } from "../../types";
@@ -68,7 +66,6 @@ import {
   paimonRouteMatchesAccountPage,
   paimonRoute,
   parquetRoute,
-  parquetRoutePage,
   routeForPaimonBucketCoordinate,
   routeForPaimonChangelogEntry,
   routeForPaimonCurrentRevisionSection,
@@ -95,8 +92,11 @@ import {
 } from "../../workbench/previewScope";
 import {
   ParquetStructureView,
-  type ParquetArenaReads,
 } from "../parquet/ParquetAccountPages";
+import {
+  pageDetailIsLoading,
+  parquetArenaReads,
+} from "../parquet/ParquetFileRouteView";
 import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
 import {
   avroIdentityLabel,
@@ -122,8 +122,7 @@ import {
   QueryEditor,
 } from "../query/QueryViews";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
-import { DataActionButton } from "../primitives/DataActionButton";
-import { RevisionLinkScope, RouteActionScope } from "../primitives/AccountGridPage";
+import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
 import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
 import {
@@ -195,18 +194,19 @@ import {
   projectPaimonParquetPageIntrospect,
   projectPaimonPreview,
   projectPaimonQuickLook,
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook,
   resolvePaimonChildFormat,
   formatActionIsRequestable,
   formatFunctionIsRequestable,
   isRequestableCallability,
+  bundledFormatFrontendModule,
   useFormatCapabilities,
   type FormatCapabilities,
-  type FormatNativeActionProjection,
   type ProjectedFormatFunction,
 } from "../../formats/frontend";
+import {
+  FormatRouteFrame as StructureRoutePage,
+  formatActionIsPresented,
+} from "./FormatRouteFrame";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 
@@ -448,6 +448,17 @@ function SessionRouteView({
     }
   }
 
+  const frontendModule = bundledFormatFrontendModule(route.file.kind);
+  const modulePresentation = frontendModule.renderFile?.({
+    session,
+    route: route.file,
+    capabilities: formatCapabilities,
+    tableScroll,
+    rememberTableScroll,
+    onNavigate,
+  });
+  if (modulePresentation !== undefined) return modulePresentation;
+
   if (BUILD_FORMAT_PAIMON && data.targetKind === "paimonTable" && actions.targetKind === "paimonTable") {
     return (
       <PaimonRouteView
@@ -529,100 +540,7 @@ function SessionRouteView({
       <CsvRouteView ui={ui} data={data} actions={actions} route={route.file.page} />
     );
   }
-  if (!BUILD_FORMAT_PARQUET || data.targetKind !== "parquetFile" || actions.targetKind !== "parquetFile") return null;
-  const page = parquetRoutePage(route.file);
-  if (!page) return null;
-  const subjectKey = addressedParquetSubjectKey(route);
-  if (!subjectKey) return null;
-  const previewScope = page.page === "page-stored-payload"
-    ? null
-    : parquetFilePreviewScope(page);
-  const pageIntrospectAdmission = projectParquetPageIntrospect(
-    formatCapabilities,
-    page,
-  );
-  const canOpenParquetRoute = (destination: ParquetFileRoute) => (
-    formatFileRouteIsRequestable(formatCapabilities, parquetRoute(destination))
-  );
-  const schemaAvailable = canOpenParquetRoute({ page: "schema" });
-  const rowGroupsAvailable = canOpenParquetRoute({ page: "row-groups" });
-  // Composition belongs to the format module, the way it does for every other
-  // format: this branch owns only the Route vocabulary — which level is
-  // addressed, and where each drill leads.
-  const routeContent = (
-    <ParquetStructureView
-      data={data}
-      route={page}
-      actions={actions}
-      ownerKey={session.tab.tabId}
-      subjectKey={subjectKey}
-      quickLookExpanded={ui.quickLookExpanded}
-      quickLookHover={ui.quickLookHover}
-      quickLookAvailable={formatActionIsPresented(projectParquetQuickLook(
-        formatCapabilities,
-        page,
-      ))}
-      canOpenRoute={canOpenParquetRoute}
-      onOpenQuickLookIdentity={(identity) => {
-        const level = parquetQuickLookRoute(identity);
-        if (level) onNavigate({ root: "file", file: parquetRoute(level) });
-      }}
-      reads={parquetArenaReads(ui, actions, page)}
-      scrollTop={tableScroll}
-      onScrollTopChange={rememberTableScroll}
-      onOpenSchema={schemaAvailable ? () => onNavigate({
-        root: "file",
-        file: parquetRoute({ page: "schema" }),
-      }) : undefined}
-      onOpenRowGroups={rowGroupsAvailable ? () => onNavigate({
-        root: "file",
-        file: parquetRoute({ page: "row-groups" }),
-      }) : undefined}
-      onOpenSchemaField={schemaAvailable ? (fieldId) => onNavigate({
-        root: "file",
-        file: parquetRoute({ page: "schema-field", fieldId }),
-      }) : undefined}
-      onOpenStoredPayload={page.page === "page"
-        && formatActionIsPresented(pageIntrospectAdmission)
-        ? () => onNavigate(routeToParquetLevel(route, {
-            page: "page-stored-payload",
-            rowGroup: page.rowGroup,
-            column: page.column,
-            parquetPage: page.parquetPage,
-          }))
-        : undefined}
-    />
-  );
-
-  // Every Parquet level has readable rows, so the scope is never absent here.
-  if (!previewScope) return routeContent;
-  return (
-    <StructureRoutePage
-      scope={previewScope}
-      ui={ui}
-      actions={actions}
-      previewAdmission={projectParquetPreview(formatCapabilities, page)}
-      introspect={page.page === "page"
-        ? {
-            admission: pageIntrospectAdmission,
-            busy: pageDetailIsLoading(
-              data.pageDetail,
-              subjectKey,
-              page.rowGroup,
-              page.column,
-              page.parquetPage,
-            ),
-            onInvoke: () => void actions.loadParquetPageDetail(
-              page.rowGroup,
-              page.column,
-              page.parquetPage,
-            ),
-          }
-        : undefined}
-    >
-      {routeContent}
-    </StructureRoutePage>
-  );
+  return null;
 }
 
 /**
@@ -2221,97 +2139,6 @@ function rowGroupOf(page: ParquetFileRoute): number {
 }
 
 /**
- * Whether the one Page Detail request in flight is for this exact Page. The
- * state is Session-wide and a Page's coordinates repeat across data files, so
- * the subject key is what keeps two Tabs from sharing a spinner.
- */
-function pageDetailIsLoading(
-  state: InspectionPageDetailState | null,
-  subjectKey: string,
-  rowGroup: number,
-  column: number,
-  page: number,
-) {
-  return Boolean(
-    state?.loading
-    && state.subjectKey === subjectKey
-    && state.rowGroup === rowGroup
-    && state.column === column
-    && state.page === page,
-  );
-}
-
-/**
- * What each bounded Parquet arena is actually doing, for the views that must
- * distinguish a read in flight from a read that failed from a settled absence.
- *
- * The Session carries one busy token and one error at a time, so at most one
- * arena is ever non-settled. Everything else is settled by construction, which
- * is the honest default: an arena that is not being read and did not fail holds
- * whatever it holds.
- */
-function parquetArenaReads(
-  ui: InspectionSessionBinding["ui"],
-  actions: InspectionSessionBinding["actions"],
-  route: ParquetFileRoute | null,
-): ParquetArenaReads {
-  const settled = { kind: "settled" } as const;
-  const reads: ParquetArenaReads = {
-    rowGroups: settled,
-    columnChunks: settled,
-    pages: settled,
-  };
-  const arena = ui.busy === "row-groups"
-    ? "rowGroups" as const
-    : ui.busy === "columns"
-      ? "columnChunks" as const
-      : ui.busy === "pages"
-        ? "pages" as const
-        : null;
-  if (arena) return { ...reads, [arena]: { kind: "reading" } };
-  if (ui.error && ui.errorCategory === "metadata") {
-    // The error names no arena, so it belongs to the one this Route is asking
-    // for. Retrying is re-asking for exactly that window.
-    const failed = {
-      kind: "failed" as const,
-      error: ui.error,
-      retry: () => void retryParquetArena(actions, route),
-    };
-    if (route?.page === "row-groups" || route?.page === "overview") {
-      return { ...reads, rowGroups: failed };
-    }
-    if (route?.page === "row-group") return { ...reads, columnChunks: failed };
-    if (route?.page === "column-chunk") return { ...reads, pages: failed };
-  }
-  return reads;
-}
-
-function retryParquetArena(
-  actions: InspectionSessionBinding["actions"],
-  route: ParquetFileRoute | null,
-): void {
-  if (
-    actions.targetKind !== "parquetFile"
-    && actions.targetKind !== "paimonTable"
-    && actions.targetKind !== "icebergTable"
-    && actions.targetKind !== "deltaTable"
-    && actions.targetKind !== "hudiTable"
-  ) return;
-  if (!route) return;
-  if (route.page === "row-groups" || route.page === "overview") {
-    void actions.loadRowGroupPage(0);
-    return;
-  }
-  if (route.page === "row-group") {
-    void actions.loadColumnChunkPage(route.rowGroup, 0);
-    return;
-  }
-  if (route.page === "column-chunk") {
-    void actions.loadParquetPagePage(route.rowGroup, route.column, 0);
-  }
-}
-
-/**
  * What the Session's structure read is doing, for the views whose absences
  * would otherwise all read the same.
  *
@@ -2347,98 +2174,6 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)
     .filter((name): name is string => Boolean(name)) ?? [] : [];
-}
-
-/**
- * The route's page-scoped actions, offered to the shell's identity bar.
- *
- * Wrapped only where this page's own data can be read: a control that cannot do
- * what it says is worse than no control, so a route with no readable rows
- * renders its content bare rather than offering a dead button or redirecting
- * somewhere else.
- *
- * Preview is frame, not evidence: it reads rows into a Tool View for the whole
- * subject this bar names, and no single card holds that reading, so it belongs
- * here. An Introspect is not the same case. It admits several cards at once,
- * but ADR-0080 sites it on the one account that holds what the read returns —
- * hosting a control declares no coverage, so no card is made to speak for a
- * reading it does not hold. ORC's Stream Introspect now sits on that page's
- * Stored payload card, and this bar carries Preview alone where this route once
- * drew a whole strip above the shell for the same kind of control.
- *
- * That strip is gone. It spent a band of every File route on one right-aligned
- * button, stacked directly over the identity bar's right-aligned readiness tag
- * and revision, so the page opened on three trailing items of three widths
- * before it said anything. The prose went earlier for a related reason: an
- * eyebrow and a paragraph put a second header above the band, and the two
- * disagreed about what the page was. The band names the subject, and the
- * buttons name themselves.
- */
-function StructureRoutePage({
-  scope,
-  ui,
-  actions,
-  previewAdmission,
-  introspect,
-  children,
-}: {
-  scope: InspectionPreviewScope;
-  ui: InspectionSessionBinding["ui"];
-  actions: InspectionSessionBinding["actions"];
-  /** Omitted for legacy formats that have not crossed the #248 seam yet. */
-  previewAdmission?: FormatNativeActionProjection<"preview">;
-  introspect?: {
-    /** Omitted for legacy table adapters outside the #248 managed pair. */
-    admission?: FormatNativeActionProjection<"pageIntrospect">;
-    busy: boolean;
-    onInvoke(): void;
-  };
-  children: ReactNode;
-}) {
-  const loading = ui.busy === "preview";
-  const previewVisible = formatActionIsPresented(previewAdmission);
-  const introspectVisible = introspect !== undefined
-    && formatActionIsPresented(introspect.admission);
-  const routeActions = previewVisible || introspectVisible
-    ? (
-        <>
-          {previewVisible && (
-            <DataActionButton
-              kind="preview"
-              busy={loading}
-              disabled={ui.busy !== null && !loading}
-              onInvoke={() => void actions.loadPreview(scope, 0)}
-            />
-          )}
-          {introspectVisible && introspect && (
-            <DataActionButton
-              kind="introspect"
-              busy={introspect.busy}
-              disabled={ui.busy === "opening" || ui.busy === "query"}
-              onInvoke={introspect.onInvoke}
-            />
-          )}
-        </>
-      )
-    : null;
-  return (
-    <RouteActionScope actions={routeActions}>
-      <div className="data-route-page">{children}</div>
-    </RouteActionScope>
-  );
-}
-
-/**
- * An unresolved Paimon child keeps the existing source-controlled path until
- * retained identity can name its function. Applicability and startup selection
- * are terminal presentation decisions and therefore remove the control.
- */
-function formatActionIsPresented(
-  action: FormatNativeActionProjection | undefined,
-): boolean {
-  if (action === undefined) return true;
-  if (action.kind === "function") return isRequestableCallability(action.callability);
-  return action.kind === "unresolved";
 }
 
 /**

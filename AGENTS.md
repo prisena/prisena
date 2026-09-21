@@ -64,7 +64,8 @@ source repository.
   registration, also read ADR-0150 and `docs/FORMAT_PLUGIN_COMPOSITION.md`.
   This is a partially implemented design: V1 Plugin Source Manifests generate
   selection, frontend imports and Open presentation, while the current source
-  still contains shared page/state/I/O format switches.
+  routes standalone Parquet File rendering through its module, and still
+  contains shared state/I/O/navigation and other-format page switches.
   Do not describe the new extension interface or V4 composition receipts as
   implemented. Preserve the existing native authority/lifetime contracts and
   Parquet default while following its staged migration and acceptance gates.

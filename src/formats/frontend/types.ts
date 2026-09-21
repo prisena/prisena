@@ -1,4 +1,10 @@
-import type { FileRoute, TargetKind } from "../../types";
+import type { ReactNode } from "react";
+import type {
+  FileRoute,
+  InspectionRoute,
+  InspectionSessionBinding,
+  TargetKind,
+} from "../../types";
 import type { dispatchFormatOperation } from "../../api/formatOperation";
 import type {
   FormatFunctionId,
@@ -162,6 +168,17 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatFrontendRouteProjection;
+  /** Optional during migration; complete modules own their File presentation. */
+  renderFile?(input: FormatFilePresentationInput): ReactNode;
+}
+
+export interface FormatFilePresentationInput {
+  readonly session: InspectionSessionBinding;
+  readonly route: FileRoute;
+  readonly capabilities: FormatCapabilities;
+  readonly tableScroll: number;
+  rememberTableScroll(value: number): void;
+  onNavigate(route: InspectionRoute): void;
 }
 
 export type FormatFrontendErrorCode =

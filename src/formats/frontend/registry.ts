@@ -87,6 +87,7 @@ export function validateFormatFrontendRegistry(
       || !isManagedFormatTargetKind(descriptorValue.targetKind)
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
+      || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
     ) {
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
     }
@@ -158,6 +159,7 @@ export function validateFormatFrontendRegistry(
       projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
         projectRoute(route, capabilities)
       ),
+      renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
     }));
   }
   for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (
@@ -171,6 +173,20 @@ export function validateFormatFrontendRegistry(
     }
   }
   return byTarget;
+}
+
+/** The selected presentation owner for one target; no runtime discovery occurs. */
+export function bundledFormatFrontendModule(
+  targetKind: ManagedFormatTargetKind,
+): FormatFrontendModule {
+  const module = moduleMap().get(targetKind);
+  if (!module) {
+    throw new FormatFrontendError(
+      "incompleteModuleOwnership",
+      `No selected frontend module presents ${targetKind}`,
+    );
+  }
+  return module;
 }
 
 let bundledModuleMap: FormatFrontendModuleMap | null = null;

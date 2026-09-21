@@ -76,9 +76,10 @@ feature conventions, target/Open metadata and a real named frontend export.
 It owns `src/buildSelection.ts`, the selected import module
 `src/formats/frontend/bundled.generated.ts`, and the startup/source catalog.
 Vite, the Generator format order, Welcome target rows, Workspace candidate
-mapping and generic picker lifecycle consume those outputs. Format pages,
-state projection and most I/O orchestration have not yet crossed the complete
-module interface.
+mapping and generic picker lifecycle consume those outputs. The standalone
+Parquet File renderer now mounts through the Registry's optional `renderFile`
+interface. Its state/navigation/I/O and all other format pages have not yet
+crossed the complete module interface.
 
 The `frontend-selection:check` build gate compiles the default Parquet frontend
 and Paimon-only inspection/generation development profiles, then inspects
