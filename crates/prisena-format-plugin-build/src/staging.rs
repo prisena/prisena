@@ -262,7 +262,25 @@ impl FormatBuildWorkspace {
         self.verify_active_tree(&plan, &source_manifest, None)
     }
 
-    /// Prepare, start the frontend development server, build the host and
+    fn compile_icon(
+        &self,
+        plan: &ApplicationBuildPlanV3,
+        run: &mut Run,
+    ) -> Result<(), BuildFailure> {
+        self.executor.bun_script(
+            &self.repository_root,
+            &BunScriptRequest {
+                role: "icon".into(),
+                script: plan.application.icon_script.clone(),
+                build_config: None,
+            },
+            &mut run.trace,
+        )?;
+        run.record_work("icon", BuildWorkStateV2::Built);
+        Ok(())
+    }
+
+    /// Prepare, compile the icon, start the frontend server, build the host and
     /// write the `development` receipt. The returned launch runs the host.
     pub fn develop(&self, request: BuildRequest) -> Result<DevelopmentLaunch, BuildFailure> {
         let build_lock = BuildLock::acquire(&self.repository_root)?;
@@ -275,6 +293,7 @@ impl FormatBuildWorkspace {
             &mut run,
             BuildPhaseV2::Development,
         )?;
+        self.compile_icon(plan, &mut run)?;
         let mut server = self.executor.frontend_dev_server(
             &self.repository_root,
             &plan.frontend.dev_script,
@@ -355,6 +374,9 @@ impl FormatBuildWorkspace {
             &mut run,
             BuildPhaseV2::Application,
         )?;
+        // Tauri codegen reads the icon even when its bundler is disabled.
+        // Generation preserves identical ICNS/PNG files for host cache reuse.
+        self.compile_icon(plan, &mut run)?;
         let receipt_path = self
             .repository_root
             .join(&plan.cache.application_root)
@@ -387,18 +409,6 @@ impl FormatBuildWorkspace {
         let host = self.build_host(plan, &mut run, BuildPhaseV2::Application)?;
         run.record_work("host", BuildWorkStateV2::Built);
         self.require_unchanged_source(plan, &prepared.source_manifest)?;
-        // Icons are bundle inputs only; compiling them after the host build
-        // keeps their rewritten files out of the host's change detection.
-        self.executor.bun_script(
-            &self.repository_root,
-            &BunScriptRequest {
-                role: "icon".into(),
-                script: plan.application.icon_script.clone(),
-                build_config: None,
-            },
-            &mut run.trace,
-        )?;
-        run.record_work("icon", BuildWorkStateV2::Built);
         let active_root = self.repository_root.join(&plan.cache.active_staging_root);
         let assembled =
             assemble_application(&self.repository_root, plan, &active_root, &host.executable)?;
@@ -1964,6 +1974,30 @@ mod tests {
     }
 
     #[test]
+    fn dev_and_build_compile_icons_before_the_host_on_a_clean_checkout() {
+        for development in [true, false] {
+            let root = fixture_repository();
+            let (workspace, executor) = open(root.path(), FakeExecutor::default());
+            assert!(!root.path().join("src-tauri/icons").exists());
+            if development {
+                workspace.develop(request()).unwrap();
+            } else {
+                workspace.build(request()).unwrap();
+            }
+            let calls = executor.calls();
+            let icon = calls
+                .iter()
+                .position(|call| call == "bun:icon")
+                .expect("compile the tracked Icon Composer document");
+            let host = calls.iter().position(|call| call == "cargo:host").unwrap();
+            assert!(
+                icon < host,
+                "Tauri codegen must see current icon bytes: {calls:?}"
+            );
+        }
+    }
+
+    #[test]
     fn develop_writes_a_development_receipt_that_covers_the_host_executable() {
         let root = fixture_repository();
         let (workspace, executor) = open(root.path(), FakeExecutor::default());
@@ -1999,11 +2033,12 @@ mod tests {
             .run_development(launch, &[OsString::from("--flag")])
             .unwrap();
         let calls = executor.calls();
-        assert!(calls.contains(&"dev-server:dev".to_owned()));
+        assert!(calls.contains(&"dev-server:dev:browser".to_owned()));
         assert!(calls.contains(&"cargo:host".to_owned()));
         assert!(calls.contains(&"features:host=".to_owned()));
         assert!(calls.last().unwrap() == "run:host:run");
-        assert!(!calls.iter().any(|call| call.starts_with("bun:")));
+        assert!(calls.contains(&"bun:icon".to_owned()));
+        assert!(!calls.contains(&"bun:build:native".to_owned()));
         // The active tree still verifies as prepared: a development receipt
         // never replaces the prepared one.
         assert_eq!(
@@ -2145,7 +2180,7 @@ mod tests {
         let calls = executor.calls();
         let icon_index = calls.iter().position(|call| call == "bun:icon").unwrap();
         let host_index = calls.iter().position(|call| call == "cargo:host").unwrap();
-        assert!(host_index < icon_index);
+        assert!(icon_index < host_index);
         fs::write(root.path().join("dist/index.html"), b"tampered").unwrap();
         let (tampered, executor) = open(root.path(), FakeExecutor::default());
         tampered.build(request()).unwrap();

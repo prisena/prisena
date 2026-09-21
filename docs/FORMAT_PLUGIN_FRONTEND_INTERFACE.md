@@ -306,6 +306,6 @@ global `commands_are_ready`, production bundled-registry defaults and
 `available/notSelected` paths. Historical tests may remain only when labelled
 and unable to drive production behavior.
 
-Prisena remains a local macOS inspection prototype. This interface adds no
+Prisena remains a local macOS inspection application under development. This interface adds no
 runtime remote frontend, extension marketplace, external engine, automatic
 Session recovery, telemetry or distribution acceptance.

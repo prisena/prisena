@@ -412,7 +412,7 @@ From `gettingStarted.ts` (`header`, `buildStartList`, `renderStartEntry`),
 3. Records: ADR-0094 status line, `docs/UPSTREAM_VSCODE.md` rows (added in
    phase 0 with SHA-256), README appearance paragraph, ARCHITECTURE title
    paragraph, `CHANGELOG.md` Unreleased entry, this plan's status line.
-4. Native acceptance (Tauri app, `./run-prototype.sh`) stays a separate
+4. Native acceptance (Tauri app, `./run-dev.sh`) stays a separate
    owner step: the drag region under the overlaid widget and the inactive
    window dimming are only provable there.
 

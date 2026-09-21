@@ -3,6 +3,12 @@
 - **Status:** Accepted and implemented on 2026-08-24
 - **Relates to:** ADR-0047, ADR-0048, and ADR-0058
 
+> **Build lifecycle update, 2026-09-21:** ADR-0144 replaced Tauri CLI hooks with
+> the Application Build Plan. Its `dev` and `build` phases now compile the icon
+> before the host, and Tauri explicitly names the generated `AppIcon.icns` and
+> derived `AppIcon.png`. Identical outputs retain their mtimes. The historical
+> hook commands below explain the original fix; use `bun run dev` today.
+
 ## Context
 
 The editable `src-tauri/AppIcon.icon/` document is tracked while every compiled

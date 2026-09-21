@@ -633,7 +633,7 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--fon
 .inspector-workbench ::-webkit-scrollbar-thumb { background: var(--surface-selection-neutral); border-radius: var(--radius-control); }
 .inspector-workbench ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
 .inspector-workbench ::-webkit-scrollbar-corner { background: transparent; }
-.prototype-root, .inspector-workbench { width: 100%; height: 100%; }
+.app-root, .inspector-workbench { width: 100%; height: 100%; }
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .muted { color: var(--text-muted); }
 .eyebrow { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }

@@ -9,4 +9,4 @@ pub(crate) const OPEN_FOLDER: &str = "Open Folder…";
 pub(crate) const NEW_WINDOW: &str = "New Window";
 pub(crate) const SETTINGS: &str = "Settings…";
 pub(crate) const OPEN_WORKSPACE_ROOT: &str = "Open Workspace Folder";
-pub(crate) const HOST_TITLE: &str = "Prisena — Prototype";
+pub(crate) const HOST_TITLE: &str = "Prisena";

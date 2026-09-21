@@ -173,7 +173,7 @@ providers, opened tables and remote Connections remain read-only.
 
 ADR-0147 removes the ORC C++ and Hudi JVM writer helpers. The retained six
 Rust writers run inside the Worker with no additional generator subprocess.
-Concurrent local path manipulation remains a prototype limitation; forced
+Concurrent local path manipulation remains a current limitation; forced
 termination can leave unpublished staging.
 See [the generator contract](docs/DATA_GENERATOR.md) for verification and limits.
 
@@ -189,14 +189,14 @@ Prisena has no supported production release.
 
 | Version | Status |
 | --- | --- |
-| `main` / `0.1.x` | Experimental development prototype; best-effort fixes only |
+| `main` / `0.1.x` | Development build; best-effort fixes only |
 
 This policy documents the current trust model and known limitations. It is not
 a security guarantee.
 
 ## Trust model
 
-The application is a prototype for one trusted local macOS user. A native
+The application is intended for one trusted local macOS user. A native
 Window owns zero or one user-authorized local-directory or S3 Mount discovery
 Root and several revision-bound Inspection Sessions. The native Window
 directory derives ownership from the trusted WebviewWindow label and isolates
@@ -541,7 +541,7 @@ a sandbox for hostile files or hostile SQL.
   canonicalization or metadata checks and `read_dir` / file open—including the
   opens used for Page inventory and inline preview—can create a
   time-of-check/time-of-use race, including a possible Root-boundary escape.
-  The prototype assumes a trusted local user who is not racing those paths.
+  The application assumes a trusted local user who is not racing those paths.
   Production use requires descriptor-relative component traversal and open
   (for example `openat` plus no-follow semantics) with containment and stamp
   derived from the same opened descriptors. This is a release blocker, and the
@@ -588,7 +588,7 @@ a sandbox for hostile files or hostile SQL.
 
 ## Safe use
 
-- Run the prototype as a normal, unprivileged user.
+- Run the application as a normal, unprivileged user.
 - Prefer copies of valuable Parquet files while the Session, revision, and
   failure model is still experimental. An old Tab is cached evidence, not a
   durable snapshot of bytes that can always be queried later.

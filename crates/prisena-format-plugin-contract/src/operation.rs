@@ -105,6 +105,8 @@ pub fn managed_worker_sdk_identity_v2() -> WorkerSdkIdentity {
         tonic: "0.14.6".into(),
         prost: "0.14.4".into(),
         tonic_prost: "0.14.6".into(),
+        // Canonical descriptor provenance, independent of the local protoc
+        // executable after build.rs verifies byte-for-byte descriptor identity.
         protoc: "33.4".into(),
     }
 }

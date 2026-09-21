@@ -12,7 +12,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Prisena — Prototype",
+        "title": "Prisena",
         "width": 1440,
         "height": 920,
         "minWidth": 1080,
@@ -33,6 +33,7 @@
   },
   "bundle": {
     "active": false,
+    "icon": ["icons/AppIcon.icns", "icons/AppIcon.png"],
     "macOS": {
       "minimumSystemVersion": "26.0",
       "infoPlist": "Info.plist"

@@ -1,11 +1,13 @@
 {
   "name": "prisena",
+  "description": "A macOS workbench for data format inspection, read-only DataFusion SQL, and Arrow analysis",
   "private": true,
   "version": "0.0.0",
   "packageManager": "bun@1.4.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "./run-dev.sh",
+    "dev:browser": "vite",
     "prototype:index": "vite --open '/prototypes-index.html'",
     "prototype:sidebar": "vite --open '/sidebar-workbench-prototype.html?variant=A'",
     "prototype:workbench": "vite --open '/mature-workbench-prototype.html?variant=A'",

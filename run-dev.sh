@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-prototype_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-cd "$prototype_dir"
+repository_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$repository_dir"
 
 if ! command -v bun >/dev/null 2>&1; then
   echo "Bun is required. Install it from https://bun.sh and retry." >&2
@@ -18,7 +18,7 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 if [[ ! -d node_modules ]]; then
-  echo "Installing prototype frontend dependencies..."
+  echo "Installing frontend dependencies..."
   if ! bun install --frozen-lockfile; then
     echo "Locked install failed: bun.lock does not match package.json dependencies." >&2
     echo "If the change was intentional, run 'bun install', commit bun.lock, and retry." >&2

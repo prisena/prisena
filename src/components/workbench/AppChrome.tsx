@@ -89,7 +89,6 @@ export function AppChrome({
         <div className="app-chrome__identity">
           <div>
             <strong>{t("app.title")}</strong>
-            <span className="prototype-label">{t("app.prototypeLabel")}</span>
           </div>
         </div>
       </div>

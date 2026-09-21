@@ -563,7 +563,7 @@ diagnosis rather than a workaround.
 - **Done (2026-09-03):** light/dark 1080×700 Browser Mock checks for every
   format's pictures; smoke step 14 in `AGENTS.md`; the governance row; the
   README row; the evaluation closed against production. **Owner actions done
-  (2026-09-04):** step 14 ran in the Tauri app (`./run-prototype.sh`) and
+  (2026-09-04):** step 14 ran in the Tauri app (`./run-dev.sh`) and
   confirmed the pictures, ADR-0087 moved from Proposed to Accepted on that
   evidence, and `prototypes/paimon-quick-look/`,
   `paimon-quick-look-prototype.html` and the `prototype:paimon-quick-look`

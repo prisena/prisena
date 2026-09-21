@@ -104,6 +104,11 @@ describe("macOS window chrome", () => {
     expect(config.bundle?.macOS?.minimumSystemVersion).toBe("26.0");
     expect(config.bundle?.macOS?.infoPlist).toBe("Info.plist");
   });
+  test("embeds the current app icon without falling back to legacy icon files", () => {
+    // Tauri codegen reads this even with bundling disabled: macOS development
+    // uses the ICNS, while its default window icon requires a PNG.
+    expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns", "icons/AppIcon.png"]);
+  });
   test("runs no build hooks of its own: prepare, dev and build are the Application Build Plan's", () => {
     expect(config.build?.beforeDevCommand).toBeUndefined();
     expect(config.build?.beforeBuildCommand).toBeUndefined();

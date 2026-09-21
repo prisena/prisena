@@ -1,4 +1,4 @@
-# Local Prototype Acceptance
+# Local Acceptance
 
 - **Status:** Accepted for the 2026-08-04 pre-ADR-0018 Session Workspace and
   Workspace Explorer. The 2026-08-05 File/Run Tab lifecycle passes automated
@@ -58,7 +58,7 @@
   signing/notarization, clean
   delivered-artifact inspection, and shipping-exclusion gates remain open.
 - **Last updated:** 2026-08-30
-- **Target:** local macOS prototype with bounded user-authorized local-directory
+- **Target:** local macOS application with bounded user-authorized local-directory
   discovery, File/Run Tab-managed revision-bound file and Paimon/Iceberg/Delta/
   Hudi Inspection Sessions, Account Grid evidence, physical member inspection,
   one bounded replaceable current-data Preview per File Tab, Session-local Latest Runs,
@@ -163,7 +163,7 @@ remain pending.
 
 Browser Mock and deterministic injected transport are supporting evidence, not
 proof of native or real-S3 behavior. Until every pending gate above passes, the
-three remote adapters remain implemented prototype paths and the supported
+three remote adapters remain implemented development paths and the supported
 product claim remains local-only. Prisena is neither production-ready nor an
 official Apache project.
 
@@ -239,7 +239,7 @@ continuity remain for the owner's manual Tauri recheck.
 Run the repeatable gate from the repository root:
 
 ```bash
-./verify-local-prototype.sh
+./verify-local.sh
 ```
 
 The script's stages, in order, are: TypeScript build; frontend tests; Rust
@@ -365,7 +365,7 @@ section as today's instructions.
 Start the Tauri application:
 
 ```bash
-./run-prototype.sh
+./run-dev.sh
 ```
 
 Use `test-data/prisena-demo.parquet` plus a disposable copy whose modification
@@ -521,7 +521,7 @@ time can be changed safely, and verify each item in order:
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| 2026-08-05 repeatable automated gate | Passed | `./verify-local-prototype.sh` at that recorded baseline |
+| 2026-08-05 repeatable automated gate | Passed | Repeatable local verification script at that recorded baseline |
 | 2026-08-05 frontend build/tests | Passed | Recorded build/test evidence above |
 | 2026-08-05 Rust format/tests/Clippy | Passed | Recorded rustfmt, locked tests, and warnings-denied Clippy evidence above |
 | Disposable fixture/query smoke | Passed | Generator output and native tests |

@@ -11,7 +11,7 @@
 > Rust Default Format Worker, and write phase-complete
 > receipts. They are the only way to build or run the application: the host
 > carries no Cargo feature of its own, the `tauri` package script and
-> `@tauri-apps/cli` are removed, and `./run-prototype.sh` executes
+> `@tauri-apps/cli` are removed, and `bun run dev` / `./run-dev.sh` execute
 > `bun run prisena:dev`. Signing, notarization and remote release acceptance
 > are not claimed.
 
@@ -75,7 +75,7 @@ host-graph` is the executable behind `format-host:check`.
 | Role | Plan entry |
 | --- | --- |
 | Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
-| Frontend | `bun run build:native` (build) or `bun run dev` (development), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
+| Frontend | `bun run build:native` (build) or `bun run dev:browser` (development server), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
 | Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features` and explicit `format-*`, `query`, and `generate-*` features selected by the configuration; worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch. The default resolves eight inspection formats, 107 catalog Functions, 22 coarse build groups and eight frontend contract identities. ORC and Hudi have no Generate Function. |
 | Application | Bundle `Prisena.app`; product name, identifier, version and minimum system version read from `src-tauri/tauri.conf.json`; `src-tauri/Info.plist` template; `bun run icon` output `src-tauri/icons/AppIcon.icns` and `Assets.car` |
 
@@ -203,7 +203,9 @@ artifacts, catalog and Worker Hello.
 
 ## Development and application phases
 
-`dev` starts `bun run dev --strictPort` and waits for port 1420, builds
+`bun run dev` and `./run-dev.sh` enter the plan through `prisena:dev`.
+After preparation, `dev` compiles the tracked icon with `bun run icon`, starts
+`bun run dev:browser --strictPort` and waits for port 1420, then builds
 `prisena` with the planned features into the host target, checks the host's
 compiler units against the forbidden-package classifier, checks the Mach-O
 architecture, re-collects the source manifest, writes the `development`
@@ -211,11 +213,19 @@ receipt and report, prints the receipt and runs the host executable directly
 (not `cargo run`) until it exits. An unbundled debug host reads only
 `.scratch/format-build/staging/active/format-plugins`.
 
-`build` runs `bun run build:native` and records every `dist/` file, builds
+`build` compiles the icon, runs `bun run build:native` and records every `dist/` file, then builds
 the host with the application features (the embedded assets are tracked by
-rustc, so a changed bundle recompiles only the `prisena` leaf), compiles the icon with `bun run icon` after the host build
-(icons are bundle inputs only), then assembles the bundle in a sibling
-directory of `application/<platform>/<profile>/`:
+rustc, so a changed bundle recompiles only the `prisena` leaf), then assembles the bundle in a sibling
+directory of `application/<platform>/<profile>/`.
+
+Tauri codegen explicitly reads `AppIcon.icns` for the macOS development Dock
+icon and the same icon's `AppIcon.png` rendition for its default window icon.
+Both must exist before host compilation even with Tauri bundling disabled.
+The compiler publishes ICNS/PNG output only when bytes change, preserving host
+cache reuse. `Assets.car` stays a bundle resource and is not embedded in the
+host. The native build script tracks both icon inputs so changed artwork
+invalidates codegen. Legacy generated `icon.*` files and old platform exports are removed.
+The assembled bundle contains:
 
 ```
 Prisena.app/Contents/Info.plist            rendered from the fixed identity plus the template's own keys
@@ -260,8 +270,8 @@ package identities) and every violation with its dependency path. The same
 classifier inspects the compiler units of every real host build in `dev` and
 `build`, so a forbidden package that Cargo actually scheduled fails the phase.
 `scripts/check-host-graph.sh` runs the gate, then formatting
-(`cargo fmt --all -- --check`) and `cargo check --locked` for `prisena-core`
-and `prisena`. Unit tests inject engine, format,
+(`cargo fmt --all -- --check`), compiles the current icon, then runs
+`cargo check --locked` for `prisena-core` and `prisena`. Unit tests inject engine, format,
 runtime and helper edges below `prisena-core` and require the exact rejection
 path; a private Worker edit must schedule no host or frontend compiler unit
 and leave the host artifact identity unchanged.

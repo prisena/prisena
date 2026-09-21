@@ -9,7 +9,7 @@ Before making a change, read:
 - [README](README.md) for current behavior and prerequisites;
 - [Product Map](docs/PRODUCT_MAP.md) for scope;
 - [Architecture](docs/ARCHITECTURE.md) for runtime contracts;
-- [Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) for the
+- [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for the
   native smoke workflow and delivery gates;
 - [Agent Guide](AGENTS.md) when using a coding agent;
 - [Security Policy](SECURITY.md) for capability and release constraints.
@@ -22,10 +22,12 @@ repository root fixes the exact resolved dependency graph.
 
 Required tools:
 
-- macOS and Xcode Command Line Tools;
+- macOS 26 or newer and Xcode 26.4 or newer selected by `xcode-select`;
 - Bun 1.4.0;
 - Rust 1.94 or newer and Cargo — `rust-toolchain.toml` selects it for you;
-- Protobuf compiler (`protoc`) 33.4 for the exact checked gRPC descriptor set;
+- Protobuf compiler (`protoc`) that generates the checked gRPC descriptor set
+  (33.4 is the reference version; 36.2 is also verified). The build checks
+  the descriptor SHA-256 and rejects differing output;
 - registry access on the first build, or a populated local dependency cache.
 
 Remote-access changes additionally require Docker and the GitHub CLI for the
@@ -140,7 +142,7 @@ DataFusion checkout.
 
 | Command | Mode | Evidence |
 | --- | --- | --- |
-| `./run-prototype.sh` | Native development app; runs `bun run prisena:dev` | Real local inspection and DataFusion execution in the Default Format Worker |
+| `bun run dev` / `./run-dev.sh` | Native development app; runs `bun run prisena:dev` | Prepares the selected Worker and current app icon, then starts Vite and the native host for real local inspection and DataFusion execution |
 | `bun run prisena:plan` | Application Build Plan | Prints the deterministic configuration-bound plan for the current macOS target and profile without compiling |
 | `bun run prisena:prepare` | Prepared phase | Builds the selected Default Format Worker, validates its printed package declaration, renders and admits its package, then atomically replaces the active tree with a `prepared` receipt |
 | `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission against the `prepared` receipt |
@@ -149,10 +151,11 @@ DataFusion checkout.
 | `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
 | `bun run default-worker:check` | Default Worker package gate | Checks each inspection feature and child closure, inspection-only and full binaries, optional Query/writer combinations, catalog failures, Clippy and the shell-free dependency graph |
 | `bun run frontend-selection:check` | Selected frontend bundle gate | Builds Paimon-only inspection and generation variants in temporary directories, then checks rendered modules for absent unselected table-format code and retained private child views |
-| `bun run dev` | Browser-only Vite preview | Mock data only |
+| `bun run dev:browser` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |
-| `bun run icon` | Compile the tracked Icon Composer document | Regenerates ignored macOS `Assets.car` and `AppIcon.icns` output under `src-tauri/icons/`; `bun run prisena:build` runs it for you and requires Xcode 26.4+ |
+| `bun run icon` | Compile the tracked Icon Composer document | Generates ignored `Assets.car`, `AppIcon.icns`, and the derived `AppIcon.png` under `src-tauri/icons/`; dev and application builds run it before compiling the host and remove obsolete generated icons |
+| `./verify-local.sh` | Local automated checks | Frontend build/tests, Rust format/tests/Clippy, disposable Parquet fixture verification, and diff checks; native GUI acceptance remains separate |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
 | `bun run test:silo` | Explicit external integration lane | Verifies and runs the exact digest-pinned Silo service; never part of ordinary tests or application resources |
 
@@ -238,7 +241,7 @@ verify.
 
 Native smoke workflow:
 
-1. Start the app with `./run-prototype.sh`.
+1. Start the app with `./run-dev.sh`.
 2. Open `test-data/prisena-demo.parquet` twice and confirm that two independent
    File Tabs and native Session IDs coexist.
 3. Inspect File / Overview and expand nested Schema fields through structural
@@ -270,7 +273,7 @@ serialization, and metadata paging. There is no browser end-to-end suite,
 automated browser accessibility check, frontend linter, or frontend formatter.
 The one remote CI workflow is deliberately isolated to the pinned Silo lane;
 do not generalize it into a complete CI claim. Use
-[Local Prototype Acceptance](docs/LOCAL_PROTOTYPE_ACCEPTANCE.md) to distinguish
+[Local Acceptance](docs/LOCAL_ACCEPTANCE.md) to distinguish
 automated checks from the required manual Tauri GUI smoke.
 
 The current repeatable local gate passes with the frontend suite/build, Rust

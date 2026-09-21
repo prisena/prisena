@@ -177,4 +177,4 @@ that bridge does not change Preview or Run Result ownership.
 - [ADR-0034: Adopt a presentation-only Tool Dock Layout](0034-adopt-a-presentation-only-tool-dock-layout.md)
 - [ADR-0035: Refine Tool regions and active-context projections](0035-refine-tool-regions-and-active-context-projections.md)
 - [ADR-0036: Project current-data previews through Results](0036-project-current-data-previews-through-results.md)
-- [Local Prototype Acceptance](../LOCAL_PROTOTYPE_ACCEPTANCE.md)
+- [Local Acceptance](../LOCAL_ACCEPTANCE.md)

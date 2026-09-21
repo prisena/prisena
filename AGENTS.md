@@ -127,8 +127,8 @@ Generation creates only new local output trees; existing Session providers,
 SQL, remote transports and opened tables remain read-only.
 
 The current supported product claim is a local, multi-Session inspection
-prototype. The locked frontend/Rust/build/Clippy gates and the required-size
-light/dark four-Panel-Alignment Browser Mock matrix pass for the working-tree
+application under development. The locked frontend/Rust/build/Clippy gates and
+the required-size light/dark four-Panel-Alignment Browser Mock matrix pass for the working-tree
 Iceberg/Delta/Hudi routes; Browser Mock remains presentation evidence only. Native
 file selection plus the
 pre-ADR-0018 Tauri GUI workflow received manual acceptance on 2026-08-04; the
@@ -424,7 +424,7 @@ This Silo run itself closes only the compatible Silo gate; the separate debug
 native functional pass above still does not close distribution acceptance.
 
 Never describe the repository as production-ready or as an official Apache
-project. Keep prototype limitations visible in user and developer documentation.
+project. Keep current limitations visible in user and developer documentation.
 
 ## Module map and seams
 
@@ -555,7 +555,7 @@ native command, PTY/Terminal, extension registry, or detached window.
   directories, 20,000 cached entries, and 1,024 active cursors per Root.
 - Current Workspace containment and stamp checks are path-based. Do not claim
   descriptor-bound or TOCTOU-safe containment; concurrent path replacement is
-  a documented prototype limitation and release blocker until the native layer
+  a documented current limitation and release blocker until the native layer
   uses descriptor-relative no-follow traversal/opening.
 - Every native inspection or Query call uses one opaque Window-owned Host
   Session Handle, which resolves the Worker and its epoch-scoped native
@@ -859,7 +859,7 @@ native command, PTY/Terminal, extension registry, or detached window.
   never displaces required structure, and never crowds required evidence out of
   the subject's retention. Retained Offset Index bytes are charged to that
   Session's Retained Account, so they count toward Worker admission.
-- External Parquet Column Chunk files are not followed by this prototype.
+- External Parquet Column Chunk files are not followed by this application.
 - Query result rows use bounded private JSON over the Host/Worker gRPC Job
   lanes and a bounded WebView projection; do not label the transport Arrow IPC.
   The frozen Job policy bounds rows, cells, batch summaries and aggregate
@@ -875,7 +875,7 @@ native command, PTY/Terminal, extension registry, or detached window.
 - Do not add network access, shell/process execution, broad filesystem access,
   telemetry, or persistence without an explicit scope and security review.
 - If external content is introduced, define and enforce a CSP before loading
-  it. The current `csp: null` is a documented prototype limitation.
+  it. The current `csp: null` is a documented current limitation.
 
 ## Backend conventions
 
@@ -965,7 +965,7 @@ bun install --frozen-lockfile
 Start the native development application:
 
 ```bash
-./run-prototype.sh
+bun run dev
 ```
 
 Build and type-check the frontend:
@@ -987,6 +987,7 @@ workspace-member list, including every format leaf and the `src-tauri` adapter:
 
 ```bash
 cargo fmt --all -- --check
+bun run icon
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
@@ -1181,7 +1182,7 @@ explicitly deferred behavior.
   revisions in the native path.
 - Do not call the Paimon open-time containment gate a sandbox, and do not
   describe ORC/Avro data-file drill-in as unsupported or as Parquet-shaped;
-  the implemented prototype preserves native hierarchy while ADR-0066's
+  the implemented application preserves native hierarchy while ADR-0066's
   release gate remains a separate unpassed claim.
 - Do not bypass read-only SQL restrictions or file-revision validation.
 - Do not send complete unbounded datasets or Arrow buffers to the WebView.

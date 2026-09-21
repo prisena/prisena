@@ -270,7 +270,7 @@ status and limits; the historical inspection acceptance records below remain
 scoped to their dated work. ADR-0088 records the required Hudi provider URI fix.
 
 - **Status:** Current and accepted for the implemented File/Run Tab Session
-  Workspace in prototype `0.1.0`; ADR-0045's frontend/Rust, production-build,
+  Workspace in development build `0.1.0`; ADR-0045's frontend/Rust, production-build,
   and focused 1280×720 Browser Mock gates pass, while the full required-size matrix
   and native acceptance remain pending. The
   2026-08-04 native GUI sign-off predates the current Tab lifecycle and must not be
@@ -387,7 +387,7 @@ scoped to their dated work. ADR-0088 records the required Hudi provider URI fix.
   Query/Run, Open Latest, focus, and Panel maximize/restore. Signed credential
   handling, signing/notarization, clean delivered-artifact, and shipping-
   exclusion acceptance remain open. The product claim therefore remains a
-  local-only prototype rather than a release-supported remote capability.
+  local-only development build rather than a release-supported remote capability.
 - **Last updated:** 2026-08-30
 - **Scope:** macOS, bounded local-directory discovery, local Parquet/ORC/Avro/
   CSV files, and local Paimon, Iceberg, Delta, or Hudi table targets opened through their native
@@ -577,7 +577,7 @@ The current product optimizes for local inspection, evidence fidelity, dense
 tables, and fast navigation. It does not try to be a SQL IDE, data catalog,
 general-purpose database client, or observability platform.
 
-## Accepted Connection and remote-reading slice — implemented prototype, release acceptance pending
+## Accepted Connection and remote-reading slice — implemented, release acceptance pending
 
 [The implementation specification](S3_REMOTE_READING.md) assembles the
 resolved [#127 map](https://github.com/prisena/prisena/issues/127) and
@@ -646,7 +646,7 @@ Connection Revision/Mount binding, and every unknown read or mutation fails
 closed. Deterministic injected-transport gates and the real compatible
 Iceberg-v2/Delta-V1-DV/Hudi-v6-COW Silo matrix pass. A separate 2026-08-30
 local debug-bundle native functional matrix passes for all three formats, with
-the capture-associated AppKit diagnostics caveat recorded in Local Prototype
+the capture-associated AppKit diagnostics caveat recorded in Local
 Acceptance.
 The 2026-08-17 focused
 1280×720 Browser Mock recheck also keeps Connections as a peer Activity,
@@ -709,7 +709,7 @@ or harness enters the delivered `.app` or release archive.
 | Performance investigator | Identify suspicious Row Groups, columns, encodings, statistics, or plan operators |
 | Data engineer | Sanity-check a local file before using lower-level tools |
 
-The prototype assumes a technically experienced, trusted local user. It does
+The application assumes a technically experienced, trusted local user. It does
 not currently serve end users, teams, or untrusted multi-tenant environments.
 
 ## Information architecture
@@ -837,7 +837,7 @@ than Parquet levels. They support bounded inline Preview and may open as
 independent ORC or Avro Targets. Inline preview at a data file shows **Physical
 File Rows**, labelled as such and pointing at Query for the table's actual
 rows. ADR-0066's complete family release gate remains separate from this
-implemented prototype capability under ADR-0071.
+implemented development capability under ADR-0071.
 
 Exactly one shared Tab Outline projects the globally active File or Run Tab.
 It owns no route or evidence and is collapsed by default. For a Parquet File
@@ -1507,7 +1507,7 @@ acceptance on 2026-08-04. The File/Run Tab lifecycle still needs a dedicated nat
 manual recheck:
 
 The executable checklist and sign-off record live in
-[Local Prototype Acceptance](LOCAL_PROTOTYPE_ACCEPTANCE.md).
+[Local Acceptance](LOCAL_ACCEPTANCE.md).
 
 - every successful picker-open adds a real revision-bound Session and File Tab
   without replacing or deduplicating existing Sessions;
@@ -1577,7 +1577,7 @@ The following decisions should be made only when their milestone begins:
 | Large Plan reading | Add an artifact store and cursor protocol only after measured need | The selected Query Worker Job currently returns bounded Run and Plan evidence |
 | Semantic Plan comparison | Add explicit capabilities, anchors, alignments, metric rules, and coverage | Same-Run Phase Pair deliberately provides layout without equivalence claims |
 | Directory-backed dataset (loose files) | One logical dataset with explicit file membership | Discovery alone does not define partition membership or schema reconciliation. ADR-0021 does not settle this row; it decides self-describing table directories, whose formats define membership themselves |
-| Additional remote protocol | Separate authority, revision, containment and budget design | S3-compatible reading exists as a contained prototype; another protocol or collector still needs its own security and deployment decision |
+| Additional remote protocol | Separate authority, revision, containment and budget design | S3-compatible reading exists as a contained development implementation; another protocol or collector still needs its own security and deployment decision |
 | Saved Run | Immutable run snapshot with owning Query Context and Target Bindings | Persistence format should follow proven investigation behavior |
 | Distribution license | Explicit owner-selected license | This is a legal decision, not an implementation default |
 
@@ -1609,7 +1609,7 @@ Format Target section above reflects the resulting implementation.
 5. **One real adapter before abstraction.** Add durable seams when a second
    production implementation exists, not only because a future one is
    imaginable.
-6. **Prototype honesty.** Planned features and mock evidence never masquerade
+6. **Evidence accuracy.** Planned features and mock evidence never masquerade
    as shipped behavior.
 
 ## Implemented 0.1.0 terminology

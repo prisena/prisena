@@ -73,7 +73,7 @@ test("a corrupt compiled registry keeps its dedicated build-defect surface; nati
   expect(markup).toContain("Format registry is inconsistent");
   expect(markup).toContain("incompleteModuleOwnership");
   expect(markup).toContain("No frontend module presents orcFile");
-  expect(markup).not.toContain("prototype-root");
+  expect(markup).not.toContain("app-root");
   expect(stores).toBe(0);
 
   const failing = createFormatCapabilityStore({

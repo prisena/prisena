@@ -196,7 +196,7 @@ export function UnifiedMiddlePagePrototype() {
   const currentVariant = VARIANTS.find((item) => item.key === variant) ?? VARIANTS[0];
 
   return (
-    <div ref={rootRef} className="prototype-root ump-prototype-root">
+    <div ref={rootRef} className="app-root ump-prototype-root">
       <div className="inspector-workbench ump-workbench" data-variant={variant}>
         <AppChrome
           center={

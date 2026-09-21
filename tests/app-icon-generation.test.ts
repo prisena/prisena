@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
@@ -152,7 +152,7 @@ let generation: ReturnType<typeof Bun.spawnSync>;
 beforeAll(() => {
   generation = Bun.spawnSync(["bun", "run", "icon"], { cwd: root, stdout: "pipe", stderr: "pipe" });
   expect(generation.exitCode, generation.stderr?.toString()).toBe(0);
-});
+}, 60_000);
 
 describe("macOS application icon", () => {
   test("tracks four real material groups in front-to-back order", () => {
@@ -254,8 +254,27 @@ describe("macOS application icon", () => {
     expect(Math.abs(light - dark) / light).toBeGreaterThanOrEqual(0.03);
   });
 
-  test("emits both non-empty bundle artefacts", () => {
+  test("emits the bundle and Tauri window icons without legacy fallbacks", () => {
     expect(Bun.file(join(icons, "Assets.car")).size).toBeGreaterThan(0);
     expect(Bun.file(join(icons, "AppIcon.icns")).size).toBeGreaterThan(0);
+    const png = decodePng(join(icons, "AppIcon.png"));
+    expect(png.width).toBeGreaterThanOrEqual(128);
+    expect(png.height).toBe(png.width);
+    for (const name of ["icon.png", "icon.icns", "icon.ico", "AppIcon.icon"]) {
+      expect(existsSync(join(icons, name)), name).toBe(false);
+    }
   });
+
+  test("keeps unchanged Tauri icon inputs fresh across repeated generation", () => {
+    const inputs = ["AppIcon.icns", "AppIcon.png"].map((name) => {
+      const path = join(icons, name);
+      return { path, bytes: readFileSync(path), mtime: statSync(path).mtimeMs };
+    });
+    const result = Bun.spawnSync(["bun", "run", "icon"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    for (const { path, bytes, mtime } of inputs) {
+      expect(readFileSync(path).equals(bytes), path).toBe(true);
+      expect(statSync(path).mtimeMs, path).toBe(mtime);
+    }
+  }, 60_000);
 });

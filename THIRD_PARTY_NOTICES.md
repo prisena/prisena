@@ -2,7 +2,7 @@
 
 Prisena itself does not yet have an owner-selected distribution license. The
 following notices cover third-party material included by the development
-prototype and do not license Prisena's own source code.
+application and do not license Prisena's own source code.
 
 ## Code-OSS 1.132.0
 
@@ -33,7 +33,7 @@ SOFTWARE.
 
 ## VS Code Codicons 0.0.46-28
 
-The prototype includes the official
+The application includes the official
 [`@vscode/codicons`](https://github.com/microsoft/vscode-codicons) font and CSS,
 version `0.0.46-28`, by Microsoft Corporation. The package code is available
 under MIT; the icon font and artwork are licensed under the

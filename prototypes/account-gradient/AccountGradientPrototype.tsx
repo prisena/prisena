@@ -96,7 +96,7 @@ export function AccountGradientPrototype() {
   };
 
   return (
-    <div className="prototype-root agp-prototype-root" data-variant={variant}>
+    <div className="app-root agp-prototype-root" data-variant={variant}>
       <header className="agp-chrome">
         <div className="agp-mock-banner" role="note">
           <strong>PROTOTYPE · BROWSER MOCK</strong>
