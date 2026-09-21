@@ -24,9 +24,9 @@
 > it excludes every other standalone format module and generator while
 > recording the exact shared Parquet helper set that Step 5 still has to
 > remove. Paimon's Current Revision and private Parquet/ORC/Avro Session data
-> projection now crosses the module seam without flattening those child
-> formats. Its renderer, navigation and I/O remain in migration. Other formats
-> and V4 proof remain pending.
+> projection and complete File renderer now cross the module seam without
+> flattening those child formats. Navigation and I/O remain in migration.
+> Other formats and V4 proof remain pending.
 
 ## Outcome and scope
 
