@@ -12,15 +12,11 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import type {
   AvroFileRoute,
-  FileRoute,
   GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
   OpeningTabBinding,
   PaneId,
-  ParquetFileRoute,
-  ParquetLevels,
-  SchemaField,
   WorkspaceTabBinding,
 } from "../../types";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
@@ -35,17 +31,16 @@ import {
   orcRoute,
   paimonRoute,
   parquetRoute,
-  parquetRoutePage,
   routeForPaimonDataFileIdentity,
 } from "../../workbench/inspectionRoute";
-import { parquetPageCollectionKey } from "../../workbench/previewScope";
-import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import {
   formatPaimonPartitionValues,
   paimonAccountPageLimit,
 } from "../../workbench/paimonCurrentRevisionState";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
-import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
+import {
+  parquetLevelBreadcrumbItems,
+  schemaBreadcrumbItems,
+} from "../../formats/frontend/parquetBreadcrumbs";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -85,6 +80,7 @@ import {
   tabContextMenuEntries,
 } from "./workbenchContextMenus";
 import {
+  bundledFormatFrontendModule,
   isRequestableCallability,
   useFormatCapabilities,
   type FormatCapabilities,
@@ -688,7 +684,7 @@ export function nextWorkbenchTabIndex(
   }
 }
 
-type Translate = ReturnType<typeof useI18n>["t"];
+export type Translate = ReturnType<typeof useI18n>["t"];
 
 function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
   if (tab.kind === "file" && tab.queryProgress) return <Spinner />;
@@ -781,7 +777,7 @@ function RouteBar({
   );
 }
 
-interface BreadcrumbItem {
+export interface BreadcrumbItem {
   key: string;
   label: string;
   tone:
@@ -1000,6 +996,11 @@ function breadcrumbItems(
   }
   if (route.root === "run") return items;
 
+  const moduleBreadcrumbs = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).projectBreadcrumbs?.(session, items, t);
+  if (moduleBreadcrumbs) return moduleBreadcrumbs;
+
   if (session.data.targetKind === "paimonTable") {
     return paimonBreadcrumbItems(session, route, items, t);
   }
@@ -1102,29 +1103,7 @@ function breadcrumbItems(
     if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
     return [...items, { key: "csv-contract", label: t("csv.readContract"), tone: "schema" }];
   }
-  if (session.data.targetKind !== "parquetFile") return items;
-
-  const file = parquetRoutePage(route.file);
-  if (!file) return items;
-  // Overview is what the source crumb already points at, so it adds no level.
-  if (file.page === "overview") return items;
-  if (file.page === "schema" || file.page === "schema-field") {
-    return [...items, ...schemaBreadcrumbItems(
-      file,
-      session.data.overview?.schema ?? [],
-      parquetRoute,
-      t,
-    )];
-  }
-  return [
-    ...items,
-    ...parquetLevelBreadcrumbItems(
-      file,
-      session.data,
-      parquetRoute,
-      t,
-    ),
-  ];
+  return items;
 }
 
 /**
@@ -1276,130 +1255,6 @@ function avroBreadcrumbItem(
         tone: "row-group",
       };
   }
-}
-
-/**
- * The Schema and Schema-field trail. Shared by a standalone Parquet Route and
- * a Paimon table's own Schema Route, which carries no field drill-in.
- */
-function schemaBreadcrumbItems(
-  file: Extract<ParquetFileRoute, { page: "schema" | "schema-field" }>,
-  schema: SchemaField[],
-  buildRoute: (page: ParquetFileRoute) => FileRoute,
-  t: Translate,
-): BreadcrumbItem[] {
-  const items: BreadcrumbItem[] = [{
-    key: "schema",
-    label: t("nav.schema"),
-    tone: "schema",
-    route: { root: "file", file: buildRoute({ page: "schema" }) },
-  }];
-  if (file.page !== "schema-field") return items;
-  const trace = findSchemaTrace(schema, file.fieldId) ?? [];
-  trace.forEach((field) => items.push({
-    key: `field:${field.id}`,
-    label: field.name,
-    tone: "schema",
-    route: {
-      root: "file",
-      file: buildRoute({ page: "schema-field", fieldId: field.id }),
-    },
-  }));
-  return items;
-}
-
-/**
- * The Row Groups / Row Group / Column Chunk / Page trail. Shared by a
- * standalone Parquet Route and a Paimon data file's nested Parquet levels —
- * `buildRoute` is what tells the two apart, since a nested Route must keep
- * naming the manifest and entry it drilled in from.
- */
-function parquetLevelBreadcrumbItems(
-  file: ParquetFileRoute,
-  levels: ParquetLevels,
-  buildRoute: (page: ParquetFileRoute) => FileRoute,
-  t: Translate,
-): BreadcrumbItem[] {
-  if (
-    file.page !== "row-groups"
-    && file.page !== "row-group"
-    && file.page !== "column-chunk"
-    && file.page !== "page"
-    && file.page !== "page-stored-payload"
-  ) {
-    return [];
-  }
-  const items: BreadcrumbItem[] = [{
-    key: "row-groups",
-    label: t("nav.rowGroups"),
-    tone: "row-group",
-    route: { root: "file", file: buildRoute({ page: "row-groups" }) },
-  }];
-  if (file.page === "row-groups") return items;
-
-  items.push({
-    key: `rg:${file.rowGroup}`,
-    label: t("inspector.rowGroup", { rowGroup: file.rowGroup }),
-    tone: "row-group",
-    route: {
-      root: "file",
-      file: buildRoute({ page: "row-group", rowGroup: file.rowGroup }),
-    },
-  });
-  if (file.page === "row-group") return items;
-
-  const columnPath = parquetColumnPath(
-    levels,
-    file.rowGroup,
-    file.column,
-  );
-  items.push({
-    key: `column:${file.column}`,
-    label: columnPath ?? t("pages.columnOrdinal", { column: file.column }),
-    tone: "column-chunk",
-    route: {
-      root: "file",
-      file: buildRoute({
-        page: "column-chunk",
-        rowGroup: file.rowGroup,
-        column: file.column,
-      }),
-    },
-  });
-  if (file.page === "column-chunk") return items;
-
-  const parquetPage = levels.pages[
-    parquetPageCollectionKey(file.rowGroup, file.column)
-  ]?.items.find((item) => item.ordinal === file.parquetPage);
-  items.push({
-    key: `page:${file.parquetPage}`,
-    tone: "page",
-    label: parquetPage
-      ? t("pages.pageBreadcrumb", {
-          ordinal: file.parquetPage,
-          kind: parquetPageKindLabel(parquetPage.kind, t),
-        })
-      : t("workspace.outlinePage", { ordinal: file.parquetPage }),
-    route: file.page === "page-stored-payload"
-      ? {
-          root: "file",
-          file: buildRoute({
-            page: "page",
-            rowGroup: file.rowGroup,
-            column: file.column,
-            parquetPage: file.parquetPage,
-          }),
-        }
-      : undefined,
-  });
-  if (file.page === "page-stored-payload") {
-    items.push({
-      key: "stored-payload",
-      label: t("pages.byteViewerStoredLayer"),
-      tone: "page",
-    });
-  }
-  return items;
 }
 
 /**

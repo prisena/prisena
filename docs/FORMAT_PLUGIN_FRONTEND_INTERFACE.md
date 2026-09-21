@@ -78,8 +78,9 @@ It owns `src/buildSelection.ts`, the selected import module
 Vite, the Generator format order, Welcome target rows, Workspace candidate
 mapping and generic picker lifecycle consume those outputs. The standalone
 Parquet File renderer now mounts through the Registry's optional `renderFile`
-interface. Its state/navigation/I/O and all other format pages have not yet
-crossed the complete module interface.
+interface. Its Session data, Outline/Quick Navigation and Breadcrumbs use the
+same module. Its request I/O and generator options, plus all other format pages,
+have not yet crossed the complete module interface.
 
 The `frontend-selection:check` build gate compiles the default Parquet frontend
 and Paimon-only inspection/generation development profiles, then inspects

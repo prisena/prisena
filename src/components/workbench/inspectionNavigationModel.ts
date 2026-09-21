@@ -15,7 +15,6 @@ import type {
   PaimonTableRoute,
   ParquetFileRoute,
   ParquetPage,
-  SchemaField,
 } from "../../types";
 import {
   avroRoute,
@@ -28,7 +27,6 @@ import {
   paimonAccountRequestForRoute,
   paimonRoute,
   parquetRoute,
-  parquetRoutePage,
   routeForPaimonBucketCoordinate,
   routeForPaimonDataFileIdentity,
   routeForPaimonDeletionVector,
@@ -44,7 +42,6 @@ import {
 import { evidenceWindowRows } from "../../evidenceWindow";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
 import {
   formatPaimonPartitionValues,
   paimonAccountPageLimit,
@@ -65,6 +62,7 @@ import {
 import { deltaOutlineId } from "../delta/deltaInformationArchitecture";
 import { hudiOutlineId } from "../hudi/hudiInformationArchitecture";
 import {
+  bundledFormatFrontendModule,
   isRequestableCallability,
   type FormatCapabilities,
   type ManagedFormatTargetKind,
@@ -252,7 +250,10 @@ export function projectInspectionNavigation(
     }];
   }
 
-  const file = BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable"
+  const moduleNavigation = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).projectNavigation?.(session, labels);
+  const file = moduleNavigation ?? (BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
     : BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable"
       ? projectIcebergFile(session, labels)
@@ -266,7 +267,7 @@ export function projectInspectionNavigation(
         ? projectAvroFile(session, labels)
         : session.data.targetKind === "csvFile"
           ? projectCsvFile(labels)
-      : projectParquetFile(session, labels);
+          : unsupportedFormatNavigation(session.data.targetKind));
   const navigation = [
     file,
     // Beside the file rather than under it: the Revision is a fact about the
@@ -338,7 +339,7 @@ function projectHudiFileDeep(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
 ): InspectionNavigationNode {
-  if (session.data.targetKind !== "hudiTable") return projectParquetFile(session, labels);
+  if (session.data.targetKind !== "hudiTable") throw new Error("Hudi navigation target mismatch");
   // One window length for every listing (ADR-0078). The old hardcoded 100 made
   // the Outline ask for a window the Evidence setting had already decided.
   const request = (kind: HudiPageRequest["kind"]): HudiPageRequest => ({
@@ -579,7 +580,9 @@ function hudiRowNode(
 }
 
 function projectDeltaFile(session: InspectionSessionBinding, labels: InspectionNavigationLabels): InspectionNavigationNode {
-  if (session.data.targetKind !== "deltaTable" || !session.data.overview) return projectParquetFile(session, labels);
+  if (session.data.targetKind !== "deltaTable" || !session.data.overview) {
+    throw new Error("Delta navigation target mismatch");
+  }
   const sections = session.data.overview.sections;
   // One window length for every listing (ADR-0078). The old hardcoded 100 made
   // the Outline ask for a window the Evidence setting had already decided.
@@ -749,7 +752,7 @@ function projectIcebergFile(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
 ): InspectionNavigationNode {
-  if (session.data.targetKind !== "icebergTable") return projectParquetFile(session, labels);
+  if (session.data.targetKind !== "icebergTable") throw new Error("Iceberg navigation target mismatch");
   const allPages: IcebergPage[] = [
     session.data.currentPage,
     ...Object.values(session.data.outlinePages),
@@ -1060,7 +1063,7 @@ function projectAvroFile(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
 ): InspectionNavigationNode {
-  if (session.data.targetKind !== "avroFile") return projectParquetFile(session, labels);
+  if (session.data.targetKind !== "avroFile") throw new Error("Avro navigation target mismatch");
   const page = session.route.root === "file" && session.route.file.kind === "avroFile"
     ? session.route.file.page
     : null;
@@ -1100,7 +1103,7 @@ function projectOrcFile(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
 ): InspectionNavigationNode {
-  if (session.data.targetKind !== "orcFile") return projectParquetFile(session, labels);
+  if (session.data.targetKind !== "orcFile") throw new Error("ORC navigation target mismatch");
   const page = session.route.root === "file" && session.route.file.kind === "orcFile"
     ? session.route.file.page
     : null;
@@ -1164,106 +1167,12 @@ function projectOrcFile(
   };
 }
 
-function projectParquetFile(
-  session: InspectionSessionBinding,
-  labels: InspectionNavigationLabels,
-): InspectionNavigationNode {
-  const route = session.route;
-  const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
-  const schemaChildren = currentSchemaTrace(session).map((field) => leaf(
-    `schema-field:${field.id}`,
-    field.name,
-    { root: "file", file: parquetRoute({ page: "schema-field", fieldId: field.id }) },
-  ));
-  const rowGroup = currentRowGroup(route);
-  const rowGroupChildren: InspectionNavigationNode[] = [];
-  if (rowGroup !== null) {
-    const columnChildren: InspectionNavigationNode[] = [];
-    if (
-      filePage?.page === "column-chunk"
-      || filePage?.page === "page"
-      || filePage?.page === "page-stored-payload"
-    ) {
-      const columnPath = session.data.targetKind === "parquetFile"
-        ? parquetColumnPath(session.data, rowGroup, filePage.column)
-        : undefined;
-      const pageChildren: InspectionNavigationNode[] = filePage.page !== "column-chunk"
-        ? [{
-            id: `page:${rowGroup}:${filePage.column}:${filePage.parquetPage}`,
-            label: labels.page(
-              filePage.parquetPage,
-              currentParquetPage(session)?.kind,
-            ),
-            route: {
-              root: "file",
-              file: parquetRoute({
-                page: "page",
-                rowGroup,
-                column: filePage.column,
-                parquetPage: filePage.parquetPage,
-              }),
-            },
-            children: [leaf(
-              `page-stored-payload:${rowGroup}:${filePage.column}:${filePage.parquetPage}`,
-              labels.storedPayload,
-              {
-                root: "file",
-                file: parquetRoute({
-                  page: "page-stored-payload",
-                  rowGroup,
-                  column: filePage.column,
-                  parquetPage: filePage.parquetPage,
-                }),
-              },
-            )],
-          }]
-        : [];
-      columnChildren.push({
-        id: `column:${rowGroup}:${filePage.column}`,
-        label: columnPath ?? labels.columnChunk(filePage.column),
-        route: {
-          root: "file",
-          file: parquetRoute({
-            page: "column-chunk",
-            rowGroup,
-            column: filePage.column,
-          }),
-        },
-        children: pageChildren,
-      });
-    }
-    rowGroupChildren.push({
-      id: `row-group:${rowGroup}`,
-      label: labels.rowGroup(rowGroup),
-      route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup }) },
-      children: columnChildren,
-    });
-  }
-
-  return {
-    id: "file",
-    label: labels.fileOverview,
-    route: { root: "file", file: parquetRoute({ page: "overview" }) },
-    children: [{
-      id: "schema",
-      label: labels.schema,
-      route: { root: "file", file: parquetRoute({ page: "schema" }) },
-      children: chain(schemaChildren),
-    }, {
-      id: "row-groups",
-      label: labels.rowGroups,
-      route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
-      children: rowGroupChildren,
-    }],
-  };
-}
-
 function projectPaimonFile(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
 ): InspectionNavigationNode {
   if (session.data.targetKind !== "paimonTable") {
-    return projectParquetFile(session, labels);
+    throw new Error("Paimon navigation target mismatch");
   }
   const route = session.route;
   const page: PaimonTableRoute | null = route.root === "file"
@@ -2205,40 +2114,6 @@ function projectNestedParquet(
   }];
 }
 
-function currentSchemaTrace(session: InspectionSessionBinding): SchemaField[] {
-  const route = session.route;
-  if (route.root !== "file" || session.data.targetKind !== "parquetFile") return [];
-  const filePage = parquetRoutePage(route.file);
-  if (!filePage || filePage.page !== "schema-field") return [];
-  return findSchemaTrace(session.data.overview?.schema ?? [], filePage.fieldId) ?? [];
-}
-
-function currentRowGroup(route: InspectionRoute): number | null {
-  if (route.root !== "file") return null;
-  const filePage = parquetRoutePage(route.file);
-  return filePage && (
-    filePage.page === "row-group"
-    || filePage.page === "column-chunk"
-    || filePage.page === "page"
-    || filePage.page === "page-stored-payload"
-  ) ? filePage.rowGroup : null;
-}
-
-function currentParquetPage(session: InspectionSessionBinding): ParquetPage | null {
-  const route = session.route;
-  if (route.root !== "file" || session.data.targetKind !== "parquetFile") return null;
-  const filePage = parquetRoutePage(route.file);
-  if (
-    !filePage
-    || (filePage.page !== "page"
-      && filePage.page !== "page-stored-payload")
-  ) return null;
-  return session.data.pages[parquetPageCollectionKey(
-    filePage.rowGroup,
-    filePage.column,
-  )]?.items.find((item) => item.ordinal === filePage.parquetPage) ?? null;
-}
-
 function chain(nodes: InspectionNavigationNode[]): InspectionNavigationNode[] {
   if (nodes.length < 2) return nodes;
   const [first, ...rest] = nodes;
@@ -2251,6 +2126,10 @@ function leaf(
   route: InspectionRoute,
 ): InspectionNavigationNode {
   return { id, label, route, children: [] };
+}
+
+function unsupportedFormatNavigation(targetKind: string): never {
+  throw new Error(`Selected frontend module does not project navigation for ${targetKind}`);
 }
 
 function ensureNavigationPath(
