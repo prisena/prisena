@@ -250,9 +250,8 @@ export function projectInspectionNavigation(
     }];
   }
 
-  const moduleNavigation = bundledFormatFrontendModule(
-    session.data.targetKind,
-  ).projectNavigation?.(session, labels);
+  const formatModule = bundledFormatFrontendModule(session.data.targetKind);
+  const moduleNavigation = formatModule.projectNavigation?.(session, labels);
   if (!moduleNavigation && session.data.targetKind === "orcFile") {
     throw new Error("Selected ORC frontend has no navigation projection");
   }
@@ -276,7 +275,7 @@ export function projectInspectionNavigation(
     leaf("revision", labels.revision, { root: "revision" }),
     ...(BUILD_QUERY ? [leaf("query", labels.query, { root: "query" })] : []),
   ];
-  return session.data.targetKind === "parquetFile"
+  return formatModule.projectNavigation !== undefined
     || session.data.targetKind === "paimonTable"
     ? filterManagedFormatNavigation(
         navigation,

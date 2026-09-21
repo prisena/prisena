@@ -1341,6 +1341,29 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(withSchema.map((row) => row.id)).toContain("orc-schema-node:1");
   });
 
+  test("filters standalone ORC navigation and lazy disclosure through its module capabilities", () => {
+    const admitted = createReducedFormatFrontendsForTest({
+      declared: ["orc.recognize", "orc.open", "orc.stripes"],
+    });
+    const current = orcSession({ page: "stripes" });
+    const navigation = projectInspectionNavigation(current, labels, admitted);
+    const file = navigation.find((node) => node.id === "file");
+    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
+    expect(file?.children.map((node) => node.id)).toEqual(["orc-stripes"]);
+
+    const outline = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "orc-stripes"]),
+      admitted,
+    );
+    expect(outline.map((row) => row.id)).not.toContain("orc-schema");
+    expect(outline.find((row) => row.id === "orc-stripe:0")).toMatchObject({
+      expandable: false,
+      loadOnExpand: undefined,
+    });
+  });
+
   test("opens a standalone ORC outline down to whichever level the Route names", () => {
     expect(inspectionOutlineAncestorIds(orcSession({ page: "stripes" })))
       .toEqual(["file"]);

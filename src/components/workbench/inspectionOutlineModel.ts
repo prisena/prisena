@@ -61,7 +61,6 @@ import {
   appendPaimonAvroOutline,
   appendPaimonOrcOutline,
   appendStandaloneAvroOutline,
-  appendStandaloneOrcOutline,
 } from "./paimonOutlineStructureModel";
 import { structureWindowRows } from "../../workbench/inspectionPaging";
 import {
@@ -228,33 +227,9 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (session.data.targetKind === "orcFile") {
-    // The file node, then ORC's own address tree under it — the same tree a
-    // Paimon-owned child gets. This used to project the navigation trace
-    // instead, so Stripes listed nothing until a table drill had already put
-    // the Route inside a Stripe: the outline could only show where the reader
-    // had been, never where they could go.
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
-      if (node.id !== "file") {
-        appendNavigationNode(node, 0, expandedIds, append);
-        continue;
-      }
-      append(node.id, node.label, node.route, 0, true);
-      if (!expandedIds.has(node.id)) continue;
-      appendStandaloneOrcOutline({
-        data: session.data,
-        depth: 1,
-        expandedIds,
-        labels,
-        currentKey,
-        rows,
-      });
-    }
-    return rows;
-  }
   if (session.data.targetKind === "avroFile") {
-    // See the ORC branch above: the tree belongs to the format, not to the tab
-    // the file happened to be opened from.
+    // The tree belongs to the format, not to the tab the file happened to be
+    // opened from. ORC now supplies the same shape through its module hook.
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       if (node.id !== "file") {
         appendNavigationNode(node, 0, expandedIds, append);
@@ -329,8 +304,11 @@ export function projectInspectionOutline(
       formatCapabilities,
     );
   }
-  if (session.data.targetKind === "parquetFile") {
-    throw new Error("Selected Parquet frontend has no full Outline projection");
+  if (
+    session.data.targetKind === "parquetFile"
+    || session.data.targetKind === "orcFile"
+  ) {
+    throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
   }
   return rows;
 }
@@ -351,7 +329,8 @@ function admitManagedOutlineRows(
   formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
   const targetKind = session.data.targetKind;
-  if (targetKind !== "parquetFile" && targetKind !== "paimonTable") return rows;
+  const moduleOwnsOutline = bundledFormatFrontendModule(targetKind).projectOutline !== undefined;
+  if (!moduleOwnsOutline && targetKind !== "paimonTable") return rows;
 
   const roots: OutlineRowTreeNode[] = [];
   const stack: OutlineRowTreeNode[] = [];
@@ -583,28 +562,6 @@ export function inspectionOutlineAncestorIds(
 ): readonly string[] {
   if (session.tab.kind === "run") {
     return session.route.root === "run" ? ["run"] : [];
-  }
-  if (session.data.targetKind === "orcFile") {
-    if (session.route.root !== "file" || session.route.file.kind !== "orcFile") return [];
-    const page = session.route.file.page;
-    if (page.page === "overview") return [];
-    if (page.page === "schema" || page.page === "stripes") return ["file"];
-    // The Outline is a full address tree now, so a Route inside a Stripe opens
-    // the whole chain down to it rather than stopping at the listing.
-    const ancestors = ["file", "orc-stripes", `orc-stripe:${page.stripe}`];
-    if (page.page === "stripe") return ["file", "orc-stripes"];
-    if (page.page === "column" || page.page === "stripe-streams") return ancestors;
-    const stream = Object.values(session.data.streams)
-      .flatMap((window) => window.items)
-      .find((candidate) => (
-        candidate.stripeOrdinal === page.stripe
-        && candidate.streamOrdinal === page.stream
-      ));
-    if (stream) ancestors.push(`orc-column:${page.stripe}:${stream.columnId}`);
-    if (page.page === "stream-stored-payload" || page.page === "stream-entries") {
-      ancestors.push(`orc-stream:${page.stripe}:${page.stream}`);
-    }
-    return ancestors;
   }
   if (session.data.targetKind === "avroFile") {
     if (session.route.root !== "file" || session.route.file.kind !== "avroFile") return [];

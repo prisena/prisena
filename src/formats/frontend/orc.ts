@@ -8,6 +8,12 @@ import { OrcFileRouteView } from "../../components/orc/OrcFileRouteView";
 import { projectOrcNavigation } from "./orcNavigation";
 import { projectOrcBreadcrumbs } from "./orcBreadcrumbs";
 import {
+  orcOutlineAncestorIds,
+  orcOutlineLoadIsAvailable,
+  orcOutlineRouteAllowsExpansion,
+  projectOrcOutline,
+} from "./orcOutline";
+import {
   FormatFrontendError,
   freezeRouteProjection,
   notApplicableFormatNativeAction,
@@ -149,5 +155,9 @@ export const orcFrontendModule: FormatFrontendModule = Object.freeze({
     };
   },
   projectNavigation: projectOrcNavigation,
+  projectOutline: projectOrcOutline,
+  outlineAncestorIds: orcOutlineAncestorIds,
+  outlineLoadIsAvailable: orcOutlineLoadIsAvailable,
+  outlineRouteAllowsExpansion: orcOutlineRouteAllowsExpansion,
   projectBreadcrumbs: projectOrcBreadcrumbs,
 });
