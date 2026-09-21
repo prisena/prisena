@@ -1,23 +1,34 @@
 import { createElement } from "react";
-import type { ParquetFileRoute, ParquetInspectorData } from "../../types";
+import type { FileRoute, ParquetFileRoute, ParquetInspectorData } from "../../types";
+import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { projectParquetNavigation } from "./parquetNavigation";
 import { projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import {
+  projectParquetPageIntrospect,
+  projectParquetPreview,
+  projectParquetQuickLook,
+} from "./parquetActions";
+import { createParquetSessionIO } from "./parquetSessionIO";
+import {
   FormatFrontendError,
   freezeRouteProjection,
-  notApplicableFormatNativeAction,
-  projectFormatNativeAction,
   projectedFunction,
   type FormatCapabilities,
   type FormatFrontendModule,
   type FormatFilePresentationInput,
+  type FormatPreviewReadInput,
   type FormatSessionDataProjectionInput,
-  type FormatNativeActionProjection,
   type ParquetFunctionId,
 } from "./types";
+
+export {
+  projectParquetPageIntrospect,
+  projectParquetPreview,
+  projectParquetQuickLook,
+} from "./parquetActions";
 
 export const PARQUET_FUNCTION_IDS = Object.freeze([
   "parquet.recognize",
@@ -44,51 +55,6 @@ function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
     case "page": return "parquet.pages";
     case "page-stored-payload": return "parquet.page-introspect";
   }
-}
-
-/** Explicit Page Introspect for a standalone Parquet Session. */
-export function projectParquetPageIntrospect(
-  capabilities: FormatCapabilities,
-  route: ParquetFileRoute,
-): FormatNativeActionProjection<"pageIntrospect"> {
-  if (route.page !== "page") {
-    return notApplicableFormatNativeAction("parquetFile", "pageIntrospect");
-  }
-  return projectFormatNativeAction(
-    capabilities,
-    "parquetFile",
-    "pageIntrospect",
-    "parquet.page-introspect",
-  );
-}
-
-/** Every standalone Parquet structural Route retains a bounded Preview scope. */
-export function projectParquetPreview(
-  capabilities: FormatCapabilities,
-  _route: ParquetFileRoute,
-): FormatNativeActionProjection<"preview"> {
-  return projectFormatNativeAction(
-    capabilities,
-    "parquetFile",
-    "preview",
-    "parquet.preview",
-  );
-}
-
-/** Use the existing format-native subject mapper as the applicability owner. */
-export function projectParquetQuickLook(
-  capabilities: FormatCapabilities,
-  route: ParquetFileRoute,
-): FormatNativeActionProjection<"quickLook"> {
-  if (parquetQuickLookSubject(route) === null) {
-    return notApplicableFormatNativeAction("parquetFile", "quickLook");
-  }
-  return projectFormatNativeAction(
-    capabilities,
-    "parquetFile",
-    "quickLook",
-    "parquet.quick-look",
-  );
 }
 
 export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
@@ -164,6 +130,45 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       query: input.query,
     };
   },
+  projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet Preview cannot project another format's File Route",
+      );
+    }
+    return projectParquetPreview(capabilities, route.page);
+  },
+  readPreview(input: FormatPreviewReadInput) {
+    if (input.route.kind !== "parquetFile" || input.scope.kind === "paimon") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Parquet Preview cannot read another format's scope",
+      );
+    }
+    return inspectorApi.previewParquetData(
+      input.sessionId,
+      input.scope,
+      input.offset,
+      input.limit,
+    );
+  },
+  projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet Quick Look cannot project another format's File Route",
+      );
+    }
+    const subject = parquetQuickLookSubject(route.page);
+    return Object.freeze({
+      action: projectParquetQuickLook(capabilities, route.page),
+      request: subject === null
+        ? null
+        : Object.freeze({ subject, detail: "folded" as const }),
+    });
+  },
+  createSessionIO: createParquetSessionIO,
   projectNavigation: projectParquetNavigation,
   projectBreadcrumbs: projectParquetBreadcrumbs,
 });

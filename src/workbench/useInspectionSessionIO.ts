@@ -1,5 +1,14 @@
 import { useMemo, useRef, type RefObject } from "react";
-import { BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../buildSelection";
+import {
+  BUILD_FORMAT_AVRO,
+  BUILD_FORMAT_CSV,
+  BUILD_FORMAT_DELTA,
+  BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_ICEBERG,
+  BUILD_FORMAT_ORC,
+  BUILD_FORMAT_PAIMON,
+  BUILD_FORMAT_PARQUET,
+} from "../buildSelection";
 import { inspectorApi } from "../api";
 import { deltaPageKindFromParentReference } from "../api/deltaDecode";
 import { quickLookKey } from "../api/quickLookDecode";
@@ -18,6 +27,7 @@ import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet"
 import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
 import {
+  bundledFormatFrontendModule,
   FormatFrontendError,
   projectPaimonAvroBlockDetail,
   projectPaimonOrcStreamIntrospect,
@@ -26,15 +36,17 @@ import {
   projectPaimonQuickLook,
   paimonAccountFunctionId,
   paimonChildStructureAdmission,
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook,
   resolveRetainedPaimonChildFormat,
   type FormatCapabilities,
   type FormatNativeActionProjection,
+  type FormatSessionIORuntime,
   type PaimonChildStructureFunctionId,
   type PaimonTableAccountFunctionId,
 } from "../formats/frontend";
+import {
+  createParquetSessionIO,
+  type ParquetSessionIO,
+} from "../formats/frontend/parquetSessionIO";
 import type {
   InspectionRoute,
   IcebergPageRequest,
@@ -60,7 +72,6 @@ import {
   hudiPageRequestForRoute,
   inspectionRouteKey,
   paimonAccountRequestForRoute,
-  parquetRoutePage,
 } from "./inspectionRoute";
 import {
   PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
@@ -97,6 +108,15 @@ type PaimonTableRuntimeFunctionId =
   | "paimon.snapshot"
   | "paimon.schema"
   | PaimonTableAccountFunctionId;
+
+const EMPTY_PARQUET_SESSION_IO: ParquetSessionIO = Object.freeze({
+  loadRowGroupPage: async () => {},
+  loadColumnChunkPage: async () => {},
+  loadParquetPagePage: async () => {},
+  loadParquetPageDetail: async () => {},
+  ensureRouteData: async () => {},
+  initializeSession: async () => {},
+});
 
 /** Matches the backend's own manifest and entry page defaults. */
 
@@ -181,29 +201,6 @@ function requireProjectedFormatRoute(
     formatFunctions,
     formatFunctions.projectRoute(route.file).required.functionId,
   );
-}
-
-function requireParquetStructureForSession(
-  formatFunctions: FormatCapabilities,
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  standaloneFunctionId:
-    | "parquet.row-groups"
-    | "parquet.column-chunks"
-    | "parquet.pages",
-): boolean {
-  const session = getSessionState(state, sessionId);
-  if (!session || !sessionIsLive(session)) return false;
-  if (session.overview.targetKind === "parquetFile") {
-    return requireSelectedFormatFunction(formatFunctions, standaloneFunctionId);
-  }
-  if (BUILD_FORMAT_PAIMON && session.overview.targetKind === "paimonTable") {
-    return requireSelectedFormatFunction(
-      formatFunctions,
-      "paimon.child.parquet.structure",
-    );
-  }
-  return true;
 }
 
 function requirePaimonChildStructureForSession(
@@ -389,6 +386,19 @@ function createInspectionSessionIOCallbacks({
    * File Reference it carries back so both halves of the key are minted once.
    */
   const ensureQuickLook = async (sessionId: string, route: InspectionRoute) => {
+    if (route.root === "file") {
+      const projected = bundledFormatFrontendModule(
+        route.file.kind,
+      ).projectQuickLook?.(route.file, formatFunctions);
+      if (projected) {
+        if (!requireProjectedFormatAction(formatFunctions, projected.action)) {
+          return Promise.resolve();
+        }
+        return projected.request
+          ? loadQuickLook(sessionId, projected.request, projected.fileReference)
+          : Promise.resolve();
+      }
+    }
     if (BUILD_FORMAT_PAIMON && route.root === "file" && route.file.kind === "paimonTable") {
       if (!requireProjectedFormatAction(
         formatFunctions,
@@ -462,14 +472,6 @@ function createInspectionSessionIOCallbacks({
         { subject: csvQuickLookSubject(route.file.page), detail: "folded" },
       );
     }
-    if (
-      route.root === "file"
-      && route.file.kind === "parquetFile"
-      && !requireProjectedFormatAction(
-        formatFunctions,
-        projectParquetQuickLook(formatFunctions, route.file.page),
-      )
-    ) return Promise.resolve();
     const page = addressedParquetPage(route);
     if (!page) return Promise.resolve();
     const subject = parquetQuickLookSubject(page);
@@ -1169,6 +1171,63 @@ function createInspectionSessionIOCallbacks({
       : false;
   };
 
+  const parquetIORuntime: FormatSessionIORuntime = {
+    getWorkspace: () => workspaceRef.current,
+    dispatch,
+    formatFunctions,
+    metadataRequests,
+    nextMetadataRequestId: () => `metadata-${++sequences.metadata}`,
+    nextDetailRequestId: () => `page-detail-${++sequences.pageDetail}`,
+    routeIsOpen: (sessionId, route) => inspectionRouteIsOpen(
+      workspaceRef.current,
+      sessionId,
+      route,
+    ),
+    ensureQuickLook,
+    admitPrivateFileReference: (sessionId, fileReference) => admitPaimonChildReference(
+      sessionId,
+      fileReference,
+      "parquet",
+    ),
+    admitNestedDetail: (sessionId, route) => {
+      if (
+        !BUILD_FORMAT_PAIMON
+        || route.root !== "file"
+        || route.file.kind !== "paimonTable"
+        || route.file.page.page !== "data-file"
+      ) return Promise.resolve(true);
+      if (!requireProjectedFormatAction(
+        formatFunctions,
+        projectPaimonParquetPageIntrospect(formatFunctions, route.file.page),
+      )) return Promise.resolve(false);
+      return admitPaimonChildSource(
+        sessionId,
+        route.file.page,
+        "parquet",
+      );
+    },
+  };
+  const selectedParquetIO = BUILD_FORMAT_PARQUET
+    ? bundledFormatFrontendModule("parquetFile").createSessionIO?.(parquetIORuntime)
+    : undefined;
+  const privateParquetIO = !selectedParquetIO && (
+    BUILD_FORMAT_PAIMON
+    || BUILD_FORMAT_ICEBERG
+    || BUILD_FORMAT_DELTA
+    || BUILD_FORMAT_HUDI
+  )
+    ? createParquetSessionIO(parquetIORuntime)
+    : undefined;
+  const parquetIO = (selectedParquetIO
+    ?? privateParquetIO
+    ?? EMPTY_PARQUET_SESSION_IO) as ParquetSessionIO;
+  const {
+    loadRowGroupPage,
+    loadColumnChunkPage,
+    loadParquetPagePage,
+    loadParquetPageDetail,
+  } = parquetIO;
+
   const findPaimonDataFileIdentityPage = (
     sessionId: string,
     dataFileIdentityReference: string,
@@ -1533,81 +1592,6 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
-  const loadRowGroupPage = async (
-    sessionId: string,
-    offset: number,
-    fileReference?: string,
-  ) => {
-    if (!requireParquetStructureForSession(
-      formatFunctions,
-      workspaceRef.current,
-      sessionId,
-      "parquet.row-groups",
-    )) return Promise.resolve();
-    if (!await admitPaimonChildReference(
-      sessionId,
-      fileReference,
-      "parquet",
-    )) return;
-    const subjectKey = parquetSubjectKey(fileReference);
-    const key = metadataRequestKey(
-      "rowGroups",
-      sessionId,
-      subjectKey,
-      offset,
-      structureWindowRows(),
-    );
-    return metadataRequests.run(
-      sessionId,
-      key,
-      () => {
-        const pending = getSessionState(workspaceRef.current, sessionId)
-          ?.pendingMetadata;
-        return pending?.kind === "rowGroups"
-          && pending.subjectKey === subjectKey
-          && pending.offset === offset
-          && pending.limit === structureWindowRows();
-      },
-      async () => {
-        sequences.metadata += 1;
-        const requestId = `metadata-${sequences.metadata}`;
-        if (!dispatch({
-          type: "metadata/row-groups-started",
-          sessionId,
-          requestId,
-          subjectKey,
-          offset,
-          limit: structureWindowRows(),
-        })) return;
-        try {
-          const page = await inspectorApi.getRowGroups(
-            sessionId,
-            offset,
-            structureWindowRows(),
-            fileReference,
-          );
-          dispatch({
-            type: "metadata/row-groups-loaded",
-            sessionId,
-            requestId,
-            subjectKey,
-            page,
-          });
-        } catch (error) {
-          dispatch({
-            type: "metadata/row-groups-failed",
-            sessionId,
-            requestId,
-            subjectKey,
-            offset,
-            limit: structureWindowRows(),
-            error: errorMessage(error),
-          });
-        }
-      },
-    );
-  };
-
   const loadPaimonOutlineStructure = async (
     sessionId: string,
     request: PaimonOutlineStructureRequest,
@@ -1910,288 +1894,6 @@ function createInspectionSessionIOCallbacks({
     );
   };
 
-  const loadColumnChunkPage = async (
-    sessionId: string,
-    rowGroup: number,
-    offset: number,
-    fileReference?: string,
-    owner: "route" | "outline" = "route",
-  ) => {
-    if (!requireParquetStructureForSession(
-      formatFunctions,
-      workspaceRef.current,
-      sessionId,
-      "parquet.column-chunks",
-    )) return Promise.resolve();
-    if (!await admitPaimonChildReference(
-      sessionId,
-      fileReference,
-      "parquet",
-    )) return;
-    const subjectKey = parquetSubjectKey(fileReference);
-    const routeOwned = owner === "route";
-    if (
-      !routeOwned
-      && getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
-        !== subjectKey
-    ) return Promise.resolve();
-    const key = metadataRequestKey(
-      routeOwned ? "columnChunks" : "outlineColumnChunks",
-      sessionId,
-      subjectKey,
-      rowGroup,
-      offset,
-      structureWindowRows(),
-    );
-    return metadataRequests.run(
-      routeOwned ? sessionId : `${sessionId}:outline-columns`,
-      key,
-      () => {
-        const session = getSessionState(workspaceRef.current, sessionId);
-        if (routeOwned) {
-          const pending = session?.pendingMetadata;
-          return pending?.kind === "columnChunks"
-            && pending.subjectKey === subjectKey
-            && pending.rowGroup === rowGroup
-            && pending.offset === offset
-            && pending.limit === structureWindowRows();
-        }
-        const pending = session?.pendingOutlineColumn;
-        return pending?.subjectKey === subjectKey
-          && pending.rowGroup === rowGroup
-          && pending.offset === offset
-          && pending.limit === structureWindowRows();
-      },
-      async () => {
-        if (
-          !routeOwned
-          && getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
-            !== subjectKey
-        ) return;
-        sequences.metadata += 1;
-        const requestId = `metadata-${sequences.metadata}`;
-        const started = dispatch(routeOwned
-          ? {
-              type: "metadata/column-chunks-started",
-              sessionId,
-              requestId,
-              subjectKey,
-              rowGroup,
-              offset,
-              limit: structureWindowRows(),
-            }
-          : {
-              type: "metadata/outline-column-chunks-started",
-              sessionId,
-              requestId,
-              subjectKey,
-              rowGroup,
-              offset,
-              limit: structureWindowRows(),
-            });
-        if (!started) return;
-        try {
-          const page = await inspectorApi.getColumnChunks(
-            sessionId,
-            rowGroup,
-            offset,
-            structureWindowRows(),
-            fileReference,
-          );
-          dispatch(routeOwned
-            ? {
-                type: "metadata/column-chunks-loaded",
-                sessionId,
-                requestId,
-                subjectKey,
-                rowGroup,
-                page,
-              }
-            : {
-                type: "metadata/outline-column-chunks-loaded",
-                sessionId,
-                requestId,
-                subjectKey,
-                rowGroup,
-                page,
-              });
-        } catch (error) {
-          dispatch(routeOwned
-            ? {
-                type: "metadata/column-chunks-failed",
-                sessionId,
-                requestId,
-                subjectKey,
-                rowGroup,
-                offset,
-                limit: structureWindowRows(),
-                error: errorMessage(error),
-              }
-            : {
-                type: "metadata/outline-column-chunks-failed",
-                sessionId,
-                requestId,
-                subjectKey,
-                rowGroup,
-                offset,
-                limit: structureWindowRows(),
-                error: errorMessage(error),
-              });
-        }
-      },
-    );
-  };
-
-  const loadParquetPagePage = async (
-    sessionId: string,
-    route: InspectionRoute,
-    rowGroup: number,
-    column: number,
-    offset: number,
-    owner: "route" | "outline" = "route",
-  ) => {
-    if (!requireParquetStructureForSession(
-      formatFunctions,
-      workspaceRef.current,
-      sessionId,
-      "parquet.pages",
-    )) return Promise.resolve();
-    const fileReference = addressedFileReference(route);
-    if (!await admitPaimonChildReference(
-      sessionId,
-      fileReference,
-      "parquet",
-    )) return;
-    const subjectKey = parquetSubjectKey(fileReference);
-    const routeOwned = owner === "route";
-    if (
-      routeOwned
-        ? !inspectionRouteIsOpen(workspaceRef.current, sessionId, route)
-        : getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
-            !== subjectKey
-    ) {
-      return Promise.resolve();
-    }
-    const key = metadataRequestKey(
-      routeOwned ? "pages" : "outlinePages",
-      sessionId,
-      subjectKey,
-      routeOwned ? inspectionRouteKey(route) : undefined,
-      rowGroup,
-      column,
-      offset,
-      structureWindowRows(),
-    );
-    const routeKey = inspectionRouteKey(route);
-    return metadataRequests.run(
-      routeOwned ? sessionId : `${sessionId}:outline`,
-      key,
-      () => {
-        const session = getSessionState(workspaceRef.current, sessionId);
-        if (routeOwned) {
-          const pending = session?.pendingMetadata;
-          return pending?.kind === "pages"
-            && inspectionRouteKey(pending.route) === routeKey
-            && pending.rowGroup === rowGroup
-            && pending.column === column
-            && pending.offset === offset
-            && pending.limit === structureWindowRows();
-        }
-        const pending = session?.pendingOutlinePage;
-        return pending?.subjectKey === subjectKey
-          && pending.rowGroup === rowGroup
-          && pending.column === column
-          && pending.offset === offset
-          && pending.limit === structureWindowRows();
-      },
-      async () => {
-        if (
-          routeOwned
-            ? !inspectionRouteIsOpen(workspaceRef.current, sessionId, route)
-            : getSessionState(workspaceRef.current, sessionId)?.metadata.parquetSubjectKey
-                !== subjectKey
-        ) return;
-        sequences.metadata += 1;
-        const requestId = `metadata-${sequences.metadata}`;
-        const started = routeOwned
-          ? dispatch({
-              type: "metadata/pages-started",
-              sessionId,
-              route,
-              requestId,
-              rowGroup,
-              column,
-              offset,
-              limit: structureWindowRows(),
-            })
-          : dispatch({
-              type: "metadata/outline-pages-started",
-              sessionId,
-              requestId,
-              subjectKey,
-              rowGroup,
-              column,
-              offset,
-              limit: structureWindowRows(),
-            });
-        if (!started) return;
-        try {
-          const page = await inspectorApi.getParquetPages(
-            sessionId,
-            rowGroup,
-            column,
-            offset,
-            structureWindowRows(),
-            fileReference,
-          );
-          if (routeOwned) {
-            dispatch({
-              type: "metadata/pages-loaded",
-              sessionId,
-              requestId,
-              route,
-              page,
-            });
-          } else {
-            dispatch({
-              type: "metadata/outline-pages-loaded",
-              sessionId,
-              requestId,
-              subjectKey,
-              page,
-            });
-          }
-        } catch (error) {
-          if (routeOwned) {
-            dispatch({
-              type: "metadata/pages-failed",
-              sessionId,
-              requestId,
-              route,
-              rowGroup,
-              column,
-              offset,
-              limit: structureWindowRows(),
-              error: errorMessage(error),
-            });
-          } else {
-            dispatch({
-              type: "metadata/outline-pages-failed",
-              sessionId,
-              requestId,
-              subjectKey,
-              rowGroup,
-              column,
-              offset,
-              limit: structureWindowRows(),
-              error: errorMessage(error),
-            });
-          }
-        }
-      },
-    );
-  };
-
   const loadPreview = async (
     sessionId: string,
     tabId: string,
@@ -2212,6 +1914,9 @@ function createInspectionSessionIOCallbacks({
       || session.pendingMetadata !== null
     ) return;
     const targetKind = session.overview.targetKind;
+    const previewModule = route.root === "file"
+      ? bundledFormatFrontendModule(route.file.kind)
+      : null;
     const fileReference = addressedFileReference(route);
     const scopeKey = inspectionPreviewScopeKey(scope, fileReference);
     if (inspectionPreviewScopeKeyForRoute(route) !== scopeKey) return;
@@ -2313,17 +2018,18 @@ function createInspectionSessionIOCallbacks({
       }
     }
 
-    const previewProjection = route.root !== "file"
+    const modulePreviewProjection = route.root === "file"
+      ? previewModule?.projectPreview?.(route.file, formatFunctions)
+      : undefined;
+    const previewProjection = modulePreviewProjection ?? (route.root !== "file"
       ? null
-      : route.file.kind === "parquetFile"
-        ? projectParquetPreview(formatFunctions, route.file.page)
-        : BUILD_FORMAT_PAIMON && route.file.kind === "paimonTable"
+      : BUILD_FORMAT_PAIMON && route.file.kind === "paimonTable"
           ? projectPaimonPreview(
               formatFunctions,
               route.file.page,
               resolvedPaimonChildFormat,
             )
-          : null;
+          : null);
     if (previewProjection?.kind === "function") {
       if (!requireProjectedFormatAction(formatFunctions, previewProjection)) return;
     } else if (previewProjection && previewProjection.kind !== "unresolved") {
@@ -2368,7 +2074,15 @@ function createInspectionSessionIOCallbacks({
       let tablePhysicalKind = (paimonPhysical ?? icebergPhysical)?.kind;
       if (resolvedPaimonChildFormat === "orc") tablePhysicalKind = "orcFile";
       else if (resolvedPaimonChildFormat === "avro") tablePhysicalKind = "avroFile";
-      const data = scope.kind === "paimon"
+      const data = previewModule?.readPreview && route.root === "file"
+        ? await previewModule.readPreview({
+            sessionId,
+            route: route.file,
+            scope,
+            offset,
+            limit: INLINE_PREVIEW_PAGE_SIZE,
+          })
+        : scope.kind === "paimon"
         ? await inspectorApi.previewPaimonRows(sessionId, scope.scope, offset, INLINE_PREVIEW_PAGE_SIZE)
         : targetKind === "orcFile" || tablePhysicalKind === "orcFile"
         ? await inspectorApi.previewOrcData(
@@ -2428,128 +2142,6 @@ function createInspectionSessionIOCallbacks({
         scopeKey,
         offset,
         limit: INLINE_PREVIEW_PAGE_SIZE,
-        error: errorMessage(error),
-      });
-    }
-  };
-
-  const loadParquetPageDetail = async (
-    sessionId: string,
-    tabId: string,
-    rowGroup: number,
-    column: number,
-    page: number,
-  ) => {
-    const tab = getTabState(workspaceRef.current, tabId);
-    if (tab?.kind !== "file" || tab.sessionId !== sessionId) return;
-    const routePage = addressedParquetPage(tab.route);
-    if (
-      routePage?.page !== "page"
-      || routePage.rowGroup !== rowGroup
-      || routePage.column !== column
-      || routePage.parquetPage !== page
-    ) return;
-    const introspect = tab.route.root === "file"
-      && tab.route.file.kind === "parquetFile"
-      ? projectParquetPageIntrospect(formatFunctions, tab.route.file.page)
-      : BUILD_FORMAT_PAIMON && tab.route.root === "file" && tab.route.file.kind === "paimonTable"
-        ? projectPaimonParquetPageIntrospect(formatFunctions, tab.route.file.page)
-        : null;
-    if (
-      introspect !== null
-      && !requireProjectedFormatAction(formatFunctions, introspect)
-    ) return;
-    if (
-      tab.route.root === "file"
-      && tab.route.file.kind === "paimonTable"
-      && tab.route.file.page.page === "data-file"
-      && !await admitPaimonChildSource(
-        sessionId,
-        tab.route.file.page,
-        "parquet",
-      )
-    ) return;
-    const fileReference = addressedFileReference(tab.route);
-    const subjectKey = parquetSubjectKey(fileReference);
-    const retained = tab.pageDetail;
-    if (
-      retained?.subjectKey === subjectKey
-      && retained.rowGroup === rowGroup
-      && retained.column === column
-      && retained.page === page
-    ) {
-      if (retained.loading) return;
-      if (retained.data !== null) {
-        // Re-activate the Tool without another native read. A fresh request ID
-        // is presentation-visible so clicking Introspect again can reveal the
-        // retained Physical entries after the user switched back to Preview.
-        sequences.pageDetail += 1;
-        const requestId = `page-detail-${sequences.pageDetail}`;
-        if (!dispatch({
-          type: "page-detail/started",
-          sessionId,
-          tabId,
-          requestId,
-          subjectKey,
-          rowGroup,
-          column,
-          page,
-        })) return;
-        dispatch({
-          type: "page-detail/loaded",
-          sessionId,
-          tabId,
-          requestId,
-          subjectKey,
-          rowGroup,
-          column,
-          page,
-          data: retained.data,
-        });
-        return;
-      }
-    }
-    sequences.pageDetail += 1;
-    const requestId = `page-detail-${sequences.pageDetail}`;
-    if (!dispatch({
-      type: "page-detail/started",
-      sessionId,
-      tabId,
-      requestId,
-      subjectKey,
-      rowGroup,
-      column,
-      page,
-    })) return;
-    try {
-      const data = await inspectorApi.getParquetPageDetail(
-        sessionId,
-        rowGroup,
-        column,
-        page,
-        fileReference,
-      );
-      dispatch({
-        type: "page-detail/loaded",
-        sessionId,
-        tabId,
-        requestId,
-        subjectKey,
-        rowGroup,
-        column,
-        page,
-        data,
-      });
-    } catch (error) {
-      dispatch({
-        type: "page-detail/failed",
-        sessionId,
-        tabId,
-        requestId,
-        subjectKey,
-        rowGroup,
-        column,
-        page,
         error: errorMessage(error),
       });
     }
@@ -2618,6 +2210,10 @@ function createInspectionSessionIOCallbacks({
     route: InspectionRoute,
   ) => {
     if (route.root !== "file") return;
+    if (route.file.kind === "parquetFile") {
+      await parquetIO.ensureRouteData(sessionId, route);
+      return;
+    }
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
     if (!requireProjectedFormatRoute(formatFunctions, route)) return;
     // Before the level windows, because the picture is what the page states
@@ -3168,12 +2764,14 @@ function createInspectionSessionIOCallbacks({
     // initialisation down the wrong path and leave the target looking empty.
     const targetKind = getSessionState(workspaceRef.current, sessionId)
       ?.overview.targetKind;
+    if (targetKind === "parquetFile") {
+      await parquetIO.initializeSession(sessionId, route);
+      return;
+    }
     if (
       route.root === "file"
-      && (
-        (targetKind === "parquetFile" && route.file.kind === "parquetFile")
-        || (targetKind === "paimonTable" && route.file.kind === "paimonTable")
-      )
+      && targetKind === "paimonTable"
+      && route.file.kind === "paimonTable"
       && !requireProjectedFormatRoute(formatFunctions, route)
     ) return;
     if (targetKind === "paimonTable") {
@@ -3208,57 +2806,6 @@ function createInspectionSessionIOCallbacks({
       // format: the Route first, the page only for what the Route never saw.
       await ensureQuickLook(sessionId, route);
       return;
-    }
-    // A Parquet Session fills its own windows below instead of going through
-    // `ensureRouteData`, so the opening Route's picture is asked for here.
-    await ensureQuickLook(sessionId, route);
-    if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
-    const filePage = route.root === "file" ? parquetRoutePage(route.file) : null;
-    const rowGroup = filePage
-      && (
-        filePage.page === "row-group"
-          || filePage.page === "column-chunk"
-          || filePage.page === "page"
-          || filePage.page === "page-stored-payload"
-      )
-      ? filePage.rowGroup
-      : 0;
-    const offset = Math.floor(rowGroup / structureWindowRows())
-      * structureWindowRows();
-    await loadRowGroupPage(sessionId, offset);
-    if (
-      !filePage
-      || (
-        filePage.page !== "row-group"
-        && filePage.page !== "column-chunk"
-        && filePage.page !== "page"
-        && filePage.page !== "page-stored-payload"
-      )
-    ) return;
-    const columnOffset = filePage.page === "column-chunk"
-      || filePage.page === "page"
-      || filePage.page === "page-stored-payload"
-      ? Math.floor(filePage.column / structureWindowRows())
-        * structureWindowRows()
-      : 0;
-    await loadColumnChunkPage(sessionId, filePage.rowGroup, columnOffset);
-    if (
-      filePage.page === "column-chunk"
-      || filePage.page === "page"
-      || filePage.page === "page-stored-payload"
-    ) {
-      const pageOffset = filePage.page === "page"
-        || filePage.page === "page-stored-payload"
-        ? Math.floor(filePage.parquetPage / structureWindowRows())
-          * structureWindowRows()
-        : 0;
-      await loadParquetPagePage(
-        sessionId,
-        route,
-        filePage.rowGroup,
-        filePage.column,
-        pageOffset,
-      );
     }
   };
 

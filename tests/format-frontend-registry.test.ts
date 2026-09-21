@@ -121,10 +121,18 @@ describe("format frontend registry", () => {
     expect(BUNDLED_FORMAT_FRONTEND_MODULES).toHaveLength(8);
     expect(bundledFormatFrontendModule("parquetFile").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectData).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectQuickLook).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectData).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").readPreview).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeUndefined();
     for (const module of modules.values()) {
@@ -169,7 +177,14 @@ describe("format frontend registry", () => {
       invalidDataProjection,
     ]))).toBe("invalidModule");
 
-    for (const property of ["projectNavigation", "projectBreadcrumbs"] as const) {
+    for (const property of [
+      "projectPreview",
+      "readPreview",
+      "projectQuickLook",
+      "createSessionIO",
+      "projectNavigation",
+      "projectBreadcrumbs",
+    ] as const) {
       const invalidProjection = {
         ...parquetFrontendModule,
         [property]: "not-a-projector",

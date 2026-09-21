@@ -16,10 +16,11 @@ generate native/frontend composition; the shared Workbench will retain its
 existing Window, Tab, Tool, Query/Run and authority responsibilities.
 
 The source-manifest/generation foundation is implemented in the working tree.
-Standalone Parquet File pages now render through the format module interface.
-Parquet Session data, Outline and Breadcrumb projections are module-owned too.
-Current shared I/O/generator switches and the remaining format page/state/
-navigation branches remain, and the default is still Parquet.
+Standalone Parquet File pages, Session data, Preview/Quick Look, structure and
+Page Detail I/O, initialization, Outline and Breadcrumb projections now cross
+the format module interface. Current shared action/generator switches and the
+remaining format page/state/navigation/I/O branches remain, and the default is
+still Parquet.
 No runtime plugin loader or universal evidence DTO is introduced by the design.
 
 ## Accepted Format Worker redirect
