@@ -146,10 +146,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").projectOutline).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").outlineAncestorIds).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectOutline).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").outlineAncestorIds).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())

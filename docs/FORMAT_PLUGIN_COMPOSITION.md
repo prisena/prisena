@@ -15,9 +15,9 @@
 > cross it too. Action binding, Tool capability, Quick Access labels and Query
 > draft now cross it as well. A separate generated Parquet Generator entry owns
 > its selected options. The standalone ORC renderer, Session data, Quick
-> Navigation and Breadcrumb projection now use the same module seam; its I/O,
-> actions, Tools and full Outline remain in migration. Other formats and V4
-> proof remain pending.
+> Navigation, Breadcrumb and bounded full-Outline projection now use the same
+> module seam; its I/O, actions and Tools remain in migration. Other formats
+> and V4 proof remain pending.
 
 ## Outcome and scope
 
