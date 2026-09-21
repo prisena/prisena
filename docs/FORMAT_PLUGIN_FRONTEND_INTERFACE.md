@@ -1,5 +1,11 @@
 # Format-native frontend registration and live availability
 
+> **Default product:** Parquet inspection, Query and generation are enabled.
+> Other formats are under development and excluded from default registrations
+> ([ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)). Ordinary
+> browser previews read the same default configuration as the native build;
+> the full managed catalog remains the development contract vocabulary.
+
 > [!IMPORTANT]
 > **Native directory and frontend implemented; product cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).** The

@@ -1,4 +1,4 @@
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON, BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergPage,
   IcebergPageRequest,
@@ -222,7 +222,7 @@ export function projectQuickInspectionNavigation(
     labels,
     formatCapabilities,
   ));
-  if (session.data.targetKind !== "paimonTable") return items;
+  if (!BUILD_FORMAT_PAIMON || session.data.targetKind !== "paimonTable") return items;
   const activeRouteKey = inspectionRouteKey(session.route);
   return items.filter((item) => (
     isStablePaimonNavigationId(item.id)
@@ -252,7 +252,7 @@ export function projectInspectionNavigation(
     }];
   }
 
-  const file = session.data.targetKind === "paimonTable"
+  const file = BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
     : BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable"
       ? projectIcebergFile(session, labels)

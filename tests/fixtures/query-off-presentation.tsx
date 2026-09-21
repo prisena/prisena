@@ -40,7 +40,7 @@ const welcome = render(<WorkspaceWelcome busy={false}
   onOpenPaimonTable={noop} onOpenIcebergTable={noop} onOpenDeltaTable={noop}
   onOpenHudiTable={noop} onOpenWorkspaceRoot={noop} onOpenConnection={noop}
 />);
-assert.match(welcome, /Open a format listed below/);
+assert.match(welcome, /Open a supported file to inspect its structure and data/);
 assert.match(welcome, /Paimon table/);
 if (paimonOnly) {
   assert.doesNotMatch(welcome, /Parquet file|Iceberg table|Delta Lake table|Apache Hudi table/);

@@ -1,6 +1,7 @@
 /**
  * The build plan supplies these constants to Vite. Bun's direct test runner
- * does not, so its default is the complete application configuration.
+ * does not, so tests exercise the complete development format catalog.
+ * Vite (including browser preview) reads the repository build configuration.
  * Keep the full domain types independent of this selected application shape.
  */
 declare const __PRISENA_FORMAT_PARQUET__: boolean;

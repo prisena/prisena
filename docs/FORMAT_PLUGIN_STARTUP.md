@@ -23,6 +23,11 @@ for staging/package assembly.
 
 ## Build-selected application inventory
 
+The default inventory declares only Parquet inspection, Query and Generate
+under [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md).
+Other formats are under development and enter an inventory only through an
+explicit build configuration.
+
 The Application Build Plan produces one platform-specific inventory with one
 production Default Format Worker in this effort. It declares exactly the
 selected formats and Functions, launch policy, expected Worker Package identity and

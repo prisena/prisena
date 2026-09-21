@@ -1,3 +1,4 @@
+import { BUILD_FORMAT_PAIMON } from "../buildSelection";
 /**
  * The strict decoder for one Quick Look Account (ADR-0087).
  *
@@ -204,14 +205,17 @@ function enumValue<T extends string>(
 }
 
 function partitionReference(value: unknown): PaimonPartitionReference {
+  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
   return normalizePaimonReference(value, "partition");
 }
 
 function bucketReference(value: unknown): PaimonBucketCoordinateReference {
+  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
   return normalizePaimonReference(value, "bucket-coordinate");
 }
 
 function dataFileReference(value: unknown): PaimonDataFileIdentityReference {
+  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
   return normalizePaimonReference(value, "data-file-identity");
 }
 

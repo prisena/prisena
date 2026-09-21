@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
-  BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG,
+  BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON,
   BUILD_GENERATOR, isBuiltInspectionFormat,
 } from "../buildSelection";
 import {
@@ -1312,6 +1312,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     // ----- Paimon ------------------------------------------------------------
 
     async getPaimonManifests(sessionId: string, offset: number, limit: number): Promise<PaimonManifestPage> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       requiredNonNegativeInteger(offset, "requested manifest window offset");
       const owner = paimonSession(sessionId);
       return read(owner, "paimon.manifests", { view: "summaries", offset, limit },
@@ -1319,6 +1320,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getPaimonManifestEntries(sessionId: string, manifest: string, offset: number, limit: number): Promise<PaimonManifestEntryPage> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       requiredNonNegativeInteger(offset, "requested manifest entry window offset");
       const owner = paimonSession(sessionId);
       return read(owner, "paimon.manifests", { view: "entries", manifestReference: manifest, offset, limit }, (value) => {
@@ -1335,11 +1337,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getPaimonCurrentRevisionAccount(sessionId: string): Promise<PaimonCurrentRevisionRoot> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       const owner = paimonSession(sessionId);
       return read(owner, "paimon.snapshot", {}, (value) => normalizePaimonCurrentRevisionRoot(record(value).currentRevision, "native"));
     },
 
     async getPaimonAccountPage(sessionId: string, request: PaimonAccountPageRequest): Promise<PaimonAccountPage> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       validatePaimonAccountPageRequest(request);
       const owner = paimonSession(sessionId);
       const route = paimonPageRoute(request.kind);
@@ -1350,6 +1354,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async locatePaimonAccountItem(sessionId: string, request: PaimonAccountItemLocationRequest): Promise<PaimonAccountPage> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       validatePaimonAccountItemLocationRequest(request);
       const owner = paimonSession(sessionId);
       const route = paimonPageRoute(request.kind);
@@ -1360,6 +1365,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async getPaimonRetainedValue(sessionId: string, retainedValueReference: string, offset = 0, limit = 0): Promise<PaimonRetainedValueWindow> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       requiredNonNegativeInteger(offset, "requested retained-value offset");
       requiredNonNegativeInteger(limit, "requested retained-value limit");
       normalizePaimonReference(retainedValueReference, "retained-value");
@@ -1369,6 +1375,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async previewPaimonRows(sessionId: string, scope: PaimonPreviewScope, offset: number, limit: number): Promise<InspectionDataPreview> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       requiredNonNegativeInteger(offset, "Paimon Preview offset");
       if (offset > MAX_PAIMON_PREVIEW_OFFSET) throw new Error("Paimon Preview offset exceeds 500; use Query");
       const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "Paimon Preview limit");
@@ -1381,6 +1388,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async previewPaimonFileRows(sessionId: string, fileReference: string, offset: number, limit: number): Promise<InspectionDataPreview> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       requiredNonNegativeInteger(offset, "requested preview offset");
       const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "requested preview limit");
       const owner = paimonSession(sessionId);
@@ -1389,6 +1397,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async openPaimonDataFileAsTarget(sessionId: string, fileReference: string, openRequestId: string): Promise<FileOverview> {
+      if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
       const owner = paimonSession(sessionId);
       return openMember(owner, await paimonMember(owner, fileReference), openRequestId);
     },
@@ -1539,6 +1548,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           throw new Error("Query Run envelope does not name this Job");
         }
         const execution = record(record(raw.output).execution);
+        let queryScanAccountAvailability: QueryResult["queryScanAccountAvailability"] = { status: "noPaimonScan" };
+        if (BUILD_FORMAT_PAIMON && owner.formatId === "paimon") {
+          queryScanAccountAvailability = {
+            status: "notImplemented",
+            reason: "samePassObserverUnavailable",
+            dependencyRevision: PAIMON_DEPENDENCY_REVISION,
+          };
+        }
         return normalizeQuery({
           runId: outcome.jobId,
           status: "completed",
@@ -1551,13 +1568,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           totalRows: execution.totalRows,
           totalBatches: execution.totalBatches,
           batches: execution.batches,
-          queryScanAccountAvailability: owner.formatId === "paimon"
-            ? {
-                status: "notImplemented",
-                reason: "samePassObserverUnavailable",
-                dependencyRevision: PAIMON_DEPENDENCY_REVISION,
-              }
-            : { status: "noPaimonScan" },
+          queryScanAccountAvailability,
         }, sql);
       }, transport);
       return claimed.value;

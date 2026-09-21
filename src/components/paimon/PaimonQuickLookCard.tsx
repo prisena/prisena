@@ -1,3 +1,4 @@
+import { BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import { useMemo, useState } from "react";
 import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
@@ -269,7 +270,7 @@ export function PaimonQuickLookCard(props: PaimonQuickLookCardProps) {
     </AccountCard>
   );
 }
-PaimonQuickLookCard.accountBody = QuickLookCard.accountBody;
+if (BUILD_FORMAT_PAIMON) PaimonQuickLookCard.accountBody = QuickLookCard.accountBody;
 
 /**
  * How to read the picture on screen, as the card's ⓘ states it.

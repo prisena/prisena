@@ -1,7 +1,9 @@
 # Contributing
 
 Thank you for improving Prisena. The repository is an
-experimental macOS application rather than a supported public release, but
+macOS data engineering application under development. Parquet is the current
+supported format; other formats are under development and disabled by default.
+There is no supported public release yet, and
 changes should still be reproducible, reviewable, and explicit about evidence.
 
 Before making a change, read:
@@ -34,9 +36,11 @@ Remote-access changes additionally require Docker and the GitHub CLI for the
 explicit digest-pinned Silo lane. Ordinary local development and tests never
 start that service.
 
-The default build of the Format Worker contains six Rust Generator writers.
-`build-configs/*.json` may select any subset of them alongside a nonempty
-inspection-format selection and optional public Query. ORC and Hudi remain
+The default build selects Parquet inspection, public Query and the Parquet
+Generator writer under [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md).
+Explicit development configurations under `build-configs/` may select other
+inspection formats and any subset of the six Rust writers alongside optional
+public Query. ORC and Hudi remain
 eligible inspection and Query targets when selected, but their former C++/JVM generation
 helpers are no longer prepared or bundled. See the
 [Generator contract and verification](docs/DATA_GENERATOR.md). Build caches
@@ -103,6 +107,11 @@ phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
 
+Ordinary `bun run build` and `bun run dev:browser` read the same Parquet
+default. Direct Bun tests intentionally exercise the full development catalog,
+and `cargo test --workspace` still compiles format crates under development.
+Those checks do not describe the default application's compiled capabilities.
+
 The [cutover evidence record](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
 links the exact #344, #353, #355, #356 and #357 gates, artifact identities and
 rollback record. [#323](https://github.com/prisena/prisena/issues/323)
@@ -150,7 +159,7 @@ DataFusion checkout.
 | `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
 | `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
 | `bun run default-worker:check` | Default Worker package gate | Checks each inspection feature and child closure, inspection-only and full binaries, optional Query/writer combinations, catalog failures, Clippy and the shell-free dependency graph |
-| `bun run frontend-selection:check` | Selected frontend bundle gate | Builds Paimon-only inspection and generation variants in temporary directories, then checks rendered modules for absent unselected table-format code and retained private child views |
+| `bun run frontend-selection:check` | Selected frontend bundle gate | Builds the default Parquet frontend plus explicit Paimon inspection and generation development variants in temporary directories; checks absent unselected format modules and retained selected/private-child views |
 | `bun run dev:browser` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |

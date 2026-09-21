@@ -9,7 +9,7 @@
  * is what keeps the browser preview's ids from colliding.
  */
 import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON } from "../buildSelection";
 import { browserMockWorkerPresentationBinding } from "../formats/frontend/browserMock";
 import {
   makeMockParquetPages,
@@ -178,7 +178,7 @@ export function browserParquetFixture(
   if (
     fileReference === undefined
     || (
-      overview.targetKind === "paimonTable"
+      BUILD_FORMAT_PAIMON && overview.targetKind === "paimonTable"
         ? !mockPaimonFileReferences.has(fileReference)
           && !browserPaimonOwnsParquetFileReference(overview, fileReference)
         : BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable"

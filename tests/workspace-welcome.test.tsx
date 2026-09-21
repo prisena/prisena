@@ -32,10 +32,10 @@ describe("Workspace Welcome", () => {
     expect(markup).toContain('<div class="workspace-welcome__container">');
     expect(markup).toContain("<h1>Prisena</h1>");
     expect(markup).toContain(
-      '<p class="workspace-welcome__subtitle">Explore table structure</p>',
+      '<p class="workspace-welcome__subtitle">Your data engineering workbench</p>',
     );
     expect(markup).toContain('class="workspace-welcome__description"');
-    expect(markup).toContain("Open a format listed below, or add a local or mounted S3 path for bounded discovery.");
+    expect(markup).toContain("Open a supported file to inspect its structure and data, or add a local folder to explore.");
     expect(markup).not.toContain("Open Parquet, ORC, Avro, CSV, Paimon");
     // The icon tile, the eyebrow kicker and the two split-button cards left
     // with the composition they belonged to.

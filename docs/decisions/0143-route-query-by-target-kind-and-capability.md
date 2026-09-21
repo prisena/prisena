@@ -9,9 +9,11 @@
 
 > **Packaging follow-up accepted in
 > [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
-> The default build packages one Rust Worker with DataFusion and all eight
-> adapters. [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
-> now permits a selected subset and can omit public Query while retaining
+> The build packages one Rust Worker with DataFusion and selected adapters.
+> [ADR-0149](0149-focus-the-default-product-on-parquet.md) selects only Parquet
+> by default; other formats are under development.
+> [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md)
+> permits explicit development selections and can omit public Query while retaining
 > DataFusion for internal Open paths. A future engine uses another Worker
 > binary rather than an engine feature in this one. Query ownership and
 > evidence rules below remain.

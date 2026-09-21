@@ -1,4 +1,4 @@
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON, BUILD_QUERY } from "../../buildSelection";
 import type {
   IcebergInspectorData,
   IcebergPageRequest,
@@ -295,7 +295,7 @@ export function projectInspectionOutline(
   }
   if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,formatCapabilities))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
 
-  if (session.data.targetKind === "paimonTable") {
+  if (BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable") {
     const projection = session.data.sessionProjection;
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendCurrentPaimonNavigationNode(
@@ -526,13 +526,13 @@ function outlineLoadIsAvailable(
     case "orcStreams":
       return formatFunctionIsAvailable("paimon.child.orc.structure", formatCapabilities);
     case "paimonAccount": {
-      return formatFunctionIsAvailable(
+      return BUILD_FORMAT_PAIMON && formatFunctionIsAvailable(
         paimonAccountFunctionId(load.request.kind),
         formatCapabilities,
       );
     }
     case "paimonStructure": {
-      return formatFunctionIsAvailable(
+      return BUILD_FORMAT_PAIMON && formatFunctionIsAvailable(
         paimonChildStructureAdmission(load.request.kind).functionId,
         formatCapabilities,
       );
@@ -570,7 +570,7 @@ function managedRouteAllowsExpansion(
         return false;
     }
   }
-  if (route.file.kind !== "paimonTable") return true;
+  if (!BUILD_FORMAT_PAIMON || route.file.kind !== "paimonTable") return true;
   const page = route.file.page;
   if (page.page !== "data-file") return true;
   if (page.within !== null) {
@@ -685,7 +685,7 @@ export function inspectionOutlineAncestorIds(
     if (session.route.root !== "file" || session.route.file.kind !== "hudiTable") return [];
     return hudiStableAncestorIds(session.route.file.page);
   }
-  if (session.data.targetKind === "paimonTable") {
+  if (BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "paimonTable") {
       return [];
     }

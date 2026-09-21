@@ -18,8 +18,7 @@ function selectedIds(value: unknown, allowed: readonly string[], field: string):
 }
 
 function buildSelection() {
-  const path = process.env.PRISENA_BUILD_CONFIG;
-  if (!path) return { formats: [...formatIds], query: true, generate: [...generateIds] };
+  const path = process.env.PRISENA_BUILD_CONFIG ?? `${repositoryRoot}/build-configs/default.json`;
   const value: unknown = JSON.parse(readFileSync(path, "utf8"));
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Invalid PRISENA_BUILD_CONFIG document");

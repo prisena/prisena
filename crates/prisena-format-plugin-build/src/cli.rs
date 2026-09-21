@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn every_command_defaults_to_the_tracked_full_composition() {
+    fn every_command_defaults_to_the_tracked_product_configuration() {
         for command in ["plan", "prepare", "verify", "dev"] {
             let invocation = parse(&[command]).unwrap();
             assert_eq!(invocation.request.profile, BuildProfileV2::Dev);

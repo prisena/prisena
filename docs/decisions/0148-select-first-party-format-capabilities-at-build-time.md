@@ -1,5 +1,10 @@
 # ADR-0148: Select first-party format capabilities at application build time
 
+> **Partially superseded by [ADR-0149](0149-focus-the-default-product-on-parquet.md)
+> on 2026-09-21:** the default product now selects Parquet inspection, Query,
+> and Parquet generation. Other formats are under development. The selection
+> mechanism and the original decision body below are retained.
+
 - **Status:** Accepted and implemented for the build composition on 2026-09-20 after the owner's live choices in [Define build-time format selection and optional Rust capabilities](https://github.com/prisena/prisena/issues/347). Native/release acceptance remains separate.
 - **Map:** [Simplify Rust built-in plugins with configurable build-time capabilities](https://github.com/prisena/prisena/issues/346).
 - **Partially supersedes:** ADR-0144's fixed all-format/all-capability product composition, test-only status of the eight format features, and lack of a build composition input. The engine-free Host, one first-party Worker, exact admission, cache/source/receipt proof, atomic staging and no in-process fallback remain. ADR-0145's distinction between compiled frontend registration, verified native availability and source applicability remains.

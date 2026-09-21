@@ -32,8 +32,10 @@ source repository.
   host plus one `prisena-default-worker` package. ADR-0148 selects a nonempty
   subset of the eight inspection formats, public Query, and an independent
   subset of six Rust Generator writers through a strict repository-local
-  build configuration. The default configuration selects all eight formats,
-  Query and all six writers. DataFusion can remain an internal Open dependency
+  build configuration. ADR-0149 narrows the default product to Parquet
+  inspection, Query and the Parquet writer; the other seven formats are under
+  development and require an explicit development configuration. DataFusion
+  can remain an internal Open dependency
   when public Query is disabled. ORC/Hudi Generate and their C++/JVM helpers
   were retired by ADR-0147. The composition is staged by the Application Build
   Plan (`bun run prisena:dev|build`; the
@@ -58,7 +60,7 @@ source repository.
   `docs/FORMAT_PLUGIN_STARTUP.md`. For Function/profile registration, live
   Callability, Status Bar recovery, lost File/Run presentation or multi-realm
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
-- For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148 and
+- For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148, ADR-0149 and
   `docs/APPLICATION_BUILD_PLAN.md`.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
   `docs/FORMAT_PLUGIN_CAPABILITIES.md` are archived historical inputs: their
@@ -119,6 +121,15 @@ Use the five canonical triage labels with their default names. See `docs/agents/
 Use a single-context layout with `CONTEXT.md` at the repository root and architecture decisions under `docs/decisions/`. See `docs/agents/domain.md`.
 
 ## Product scope
+
+Prisena is a macOS data engineering application. The current supported format
+is Parquet, with inspection, read-only SQL and Parquet test-data generation in
+`build-configs/default.json`. ORC, Avro, CSV, Paimon, Iceberg, Delta Lake and Hudi
+are under development and disabled by default. Native and ordinary browser
+builds must use the same default selection. Keep other formats' source,
+contracts, fixtures and regression tests; full-workspace checks and the
+implementation/acceptance history below cover development capabilities, not
+the default product's support claim. ADR-0149 records this scope change.
 
 For Generator Activity, output authority, cancellation/publication or
 generated-output verification, read `docs/DATA_GENERATOR.md` and

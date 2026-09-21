@@ -163,9 +163,9 @@ describe("Inspector Workbench shell", () => {
     };
     const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
 
-    expect(markup).toContain("Explore table structure");
+    expect(markup).toContain("Your data engineering workbench");
     expect(markup).toContain(
-      "Open a format listed below, or add a local or mounted S3 path for bounded discovery.",
+      "Open a supported file to inspect its structure and data, or add a local folder to explore.",
     );
     expect(markup).toContain('class="workspace-welcome__container"');
     expect(markup).toContain(">Open File…<");

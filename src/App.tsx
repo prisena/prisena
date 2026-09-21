@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useGenerator } from "./generator/useGenerator";
-import { BUILD_FORMAT_PARQUET, BUILD_QUERY } from "./buildSelection";
+import { BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET, BUILD_QUERY } from "./buildSelection";
 import { useI18n } from "./i18n";
 import { createEditorWindowHost } from "./editorWindows";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
@@ -803,6 +803,7 @@ export function App() {
         return loadManifestEntryPage(sessionId, manifest, offset);
       },
       async selectDataFile(manifest: string, entry: PaimonManifestEntry) {
+        if (!BUILD_FORMAT_PAIMON) return;
         void manifest;
         if (entry.drillIn.status !== "available") {
           navigate(tabId, {

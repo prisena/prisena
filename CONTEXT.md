@@ -1,15 +1,12 @@
-# Prisena Inspection Workbench
+# Prisena Data Engineering Workbench
 
-Prisena is an environment for examining data-storage structure and query evidence. This glossary names the concepts used to discuss its evolving multi-Window, multi-Session Workspace.
+Prisena is a desktop data engineering application for examining data-storage structure and query evidence. Parquet is the currently supported format; other formats are under development. This glossary names concepts across the current product and its development work, including its evolving multi-Window, multi-Session Workspace.
 
-> **Status note:** The Application Worker Cutover is implemented. A featureless
-> Host delegates Open, Query and Generate Jobs to one Rust Default Format Worker
-> over private gRPC lanes. The default build contains eight inspection formats,
-> public Query and six Rust writers. ADR-0148 defines a strict build configuration
-> that can select a smaller public format set, disable Query and select writers
-> independently; private table child readers and internal engine dependencies
-> do not thereby become public capabilities. Native, remote and distribution
-> acceptance remain separate from a successful build.
+> **Scope note:** The default product offers Parquet inspection, read-only SQL,
+> and Parquet test-data generation. Terms for other formats describe ongoing
+> development, not additional supported formats. See the
+> [Product Map](docs/PRODUCT_MAP.md) for current scope and the
+> [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) for build composition.
 
 ## Language
 

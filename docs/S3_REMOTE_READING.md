@@ -1,5 +1,11 @@
 # Connection-based S3-compatible remote reading
 
+> **Product boundary:** Current support is local Parquet. Other formats are
+> under development and disabled by default under
+> [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md). The remote
+> interfaces and historical format matrices below are development work and do
+> not establish release-supported remote access.
+
 - **Status:** Implemented development paths for guarded remote Parquet, ORC,
   Avro, CSV, Paimon, Iceberg, Delta, and Hudi, including core composition and
   deterministic authority/lifecycle matrices. On 2026-08-30 the exact pinned
