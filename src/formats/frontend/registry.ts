@@ -100,6 +100,13 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
       || (moduleValue.projectNavigation !== undefined
         && typeof moduleValue.projectNavigation !== "function")
+      || (moduleValue.projectOutline !== undefined && typeof moduleValue.projectOutline !== "function")
+      || (moduleValue.outlineAncestorIds !== undefined
+        && typeof moduleValue.outlineAncestorIds !== "function")
+      || (moduleValue.outlineLoadIsAvailable !== undefined
+        && typeof moduleValue.outlineLoadIsAvailable !== "function")
+      || (moduleValue.outlineRouteAllowsExpansion !== undefined
+        && typeof moduleValue.outlineRouteAllowsExpansion !== "function")
       || (moduleValue.projectBreadcrumbs !== undefined
         && typeof moduleValue.projectBreadcrumbs !== "function")
     ) {
@@ -184,6 +191,10 @@ export function validateFormatFrontendRegistry(
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
       defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],
       projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
+      projectOutline: moduleValue.projectOutline as FormatFrontendModule["projectOutline"],
+      outlineAncestorIds: moduleValue.outlineAncestorIds as FormatFrontendModule["outlineAncestorIds"],
+      outlineLoadIsAvailable: moduleValue.outlineLoadIsAvailable as FormatFrontendModule["outlineLoadIsAvailable"],
+      outlineRouteAllowsExpansion: moduleValue.outlineRouteAllowsExpansion as FormatFrontendModule["outlineRouteAllowsExpansion"],
       projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
     }));
   }

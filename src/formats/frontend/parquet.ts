@@ -11,6 +11,12 @@ import { defaultQueryForSchema } from "../../queryDraftBase";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { projectParquetNavigation } from "./parquetNavigation";
 import { projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
+import {
+  parquetOutlineAncestorIds,
+  parquetOutlineLoadIsAvailable,
+  parquetOutlineRouteAllowsExpansion,
+  projectParquetOutline,
+} from "./parquetOutline";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import {
   projectParquetPageIntrospect,
@@ -242,5 +248,9 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     return defaultQueryForSchema(overview.schema);
   },
   projectNavigation: projectParquetNavigation,
+  projectOutline: projectParquetOutline,
+  outlineAncestorIds: parquetOutlineAncestorIds,
+  outlineLoadIsAvailable: parquetOutlineLoadIsAvailable,
+  outlineRouteAllowsExpansion: parquetOutlineRouteAllowsExpansion,
   projectBreadcrumbs: projectParquetBreadcrumbs,
 });

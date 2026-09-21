@@ -69,7 +69,8 @@ source repository.
   its module. Parquet action binding, Tool capability, Quick Access labels and
   Query draft are module-owned too. The independently selected Parquet
   Generator contribution owns its defaults, fields, copy and cross-field
-  validation. Bounded full-Outline expansion and other-format page/state/
+  validation. Its bounded full-Outline projection and ancestor/capability
+  policy are module-owned. Paimon private-child and other-format page/state/
   navigation/I/O/Generator switches remain shared.
   Do not describe the new extension interface or V4 composition receipts as
   implemented. Preserve the existing native authority/lifetime contracts and

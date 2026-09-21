@@ -84,7 +84,8 @@ Navigation and Breadcrumbs use the same module. Its action binding, fixed Tool
 capability, Quick Access route labels and initial Query draft use that module
 too. A separately generated Parquet Generator entry owns its selected defaults,
 fields, labels, notes and cross-field validation. Bounded full-Outline expansion
-and all other format pages/Generator contributions have not yet crossed the
+and ancestor/capability policy are module-owned too. Paimon private-child and
+all other format pages/Generator contributions have not yet crossed the
 complete module interface.
 
 The `frontend-selection:check` build gate compiles the default Parquet frontend

@@ -130,6 +130,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectNavigation).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectOutline).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").outlineAncestorIds).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").outlineLoadIsAvailable).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectData).toBeUndefined();
@@ -142,6 +146,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectOutline).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").outlineAncestorIds).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeUndefined();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
@@ -195,6 +203,10 @@ describe("format frontend registry", () => {
       "routeLabel",
       "defaultQuery",
       "projectNavigation",
+      "projectOutline",
+      "outlineAncestorIds",
+      "outlineLoadIsAvailable",
+      "outlineRouteAllowsExpansion",
       "projectBreadcrumbs",
     ] as const) {
       const invalidProjection = {

@@ -8,7 +8,8 @@
   invoked through the module interface. Action binding, fixed Tool capability,
   Quick Access route labels and Query draft are module-owned too. A separate
   generated Parquet Generator entry owns its selected options. Other formats,
-  bounded full-Outline ownership and the extension gate remain.
+  private table-child migration and the extension gate remain; the standalone
+  Parquet bounded full-Outline is module-owned.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly
