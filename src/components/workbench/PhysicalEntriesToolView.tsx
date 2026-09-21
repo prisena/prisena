@@ -55,11 +55,7 @@ export function PhysicalEntriesToolView() {
           ? (
               <ActivePageDetailContextRail
                 context={context}
-                onDismiss={session.actions.targetKind === "parquetFile"
-                  || session.actions.targetKind === "paimonTable"
-                  || session.actions.targetKind === "icebergTable"
-                  || session.actions.targetKind === "deltaTable"
-                  || session.actions.targetKind === "hudiTable"
+                onDismiss={"dismissPageDetail" in session.actions
                   ? session.actions.dismissPageDetail
                   : () => {}}
               />

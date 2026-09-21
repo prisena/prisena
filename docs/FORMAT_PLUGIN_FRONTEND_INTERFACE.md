@@ -80,9 +80,10 @@ mapping and generic picker lifecycle consume those outputs. The standalone
 Parquet File renderer now mounts through the Registry's optional `renderFile`
 interface. Its Session data, Preview/Quick Look admission and reading,
 module-created structure/Page Detail reader, initialization, Outline/Quick
-Navigation and Breadcrumbs use the same module. Its action binding, Tool/copy
-contributions and generator options, plus all other format pages, have not yet
-crossed the complete module interface.
+Navigation and Breadcrumbs use the same module. Its action binding, fixed Tool
+capability, Quick Access route labels and initial Query draft use that module
+too. Generator options, bounded full-Outline expansion and all other format
+pages have not yet crossed the complete module interface.
 
 The `frontend-selection:check` build gate compiles the default Parquet frontend
 and Paimon-only inspection/generation development profiles, then inspects

@@ -8,10 +8,13 @@ import type {
   InspectionPreviewScope,
   InspectionRoute,
   InspectionSessionBinding,
+  InspectorActions,
   InspectorData,
+  ParquetLevelActions,
   QueryResult,
   QuickLookRequest,
   QuickLookState,
+  SharedInspectorActions,
   TargetKind,
 } from "../../types";
 import type {
@@ -28,6 +31,7 @@ import type {
   BreadcrumbItem,
   Translate,
 } from "../../components/workbench/PaneNavigation";
+export type { Translate } from "../../components/workbench/PaneNavigation";
 import type { dispatchFormatOperation } from "../../api/formatOperation";
 import type {
   FormatFunctionId,
@@ -205,10 +209,20 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatQuickLookProjection;
+  projectPageIntrospect?(
+    route: FileRoute,
+    capabilities: FormatCapabilities,
+  ): FormatNativeActionProjection<"pageIntrospect">;
   /** Optional during migration; complete modules own their Session read plan. */
   createSessionIO?(
     runtime: FormatSessionIORuntime,
   ): FormatSessionIOContribution;
+  /** Optional during migration; complete modules bind their typed File actions. */
+  bindActions?(input: FormatSessionActionBindingInput): InspectorActions;
+  /** Optional during migration; complete modules name their Quick Access routes. */
+  routeLabel?(route: FileRoute, t: Translate): string;
+  /** Optional during migration; complete modules seed their logical Query draft. */
+  defaultQuery?(overview: FileOverview): string;
   /** Optional during migration; complete modules own their format-native tree. */
   projectNavigation?(
     session: InspectionSessionBinding,
@@ -276,6 +290,13 @@ export interface FormatSessionIORuntime {
 export interface FormatSessionIOContribution {
   ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;
   initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
+}
+
+export interface FormatSessionActionBindingInput {
+  readonly targetKind: ManagedFormatTargetKind;
+  readonly sharedActions: SharedInspectorActions;
+  readonly parquetLevelActions: ParquetLevelActions;
+  readonly openTarget: () => Promise<void>;
 }
 
 export type FormatFrontendErrorCode =

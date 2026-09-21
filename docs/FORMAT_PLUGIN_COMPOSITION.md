@@ -12,7 +12,8 @@
 > selection/frontend imports and catalog-driven Welcome/Open dispatch. The
 > standalone Parquet File renderer, Session data, Preview/Quick Look,
 > structure/Page Detail I/O, initialization, Outline and Breadcrumb projection
-> cross it too. Shared action/generator wiring, other formats and V4 proof remain pending.
+> cross it too. Action binding, Tool capability, Quick Access labels and Query
+> draft now cross it as well. Generator options, other formats and V4 proof remain pending.
 
 ## Outcome and scope
 
@@ -370,8 +371,9 @@ The standalone Parquet File renderer, page-local helpers, Session data,
 Preview/Quick Look admission and reading, structure/Page Detail request
 execution, initialization, Outline/Quick Navigation and Breadcrumbs have
 crossed the Step 3 module seam. Common lifecycle and table-child authority stay
-host-owned. Parquet action binding, Tool/copy contributions and generator
-options have not crossed, so Step 3 is not complete.
+host-owned. Parquet action binding, fixed Tool capability, Quick Access route
+labels and its initial Query draft now cross too. Generator options and the
+remaining bounded full-Outline projection have not crossed, so Step 3 is not complete.
 Step 3 is a Parquet milestone, not completion of the architectural change.
 Deleting branches without exercising explicit non-default configurations is
 not acceptable. Existing reader/containment/provider tests remain; replace

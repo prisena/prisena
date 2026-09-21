@@ -5,8 +5,9 @@
   frontend registration, shared Open discovery consumes that catalog, and the
   standalone Parquet File renderer, Session data, Preview/Quick Look,
   structure/Page Detail I/O, initialization, Outline and Breadcrumb are
-  invoked through the module interface. Shared action/generator wiring, other
-  formats and the extension gate remain.
+  invoked through the module interface. Action binding, fixed Tool capability,
+  Quick Access route labels and Query draft are module-owned too. Generator
+  options, other formats and the extension gate remain.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

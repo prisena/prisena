@@ -1,7 +1,13 @@
 import { createElement } from "react";
-import type { FileRoute, ParquetFileRoute, ParquetInspectorData } from "../../types";
+import type {
+  FileOverview,
+  FileRoute,
+  ParquetFileRoute,
+  ParquetInspectorData,
+} from "../../types";
 import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { defaultQueryForSchema } from "../../queryDraftBase";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { projectParquetNavigation } from "./parquetNavigation";
 import { projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
@@ -20,8 +26,10 @@ import {
   type FormatFrontendModule,
   type FormatFilePresentationInput,
   type FormatPreviewReadInput,
+  type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
   type ParquetFunctionId,
+  type Translate,
 } from "./types";
 
 export {
@@ -168,7 +176,71 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         : Object.freeze({ subject, detail: "folded" as const }),
     });
   },
+  projectPageIntrospect(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet Page Introspect cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "page-stored-payload"
+      ? {
+          page: "page" as const,
+          rowGroup: route.page.rowGroup,
+          column: route.page.column,
+          parquetPage: route.page.parquetPage,
+        }
+      : route.page;
+    return projectParquetPageIntrospect(capabilities, page);
+  },
   createSessionIO: createParquetSessionIO,
+  bindActions(input: FormatSessionActionBindingInput) {
+    if (input.targetKind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Parquet actions cannot bind another target kind",
+      );
+    }
+    return Object.freeze({
+      ...input.sharedActions,
+      ...input.parquetLevelActions,
+      targetKind: "parquetFile" as const,
+      pickFile: input.openTarget,
+    });
+  },
+  routeLabel(route: FileRoute, t: Translate) {
+    if (route.kind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet route label cannot name another format's File Route",
+      );
+    }
+    switch (route.page.page) {
+      case "overview": return t("nav.overview");
+      case "schema":
+      case "schema-field": return t("nav.schema");
+      case "row-groups": return t("nav.rowGroups");
+      case "row-group": return t("workspace.outlineRowGroup", {
+        rowGroup: route.page.rowGroup,
+      });
+      case "column-chunk": return t("workspace.outlineColumnChunk", {
+        column: route.page.column,
+      });
+      case "page": return t("workspace.outlinePage", {
+        ordinal: route.page.parquetPage,
+      });
+      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  },
+  defaultQuery(overview: FileOverview) {
+    if (overview.targetKind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Parquet Query draft cannot use another target's overview",
+      );
+    }
+    return defaultQueryForSchema(overview.schema);
+  },
   projectNavigation: projectParquetNavigation,
   projectBreadcrumbs: projectParquetBreadcrumbs,
 });

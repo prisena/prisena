@@ -92,7 +92,12 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")
       || (moduleValue.readPreview !== undefined && typeof moduleValue.readPreview !== "function")
       || (moduleValue.projectQuickLook !== undefined && typeof moduleValue.projectQuickLook !== "function")
+      || (moduleValue.projectPageIntrospect !== undefined
+        && typeof moduleValue.projectPageIntrospect !== "function")
       || (moduleValue.createSessionIO !== undefined && typeof moduleValue.createSessionIO !== "function")
+      || (moduleValue.bindActions !== undefined && typeof moduleValue.bindActions !== "function")
+      || (moduleValue.routeLabel !== undefined && typeof moduleValue.routeLabel !== "function")
+      || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
       || (moduleValue.projectNavigation !== undefined
         && typeof moduleValue.projectNavigation !== "function")
       || (moduleValue.projectBreadcrumbs !== undefined
@@ -173,7 +178,11 @@ export function validateFormatFrontendRegistry(
       projectPreview: moduleValue.projectPreview as FormatFrontendModule["projectPreview"],
       readPreview: moduleValue.readPreview as FormatFrontendModule["readPreview"],
       projectQuickLook: moduleValue.projectQuickLook as FormatFrontendModule["projectQuickLook"],
+      projectPageIntrospect: moduleValue.projectPageIntrospect as FormatFrontendModule["projectPageIntrospect"],
       createSessionIO: moduleValue.createSessionIO as FormatFrontendModule["createSessionIO"],
+      bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
+      routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
+      defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],
       projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
       projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
     }));

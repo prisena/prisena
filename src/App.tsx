@@ -87,6 +87,7 @@ import { connectNativeFileMenu } from "./nativeFileMenu";
 import { structureWindowRows } from "./workbench/inspectionPaging";
 import { evidenceWindowRows } from "./evidenceWindow";
 import {
+  bundledFormatFrontendModule,
   useFormatCapabilities,
   useFormatCapabilityStore,
   type AdmittedCapabilityDirectory,
@@ -483,8 +484,16 @@ export function App() {
     },
     };
 
+    const formatModule = bundledFormatFrontendModule(targetKind);
+    const boundActions = formatModule.bindActions?.({
+      targetKind,
+      sharedActions: shared,
+      parquetLevelActions: shared,
+      openTarget: () => openFormat(formatModule.descriptor.formatId),
+    });
+    if (boundActions) return boundActions;
     if (targetKind === "parquetFile") {
-      return { targetKind, pickFile: openFile, ...shared };
+      throw new Error("Selected Parquet frontend has no action binding");
     }
     if (targetKind === "orcFile") {
       return {
@@ -953,7 +962,7 @@ export function App() {
     loadRowGroupPage,
     navigate,
     openDataFileAsTarget,
-    openFile,
+    openFormat,
     runQuery,
     selectColumn,
     selectParquetPage,
