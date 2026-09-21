@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v1",
+  "id": "parquet",
+  "targetKind": "parquetFile",
+  "frontend": {
+    "entry": "src/formats/frontend/parquet.ts",
+    "moduleExport": "parquetFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-parquet",
+    "queryFeature": "query",
+    "generateFeature": "generate-parquet"
+  },
+  "open": {
+    "order": 10,
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "hint": "app.parquetExtensions",
+    "picker": "file",
+    "apiMethod": "pickParquet",
+    "start": {
+      "label": "workspace.openFile",
+      "help": "workspace.openFileHelp"
+    }
+  },
+  "functions": [
+    "parquet.column-chunks",
+    "parquet.generate",
+    "parquet.open",
+    "parquet.page-introspect",
+    "parquet.pages",
+    "parquet.preview",
+    "parquet.query",
+    "parquet.quick-look",
+    "parquet.recognize",
+    "parquet.row-groups",
+    "parquet.schema"
+  ]
+}

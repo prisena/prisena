@@ -20,6 +20,23 @@ context; they do not expand current support. Other formats require an
 explicit development build configuration. Remote access and distribution
 retain their separate unpassed release gates.
 
+## Accepted next: complete frontend plugin composition
+
+[ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+records the design for adding a complete format contribution without editing
+each shared Workbench surface. The
+[composition design](FORMAT_PLUGIN_COMPOSITION.md) owns the declaration,
+frontend interface, generated build proof, six migration checkpoints and
+behavioral acceptance matrix. Source manifests now generate selection,
+frontend registration and generic Welcome/Open contributions. Page/state/I/O
+migration and the unknown-format extension gate remain; no complete extension
+or native acceptance claim follows from this foundation.
+
+The first implementation milestone is the complete Parquet frontend module.
+Architectural completion additionally requires different format structures,
+private table children, all existing development variants and an unknown-format
+insertion/removal test. Parquet remains the default supported product format.
+
 ## Format Worker redirect
 
 The Application Worker Cutover

@@ -9,14 +9,7 @@ function renderWelcome(busy: boolean) {
     <I18nProvider>
       <WorkspaceWelcome
         busy={busy}
-        onOpenFile={noop}
-        onOpenOrc={noop}
-        onOpenAvro={noop}
-        onOpenCsv={noop}
-        onOpenPaimonTable={noop}
-        onOpenIcebergTable={noop}
-        onOpenDeltaTable={noop}
-        onOpenHudiTable={noop}
+        onOpenFormat={noop}
         onOpenWorkspaceRoot={noop}
         onOpenConnection={noop}
       />

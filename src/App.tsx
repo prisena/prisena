@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useGenerator } from "./generator/useGenerator";
-import { BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET, BUILD_QUERY } from "./buildSelection";
+import {
+  BUILD_FORMAT_PAIMON,
+  BUILD_FORMAT_PARQUET,
+  BUILD_QUERY,
+  type ManagedBuildFormatId,
+} from "./buildSelection";
 import { useI18n } from "./i18n";
 import { createEditorWindowHost } from "./editorWindows";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
@@ -244,6 +249,7 @@ export function App() {
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
+    openFormat,
     openFile,
     openOrc,
     openAvro,
@@ -994,6 +1000,7 @@ export function App() {
     nativeTabDrag,
     moveTabToNewWindow: editorWindows.open,
     moveTabAtNativePointer: browser ? undefined : editorWindows.moveAtPointer,
+    openFormat,
     openFile,
     openOrc,
     openAvro,
@@ -1054,6 +1061,7 @@ export function App() {
     closeTab,
     loadWorkspaceEntries,
     navigate,
+    openFormat,
     openFile,
     openOrc,
     openAvro,
@@ -1163,14 +1171,20 @@ const PRESENTED_OPENS = [
 function presentingOnEditorWindow(
   actions: InspectorWorkspaceActions,
   nativeLabel: () => string | null,
-): Pick<InspectorWorkspaceActions, (typeof PRESENTED_OPENS)[number]> {
+): Pick<InspectorWorkspaceActions, (typeof PRESENTED_OPENS)[number] | "openFormat"> {
   const presented = {} as Record<
     (typeof PRESENTED_OPENS)[number], () => Promise<void>
   >;
   for (const open of PRESENTED_OPENS) {
     presented[open] = () => actions[open]({ presentingWindow: nativeLabel() ?? undefined });
   }
-  return presented;
+  return {
+    ...presented,
+    openFormat: (formatId: ManagedBuildFormatId) => actions.openFormat(
+      formatId,
+      { presentingWindow: nativeLabel() ?? undefined },
+    ),
+  };
 }
 
 /** The Paimon destination a section names, staying inside the open table. */

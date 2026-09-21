@@ -60,6 +60,14 @@ source repository.
   `docs/FORMAT_PLUGIN_STARTUP.md`. For Function/profile registration, live
   Callability, Status Bar recovery, lost File/Run presentation or multi-realm
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
+- For new format contributions, frontend module ownership or generated
+  registration, also read ADR-0150 and `docs/FORMAT_PLUGIN_COMPOSITION.md`.
+  This is a partially implemented design: V1 Plugin Source Manifests generate
+  selection, frontend imports and Open presentation, while the current source
+  still contains shared page/state/I/O format switches.
+  Do not describe the new extension interface or V4 composition receipts as
+  implemented. Preserve the existing native authority/lifetime contracts and
+  Parquet default while following its staged migration and acceptance gates.
 - For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148, ADR-0149 and
   `docs/APPLICATION_BUILD_PLAN.md`.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
@@ -1146,6 +1154,14 @@ minimum `1080 x 700` window in both light and dark modes.
 - Do not hand-edit generated Tauri schemas or build output. The application
   icon's tracked source is `src-tauri/AppIcon.icon/`; change that document, not
   compiled files under `src-tauri/icons/`.
+- `src/buildSelection.ts`,
+  `src/formats/frontend/bundled.generated.ts`, and
+  `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts` are
+  generated from the Rust contract plus `plugins/formats/*/plugin.json`.
+  Change the declarations/contract, run `bun run format-plugins:write`, and
+  commit all generated outputs together; `bun run format-plugins:check` fails
+  on drift. The complete page/state/I/O module migration remains pending under
+  ADR-0150.
 - `src/generated/semanticMarks.ts`, `src/generated/semanticMarks.css`,
   `design/icon-system/audit.json` and `design/icon-system/specimens.html` are
   tracked generated outputs of `scripts/semantic-marks/compile.ts`. Change the

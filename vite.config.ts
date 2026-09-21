@@ -1,12 +1,15 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { FORMAT_PLUGIN_SOURCE_CATALOG } from "./src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = realpathSync(".");
 const dependencyRoot = realpathSync("node_modules");
 
-const formatIds = ["avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"] as const;
-const generateIds = ["avro", "csv", "delta", "iceberg", "paimon", "parquet"] as const;
+const formatIds = FORMAT_PLUGIN_SOURCE_CATALOG.map(({ formatId }) => formatId);
+const generateIds = FORMAT_PLUGIN_SOURCE_CATALOG
+  .filter(({ generateFeature }) => generateFeature !== null)
+  .map(({ formatId }) => formatId);
 
 function selectedIds(value: unknown, allowed: readonly string[], field: string): string[] {
   if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !allowed.includes(id))) {

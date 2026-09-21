@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v1",
+  "id": "iceberg",
+  "targetKind": "icebergTable",
+  "frontend": {
+    "entry": "src/formats/frontend/iceberg.ts",
+    "moduleExport": "icebergFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-iceberg",
+    "queryFeature": "query",
+    "generateFeature": "generate-iceberg"
+  },
+  "open": {
+    "order": 60,
+    "icon": "iceberg",
+    "label": "app.icebergTable",
+    "hint": "app.icebergMetadata",
+    "picker": "file",
+    "apiMethod": "pickIcebergTable",
+    "start": null
+  },
+  "functions": [
+    "iceberg.child.avro.block-detail",
+    "iceberg.child.avro.preview",
+    "iceberg.child.avro.structure",
+    "iceberg.child.orc.preview",
+    "iceberg.child.orc.stream-introspect",
+    "iceberg.child.orc.structure",
+    "iceberg.child.parquet.page-introspect",
+    "iceberg.child.parquet.preview",
+    "iceberg.child.parquet.structure",
+    "iceberg.files",
+    "iceberg.generate",
+    "iceberg.manifests",
+    "iceberg.open",
+    "iceberg.partition-specs",
+    "iceberg.query",
+    "iceberg.quick-look",
+    "iceberg.recognize",
+    "iceberg.retained-values",
+    "iceberg.schema",
+    "iceberg.snapshot",
+    "iceberg.sort-orders"
+  ]
+}

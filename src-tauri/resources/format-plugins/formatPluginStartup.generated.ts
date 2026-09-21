@@ -7,12 +7,12 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
     "functionCatalogSha256": "37db8ac027be67c28566f59fb518797e33a792a803ebdd011c2f911e611d2cd0",
-    "startupContractDigestSha256": "d0f21061ab8d8e253a5c9f3af07177949d72b7d2e31bf7848d11df96f3557e30",
+    "startupContractDigestSha256": "e53787a3ed553c6f4489c20f80759a139fb0787f55f3850f14b89f1fd32a9a02",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
     "functionCatalogSha256": "37db8ac027be67c28566f59fb518797e33a792a803ebdd011c2f911e611d2cd0",
-    "startupContractDigestSha256": "9225ce452404c5a1393cc42d55b2e4112ac3468d2736a551d8b0b8898f076c68",
+    "startupContractDigestSha256": "62ee45adf0467721773fae8ef87692bfe69efb71f9058fe42d57ca304db44e84",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -75,6 +75,141 @@ export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
     "frontendContractSha256": "db2a6c79351539b6d0a94e63f56ece97b526376002a3d2c2d530e914ed2941cd",
     "recognitionFunctionId": "parquet.recognize",
     "targetKind": "parquetFile"
+  }
+] as const);
+
+/** Repository-authored registration facts; no runtime authority or executable code. */
+export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze([
+  {
+    "formatId": "parquet",
+    "generateFeature": "generate-parquet",
+    "inspectionFeature": "format-parquet",
+    "open": {
+      "apiMethod": "pickParquet",
+      "hint": "app.parquetExtensions",
+      "icon": "parquet",
+      "label": "app.parquetFile",
+      "order": 10,
+      "picker": "file",
+      "start": {
+        "help": "workspace.openFileHelp",
+        "label": "workspace.openFile"
+      }
+    },
+    "queryFeature": "query",
+    "targetKind": "parquetFile"
+  },
+  {
+    "formatId": "orc",
+    "generateFeature": null,
+    "inspectionFeature": "format-orc",
+    "open": {
+      "apiMethod": "pickOrc",
+      "hint": "app.orcExtensions",
+      "icon": "orc",
+      "label": "app.orcFile",
+      "order": 20,
+      "picker": "file",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "orcFile"
+  },
+  {
+    "formatId": "avro",
+    "generateFeature": "generate-avro",
+    "inspectionFeature": "format-avro",
+    "open": {
+      "apiMethod": "pickAvro",
+      "hint": "app.avroExtensions",
+      "icon": "avro",
+      "label": "app.avroFile",
+      "order": 30,
+      "picker": "file",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "avroFile"
+  },
+  {
+    "formatId": "csv",
+    "generateFeature": "generate-csv",
+    "inspectionFeature": "format-csv",
+    "open": {
+      "apiMethod": "pickCsv",
+      "hint": "app.csvExtensions",
+      "icon": "csv",
+      "label": "app.csvFile",
+      "order": 40,
+      "picker": "file",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "csvFile"
+  },
+  {
+    "formatId": "paimon",
+    "generateFeature": "generate-paimon",
+    "inspectionFeature": "format-paimon",
+    "open": {
+      "apiMethod": "pickPaimonTable",
+      "hint": "app.paimonDirectory",
+      "icon": "paimon",
+      "label": "app.paimonTable",
+      "order": 50,
+      "picker": "directory",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "paimonTable"
+  },
+  {
+    "formatId": "iceberg",
+    "generateFeature": "generate-iceberg",
+    "inspectionFeature": "format-iceberg",
+    "open": {
+      "apiMethod": "pickIcebergTable",
+      "hint": "app.icebergMetadata",
+      "icon": "iceberg",
+      "label": "app.icebergTable",
+      "order": 60,
+      "picker": "file",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "icebergTable"
+  },
+  {
+    "formatId": "delta",
+    "generateFeature": "generate-delta",
+    "inspectionFeature": "format-delta",
+    "open": {
+      "apiMethod": "pickDeltaTable",
+      "hint": "app.deltaDirectory",
+      "icon": "delta",
+      "label": "app.deltaTable",
+      "order": 70,
+      "picker": "directory",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "deltaTable"
+  },
+  {
+    "formatId": "hudi",
+    "generateFeature": null,
+    "inspectionFeature": "format-hudi",
+    "open": {
+      "apiMethod": "pickHudiTable",
+      "hint": "app.hudiDirectory",
+      "icon": "hudi",
+      "label": "app.hudiTable",
+      "order": 80,
+      "picker": "directory",
+      "start": null
+    },
+    "queryFeature": "query",
+    "targetKind": "hudiTable"
   }
 ] as const);
 

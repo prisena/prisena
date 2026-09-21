@@ -1,5 +1,12 @@
 # ADR-0148: Select first-party format capabilities at application build time
 
+> **Composition follow-up accepted in
+> [ADR-0150](0150-assemble-complete-format-frontend-modules-at-build-time.md),
+> 2026-09-21:** source declarations will generate complete frontend/native
+> composition and allowed format rosters. A newly admitted format may omit
+> public Query when it has no implementation. That design is not implemented;
+> the current build-selection grammar and original decision body remain.
+
 > **Partially superseded by [ADR-0149](0149-focus-the-default-product-on-parquet.md)
 > on 2026-09-21:** the default product now selects Parquet inspection, Query,
 > and Parquet generation. Other formats are under development. The selection

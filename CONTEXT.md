@@ -450,6 +450,14 @@ _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox
 A repository-maintained package admitted by the build-selected, verified inventory to supply declared Inspection, Query or Generator capabilities with matching presentation identities. Its lifetime-fixed declarations distinguish Inspection ownership from Query provision, so a future Query-only package need not own a format's Inspection Sessions.
 _Avoid_: Tauri plugin, Inspection Target, universal structure adapter
 
+**Format Plugin Contribution**:
+One repository-owned format's native capabilities and matching frontend behavior, assembled together into an application. A contribution is distinct from its containing Worker Package and does not imply a separate process or independent installation.
+_Avoid_: Tauri plugin, Worker process, installed extension
+
+**Plugin Source Manifest**:
+The declaration of a Format Plugin Contribution's identity, implementation entries, capabilities and dependency roles. It describes what may be assembled, rather than what is installed, currently callable or authorized to read a source.
+_Avoid_: Format Plugin Startup Inventory, runtime plugin discovery, source grant
+
 **Inspection Owner**:
 The one admitted Format Worker responsible for a format's declared target kinds and their Open, retained structure and inspection lifecycle. Other Workers may declare Query implementations for those kinds without acquiring its Inspection Sessions or recognition ownership.
 _Avoid_: only Query engine, universal format provider, shared Session owner
@@ -607,7 +615,7 @@ The statically compiled mapping of semantic Function IDs and target kinds to the
 _Avoid_: Format Capability Directory, runtime-loaded module, Worker catalog, source registry
 
 **Format Frontend Module**:
-The statically bundled presentation registration for one Inspection Target kind. It maps that kind's typed File Routes to their required Format Capability while format-owned helpers map actions with their native semantics. It preserves format-native DTOs and leaves shared roots, Workbench lifecycle, and native-operation authority with their existing owners.
+The format-owned frontend behavior for one Inspection Target kind, including its typed data and routes, presentation, navigation, loading and optional generation controls. It is assembled into the static Frontend Format Registry and preserves format-native evidence while shared roots, Workbench lifetime and native authority keep their existing owners.
 _Avoid_: Remote frontend, second React root, generic structure renderer, Format Worker
 
 **Table Format Target**:

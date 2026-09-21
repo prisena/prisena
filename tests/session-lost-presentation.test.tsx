@@ -20,6 +20,7 @@ import type {
 import { idleGeneratorController } from "./generationFixtures";
 
 const workspaceActions: InspectorWorkspaceActions = {
+  async openFormat() {},
   async openFile() {},
   async openOrc() {},
   async openAvro() {},

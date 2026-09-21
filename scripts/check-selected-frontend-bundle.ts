@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
+import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)\.ts|components\/(?:iceberg|delta|hudi)\/)/;
@@ -25,6 +26,11 @@ interface Profile {
   generate: boolean;
 }
 
+const sourceFormatIds = FORMAT_PLUGIN_SOURCE_CATALOG.map(({ formatId }) => formatId);
+const sourceGenerateIds = FORMAT_PLUGIN_SOURCE_CATALOG
+  .filter(({ generateFeature }) => generateFeature !== null)
+  .map(({ formatId }) => formatId);
+
 function sourceModule(path: string): string | null {
   const sourcePath = relative(repositoryRoot, path).split(sep).join("/");
   return sourcePath.startsWith("src/") ? sourcePath : null;
@@ -37,12 +43,14 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   const auditPlugin: Plugin = {
     name: "prisena-selected-frontend-module-audit",
     configResolved(config) {
-      for (const format of ["PAIMON", "ICEBERG", "DELTA", "HUDI", "ORC", "AVRO", "CSV", "PARQUET"]) {
-        assert.equal(config.define[`__PRISENA_FORMAT_${format}__`], String(format.toLowerCase() === profile.format), `${profile.name}: ${format} standalone selection`);
+      for (const format of sourceFormatIds) {
+        const suffix = format.toUpperCase().replaceAll("-", "_");
+        assert.equal(config.define[`__PRISENA_FORMAT_${suffix}__`], String(format === profile.format), `${profile.name}: ${format} standalone selection`);
       }
       assert.equal(config.define.__PRISENA_QUERY__, String(profile.query), `${profile.name}: public Query selection`);
-      for (const format of ["AVRO", "CSV", "DELTA", "ICEBERG", "PAIMON", "PARQUET"]) {
-        assert.equal(config.define[`__PRISENA_GENERATE_${format}__`], String(profile.generate && format.toLowerCase() === profile.format), `${profile.name}: ${format} Generate selection`);
+      for (const format of sourceGenerateIds) {
+        const suffix = format.toUpperCase().replaceAll("-", "_");
+        assert.equal(config.define[`__PRISENA_GENERATE_${suffix}__`], String(profile.generate && format === profile.format), `${profile.name}: ${format} Generate selection`);
       }
       checkedConfig = true;
     },

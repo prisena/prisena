@@ -180,6 +180,8 @@ change-specific checks.
 - [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) — configuration,
   compilation, packaging, and verification.
 - [Architecture](docs/ARCHITECTURE.md) — module boundaries and runtime contracts.
+- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — accepted
+  frontend extension design; implementation pending.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation and development
   writer contracts.

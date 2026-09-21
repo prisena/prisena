@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v1",
+  "id": "csv",
+  "targetKind": "csvFile",
+  "frontend": {
+    "entry": "src/formats/frontend/csv.ts",
+    "moduleExport": "csvFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-csv",
+    "queryFeature": "query",
+    "generateFeature": "generate-csv"
+  },
+  "open": {
+    "order": 40,
+    "icon": "csv",
+    "label": "app.csvFile",
+    "hint": "app.csvExtensions",
+    "picker": "file",
+    "apiMethod": "pickCsv",
+    "start": null
+  },
+  "functions": [
+    "csv.contract",
+    "csv.generate",
+    "csv.open",
+    "csv.preview",
+    "csv.query",
+    "csv.quick-look",
+    "csv.recognize"
+  ]
+}

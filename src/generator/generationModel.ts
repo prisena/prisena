@@ -3,20 +3,10 @@ import type {
   GenerationScaleFactor, GenerationSnapshot, GenerationTable, WorkspaceRoot,
 } from "../types";
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "./formatOptions";
-import {
-  BUILD_GENERATE_AVRO, BUILD_GENERATE_CSV, BUILD_GENERATE_DELTA,
-  BUILD_GENERATE_ICEBERG, BUILD_GENERATE_PAIMON, BUILD_GENERATE_PARQUET,
-} from "../buildSelection";
+import { BUILT_GENERATION_FORMATS } from "../buildSelection";
 
 export const GENERATION_TABLES = ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"] as const satisfies readonly GenerationTable[];
-export const GENERATION_FORMATS = [
-  ...(BUILD_GENERATE_PARQUET ? ["parquet" as const] : []),
-  ...(BUILD_GENERATE_AVRO ? ["avro" as const] : []),
-  ...(BUILD_GENERATE_CSV ? ["csv" as const] : []),
-  ...(BUILD_GENERATE_PAIMON ? ["paimon" as const] : []),
-  ...(BUILD_GENERATE_ICEBERG ? ["iceberg" as const] : []),
-  ...(BUILD_GENERATE_DELTA ? ["delta" as const] : []),
-] as const satisfies readonly GenerationFormat[];
+export const GENERATION_FORMATS = BUILT_GENERATION_FORMATS satisfies readonly GenerationFormat[];
 export const GENERATION_SCALES = ["0.001", "0.01", "0.1", "1"] as const satisfies readonly GenerationScaleFactor[];
 export const GENERATION_TARGET_KINDS = {
   parquet: "parquetFile", avro: "avroFile", csv: "csvFile",

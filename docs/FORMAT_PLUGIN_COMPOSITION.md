@@ -1,0 +1,421 @@
+# Format Plugin composition
+
+> **Accepted design; implementation in progress.**
+> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> records the 2026-09-21 decision. This document specifies the destination and
+> implementation gates. Current runtime behavior remains described by the
+> [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
+> [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+> [startup](FORMAT_PLUGIN_STARTUP.md) and
+> [build](APPLICATION_BUILD_PLAN.md) interfaces. The working tree implements
+> the V1 source manifests, strict catalog cross-checks, generated build
+> selection/frontend imports and catalog-driven Welcome/Open dispatch. The
+> complete module interface, plugin-owned state/pages/I/O and V4 proof below
+> remain pending.
+
+## Outcome and scope
+
+Prisena remains a macOS data engineering application whose default product
+supports Parquet inspection, read-only SQL and Parquet generation. Other
+formats remain under development. Completing this interface does not enable
+them by default or add a runtime plugin installer.
+
+For an existing format, changing `build-configs/<name>.json` is sufficient to
+select its complete supported contribution. For a new format, a contributor
+supplies its native adapter, frontend implementation, tests and one source
+declaration. Build composition makes its entry points and pages available
+without editing hand-written shared Workbench code.
+
+"Insert a plugin" therefore means adding repository-owned source and rebuilding
+the application. The plugin supplies its own frontend behavior; a Worker
+Function catalog cannot manufacture a format-native user interface.
+
+## Current gaps
+
+| Current module | Format knowledge still shared | Destination owner |
+| --- | --- | --- |
+| `src/formats/frontend/types.ts`, `registry.ts` | Descriptor/dispatch/route-only interface; imports are now generated from manifests | Complete module interface and generated composition |
+| `WorkspaceWelcome.tsx`, native Open menu construction | Welcome/Open dispatch now consumes declarations; the native menu still has its historical fixed commands | Declarative Open contributions throughout native menu construction |
+| `SessionRoute.tsx`, `inspectionNavigationModel.ts`, `PaneNavigation.tsx` | Page selection, Outline, Breadcrumb and format-specific navigation | Owning Format Frontend Module |
+| `src/types.ts`, `App.tsx`, `workspaceSelectors.ts`, `workspaceBindings.ts` | Hand-written route/data/action unions, format projection and binding comparison | Plugin-owned types/projections; generated typed dispatch |
+| `useInspectionSessionIO.ts`, `src/api/index.ts`, `nativeInspectorApi.ts` | Format loaders, subject mapping, private decoders and Mock selection | Plugin adapters over common Job/retained-projection interfaces |
+| `activeTabTools.ts`, `PhysicalEntriesToolView.tsx` | Native format resolution and Tool renderer selection | Plugin Tool contribution projected through the existing fixed Tool identities |
+| `src/generator/`, `src/i18n/`, global format stylesheet imports | Writer lists/options, format copy and assets | Plugin-local options, messages and styles; shared controls/tokens remain |
+| Vite, Worker assembly and contract/build rosters | Vite/selection/frontend rosters are generated; the Rust contract and Worker assembly still repeat ownership | One source manifest per plugin plus deterministic generation |
+
+The current source-manifest generator validates closed fields, safe paths,
+exact Function ownership, feature/capability agreement and generated-file
+drift. The existing Parquet bundle gate demonstrates selected implementation pruning,
+including an explicit allowance for a shared literal provenance identifier.
+It does not prove the extension promise above. Moving only `SessionRoute` or
+generating only a menu would leave the other gaps intact.
+
+## Module ownership
+
+| Module | Interface | Owns |
+| --- | --- | --- |
+| Format source catalog | Validated Plugin Source Manifests | Registration facts and declared dependency roles |
+| Application build orchestrator | Resolved selected composition | Validation, generated assembly, source closure, cache identities, receipts and staging |
+| Format Frontend Module | Typed binding/presentation adapter | Its data, routes, state transitions, decoders, loaders, views, navigation and optional writer options |
+| Shared frontend runtime | Scoped operation, state and lifecycle interfaces | Job/retained-read transport, correlation, cancellation and commit eligibility |
+| Workbench | Common Window/Workspace/Tab/Tool bindings | Ownership, arrangement, active projections, focus, theme, settings and immutable Run presentation |
+| Native Host and Worker runtime | Existing authority and Job interfaces | Source/output grants, Session/Job lifetime, admission and process supervision |
+| Format reader/writer and Worker adapter | Existing format-native interfaces | Parsing, retained evidence, revision/containment checks, Query provider and generated output |
+
+```mermaid
+flowchart TD
+    M[Repository plugin manifests] --> G[Validate and generate catalog]
+    C[Explicit build configuration] --> R[Resolve public and private contributions]
+    G --> R
+    R --> F[Selected static frontend imports]
+    R --> W[Selected Rust Worker assembly]
+    F --> B[Generic Workbench mounting interface]
+    W --> I[Verified inventory and Worker declaration]
+    I --> D[Live Format Capability Directory]
+    D --> B
+```
+
+The complete managed catalog remains a vocabulary. Public selection, private
+dependencies, live Worker Callability and exact source applicability stay
+distinct. A declaration is neither a source grant nor proof that a Worker is
+currently callable.
+
+## Plugin source declaration
+
+The proposed source layout separates registration from implementation:
+
+```text
+plugins/formats/<id>/plugin.json                one source declaration
+src/formats/<id>/                              frontend module, types, views, Mock and assets
+crates/prisena-default-worker/src/formats/<id>/ Worker adapter and source composition
+crates/prisena-<id>/                            shell-free format reader/evidence implementation
+crates/prisena-generator/                      existing writer implementations where applicable
+```
+
+This is one logical contribution, not a requirement to place Rust and
+TypeScript in one physical package. Existing reader/query/generator crates
+keep their accepted seams. Repeated transport code stays private to its
+existing runtime; no new public plugin crate is required for each format.
+
+The manifest uses a closed `prisena-format-plugin-source-v1` schema. These
+groups are required unless marked optional:
+
+| Group | Required meaning |
+| --- | --- |
+| `schemaVersion`, `id`, `targetKind` | Version and unique stable format/Inspection Target identities; preserve existing public names |
+| `native` | Worker-local module/factory entry, inspection feature and reader dependency closure; optional Query and writer entries/features |
+| `frontend` | Public module entry, types entry and private child-presentation entry when provided; named local message/style/asset roots |
+| `functions` | Full semantic Function ownership, existing capability classes, build groups and prerequisite edges |
+| `profiles` | References to exact private evidence/settings/result/frontend profile definitions and their semantic revisions; digests are generated |
+| `open` | Namespaced label/icon references, deterministic display order, picker intent and fixed recognition declarations |
+| `privateDependencies` | Explicit reader, child-presentation or writer dependencies, separated by the contribution that needs them |
+
+Optional Query and Generate contributions are absent when not implemented.
+The manifest does not give every format a fictitious Preview or Introspect
+Function. Existing per-format capability outcomes remain authoritative.
+
+Discovery is a build-authoring operation over non-ignored regular files at
+the exact `plugins/formats/<id>/plugin.json` layout. It is sorted by ID,
+rejects symlinks/unsafe paths and uses the existing 1 MiB source-JSON bound.
+Implementation/profile paths must be repository-relative, non-ignored and
+inside the declared source roots. The source manifest includes non-ignored
+untracked additions before compilation, as it does today. No network lookup,
+`node_modules` discovery, PATH search, plugin code execution or arbitrary
+script hook participates in plan resolution.
+
+Reject unknown schema fields, duplicate IDs/target kinds/Functions, missing
+entries, invalid symbols, cycles, unresolved profile references, unsupported
+picker/source kinds and conflicts with existing catalog ownership. Existing
+wire-ID grammars and catalog/directory count and byte bounds continue to
+apply. Generated symbol/path escaping is structural; manifest strings cannot
+inject TypeScript, Rust or shell fragments.
+
+The allowed build format/writer IDs come from this validated catalog instead
+of separate hand-written lists. The public build-selection schema remains
+`formats`, `query`, and `generate`; generation still requires its own selected
+Inspection format. `query: true` includes the Query contribution of each
+selected format that declares one; a format without Query exposes
+`notProvided`, while `query: false` omits all public Query contributions.
+Explicitly selecting an undeclared Generate writer fails resolution. All
+eight existing formats retain their current Query declarations; this optional
+Query rule covers future plugins without inventing a Function for them.
+An unselected plugin does not become public just because
+its manifest exists. Supporting a new authority or operation class is outside
+this extension schema and requires its own common-contract decision.
+
+## Complete frontend interface
+
+The following is a design sketch, not a new exported API or executable sample:
+
+```ts
+defineFormatFrontend<ParquetContract>({
+  descriptor: generatedParquetDescriptor,
+  open: parquetOpenContribution,
+  session: parquetSessionAdapter,
+  file: parquetFilePresentation,
+  generator: parquetGeneratorContribution,
+  browserMock: parquetBrowserAdapter,
+});
+```
+
+The interface has six cohesive groups:
+
+| Group | Contract |
+| --- | --- |
+| `descriptor` | Generated identity, Function/profile references and selected capabilities; no second manually authored roster |
+| `open` | Binds the declared picker command to generic Workbench Open; does not receive an arbitrary-path/native-invoke escape hatch |
+| `session` | Initializes/reduces/projects typed format state; decodes private evidence; plans and performs scoped reads; normalizes routes for a fresh Revision |
+| `file` | Binds one File Tab to its format renderer, bounded lazy navigation, Breadcrumb, route actions and fixed Tool content |
+| `generator` | Optional format-local draft/defaults, option controls, validation and typed writer intent; shared runtime owns execution/publication |
+| `browserMock` | An explicit adapter for the same operation and state interfaces, with typed illustrative fixtures and no native I/O |
+
+Workbench obtains a binding by target kind from the generated registry. It
+mounts the supplied file view and projects its navigation/Tool contributions;
+it never branches on `parquet`, `paimon` or another format to select them.
+Binding, rendering, hover and capability inspection perform no source read or
+Worker startup. Explicit navigation/loading and user actions invoke the
+module's scoped effect adapter through the common scheduler.
+
+Query/Run are shared roots. A plugin supplies its declared Query Function,
+exact Session target binding, completion schema and source-applicability
+projection. Shared Query orchestration chooses the verified implementation
+and existing engine profiles; the plugin does not create another SQL editor,
+execute through a second transport or mutate delivered Runs. Query-off removes
+public Query/Run creation while retaining private engine dependencies where
+required. New engine profiles remain a separate extension decision.
+
+### Types and state ownership
+
+Keep format-native DTOs, File Routes, effect inputs and state types in their
+format module. Generate typed maps and discriminated union/dispatcher glue
+from the declarations and exported type entries. `defineFormatFrontend`
+checks that renderer, reducer, decoder and operation adapter belong to the
+same contract. Shared `src/types.ts` re-exports generated compositions and
+retains common ownership contracts; it does not manually add a member per
+new format. Do not replace type relationships with `any`, unchecked casts or
+one generic `Record<string, unknown>` evidence state.
+
+The existing owning Workspace still holds Session and Tab collections. Plugin
+state is a typed slice in those collections, reduced and projected by its
+module; it is not an unrelated global store or a native Session owner.
+The common Session envelope keeps the bound Revision, SQL draft, Latest
+successful Run pointer and lifetime references. Plugin Session slices hold
+bounded format evidence and its loading state. File-Tab slices hold the format
+route and replaceable Preview/Detail presentation state at their existing
+scopes. Format-specific
+comparison/memoization lives with the adapter. Successful Run snapshots stay
+Workbench-owned and immutable.
+
+The shared runtime continues to mint request identities and check owner
+Window, Session, target Revision, Worker epoch, Tab identity and replacement
+generation before committing a completion. Plugins supply private subject
+keys and validate native references; they cannot suppress the generic checks.
+Changing a route, closing a Tab, loss/reopen or cancellation invalidates the
+same pending work as today. Moving a Tab between Panes/Editor Windows keeps
+its model and creates no source reread. Final File/Run reference release still
+drives the native Session release exactly once.
+
+Detached Editor realms load their own static module/React bindings and live
+capability store. The existing owner-realm presentation/action bridge remains
+the authority for Workspace mutations; do not create a second Session loader
+or duplicate Job when a view mounts in an Editor Window. Store identity is
+not shared across realms. Existing lost-File and retained-Run behavior from
+ADR-0145 remains mandatory.
+
+### Operations, actions and errors
+
+Split the shared native client into a generic operation runtime and
+format-owned typed adapters. Wire payloads enter as `unknown`; each plugin
+must validate the exact compiled profile before returning typed data. Its
+operation interface is restricted to declared Function/profile pairs and the
+current opaque Session/source binding. The runtime routes retained projection
+synchronously and live reads/Query/Generate through the existing Job lanes.
+No plugin imports raw Tauri `invoke` or handles credentials/file authority.
+
+The live directory still determines Callability. Compiled but temporarily
+unavailable Functions retain the shared explanation/retry behavior; omitted
+Functions have no public contribution. Keep `function`, `notProvided`,
+`notApplicable` and `unresolved` separate from source failures and Worker loss.
+Native admission remains authoritative after every frontend check.
+
+Unknown/mismatched declarations or modules fail composition/admission. A
+malformed private response fails its operation without publishing partial
+evidence. A format render failure is contained by the File/Tool presentation
+error surface; the ordinary Workbench remains mounted. None selects another
+format, parser, Worker or legacy frontend as a fallback.
+
+### Navigation, Tools and assets
+
+Open contributions populate Welcome, Open menus and Quick Access from the
+same resolved declarations. Native menu construction consumes generated
+engine-free command metadata and invokes the existing authorized picker
+workflow; it does not gain per-format native handlers. User paths stay behind
+native source acceptance. Existing request hints, Opening Tab placement,
+cancellation/drain and exact completion replacement are unchanged.
+
+A plugin projects a bounded/lazy navigation tree and Breadcrumb items with
+typed routes. These projections describe labels, stable IDs, actions and
+coverage; they do not standardize the format's physical hierarchy. Query,
+Revision and immutable Run roots remain common.
+
+Tool Dock still owns its six fixed identities and all placement, focus,
+visibility, alignment and maximize rules. The file module contributes content
+and eligibility for Evidence, Preview and applicable Physical entries. It
+cannot create another Tool ID. Preview never falls back to Query output, and
+Page/Stream Introspect remains explicit. Run Result belongs only to a Run Tab.
+
+Format messages, semantic-mark references, CSS and fixtures follow the module
+import closure. Only common primitives/tokens remain globally imported. The
+existing Semantic Mark compiler owns authored marks and attribution; plugin
+metadata references its typed identities instead of copying SVG/icon tables.
+Typed message-key composition is generated. Unselected format styles, locale
+payloads, Mock fixtures and lazy chunks must not be pulled in by an all-format
+barrel. Full contract IDs and deliberately shared primitives may remain.
+
+## Private table children and writers
+
+Public frontend entries are separate from reusable private evidence entries.
+A table module declares and imports only the child presentation/reader roles
+it needs. Child use never evaluates a standalone plugin entry or registers
+an independent picker, menu, Query target or generator.
+
+For Paimon-only inspection, retain its Parquet/ORC/Avro child readers/views and
+the `paimon.child.*` Function identities, while standalone child targets stay
+absent. The table module owns member identity, route and source binding and
+resolves the admitted child format before dispatch. Iceberg follows its own
+child ownership; Delta/Hudi keep their Parquet-only child closure. A physical
+child Preview remains file evidence and never claims merged logical table rows.
+
+Delta generation may privately need a Parquet writer. That dependency neither
+selects standalone Parquet generation nor restores Parquet Open. Role-specific
+edges are resolved independently for Inspection and Generate; disabling a
+writer removes its unique implementation closure without removing readers
+still required by an admitted table. Shared dependency bytes are not counted
+as proof that an omitted public format remains available.
+
+## Generation and build proof
+
+Extend the existing `format-plugins:write` / `format-plugins:check` authoring
+flow instead of adding a second catalog authority. The destination workflow is:
+
+1. Parse all source manifests with the engine-free generator. Cross-check
+   identities, paths, Functions, profiles and private dependency roles.
+2. Generate tracked full-catalog/identity types, frontend type composition,
+   native recognition/Open metadata and Worker assembly declarations. Generate
+   only explicitly owned Cargo feature/optional-dependency regions; leave
+   hand-written package policy intact. Generation is deterministic and performs
+   no dependency fetch or lockfile rewrite.
+3. A normal build checks these tracked outputs for drift before compiling the
+   selected Worker. It never updates them silently. The generator can bootstrap
+   using checked-in outputs; manifest parsing cannot require loading the new
+   plugin or compiling its format implementation. Capture the closed source
+   snapshot before materializing selection-specific output or invoking compilers.
+4. Resolve the unchanged build-selection grammar against the validated full
+   catalog. Produce a canonical selected composition with separate public
+   contributions, private readers/presentations/writers and assets.
+5. Materialize selection-specific static frontend imports and Rust assembly
+   inputs into an isolated build generation. Vite aliases its composition
+   import to this exact generation; no glob imports all plugin implementations.
+   Public feature guards remain at generated assembly points, not throughout
+   hand-written Workbench modules.
+6. Recheck the frozen inputs, compile the selected frontend/Worker, cross-check
+   the Worker declaration and native directory profiles against the exact
+   frontend composition, and activate using existing atomic staging.
+
+The same resolver supplies native development, application builds and ordinary
+browser builds. Browser builds use the tracked default when no planner handoff
+exists; they cannot reconstruct a different roster in `vite.config.ts`.
+Application packaging includes only the selected platform and implementation
+closure. A missing frontend entry fails the build even if its Worker compiles.
+
+`ApplicationBuildPlanV4` and `ApplicationBuildReceiptV4` must bind the source
+catalog digest, generator/interface identity and canonical selected
+composition digest alongside the existing configuration, source, profile and
+artifact identities. The source closure includes manifests, referenced native
+and frontend modules, profiles, messages, styles and assets. Generated output
+is separately hashed and recomputed from frozen inputs; it cannot become an
+untracked mutable input after source capture. Preserve the existing source-race
+checks and worktree mutation lock. Wrong-version/mismatched receipts require a
+rebuild and cannot activate stale output.
+
+Cache topology includes selected native features/dependencies and frontend
+composition. An implementation edit invalidates its role's source inputs;
+registration/profile changes invalidate every affected catalog/admission
+participant. A private Worker edit must not cause Host/frontend compilation.
+Do not claim that changing global catalog identities avoids Host rebuilds.
+Do not claim that public Query-off removes DataFusion.
+
+Adding a new native crate still involves Cargo dependency declarations and
+the root `Cargo.lock`, reviewed under current pin/vendor policy. The source
+manifest and generator automate composition; they never select versions,
+execute install scripts or turn a runtime folder into a trusted package.
+
+## Migration sequence
+
+Every checkpoint keeps one active implementation per target and one native
+Worker. Temporary source adapters may call existing implementations, but must
+not add runtime fallback, migration cohorts or a second registry authority.
+
+| Step | Deliverable | Required proof before continuing |
+| --- | --- | --- |
+| 1. Declare and generate | Encode the eight existing contributions; produce catalog, types and composition from one source | Existing Function/profile/recognition semantics match; drift and malformed-declaration failures; Parquet default unchanged |
+| 2. Establish the frontend seam | Introduce typed session/file adapters and common scoped runtime; route all selected targets through one registry with explicit source adapters | Full frontend regression; no duplicate Session owner; old direct paths cannot be a runtime fallback |
+| 3. Complete Parquet | Move its state, loaders, routes, pages, navigation, Tools, copy and generator options behind the module | Default bundle, real Open/Preview/Introspect/Query/Generate and generated-output readback; unchanged Run and cancellation behavior |
+| 4. Prove structural variation | Migrate ORC and Paimon development variants, including private Parquet/ORC/Avro children | No universal evidence DTO; child-only versus standalone selection; exact source/profile and private writer checks |
+| 5. Finish ownership | Migrate Avro/CSV/Iceberg/Delta/Hudi and remove remaining shared switches, rosters and source adapters | Existing selected development matrices; no forbidden format imports or format-specific state fields in hand-written shared modules |
+| 6. Prove extension and exclusion | Insert/remove an unknown synthetic format in a disposable test checkout; assemble both selected and omitted variants | No hand-written shared code changes; real operation/lifecycle and bundle/dependency/receipt checks |
+
+Step 3 is a Parquet milestone, not completion of the architectural change.
+Deleting branches without exercising explicit non-default configurations is
+not acceptable. Existing reader/containment/provider tests remain; replace
+obsolete adapter-plumbing tests only after equivalent behavioral tests cross
+the new interface.
+
+## Acceptance matrix
+
+| Scenario | Required observation |
+| --- | --- |
+| Parquet default | Only Parquet Open/inspection/Query/Generate contributions; source graph, bundle, inventory and native UI agree |
+| New test format | Add plugin files/manifest, normal dependencies and an explicit test build selection; generate and run without editing shared Workbench source |
+| Remove test format | Its entries, public Functions and unique Rust/JS/CSS/assets/Mock chunks disappear; generic Workbench still works |
+| Paimon-only | Native table and private child routes work; standalone child targets remain absent |
+| Delta Generate without public Parquet | Generated output uses its private writer; no standalone Parquet Open or Generate appears |
+| Query-off / Generate-empty | Omitted public actions are absent and issue zero native calls; selected inspection remains functional |
+| Format without a Query contribution, global Query on | Inspection works; Query is `notProvided`, with no fabricated Function, SQL entry or format-specific engine-profile load |
+| Missing entry/profile, duplicate owner, dependency cycle or stale generated output | Build/admission fails before active-tree replacement; previous valid artifact remains intact |
+| Private decoder failure or stale completion | No partial evidence publication or update to a newer Tab/Revision/Worker epoch |
+| Move Tab / detached Editor / multiple File Tabs | No reread, duplicate request or new Session; independent Tab routes/Preview and common Session lifetime remain |
+| Worker loss/retry | Lost File state and preserved immutable Runs; generic explanation/retry; no automatic Session resurrection |
+| Generation cancel/loss/publication | Existing drain, create-only output, disposition and Open/Reveal rules; no accidental retry or cleanup of published output |
+| Native/browser distinction | Browser Mock remains labelled and source-free; native picker/Open/Query/Generate and output readback have their own evidence |
+
+The synthetic plugin exists only in a disposable test checkout populated by
+the harness; it is never added to the shipping catalog/default configuration.
+The extension test compares hand-written shared paths before/after and allows
+only declared plugin files, build/dependency declarations and generated files
+to differ. An import-dependency gate rejects plugin implementation imports
+from shared Workbench modules except the generated composition/interface.
+
+Run type checking, frontend regressions, selected-bundle/dependency gates,
+locked Rust/Clippy checks relevant to changed interfaces, native startup and
+the required-size light/dark presentation matrix. Extend the current module
+audit to CSS/assets/lazy chunks and prove emitted implementations, rather than
+searching a minified bundle for format names. Verify fresh application receipts
+on both supported macOS target lanes before claiming that cross-target gate.
+
+No performance percentage, aggregate memory bound, new format support claim,
+signed credential UX or distribution acceptance follows from these checks.
+
+## Implementation handoff
+
+The sequence and matrix above are the implementation contract. Exact method
+spellings and generated file placement may follow repository conventions,
+provided ownership, typing, authority, determinism and no-shared-edit
+acceptance stay intact. New Function meanings, source/output authority,
+Tool identities, engine types, dynamic frontend loading or public third-party
+packages require a new decision rather than an exception inside a plugin.
+
+The current foundation changes build authoring and generic Open presentation,
+while default capabilities, dependency pins and native protocols remain
+unchanged. It does not satisfy the complete extension gate; claim only the
+implemented checkpoints whose tests are reported with the change.

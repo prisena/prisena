@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
+import {
+  isBuiltInspectionFormat,
+  type ManagedBuildFormatId,
+} from "../buildSelection";
 import { connectConnectionRegistryChanges } from "../connectionRegistryEvents";
 import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
+import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import type {
   FileOverview,
   InspectionRoute,
@@ -532,22 +537,39 @@ export function useWorkspaceSources({
     t,
   ]);
 
-  const openFile = useCallback(async (options?: SourceOpenPresentation) => {
+  const openFormat = useCallback(async (
+    formatId: ManagedBuildFormatId,
+    options?: SourceOpenPresentation,
+  ) => {
+    const contribution = FORMAT_PLUGIN_SOURCE_CATALOG.find(
+      (candidate) => candidate.formatId === formatId,
+    );
+    if (!contribution || !isBuiltInspectionFormat(formatId)) {
+      throw new Error(`${formatId} is not in this application build`);
+    }
     const targetPaneId = fixedPaneId(
       workspaceRef.current,
       workspaceRef.current.activePaneId,
     );
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "parquetFile" }, { kind: "pane", paneId: targetPaneId });
+    const openRequestId = startTrackedOpen(
+      { ...EMPTY_OPENING_TARGET, targetKind: contribution.targetKind },
+      { kind: "pane", paneId: targetPaneId },
+    );
     if (!openRequestId) return;
     try {
-      const picked = await inspectorApi.pickParquet(openRequestId, options?.presentingWindow);
+      const picker = inspectorApi[contribution.open.apiMethod];
+      const picked = await picker(openRequestId, options?.presentingWindow);
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
+      if (picked.file.targetKind !== contribution.targetKind) {
+        throw new Error(`${formatId} picker returned another target kind`);
+      }
       const route = overviewRoute(picked.file);
       if (!await publishOpened({
-        type: "session/opened", openRequestId,
+        type: "session/opened",
+        openRequestId,
         placement: { kind: "pane", paneId: targetPaneId },
         session: {
           overview: picked.file,
@@ -559,147 +581,47 @@ export function useWorkspaceSources({
     } catch (error) {
       await finishTrackedOpenFailure(openRequestId, error);
     }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
+  }, [
+    dispatch,
+    finishTrackedOpenFailure,
+    initializeSession,
+    publishOpened,
+    startTrackedOpen,
+    workspaceRef,
+  ]);
 
-  const openPaimonTable = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(
-      workspaceRef.current,
-      workspaceRef.current.activePaneId,
-    );
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "paimonTable" }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickPaimonTable(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled", openRequestId });
-        return;
-      }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: {
-          overview: picked.file,
-          openedAt: new Date().toISOString(),
-          route,
-        },
-      })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-
-  const openIcebergTable = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(
-      workspaceRef.current,
-      workspaceRef.current.activePaneId,
-    );
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "icebergTable" }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickIcebergTable(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled", openRequestId });
-        return;
-      }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: {
-          overview: picked.file,
-          openedAt: new Date().toISOString(),
-          route,
-        },
-      })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-
-  const openDeltaTable = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "deltaTable" }, { kind: "pane", paneId: targetPaneId }); if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickDeltaTable(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) { dispatch({ type: "workspace/open-cancelled", openRequestId }); return; }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({ type: "session/opened", openRequestId, placement: { kind: "pane", paneId: targetPaneId }, session: { overview: picked.file, openedAt: new Date().toISOString(), route } })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-  const openHudiTable=useCallback(async(options?:SourceOpenPresentation)=>{const targetPaneId=fixedPaneId(workspaceRef.current,workspaceRef.current.activePaneId),openRequestId=startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "hudiTable" }, { kind: "pane", paneId: targetPaneId });if(!openRequestId)return;try{const picked=await inspectorApi.pickHudiTable(openRequestId,options?.presentingWindow);if(picked.canceled||!picked.file){dispatch({type:"workspace/open-cancelled",openRequestId});return}const route=overviewRoute(picked.file);if (!await publishOpened({type:"session/opened",openRequestId,placement:{kind:"pane",paneId:targetPaneId},session:{overview:picked.file,openedAt:new Date().toISOString(),route}})) return;void initializeSession(picked.file.sessionId,route)}catch(error){await finishTrackedOpenFailure(openRequestId,error)}},[dispatch,finishTrackedOpenFailure,initializeSession,publishOpened,startTrackedOpen,workspaceRef]);
-
-  const openOrc = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(
-      workspaceRef.current,
-      workspaceRef.current.activePaneId,
-    );
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "orcFile" }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickOrc(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled", openRequestId });
-        return;
-      }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-
-  const openAvro = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "avroFile" }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickAvro(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled", openRequestId });
-        return;
-      }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-
-  const openCsv = useCallback(async (options?: SourceOpenPresentation) => {
-    const targetPaneId = fixedPaneId(workspaceRef.current, workspaceRef.current.activePaneId);
-    const openRequestId = startTrackedOpen({ ...EMPTY_OPENING_TARGET, targetKind: "csvFile" }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const picked = await inspectorApi.pickCsv(openRequestId, options?.presentingWindow);
-      if (picked.canceled || !picked.file) {
-        dispatch({ type: "workspace/open-cancelled", openRequestId });
-        return;
-      }
-      const route = overviewRoute(picked.file);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: { overview: picked.file, openedAt: new Date().toISOString(), route },
-      })) return;
-      void initializeSession(picked.file.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
+  const openFile = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("parquet", options),
+    [openFormat],
+  );
+  const openOrc = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("orc", options),
+    [openFormat],
+  );
+  const openAvro = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("avro", options),
+    [openFormat],
+  );
+  const openCsv = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("csv", options),
+    [openFormat],
+  );
+  const openPaimonTable = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("paimon", options),
+    [openFormat],
+  );
+  const openIcebergTable = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("iceberg", options),
+    [openFormat],
+  );
+  const openDeltaTable = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("delta", options),
+    [openFormat],
+  );
+  const openHudiTable = useCallback(
+    (options?: SourceOpenPresentation) => openFormat("hudi", options),
+    [openFormat],
+  );
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
   const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {
@@ -990,6 +912,7 @@ export function useWorkspaceSources({
     cancelCurrentOpenAttempt,
     removeWorkspaceRoot,
     activateWorkspaceEntry,
+    openFormat,
     openFile,
     openOrc,
     openAvro,
@@ -1056,7 +979,6 @@ function fixedPaneId(
     : getLeafPaneIds(workspace.layout)[0];
 }
 
-const OPEN_CANDIDATE_KINDS = {
-  parquet: "parquetFile", orc: "orcFile", avro: "avroFile", csv: "csvFile",
-  paimon: "paimonTable", iceberg: "icebergTable", delta: "deltaTable", hudi: "hudiTable",
-} as const;
+const OPEN_CANDIDATE_KINDS = Object.freeze(Object.fromEntries(
+  FORMAT_PLUGIN_SOURCE_CATALOG.map(({ formatId, targetKind }) => [formatId, targetKind]),
+)) as Readonly<Record<ManagedBuildFormatId, FileOverview["targetKind"]>>;

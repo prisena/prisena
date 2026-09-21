@@ -48,6 +48,14 @@ stay in project scratch and generated bundle resources stay untracked.
 
 ## Format Worker redirect
 
+Before adding a format or changing frontend module ownership, read the
+[Format Plugin composition design](docs/FORMAT_PLUGIN_COMPOSITION.md) and
+[ADR-0150](docs/decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md).
+They define the accepted destination and migration gates. The V1 source
+manifest and generated selection/registration foundation is implemented;
+complete frontend-module authoring is not. Existing commands and current
+module paths below remain authoritative during the staged migration.
+
 ADR-0139 through ADR-0146 are the accepted target, and the Application Worker
 Cutover ([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20)
 made it the shipped composition. `prisena-core` and the Tauri package
@@ -106,6 +114,20 @@ stage the selected Worker Package and write
 phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
+
+Format registration starts in `plugins/formats/<id>/plugin.json`. After a
+declaration or managed Function-contract edit, run:
+
+```bash
+bun run format-plugins:write
+bun run format-plugins:check
+```
+
+Commit the declaration and all three tracked generated outputs together. The
+checker rejects unknown fields, unsafe/symlinked frontend paths, duplicate
+identity/order, Function drift and stale generated files. Adding native crates
+or dependencies still requires normal reviewed Cargo manifest and lockfile
+changes; the declaration is not a dependency installer.
 
 Ordinary `bun run build` and `bun run dev:browser` read the same Parquet
 default. Direct Bun tests intentionally exercise the full development catalog,

@@ -1,5 +1,14 @@
 # Application Build Plan
 
+> **Next composition design:**
+> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> specifies repository Plugin Source Manifests, generated native/frontend
+> assembly and V4 composition proof. V1 Plugin Source Manifests and generated
+> Vite/frontend composition are now closed V3 source inputs; V4 identity fields
+> and complete module migration are pending. See
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). It is not
+> fully implemented; the V3 commands and receipts below remain current.
+
 > [!IMPORTANT]
 > **Implemented on 2026-09-19 by
 > [#321](https://github.com/prisena/prisena/issues/321) for
@@ -59,6 +68,19 @@ The default configuration uses this closed schema:
   "generate": ["parquet"]
 }
 ```
+
+The managed format roster is now authored once in closed V1 declarations at
+`plugins/formats/<id>/plugin.json`. `bun run format-plugins:write` validates
+them against the Rust Function catalog and referenced frontend exports, then
+generates the tracked build-selection constants, selected frontend import
+assembly and startup/frontend catalog. `bun run format-plugins:check` performs
+the same derivation without writing and rejects drift. Normal application
+planning includes `plugins/` in both its full source closure and frontend input
+identity, and the prepared phase runs the check before compiling the Worker.
+
+This is the implemented ADR-0150 foundation. The Rust Function catalog and
+Worker adapter assembly are still hand-authored and cross-checked rather than
+generated from the declarations, and V4 composition identity is still pending.
 
 Unknown fields, duplicate or unsupported IDs, empty `formats`, and a writer
 outside the selected inspection formats fail during plan resolution. For

@@ -1,4 +1,5 @@
 import type { GeneratorController } from "./generator/useGenerator";
+import type { ManagedBuildFormatId } from "./buildSelection";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 
 export type SectionKey =
@@ -3386,15 +3387,7 @@ export interface WorkspaceRoot {
 }
 
 export type WorkspaceStructuralKind = "directory" | "file";
-export type WorkspaceCandidateKind =
-  | "parquet"
-  | "orc"
-  | "avro"
-  | "csv"
-  | "paimon"
-  | "iceberg"
-  | "delta"
-  | "hudi";
+export type WorkspaceCandidateKind = ManagedBuildFormatId;
 export type WorkspaceEntryRecognition =
   | { status: "checking" }
   | { status: "candidate"; targetKind: WorkspaceCandidateKind }
@@ -3859,6 +3852,7 @@ export interface SourceOpenPresentation {
 export interface InspectorWorkspaceActions {
   /** One drag transaction owner shared by this Workspace's presentation windows. */
   nativeTabDrag?: NativeWorkspaceTabDrag;
+  openFormat(formatId: ManagedBuildFormatId, options?: SourceOpenPresentation): Promise<void>;
   openFile(options?: SourceOpenPresentation): Promise<void>;
   openOrc(options?: SourceOpenPresentation): Promise<void>;
   openAvro(options?: SourceOpenPresentation): Promise<void>;

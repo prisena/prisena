@@ -6,6 +6,20 @@
 > ([ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)). This
 > document also describes their retained development interfaces and history.
 
+## Accepted next: complete Format Frontend Modules
+
+[ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+accepts [build-time Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md).
+Plugin-owned types, state transitions, loaders, views and navigation will sit
+behind one typed frontend interface. A declarative source catalog will
+generate native/frontend composition; the shared Workbench will retain its
+existing Window, Tab, Tool, Query/Run and authority responsibilities.
+
+The source-manifest/generation foundation is implemented in the working tree.
+Current shared page/state/I/O format switches and the descriptor/route-only
+interface remain, and the default is still Parquet.
+No runtime plugin loader or universal evidence DTO is introduced by the design.
+
 ## Accepted Format Worker redirect
 
 The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)

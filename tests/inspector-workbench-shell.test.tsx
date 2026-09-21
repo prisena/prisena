@@ -104,6 +104,7 @@ const actions: InspectorActions = {
 };
 
 const workspaceActions: InspectorWorkspaceActions = {
+  async openFormat() {},
   async openFile() {},
   async openOrc() {},
   async openAvro() {},
