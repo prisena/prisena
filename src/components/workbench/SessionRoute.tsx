@@ -8,7 +8,7 @@ import {
 import { useI18n } from "../../i18n";
 import {
   BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
-  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
+  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
   BUILD_QUERY, isBuiltInspectionFormat,
 } from "../../buildSelection";
 import { AccountCard } from "../primitives/AccountCard";
@@ -34,7 +34,6 @@ import type {
   CsvInspectorData,
   OrcFileEvidence,
   OrcFileRoute,
-  OrcInspectorActions,
   OrcInspectorData,
   PaimonAccountDrills,
   PaimonCurrentRevisionSectionKey,
@@ -58,7 +57,6 @@ import {
   hudiRoute,
   inspectionRouteKey,
   overviewFileRoute,
-  orcRoute,
   paimonAccountRequestForPage,
   paimonAccountRequestForRoute,
   paimonIndexLabelForRoute,
@@ -107,11 +105,6 @@ import { csvQuickLookSubject } from "../csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
 import { icebergQuickLookSubject } from "../iceberg/quickLookIceberg";
-import {
-  orcIdentityLabel,
-  orcQuickLookRoute,
-  orcQuickLookSubject,
-} from "../orc/quickLookOrc";
 import { useQuickLookPicture } from "../quicklook/useQuickLookPicture";
 import {
   readCoverage,
@@ -495,24 +488,6 @@ function SessionRouteView({
   }
   if(BUILD_FORMAT_HUDI&&data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
   if (
-    BUILD_FORMAT_ORC
-    && data.targetKind === "orcFile"
-    && actions.targetKind === "orcFile"
-    && route.file.kind === "orcFile"
-  ) {
-    return (
-      <OrcRouteView
-        ui={ui}
-        data={data}
-        actions={actions}
-        route={route.file.page}
-        tableScroll={tableScroll}
-        rememberTableScroll={rememberTableScroll}
-        onNavigate={onNavigate}
-      />
-    );
-  }
-  if (
     BUILD_FORMAT_AVRO
     && data.targetKind === "avroFile"
     && actions.targetKind === "avroFile"
@@ -650,102 +625,7 @@ function FormatFunctionUnavailable({
 }
 
 
-/**
- * ORC's own chain: overview, schema, stripes, one stripe, one column, one
- * stream and its two leaves.
- *
- * A component of its own rather than a branch of `SessionRouteView`, for the
- * reason `PaimonRouteView` is one: the picture is built by a hook, and a hook
- * inside a branch that several earlier `return`s can skip is a hook called
- * conditionally (ADR-0087).
- */
-function OrcRouteView({
-  ui,
-  data,
-  actions,
-  route,
-  tableScroll,
-  rememberTableScroll,
-  onNavigate,
-}: {
-  ui: InspectionSessionBinding["ui"];
-  data: OrcInspectorData;
-  actions: OrcInspectorActions;
-  route: OrcFileRoute;
-  tableScroll: number;
-  rememberTableScroll(value: number): void;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  // Above the Route branches, because the stored-payload one returns early and
-  // a picture composed after it would be a hook called conditionally. The pages
-  // that state no picture simply drop it.
-  const picture = useQuickLookPicture({
-    subject: orcQuickLookSubject(route),
-    quickLook: data.quickLook,
-    actions,
-    expanded: ui.quickLookExpanded,
-    hoverKey: ui.quickLookHover,
-    onDrill: (identity) => {
-      const level = orcQuickLookRoute(identity);
-      if (level) onNavigate({ root: "file", file: orcRoute(level) });
-    },
-    identityLabel: (identity) => orcIdentityLabel(identity, t, formats),
-  });
-  if (route.page === "stream-stored-payload") {
-    return <OrcStoredPayloadView data={data} stripe={route.stripe} stream={route.stream} />;
-  }
-  return (
-    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
-      <OrcStructureView
-        data={data}
-        read={sessionStructureRead(ui)}
-        actions={actions}
-        route={route}
-        picture={picture}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-        onOpenSchema={() => onNavigate({
-          root: "file",
-          file: orcRoute({ page: "schema" }),
-        })}
-        onOpenStripes={() => onNavigate({
-          root: "file",
-          file: orcRoute({ page: "stripes" }),
-        })}
-        onOpenStoredPayload={route.page === "stream"
-          ? () => onNavigate({
-              root: "file",
-              file: orcRoute({
-                page: "stream-stored-payload",
-                stripe: route.stripe,
-                stream: route.stream,
-              }),
-            })
-          : undefined}
-        onOpenStripeStreams={route.page === "stripe"
-          ? () => onNavigate({
-              root: "file",
-              file: orcRoute({ page: "stripe-streams", stripe: route.stripe }),
-            })
-          : undefined}
-        onOpenStreamEntries={route.page === "stream"
-          ? (family) => onNavigate({
-              root: "file",
-              file: orcRoute({
-                page: "stream-entries",
-                stripe: route.stripe,
-                stream: route.stream,
-                family,
-              }),
-            })
-          : undefined}
-      />
-    </StructureRoutePage>
-  );
-}
-
-/** Avro's own chain: overview, header, schema, blocks, one block. See `OrcRouteView`. */
+/** Avro's own chain: overview, header, schema, blocks, one block. */
 function AvroRouteView({
   ui,
   data,

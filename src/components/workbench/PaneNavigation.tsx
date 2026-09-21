@@ -28,7 +28,6 @@ import {
   icebergRoute,
   deltaRoute,
   hudiRoute,
-  orcRoute,
   paimonRoute,
   parquetRoute,
   routeForPaimonDataFileIdentity,
@@ -1021,65 +1020,7 @@ function breadcrumbItems(
   }
   if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){if(route.file.kind!=="hudiTable"||route.file.page.page==="overview")return items;const p=route.file.page,label=p.page==="active-base-file"?p.fileName??hudiRouteTitle(p,t):hudiRouteTitle(p,t);const base=[...items,{key:`hudi-${p.page}`,label,tone:p.page.includes("base-file")?"data-file"as const:"manifest"as const}];return p.page==="active-base-file"&&p.within?[...base,...parquetLevelBreadcrumbItems(p.within,session.data.nested??{rowGroups:[],rowGroupOffset:0,rowGroupLimit:0,rowGroupTotal:0,columnPaths:{},columnChunks:{},pages:{}},within=>hudiRoute({...p,within}),t)]:base}
   if (session.data.targetKind === "orcFile") {
-    if (route.file.kind !== "orcFile" || route.file.page.page === "overview") return items;
-    const page = route.file.page;
-    if (page.page === "schema") {
-      return [...items, { key: "schema", label: t("nav.schema"), tone: "schema" }];
-    }
-    const stripe = "stripe" in page ? page.stripe : null;
-    const stream = page.page === "stream" || page.page === "stream-stored-payload"
-      ? Object.values(session.data.streams)
-        .flatMap((window) => window.items)
-        .find((item) => (
-          item.stripeOrdinal === page.stripe
-          && item.streamOrdinal === page.stream
-        ))
-      : undefined;
-    const column = page.page === "column" ? page.column : stream?.columnId;
-    return [
-      ...items,
-      {
-        key: "stripes",
-        label: t("orc.stripes"),
-        tone: "row-group",
-        route: { root: "file", file: orcRoute({ page: "stripes" }) },
-      },
-      ...(stripe === null ? [] : [{
-        key: `stripe-${stripe}`,
-        label: t("orc.stripeLabel", { stripe }),
-        tone: "row-group" as const,
-        route: { root: "file" as const, file: orcRoute({ page: "stripe", stripe }) },
-      }]),
-      ...(column === undefined ? [] : [{
-        key: `column-${column}`,
-        label: t("orc.columnLabel", { column }),
-        tone: "column-chunk" as const,
-        route: {
-          root: "file" as const,
-          file: orcRoute({ page: "column", stripe: stripe ?? 0, column }),
-        },
-      }]),
-      ...(page.page === "stream" || page.page === "stream-stored-payload" ? [{
-        key: `stream-${page.stream}`,
-        label: t("orc.streamLabel", { stream: page.stream }),
-        tone: "page" as const,
-        route: page.page === "stream-stored-payload"
-          ? {
-              root: "file" as const,
-              file: orcRoute({
-                page: "stream",
-                stripe: page.stripe,
-                stream: page.stream,
-              }),
-            }
-          : undefined,
-      }] : []),
-      ...(page.page === "stream-stored-payload" ? [{
-        key: `stream-stored-${page.stream}`,
-        label: t("pages.byteViewerStoredLayer"),
-        tone: "page" as const,
-      }] : []),
-    ];
+    throw new Error("Selected ORC frontend has no Breadcrumb projection");
   }
   if (session.data.targetKind === "avroFile") {
     if (route.file.kind !== "avroFile" || route.file.page.page === "overview") return items;

@@ -253,6 +253,9 @@ export function projectInspectionNavigation(
   const moduleNavigation = bundledFormatFrontendModule(
     session.data.targetKind,
   ).projectNavigation?.(session, labels);
+  if (!moduleNavigation && session.data.targetKind === "orcFile") {
+    throw new Error("Selected ORC frontend has no navigation projection");
+  }
   const file = moduleNavigation ?? (BUILD_FORMAT_PAIMON && session.data.targetKind === "paimonTable"
     ? projectPaimonFile(session, labels)
     : BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable"
@@ -261,9 +264,7 @@ export function projectInspectionNavigation(
       ? projectDeltaFile(session, labels)
     : BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable"
       ? projectHudiFileDeep(session, labels)
-    : session.data.targetKind === "orcFile"
-      ? projectOrcFile(session, labels)
-      : session.data.targetKind === "avroFile"
+    : session.data.targetKind === "avroFile"
         ? projectAvroFile(session, labels)
         : session.data.targetKind === "csvFile"
           ? projectCsvFile(labels)
@@ -1094,74 +1095,6 @@ function projectAvroFile(
         label: "Data Blocks",
         route: { root: "file", file: avroRoute({ page: "blocks" }) },
         children: blockChildren,
-      },
-    ],
-  };
-}
-
-function projectOrcFile(
-  session: InspectionSessionBinding,
-  labels: InspectionNavigationLabels,
-): InspectionNavigationNode {
-  if (session.data.targetKind !== "orcFile") throw new Error("ORC navigation target mismatch");
-  const page = session.route.root === "file" && session.route.file.kind === "orcFile"
-    ? session.route.file.page
-    : null;
-  const stripeChildren: InspectionNavigationNode[] = [];
-  if (page && (page.page === "stripe" || page.page === "column" || page.page === "stream" || page.page === "stream-stored-payload")) {
-    const stream = page.page === "stream" || page.page === "stream-stored-payload"
-      ? Object.values(session.data.streams)
-        .flatMap((window) => window.items)
-        .find((item) => (
-          item.stripeOrdinal === page.stripe
-          && item.streamOrdinal === page.stream
-        ))
-      : undefined;
-    const column = page.page === "column" ? page.column : stream?.columnId;
-    const streamChildren = page.page === "stream" || page.page === "stream-stored-payload"
-      ? [{
-          id: `orc-stream:${page.stripe}:${page.stream}`,
-          label: labels.orcStream(page.stream),
-          route: {
-            root: "file" as const,
-            file: orcRoute({ page: "stream", stripe: page.stripe, stream: page.stream }),
-          },
-          children: page.page === "stream-stored-payload"
-            ? [leaf(
-                `orc-stream-stored:${page.stripe}:${page.stream}`,
-                labels.storedPayload,
-                { root: "file", file: orcRoute(page) },
-              )]
-            : [],
-        }]
-      : [];
-    const columnChildren = column === undefined ? streamChildren : [{
-      id: `orc-column:${page.stripe}:${column}`,
-      label: labels.orcColumn(column),
-      route: {
-        root: "file" as const,
-        file: orcRoute({ page: "column", stripe: page.stripe, column }),
-      },
-      children: streamChildren,
-    }];
-    stripeChildren.push({
-      id: `orc-stripe:${page.stripe}`,
-      label: labels.orcStripe(page.stripe),
-      route: { root: "file", file: orcRoute({ page: "stripe", stripe: page.stripe }) },
-      children: columnChildren,
-    });
-  }
-  return {
-    id: "file",
-    label: labels.fileOverview,
-    route: { root: "file", file: orcRoute({ page: "overview" }) },
-    children: [
-      leaf("schema", labels.schema, { root: "file", file: orcRoute({ page: "schema" }) }),
-      {
-        id: "orc-stripes",
-        label: labels.orcStripes,
-        route: { root: "file", file: orcRoute({ page: "stripes" }) },
-        children: stripeChildren,
       },
     ],
   };

@@ -1,5 +1,12 @@
-import type { OrcFileRoute } from "../../types";
+import { createElement } from "react";
+import type {
+  OrcFileRoute,
+  OrcInspectorData,
+} from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { OrcFileRouteView } from "../../components/orc/OrcFileRouteView";
+import { projectOrcNavigation } from "./orcNavigation";
+import { projectOrcBreadcrumbs } from "./orcBreadcrumbs";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -8,7 +15,9 @@ import {
   projectedFunction,
   type FormatCapabilities,
   type FormatFrontendModule,
+  type FormatFilePresentationInput,
   type FormatNativeActionProjection,
+  type FormatSessionDataProjectionInput,
   type OrcFunctionId,
 } from "./types";
 
@@ -92,4 +101,53 @@ export const orcFrontendModule: FormatFrontendModule = Object.freeze({
       projectedFunction(capabilities, orcRouteFunction(route.page)),
     );
   },
+  renderFile(input: FormatFilePresentationInput) {
+    if (
+      input.route.kind !== "orcFile"
+      || input.session.data.targetKind !== "orcFile"
+      || input.session.actions.targetKind !== "orcFile"
+    ) {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "ORC presentation cannot render another format's File Route",
+      );
+    }
+    return createElement(OrcFileRouteView, {
+      ui: input.session.ui,
+      data: input.session.data,
+      actions: input.session.actions,
+      page: input.route.page,
+      formatCapabilities: input.capabilities,
+      tableScroll: input.tableScroll,
+      rememberTableScroll: input.rememberTableScroll,
+      onNavigate: input.onNavigate,
+      projectPreview: projectOrcPreview,
+      projectQuickLook: projectOrcQuickLook,
+      projectStreamIntrospect: projectOrcStreamIntrospect,
+    });
+  },
+  projectData(input: FormatSessionDataProjectionInput): OrcInspectorData {
+    if (input.overview.targetKind !== "orcFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "ORC data projection cannot own another target kind",
+      );
+    }
+    return {
+      targetKind: "orcFile",
+      overview: input.overview,
+      quickLook: input.quickLook,
+      schema: input.metadata.orcSchema,
+      stripes: input.metadata.orcStripes,
+      columns: input.metadata.orcColumns,
+      streams: input.metadata.orcStreams,
+      streamDetails: input.metadata.orcStreamDetails,
+      streamDetail: input.metadata.orcStreamDetail,
+      preview: input.preview,
+      pageDetail: null,
+      query: input.query,
+    };
+  },
+  projectNavigation: projectOrcNavigation,
+  projectBreadcrumbs: projectOrcBreadcrumbs,
 });
