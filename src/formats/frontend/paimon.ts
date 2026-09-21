@@ -5,8 +5,10 @@ import type {
   PaimonAccountPageKind,
   PaimonDataFileFormat,
   PaimonOutlineStructureRequest,
+  PaimonInspectorData,
   PaimonTableRoute,
   ParquetFileRoute,
+  ParquetLevels,
 } from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
@@ -20,8 +22,19 @@ import {
   type FormatCapabilities,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
+  type FormatSessionDataProjectionInput,
   type PaimonFunctionId,
 } from "./types";
+
+const EMPTY_PARQUET_LEVELS: ParquetLevels = {
+  rowGroups: [],
+  rowGroupOffset: 0,
+  rowGroupLimit: 100,
+  rowGroupTotal: 0,
+  columnPaths: {},
+  columnChunks: {},
+  pages: {},
+};
 
 export const PAIMON_FUNCTION_IDS = Object.freeze([
   "paimon.recognize",
@@ -441,6 +454,131 @@ export function projectPaimonAvroBlockDetail(
   );
 }
 
+function projectPaimonData(
+  input: FormatSessionDataProjectionInput,
+): PaimonInspectorData {
+  if (
+    input.overview.targetKind !== "paimonTable"
+    || input.session.overview.targetKind !== "paimonTable"
+  ) {
+    throw new FormatFrontendError(
+      "projectionTargetMismatch",
+      "Paimon data projection cannot own another target kind",
+    );
+  }
+  const { session, route, metadata } = input;
+  const dataFileRoute = route.root === "file"
+    && route.file.kind === "paimonTable"
+    && route.file.page.page === "data-file"
+    ? route.file.page
+    : null;
+  const fileReference = dataFileRoute?.fileReference ?? undefined;
+  const retainedFormatSubject = fileReference !== undefined
+    && metadata.formatSubjectKey === `file:${fileReference}`;
+  const activeRawValueReference = session.paimonCurrentRevision.activeRawValueReference;
+  return {
+    targetKind: "paimonTable",
+    overview: input.overview,
+    quickLook: input.quickLook,
+    sessionProjection: {
+      currentRevision: session.paimonCurrentRevision.root,
+      currentRevisionRootPending: session.paimonCurrentRevision.rootPending !== null,
+      currentRevisionRootError: session.paimonCurrentRevision.rootError,
+      currentRevisionPage: session.paimonCurrentRevision.routePage.committed,
+      currentRevisionPagePending: session.paimonCurrentRevision.routePage.pending === null
+        ? null
+        : {
+            requestId: session.paimonCurrentRevision.routePage.pending.requestId,
+            request: session.paimonCurrentRevision.routePage.pending.request,
+          },
+      currentRevisionPageError: session.paimonCurrentRevision.routePage.error,
+      outlineAccountPages: session.paimonCurrentRevision.outlinePages,
+      outlineStructure: {
+        files: Object.values(session.paimonOutlineStructure.files),
+        pending: Object.values(session.paimonOutlineStructure.pending).map(
+          (entry) => entry.request,
+        ),
+        errors: session.paimonOutlineStructure.errors,
+      },
+      retainedText: {
+        snapshotJson: {
+          committed: session.paimonCurrentRevision.retainedText.snapshotJson.committed,
+          pending: session.paimonCurrentRevision.retainedText.snapshotJson.pending !== null,
+          error: session.paimonCurrentRevision.retainedText.snapshotJson.error,
+        },
+        schemaJson: {
+          committed: session.paimonCurrentRevision.retainedText.schemaJson.committed,
+          pending: session.paimonCurrentRevision.retainedText.schemaJson.pending !== null,
+          error: session.paimonCurrentRevision.retainedText.schemaJson.error,
+        },
+      },
+      currentRevisionRawValue: activeRawValueReference === null
+        ? null
+        : {
+            reference: activeRawValueReference,
+            data: session.paimonCurrentRevision.rawValueWindows[
+              activeRawValueReference
+            ] ?? null,
+            pending: session.paimonCurrentRevision.rawValuePending
+              ?.retainedValueReference === activeRawValueReference,
+            error: session.paimonCurrentRevision.rawValueError,
+          },
+      history: null,
+      nonParquetPhysicalStructure: null,
+    },
+    manifests: metadata.manifests,
+    manifestEntries: metadata.manifestEntries,
+    // These windows belong to the addressed member, including its landing
+    // page. Keeping the empty Parquet arena there preserves the ability to
+    // navigate into the first retained level without inventing table rows.
+    nested: fileReference === undefined
+      ? null
+      : metadata.parquetSubjectKey === `file:${fileReference}`
+        ? {
+            rowGroups: metadata.rowGroups,
+            rowGroupOffset: metadata.rowGroupOffset,
+            rowGroupLimit: metadata.rowGroupLimit,
+            rowGroupTotal: metadata.rowGroupTotal,
+            columnPaths: metadata.columnPaths,
+            columnChunks: metadata.columnChunks,
+            pages: metadata.pages,
+          }
+        : EMPTY_PARQUET_LEVELS,
+    nestedOrc: dataFileRoute
+      && (dataFileRoute.physical?.kind === "orcFile" || !dataFileRoute.physical)
+      && retainedFormatSubject
+      ? {
+          fileEvidence: metadata.orcFileEvidence,
+          schema: metadata.orcSchema,
+          stripes: metadata.orcStripes,
+          columns: metadata.orcColumns,
+          streams: metadata.orcStreams,
+          streamDetails: metadata.orcStreamDetails,
+          streamDetail: metadata.orcStreamDetail,
+          preview: input.preview,
+          pageDetail: null,
+        }
+      : null,
+    nestedAvro: dataFileRoute
+      && (dataFileRoute.physical?.kind === "avroFile" || !dataFileRoute.physical)
+      && retainedFormatSubject
+      ? {
+          fileEvidence: metadata.avroFileEvidence,
+          header: metadata.avroHeader,
+          schema: metadata.avroSchema,
+          blocks: metadata.avroBlocks,
+          blockDetails: metadata.avroBlockDetails,
+          blockDetail: metadata.avroBlockDetail,
+          preview: input.preview,
+          pageDetail: null,
+        }
+      : null,
+    preview: input.preview,
+    pageDetail: input.pageDetail,
+    query: input.query,
+  };
+}
+
 export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "paimonTable",
@@ -464,4 +602,5 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
       projectedFunction(capabilities, requiredFunction(route.page)),
     );
   },
+  projectData: projectPaimonData,
 });

@@ -14,7 +14,9 @@
   Preview/Quick Look and standalone structure-read plan have begun Step 4
   through the same seam. Its action binding, Stream Introspect admission/I/O,
   Physical entries Tool capability, Quick Access labels and initial SQL draft
-  are module-owned too.
+  are module-owned too. Paimon's Current Revision and private Parquet/ORC/Avro
+  Session data projection has also crossed the seam without a universal child
+  evidence DTO.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

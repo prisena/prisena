@@ -20,6 +20,7 @@ import type {
 } from "../../types";
 import type {
   InspectionSessionMetadataState,
+  InspectionSessionState,
   InspectorWorkspaceState,
 } from "../../workbench/workspaceState";
 import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
@@ -268,6 +269,8 @@ export interface FormatFilePresentationInput {
 }
 
 export interface FormatSessionDataProjectionInput {
+  readonly session: InspectionSessionState;
+  readonly route: InspectionRoute;
   readonly overview: FileOverview;
   readonly metadata: InspectionSessionMetadataState;
   readonly quickLook: Record<string, QuickLookState>;

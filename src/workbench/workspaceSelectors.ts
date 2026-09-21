@@ -44,7 +44,6 @@ import {
   type SessionOpenPlacement,
   type WorkspaceRootState,
 } from "./workspaceState";
-import { projectPaimonOutlineStructure } from "./paimonOutlineStructureState";
 import { bundledFormatFrontendModule } from "../formats/frontend";
 
 export interface ProjectedInspectionSession {
@@ -280,6 +279,8 @@ export function projectSessionState(
   const quickLook = session.quickLook;
   let data: InspectorData;
   const moduleData = bundledFormatFrontendModule(session.overview.targetKind).projectData?.({
+    session,
+    route: tab.route,
     overview: session.overview,
     metadata: session.metadata,
     quickLook,
@@ -459,121 +460,7 @@ export function projectSessionState(
       query,
     };
   } else {
-    data = {
-        targetKind: "paimonTable",
-        overview: session.overview,
-        quickLook,
-        sessionProjection: {
-          currentRevision: session.paimonCurrentRevision.root,
-          currentRevisionRootPending:
-            session.paimonCurrentRevision.rootPending !== null,
-          currentRevisionRootError: session.paimonCurrentRevision.rootError,
-          currentRevisionPage:
-            session.paimonCurrentRevision.routePage.committed,
-          currentRevisionPagePending:
-            session.paimonCurrentRevision.routePage.pending === null
-              ? null
-              : {
-                  requestId: session.paimonCurrentRevision.routePage.pending.requestId,
-                  request: session.paimonCurrentRevision.routePage.pending.request,
-                },
-          currentRevisionPageError:
-            session.paimonCurrentRevision.routePage.error,
-          outlineAccountPages: session.paimonCurrentRevision.outlinePages,
-          outlineStructure: projectPaimonOutlineStructure(
-            session.paimonOutlineStructure,
-          ),
-          retainedText: {
-            snapshotJson: {
-              committed: session.paimonCurrentRevision.retainedText.snapshotJson.committed,
-              pending: session.paimonCurrentRevision.retainedText.snapshotJson.pending !== null,
-              error: session.paimonCurrentRevision.retainedText.snapshotJson.error,
-            },
-            schemaJson: {
-              committed: session.paimonCurrentRevision.retainedText.schemaJson.committed,
-              pending: session.paimonCurrentRevision.retainedText.schemaJson.pending !== null,
-              error: session.paimonCurrentRevision.retainedText.schemaJson.error,
-            },
-          },
-          currentRevisionRawValue:
-            session.paimonCurrentRevision.activeRawValueReference === null
-              ? null
-              : {
-                  reference: session.paimonCurrentRevision.activeRawValueReference,
-                  data: session.paimonCurrentRevision.rawValueWindows[
-                    session.paimonCurrentRevision.activeRawValueReference
-                  ] ?? null,
-                  pending: session.paimonCurrentRevision.rawValuePending
-                    ?.retainedValueReference
-                    === session.paimonCurrentRevision.activeRawValueReference,
-                  error: session.paimonCurrentRevision.rawValueError,
-                },
-          history: null,
-          nonParquetPhysicalStructure: null,
-        },
-        manifests: session.metadata.manifests,
-        manifestEntries: session.metadata.manifestEntries,
-        // The Parquet windows belong to whichever data file the Route has
-        // reached, and they exist from the moment it reaches one. Gating them
-        // on having already navigated deeper would leave nothing to navigate
-        // deeper *from*.
-        nested: addressedFileReference(tab.route)
-          ? session.metadata.parquetSubjectKey
-              === addressedParquetSubjectKey(tab.route)
-            ? {
-                rowGroups: session.metadata.rowGroups,
-                rowGroupOffset: session.metadata.rowGroupOffset,
-                rowGroupLimit: session.metadata.rowGroupLimit,
-                rowGroupTotal: session.metadata.rowGroupTotal,
-                columnPaths: session.metadata.columnPaths,
-                columnChunks: session.metadata.columnChunks,
-                pages: session.metadata.pages,
-              }
-            : EMPTY_PARQUET_LEVELS
-          : null,
-        nestedOrc: tab.route.root === "file"
-          && tab.route.file.kind === "paimonTable"
-          && tab.route.file.page.page === "data-file"
-          && (tab.route.file.page.physical?.kind === "orcFile"
-            || !tab.route.file.page.physical)
-          && addressedFileReference(tab.route)
-          && session.metadata.formatSubjectKey
-            === `file:${addressedFileReference(tab.route)}`
-          ? {
-              fileEvidence: session.metadata.orcFileEvidence,
-              schema: session.metadata.orcSchema,
-              stripes: session.metadata.orcStripes,
-              columns: session.metadata.orcColumns,
-              streams: session.metadata.orcStreams,
-              streamDetails: session.metadata.orcStreamDetails,
-              streamDetail: session.metadata.orcStreamDetail,
-              preview,
-              pageDetail: null,
-            }
-          : null,
-        nestedAvro: tab.route.root === "file"
-          && tab.route.file.kind === "paimonTable"
-          && tab.route.file.page.page === "data-file"
-          && (tab.route.file.page.physical?.kind === "avroFile"
-            || !tab.route.file.page.physical)
-          && addressedFileReference(tab.route)
-          && session.metadata.formatSubjectKey
-            === `file:${addressedFileReference(tab.route)}`
-          ? {
-              fileEvidence: session.metadata.avroFileEvidence,
-              header: session.metadata.avroHeader,
-              schema: session.metadata.avroSchema,
-              blocks: session.metadata.avroBlocks,
-              blockDetails: session.metadata.avroBlockDetails,
-              blockDetail: session.metadata.avroBlockDetail,
-              preview,
-              pageDetail: null,
-            }
-          : null,
-        preview,
-        pageDetail,
-        query,
-      };
+    throw new Error("Selected Paimon frontend has no Session data projector");
   }
   return {
     tab: projectInspectionTab(tab, session),
