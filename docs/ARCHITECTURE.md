@@ -17,8 +17,9 @@ existing Window, Tab, Tool, Query/Run and authority responsibilities.
 
 The source-manifest/generation foundation is implemented in the working tree.
 Standalone Parquet File pages now render through the format module interface.
-Current shared state/I/O/navigation switches and the remaining format page
-branches remain, and the default is still Parquet.
+Parquet Session data, Outline and Breadcrumb projections are module-owned too.
+Current shared I/O/generator switches and the remaining format page/state/
+navigation branches remain, and the default is still Parquet.
 No runtime plugin loader or universal evidence DTO is introduced by the design.
 
 ## Accepted Format Worker redirect

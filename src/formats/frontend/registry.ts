@@ -88,6 +88,11 @@ export function validateFormatFrontendRegistry(
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
       || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
+      || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
+      || (moduleValue.projectNavigation !== undefined
+        && typeof moduleValue.projectNavigation !== "function")
+      || (moduleValue.projectBreadcrumbs !== undefined
+        && typeof moduleValue.projectBreadcrumbs !== "function")
     ) {
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
     }
@@ -160,6 +165,9 @@ export function validateFormatFrontendRegistry(
         projectRoute(route, capabilities)
       ),
       renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
+      projectData: moduleValue.projectData as FormatFrontendModule["projectData"],
+      projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
+      projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
     }));
   }
   for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (

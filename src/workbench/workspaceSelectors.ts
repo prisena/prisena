@@ -45,6 +45,7 @@ import {
   type WorkspaceRootState,
 } from "./workspaceState";
 import { projectPaimonOutlineStructure } from "./paimonOutlineStructureState";
+import { bundledFormatFrontendModule } from "../formats/frontend";
 
 export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
@@ -278,22 +279,18 @@ export function projectSessionState(
   // and defeat the memo for every surface downstream of it.
   const quickLook = session.quickLook;
   let data: InspectorData;
-  if (session.overview.targetKind === "parquetFile") {
-    data = {
-        targetKind: "parquetFile",
-        overview: session.overview,
-        quickLook,
-        rowGroups: session.metadata.rowGroups,
-        rowGroupOffset: session.metadata.rowGroupOffset,
-        rowGroupLimit: session.metadata.rowGroupLimit,
-        rowGroupTotal: session.metadata.rowGroupTotal,
-        columnPaths: session.metadata.columnPaths,
-        columnChunks: session.metadata.columnChunks,
-        pages: session.metadata.pages,
-        preview,
-        pageDetail,
-        query,
-      };
+  const moduleData = bundledFormatFrontendModule(session.overview.targetKind).projectData?.({
+    overview: session.overview,
+    metadata: session.metadata,
+    quickLook,
+    preview,
+    pageDetail,
+    query,
+  });
+  if (moduleData) {
+    data = moduleData;
+  } else if (session.overview.targetKind === "parquetFile") {
+    throw new Error("Selected Parquet frontend has no Session data projector");
   } else if (session.overview.targetKind === "orcFile") {
     data = {
       targetKind: "orcFile",

@@ -1,7 +1,9 @@
 import { createElement } from "react";
-import type { ParquetFileRoute } from "../../types";
+import type { ParquetFileRoute, ParquetInspectorData } from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
+import { projectParquetNavigation } from "./parquetNavigation";
+import { projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import {
   FormatFrontendError,
@@ -12,6 +14,7 @@ import {
   type FormatCapabilities,
   type FormatFrontendModule,
   type FormatFilePresentationInput,
+  type FormatSessionDataProjectionInput,
   type FormatNativeActionProjection,
   type ParquetFunctionId,
 } from "./types";
@@ -138,4 +141,29 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       projectPageIntrospect: projectParquetPageIntrospect,
     });
   },
+  projectData(input: FormatSessionDataProjectionInput): ParquetInspectorData {
+    if (input.overview.targetKind !== "parquetFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Parquet data projection cannot own another target kind",
+      );
+    }
+    return {
+      targetKind: "parquetFile",
+      overview: input.overview,
+      quickLook: input.quickLook,
+      rowGroups: input.metadata.rowGroups,
+      rowGroupOffset: input.metadata.rowGroupOffset,
+      rowGroupLimit: input.metadata.rowGroupLimit,
+      rowGroupTotal: input.metadata.rowGroupTotal,
+      columnPaths: input.metadata.columnPaths,
+      columnChunks: input.metadata.columnChunks,
+      pages: input.metadata.pages,
+      preview: input.preview,
+      pageDetail: input.pageDetail,
+      query: input.query,
+    };
+  },
+  projectNavigation: projectParquetNavigation,
+  projectBreadcrumbs: projectParquetBreadcrumbs,
 });

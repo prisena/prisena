@@ -1,10 +1,25 @@
 import type { ReactNode } from "react";
 import type {
+  FileOverview,
   FileRoute,
+  InspectionPageDetailState,
+  InspectionPreviewState,
   InspectionRoute,
   InspectionSessionBinding,
+  InspectorData,
+  QueryResult,
+  QuickLookState,
   TargetKind,
 } from "../../types";
+import type { InspectionSessionMetadataState } from "../../workbench/workspaceState";
+import type {
+  InspectionNavigationLabels,
+  InspectionNavigationNode,
+} from "../../components/workbench/inspectionNavigationModel";
+import type {
+  BreadcrumbItem,
+  Translate,
+} from "../../components/workbench/PaneNavigation";
 import type { dispatchFormatOperation } from "../../api/formatOperation";
 import type {
   FormatFunctionId,
@@ -170,6 +185,18 @@ export interface FormatFrontendModule {
   ): FormatFrontendRouteProjection;
   /** Optional during migration; complete modules own their File presentation. */
   renderFile?(input: FormatFilePresentationInput): ReactNode;
+  /** Optional during migration; complete modules project their typed Session data. */
+  projectData?(input: FormatSessionDataProjectionInput): InspectorData;
+  /** Optional during migration; complete modules own their format-native tree. */
+  projectNavigation?(
+    session: InspectionSessionBinding,
+    labels: InspectionNavigationLabels,
+  ): InspectionNavigationNode;
+  projectBreadcrumbs?(
+    session: InspectionSessionBinding,
+    items: readonly BreadcrumbItem[],
+    t: Translate,
+  ): BreadcrumbItem[];
 }
 
 export interface FormatFilePresentationInput {
@@ -179,6 +206,15 @@ export interface FormatFilePresentationInput {
   readonly tableScroll: number;
   rememberTableScroll(value: number): void;
   onNavigate(route: InspectionRoute): void;
+}
+
+export interface FormatSessionDataProjectionInput {
+  readonly overview: FileOverview;
+  readonly metadata: InspectionSessionMetadataState;
+  readonly quickLook: Record<string, QuickLookState>;
+  readonly preview: InspectionPreviewState | null;
+  readonly pageDetail: InspectionPageDetailState | null;
+  readonly query: QueryResult | null;
 }
 
 export type FormatFrontendErrorCode =

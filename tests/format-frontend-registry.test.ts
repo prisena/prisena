@@ -120,7 +120,13 @@ describe("format frontend registry", () => {
     expect([...modules.keys()].sort()).toEqual([...MANAGED_FORMAT_TARGET_KINDS].sort());
     expect(BUNDLED_FORMAT_FRONTEND_MODULES).toHaveLength(8);
     expect(bundledFormatFrontendModule("parquetFile").renderFile).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectData).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectNavigation).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectData).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectNavigation).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeUndefined();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
@@ -153,6 +159,26 @@ describe("format frontend registry", () => {
       ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
       invalidRenderer,
     ]))).toBe("invalidModule");
+
+    const invalidDataProjection = {
+      ...parquetFrontendModule,
+      projectData: "not-a-projector",
+    } as unknown as FormatFrontendModule;
+    expect(errorCode(() => validateFormatFrontendRegistry([
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+      invalidDataProjection,
+    ]))).toBe("invalidModule");
+
+    for (const property of ["projectNavigation", "projectBreadcrumbs"] as const) {
+      const invalidProjection = {
+        ...parquetFrontendModule,
+        [property]: "not-a-projector",
+      } as unknown as FormatFrontendModule;
+      expect(errorCode(() => validateFormatFrontendRegistry([
+        ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+        invalidProjection,
+      ]))).toBe("invalidModule");
+    }
 
     const misowned: FormatFrontendModule = {
       ...parquetFrontendModule,
