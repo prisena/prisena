@@ -137,11 +137,11 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectData).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").readPreview).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").readPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectPageIntrospect).toBeUndefined();
-    expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeUndefined();
+    expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").bindActions).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeUndefined();

@@ -16,7 +16,8 @@
 > draft now cross it as well. A separate generated Parquet Generator entry owns
 > its selected options. The standalone ORC renderer, Session data, Quick
 > Navigation, Breadcrumb and bounded full-Outline projection now use the same
-> module seam; its I/O, actions and Tools remain in migration. Other formats
+> module seam. Its Preview/Quick Look adapters and standalone structure-read
+> plan now cross it too; actions and Tools remain in migration. Other formats
 > and V4 proof remain pending.
 
 ## Outcome and scope

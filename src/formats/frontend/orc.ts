@@ -1,10 +1,13 @@
 import { createElement } from "react";
 import type {
+  FileRoute,
   OrcFileRoute,
   OrcInspectorData,
 } from "../../types";
+import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { OrcFileRouteView } from "../../components/orc/OrcFileRouteView";
+import { orcQuickLookSubject } from "../../components/orc/quickLookOrc";
 import { projectOrcNavigation } from "./orcNavigation";
 import { projectOrcBreadcrumbs } from "./orcBreadcrumbs";
 import {
@@ -13,6 +16,7 @@ import {
   orcOutlineRouteAllowsExpansion,
   projectOrcOutline,
 } from "./orcOutline";
+import { createOrcSessionIO } from "./orcSessionIO";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -23,6 +27,7 @@ import {
   type FormatFrontendModule,
   type FormatFilePresentationInput,
   type FormatNativeActionProjection,
+  type FormatPreviewReadInput,
   type FormatSessionDataProjectionInput,
   type OrcFunctionId,
 } from "./types";
@@ -154,6 +159,40 @@ export const orcFrontendModule: FormatFrontendModule = Object.freeze({
       query: input.query,
     };
   },
+  projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "orcFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "ORC Preview cannot project another format's File Route",
+      );
+    }
+    return projectOrcPreview(capabilities, route.page);
+  },
+  readPreview(input: FormatPreviewReadInput) {
+    if (input.route.kind !== "orcFile" || input.scope.kind !== "file") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "ORC Preview can read only its standalone file scope",
+      );
+    }
+    return inspectorApi.previewOrcData(input.sessionId, input.offset, input.limit);
+  },
+  projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "orcFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "ORC Quick Look cannot project another format's File Route",
+      );
+    }
+    const subject = orcQuickLookSubject(route.page);
+    return Object.freeze({
+      action: projectOrcQuickLook(capabilities, route.page),
+      request: subject === null
+        ? null
+        : Object.freeze({ subject, detail: "folded" as const }),
+    });
+  },
+  createSessionIO: createOrcSessionIO,
   projectNavigation: projectOrcNavigation,
   projectOutline: projectOrcOutline,
   outlineAncestorIds: orcOutlineAncestorIds,
