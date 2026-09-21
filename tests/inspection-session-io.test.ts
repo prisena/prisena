@@ -1293,6 +1293,62 @@ describe("Inspection Session Outline Column-path I/O", () => {
 });
 
 describe("Inspection Session ORC structure paging", () => {
+  test("stops standalone ORC structure and Quick Look before unselected native I/O", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: orcRoute({ page: "overview" }),
+    };
+    const formatFunctions = createReducedFormatFrontendsForTest({
+      declared: ["orc.recognize", "orc.open"],
+    });
+    const harness = createHarness(orcSeed(route), formatFunctions);
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount");
+    const schemaSpy = spyOn(inspectorApi, "getOrcSchema");
+    const stripeSpy = spyOn(inspectorApi, "getOrcStripes");
+    const columnSpy = spyOn(inspectorApi, "getOrcStripeColumns");
+    const streamSpy = spyOn(inspectorApi, "getOrcStreams");
+    const previewSpy = spyOn(inspectorApi, "previewOrcData");
+
+    try {
+      await harness.io.initializeSession("session-orc-io", route);
+      await harness.io.loadPreview(
+        "session-orc-io",
+        "session-orc-io",
+        { kind: "file" },
+        0,
+      );
+      await harness.io.loadOrcSchemaPage("session-orc-io", 0);
+      await harness.io.loadOrcStripePage("session-orc-io", 0);
+      await harness.io.loadOrcColumnPage("session-orc-io", 0, 0);
+      await harness.io.loadOrcStreamPage("session-orc-io", 0, 0);
+
+      for (const spy of [
+        quickLookSpy,
+        schemaSpy,
+        stripeSpy,
+        columnSpy,
+        streamSpy,
+        previewSpy,
+      ]) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      expect(getSessionTabState(harness.state, "session-orc-io")?.preview).toBeNull();
+      expect(harness.state.sessions["session-orc-io"].metadata)
+        .toEqual(emptyMetadata());
+    } finally {
+      for (const spy of [
+        quickLookSpy,
+        schemaSpy,
+        stripeSpy,
+        columnSpy,
+        streamSpy,
+        previewSpy,
+      ]) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   test("forwards exact standalone offsets and a nested File Reference", async () => {
     const standalone = createHarness(orcSeed({
       root: "file",

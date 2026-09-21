@@ -21,7 +21,6 @@ import { csvQuickLookSubject } from "../components/csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
 import { icebergQuickLookSubject } from "../components/iceberg/quickLookIceberg";
-import { orcQuickLookSubject } from "../components/orc/quickLookOrc";
 import { paimonQuickLookSubject } from "../components/paimon/quickLookPaimon";
 import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet";
 import { errorMessage } from "../shared/errors";
@@ -47,6 +46,7 @@ import {
   createParquetSessionIO,
   type ParquetSessionIO,
 } from "../formats/frontend/parquetSessionIO";
+import type { OrcSessionIO } from "../formats/frontend/orcSessionIO";
 import type {
   InspectionRoute,
   IcebergPageRequest,
@@ -451,16 +451,9 @@ function createInspectionSessionIOCallbacks({
         asked.fileReference,
       );
     }
-    // A standalone ORC, Avro or CSV Session, whose Route addresses the file
-    // itself. A member ORC or Avro file is addressed by the *table's* Route, so
-    // it never lands here — its picture is the owning format's phase to wire,
-    // and asking for it under this Session's own key would mint a key for the
-    // table that names a member's subject.
-    if (BUILD_FORMAT_ORC && route.root === "file" && route.file.kind === "orcFile") {
-      const subject = orcQuickLookSubject(route.file.page);
-      if (!subject) return Promise.resolve();
-      return loadQuickLook(sessionId, { subject, detail: "folded" });
-    }
+    // Standalone ORC is handled by its module hook above. A member ORC or Avro
+    // file is addressed by the table's Route, so it never lands in a standalone
+    // adapter and keeps its owning table's private Function boundary.
     if (BUILD_FORMAT_AVRO && route.root === "file" && route.file.kind === "avroFile") {
       const subject = avroQuickLookSubject(route.file.page);
       if (!subject) return Promise.resolve();
@@ -1171,7 +1164,7 @@ function createInspectionSessionIOCallbacks({
       : false;
   };
 
-  const parquetIORuntime: FormatSessionIORuntime = {
+  const formatIORuntime: FormatSessionIORuntime = {
     getWorkspace: () => workspaceRef.current,
     dispatch,
     formatFunctions,
@@ -1208,7 +1201,7 @@ function createInspectionSessionIOCallbacks({
     },
   };
   const selectedParquetIO = BUILD_FORMAT_PARQUET
-    ? bundledFormatFrontendModule("parquetFile").createSessionIO?.(parquetIORuntime)
+    ? bundledFormatFrontendModule("parquetFile").createSessionIO?.(formatIORuntime)
     : undefined;
   const privateParquetIO = !selectedParquetIO && (
     BUILD_FORMAT_PAIMON
@@ -1216,7 +1209,7 @@ function createInspectionSessionIOCallbacks({
     || BUILD_FORMAT_DELTA
     || BUILD_FORMAT_HUDI
   )
-    ? createParquetSessionIO(parquetIORuntime)
+    ? createParquetSessionIO(formatIORuntime)
     : undefined;
   const parquetIO = (selectedParquetIO
     ?? privateParquetIO
@@ -1227,6 +1220,9 @@ function createInspectionSessionIOCallbacks({
     loadParquetPagePage,
     loadParquetPageDetail,
   } = parquetIO;
+  const selectedOrcIO = (BUILD_FORMAT_ORC
+    ? bundledFormatFrontendModule("orcFile").createSessionIO?.(formatIORuntime)
+    : undefined) as OrcSessionIO | undefined;
 
   const findPaimonDataFileIdentityPage = (
     sessionId: string,
@@ -1246,11 +1242,33 @@ function createInspectionSessionIOCallbacks({
     (candidate) => candidate.fileReference === fileReference,
   );
 
+  const standaloneOrcIOFor = (sessionId: string): OrcSessionIO | null => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "orcFile") return null;
+    if (!selectedOrcIO) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        "Selected ORC frontend has no Session I/O contribution",
+      );
+    }
+    return selectedOrcIO;
+  };
+
   const loadOrcSchemaPage = async (
     sessionId: string,
     offset: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneOrcIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone ORC structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadOrcSchemaPage(sessionId, offset);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -1291,6 +1309,16 @@ function createInspectionSessionIOCallbacks({
     offset: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneOrcIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone ORC structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadOrcStripePage(sessionId, offset);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -1338,6 +1366,16 @@ function createInspectionSessionIOCallbacks({
     offset: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneOrcIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone ORC structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadOrcColumnPage(sessionId, stripe, offset);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -1373,6 +1411,16 @@ function createInspectionSessionIOCallbacks({
     column: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneOrcIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone ORC structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadOrcStreamPage(sessionId, stripe, column);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -2214,6 +2262,11 @@ function createInspectionSessionIOCallbacks({
       await parquetIO.ensureRouteData(sessionId, route);
       return;
     }
+    if (route.file.kind === "orcFile") {
+      const standalone = standaloneOrcIOFor(sessionId);
+      if (standalone) await standalone.ensureRouteData(sessionId, route);
+      return;
+    }
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
     if (!requireProjectedFormatRoute(formatFunctions, route)) return;
     // Before the level windows, because the picture is what the page states
@@ -2237,45 +2290,6 @@ function createInspectionSessionIOCallbacks({
           schema,
           blocks,
         });
-      } catch (error) {
-        dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
-      }
-      return;
-    }
-    if (route.file.kind === "orcFile") {
-      const page = route.file.page;
-      try {
-        if (page.page === "overview" || page.page === "schema") {
-          await loadOrcSchemaPage(sessionId, 0);
-        }
-        if (page.page === "overview" || page.page === "stripes") {
-          await loadOrcStripePage(sessionId, 0);
-        } else if (page.page === "stripe") {
-          const [columns, streams] = await Promise.all([
-            inspectorApi.getOrcStripeColumns(sessionId, page.stripe, 0, structureWindowRows()),
-            inspectorApi.getOrcStreams(sessionId, page.stripe, undefined, 0, structureWindowRows()),
-          ]);
-          dispatch({ type: "orc/columns-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, stripe: page.stripe, page: columns });
-          dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:all`, page: streams });
-        } else if (page.page === "column") {
-          const streams = await inspectorApi.getOrcStreams(
-            sessionId,
-            page.stripe,
-            page.column,
-            0,
-            structureWindowRows(),
-          );
-          dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:${page.column}`, page: streams });
-        } else if (page.page === "stream" || page.page === "stream-stored-payload") {
-          const streams = await inspectorApi.getOrcStreams(
-            sessionId,
-            page.stripe,
-            undefined,
-            0,
-            structureWindowRows(),
-          );
-          dispatch({ type: "orc/streams-loaded", sessionId, subjectKey: standaloneFormatSubjectKey, key: `${page.stripe}:all`, page: streams });
-        }
       } catch (error) {
         dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
       }
@@ -2791,7 +2805,8 @@ function createInspectionSessionIOCallbacks({
     }
     if(BUILD_FORMAT_HUDI&&targetKind==="hudiTable"){await loadHudiRevisionRoot(sessionId);await ensureRouteData(sessionId,route);return}
     if (targetKind === "orcFile") {
-      await ensureRouteData(sessionId, route);
+      const standalone = standaloneOrcIOFor(sessionId);
+      if (standalone) await standalone.initializeSession(sessionId, route);
       return;
     }
     if (targetKind === "avroFile") {
