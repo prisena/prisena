@@ -931,14 +931,7 @@ const WorkspacePane = memo(function WorkspacePane() {
       ) : (
         <WorkspaceWelcome
           busy={runningSessionId !== null}
-          onOpenFile={() => void workspaceActions.openFile()}
-          onOpenOrc={() => void workspaceActions.openOrc()}
-          onOpenAvro={() => void workspaceActions.openAvro()}
-          onOpenCsv={() => void workspaceActions.openCsv()}
-          onOpenPaimonTable={() => void workspaceActions.openPaimonTable()}
-          onOpenIcebergTable={() => void workspaceActions.openIcebergTable()}
-          onOpenDeltaTable={() => void workspaceActions.openDeltaTable()}
-          onOpenHudiTable={()=>void workspaceActions.openHudiTable()}
+          onOpenFormat={(formatId) => void workspaceActions.openFormat(formatId)}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
           onOpenConnection={openFromConnection}
         />

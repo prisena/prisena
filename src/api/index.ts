@@ -390,7 +390,7 @@ function browserQuickLookAccount(
       request,
     );
   }
-  if (overview.targetKind === "paimonTable") {
+  if (BUILD_FORMAT_PAIMON && overview.targetKind === "paimonTable") {
     return browserPaimonQuickLookAccount(overview, request);
   }
   if (overview.targetKind === "orcFile") {
@@ -1384,6 +1384,7 @@ export const inspectorApi = {
     offset = 0,
     limit = evidenceWindowRows(),
   ): Promise<PaimonManifestPage> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     requiredNonNegativeInteger(offset, "requested manifest window offset");
     if (!isTauri()) {
       browserPaimonSession(sessionId);
@@ -1403,6 +1404,7 @@ export const inspectorApi = {
   async getPaimonCurrentRevisionAccount(
     sessionId: string,
   ): Promise<PaimonCurrentRevisionRoot> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     if (!isTauri()) {
       const overview = browserPaimonSession(sessionId);
       return mockDelay(browserPaimonCurrentRevisionRoot(overview), 90);
@@ -1415,6 +1417,7 @@ export const inspectorApi = {
     sessionId: string,
     request: PaimonAccountPageRequest,
   ): Promise<PaimonAccountPage> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     validatePaimonAccountPageRequest(request);
     if (!isTauri()) {
       const overview = browserPaimonSession(sessionId);
@@ -1435,6 +1438,7 @@ export const inspectorApi = {
     sessionId: string,
     request: PaimonAccountItemLocationRequest,
   ): Promise<PaimonAccountPage> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     validatePaimonAccountItemLocationRequest(request);
     if (!isTauri()) {
       const overview = browserPaimonSession(sessionId);
@@ -1471,6 +1475,7 @@ export const inspectorApi = {
     offset = 0,
     limit = evidenceWindowRows(),
   ): Promise<PaimonManifestEntryPage> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     requiredNonNegativeInteger(offset, "requested manifest entry window offset");
     if (!isTauri()) {
       browserPaimonSession(sessionId);
@@ -1500,6 +1505,7 @@ export const inspectorApi = {
     offset = 0,
     limit = 0,
   ): Promise<PaimonRetainedValueWindow> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     requiredNonNegativeInteger(offset, "requested retained-value offset");
     requiredNonNegativeInteger(limit, "requested retained-value limit");
     normalizePaimonReference(retainedValueReference, "retained-value");
@@ -1547,6 +1553,7 @@ export const inspectorApi = {
   async previewPaimonRows(
     sessionId: string, scope: PaimonPreviewScope, offset = 0, limit = 50,
   ): Promise<InspectionDataPreview> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     requiredNonNegativeInteger(offset, "Paimon Preview offset");
     if (offset > MAX_PAIMON_PREVIEW_OFFSET) throw new Error("Paimon Preview offset exceeds 500; use Query");
     const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "Paimon Preview limit");
@@ -1590,6 +1597,7 @@ export const inspectorApi = {
     offset = 0,
     limit = 50,
   ): Promise<InspectionDataPreview> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     requiredNonNegativeInteger(offset, "requested preview offset");
     const limitToSend = effectiveRequestLimit(
       limit,
@@ -1632,6 +1640,7 @@ export const inspectorApi = {
     fileReference: string,
     openRequestId: string,
   ): Promise<FileOverview> {
+    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
     if (!isTauri()) {
       const memberFormat = fileReference === mockPaimonOrcFileReference ? "orc" : "parquet";
       if (!isBuiltInspectionFormat(memberFormat)) {
@@ -1859,7 +1868,7 @@ export const inspectorApi = {
       const target = browserSession(sessionId).overview;
       const validSubject = target.targetKind === "parquetFile"
         ? fileReference === undefined
-        : target.targetKind === "paimonTable"
+        : BUILD_FORMAT_PAIMON && target.targetKind === "paimonTable"
           ? fileReference !== undefined && (mockPaimonFileReferences.has(fileReference) || browserPaimonOwnsFileReference(target, fileReference))
           : BUILD_FORMAT_ICEBERG && target.targetKind === "icebergTable"
             ? fileReference !== undefined && browserIcebergOwnsFileReference(fileReference)

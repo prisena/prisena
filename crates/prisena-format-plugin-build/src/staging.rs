@@ -1799,6 +1799,11 @@ mod tests {
     #[test]
     fn switching_to_a_reduced_config_replaces_the_whole_active_package() {
         let root = fixture_repository();
+        fs::write(
+            root.path().join("build-configs/default.json"),
+            serde_json::to_vec(&crate::plan::test_inputs().selection).unwrap(),
+        )
+        .unwrap();
         let (workspace, _) = open(root.path(), FakeExecutor::default());
         let full = workspace.prepare(request()).unwrap();
         let minimal_config = root.path().join("build-configs/minimal.json");
@@ -1936,7 +1941,7 @@ mod tests {
             root.path(),
             FakeExecutor {
                 mutate_declaration: Some(|declaration| {
-                    declaration.format_ids.retain(|format| format != "hudi");
+                    declaration.format_ids.pop();
                 }),
                 ..FakeExecutor::default()
             },

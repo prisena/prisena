@@ -1,5 +1,9 @@
 import { useI18n, type MessageKey } from "../../i18n";
-import { BUILD_FORMAT_PARQUET, isBuiltInspectionFormat } from "../../buildSelection";
+import {
+  isBuiltInspectionFormat,
+  type ManagedBuildFormatId,
+} from "../../buildSelection";
+import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import { Spinner } from "../primitives/Spinner";
 import {
   WorkbenchIcon,
@@ -17,26 +21,12 @@ import {
  */
 export function WorkspaceWelcome({
   busy,
-  onOpenFile,
-  onOpenOrc,
-  onOpenAvro,
-  onOpenCsv,
-  onOpenPaimonTable,
-  onOpenIcebergTable,
-  onOpenDeltaTable,
-  onOpenHudiTable,
+  onOpenFormat,
   onOpenWorkspaceRoot,
   onOpenConnection,
 }: {
   busy: boolean;
-  onOpenFile(): void;
-  onOpenOrc(): void;
-  onOpenAvro(): void;
-  onOpenCsv(): void;
-  onOpenPaimonTable(): void;
-  onOpenIcebergTable(): void;
-  onOpenDeltaTable(): void;
-  onOpenHudiTable(): void;
+  onOpenFormat(formatId: ManagedBuildFormatId): void;
   onOpenWorkspaceRoot(): void;
   onOpenConnection(): void;
 }) {
@@ -47,56 +37,16 @@ export function WorkspaceWelcome({
    * A row is one link plus the extension or directory hint that says what will
    * be bound, so the page never claims a format the kernel cannot open.
    */
-  const targets: readonly TargetRow[] = ([
-    {
-      icon: "parquet",
-      label: "app.parquetFile",
-      hint: "app.parquetExtensions",
-      onOpen: onOpenFile,
-    },
-    {
-      icon: "orc",
-      label: "app.orcFile",
-      hint: "app.orcExtensions",
-      onOpen: onOpenOrc,
-    },
-    {
-      icon: "avro",
-      label: "app.avroFile",
-      hint: "app.avroExtensions",
-      onOpen: onOpenAvro,
-    },
-    {
-      icon: "csv",
-      label: "app.csvFile",
-      hint: "app.csvExtensions",
-      onOpen: onOpenCsv,
-    },
-    {
-      icon: "paimon",
-      label: "app.paimonTable",
-      hint: "app.paimonDirectory",
-      onOpen: onOpenPaimonTable,
-    },
-    {
-      icon: "iceberg",
-      label: "app.icebergTable",
-      hint: "app.icebergMetadata",
-      onOpen: onOpenIcebergTable,
-    },
-    {
-      icon: "delta",
-      label: "app.deltaTable",
-      hint: "app.deltaDirectory",
-      onOpen: onOpenDeltaTable,
-    },
-    {
-      icon: "hudi",
-      label: "app.hudiTable",
-      hint: "app.hudiDirectory",
-      onOpen: onOpenHudiTable,
-    },
-  ] as TargetRow[]).filter((target) => isBuiltInspectionFormat(target.icon));
+  const selectedContributions = FORMAT_PLUGIN_SOURCE_CATALOG.filter(
+    ({ formatId }) => isBuiltInspectionFormat(formatId),
+  );
+  const targets: readonly TargetRow[] = selectedContributions.map((contribution) => ({
+    formatId: contribution.formatId,
+    icon: contribution.open.icon,
+    label: contribution.open.label,
+    hint: contribution.open.hint,
+  }));
+  const primary = selectedContributions.find(({ open }) => open.start !== null) ?? null;
 
   return (
     <div className="workspace-empty-column workspace-welcome">
@@ -119,14 +69,14 @@ export function WorkspaceWelcome({
             {t("workspace.welcomeStart")}
           </h2>
           <ul className="workspace-welcome__list" aria-busy={busy}>
-            {BUILD_FORMAT_PARQUET && <li>
+            {primary?.open.start && <li>
               <WelcomeLink
                 busy={busy}
-                icon="parquet"
+                icon={primary.open.icon}
                 pending={busy}
-                label={t("workspace.openFile")}
-                help={t("workspace.openFileHelp")}
-                onOpen={onOpenFile}
+                label={t(primary.open.start.label)}
+                help={t(primary.open.start.help)}
+                onOpen={() => onOpenFormat(primary.formatId)}
               />
             </li>}
             <li>
@@ -169,13 +119,13 @@ export function WorkspaceWelcome({
           </h2>
           <ul className="workspace-welcome__list" aria-busy={busy}>
             {targets.map((target) => (
-              <li key={target.label}>
+              <li key={target.formatId}>
                 <WelcomeLink
                   busy={busy}
                   icon={target.icon}
                   label={t(target.label)}
                   help={t(target.hint)}
-                  onOpen={target.onOpen}
+                  onOpen={() => onOpenFormat(target.formatId)}
                 />
                 <span className="workspace-welcome__path">{t(target.hint)}</span>
               </li>
@@ -192,10 +142,10 @@ export function WorkspaceWelcome({
 }
 
 interface TargetRow {
+  formatId: ManagedBuildFormatId;
   icon: WorkbenchIconName;
   label: MessageKey;
   hint: MessageKey;
-  onOpen(): void;
 }
 
 /**

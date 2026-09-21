@@ -36,11 +36,9 @@ const paimonOnly = BUILT_INSPECTION_FORMATS.length === 1;
 if (paimonOnly) assert.deepEqual(BUILT_INSPECTION_FORMATS, ["paimon"]);
 
 const welcome = render(<WorkspaceWelcome busy={false}
-  onOpenFile={noop} onOpenOrc={noop} onOpenAvro={noop} onOpenCsv={noop}
-  onOpenPaimonTable={noop} onOpenIcebergTable={noop} onOpenDeltaTable={noop}
-  onOpenHudiTable={noop} onOpenWorkspaceRoot={noop} onOpenConnection={noop}
+  onOpenFormat={noop} onOpenWorkspaceRoot={noop} onOpenConnection={noop}
 />);
-assert.match(welcome, /Open a format listed below/);
+assert.match(welcome, /Open a supported file to inspect its structure and data/);
 assert.match(welcome, /Paimon table/);
 if (paimonOnly) {
   assert.doesNotMatch(welcome, /Parquet file|Iceberg table|Delta Lake table|Apache Hudi table/);

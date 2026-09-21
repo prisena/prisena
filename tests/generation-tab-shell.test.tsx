@@ -27,6 +27,7 @@ Object.defineProperty(globalThis, "window", {
 });
 
 const workspaceActions = {
+  async openFormat() {},
   activateTab() {}, activatePane() {}, async closeTab() {}, moveTab() {}, splitTab() {}, movePaneGroup() {}, splitPaneGroup() {},
   navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
   async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},

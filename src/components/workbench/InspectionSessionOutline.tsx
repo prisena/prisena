@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { quickLookKey } from "../../api/quickLookDecode";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
+import { BUILD_FORMAT_AVRO, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import { quickLookFilteredSubject } from "../quicklook/quickLookModel";
 import { useI18n } from "../../i18n";
 import type {
@@ -483,7 +483,7 @@ function quickLookOutlineIdByNode(
   session: InspectionSessionBinding,
 ): ReadonlyMap<string, string> {
   const route = session.route;
-  if (route.root === "file" && route.file.kind === "paimonTable") {
+  if (BUILD_FORMAT_PAIMON && route.root === "file" && route.file.kind === "paimonTable") {
     const asked = paimonQuickLookSubject(route.file.page);
     // A member's picture is Parquet's, and its ids are qualified elsewhere.
     if (asked === null || asked.fileReference !== undefined) return NO_QUICK_LOOK_RING;
@@ -502,12 +502,12 @@ function quickLookOutlineIdByNode(
   // member file's Outline prefixes the same coordinates with the identity that
   // owns them, so the branches below deliberately do not answer for one: the
   // ring would name ids that Outline never mints.
-  if (route.root === "file" && route.file.kind === "orcFile") {
+  if (BUILD_FORMAT_ORC && route.root === "file" && route.file.kind === "orcFile") {
     const subject = orcQuickLookSubject(route.file.page);
     const account = subject === null ? null : drawnQuickLookAccount(session, subject);
     return account === null ? NO_QUICK_LOOK_RING : orcQuickLookOutlineIds(account);
   }
-  if (route.root === "file" && route.file.kind === "avroFile") {
+  if (BUILD_FORMAT_AVRO && route.root === "file" && route.file.kind === "avroFile") {
     const subject = avroQuickLookSubject(route.file.page);
     const account = subject === null ? null : drawnQuickLookAccount(session, subject);
     return account === null ? NO_QUICK_LOOK_RING : avroQuickLookOutlineIds(account);

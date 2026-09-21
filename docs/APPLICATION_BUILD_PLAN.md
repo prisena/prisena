@@ -1,5 +1,14 @@
 # Application Build Plan
 
+> **Next composition design:**
+> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> specifies repository Plugin Source Manifests, generated native/frontend
+> assembly and V4 composition proof. V1 Plugin Source Manifests and generated
+> Vite/frontend composition are now closed V3 source inputs; V4 identity fields
+> and complete module migration are pending. See
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). It is not
+> fully implemented; the V3 commands and receipts below remain current.
+
 > [!IMPORTANT]
 > **Implemented on 2026-09-19 by
 > [#321](https://github.com/prisena/prisena/issues/321) for
@@ -15,11 +24,16 @@
 > `bun run prisena:dev`. Signing, notarization and remote release acceptance
 > are not claimed.
 
-ADR-0148 adds strict build-time selection. The default
-[`build-configs/default.json`](../build-configs/default.json) keeps eight
-inspection formats, public Query and six Rust Generate writers. A reduced
-configuration changes the shipped Worker, inventory and frontend bundle;
-there is still exactly one Worker process and no runtime plugin installation.
+ADR-0148 adds strict build-time selection. Under
+[ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md), the default
+[`build-configs/default.json`](../build-configs/default.json) selects Parquet
+inspection, public Query and the Parquet Generate writer. Prisena's current
+product is a macOS data engineering application supporting Parquet; other
+formats are under development. An explicit development configuration changes
+the Worker, inventory and frontend bundle; there is still exactly one Worker
+process and no runtime plugin installation. Ordinary `bun run build` and
+`bun run dev:browser` also read the default configuration when the application
+planner has not supplied an explicit selection.
 
 Read this document before changing `crates/prisena-format-plugin-build`,
 `scripts/check-host-graph.sh` or the `prisena:*` scripts. The
@@ -44,16 +58,29 @@ other command to `dev`; omitting `--config` selects `build-configs/default.json`
 Alternative files must live directly under the top-level `build-configs/`
 directory. A tracked [Paimon inspection-only example](../build-configs/paimon-inspect-only.json)
 demonstrates private child readers without public standalone child targets.
-The configuration has this closed schema:
+The default configuration uses this closed schema:
 
 ```json
 {
   "schemaVersion": "prisena-build-selection-v1",
-  "formats": ["parquet", "csv"],
-  "query": false,
+  "formats": ["parquet"],
+  "query": true,
   "generate": ["parquet"]
 }
 ```
+
+The managed format roster is now authored once in closed V1 declarations at
+`plugins/formats/<id>/plugin.json`. `bun run format-plugins:write` validates
+them against the Rust Function catalog and referenced frontend exports, then
+generates the tracked build-selection constants, selected frontend import
+assembly and startup/frontend catalog. `bun run format-plugins:check` performs
+the same derivation without writing and rejects drift. Normal application
+planning includes `plugins/` in both its full source closure and frontend input
+identity, and the prepared phase runs the check before compiling the Worker.
+
+This is the implemented ADR-0150 foundation. The Rust Function catalog and
+Worker adapter assembly are still hand-authored and cross-checked rather than
+generated from the declarations, and V4 composition identity is still pending.
 
 Unknown fields, duplicate or unsupported IDs, empty `formats`, and a writer
 outside the selected inspection formats fail during plan resolution. For
@@ -76,7 +103,7 @@ host-graph` is the executable behind `format-host:check`.
 | --- | --- |
 | Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
 | Frontend | `bun run build:native` (build) or `bun run dev:browser` (development server), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
-| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features` and explicit `format-*`, `query`, and `generate-*` features selected by the configuration; worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch. The default resolves eight inspection formats, 107 catalog Functions, 22 coarse build groups and eight frontend contract identities. ORC and Hudi have no Generate Function. |
+| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features` and explicit `format-*`, `query`, and `generate-*` features selected by the configuration; worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch. The default selects only `format-parquet`, `query`, and `generate-parquet`. Other inspection formats and Rust writers are development options; ORC and Hudi have no Generate Function. |
 | Application | Bundle `Prisena.app`; product name, identifier, version and minimum system version read from `src-tauri/tauri.conf.json`; `src-tauri/Info.plist` template; `bun run icon` output `src-tauri/icons/AppIcon.icns` and `Assets.car` |
 
 Input identities include the exact configuration path, content digest and

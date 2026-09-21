@@ -1,5 +1,21 @@
 # Format-native frontend registration and live availability
 
+> **Accepted next design, partially implemented:**
+> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+> and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the
+> current descriptor/route interface into complete typed frontend modules and
+> generated build composition. Source manifests now generate selection,
+> bundled module imports and Welcome/Open registration. The source still has shared format switches in
+> views, state, navigation and I/O. The implemented live directory and native
+> operation behavior described below remain the baseline; the extension
+> acceptance gate has not passed.
+
+> **Default product:** Parquet inspection, Query and generation are enabled.
+> Other formats are under development and excluded from default registrations
+> ([ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)). Ordinary
+> browser previews read the same default configuration as the native build;
+> the full managed catalog remains the development contract vocabulary.
+
 > [!IMPORTANT]
 > **Native directory and frontend implemented; product cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).** The
@@ -54,11 +70,23 @@ code does not introduce a universal Structure/evidence/plan DTO. Every native
 payload begins as `unknown` and passes the exact compiled decoder selected by
 the verified profile identity.
 
-The `frontend-selection:check` build gate compiles both Paimon-only inspection
-and Paimon-only generation profiles, then inspects Rollup's rendered module
-graph. Unselected Delta/Hudi/Iceberg decoders, Browser Mock fixtures and view
-modules must contribute zero bytes. Paimon and its private ORC/Avro child
-views must remain, while their standalone frontend modules stay absent.
+The implemented source declaration foundation lives under
+`plugins/formats/`. The generator validates exact Function ownership, Cargo
+feature conventions, target/Open metadata and a real named frontend export.
+It owns `src/buildSelection.ts`, the selected import module
+`src/formats/frontend/bundled.generated.ts`, and the startup/source catalog.
+Vite, the Generator format order, Welcome target rows, Workspace candidate
+mapping and generic picker lifecycle consume those outputs. The standalone
+Parquet File renderer now mounts through the Registry's optional `renderFile`
+interface. Its state/navigation/I/O and all other format pages have not yet
+crossed the complete module interface.
+
+The `frontend-selection:check` build gate compiles the default Parquet frontend
+and Paimon-only inspection/generation development profiles, then inspects
+Rollup's rendered module graph. Unselected implementation roots must contribute
+zero bytes, with an explicit literal-only provenance exception. Paimon and its
+private ORC/Avro child views must remain, while their standalone frontend
+modules stay absent.
 The Browser Mock's initial Parquet Tab and Run exist only when those public
 capabilities are selected. The full managed catalog remains vocabulary, not
 proof that an unselected implementation entered the bundle.
@@ -249,9 +277,10 @@ native call. Any untransferred optional data remains unavailable.
 
 ## Generation presentation
 
-The Generator offers the six declared Rust writer formats: Parquet, Avro,
-CSV, Paimon, Iceberg and Delta. ORC and Hudi remain format frontend modules
-for inspection and Query, without Generator choices.
+The Generator offers only the selected Rust writer contributions. The default
+offers Parquet; explicit development configurations may also select Avro,
+CSV, Paimon, Iceberg and Delta. ORC and Hudi remain development format frontend
+modules for inspection and Query, without Generator choices.
 
 Generate Function Callability uses the same directory. One Window may own one
 unfinished Generation Request; its Tab appears at host acceptance before a

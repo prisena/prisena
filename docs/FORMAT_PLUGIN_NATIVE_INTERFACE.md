@@ -35,7 +35,9 @@
 > output shapes and sequential direct fake ORC/Hudi helpers as dated foundation
 > evidence. [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
 > retires the production ORC/Hudi Generate Functions and helper closures;
-> the default build includes six Rust writers, each independently selectable.
+> the default build includes only Parquet inspection, Query and the Parquet
+> writer under [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md).
+> Other format adapters and writers remain explicit development selections.
 > The host and runtime implement exact local/remote source grants,
 > post-capacity credential request/supply, expiry/read gates and correlated
 > Connection Revision revocation with epoch failure on a missing

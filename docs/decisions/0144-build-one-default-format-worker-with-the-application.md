@@ -1,5 +1,10 @@
 # ADR-0144: Build one default Format Worker with the application
 
+> **Default product follow-up:** [ADR-0149](0149-focus-the-default-product-on-parquet.md)
+> selects only Parquet inspection, Query and generation. Other formats are
+> under development. The all-format composition below records the original
+> cutover and is not the current product default.
+
 > [!WARNING]
 > **Fixed product composition partially superseded by
 > [ADR-0148](0148-select-first-party-format-capabilities-at-build-time.md).**

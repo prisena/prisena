@@ -1,3 +1,4 @@
+import { BUILD_FORMAT_PAIMON } from "../buildSelection";
 import type {
   TargetKind,
   DeltaArenaRoot,
@@ -657,6 +658,7 @@ export function addressedParquetSubjectKey(
 }
 
 function paimonRouteKey(page: PaimonTableRoute): string {
+  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
   switch (page.page) {
     case "manifest":
       return page.manifestOccurrenceReference
@@ -1316,7 +1318,7 @@ export function routeForLatestRevision(
   // across would show different evidence under the same Route. Landing on
   // Overview is the honest outcome.
   if (
-    sourceRoute.root === "file"
+    BUILD_FORMAT_PAIMON && sourceRoute.root === "file"
     && sourceRoute.file.kind === "paimonTable"
     && (sourceRoute.file.page.page === "manifest"
       || sourceRoute.file.page.page === "manifest-entry"

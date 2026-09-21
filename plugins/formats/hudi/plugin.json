@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v1",
+  "id": "hudi",
+  "targetKind": "hudiTable",
+  "frontend": {
+    "entry": "src/formats/frontend/hudi.ts",
+    "moduleExport": "hudiFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-hudi",
+    "queryFeature": "query",
+    "generateFeature": null
+  },
+  "open": {
+    "order": 80,
+    "icon": "hudi",
+    "label": "app.hudiTable",
+    "hint": "app.hudiDirectory",
+    "picker": "directory",
+    "apiMethod": "pickHudiTable",
+    "start": null
+  },
+  "functions": [
+    "hudi.artifacts",
+    "hudi.child.parquet.page-introspect",
+    "hudi.child.parquet.preview",
+    "hudi.child.parquet.structure",
+    "hudi.instant",
+    "hudi.layout",
+    "hudi.open",
+    "hudi.provider-inventory",
+    "hudi.query",
+    "hudi.quick-look",
+    "hudi.raw-values",
+    "hudi.recognize",
+    "hudi.timeline"
+  ]
+}

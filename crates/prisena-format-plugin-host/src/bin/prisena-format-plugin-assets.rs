@@ -19,10 +19,62 @@ use prisena_format_plugin_host::contract::{
     managed_function_catalog_v1, managed_startup_contract_artifacts_v1,
     managed_startup_contract_identity_v1,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 const FRONTEND_CONSTANTS_PATH: &str =
     "src-tauri/resources/format-plugins/formatPluginStartup.generated.ts";
+const BUILD_SELECTION_PATH: &str = "src/buildSelection.ts";
+const BUNDLED_FRONTENDS_PATH: &str = "src/formats/frontend/bundled.generated.ts";
+const PLUGIN_SOURCE_SCHEMA_V1: &str = "prisena-format-plugin-source-v1";
+const PLUGIN_SOURCE_ROOT: &str = "plugins/formats";
+const MAX_PLUGIN_SOURCE_BYTES: u64 = 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginSourceManifest {
+    schema_version: String,
+    id: String,
+    target_kind: String,
+    frontend: PluginFrontendSource,
+    native: PluginNativeSource,
+    open: PluginOpenSource,
+    functions: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginFrontendSource {
+    entry: String,
+    module_export: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginNativeSource {
+    inspection_feature: String,
+    query_feature: Option<String>,
+    generate_feature: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginOpenSource {
+    order: u16,
+    icon: String,
+    label: String,
+    hint: String,
+    picker: String,
+    api_method: String,
+    start: Option<PluginStartSource>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PluginStartSource {
+    label: String,
+    help: String,
+}
 
 #[derive(Clone, Copy)]
 struct SupportedPlatform {
@@ -60,7 +112,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("usage: prisena-format-plugin-assets <check|write>".into()),
     };
     let repository_root = repository_root();
-    let generated = render_generated_files()?;
+    let generated = render_generated_files(&repository_root)?;
     match mode {
         Mode::Check => check_generated_files(&repository_root, &generated)?,
         Mode::Write => write_generated_files(&repository_root, &generated)?,
@@ -76,7 +128,238 @@ fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn render_generated_files() -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
+fn load_plugin_source_manifests(
+    repository_root: &Path,
+) -> Result<Vec<PluginSourceManifest>, Box<dyn Error>> {
+    let root = repository_root.join(PLUGIN_SOURCE_ROOT);
+    let root_metadata = fs::symlink_metadata(&root)?;
+    if !root_metadata.is_dir() || root_metadata.file_type().is_symlink() {
+        return Err("format plugin source root must be a real directory".into());
+    }
+    let mut entries = fs::read_dir(&root)?.collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    let mut manifests = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let metadata = fs::symlink_metadata(entry.path())?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(format!(
+                "format plugin source entry is not a real directory: {}",
+                entry.file_name().to_string_lossy()
+            )
+            .into());
+        }
+        let manifest_path = entry.path().join("plugin.json");
+        let manifest_metadata = fs::symlink_metadata(&manifest_path)?;
+        if !manifest_metadata.is_file()
+            || manifest_metadata.file_type().is_symlink()
+            || manifest_metadata.len() > MAX_PLUGIN_SOURCE_BYTES
+        {
+            return Err(format!(
+                "invalid format plugin source manifest: {}",
+                manifest_path.display()
+            )
+            .into());
+        }
+        let manifest: PluginSourceManifest = serde_json::from_slice(&fs::read(&manifest_path)?)?;
+        if entry.file_name().to_str() != Some(manifest.id.as_str()) {
+            return Err(format!(
+                "format plugin source directory does not match id {}",
+                manifest.id
+            )
+            .into());
+        }
+        manifests.push(manifest);
+    }
+    Ok(manifests)
+}
+
+fn validate_plugin_source_manifests(
+    repository_root: &Path,
+    manifests: &[PluginSourceManifest],
+) -> Result<(), Box<dyn Error>> {
+    if manifests.is_empty() {
+        return Err("format plugin source catalog is empty".into());
+    }
+    let catalog = managed_function_catalog_v1();
+    let catalog_formats = catalog
+        .formats
+        .iter()
+        .map(|format| format.format_id.as_str())
+        .collect::<BTreeSet<_>>();
+    let manifest_formats = manifests
+        .iter()
+        .map(|manifest| manifest.id.as_str())
+        .collect::<BTreeSet<_>>();
+    if manifest_formats.len() != manifests.len() || manifest_formats != catalog_formats {
+        return Err("format plugin source ids do not match the managed format catalog".into());
+    }
+    let mut target_kinds = BTreeSet::new();
+    let mut open_orders = BTreeSet::new();
+    for manifest in manifests {
+        if manifest.schema_version != PLUGIN_SOURCE_SCHEMA_V1 {
+            return Err(format!("unsupported plugin source schema for {}", manifest.id).into());
+        }
+        if !valid_kebab_identifier(&manifest.id)
+            || !valid_kebab_identifier(&manifest.native.inspection_feature)
+            || manifest
+                .native
+                .query_feature
+                .as_deref()
+                .is_some_and(|value| !valid_kebab_identifier(value))
+            || manifest
+                .native
+                .generate_feature
+                .as_deref()
+                .is_some_and(|value| !valid_kebab_identifier(value))
+        {
+            return Err(format!("invalid plugin or Cargo feature id for {}", manifest.id).into());
+        }
+        let _: InspectionTargetKindV1 =
+            serde_json::from_value(Value::String(manifest.target_kind.clone()))?;
+        if !target_kinds.insert(manifest.target_kind.as_str()) {
+            return Err(format!("duplicate plugin target kind {}", manifest.target_kind).into());
+        }
+        if !open_orders.insert(manifest.open.order)
+            || !matches!(manifest.open.picker.as_str(), "file" | "directory")
+            || !valid_message_key(&manifest.open.label)
+            || !valid_message_key(&manifest.open.hint)
+            || !valid_typescript_identifier(&manifest.open.icon)
+            || !valid_typescript_identifier(&manifest.open.api_method)
+            || !valid_typescript_identifier(&manifest.frontend.module_export)
+            || manifest.open.start.as_ref().is_some_and(|start| {
+                !valid_message_key(&start.label) || !valid_message_key(&start.help)
+            })
+        {
+            return Err(format!("invalid frontend/open declaration for {}", manifest.id).into());
+        }
+        validate_frontend_entry(repository_root, manifest)?;
+        let expected_functions = catalog
+            .functions
+            .iter()
+            .filter(|function| function.owner_format_id == manifest.id)
+            .map(|function| function.function_id.clone())
+            .collect::<Vec<_>>();
+        if manifest.functions != expected_functions {
+            return Err(format!(
+                "plugin {} functions do not match the managed catalog",
+                manifest.id
+            )
+            .into());
+        }
+        let query_function = format!("{}.query", manifest.id);
+        if manifest.native.query_feature.is_some() != manifest.functions.contains(&query_function) {
+            return Err(format!(
+                "plugin {} Query declaration disagrees with its Functions",
+                manifest.id
+            )
+            .into());
+        }
+        let generate_function = format!("{}.generate", manifest.id);
+        if manifest.native.generate_feature.is_some()
+            != manifest.functions.contains(&generate_function)
+        {
+            return Err(format!(
+                "plugin {} Generate declaration disagrees with its Functions",
+                manifest.id
+            )
+            .into());
+        }
+        if manifest.native.inspection_feature != format!("format-{}", manifest.id)
+            || manifest
+                .native
+                .query_feature
+                .as_deref()
+                .is_some_and(|feature| feature != "query")
+            || manifest
+                .native
+                .generate_feature
+                .as_deref()
+                .is_some_and(|feature| feature != format!("generate-{}", manifest.id))
+        {
+            return Err(format!(
+                "plugin {} Cargo features do not match the current Worker feature contract",
+                manifest.id
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn validate_frontend_entry(
+    repository_root: &Path,
+    manifest: &PluginSourceManifest,
+) -> Result<(), Box<dyn Error>> {
+    let path = Path::new(&manifest.frontend.entry);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+        || path.extension().and_then(|extension| extension.to_str()) != Some("ts")
+        || !manifest.frontend.entry.starts_with("src/formats/frontend/")
+    {
+        return Err(format!("unsafe frontend entry for {}", manifest.id).into());
+    }
+    reject_symlink_ancestors(repository_root, path)?;
+    let source_path = repository_root.join(path);
+    let metadata = fs::symlink_metadata(&source_path)?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(format!("frontend entry for {} is not a regular file", manifest.id).into());
+    }
+    let source = fs::read_to_string(source_path)?;
+    if !source.contains(&format!("export const {}", manifest.frontend.module_export)) {
+        return Err(format!(
+            "frontend entry for {} does not export {}",
+            manifest.id, manifest.frontend.module_export
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn reject_symlink_ancestors(repository_root: &Path, relative: &Path) -> Result<(), Box<dyn Error>> {
+    let mut current = repository_root.to_path_buf();
+    for component in relative.components() {
+        let std::path::Component::Normal(component) = component else {
+            return Err("plugin source path is not relative and normalized".into());
+        };
+        current.push(component);
+        if fs::symlink_metadata(&current)?.file_type().is_symlink() {
+            return Err(format!(
+                "plugin source path contains a symlink: {}",
+                relative.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn valid_kebab_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn valid_typescript_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 96
+        && (value.as_bytes()[0].is_ascii_alphabetic() || value.as_bytes()[0] == b'_')
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn valid_message_key(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && value.split('.').all(valid_typescript_identifier)
+}
+
+fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
+    let manifests = load_plugin_source_manifests(repository_root)?;
+    validate_plugin_source_manifests(repository_root, &manifests)?;
     let mut expected_identities = BTreeMap::new();
     for supported in SUPPORTED_PLATFORMS {
         let platform = platform(supported);
@@ -90,10 +373,20 @@ fn render_generated_files() -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
             }),
         );
     }
-    Ok(vec![GeneratedFile {
-        relative_path: FRONTEND_CONSTANTS_PATH.into(),
-        bytes: render_frontend_constants(&expected_identities)?.into_bytes(),
-    }])
+    Ok(vec![
+        GeneratedFile {
+            relative_path: FRONTEND_CONSTANTS_PATH.into(),
+            bytes: render_frontend_constants(&expected_identities, &manifests)?.into_bytes(),
+        },
+        GeneratedFile {
+            relative_path: BUILD_SELECTION_PATH.into(),
+            bytes: render_build_selection(&manifests)?.into_bytes(),
+        },
+        GeneratedFile {
+            relative_path: BUNDLED_FRONTENDS_PATH.into(),
+            bytes: render_bundled_frontends(&manifests)?.into_bytes(),
+        },
+    ])
 }
 
 fn platform(supported: SupportedPlatform) -> PlatformIdentity {
@@ -105,6 +398,7 @@ fn platform(supported: SupportedPlatform) -> PlatformIdentity {
 
 fn render_frontend_constants(
     expected_identities: &BTreeMap<String, Value>,
+    manifests: &[PluginSourceManifest],
 ) -> Result<String, Box<dyn Error>> {
     let identities = serde_json::to_string_pretty(expected_identities)?;
     let schema = startup_contract_schema()?;
@@ -115,8 +409,9 @@ fn render_frontend_constants(
     let launch_policies = pretty_enum(&schema, "WorkerLaunchPolicyV1")?;
     let operation_classes = pretty_enum(&schema, "OperationClassV1")?;
     let catalog = managed_function_catalog_v1();
-    let formats = serde_json::to_string_pretty(&frontend_format_catalog(&catalog)?)?;
+    let formats = serde_json::to_string_pretty(&frontend_format_catalog(&catalog, manifests)?)?;
     let functions = serde_json::to_string_pretty(&frontend_function_catalog(&catalog)?)?;
+    let sources = serde_json::to_string_pretty(&frontend_source_catalog(manifests))?;
     let mut output = String::new();
     writeln!(
         output,
@@ -171,6 +466,15 @@ fn render_frontend_constants(
     writeln!(output)?;
     writeln!(
         output,
+        "/** Repository-authored registration facts; no runtime authority or executable code. */"
+    )?;
+    writeln!(
+        output,
+        "export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze({sources} as const);"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
         "/** Every managed Function with its semantic owner and prerequisite closure. */"
     )?;
     writeln!(
@@ -210,24 +514,210 @@ fn render_frontend_constants(
     Ok(output)
 }
 
+fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+    let mut output = String::new();
+    let mut generation_manifests = manifests
+        .iter()
+        .filter(|manifest| manifest.native.generate_feature.is_some())
+        .collect::<Vec<_>>();
+    generation_manifests.sort_by_key(|manifest| manifest.open.order);
+    writeln!(
+        output,
+        "// @generated by prisena-format-plugin-assets from plugins/formats/*/plugin.json; do not edit."
+    )?;
+    writeln!(
+        output,
+        "// Direct Bun tests default to the complete development catalog; Vite defines the selected application values."
+    )?;
+    writeln!(output)?;
+    for manifest in manifests {
+        writeln!(
+            output,
+            "declare const __PRISENA_FORMAT_{}__: boolean;",
+            typescript_constant_suffix(&manifest.id)
+        )?;
+    }
+    for manifest in &generation_manifests {
+        writeln!(
+            output,
+            "declare const __PRISENA_GENERATE_{}__: boolean;",
+            typescript_constant_suffix(&manifest.id)
+        )?;
+    }
+    writeln!(output, "declare const __PRISENA_QUERY__: boolean;")?;
+    writeln!(output)?;
+    for manifest in manifests {
+        let suffix = typescript_constant_suffix(&manifest.id);
+        writeln!(
+            output,
+            "export const BUILD_FORMAT_{suffix} = typeof __PRISENA_FORMAT_{suffix}__ === \"undefined\" ? true : __PRISENA_FORMAT_{suffix}__;"
+        )?;
+    }
+    writeln!(
+        output,
+        "export const BUILD_QUERY = typeof __PRISENA_QUERY__ === \"undefined\" ? true : __PRISENA_QUERY__;"
+    )?;
+    for manifest in &generation_manifests {
+        let suffix = typescript_constant_suffix(&manifest.id);
+        writeln!(
+            output,
+            "export const BUILD_GENERATE_{suffix} = typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__;"
+        )?;
+    }
+    writeln!(output)?;
+    let generate_constants = generation_manifests
+        .iter()
+        .map(|manifest| {
+            format!(
+                "BUILD_GENERATE_{}",
+                typescript_constant_suffix(&manifest.id)
+            )
+        })
+        .collect::<Vec<_>>();
+    writeln!(
+        output,
+        "export const BUILD_GENERATOR = {};",
+        generate_constants.join(" || ")
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const MANAGED_INSPECTION_FORMATS = Object.freeze(["
+    )?;
+    for manifest in manifests {
+        writeln!(output, "  \"{}\",", manifest.id)?;
+    }
+    writeln!(output, "] as const);")?;
+    writeln!(
+        output,
+        "export type ManagedBuildFormatId = typeof MANAGED_INSPECTION_FORMATS[number];"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const MANAGED_GENERATE_FORMATS = Object.freeze(["
+    )?;
+    for manifest in &generation_manifests {
+        writeln!(output, "  \"{}\",", manifest.id)?;
+    }
+    writeln!(output, "] as const);")?;
+    writeln!(
+        output,
+        "export type ManagedGenerateFormatId = typeof MANAGED_GENERATE_FORMATS[number];"
+    )?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const BUILT_INSPECTION_FORMATS = Object.freeze(["
+    )?;
+    for manifest in manifests {
+        let suffix = typescript_constant_suffix(&manifest.id);
+        writeln!(
+            output,
+            "  ...(BUILD_FORMAT_{suffix} ? [\"{}\" as const] : []),",
+            manifest.id
+        )?;
+    }
+    writeln!(output, "]);")?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export const BUILT_GENERATION_FORMATS = Object.freeze(["
+    )?;
+    for manifest in &generation_manifests {
+        let suffix = typescript_constant_suffix(&manifest.id);
+        writeln!(
+            output,
+            "  ...(BUILD_GENERATE_{suffix} ? [\"{}\" as const] : []),",
+            manifest.id
+        )?;
+    }
+    writeln!(output, "]);")?;
+    writeln!(output)?;
+    writeln!(
+        output,
+        "export function isBuiltInspectionFormat(value: string): value is ManagedBuildFormatId {{"
+    )?;
+    writeln!(
+        output,
+        "  return (BUILT_INSPECTION_FORMATS as readonly string[]).includes(value);"
+    )?;
+    writeln!(output, "}}")?;
+    Ok(output)
+}
+
+fn render_bundled_frontends(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+    let mut output = String::new();
+    writeln!(
+        output,
+        "// @generated by prisena-format-plugin-assets from plugins/formats/*/plugin.json; do not edit."
+    )?;
+    writeln!(output, "import {{")?;
+    for manifest in manifests {
+        writeln!(
+            output,
+            "  BUILD_FORMAT_{},",
+            typescript_constant_suffix(&manifest.id)
+        )?;
+    }
+    writeln!(output, "}} from \"../../buildSelection\";")?;
+    writeln!(
+        output,
+        "import type {{ FormatFrontendModule }} from \"./types\";"
+    )?;
+    for manifest in manifests {
+        let module_path = manifest
+            .frontend
+            .entry
+            .strip_prefix("src/formats/frontend/")
+            .and_then(|path| path.strip_suffix(".ts"))
+            .ok_or("validated frontend entry lost its prefix")?;
+        writeln!(
+            output,
+            "import {{ {} }} from \"./{}\";",
+            manifest.frontend.module_export, module_path
+        )?;
+    }
+    writeln!(output)?;
+    writeln!(
+        output,
+        "/** The exact build-selected frontend module composition. */"
+    )?;
+    writeln!(
+        output,
+        "export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze(["
+    )?;
+    for manifest in manifests {
+        writeln!(
+            output,
+            "  ...(BUILD_FORMAT_{} ? [{}] : []),",
+            typescript_constant_suffix(&manifest.id),
+            manifest.frontend.module_export
+        )?;
+    }
+    writeln!(output, "]);")?;
+    Ok(output)
+}
+
+fn typescript_constant_suffix(id: &str) -> String {
+    id.chars()
+        .map(|character| {
+            if character == '-' {
+                '_'
+            } else {
+                character.to_ascii_uppercase()
+            }
+        })
+        .collect()
+}
+
 /// The exact frontend target kind each managed format presents. The frontend
 /// registry cross-checks its compiled modules against this generated mapping,
 /// so an unknown format here is a build defect rather than a runtime guess.
-fn inspection_target_kind(format_id: &str) -> Result<InspectionTargetKindV1, Box<dyn Error>> {
-    Ok(match format_id {
-        "parquet" => InspectionTargetKindV1::ParquetFile,
-        "orc" => InspectionTargetKindV1::OrcFile,
-        "avro" => InspectionTargetKindV1::AvroFile,
-        "csv" => InspectionTargetKindV1::CsvFile,
-        "paimon" => InspectionTargetKindV1::PaimonTable,
-        "iceberg" => InspectionTargetKindV1::IcebergTable,
-        "delta" => InspectionTargetKindV1::DeltaTable,
-        "hudi" => InspectionTargetKindV1::HudiTable,
-        other => return Err(format!("managed catalog names unknown format {other}").into()),
-    })
-}
-
-fn frontend_format_catalog(catalog: &FunctionCatalogV1) -> Result<Vec<Value>, Box<dyn Error>> {
+fn frontend_format_catalog(
+    catalog: &FunctionCatalogV1,
+    manifests: &[PluginSourceManifest],
+) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut seen = BTreeSet::new();
     catalog
         .formats
@@ -236,12 +726,45 @@ fn frontend_format_catalog(catalog: &FunctionCatalogV1) -> Result<Vec<Value>, Bo
             if !seen.insert(format.format_id.as_str()) {
                 return Err(format!("managed catalog repeats format {}", format.format_id).into());
             }
+            let manifest = manifests
+                .iter()
+                .find(|manifest| manifest.id == format.format_id)
+                .ok_or_else(|| format!("missing plugin source for {}", format.format_id))?;
             Ok(json!({
                 "formatId": format.format_id,
-                "targetKind": inspection_target_kind(&format.format_id)?,
+                "targetKind": manifest.target_kind,
                 "recognitionFunctionId": format.recognition_function_id,
                 "frontendContractSha256": format.frontend_contract_sha256,
             }))
+        })
+        .collect()
+}
+
+fn frontend_source_catalog(manifests: &[PluginSourceManifest]) -> Vec<Value> {
+    let mut ordered = manifests.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|manifest| manifest.open.order);
+    ordered
+        .into_iter()
+        .map(|manifest| {
+            json!({
+                "formatId": manifest.id,
+                "targetKind": manifest.target_kind,
+                "inspectionFeature": manifest.native.inspection_feature,
+                "queryFeature": manifest.native.query_feature,
+                "generateFeature": manifest.native.generate_feature,
+                "open": {
+                    "order": manifest.open.order,
+                    "icon": manifest.open.icon,
+                    "label": manifest.open.label,
+                    "hint": manifest.open.hint,
+                    "picker": manifest.open.picker,
+                    "apiMethod": manifest.open.api_method,
+                    "start": manifest.open.start.as_ref().map(|start| json!({
+                        "label": start.label,
+                        "help": start.help,
+                    })),
+                },
+            })
         })
         .collect()
 }
@@ -389,9 +912,9 @@ mod tests {
 
     #[test]
     fn checked_generated_assets_are_current_and_exhaustive() {
-        let generated = render_generated_files().unwrap();
+        let generated = render_generated_files(&repository_root()).unwrap();
         check_generated_files(&repository_root(), &generated).unwrap();
-        assert_eq!(generated.len(), 1);
+        assert_eq!(generated.len(), 3);
         assert_eq!(
             generated[0].relative_path,
             Path::new(FRONTEND_CONSTANTS_PATH)
@@ -400,11 +923,18 @@ mod tests {
         assert!(text.contains("\"macos/aarch64\""));
         assert!(text.contains("\"macos/x86_64\""));
         assert!(text.contains("FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256"));
+        assert!(text.contains("FORMAT_PLUGIN_SOURCE_CATALOG"));
+        let selection = String::from_utf8(generated[1].bytes.clone()).unwrap();
+        assert!(selection.contains("MANAGED_INSPECTION_FORMATS"));
+        assert!(selection.contains("BUILT_GENERATION_FORMATS"));
+        let bundled = String::from_utf8(generated[2].bytes.clone()).unwrap();
+        assert!(bundled.contains("parquetFrontendModule"));
+        assert!(bundled.contains("hudiFrontendModule"));
     }
 
     #[test]
     fn write_replaces_the_constants_module_atomically() {
-        let generated = render_generated_files().unwrap();
+        let generated = render_generated_files(&repository_root()).unwrap();
         let root = std::env::temp_dir().join(format!(
             "prisena-format-plugin-assets-{}-{}",
             std::process::id(),
@@ -414,6 +944,8 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir_all(root.join("src-tauri/resources/format-plugins")).unwrap();
+        fs::create_dir_all(root.join("src/formats/frontend")).unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
         fs::write(root.join(FRONTEND_CONSTANTS_PATH), b"stale").unwrap();
         assert!(check_generated_files(&root, &generated).is_err());
         write_generated_files(&root, &generated).unwrap();
@@ -422,10 +954,12 @@ mod tests {
             generated[0].bytes
         );
         assert_eq!(
-            fs::read_dir(root.join("src-tauri/resources/format-plugins"))
-                .unwrap()
-                .count(),
-            1
+            fs::read(root.join(BUILD_SELECTION_PATH)).unwrap(),
+            generated[1].bytes
+        );
+        assert_eq!(
+            fs::read(root.join(BUNDLED_FRONTENDS_PATH)).unwrap(),
+            generated[2].bytes
         );
         let _ = fs::remove_dir_all(&root);
     }
@@ -478,7 +1012,9 @@ mod tests {
     #[test]
     fn generated_frontend_catalog_names_every_format_and_function_once() {
         let catalog = managed_function_catalog_v1();
-        let formats = frontend_format_catalog(&catalog).unwrap();
+        let manifests = load_plugin_source_manifests(&repository_root()).unwrap();
+        validate_plugin_source_manifests(&repository_root(), &manifests).unwrap();
+        let formats = frontend_format_catalog(&catalog, &manifests).unwrap();
         assert_eq!(formats.len(), 8);
         assert_eq!(
             formats
@@ -503,8 +1039,6 @@ mod tests {
                 && function["requires"].as_array().is_some()
                 && function["ownerFormatId"].as_str().is_some()
         }));
-        assert!(inspection_target_kind("telepathy").is_err());
-
         let mut duplicated = catalog.clone();
         duplicated.functions.push(duplicated.functions[0].clone());
         assert!(frontend_function_catalog(&duplicated).is_err());
@@ -516,5 +1050,52 @@ mod tests {
             .requires
             .push("parquet.telepathy".into());
         assert!(frontend_function_catalog(&dangling).is_err());
+    }
+
+    #[test]
+    fn source_manifests_are_closed_and_match_the_managed_catalog() {
+        let manifests = load_plugin_source_manifests(&repository_root()).unwrap();
+        validate_plugin_source_manifests(&repository_root(), &manifests).unwrap();
+        assert_eq!(manifests.len(), 8);
+        assert_eq!(
+            manifests
+                .iter()
+                .filter_map(|manifest| manifest.native.generate_feature.as_deref())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "generate-avro",
+                "generate-csv",
+                "generate-delta",
+                "generate-iceberg",
+                "generate-paimon",
+                "generate-parquet",
+            ])
+        );
+    }
+
+    #[test]
+    fn source_manifest_drift_and_unknown_fields_fail_before_generation() {
+        let root = repository_root();
+        let manifests = load_plugin_source_manifests(&root).unwrap();
+
+        let mut missing_function = manifests.clone();
+        missing_function[0].functions.pop();
+        assert!(validate_plugin_source_manifests(&root, &missing_function).is_err());
+
+        let mut duplicate_order = manifests.clone();
+        duplicate_order[1].open.order = duplicate_order[0].open.order;
+        assert!(validate_plugin_source_manifests(&root, &duplicate_order).is_err());
+
+        let unknown = br#"{
+            "schemaVersion":"prisena-format-plugin-source-v1",
+            "id":"test",
+            "targetKind":"parquetFile",
+            "frontend":{"entry":"src/formats/frontend/parquet.ts","moduleExport":"parquetFrontendModule"},
+            "native":{"inspectionFeature":"format-test","queryFeature":null,"generateFeature":null},
+            "open":{"order":999,"icon":"parquet","label":"app.parquetFile","hint":"app.parquetExtensions","picker":"file","apiMethod":"pickParquet","start":null},
+            "functions":[],
+            "unexpected":true
+        }"#;
+        assert!(serde_json::from_slice::<PluginSourceManifest>(unknown).is_err());
     }
 }

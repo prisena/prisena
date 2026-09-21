@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v1",
+  "id": "orc",
+  "targetKind": "orcFile",
+  "frontend": {
+    "entry": "src/formats/frontend/orc.ts",
+    "moduleExport": "orcFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-orc",
+    "queryFeature": "query",
+    "generateFeature": null
+  },
+  "open": {
+    "order": 20,
+    "icon": "orc",
+    "label": "app.orcFile",
+    "hint": "app.orcExtensions",
+    "picker": "file",
+    "apiMethod": "pickOrc",
+    "start": null
+  },
+  "functions": [
+    "orc.open",
+    "orc.preview",
+    "orc.query",
+    "orc.quick-look",
+    "orc.recognize",
+    "orc.schema",
+    "orc.stream-introspect",
+    "orc.streams",
+    "orc.stripes"
+  ]
+}

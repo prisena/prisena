@@ -1,5 +1,12 @@
 # Local Acceptance
 
+> **Current acceptance scope:** The default product now selects Parquet
+> inspection, Query and generation under
+> [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md). Other
+> formats are under development and disabled by default. Their steps and
+> dated results below apply only to explicitly selected development builds.
+> Historical acceptance does not establish a pass for a newly built artifact.
+
 - **Status:** Accepted for the 2026-08-04 pre-ADR-0018 Session Workspace and
   Workspace Explorer. The 2026-08-05 File/Run Tab lifecycle passes automated
   and Browser Mock gates; its native manual recheck is recorded separately. The

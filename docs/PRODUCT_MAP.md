@@ -1,5 +1,43 @@
 # Product Map
 
+## Current product focus
+
+Prisena is a desktop data engineering application for macOS. **Parquet is the
+currently supported format**, with structure inspection, Preview, physical
+Introspect, read-only DataFusion SQL, Run/Arrow evidence and Parquet test-data
+generation. [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)
+sets that default composition and product scope.
+
+| Format | Product status |
+| --- | --- |
+| Parquet | Enabled in the default application |
+| ORC, Avro OCF, CSV | Under development; disabled by default |
+| Paimon, Iceberg, Delta Lake, Hudi | Under development; disabled by default |
+
+Prioritize the local Parquet workflow and its native acceptance. The broader
+implementation map and dated acceptance records below retain development
+context; they do not expand current support. Other formats require an
+explicit development build configuration. Remote access and distribution
+retain their separate unpassed release gates.
+
+## Accepted next: complete frontend plugin composition
+
+[ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+records the design for adding a complete format contribution without editing
+each shared Workbench surface. The
+[composition design](FORMAT_PLUGIN_COMPOSITION.md) owns the declaration,
+frontend interface, generated build proof, six migration checkpoints and
+behavioral acceptance matrix. Source manifests now generate selection,
+frontend registration and generic Welcome/Open contributions. Page/state/I/O
+migration has started with the standalone Parquet renderer; its state/I/O and
+navigation plus the other formats and unknown-format extension gate remain. No complete extension
+or native acceptance claim follows from this foundation.
+
+The first implementation milestone is the complete Parquet frontend module.
+Architectural completion additionally requires different format structures,
+private table children, all existing development variants and an unknown-format
+insertion/removal test. Parquet remains the default supported product format.
+
 ## Format Worker redirect
 
 The Application Worker Cutover
@@ -10,7 +48,7 @@ with `crates/prisena-core/src/host.rs` as its single Workbench composition, one
 `prisena-default-worker` package and one frontend that
 routes every native read by capability class from the live Format Capability
 Directory. The [default build configuration](../build-configs/default.json)
-selects eight Inspection formats, public Query and six Rust writers;
+selects Parquet Inspection, public Query and the Parquet writer;
 [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
 and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
 subsets while keeping internal read dependencies private.
@@ -101,8 +139,8 @@ rule with a strict build configuration. Existing
 build planning keeps exact source/receipt/staging and per-worktree cache
 separation; the former selection grammar, two cohorts, embedded providers,
 per-format cutovers and their old speed gates retired. The default Worker
-selects eight Inspection adapters and six Rust Generate Functions under
-ADR-0147/ADR-0148. The foundations landed first, #321
+can select eight Inspection adapters and six Rust Generate Functions under
+ADR-0147/ADR-0148; ADR-0149 enables only Parquet by default. The foundations landed first, #321
 implemented the fixed Application Build Plan with target-specific `.app`
 assembly, and #322 performed the one direct application cutover that removed
 the static graph.
@@ -564,11 +602,10 @@ native WKWebView/macOS acceptance remain pending.
 
 ## Product promise
 
-Help a DataFusion, Arrow, analytical-file-format, Paimon, Iceberg, Delta Lake,
-or Hudi developer answer three
-questions without switching between command-line tools:
+Help a data engineer understand Parquet data and investigate query behavior
+without switching between command-line tools:
 
-1. What format-native structure and metadata does this file or table declare
+1. What structure and metadata does this Parquet file declare
    at its bound revision?
 2. What did DataFusion plan and execute for this SQL?
 3. What bounded Arrow output evidence did the completed query produce?
@@ -1072,9 +1109,10 @@ its execution. Neither Tabs nor Run snapshots persist across process restart.
 
 ### Implemented inspection and evidence capabilities in `0.1.0`
 
-The items below describe the default complete configuration; a reduced build
-exposes only its selected standalone Inspection formats and public Functions.
-Table child readers remain private and do not add an Open target.
+The items below describe implemented development capabilities across the
+repository. The default product exposes only Parquet Inspection, Query and
+Generate. Other formats are under development and need an explicit build
+configuration; table child readers remain private and do not add an Open target.
 
 - Native macOS pickers for Parquet (`.parquet` / `.pq`), ORC (`.orc`), Avro OCF
   (`.avro`), and `csv-standard-v1` (`.csv`).

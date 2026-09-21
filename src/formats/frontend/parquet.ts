@@ -1,5 +1,7 @@
+import { createElement } from "react";
 import type { ParquetFileRoute } from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import {
   FormatFrontendError,
@@ -9,6 +11,7 @@ import {
   projectedFunction,
   type FormatCapabilities,
   type FormatFrontendModule,
+  type FormatFilePresentationInput,
   type FormatNativeActionProjection,
   type ParquetFunctionId,
 } from "./types";
@@ -107,5 +110,32 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       "parquetFile",
       projectedFunction(capabilities, requiredFunction(route.page)),
     );
+  },
+  renderFile(input: FormatFilePresentationInput) {
+    if (
+      input.route.kind !== "parquetFile"
+      || input.session.data.targetKind !== "parquetFile"
+      || input.session.actions.targetKind !== "parquetFile"
+    ) {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Parquet presentation cannot render another format's File Route",
+      );
+    }
+    return createElement(ParquetFileRouteView, {
+      tabId: input.session.tab.tabId,
+      ui: input.session.ui,
+      data: input.session.data,
+      actions: input.session.actions,
+      page: input.route.page,
+      route: { root: "file", file: input.route },
+      formatCapabilities: input.capabilities,
+      tableScroll: input.tableScroll,
+      rememberTableScroll: input.rememberTableScroll,
+      onNavigate: input.onNavigate,
+      projectPreview: projectParquetPreview,
+      projectQuickLook: projectParquetQuickLook,
+      projectPageIntrospect: projectParquetPageIntrospect,
+    });
   },
 });

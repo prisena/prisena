@@ -1,5 +1,11 @@
 # ADR-0135: Register format-native presentation in one frontend
 
+> **Frontend ownership refined by accepted design
+> [ADR-0150](0150-assemble-complete-format-frontend-modules-at-build-time.md),
+> 2026-09-21:** complete typed format modules and generated build composition
+> replace the descriptor/route-only interface as the destination. This work is
+> not implemented; the original decision and evidence below remain historical.
+
 > [!WARNING]
 > **Partially superseded on 2026-09-16 by ADR-0144 and ADR-0145.** Keep one
 > compiled frontend with one semantic owner/module/profile registry. The fixed

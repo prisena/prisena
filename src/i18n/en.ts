@@ -872,12 +872,12 @@ export const en = {
   "workspace.openFolder": "Open Folder…",
   "workspace.openFolderHelp": "Discover candidates from a local folder or mounted S3 path",
   "workspace.openFromConnection": "Open from Connection…",
-  "workspace.welcomeTitle": "Explore table structure",
-  "workspace.welcomeMessage": "Open a format listed below, or add a local or mounted S3 path for bounded discovery.",
+  "workspace.welcomeTitle": "Your data engineering workbench",
+  "workspace.welcomeMessage": "Open a supported file to inspect its structure and data, or add a local folder to explore.",
   "workspace.welcomeStart": "Start",
   "workspace.welcomeQuickAccess": "Quick Access",
   "workspace.welcomeTargets": "Supported targets",
-  "workspace.welcomeFootnote": "Local or remote · read-only · bounded evidence",
+  "workspace.welcomeFootnote": "Local-first · read-only inspection · bounded evidence",
   "workspace.openQueued": "Waiting to open",
   // Two readers are a *process* budget, shared across Windows, and this page
   // can only see its own. Saying "two sources are opening" from a Window that

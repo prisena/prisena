@@ -1,5 +1,12 @@
 # Security Policy
 
+The current product is a macOS data engineering application supporting local
+Parquet inspection, read-only SQL and new Parquet test-data generation.
+Other formats are under development and disabled by default
+([ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md)). The
+controls and known risks below also cover explicit development configurations
+and remote-access work; the narrower default does not close their release gates.
+
 ## Implemented Worker delegation seam and Application Worker Cutover
 
 [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)

@@ -1,5 +1,26 @@
 # Architecture
 
+> **Current product scope:** Prisena is a macOS data engineering application
+> supporting Parquet. The default build includes Parquet inspection, Query and
+> generation; other formats are under development and disabled by default
+> ([ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)). This
+> document also describes their retained development interfaces and history.
+
+## Accepted next: complete Format Frontend Modules
+
+[ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+accepts [build-time Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md).
+Plugin-owned types, state transitions, loaders, views and navigation will sit
+behind one typed frontend interface. A declarative source catalog will
+generate native/frontend composition; the shared Workbench will retain its
+existing Window, Tab, Tool, Query/Run and authority responsibilities.
+
+The source-manifest/generation foundation is implemented in the working tree.
+Standalone Parquet File pages now render through the format module interface.
+Current shared state/I/O/navigation switches and the remaining format page
+branches remain, and the default is still Parquet.
+No runtime plugin loader or universal evidence DTO is introduced by the design.
+
 ## Accepted Format Worker redirect
 
 The [request-and-display host decision map](https://github.com/prisena/prisena/issues/288)
@@ -30,8 +51,8 @@ Tauri package `prisena` carry no Cargo features,
 `compatibility-all` kernel, the `selected-worker` feature, every
 `embeddedMigration` provider and every per-format Tauri command are gone, and
 the one `prisena-default-worker` package is the only provider. The default
-[build configuration](../build-configs/default.json) selects eight Inspection
-formats, public Query and six Rust Generate Functions. [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
+[build configuration](../build-configs/default.json) selects Parquet Inspection,
+public Query and Parquet Generate. [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md)
 and [PR #355](https://github.com/prisena/prisena/pull/355) allow validated
 subsets at build time while retaining one Worker and the featureless Host;
 [PR #356](https://github.com/prisena/prisena/pull/356) prunes unselected

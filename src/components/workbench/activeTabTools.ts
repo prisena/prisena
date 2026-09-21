@@ -1,3 +1,4 @@
+import { BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import type {
   InspectionOrcStreamDetailState,
   InspectionPageDetailState,
@@ -334,7 +335,8 @@ function projectFormatPreviewAvailability(
     ));
   }
   if (
-    session.data.targetKind !== "paimonTable"
+    !BUILD_FORMAT_PAIMON
+    || session.data.targetKind !== "paimonTable"
     || session.route.root !== "file"
     || session.route.file.kind !== "paimonTable"
   ) return true;

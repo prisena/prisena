@@ -1,10 +1,6 @@
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import type { FileRoute } from "../../types";
-import {
-  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
-  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
-  isBuiltInspectionFormat,
-} from "../../buildSelection";
+import { isBuiltInspectionFormat } from "../../buildSelection";
 import {
   ALL_FORMAT_FUNCTION_IDS,
   FORMAT_FUNCTION_CATALOG,
@@ -29,14 +25,7 @@ import {
   type FormatCapabilityDirectory,
   type WorkerAvailabilityStatus,
 } from "./directory";
-import { avroFrontendModule } from "./avro";
-import { csvFrontendModule } from "./csv";
-import { deltaFrontendModule } from "./delta";
-import { hudiFrontendModule } from "./hudi";
-import { icebergFrontendModule } from "./iceberg";
-import { orcFrontendModule } from "./orc";
-import { paimonFrontendModule } from "./paimon";
-import { parquetFrontendModule } from "./parquet";
+import { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -51,17 +40,7 @@ import {
   type ProjectedFormatFunction,
 } from "./types";
 
-/** Only the selected standalone adapters enter the compiled application. */
-export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze([
-  ...(BUILD_FORMAT_AVRO ? [avroFrontendModule] : []),
-  ...(BUILD_FORMAT_CSV ? [csvFrontendModule] : []),
-  ...(BUILD_FORMAT_DELTA ? [deltaFrontendModule] : []),
-  ...(BUILD_FORMAT_HUDI ? [hudiFrontendModule] : []),
-  ...(BUILD_FORMAT_ICEBERG ? [icebergFrontendModule] : []),
-  ...(BUILD_FORMAT_ORC ? [orcFrontendModule] : []),
-  ...(BUILD_FORMAT_PAIMON ? [paimonFrontendModule] : []),
-  ...(BUILD_FORMAT_PARQUET ? [parquetFrontendModule] : []),
-]);
+export { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
 
 export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, FormatFrontendModule>;
 
@@ -108,6 +87,7 @@ export function validateFormatFrontendRegistry(
       || !isManagedFormatTargetKind(descriptorValue.targetKind)
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
+      || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
     ) {
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
     }
@@ -179,6 +159,7 @@ export function validateFormatFrontendRegistry(
       projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
         projectRoute(route, capabilities)
       ),
+      renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
     }));
   }
   for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (
@@ -192,6 +173,20 @@ export function validateFormatFrontendRegistry(
     }
   }
   return byTarget;
+}
+
+/** The selected presentation owner for one target; no runtime discovery occurs. */
+export function bundledFormatFrontendModule(
+  targetKind: ManagedFormatTargetKind,
+): FormatFrontendModule {
+  const module = moduleMap().get(targetKind);
+  if (!module) {
+    throw new FormatFrontendError(
+      "incompleteModuleOwnership",
+      `No selected frontend module presents ${targetKind}`,
+    );
+  }
+  return module;
 }
 
 let bundledModuleMap: FormatFrontendModuleMap | null = null;

@@ -4,6 +4,11 @@ All reusable local reproduction inputs live beneath this directory. Tests may
 copy or mutate them only in an isolated temporary directory; product code never
 rewrites these sources.
 
+The default application supports only Parquet. Other fixtures are retained
+for formats under development; opening them requires an explicit development
+build that selects their format. The table below describes fixture readiness
+for those builds, not default product support.
+
 | Format | Canonical input | Directly openable |
 | --- | --- | --- |
 | Parquet / ORC / Avro / CSV | Root files and the admitted Paimon members | Yes |

@@ -1,5 +1,11 @@
 # ADR-0147: Retire non-Rust ORC and Hudi generation
 
+> **Default composition partially superseded by
+> [ADR-0149](0149-focus-the-default-product-on-parquet.md), 2026-09-21:** only
+> Parquet inspection, Query and generation are enabled by default. Other
+> formats are under development. The retirement of ORC/Hudi writers and the
+> dated implementation evidence below remain unchanged.
+
 > **Working-tree implementation evidence, 2026-09-20:** the managed Function
 > Catalog and both production Worker adapters omit ORC/Hudi Generate; their
 > Rust Open/Query tests pass. The six retained writers pass real output and

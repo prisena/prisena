@@ -3,9 +3,11 @@
 > [!IMPORTANT]
 > [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
 > removed the non-Rust ORC and Hudi Generate Functions in
-> [#353](https://github.com/prisena/prisena/pull/353). The default build offers
-> Parquet, Avro OCF, CSV, Paimon, Iceberg and Delta Rust writers; ADR-0148 can
-> select any subset of those six at build time. ORC and Hudi remain eligible
+> [#353](https://github.com/prisena/prisena/pull/353).
+> [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md) selects
+> **only the Parquet writer in the default application**. Avro OCF, CSV,
+> Paimon, Iceberg and Delta writers remain under development; ADR-0148 can
+> select them in explicit development configurations. ORC and Hudi remain eligible
 > inspection and Query targets when compiled, but never Generate targets.
 > On 2026-09-20 the six Rust writers passed real-output and typed-validation
 > tests, the native Generator panel showed exactly six format choices, and
@@ -79,6 +81,9 @@ tables does not become a multi-table Query Context or a benchmark runner.
 
 ## Format-specific controls
 
+Only Parquet controls are available in the default product. The other rows
+below document development writers when explicitly selected at build time.
+
 Selecting a format immediately shows its configuration below the selector.
 Only that format's controls are visible, without an Advanced reveal step.
 Switching formats preserves each format's draft settings, and the selected
@@ -138,9 +143,9 @@ memory bound.
 
 ## Runtime and build
 
-The default application bundles the Default Format Worker with six Rust
-writers. ADR-0148 lets an application build select any subset of these six
-writers, each only alongside its public inspection format. A build with an
+The default application bundles the Default Format Worker with the Parquet
+writer. ADR-0148 lets an explicit development build select any subset of the
+six Rust writers, each only alongside its public inspection format. A build with an
 empty Generate set has no public Generator entry point.
 It does not prepare, stage or ship the former ORC C++ writer or Hudi JVM.
 The [Application Build Plan](APPLICATION_BUILD_PLAN.md) verifies the exact
@@ -149,7 +154,7 @@ tree from an earlier build is removed when the active tree is replaced.
 
 The generation Tab owns one non-durable snapshot; closing the Tab does not
 create saved history. Existing Worker Job, result receipt, cancellation/drain,
-Window binding and no-replace publication rules apply to the six supported
+Window binding and no-replace publication rules apply to all six implemented
 writers.
 
 ## Verification and limits

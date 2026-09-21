@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use prisena_format_plugin_contract::{
-    CoarseBuildGroup, CoarseBuildGroupKind, PlatformIdentity, Sha256Digest, WorkerLaunchPolicyV1,
-    managed_function_catalog_sha256, managed_function_catalog_v1,
+    CoarseBuildGroup, CoarseBuildGroupKind, FunctionCatalogV1, PlatformIdentity, Sha256Digest,
+    WorkerLaunchPolicyV1, managed_function_catalog_sha256, managed_function_catalog_v1,
     managed_operation_contract_identity_v1, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::HostCatalog;
@@ -42,10 +42,11 @@ pub(crate) const FRONTEND_CONSTANTS_SOURCE: &str =
 /// Every source root the frontend build reads. All of them are also closed
 /// source-input roots, so the frontend input identity is a projection of the
 /// source manifest.
-pub(crate) const FRONTEND_INPUT_ROOTS: [&str; 10] = [
+pub(crate) const FRONTEND_INPUT_ROOTS: [&str; 11] = [
     "bun.lock",
     "index.html",
     "package.json",
+    "plugins",
     "scripts/build-native-frontend.ts",
     "src",
     "src-tauri/resources/format-plugins",
@@ -67,13 +68,14 @@ pub(crate) const CACHE_ROOT: &str = ".scratch/format-build";
 
 /// Base roots for the closed source manifest. The selected config path is
 /// appended exactly by `resolve_build_plan`.
-pub(crate) const SOURCE_INPUT_ROOTS: [&str; 15] = [
+pub(crate) const SOURCE_INPUT_ROOTS: [&str; 16] = [
     "Cargo.lock",
     "Cargo.toml",
     "bun.lock",
     "crates",
     "index.html",
     "package.json",
+    "plugins",
     "rust-toolchain.toml",
     "scripts",
     "src",
@@ -126,18 +128,12 @@ pub(crate) fn resolve_build_plan(
     HostCatalog::managed()
         .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidCatalog, "managed-catalog"))?;
 
-    let selection = validate_selection(&inputs.selection)?;
+    let selection = validate_selection(&inputs.selection, &catalog)?;
     let catalog_format_ids = catalog
         .formats
         .iter()
         .map(|format| format.format_id.as_str())
         .collect::<BTreeSet<_>>();
-    if catalog_format_ids.len() != 8 {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidCatalog,
-            "format-count",
-        ));
-    }
     let format_ids = selection.formats.clone();
     let selected_formats = format_ids
         .iter()
@@ -303,7 +299,10 @@ pub(crate) fn resolve_build_plan(
     })
 }
 
-fn validate_selection(value: &BuildSelectionV1) -> Result<BuildSelectionV1, BuildFailure> {
+fn validate_selection(
+    value: &BuildSelectionV1,
+    catalog: &FunctionCatalogV1,
+) -> Result<BuildSelectionV1, BuildFailure> {
     if value.schema_version != BUILD_SELECTION_SCHEMA_V1 {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
@@ -332,8 +331,25 @@ fn validate_selection(value: &BuildSelectionV1) -> Result<BuildSelectionV1, Buil
             "config-duplicate-or-empty",
         ));
     }
-    let rust_writers = ["parquet", "avro", "csv", "paimon", "iceberg", "delta"]
-        .into_iter()
+    let catalog_formats = catalog
+        .formats
+        .iter()
+        .map(|format| format.format_id.as_str())
+        .collect::<BTreeSet<_>>();
+    if formats
+        .iter()
+        .any(|format| !catalog_formats.contains(format))
+    {
+        return Err(BuildFailure::new(
+            BuildFailureCode::InvalidArguments,
+            "config-format",
+        ));
+    }
+    let rust_writers = catalog
+        .functions
+        .iter()
+        .filter(|function| function.build_group == CoarseBuildGroupKind::Generate)
+        .map(|function| function.owner_format_id.as_str())
         .collect::<BTreeSet<_>>();
     if generate
         .iter()

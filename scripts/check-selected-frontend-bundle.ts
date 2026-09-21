@@ -4,7 +4,7 @@
  *
  * A source import or a catalog string is not evidence that code was emitted.
  * `renderedLength` is the byte count Rollup actually retained from each module
- * before minification. Both profiles build to an owned temporary directory.
+ * before minification. Each profile builds to an owned temporary directory.
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -12,15 +12,24 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
+import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)\.ts|components\/(?:iceberg|delta|hudi)\/)/;
+const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\.ts|components\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\/)/;
 
 interface Profile {
   name: string;
-  configPath: string;
-  generatePaimon: boolean;
+  configPath?: string;
+  format: "parquet" | "paimon";
+  query: boolean;
+  generate: boolean;
 }
+
+const sourceFormatIds = FORMAT_PLUGIN_SOURCE_CATALOG.map(({ formatId }) => formatId);
+const sourceGenerateIds = FORMAT_PLUGIN_SOURCE_CATALOG
+  .filter(({ generateFeature }) => generateFeature !== null)
+  .map(({ formatId }) => formatId);
 
 function sourceModule(path: string): string | null {
   const sourcePath = relative(repositoryRoot, path).split(sep).join("/");
@@ -29,18 +38,19 @@ function sourceModule(path: string): string | null {
 
 async function inspectProfile(profile: Profile, outputRoot: string): Promise<void> {
   const rendered = new Map<string, number>();
+  const provenanceOnly = new Set<string>();
   let checkedConfig = false;
   const auditPlugin: Plugin = {
     name: "prisena-selected-frontend-module-audit",
     configResolved(config) {
-      assert.equal(config.define.__PRISENA_FORMAT_PAIMON__, "true", `${profile.name}: Paimon selection`);
-      for (const format of ["ICEBERG", "DELTA", "HUDI", "ORC", "AVRO", "CSV", "PARQUET"]) {
-        assert.equal(config.define[`__PRISENA_FORMAT_${format}__`], "false", `${profile.name}: ${format} standalone selection`);
+      for (const format of sourceFormatIds) {
+        const suffix = format.toUpperCase().replaceAll("-", "_");
+        assert.equal(config.define[`__PRISENA_FORMAT_${suffix}__`], String(format === profile.format), `${profile.name}: ${format} standalone selection`);
       }
-      assert.equal(config.define.__PRISENA_QUERY__, "false", `${profile.name}: public Query selection`);
-      assert.equal(config.define.__PRISENA_GENERATE_PAIMON__, String(profile.generatePaimon), `${profile.name}: Paimon Generate selection`);
-      for (const format of ["AVRO", "CSV", "DELTA", "ICEBERG", "PARQUET"]) {
-        assert.equal(config.define[`__PRISENA_GENERATE_${format}__`], "false", `${profile.name}: ${format} Generate selection`);
+      assert.equal(config.define.__PRISENA_QUERY__, String(profile.query), `${profile.name}: public Query selection`);
+      for (const format of sourceGenerateIds) {
+        const suffix = format.toUpperCase().replaceAll("-", "_");
+        assert.equal(config.define[`__PRISENA_GENERATE_${suffix}__`], String(profile.generate && format === profile.format), `${profile.name}: ${format} Generate selection`);
       }
       checkedConfig = true;
     },
@@ -51,6 +61,12 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
           const source = sourceModule(path);
           if (source !== null) {
             rendered.set(source, (rendered.get(source) ?? 0) + module.renderedLength);
+            // Shared Run evidence may retain the pinned provenance identifier.
+            // Permit only that literal, never a Paimon decoder or other code.
+            if (source === "src/api/paimonDecode.ts"
+              && /^const PAIMON_DEPENDENCY_REVISION = "[a-f0-9]{40}";$/.test(module.code?.trim() ?? "")) {
+              provenanceOnly.add(source);
+            }
           }
         }
       }
@@ -58,7 +74,8 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   };
 
   const previousConfig = process.env.PRISENA_BUILD_CONFIG;
-  process.env.PRISENA_BUILD_CONFIG = profile.configPath;
+  if (profile.configPath === undefined) delete process.env.PRISENA_BUILD_CONFIG;
+  else process.env.PRISENA_BUILD_CONFIG = profile.configPath;
   try {
     await build({
       root: repositoryRoot,
@@ -78,19 +95,24 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
 
   assert(checkedConfig, `${profile.name}: Vite did not resolve the selected build configuration`);
   assert(rendered.size > 0, `${profile.name}: Rollup rendered no source modules`);
+  const excludedRoots = profile.format === "parquet" ? nonParquetFormatRoot : unselectedFormatRoot;
   const unwanted = [...rendered]
-    .filter(([source, bytes]) => bytes > 0 && unselectedFormatRoot.test(source))
+    .filter(([source, bytes]) => bytes > 0 && excludedRoots.test(source) && !provenanceOnly.has(source))
     .map(([source, bytes]) => `${source} (${bytes} bytes)`);
   assert.deepEqual(unwanted, [], `${profile.name}: unselected format code entered the bundle`);
 
-  for (const source of [
+  const requiredSources = profile.format === "parquet" ? [
+    "src/formats/frontend/parquet.ts",
+    "src/components/parquet/ParquetStructureViews.tsx",
+  ] : [
     "src/formats/frontend/paimon.ts",
     "src/api/paimonDecode.ts",
     "src/components/paimon/PaimonStructureViews.tsx",
     // Paimon child formats remain usable without standalone ORC/Avro Open.
     "src/components/orc/OrcStructureViews.tsx",
     "src/components/avro/AvroStructureViews.tsx",
-  ]) {
+  ];
+  for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
   }
   for (const source of [
@@ -101,7 +123,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   }
 
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
-  if (profile.generatePaimon) {
+  if (profile.generate) {
     assert((rendered.get(generatorSource) ?? 0) > 0, `${profile.name}: selected Generate fixture was removed`);
   } else {
     assert.equal(rendered.get(generatorSource) ?? 0, 0, `${profile.name}: disabled Generate fixture was rendered`);
@@ -123,14 +145,24 @@ async function main(): Promise<void> {
     }));
     const profiles: Profile[] = [
       {
+        name: "default-parquet",
+        format: "parquet",
+        query: true,
+        generate: true,
+      },
+      {
         name: "paimon-inspect-only",
         configPath: join(repositoryRoot, "build-configs/paimon-inspect-only.json"),
-        generatePaimon: false,
+        format: "paimon",
+        query: false,
+        generate: false,
       },
       {
         name: "paimon-generate-only",
         configPath: generateConfig,
-        generatePaimon: true,
+        format: "paimon",
+        query: false,
+        generate: true,
       },
     ];
     const failures: Error[] = [];

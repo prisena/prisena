@@ -1,3 +1,4 @@
+import { BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import { useI18n } from "../../i18n";
 import { OrcPhysicalEntriesView } from "../orc/OrcPhysicalEntriesView";
 import { ParquetPageDecodedEntriesView } from "../parquet/ParquetDetailInspector";
@@ -63,7 +64,7 @@ export function PhysicalEntriesToolView() {
                   : () => {}}
               />
             )
-          : (
+          : (BUILD_FORMAT_ORC || BUILD_FORMAT_PAIMON || BUILD_FORMAT_ICEBERG) && (
               <ActiveOrcStreamDetailContextRail
                 context={context}
                 onPageChange={introspectStreamPage}
@@ -104,7 +105,7 @@ export function PhysicalEntriesToolView() {
                     showMetadataColumns={metadataColumnsVisible}
                   />
                 )
-              : (
+              : (BUILD_FORMAT_ORC || BUILD_FORMAT_PAIMON || BUILD_FORMAT_ICEBERG) && (
                   <OrcPhysicalEntriesView
                     detail={context.detailState.data!}
                     height="fill"

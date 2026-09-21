@@ -1,6 +1,6 @@
 {
   "name": "prisena",
-  "description": "A macOS workbench for data format inspection, read-only DataFusion SQL, and Arrow analysis",
+  "description": "A macOS data engineering workbench for Parquet inspection, read-only SQL, and Arrow analysis",
   "private": true,
   "version": "0.0.0",
   "packageManager": "bun@1.4.0",
