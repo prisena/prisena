@@ -22,7 +22,7 @@ import type {
   WorkspaceRoot,
   DataTypeFamily,
 } from "./types";
-import { defaultQueryForSchema } from "./queryDraft";
+import { defaultQueryForSchema } from "./queryDraftBase";
 import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "./buildSelection";
 import { mockIcebergOverview } from "./api/icebergBrowserFixtures";
 import { mockDeltaOverview } from "./api/deltaBrowserFixtures";
