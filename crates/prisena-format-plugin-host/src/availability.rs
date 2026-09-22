@@ -64,6 +64,8 @@ pub enum AvailabilityErrorCode {
     RootUnavailable,
     UnknownEntry,
     UnknownFunction,
+    AmbiguousProvider,
+    SelectionMismatch,
     Unavailable,
     Canceled,
     StaleStateRevision,
@@ -89,6 +91,35 @@ impl AvailabilityError {
 pub struct WorkerAvailabilityRequest {
     pub request_reference: String,
     pub entry_reference: String,
+}
+
+/// A choice from this supervisor's trusted, fixed inventory. It binds an
+/// operation before source acceptance without claiming its package is ready.
+/// Only the supervisor can construct it; another inventory cannot reuse it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValidatedOperationSelection {
+    stream_id: String,
+    entry_reference: String,
+    worker_group_id: String,
+    operation: SelectedWorkerOperationV1,
+}
+
+impl ValidatedOperationSelection {
+    pub fn entry_reference(&self) -> &str {
+        &self.entry_reference
+    }
+    pub fn worker_group_id(&self) -> &str {
+        &self.worker_group_id
+    }
+    pub fn operation_key(&self) -> &str {
+        &self.operation.operation_key
+    }
+    pub fn function_id(&self) -> &str {
+        &self.operation.function_id
+    }
+    pub fn class(&self) -> OperationClassV1 {
+        self.operation.class
+    }
 }
 
 #[derive(Clone)]
@@ -306,19 +337,21 @@ impl FormatCapabilitySupervisor {
     ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
         let entry_index = {
             let state = lock(&self.inner.state);
-            state
-                .entries
-                .iter()
-                .position(|entry| {
-                    entry
-                        .selection
-                        .selected_functions
-                        .iter()
-                        .any(|candidate| candidate == function_id)
-                })
-                .ok_or_else(|| {
-                    AvailabilityError::new(AvailabilityErrorCode::UnknownFunction, "function")
-                })?
+            unique_entry(
+                state
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| {
+                        entry
+                            .selection
+                            .selected_functions
+                            .iter()
+                            .any(|candidate| candidate == function_id)
+                            .then_some(index)
+                    }),
+                "function",
+            )?
         };
         self.begin_entry_request(entry_index, owner.into())
     }
@@ -328,24 +361,150 @@ impl FormatCapabilitySupervisor {
         operation_key: &str,
         owner: impl Into<String>,
     ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
-        let entry_index = {
+        let selection = self.resolve_operation(operation_key)?;
+        self.begin_validated_operation_request(&selection, owner)
+    }
+
+    pub fn begin_function_request_for_provider(
+        &self,
+        worker_group_id: &str,
+        function_id: &str,
+        owner: impl Into<String>,
+    ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
+        let index = {
             let state = lock(&self.inner.state);
+            unique_entry(
+                state
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, entry)| {
+                        entry
+                            .expected
+                            .as_ref()
+                            .is_some_and(|expected| {
+                                expected.worker_group_id == worker_group_id
+                                    && expected.function_ids.iter().any(|id| id == function_id)
+                            })
+                            .then_some(index)
+                    }),
+                "function",
+            )?
+        };
+        self.begin_entry_request(index, owner.into())
+    }
+
+    /// Legacy lookup succeeds only when the fixed inventory names one owner.
+    /// Worker liveness never breaks a tie or selects a fallback provider.
+    pub fn resolve_operation(
+        &self,
+        operation_key: &str,
+    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
+        self.resolve_operation_selection(None, operation_key)
+    }
+
+    pub fn resolve_operation_for_provider(
+        &self,
+        worker_group_id: &str,
+        operation_key: &str,
+    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
+        self.resolve_operation_selection(Some(worker_group_id), operation_key)
+    }
+
+    fn resolve_operation_selection(
+        &self,
+        provider: Option<&str>,
+        operation_key: &str,
+    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
+        let state = lock(&self.inner.state);
+        if state.stopping {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::ShuttingDown,
+                "worker",
+            ));
+        }
+        if state.root_status != CapabilityDirectoryRootStatusV1::Ready {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::RootUnavailable,
+                "inventory",
+            ));
+        }
+        let index = unique_entry(
+            state
+                .entries
+                .iter()
+                .enumerate()
+                .filter_map(|(index, entry)| {
+                    entry
+                        .expected
+                        .as_ref()
+                        .is_some_and(|expected| {
+                            provider.is_none_or(|id| id == expected.worker_group_id)
+                                && expected.operations.iter().any(|operation| {
+                                    operation.operation_key == operation_key
+                                        && expected.function_ids.contains(&operation.function_id)
+                                })
+                        })
+                        .then_some(index)
+                }),
+            "operation",
+        )?;
+        let entry = &state.entries[index];
+        if matches!(
+            entry.status,
+            WorkerAvailabilityStatusV1::Failed | WorkerAvailabilityStatusV1::Stopping
+        ) {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::Unavailable,
+                "worker",
+            ));
+        }
+        let expected = entry.expected.as_ref().expect("resolved an expected entry");
+        let operation = expected
+            .operations
+            .iter()
+            .find(|operation| operation.operation_key == operation_key)
+            .expect("resolved an expected operation")
+            .clone();
+        Ok(ValidatedOperationSelection {
+            stream_id: state.stream_id.clone(),
+            entry_reference: entry.entry_reference.clone(),
+            worker_group_id: expected.worker_group_id.clone(),
+            operation,
+        })
+    }
+
+    pub fn begin_validated_operation_request(
+        &self,
+        selection: &ValidatedOperationSelection,
+        owner: impl Into<String>,
+    ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
+        let index = {
+            let state = lock(&self.inner.state);
+            if state.stream_id != selection.stream_id {
+                return Err(AvailabilityError::new(
+                    AvailabilityErrorCode::SelectionMismatch,
+                    "inventory",
+                ));
+            }
             state
                 .entries
                 .iter()
                 .position(|entry| {
-                    entry.expected.as_ref().is_some_and(|expected| {
-                        expected
-                            .operations
-                            .iter()
-                            .any(|operation| operation.operation_key == operation_key)
-                    })
+                    entry.entry_reference == selection.entry_reference
+                        && entry.expected.as_ref().is_some_and(|expected| {
+                            expected.worker_group_id == selection.worker_group_id
+                                && expected
+                                    .function_ids
+                                    .contains(&selection.operation.function_id)
+                                && expected.operations.contains(&selection.operation)
+                        })
                 })
                 .ok_or_else(|| {
-                    AvailabilityError::new(AvailabilityErrorCode::UnknownFunction, "operation")
+                    AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
                 })?
         };
-        self.begin_entry_request(entry_index, owner.into())
+        self.begin_entry_request(index, owner.into())
     }
 
     fn begin_entry_request(
@@ -452,6 +611,12 @@ impl FormatCapabilitySupervisor {
                 ));
             };
             let entry_index = waiting.entry_index;
+            if request.entry_reference != state.entries[entry_index].entry_reference {
+                return Err(AvailabilityError::new(
+                    AvailabilityErrorCode::SelectionMismatch,
+                    "entry",
+                ));
+            }
             if waiting.attempt != state.entries[entry_index].attempt {
                 state.waiters.remove(&request_id);
                 return Err(AvailabilityError::new(
@@ -1192,7 +1357,7 @@ fn validate_initial_declaration_graph(
     let mut inspection_targets = BTreeMap::<InspectionTargetKindV1, Vec<usize>>::new();
     let mut functions = BTreeMap::<String, Vec<usize>>::new();
     let mut resource_paths = BTreeMap::<String, Vec<usize>>::new();
-    let mut selected = BTreeMap::<String, usize>::new();
+    let mut selected = BTreeSet::<(usize, String)>::new();
     let mut artifact_files = 0usize;
     let mut artifact_bytes = 0u64;
     let mut implementations = 0usize;
@@ -1215,18 +1380,21 @@ fn validate_initial_declaration_graph(
             .or_default()
             .push(index);
         for target in &package.inspection_target_kinds {
-            inspection_targets.entry(*target).or_default().push(index);
+            if *target != InspectionTargetKindV1::ParquetFile {
+                inspection_targets.entry(*target).or_default().push(index);
+            }
         }
         for function in &package.provided_function_ids {
             if catalog.function(function).is_some_and(|definition| {
-                definition.build_group
-                    != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
+                definition.owner_format_id != "parquet"
+                    && definition.build_group
+                        != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
             }) {
                 functions.entry(function.clone()).or_default().push(index);
             }
         }
         for function in &package.function_ids {
-            selected.insert(function.clone(), index);
+            selected.insert((index, function.clone()));
         }
         resource_paths
             .entry(entry.selection.manifest_path.to_ascii_lowercase())
@@ -1273,19 +1441,22 @@ fn validate_initial_declaration_graph(
             );
         }
     }
-    for (function, owner) in &selected {
+    for (owner, function) in &selected {
         let definition = catalog
             .function(function)
             .expect("individual admission validated every selected function");
-        if definition
-            .requires
-            .iter()
-            .any(|requirement| selected.get(requirement) != Some(owner))
-        {
-            implicated.insert(
-                *owner,
-                StartupAdmissionDiagnosticCode::IncompleteFunctionClosure,
-            );
+        for requirement in &definition.requires {
+            if !selected.contains(&(*owner, requirement.clone())) {
+                let provided_elsewhere = selected.iter().any(|(_, id)| id == requirement);
+                implicated.insert(
+                    *owner,
+                    if provided_elsewhere {
+                        StartupAdmissionDiagnosticCode::CrossProviderRequirement
+                    } else {
+                        StartupAdmissionDiagnosticCode::IncompleteFunctionClosure
+                    },
+                );
+            }
         }
     }
 
@@ -1869,6 +2040,22 @@ fn finish_task(inner: &SupervisorInner) {
     let mut state = lock(&inner.state);
     state.active_tasks = state.active_tasks.saturating_sub(1);
     inner.changed.notify_all();
+}
+
+fn unique_entry(
+    mut candidates: impl Iterator<Item = usize>,
+    subject: &'static str,
+) -> Result<usize, AvailabilityError> {
+    let first = candidates
+        .next()
+        .ok_or_else(|| AvailabilityError::new(AvailabilityErrorCode::UnknownFunction, subject))?;
+    if candidates.next().is_some() {
+        return Err(AvailabilityError::new(
+            AvailabilityErrorCode::AmbiguousProvider,
+            subject,
+        ));
+    }
+    Ok(first)
 }
 
 fn parse_request_reference(value: &str) -> Result<u64, AvailabilityError> {

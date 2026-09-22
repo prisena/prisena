@@ -18,8 +18,8 @@ use prisena_format_plugin_contract::{
 };
 
 use crate::admission::{
-    AdmissionOutcome, AdmittedFormat, AdmittedProvider, BlockedInventory, InventoryProvider,
-    PendingWorkerInventory, ReadyInventory, admit_inventory,
+    AdmissionOutcome, AdmittedFormat, BlockedInventory, InventoryProvider, PendingWorkerInventory,
+    ReadyInventory, admit_inventory,
 };
 use crate::catalog::HostCatalog;
 use crate::diagnostic::diagnostic;
@@ -47,6 +47,7 @@ pub enum FunctionRuntimeStatus {
     Available,
     NotSelected,
     WorkerEpochFailed,
+    AmbiguousProvider,
 }
 
 /// One fully started inventory, whether its selected providers are
@@ -77,6 +78,16 @@ impl StartedInventory {
 
     pub fn format(&self, format_id: &str) -> Option<&AdmittedFormat> {
         self.inner.ready.format(format_id)
+    }
+
+    pub fn format_for_provider(
+        &self,
+        worker_group_id: &str,
+        format_id: &str,
+    ) -> Option<&AdmittedFormat> {
+        self.inner
+            .ready
+            .format_for_provider(worker_group_id, format_id)
     }
 
     pub fn recognize_relative(
@@ -116,29 +127,54 @@ impl StartedInventory {
         if !self.is_function_selected(function_id) {
             return FunctionRuntimeStatus::NotSelected;
         }
-        let worker_group = self.inner.ready.formats().find_map(|format| {
-            if !format
-                .selected_function_ids
-                .iter()
-                .any(|selected| selected == function_id)
-            {
-                return None;
-            }
-            let AdmittedProvider::WorkerGroup { worker_group_id } = &format.provider;
-            Some(worker_group_id.as_str())
-        });
+        let mut owners = self
+            .inner
+            .ready
+            .worker_groups()
+            .filter(|group| {
+                group
+                    .selected_function_ids
+                    .iter()
+                    .any(|id| id == function_id)
+            })
+            .map(|group| group.worker_group_id.clone());
+        let worker_group = owners.next();
+        if owners.next().is_some() {
+            return FunctionRuntimeStatus::AmbiguousProvider;
+        }
+        drop(owners);
         match worker_group {
-            Some(worker_group_id) => match self.inner.workers.get_mut(worker_group_id) {
-                Some(worker) => {
-                    if worker.is_live() {
-                        FunctionRuntimeStatus::Available
-                    } else {
-                        FunctionRuntimeStatus::WorkerEpochFailed
-                    }
+            Some(worker_group_id) => {
+                self.function_runtime_status_for_provider(&worker_group_id, function_id)
+            }
+            None => FunctionRuntimeStatus::NotSelected,
+        }
+    }
+
+    pub fn function_runtime_status_for_provider(
+        &mut self,
+        worker_group_id: &str,
+        function_id: &str,
+    ) -> FunctionRuntimeStatus {
+        let selected = self.inner.ready.worker_groups().any(|group| {
+            group.worker_group_id == worker_group_id
+                && group
+                    .selected_function_ids
+                    .iter()
+                    .any(|id| id == function_id)
+        });
+        if !selected {
+            return FunctionRuntimeStatus::NotSelected;
+        }
+        match self.inner.workers.get_mut(worker_group_id) {
+            Some(worker) => {
+                if worker.is_live() {
+                    FunctionRuntimeStatus::Available
+                } else {
+                    FunctionRuntimeStatus::WorkerEpochFailed
                 }
-                None => FunctionRuntimeStatus::WorkerEpochFailed,
-            },
-            None => FunctionRuntimeStatus::Available,
+            }
+            None => FunctionRuntimeStatus::WorkerEpochFailed,
         }
     }
 

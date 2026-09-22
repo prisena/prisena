@@ -469,6 +469,8 @@ struct FormatQueryCommandRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FormatGenerationCommandRequest {
+    #[serde(default)]
+    worker_group_id: Option<String>,
     operation_key: String,
     generation_id: String,
     destination: SelectedGenerationDestination,
@@ -479,6 +481,8 @@ struct FormatGenerationCommandRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PublishedGenerationOutputRequest {
+    #[serde(default)]
+    worker_group_id: Option<String>,
     operation_key: String,
     output_reference: String,
     open_request_id: String,
@@ -531,6 +535,9 @@ struct FormatJobPollResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatJobResultResponse {
+    /// Verified by core against the Host Job's frozen producer/epoch mapping.
+    /// Private evidence keeps this worker-local identity; IPC Job IDs do not.
+    worker_job_id: String,
     private_payload_json: String,
     publishes_session: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -669,14 +676,24 @@ async fn dispatch_format_operation<R: Runtime>(
     let operation_key = request.operation_key;
     let target = request.target;
     let availability = format_plugins.inner().clone();
-    let availability_operation = operation_key.clone();
+    let selection = match workbench
+        .accepted_operation_selection(&operation_key, &target)
+        .map_err(command_error)?
+    {
+        Some(selected) => selected,
+        None => {
+            let worker_group_id = workbench
+                .operation_provider(&operation_key, &target)
+                .map_err(command_error)?;
+            availability.select_operation(&operation_key, Some(&worker_group_id))?
+        }
+    };
     let owner = window.label().to_owned();
     let ready = tauri::async_runtime::spawn_blocking(move || {
-        availability.acquire_operation(&availability_operation, &owner)
+        availability.acquire_operation(&selection, &owner)
     })
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
-    let worker_group_id = ready.worker_group_id.clone();
     state
         .register_worker_connections(vec![(
             ready.worker_group_id,
@@ -685,14 +702,6 @@ async fn dispatch_format_operation<R: Runtime>(
             ready.connection,
         )])
         .await?;
-    let operation_available = workbench
-        .process_worker_registry()
-        .operation_descriptor(&operation_key)
-        .filter(|descriptor| descriptor.worker_group_id == worker_group_id)
-        .is_some();
-    if !operation_available {
-        return Err("formatPluginOperationUnavailable".to_owned());
-    }
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
@@ -734,14 +743,15 @@ async fn dispatch_format_generation<R: Runtime>(
     let workbench = state.workbench(window.label())?;
     let operation_key = request.operation_key;
     let availability = format_plugins.inner().clone();
-    let availability_operation = operation_key.clone();
+    let selection =
+        availability.select_operation(&operation_key, request.worker_group_id.as_deref())?;
+    let acquire_selection = selection.clone();
     let owner = window.label().to_owned();
     let ready = tauri::async_runtime::spawn_blocking(move || {
-        availability.acquire_operation(&availability_operation, &owner)
+        availability.acquire_operation(&acquire_selection, &owner)
     })
     .await
     .map_err(|_| "formatPluginAvailabilityFailed".to_owned())??;
-    let worker_group_id = ready.worker_group_id.clone();
     state
         .register_worker_connections(vec![(
             ready.worker_group_id,
@@ -750,16 +760,9 @@ async fn dispatch_format_generation<R: Runtime>(
             ready.connection,
         )])
         .await?;
-    if workbench
-        .process_worker_registry()
-        .operation_descriptor(&operation_key)
-        .is_none_or(|descriptor| descriptor.worker_group_id != worker_group_id)
-    {
-        return Err("formatPluginOperationUnavailable".to_owned());
-    }
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let sequence = workbench.prepare_generation(
-            &operation_key,
+        let sequence = workbench.prepare_generation_qualified(
+            &selection,
             &request.generation_id,
             &request.destination,
             &request.directory_name,
@@ -962,6 +965,13 @@ async fn fetch_format_job_result<R: Runtime>(
         else {
             return Ok(None);
         };
+        let worker_job_id = result
+            .reference
+            .job
+            .as_ref()
+            .ok_or_else(|| "formatPluginPrivateResponseInvalid".to_owned())?
+            .job_id
+            .clone();
         let publishes_session = result.reference.published_session.is_some();
         let private_payload_json = String::from_utf8(result.private_result)
             .ok()
@@ -971,6 +981,7 @@ async fn fetch_format_job_result<R: Runtime>(
                 "formatPluginPrivateResponseInvalid".to_owned()
             })?;
         Ok(Some(FormatJobResultResponse {
+            worker_job_id,
             private_payload_json,
             publishes_session,
             query_run: result.query_run,
@@ -1200,12 +1211,15 @@ fn get_current_published_generation<R: Runtime>(
 fn accept_published_generation_output<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: PublishedGenerationOutputRequest,
 ) -> Result<String, String> {
+    let selected = format_plugins
+        .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
     state
         .workbench(window.label())?
-        .accept_published_output_source(
-            &request.operation_key,
+        .accept_published_output_source_qualified(
+            &selected,
             &request.open_request_id,
             &request.output_reference,
         )
@@ -1340,6 +1354,8 @@ fn close_workspace_path<R: Runtime>(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WorkspaceSourceCommandRequest {
+    #[serde(default)]
+    worker_group_id: Option<String>,
     operation_key: String,
     open_request_id: String,
     selection: WorkspaceSourceSelection,
@@ -1349,9 +1365,12 @@ struct WorkspaceSourceCommandRequest {
 async fn accept_workspace_entry_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     request: WorkspaceSourceCommandRequest,
 ) -> Result<String, String> {
+    let selected = format_plugins
+        .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
     let workbench = state.workbench(window.label())?;
     let root_id = match &request.selection {
         WorkspaceSourceSelection::StandaloneFile { root_id, .. }
@@ -1380,8 +1399,8 @@ async fn accept_workspace_entry_source<R: Runtime>(
         None => None,
     };
     tauri::async_runtime::spawn_blocking(move || {
-        workbench.accept_workspace_source(
-            &request.operation_key,
+        workbench.accept_workspace_source_qualified(
+            &selected,
             &request.open_request_id,
             request.selection,
             remote_authority,
@@ -1406,6 +1425,8 @@ enum LocalPickKind {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LocalOpenSourceCommandRequest {
+    #[serde(default)]
+    worker_group_ids: BTreeMap<String, String>,
     open_request_id: String,
     kind: LocalPickKind,
     operation_keys: BTreeMap<String, String>,
@@ -1503,7 +1524,7 @@ async fn pick_local_open_source<R: Runtime>(
 
 fn accept_picked_path(
     workbench: &Workbench,
-    recognizer: &dyn WorkspaceFormatRecognizer,
+    recognizer: &format_plugin_runtime::FormatPluginRuntime,
     request: &LocalOpenSourceCommandRequest,
     path: &std::path::Path,
 ) -> Result<LocalOpenSourceResponse, String> {
@@ -1539,6 +1560,10 @@ fn accept_picked_path(
     let Some(operation_key) = request.operation_keys.get(&format_id) else {
         return Err("formatPluginOperationUnavailable".to_owned());
     };
+    let selected = recognizer.select_operation(
+        operation_key,
+        request.worker_group_ids.get(&format_id).map(String::as_str),
+    )?;
     let (selection, selection_kind, metadata_relative_path) = if metadata.is_dir() {
         (
             LocalSourceSelection::TableRoot(&canonical),
@@ -1574,7 +1599,7 @@ fn accept_picked_path(
         )
     };
     let source_reference = workbench
-        .accept_local_source(operation_key, &request.open_request_id, selection)
+        .accept_local_source_qualified(&selected, &request.open_request_id, selection)
         .map_err(command_error)?;
     Ok(LocalOpenSourceResponse::Accepted {
         source_reference,
@@ -1744,6 +1769,8 @@ fn begin_session_reopen<R: Runtime>(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SessionSourceReopenRequest {
+    #[serde(default)]
+    worker_group_id: Option<String>,
     session_handle: String,
     open_request_id: String,
     #[serde(default)]
@@ -1758,19 +1785,29 @@ struct SessionSourceReopenRequest {
 fn reopen_session_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     request: SessionSourceReopenRequest,
 ) -> Result<String, String> {
     if !valid_wire_id(&request.open_request_id, 96) {
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
     }
     let workbench = state.workbench(window.label())?;
-    workbench
-        .reopen_session_source(
-            &request.session_handle,
-            &request.open_request_id,
-            request.operation_key.as_deref(),
-        )
-        .map_err(command_error)
+    match request.operation_key.as_deref() {
+        Some(operation_key) => {
+            let selected = format_plugins
+                .select_operation(operation_key, request.worker_group_id.as_deref())?;
+            workbench.reopen_session_source_qualified(
+                &request.session_handle,
+                &request.open_request_id,
+                &selected,
+            )
+        }
+        None if request.worker_group_id.is_none() => {
+            workbench.reopen_session_source(&request.session_handle, &request.open_request_id, None)
+        }
+        None => return Err("formatPluginProviderSelectionMismatch".to_owned()),
+    }
+    .map_err(command_error)
 }
 
 #[derive(Debug, Deserialize)]
@@ -2264,16 +2301,43 @@ mod tests {
     #[test]
     fn fetched_open_result_exposes_no_private_worker_session_identity() {
         let response = FormatJobResultResponse {
+            worker_job_id: "worker-job-1".into(),
             private_payload_json: "{}".into(),
             publishes_session: true,
             query_run: None,
             generation_result: None,
         };
         let value = serde_json::to_value(response).unwrap();
+        assert_eq!(value["workerJobId"], "worker-job-1");
         assert_eq!(value["privatePayloadJson"], "{}");
         assert_eq!(value["publishesSession"], true);
         assert!(value.get("publishedSessionId").is_none());
         assert!(value.get("sessionId").is_none());
+    }
+
+    #[test]
+    fn provider_hints_belong_to_source_selection_not_session_job_dispatch() {
+        let picked: LocalOpenSourceCommandRequest = serde_json::from_value(serde_json::json!({
+            "openRequestId": "open-selected", "kind": "file",
+            "operationKeys": { "parquet": "parquet.open.v1" },
+            "workerGroupIds": { "parquet": "parquet-provider-a" }
+        }))
+        .unwrap();
+        assert_eq!(
+            picked.worker_group_ids.get("parquet").map(String::as_str),
+            Some("parquet-provider-a")
+        );
+        let query = serde_json::json!({
+            "functionId": "parquet.query", "sessionHandle": "session-a",
+            "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
+        });
+        assert!(serde_json::from_value::<FormatQueryCommandRequest>(query).is_err());
+        let live = serde_json::json!({
+            "operationKey": "parquet.preview.v1",
+            "target": { "kind": "session", "sessionHandle": "session-a" },
+            "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
+        });
+        assert!(serde_json::from_value::<FormatOperationCommandRequest>(live).is_err());
     }
 
     #[test]

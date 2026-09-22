@@ -76,6 +76,8 @@ export interface FormatJobSnapshot {
 }
 
 export interface FormatJobResult {
+  /** Host-verified worker-local identity; private evidence retains this original ID. */
+  workerJobId: string;
   /** The Worker's private result, already parsed from its JSON text. */
   privatePayload: unknown;
   publishesSession: boolean;
@@ -140,6 +142,7 @@ export type FormatGenerationDestination =
   | { kind: "selected"; directoryId: string };
 
 export interface FormatGenerationDispatch {
+  workerGroupId?: string;
   operationKey: string;
   generationId: string;
   destination: FormatGenerationDestination;
@@ -293,6 +296,7 @@ export async function dispatchFormatGeneration(
   return dispatchResponse(await hostCommand(transport, "dispatch_format_generation", {
     request: {
       operationKey: dispatch.operationKey,
+      ...(dispatch.workerGroupId === undefined ? {} : { workerGroupId: reference(dispatch.workerGroupId, "workerGroupId") }),
       generationId: dispatch.generationId,
       destination: dispatch.destination,
       directoryName: dispatch.directoryName,
@@ -348,6 +352,7 @@ export async function fetchFormatJobResult(
   });
   if (raw === null || raw === undefined) return null;
   const envelope = exactRecord(raw, "Job result", [
+    "workerJobId",
     "privatePayloadJson",
     "publishesSession",
     "queryRun",
@@ -368,6 +373,7 @@ export async function fetchFormatJobResult(
     throw new Error("Job result private payload is not JSON");
   }
   return Object.freeze({
+    workerJobId: id(envelope.workerJobId, "workerJobId"),
     privatePayload,
     publishesSession: envelope.publishesSession,
     ...(envelope.queryRun === undefined ? {} : { queryRun: plainRecord(envelope.queryRun, "Query Run envelope") }),

@@ -28,7 +28,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
-    WorkerConnection, WorkerConnectionError,
+    ValidatedOperationSelection, WorkerConnection, WorkerConnectionError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -227,6 +227,7 @@ pub enum WorkspaceSourceSelection {
 #[derive(Clone)]
 pub struct PendingCredentialResolution {
     job_id: String,
+    worker_job_id: String,
     readiness_nonce: String,
     source_reference: String,
     connection_revision: String,
@@ -355,7 +356,7 @@ fn same_worker_epoch(left: &RoutedOperation, right: &RoutedOperation) -> bool {
 struct WorkerRegistryState {
     workers: BTreeMap<String, RegisteredWorker>,
     operations: BTreeMap<(String, String), RoutedOperation>,
-    inspection_owners: BTreeMap<InspectionTargetKindV1, String>,
+    inspection_owners: BTreeMap<InspectionTargetKindV1, BTreeSet<String>>,
     policy_revision: u64,
     policy_settings: WorkerJobSettingsV1,
     applied_policy_revision: Option<u64>,
@@ -449,15 +450,17 @@ impl FormatWorkerRegistry {
             state
                 .operations
                 .retain(|_, route| route.worker.worker_group_id != worker_group_id);
-            state
-                .inspection_owners
-                .retain(|_, owner| owner != &worker_group_id);
+            state.inspection_owners.retain(|_, owners| {
+                owners.remove(&worker_group_id);
+                !owners.is_empty()
+            });
         }
         if inspection_target_kinds.iter().any(|target| {
-            state
-                .inspection_owners
-                .get(target)
-                .is_some_and(|owner| owner != &worker_group_id)
+            *target != InspectionTargetKindV1::ParquetFile
+                && state
+                    .inspection_owners
+                    .get(target)
+                    .is_some_and(|owners| owners.iter().any(|owner| owner != &worker_group_id))
         }) {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::DuplicateWorker,
@@ -482,7 +485,9 @@ impl FormatWorkerRegistry {
         for target in inspection_target_kinds {
             state
                 .inspection_owners
-                .insert(target, worker_group_id.clone());
+                .entry(target)
+                .or_default()
+                .insert(worker_group_id.clone());
         }
         state.workers.insert(
             worker_group_id,
@@ -620,6 +625,103 @@ impl FormatWorkerRegistry {
         }
     }
 
+    fn route_provider(
+        &self,
+        selection: &ProviderOperation,
+    ) -> Result<RoutedOperation, SelectedHostError> {
+        let state = lock(&self.state)?;
+        if state.applied_policy_revision != Some(state.policy_revision) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "worker-job-policy-pending",
+            ));
+        }
+        let route = state
+            .operations
+            .get(&(
+                selection.worker_group_id.clone(),
+                selection.operation_key.clone(),
+            ))
+            .ok_or_else(|| {
+                SelectedHostError::new(
+                    SelectedHostErrorCode::UnknownOperation,
+                    "qualified-operation",
+                )
+            })?;
+        if !selection.matches(route) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "qualified-operation",
+            ));
+        }
+        if !route.connection.is_live() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "worker",
+            ));
+        }
+        Ok(route.clone())
+    }
+
+    fn opening_route_provider(
+        &self,
+        selection: ProviderOperation,
+    ) -> Result<OpeningRoute, SelectedHostError> {
+        if selection.class != OperationClassV1::Open {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "open-operation",
+            ));
+        }
+        let state = lock(&self.state)?;
+        if let Some(route) = state.operations.get(&(
+            selection.worker_group_id.clone(),
+            selection.operation_key.clone(),
+        )) {
+            if !selection.matches(route) {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "qualified-operation",
+                ));
+            }
+            ensure_open_route(route)?;
+            if route.connection.is_live() {
+                return Ok(OpeningRoute::Bound(Box::new(route.clone())));
+            }
+        }
+        Ok(OpeningRoute::AwaitingProvider(Box::new(selection)))
+    }
+
+    fn route_session_operation(
+        &self,
+        session_route: &RoutedOperation,
+        operation_key: &str,
+    ) -> Result<RoutedOperation, SelectedHostError> {
+        let state = lock(&self.state)?;
+        if state.applied_policy_revision != Some(state.policy_revision) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "worker-job-policy-pending",
+            ));
+        }
+        let route = state
+            .operations
+            .get(&(
+                session_route.worker.worker_group_id.clone(),
+                operation_key.into(),
+            ))
+            .ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::UnknownOperation, "operation")
+            })?;
+        if !same_worker_epoch(session_route, route) || !route.connection.is_live() {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "session-epoch",
+            ));
+        }
+        Ok(route.clone())
+    }
+
     /// Source acceptance precedes lazy startup. Retain the requested operation
     /// without delegating any authority until dispatch resolves its live route.
     /// If an epoch is already registered, retain that binding so accepted
@@ -657,7 +759,7 @@ impl FormatWorkerRegistry {
 
     fn route_session_query(
         &self,
-        worker_group_id: &str,
+        session_route: &RoutedOperation,
         target_kind: InspectionTargetKindV1,
         function_id: &str,
     ) -> Result<RoutedOperation, SelectedHostError> {
@@ -668,19 +770,8 @@ impl FormatWorkerRegistry {
                 "worker-job-policy-pending",
             ));
         }
-        if state
-            .inspection_owners
-            .get(&target_kind)
-            .map(String::as_str)
-            != Some(worker_group_id)
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::OwnerMismatch,
-                "inspection-owner",
-            ));
-        }
         let mut routes = state.operations.values().filter(|route| {
-            route.worker.worker_group_id == worker_group_id
+            route.worker.worker_group_id == session_route.worker.worker_group_id
                 && route.declaration.function_id == function_id
                 && route.declaration.query.as_ref().is_some_and(|query| {
                     query.default_for_owned_session
@@ -697,6 +788,12 @@ impl FormatWorkerRegistry {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidCatalog,
                 "session-query-overlap",
+            ));
+        }
+        if !same_worker_epoch(session_route, &route) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerEpochFailed,
+                "session-query-owner",
             ));
         }
         if route.connection.is_live() {
@@ -782,6 +879,7 @@ impl ProcessWorkbenchRuntime {
 
 #[derive(Clone)]
 struct PreparedRecord {
+    host_job_id: String,
     route: RoutedOperation,
     prepared: PreparedHostJob,
     worker_session_id: Option<String>,
@@ -796,6 +894,7 @@ struct PreparedRecord {
 
 #[derive(Clone)]
 struct JobRecord {
+    worker_job_id: String,
     route: RoutedOperation,
     submission: SubmissionReference,
     submission_sequence: u64,
@@ -845,15 +944,58 @@ struct OpeningRecord {
 }
 
 #[derive(Clone)]
+struct ProviderOperation {
+    validated_selection: Option<ValidatedOperationSelection>,
+    worker_group_id: String,
+    entry_reference: String,
+    operation_key: String,
+    function_id: String,
+    class: OperationClassV1,
+}
+
+impl ProviderOperation {
+    fn verified(selection: &ValidatedOperationSelection) -> Self {
+        Self {
+            validated_selection: Some(selection.clone()),
+            worker_group_id: selection.worker_group_id().into(),
+            entry_reference: selection.entry_reference().into(),
+            operation_key: selection.operation_key().into(),
+            function_id: selection.function_id().into(),
+            class: selection.class(),
+        }
+    }
+
+    fn bound(route: &RoutedOperation) -> Self {
+        Self {
+            validated_selection: None,
+            worker_group_id: route.worker.worker_group_id.clone(),
+            entry_reference: route.worker.entry_reference.clone(),
+            operation_key: route.declaration.operation_key.clone(),
+            function_id: route.declaration.function_id.clone(),
+            class: route.declaration.class,
+        }
+    }
+
+    fn matches(&self, route: &RoutedOperation) -> bool {
+        self.worker_group_id == route.worker.worker_group_id
+            && self.entry_reference == route.worker.entry_reference
+            && self.operation_key == route.declaration.operation_key
+            && self.function_id == route.declaration.function_id
+            && self.class == route.declaration.class
+    }
+}
+
+#[derive(Clone)]
 enum OpeningRoute {
     AwaitingWorker(String),
+    AwaitingProvider(Box<ProviderOperation>),
     Bound(Box<RoutedOperation>),
 }
 
 impl OpeningRoute {
     fn bound(&self) -> Option<&RoutedOperation> {
         match self {
-            Self::AwaitingWorker(_) => None,
+            Self::AwaitingWorker(_) | Self::AwaitingProvider(_) => None,
             Self::Bound(route) => Some(route),
         }
     }
@@ -868,6 +1010,7 @@ impl OpeningRoute {
             Self::AwaitingWorker(operation_key) => {
                 operation_key == &route.declaration.operation_key
             }
+            Self::AwaitingProvider(selection) => selection.matches(route),
             Self::Bound(bound) => {
                 bound.declaration.operation_key == route.declaration.operation_key
                     && same_worker_epoch(bound, route)
@@ -1006,6 +1149,49 @@ impl Workbench {
         private_payload: PrivateFormatPayload,
         policy: FrozenHostJobPolicy,
     ) -> Result<u64, SelectedHostError> {
+        let route = self.process.workers.route(operation_key)?;
+        self.prepare_generation_routed(
+            route,
+            generation_id,
+            destination,
+            directory_name,
+            private_payload,
+            policy,
+        )
+    }
+
+    pub fn prepare_generation_qualified(
+        &self,
+        selection: &ValidatedOperationSelection,
+        generation_id: &str,
+        destination: &SelectedGenerationDestination,
+        directory_name: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .route_provider(&ProviderOperation::verified(selection))?;
+        self.prepare_generation_routed(
+            route,
+            generation_id,
+            destination,
+            directory_name,
+            private_payload,
+            policy,
+        )
+    }
+
+    fn prepare_generation_routed(
+        &self,
+        route: RoutedOperation,
+        generation_id: &str,
+        destination: &SelectedGenerationDestination,
+        directory_name: &str,
+        private_payload: PrivateFormatPayload,
+        policy: FrozenHostJobPolicy,
+    ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
         if !valid_id(generation_id) || !valid_generation_child_name_v1(directory_name) {
             return Err(SelectedHostError::new(
@@ -1013,7 +1199,6 @@ impl Workbench {
                 "generation",
             ));
         }
-        let route = self.process.workers.route(operation_key)?;
         if route.declaration.class != OperationClassV1::Generation {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
@@ -1167,18 +1352,41 @@ impl Workbench {
         open_request_id: &str,
         output_reference: &str,
     ) -> Result<String, SelectedHostError> {
+        let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_published_output_source_routed(route, open_request_id, output_reference)
+    }
+
+    pub fn accept_published_output_source_qualified(
+        &self,
+        selection: &ValidatedOperationSelection,
+        open_request_id: &str,
+        output_reference: &str,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection))?;
+        self.accept_published_output_source_routed(route, open_request_id, output_reference)
+    }
+
+    fn accept_published_output_source_routed(
+        &self,
+        route: OpeningRoute,
+        open_request_id: &str,
+        output_reference: &str,
+    ) -> Result<String, SelectedHostError> {
         let output = self.resolve_published_output(output_reference)?;
         match output.target_kind {
             InspectionTargetKindV1::ParquetFile
             | InspectionTargetKindV1::OrcFile
             | InspectionTargetKindV1::AvroFile
-            | InspectionTargetKindV1::CsvFile => self.accept_local_source(
-                operation_key,
+            | InspectionTargetKindV1::CsvFile => self.accept_local_source_routed(
+                route.clone(),
                 open_request_id,
                 LocalSourceSelection::StandaloneFile(&output.path),
             ),
-            InspectionTargetKindV1::IcebergTable => self.accept_local_source(
-                operation_key,
+            InspectionTargetKindV1::IcebergTable => self.accept_local_source_routed(
+                route.clone(),
                 open_request_id,
                 LocalSourceSelection::TableRootWithMetadata {
                     root: &output.output_root,
@@ -1187,8 +1395,8 @@ impl Workbench {
             ),
             InspectionTargetKindV1::PaimonTable
             | InspectionTargetKindV1::DeltaTable
-            | InspectionTargetKindV1::HudiTable => self.accept_local_source(
-                operation_key,
+            | InspectionTargetKindV1::HudiTable => self.accept_local_source_routed(
+                route.clone(),
                 open_request_id,
                 LocalSourceSelection::TableRoot(&output.output_root),
             ),
@@ -1208,23 +1416,75 @@ impl Workbench {
         operation_key: Option<&str>,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
-        let (session_operation_key, source) = {
+        let (session_route, target_kind, source) = {
             let state = lock(&self.state)?;
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
             (
-                session.route.declaration.operation_key.clone(),
+                session.route.clone(),
+                session.target_kind,
                 session.source.clone(),
             )
         };
-        let route = self
-            .process
-            .workers
-            .opening_route(operation_key.unwrap_or(session_operation_key.as_str()))?;
+        let requested_key = operation_key.unwrap_or(&session_route.declaration.operation_key);
+        let route = if requested_key == session_route.declaration.operation_key {
+            self.process
+                .workers
+                .opening_route_provider(ProviderOperation::bound(&session_route))?
+        } else if target_kind == InspectionTargetKindV1::ParquetFile {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "session-open-operation",
+            ));
+        } else {
+            // Deferred table-format member Open keeps its existing cross-format adapter.
+            self.process.workers.opening_route(requested_key)?
+        };
         let reference = mint_private_identity("source")?;
         let source = source.with_reference(reference.clone())?;
         self.install_source(open_request_id, route, source)?;
+        Ok(reference)
+    }
+
+    pub fn reopen_session_source_qualified(
+        &self,
+        session_handle: &str,
+        open_request_id: &str,
+        selection: &ValidatedOperationSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let (session_route, target_kind, source) = {
+            let state = lock(&self.state)?;
+            let session = state.sessions.get(session_handle).ok_or_else(|| {
+                SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+            })?;
+            (
+                session.route.clone(),
+                session.target_kind,
+                session.source.clone(),
+            )
+        };
+        if (target_kind == InspectionTargetKindV1::ParquetFile
+            || selection.operation_key() == session_route.declaration.operation_key)
+            && (selection.worker_group_id() != session_route.worker.worker_group_id
+                || selection.entry_reference() != session_route.worker.entry_reference)
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::OwnerMismatch,
+                "session-open-provider",
+            ));
+        }
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection))?;
+        let reference = mint_private_identity("source")?;
+        self.install_source(
+            open_request_id,
+            route,
+            source.with_reference(reference.clone())?,
+        )?;
         Ok(reference)
     }
 
@@ -1234,8 +1494,30 @@ impl Workbench {
         open_request_id: &str,
         selection: LocalSourceSelection<'_>,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
         let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_local_source_routed(route, open_request_id, selection)
+    }
+
+    pub fn accept_local_source_qualified(
+        &self,
+        selection_binding: &ValidatedOperationSelection,
+        open_request_id: &str,
+        selection: LocalSourceSelection<'_>,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
+        self.accept_local_source_routed(route, open_request_id, selection)
+    }
+
+    fn accept_local_source_routed(
+        &self,
+        route: OpeningRoute,
+        open_request_id: &str,
+        selection: LocalSourceSelection<'_>,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::local(reference.clone(), selection)?;
         self.install_source(open_request_id, route, source)?;
@@ -1249,6 +1531,31 @@ impl Workbench {
     pub fn accept_workspace_source(
         &self,
         operation_key: &str,
+        open_request_id: &str,
+        selection: WorkspaceSourceSelection,
+        remote_authority: Option<Arc<SessionSourceAuthority>>,
+    ) -> Result<String, SelectedHostError> {
+        let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_workspace_source_routed(route, open_request_id, selection, remote_authority)
+    }
+
+    pub fn accept_workspace_source_qualified(
+        &self,
+        selection_binding: &ValidatedOperationSelection,
+        open_request_id: &str,
+        selection: WorkspaceSourceSelection,
+        remote_authority: Option<Arc<SessionSourceAuthority>>,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
+        self.accept_workspace_source_routed(route, open_request_id, selection, remote_authority)
+    }
+
+    fn accept_workspace_source_routed(
+        &self,
+        route: OpeningRoute,
         open_request_id: &str,
         selection: WorkspaceSourceSelection,
         remote_authority: Option<Arc<SessionSourceAuthority>>,
@@ -1295,7 +1602,12 @@ impl Workbench {
                     }
                 }
             };
-            return self.accept_remote_source(operation_key, open_request_id, authority, remote);
+            return self.accept_remote_source_routed(
+                route.clone(),
+                open_request_id,
+                authority,
+                remote,
+            );
         }
         match selection {
             WorkspaceSourceSelection::StandaloneFile { root_id, entry_id } => {
@@ -1306,8 +1618,8 @@ impl Workbench {
                         "workspace-file",
                     ));
                 }
-                self.accept_local_source(
-                    operation_key,
+                self.accept_local_source_routed(
+                    route.clone(),
                     open_request_id,
                     LocalSourceSelection::StandaloneFile(&entry.path),
                 )
@@ -1322,8 +1634,8 @@ impl Workbench {
                         "workspace-table",
                     ));
                 }
-                self.accept_local_source(
-                    operation_key,
+                self.accept_local_source_routed(
+                    route.clone(),
                     open_request_id,
                     LocalSourceSelection::TableRoot(&entry.path),
                 )
@@ -1344,8 +1656,8 @@ impl Workbench {
                         "workspace-metadata",
                     ));
                 }
-                self.accept_local_source(
-                    operation_key,
+                self.accept_local_source_routed(
+                    route.clone(),
                     open_request_id,
                     LocalSourceSelection::TableRootWithMetadata {
                         root: &root.path,
@@ -1363,8 +1675,32 @@ impl Workbench {
         authority: Arc<SessionSourceAuthority>,
         selection: RemoteSourceSelection,
     ) -> Result<String, SelectedHostError> {
-        self.ensure_open()?;
         let route = self.process.workers.opening_route(operation_key)?;
+        self.accept_remote_source_routed(route, open_request_id, authority, selection)
+    }
+
+    pub fn accept_remote_source_qualified(
+        &self,
+        selection_binding: &ValidatedOperationSelection,
+        open_request_id: &str,
+        authority: Arc<SessionSourceAuthority>,
+        selection: RemoteSourceSelection,
+    ) -> Result<String, SelectedHostError> {
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::verified(selection_binding))?;
+        self.accept_remote_source_routed(route, open_request_id, authority, selection)
+    }
+
+    fn accept_remote_source_routed(
+        &self,
+        route: OpeningRoute,
+        open_request_id: &str,
+        authority: Arc<SessionSourceAuthority>,
+        selection: RemoteSourceSelection,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
         let reference = mint_private_identity("source")?;
         let source = DelegatedSource::remote(reference.clone(), authority, selection)?;
         if source.connection_revision().is_some_and(|revision| {
@@ -1429,6 +1765,83 @@ impl Workbench {
         Ok(())
     }
 
+    pub fn accepted_operation_selection(
+        &self,
+        operation_key: &str,
+        target: &FormatJobTarget,
+    ) -> Result<Option<ValidatedOperationSelection>, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let FormatJobTarget::Opening { open_request_id } = target else {
+            return Ok(None);
+        };
+        let opening = state.openings.get(open_request_id).ok_or_else(|| {
+            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "open-source")
+        })?;
+        if let OpeningRoute::AwaitingProvider(selection) = &opening.route {
+            if selection.operation_key != operation_key {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "source-worker",
+                ));
+            }
+            Ok(selection.validated_selection.clone())
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn operation_provider(
+        &self,
+        operation_key: &str,
+        target: &FormatJobTarget,
+    ) -> Result<String, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        match target {
+            FormatJobTarget::Session { session_handle } => {
+                let session = state.sessions.get(session_handle).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
+                })?;
+                self.process
+                    .workers
+                    .route_session_operation(&session.route, operation_key)?;
+                Ok(session.route.worker.worker_group_id.clone())
+            }
+            FormatJobTarget::Opening { open_request_id } => {
+                let opening = state.openings.get(open_request_id).ok_or_else(|| {
+                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "open-source")
+                })?;
+                match &opening.route {
+                    OpeningRoute::AwaitingProvider(selection)
+                        if selection.operation_key == operation_key =>
+                    {
+                        Ok(selection.worker_group_id.clone())
+                    }
+                    OpeningRoute::Bound(route)
+                        if route.declaration.operation_key == operation_key =>
+                    {
+                        Ok(route.worker.worker_group_id.clone())
+                    }
+                    OpeningRoute::AwaitingWorker(key) if key == operation_key => Ok(self
+                        .process
+                        .workers
+                        .route(operation_key)?
+                        .worker
+                        .worker_group_id),
+                    _ => Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "source-worker",
+                    )),
+                }
+            }
+            FormatJobTarget::Generation { .. } => Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-selection-required",
+            )),
+        }
+    }
+
     pub fn prepare_job(
         &self,
         operation_key: &str,
@@ -1437,7 +1850,60 @@ impl Workbench {
         policy: FrozenHostJobPolicy,
     ) -> Result<u64, SelectedHostError> {
         self.ensure_open()?;
-        let route = self.process.workers.route(operation_key)?;
+        let route = match target {
+            FormatJobTarget::Opening { open_request_id } => {
+                let opening = lock(&self.state)?
+                    .openings
+                    .get(open_request_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::InvalidAuthority,
+                            "open-source",
+                        )
+                    })?;
+                match opening.route {
+                    OpeningRoute::AwaitingWorker(key) if key == operation_key => {
+                        self.process.workers.route(operation_key)?
+                    }
+                    OpeningRoute::AwaitingProvider(selection)
+                        if selection.operation_key == operation_key =>
+                    {
+                        self.process.workers.route_provider(&selection)?
+                    }
+                    OpeningRoute::Bound(route)
+                        if route.declaration.operation_key == operation_key =>
+                    {
+                        self.process
+                            .workers
+                            .route_provider(&ProviderOperation::bound(&route))?
+                    }
+                    _ => {
+                        return Err(SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "source-worker",
+                        ));
+                    }
+                }
+            }
+            FormatJobTarget::Session { session_handle } => {
+                let session_route = lock(&self.state)?
+                    .sessions
+                    .get(session_handle)
+                    .ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "session-handle",
+                        )
+                    })?
+                    .route
+                    .clone();
+                self.process
+                    .workers
+                    .route_session_operation(&session_route, operation_key)?
+            }
+            _ => self.process.workers.route(operation_key)?,
+        };
         if route.declaration.class == OperationClassV1::Generation {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidAuthority,
@@ -1526,18 +1992,9 @@ impl Workbench {
             })?;
             (session.route.clone(), session.target_kind)
         };
-        let route = self.process.workers.route_session_query(
-            &session_route.worker.worker_group_id,
-            target_kind,
-            function_id,
-        )?;
-        if !same_worker_epoch(&session_route, &route) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::WorkerEpochFailed,
-                "session-query-owner",
-            ));
-        }
-        Ok(route)
+        self.process
+            .workers
+            .route_session_query(&session_route, target_kind, function_id)
     }
 
     fn prepare_routed_job(
@@ -1762,6 +2219,7 @@ impl Workbench {
             .insert(
                 sequence,
                 PreparedRecord {
+                    host_job_id: mint_private_identity("job-handle")?,
                     route: route.clone(),
                     prepared,
                     worker_session_id,
@@ -1930,7 +2388,13 @@ impl Workbench {
             snapshot.generation_output_disposition =
                 WireGenerationOutputDisposition::NotPublished as i32;
         }
-        if let Some(job_id) = snapshot.job.as_ref().and_then(|job| job.job_id.clone()) {
+        if snapshot
+            .job
+            .as_ref()
+            .and_then(|job| job.job_id.as_ref())
+            .is_some()
+        {
+            let job_id = record.host_job_id.clone();
             let retirable = snapshot_is_retirable(&snapshot);
             let mut state = lock(&self.state)?;
             if self.closed.load(Ordering::Acquire) {
@@ -1940,33 +2404,33 @@ impl Workbench {
                 ));
             }
             ensure_source_not_revoked(record.source.as_ref(), &state.revoked_connection_revisions)?;
-            state
-                .jobs
-                .entry(job_id.clone())
-                .and_modify(|job| {
-                    job.retirable |= retirable;
-                    job.last_snapshot = Some(snapshot.clone());
-                })
-                .or_insert(JobRecord {
-                    route: record.route.clone(),
+            if snapshot.submission.as_ref() != Some(record.prepared.submission())
+                || snapshot
+                    .result
+                    .as_ref()
+                    .is_some_and(|result| result.job != snapshot.job)
+            {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "worker-job-snapshot",
+                ));
+            }
+            Self::record_submission(
+                &mut state,
+                &record,
+                HostSubmission {
                     submission: record.prepared.submission().clone(),
-                    submission_sequence: sequence,
-                    retirable,
-                    last_snapshot: Some(snapshot.clone()),
-                    generation_publication_fenced: false,
-                    fetched_result: None,
-                    result_validated: false,
-                    worker_session_id: record.worker_session_id.clone(),
-                    session_handle: record.session_handle.clone(),
-                    open_request_id: record.open_request_id.clone(),
-                    pending_session_handle: None,
-                    source: record.source.clone(),
-                    credential_resolution_nonce: None,
-                    query_settings: record.query_settings.clone(),
-                    job_policy_revision: record.job_policy_revision.clone(),
-                    job_policy: record.job_policy,
-                    generation: record.generation.clone(),
-                });
+                    disposition: SubmissionDisposition::Duplicate,
+                    job: snapshot.job.clone(),
+                },
+            )?;
+            let job = state
+                .jobs
+                .get_mut(&job_id)
+                .expect("submission recorded its Job");
+            validate_worker_snapshot(job, &snapshot)?;
+            job.retirable |= retirable;
+            job.last_snapshot = Some(snapshot.clone());
             if snapshot_is_terminal(&snapshot)
                 && record.generation.as_ref().is_some_and(|generation| {
                     state.unfinished_generation.as_deref()
@@ -1980,6 +2444,9 @@ impl Workbench {
             {
                 opening.job_id = Some(job_id);
             }
+            snapshot.job = Some(JobReference {
+                job_id: Some(record.host_job_id.clone()),
+            });
         } else if fenced_before_job {
             let mut state = lock(&self.state)?;
             if record.generation.as_ref().is_some_and(|generation| {
@@ -1998,7 +2465,7 @@ impl Workbench {
             return Ok(None);
         };
         let mut reply = match record.route.connection.poll_jobs(vec![JobReference {
-            job_id: Some(job_id.into()),
+            job_id: Some(record.worker_job_id.clone()),
         }]) {
             Ok(reply) => reply,
             Err(error)
@@ -2051,7 +2518,10 @@ impl Workbench {
             }
             Err(error) => return Err(error.into()),
         };
-        let snapshot = reply.jobs.pop();
+        let mut snapshot = reply.jobs.pop();
+        if let Some(snapshot) = &snapshot {
+            validate_worker_snapshot(&record, snapshot)?;
+        }
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
             return Err(SelectedHostError::new(
@@ -2092,6 +2562,11 @@ impl Workbench {
             state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
         }) {
             state.unfinished_generation = None;
+        }
+        if let Some(snapshot) = &mut snapshot {
+            snapshot.job = Some(JobReference {
+                job_id: Some(job_id.into()),
+            });
         }
         Ok(snapshot)
     }
@@ -2161,6 +2636,7 @@ impl Workbench {
         job.credential_resolution_nonce = Some(readiness_nonce.clone());
         Ok(Some(PendingCredentialResolution {
             job_id: job_id.into(),
+            worker_job_id: job.worker_job_id.clone(),
             readiness_nonce,
             source_reference,
             connection_revision,
@@ -2223,6 +2699,7 @@ impl Workbench {
             SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "credential-job")
         })?;
         if !same_worker_epoch(&job.route, &pending.route)
+            || job.worker_job_id != pending.worker_job_id
             || job.credential_resolution_nonce.as_deref() != Some(pending.readiness_nonce.as_str())
         {
             return Err(SelectedHostError::new(
@@ -2255,7 +2732,7 @@ impl Workbench {
         let request = SupplyCredentialsRequest {
             context: None,
             job: Some(JobReference {
-                job_id: Some(pending.job_id.clone()),
+                job_id: Some(pending.worker_job_id.clone()),
             }),
             readiness_nonce: Some(pending.readiness_nonce.clone()),
             source_reference: Some(pending.source_reference.clone()),
@@ -2301,7 +2778,7 @@ impl Workbench {
         let disposition = record.route.connection.cancel_job(
             None,
             Some(JobReference {
-                job_id: Some(job_id.into()),
+                job_id: Some(record.worker_job_id.clone()),
             }),
         )?;
         if disposition == AckDisposition::Fenced && record.generation.is_some() {
@@ -2444,6 +2921,7 @@ impl Workbench {
             .connection
             .fetch_result(reference)
             .map_err(SelectedHostError::from)?;
+        validate_worker_result_reference(&record, &result.reference)?;
         let mut state = lock(&self.state)?;
         let source_revoked = record
             .source
@@ -2516,7 +2994,7 @@ impl Workbench {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
             if !same_worker_epoch(&session.route, &job.route)
-                || envelope.run_id != job_id
+                || envelope.run_id != job.worker_job_id
                 || job.query_settings.as_ref() != Some(&envelope.settings)
                 || job.job_policy != envelope.job_policy
                 || validate_query_run_envelope_v1(
@@ -3053,6 +3531,7 @@ impl Workbench {
             .get(job_id)
             .cloned()
             .ok_or_else(|| SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"))?;
+        validate_worker_result_reference(&record, &reference)?;
         let published_session_id = reference
             .published_session
             .as_ref()
@@ -3098,8 +3577,7 @@ impl Workbench {
         private_payload: PrivateFormatPayload,
     ) -> Result<PrivateFormatPayload, SelectedHostError> {
         self.ensure_open()?;
-        let route = self.process.workers.route(operation_key)?;
-        let worker_session_id = {
+        let (session_route, worker_session_id) = {
             let mut state = lock(&self.state)?;
             if self.closed.load(Ordering::Acquire) {
                 return Err(SelectedHostError::new(
@@ -3113,16 +3591,18 @@ impl Workbench {
             if !session.route.connection.is_live() {
                 session.presentation.state = SessionPresentationState::Lost;
             }
-            if session.presentation.state != SessionPresentationState::Live
-                || !same_worker_epoch(&session.route, &route)
-            {
+            if session.presentation.state != SessionPresentationState::Live {
                 return Err(SelectedHostError::new(
                     SelectedHostErrorCode::WorkerEpochFailed,
                     "session-epoch",
                 ));
             }
-            session.worker_session_id.clone()
+            (session.route.clone(), session.worker_session_id.clone())
         };
+        let route = self
+            .process
+            .workers
+            .route_session_operation(&session_route, operation_key)?;
         let bytes = route.connection.project_retained(
             operation_key,
             worker_session_id,
@@ -3322,7 +3802,7 @@ impl Workbench {
         let route = self
             .process
             .workers
-            .opening_route(&old_route.declaration.operation_key)?;
+            .opening_route_provider(ProviderOperation::bound(&old_route))?;
         if route
             .bound()
             .is_some_and(|current| same_worker_epoch(&old_route, current))
@@ -3598,35 +4078,64 @@ impl Workbench {
         record: &PreparedRecord,
         submitted: HostSubmission,
     ) -> Result<FormatJobSubmission, SelectedHostError> {
-        let job_id = submitted.job.as_ref().and_then(|job| job.job_id.clone());
-        if let Some(job_id) = &job_id {
-            state.jobs.insert(
-                job_id.clone(),
-                JobRecord {
-                    route: record.route.clone(),
-                    submission: submitted.submission.clone(),
-                    submission_sequence: submitted.submission.sequence,
-                    retirable: false,
-                    last_snapshot: None,
-                    generation_publication_fenced: false,
-                    fetched_result: None,
-                    result_validated: false,
-                    worker_session_id: record.worker_session_id.clone(),
-                    session_handle: record.session_handle.clone(),
-                    open_request_id: record.open_request_id.clone(),
-                    pending_session_handle: None,
-                    source: record.source.clone(),
-                    credential_resolution_nonce: None,
-                    query_settings: record.query_settings.clone(),
-                    job_policy_revision: record.job_policy_revision.clone(),
-                    job_policy: record.job_policy,
-                    generation: record.generation.clone(),
-                },
-            );
+        let worker_job_id = submitted.job.as_ref().and_then(|job| job.job_id.clone());
+        let job_id = worker_job_id.as_ref().map(|_| record.host_job_id.clone());
+        if let Some(worker_job_id) = worker_job_id {
+            if !valid_id(&worker_job_id) || submitted.submission != *record.prepared.submission() {
+                return Err(SelectedHostError::new(
+                    SelectedHostErrorCode::OwnerMismatch,
+                    "submission-job",
+                ));
+            }
+            if let Some(existing) = state.jobs.get(&record.host_job_id) {
+                if existing.worker_job_id != worker_job_id
+                    || existing.submission != submitted.submission
+                    || !same_worker_epoch(&existing.route, &record.route)
+                {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "submission-job",
+                    ));
+                }
+            } else {
+                if state.jobs.values().any(|existing| {
+                    existing.worker_job_id == worker_job_id
+                        && same_worker_epoch(&existing.route, &record.route)
+                }) {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::OwnerMismatch,
+                        "worker-job-reused",
+                    ));
+                }
+                state.jobs.insert(
+                    record.host_job_id.clone(),
+                    JobRecord {
+                        worker_job_id,
+                        route: record.route.clone(),
+                        submission: submitted.submission.clone(),
+                        submission_sequence: submitted.submission.sequence,
+                        retirable: false,
+                        last_snapshot: None,
+                        generation_publication_fenced: false,
+                        fetched_result: None,
+                        result_validated: false,
+                        worker_session_id: record.worker_session_id.clone(),
+                        session_handle: record.session_handle.clone(),
+                        open_request_id: record.open_request_id.clone(),
+                        pending_session_handle: None,
+                        source: record.source.clone(),
+                        credential_resolution_nonce: None,
+                        query_settings: record.query_settings.clone(),
+                        job_policy_revision: record.job_policy_revision.clone(),
+                        job_policy: record.job_policy,
+                        generation: record.generation.clone(),
+                    },
+                );
+            }
             if let Some(open_request_id) = &record.open_request_id
                 && let Some(opening) = state.openings.get_mut(open_request_id)
             {
-                opening.job_id = Some(job_id.clone());
+                opening.job_id = job_id.clone();
             }
         }
         Ok(FormatJobSubmission {
@@ -3678,6 +4187,52 @@ fn snapshot_is_retirable(snapshot: &SubmissionSnapshot) -> bool {
         && ResultDisposition::try_from(snapshot.result_disposition)
             .ok()
             .is_none_or(|disposition| disposition != ResultDisposition::Available)
+}
+
+fn validate_worker_snapshot(
+    record: &JobRecord,
+    snapshot: &SubmissionSnapshot,
+) -> Result<(), SelectedHostError> {
+    if snapshot.submission.as_ref() != Some(&record.submission)
+        || snapshot.job.as_ref().and_then(|job| job.job_id.as_deref())
+            != Some(record.worker_job_id.as_str())
+        || snapshot.result.as_ref().is_some_and(|result| {
+            result.job.as_ref().and_then(|job| job.job_id.as_deref())
+                != Some(record.worker_job_id.as_str())
+        })
+    {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::OwnerMismatch,
+            "worker-job-snapshot",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_worker_result_reference(
+    record: &JobRecord,
+    reference: &ResultReference,
+) -> Result<(), SelectedHostError> {
+    if reference.job.as_ref().and_then(|job| job.job_id.as_deref())
+        != Some(record.worker_job_id.as_str())
+        || record
+            .last_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.result.as_ref())
+            .or_else(|| {
+                record
+                    .fetched_result
+                    .as_ref()
+                    .map(|result| &result.reference)
+            })
+            .is_none_or(|expected| expected != reference)
+    {
+        return Err(SelectedHostError::new(
+            SelectedHostErrorCode::OwnerMismatch,
+            "worker-result-reference",
+        ));
+    }
+    Ok(())
 }
 
 fn snapshot_is_terminal(snapshot: &SubmissionSnapshot) -> bool {
@@ -4361,7 +4916,8 @@ mod tests {
         QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
         QueryResultCoverageV1, QueryRunEnvelopeV1, QuerySettingValueV1, QuerySettingsSnapshotV1,
         QueryTargetBindingV1, QueryWorkerBindingV1, Sha256Digest, WorkerOpenReadPolicyV1,
-        lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+        lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
+        managed_operation_protocol_policy_v1,
     };
     use prisena_format_plugin_host::WorkerConnectionConfig;
     use prisena_format_worker_runtime::{
@@ -4729,7 +5285,7 @@ mod tests {
 
     fn run_generation(
         workbench: &Workbench,
-        worker: &WorkerConnection,
+        _worker: &WorkerConnection,
         destination: &SelectedGenerationDestination,
         generation_id: &str,
         directory_name: &str,
@@ -4747,7 +5303,7 @@ mod tests {
         let submitted = workbench.submit_prepared(sequence).unwrap();
         assert_eq!(submitted.disposition, SubmissionDisposition::Accepted);
         let job_id = submitted.job_id.unwrap();
-        let reference = wait_for_result(worker, &job_id);
+        let reference = wait_for_result(workbench, &job_id);
         let terminal = workbench.poll_job(&job_id).unwrap().unwrap();
         assert_eq!(
             GenerationOutputDisposition::try_from(terminal.generation_output_disposition).unwrap(),
@@ -4928,7 +5484,7 @@ mod tests {
         assert_eq!(conflict.code, SelectedHostErrorCode::OperationInFlight);
         let submitted = workbench.submit_prepared(pending).unwrap();
         let pending_job_id = submitted.job_id.unwrap();
-        let pending_reference = wait_for_result(&worker, &pending_job_id);
+        let pending_reference = wait_for_result(&workbench, &pending_job_id);
         workbench.poll_job(&pending_job_id).unwrap();
         let pending_result = workbench.fetch_result(&pending_job_id).unwrap().unwrap();
         assert_eq!(pending_result.reference, pending_reference);
@@ -4988,7 +5544,7 @@ mod tests {
             .unwrap()
             .job_id
             .unwrap();
-        let delayed_reference = wait_for_result(&worker, &delayed_job_id);
+        let delayed_reference = wait_for_result(&workbench, &delayed_job_id);
         workbench.poll_job(&delayed_job_id).unwrap();
         let delayed_result = workbench.fetch_result(&delayed_job_id).unwrap().unwrap();
         assert_eq!(delayed_result.reference, delayed_reference);
@@ -5631,6 +6187,19 @@ mod tests {
         assert_eq!(projection.code, SelectedHostErrorCode::WorkerEpochFailed);
         assert_eq!(projection.subject, "session-epoch");
 
+        let live_read = workbench
+            .prepare_job(
+                "lifecycle.logical-preview",
+                &FormatJobTarget::Session {
+                    session_handle: "handle-reused".into(),
+                },
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                policy,
+            )
+            .unwrap_err();
+        assert_eq!(live_read.code, SelectedHostErrorCode::WorkerEpochFailed);
+        assert_eq!(live_read.subject, "session-epoch");
+
         workbench.fence();
         let _ = workbench.shutdown();
         let _ = new_worker.shutdown();
@@ -5694,7 +6263,7 @@ mod tests {
             )
             .unwrap();
         let query_job = query.job_id.unwrap();
-        let query_result = wait_for_result(&worker, &query_job);
+        let query_result = wait_for_result(&workbench, &query_job);
         workbench.fetch_result(&query_job).unwrap().unwrap();
         workbench
             .accept_decoded_result(&query_job, query_result)
@@ -6102,6 +6671,395 @@ mod tests {
     }
 
     #[test]
+    fn parquet_providers_keep_colliding_jobs_sessions_and_reopen_bound_to_their_producer() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let catalog = lifecycle_test_operation_catalog_v1(&platform);
+        let (first, first_runtime) =
+            connected_worker_with_catalog("test.parquet.first", "worker-first", 1, catalog.clone());
+        let (second, second_runtime) = connected_worker_with_catalog(
+            "test.parquet.second",
+            "worker-second",
+            1,
+            catalog.clone(),
+        );
+        registry
+            .register_connection(
+                "test.parquet.first".into(),
+                "entry-first".into(),
+                "epoch-first".into(),
+                Arc::clone(&first),
+            )
+            .unwrap();
+        registry
+            .register_connection(
+                "test.parquet.second".into(),
+                "entry-second".into(),
+                "epoch-second".into(),
+                Arc::clone(&second),
+            )
+            .unwrap();
+        assert!(registry.operation_descriptor("lifecycle.open").is_none());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-two-providers").unwrap();
+        let foreign_window = process.create_workbench("window-other-owner").unwrap();
+        let (first_job, first_reference, first_private_session) =
+            completed_provider_open(&workbench, &registry, "test.parquet.first", "open-first");
+        let (second_job, second_reference, second_private_session) =
+            completed_provider_open(&workbench, &registry, "test.parquet.second", "open-second");
+        assert_ne!(first_job, second_job);
+        assert_eq!(
+            first_reference.job.as_ref().unwrap().job_id.as_deref(),
+            Some("job-1")
+        );
+        assert_eq!(
+            second_reference.job.as_ref().unwrap().job_id.as_deref(),
+            Some("job-1")
+        );
+        assert_eq!(first_private_session, second_private_session);
+        let sequence = lock(&workbench.state).unwrap().jobs[&first_job].submission_sequence;
+        let reconciled = workbench.lookup_submission(sequence).unwrap();
+        assert_eq!(
+            reconciled.job.unwrap().job_id.as_deref(),
+            Some(first_job.as_str())
+        );
+        assert_eq!(
+            workbench
+                .submit_prepared(sequence)
+                .unwrap()
+                .job_id
+                .as_deref(),
+            Some(first_job.as_str())
+        );
+        assert!(workbench.fetch_result(&first_job).unwrap().is_some());
+        assert_eq!(
+            workbench.cancel_job(&second_job).unwrap(),
+            AckDisposition::AlreadyApplied
+        );
+        assert!(workbench.fetch_result(&second_job).unwrap().is_some());
+        assert_eq!(
+            workbench
+                .discard_result(&first_job, second_reference.clone())
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        assert_eq!(
+            workbench
+                .accept_decoded_result(&first_job, second_reference.clone())
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        assert!(foreign_window.poll_job(&first_job).unwrap().is_none());
+        assert_eq!(
+            foreign_window.cancel_job(&first_job).unwrap_err().code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        let first_attachment = workbench
+            .accept_decoded_result(&first_job, first_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        let second_attachment = workbench
+            .accept_decoded_result(&second_job, second_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        assert_ne!(
+            first_attachment.session_handle,
+            second_attachment.session_handle
+        );
+        assert_eq!(
+            workbench
+                .operation_provider(
+                    "lifecycle.logical-preview",
+                    &FormatJobTarget::Session {
+                        session_handle: first_attachment.session_handle.clone()
+                    }
+                )
+                .unwrap(),
+            "test.parquet.first"
+        );
+
+        let mut query_jobs = Vec::new();
+        for attachment in [&first_attachment, &second_attachment] {
+            let submitted = workbench
+                .submit_session_query(
+                    "parquet.query",
+                    &attachment.session_handle,
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                    frozen_policy(),
+                )
+                .unwrap();
+            let job = submitted.job_id.unwrap();
+            let reference = wait_for_result(&workbench, &job);
+            let result = workbench.fetch_result(&job).unwrap().unwrap();
+            assert_eq!(result.query_run.as_ref().unwrap().run_id, "job-2");
+            workbench.accept_decoded_result(&job, reference).unwrap();
+            let delivered = workbench.delivered_query_run(&job).unwrap();
+            assert_eq!(delivered.worker, attachment.worker);
+            assert_eq!(delivered.job_id, job);
+            query_jobs.push(job);
+        }
+        assert_ne!(query_jobs[0], query_jobs[1]);
+        let first_run = workbench.delivered_query_run(&query_jobs[0]).unwrap();
+        first.abort();
+        workbench
+            .begin_reopen(&first_attachment.session_handle, "reopen-first")
+            .unwrap();
+        let reopening = FormatJobTarget::Opening {
+            open_request_id: "reopen-first".into(),
+        };
+        assert_eq!(
+            workbench
+                .operation_provider("lifecycle.open", &reopening)
+                .unwrap(),
+            "test.parquet.first"
+        );
+        assert_eq!(
+            workbench
+                .prepare_job(
+                    "lifecycle.open",
+                    &reopening,
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                    frozen_policy()
+                )
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::WorkerEpochFailed
+        );
+        assert_eq!(
+            workbench
+                .prepare_session_query(
+                    "parquet.query",
+                    &first_attachment.session_handle,
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                    frozen_policy()
+                )
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::WorkerEpochFailed
+        );
+        assert!(
+            workbench
+                .project_retained(
+                    "lifecycle.project",
+                    &second_attachment.session_handle,
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap()
+                )
+                .is_ok()
+        );
+        let (replacement, replacement_runtime) =
+            connected_worker_with_catalog("test.parquet.first", "worker-first-new", 2, catalog);
+        registry
+            .register_connection(
+                "test.parquet.first".into(),
+                "entry-first".into(),
+                "epoch-first-new".into(),
+                Arc::clone(&replacement),
+            )
+            .unwrap();
+        let (reopened_job, reopened_reference, _) =
+            completed_preaccepted_open(&workbench, &replacement, "reopen-first");
+        assert_ne!(reopened_job, first_job);
+        assert_ne!(reopened_job, second_job);
+        assert_eq!(
+            reopened_reference.job.as_ref().unwrap().job_id.as_deref(),
+            Some("job-1")
+        );
+        let reopened = workbench
+            .accept_decoded_result(&reopened_job, reopened_reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+        assert_eq!(reopened.worker.worker_group_id, "test.parquet.first");
+        assert_eq!(reopened.worker.epoch_reference, "epoch-first-new");
+        assert_eq!(
+            workbench.delivered_query_run(&query_jobs[0]).unwrap(),
+            first_run
+        );
+        assert!(workbench.fetch_result(&query_jobs[0]).unwrap().is_some());
+        assert!(
+            workbench
+                .project_retained(
+                    "lifecycle.project",
+                    &second_attachment.session_handle,
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap()
+                )
+                .is_ok()
+        );
+        workbench.fence();
+        foreign_window.fence();
+        let _ = workbench.shutdown();
+        let _ = foreign_window.shutdown();
+        let _ = second.shutdown();
+        let _ = replacement.shutdown();
+        first_runtime.join().unwrap().unwrap();
+        second_runtime.join().unwrap().unwrap();
+        replacement_runtime.join().unwrap().unwrap();
+    }
+
+    fn completed_provider_open(
+        workbench: &Workbench,
+        registry: &FormatWorkerRegistry,
+        provider: &str,
+        open_request_id: &str,
+    ) -> (String, ResultReference, String) {
+        // The production Session-derived Open path uses this same selection
+        // from an admitted route. Both fixture connections completed gRPC admission.
+        let route = lock(&registry.state)
+            .unwrap()
+            .operations
+            .get(&(provider.into(), "lifecycle.open".into()))
+            .unwrap()
+            .clone();
+        let opening = registry
+            .opening_route_provider(ProviderOperation::bound(&route))
+            .unwrap();
+        let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
+        workbench
+            .accept_local_source_routed(
+                opening,
+                open_request_id,
+                LocalSourceSelection::StandaloneFile(&executable),
+            )
+            .unwrap();
+        completed_preaccepted_open(workbench, &route.connection, open_request_id)
+    }
+
+    #[test]
+    fn session_dispatch_uses_its_bound_worker_when_a_peer_reuses_operation_keys() {
+        let platform = PlatformIdentity {
+            operating_system: std::env::consts::OS.into(),
+            architecture: std::env::consts::ARCH.into(),
+        };
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-qualified-owner", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-qualified-owner".into(),
+                "epoch-qualified-owner".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-qualified").unwrap();
+        let (open_job, reference, _) = completed_open(&workbench, &worker, "open-qualified");
+        let attachment = workbench
+            .accept_decoded_result(&open_job, reference)
+            .unwrap()
+            .attachment
+            .unwrap();
+
+        // This peer owns Paimon Functions and its own target, retaining the
+        // existing unique Inspection-owner rule. Only private operation keys
+        // overlap; both catalogs pass the ordinary runtime/connection checks.
+        let mut peer_catalog = lifecycle_test_peer_operation_catalog_v1(&platform);
+        for operation in &mut peer_catalog.operations {
+            if matches!(
+                operation.operation_key.as_str(),
+                "lifecycle-peer.project"
+                    | "lifecycle-peer.logical-preview"
+                    | "lifecycle-peer.query"
+            ) {
+                operation.operation_key = operation
+                    .operation_key
+                    .replace("lifecycle-peer.", "lifecycle.");
+            }
+        }
+        let (peer, peer_runtime) = connected_worker_with_catalog(
+            "test.paimon.worker",
+            "worker-qualified-peer",
+            1,
+            peer_catalog,
+        );
+        registry
+            .register_connection(
+                "test.paimon.worker".into(),
+                "entry-qualified-peer".into(),
+                "epoch-qualified-peer".into(),
+                Arc::clone(&peer),
+            )
+            .unwrap();
+        assert_eq!(
+            registry.route("lifecycle.project").err().unwrap().code,
+            SelectedHostErrorCode::DuplicateOperation
+        );
+
+        let projected = workbench
+            .project_retained(
+                "lifecycle.project",
+                &attachment.session_handle,
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(projected.as_bytes()).unwrap()["items"],
+            serde_json::json!(["retained"])
+        );
+        let preview = workbench
+            .submit_job(
+                "lifecycle.logical-preview",
+                &FormatJobTarget::Session {
+                    session_handle: attachment.session_handle.clone(),
+                },
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let preview_job = preview.job_id.unwrap();
+        let preview_result = wait_for_result(&workbench, &preview_job);
+        workbench.fetch_result(&preview_job).unwrap().unwrap();
+        workbench
+            .accept_decoded_result(&preview_job, preview_result)
+            .unwrap();
+
+        let query = workbench
+            .submit_session_query(
+                "parquet.query",
+                &attachment.session_handle,
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap();
+        let query_job = query.job_id.unwrap();
+        let query_result = wait_for_result(&workbench, &query_job);
+        workbench.fetch_result(&query_job).unwrap().unwrap();
+        workbench
+            .accept_decoded_result(&query_job, query_result)
+            .unwrap();
+        assert_eq!(
+            workbench.delivered_query_run(&query_job).unwrap().worker,
+            attachment.worker
+        );
+        let peer_only = workbench
+            .prepare_job(
+                "lifecycle-peer.remote-read",
+                &FormatJobTarget::Session {
+                    session_handle: attachment.session_handle,
+                },
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(peer_only.code, SelectedHostErrorCode::UnknownOperation);
+        assert!(worker.is_live());
+        assert!(peer.is_live());
+
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = peer.shutdown();
+        let _ = runtime.join();
+        let _ = peer_runtime.join();
+    }
+
+    #[test]
     fn query_only_worker_never_replaces_the_inspection_owner_for_a_session_route() {
         let platform = PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
@@ -6151,9 +7109,10 @@ mod tests {
             registry.route("lifecycle.query").err().unwrap().code,
             SelectedHostErrorCode::DuplicateOperation
         );
+        let session_route = registry.route("lifecycle.open").unwrap();
         let route = registry
             .route_session_query(
-                "test.parquet.worker",
+                &session_route,
                 InspectionTargetKindV1::ParquetFile,
                 "parquet.query",
             )
@@ -6163,7 +7122,7 @@ mod tests {
         owner.abort();
         let failed = registry
             .route_session_query(
-                "test.parquet.worker",
+                &session_route,
                 InspectionTargetKindV1::ParquetFile,
                 "parquet.query",
             )
@@ -6195,7 +7154,7 @@ mod tests {
 
     fn completed_preaccepted_open(
         workbench: &Workbench,
-        worker: &WorkerConnection,
+        _worker: &WorkerConnection,
         open_request_id: &str,
     ) -> (String, ResultReference, String) {
         let submission = workbench
@@ -6209,7 +7168,7 @@ mod tests {
             )
             .unwrap();
         let job_id = submission.job_id.unwrap();
-        let reference = wait_for_result(worker, &job_id);
+        let reference = wait_for_result(workbench, &job_id);
         let worker_session_id = reference
             .published_session
             .as_ref()
@@ -6219,14 +7178,16 @@ mod tests {
         (job_id, reference, worker_session_id)
     }
 
-    fn wait_for_result(worker: &WorkerConnection, job_id: &str) -> ResultReference {
-        worker
-            .wait_for_terminal(&JobReference {
-                job_id: Some(job_id.into()),
-            })
-            .unwrap()
-            .result
-            .unwrap()
+    fn wait_for_result(workbench: &Workbench, job_id: &str) -> ResultReference {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let snapshot = workbench.poll_job(job_id).unwrap().unwrap();
+            if snapshot_is_terminal(&snapshot) {
+                return snapshot.result.expect("successful Job has a result");
+            }
+            assert!(std::time::Instant::now() < deadline, "Job did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 
     fn wait_for_session_release(worker: &WorkerConnection, worker_session_id: &str) {

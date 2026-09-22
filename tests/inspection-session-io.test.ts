@@ -294,6 +294,7 @@ describe("Format function operation admission", () => {
     const malformed: FormatCapabilities = {
       phase: admitted.phase,
       directory: admitted.directory,
+      forProvider: () => malformed,
       capability: (functionId) => admitted.capability(functionId),
       requireRequestable: () => {
         throw new FormatFrontendError("invalidProjection", "malformed test projection");

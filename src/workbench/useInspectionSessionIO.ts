@@ -233,13 +233,28 @@ export function createInspectionSessionIO({
   metadataRequests = createMetadataRequestCoordinator(),
   sequences = { metadata: 0, preview: 0, pageDetail: 0 },
 }: InspectionSessionIODependencies) {
-  return createInspectionSessionIOCallbacks({
-    workspaceRef,
-    dispatch,
-    formatFunctions,
-    metadataRequests,
-    sequences,
-  });
+  const dependencies = { workspaceRef, dispatch, formatFunctions, metadataRequests, sequences };
+  const callbacks = createInspectionSessionIOCallbacks(dependencies);
+  const byProducer = new Map<string, typeof callbacks>();
+  // Every entry point is Session-addressed. Keep the selected producer in its
+  // callback closure across awaits, and share the existing request coordinator.
+  return Object.fromEntries(Object.entries(callbacks).map(([name, callback]) => [
+    name,
+    (...args: unknown[]) => {
+      const session = typeof args[0] === "string" ? getSessionState(workspaceRef.current, args[0]) : null;
+      const producer = session?.overview.worker;
+      if (!producer) return Reflect.apply(callback, undefined, args);
+      const key = JSON.stringify([producer.workerGroupId, producer.entryReference, producer.epochReference]);
+      let scoped = byProducer.get(key);
+      if (!scoped) {
+        scoped = createInspectionSessionIOCallbacks({
+          ...dependencies, formatFunctions: formatFunctions.forProvider(producer),
+        });
+        byProducer.set(key, scoped);
+      }
+      return Reflect.apply(scoped[name as keyof typeof scoped], undefined, args);
+    },
+  ])) as typeof callbacks;
 }
 
 export function useInspectionSessionIO({

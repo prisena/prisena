@@ -15,6 +15,7 @@ use prisena_format_plugin_host::contract::{
 };
 use prisena_format_plugin_host::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
+    ValidatedOperationSelection,
 };
 use prisena_format_plugin_host::{
     ExplicitInventoryProvider, HostCatalog, RecognitionOutcome, RecognitionRejectionCode,
@@ -227,16 +228,31 @@ impl FormatPluginRuntime {
         }
     }
 
-    pub(crate) fn acquire_operation(
+    pub(crate) fn select_operation(
         &self,
         operation_key: &str,
+        worker_group_id: Option<&str>,
+    ) -> Result<ValidatedOperationSelection, String> {
+        let supervisor = self
+            .supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+        match worker_group_id {
+            Some(provider) => supervisor.resolve_operation_for_provider(provider, operation_key),
+            None => supervisor.resolve_operation(operation_key),
+        }
+        .map_err(availability_error)
+    }
+
+    pub(crate) fn acquire_operation(
+        &self,
+        selection: &ValidatedOperationSelection,
         owner: &str,
     ) -> Result<ReadyWorker, String> {
         let supervisor = self
             .supervisor()
             .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
         let request = supervisor
-            .begin_operation_request(operation_key, owner)
+            .begin_validated_operation_request(selection, owner)
             .map_err(availability_error)?;
         supervisor
             .wait_for_request(&request)
@@ -314,6 +330,8 @@ fn availability_error(error: AvailabilityError) -> String {
         AvailabilityErrorCode::RootUnavailable => "formatCapabilityDirectoryUnavailable",
         AvailabilityErrorCode::UnknownEntry => "formatCapabilityEntryUnknown",
         AvailabilityErrorCode::UnknownFunction => "formatPluginOperationUnavailable",
+        AvailabilityErrorCode::AmbiguousProvider => "formatPluginProviderAmbiguous",
+        AvailabilityErrorCode::SelectionMismatch => "formatPluginProviderSelectionMismatch",
         AvailabilityErrorCode::Unavailable => "formatPluginWorkerUnavailable",
         AvailabilityErrorCode::Canceled => "formatPluginAvailabilityRequestCanceled",
         AvailabilityErrorCode::StaleStateRevision => "formatCapabilityStateRevisionStale",

@@ -285,7 +285,12 @@ function LostSessionBanner({ session }: { session: InspectionSessionBinding }) {
   const formatCapabilities = useFormatCapabilities();
   const presentation = session.tab.presentation;
   if (presentation.state !== "lost") return null;
-  const open = formatCapabilities
+  const producer = session.data.overview?.worker;
+  // Reopen may start the same provider's new epoch; retained reads keep the old epoch fence.
+  const reopenCapabilities = producer
+    ? formatCapabilities.forProvider({ workerGroupId: producer.workerGroupId })
+    : formatCapabilities;
+  const open = reopenCapabilities
     .projectRoute(overviewFileRoute(session.data.targetKind))
     .required.callability;
   const reopenable = isRequestableCallability(open);

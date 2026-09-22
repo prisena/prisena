@@ -573,7 +573,9 @@ export interface AdmittedCapabilityDirectory {
   readonly rootRejection: CapabilityAdmissionRejection | null;
   /** Trusted inventory order, never re-sorted. */
   readonly workers: readonly AdmittedWorkerEntry[];
-  /** The one entry that owns each declared Function; rejected owners are excluded. */
+  /** Every admitted producer; a Function name alone may be ambiguous. */
+  readonly ownersByFunction: ReadonlyMap<FormatFunctionId, readonly string[]>;
+  /** Compatibility projection containing only unambiguous Functions. */
   readonly ownerByFunction: ReadonlyMap<FormatFunctionId, string>;
 }
 
@@ -704,36 +706,36 @@ export function admitFormatCapabilityDirectory(
     admitWorker(entry, implementationsByEntry.get(entry.entryReference) ?? [])
   ));
 
-  // Never aggregate providers: two entries claiming one Function fail together.
+  // ADR-0151's first provider-identity slice admits competing Parquet
+  // implementations only; other development formats keep their existing gate.
   const claims = new Map<FormatFunctionId, string[]>();
-  for (const worker of workers) {
-    for (const id of worker.functionIds) {
-      const owners = claims.get(id) ?? [];
-      owners.push(worker.entry.entryReference);
-      claims.set(id, owners);
-    }
+  for (const worker of workers) for (const id of worker.functionIds) {
+    claims.set(id, [...(claims.get(id) ?? []), worker.entry.entryReference]);
   }
-  const duplicated = new Set<string>();
-  for (const owners of claims.values()) {
-    if (owners.length > 1) for (const owner of owners) duplicated.add(owner);
-  }
-  if (duplicated.size > 0) {
-    workers = workers.map((worker) => (
-      duplicated.has(worker.entry.entryReference)
-        ? rejectWorker(worker.entry, "duplicateFunctionOwner")
-        : worker
-    ));
-  }
+  const duplicated = new Set([...claims].flatMap(([id, owners]) => (
+    !id.startsWith("parquet.") && owners.length > 1 ? owners : []
+  )));
+  workers = workers.map((worker) => duplicated.has(worker.entry.entryReference)
+    ? rejectWorker(worker.entry, "duplicateFunctionOwner") : worker);
 
-  const ownerByFunction = new Map<FormatFunctionId, string>();
+  const ownersByFunction = new Map<FormatFunctionId, readonly string[]>();
   for (const worker of workers) {
     if (worker.rejection !== null) continue;
-    for (const id of worker.functionIds) ownerByFunction.set(id, worker.entry.entryReference);
+    for (const id of worker.functionIds) {
+      ownersByFunction.set(id, Object.freeze([
+        ...(ownersByFunction.get(id) ?? []), worker.entry.entryReference,
+      ]));
+    }
+  }
+  const ownerByFunction = new Map<FormatFunctionId, string>();
+  for (const [id, owners] of ownersByFunction) {
+    if (owners.length === 1) ownerByFunction.set(id, owners[0]!);
   }
   return Object.freeze({
     directory,
     rootRejection,
     workers: Object.freeze(workers),
     ownerByFunction,
+    ownersByFunction,
   });
 }

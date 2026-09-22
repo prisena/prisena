@@ -27,6 +27,7 @@ export async function executeSessionQuery(
   const tab = getTabState(workspaceRef.current, tabId);
   if (!session || !sessionIsLive(session) || tab?.kind !== "file" || tab.sessionId !== sessionId) return "closed";
   const overview = session.overview;
+  if (overview.worker) formatFunctions = formatFunctions.forProvider(overview.worker);
   if (overview.targetKind === "parquetFile" || overview.targetKind === "paimonTable") {
     const action = formatFunctions.projectQuery(overview.targetKind);
     if (action.kind !== "function") return "unavailable";

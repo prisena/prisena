@@ -1,3 +1,4 @@
+import { FormatProviderScope } from "../../formats/frontend/context";
 import {
   createContext,
   useContext,
@@ -135,7 +136,7 @@ export function WorkbenchPaneProjectionProvider({
   if (!value) return null;
   return (
     <WorkbenchPaneContext.Provider value={value}>
-      {children}
+      <FormatProviderScope provider={pane?.activeSession?.data.overview?.worker}>{children}</FormatProviderScope>
     </WorkbenchPaneContext.Provider>
   );
 }

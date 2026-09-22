@@ -146,6 +146,7 @@ describe("Worker Job protocol primitives", () => {
   test("claims a result by fetching, decoding and acknowledging, and discards what the decoder refuses", async () => {
     const { calls, transport } = scripted({
       fetch_format_job_result: [{
+        workerJobId: "worker-job-1",
         privatePayloadJson: '{"rows":["native"]}',
         publishesSession: true,
       }],
@@ -179,8 +180,9 @@ describe("Worker Job protocol primitives", () => {
   test("rejects malformed host envelopes and keeps the Query Run envelope beside the private result", async () => {
     const { transport } = scripted({
       fetch_format_job_result: [
-        { privatePayloadJson: "not json", publishesSession: false },
-        { privatePayloadJson: "{}", publishesSession: false, extra: 1 },
+        { workerJobId: "job-1", privatePayloadJson: "not json", publishesSession: false },
+        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, extra: 1 },
+        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, queryRun: { runId: "job-1" } },
         { privatePayloadJson: "{}", publishesSession: false, queryRun: { runId: "job-1" } },
       ],
       acknowledge_format_job_result: [{ disposition: "claimed", attachment: { sessionHandle: "session-handle-1" } }],
@@ -188,6 +190,7 @@ describe("Worker Job protocol primitives", () => {
     await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("not JSON");
     await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("unknown fields");
     expect((await fetchFormatJobResult("job-1", transport))?.queryRun).toEqual({ runId: "job-1" });
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("incomplete");
     await expect(acknowledgeFormatJobResult("job-1", transport)).rejects.toThrow("incomplete");
   });
 
