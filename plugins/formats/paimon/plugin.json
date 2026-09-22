@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/paimon.ts",
     "moduleExport": "paimonFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/paimon.ts",
+    "moduleExport": "paimonGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-paimon",
     "queryFeature": "query",

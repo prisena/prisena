@@ -9,12 +9,12 @@
   scoped private Parquet hydration and lifecycle services. Their Preview,
   Quick Look, Introspect, action binding, Section, Quick Access and SQL policy
   are module-owned. Paimon and Iceberg still use typed adapters over host-owned
-  hydration. Parquet, Avro, CSV, Iceberg and Delta have generated Generator
-  contributions; table writers reuse private Parquet options without
+  hydration. All six Rust writers have generated Generator contributions;
+  table writers reuse private Parquet options without
   registering the standalone writer. Thirteen selected-bundle profiles include
   Delta/Hudi-only inspection, private child retention and unrelated standalone
   exclusion. Shared typed state/action composition, remaining policy switches,
-  Paimon Generator options, native/Browser Mock adapters, native acceptance,
+  inactive Generator draft slots, native/Browser Mock adapters, native acceptance,
   unknown-format extension proof and V4 receipts remain incomplete. The
   Parquet-only default and native authority/lifetime contracts are unchanged.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.

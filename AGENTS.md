@@ -69,8 +69,8 @@ source repository.
   retained root/page/raw requests and member read plans, and use the common
   scoped Parquet hydration service independently of standalone Parquet.
   Paimon/Iceberg still use temporary typed adapters over host-owned hydration.
-  Parquet, Avro, CSV, Iceberg and Delta have generated Generator option
-  contributions; Paimon's options remain shared. Shared typed state/actions,
+  All six Rust writers have generated, independently selected Generator option
+  contributions. Shared typed state/actions and inactive Generator draft slots,
   remaining policy switches, native/Browser Mock adapters and private-child
   composition still require migration. Thirteen selected-bundle profiles cover
   default and development variants; they are not native acceptance.
