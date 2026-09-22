@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useI18n } from "../../i18n";
 import {
-  BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
   BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PARQUET,
   BUILD_QUERY, isBuiltInspectionFormat,
 } from "../../buildSelection";
@@ -27,9 +27,6 @@ import type {
   HudiTableRoute,
   AvroFileEvidence,
   AvroInspectorData,
-  CsvFileRoute,
-  CsvInspectorActions,
-  CsvInspectorData,
   OrcFileEvidence,
   OrcFileRoute,
   OrcInspectorData,
@@ -60,7 +57,6 @@ import {
   parquetArenaReads,
 } from "../parquet/ParquetFileRouteView";
 import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
-import { csvQuickLookSubject } from "../csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
 import { icebergQuickLookSubject } from "../iceberg/quickLookIceberg";
@@ -93,7 +89,6 @@ import {
   AvroStoredPayloadView,
   AvroStructureView,
 } from "../avro/AvroStructureViews";
-import { CsvStructureView } from "../csv/CsvStructureViews";
 import {
   IcebergAccountRoutePage,
   IcebergFileIdentityPage,
@@ -413,15 +408,8 @@ function SessionRouteView({
   if (data.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no File renderer");
   }
-  if (
-    BUILD_FORMAT_CSV
-    && data.targetKind === "csvFile"
-    && actions.targetKind === "csvFile"
-    && route.file.kind === "csvFile"
-  ) {
-    return (
-      <CsvRouteView ui={ui} data={data} actions={actions} route={route.file.page} />
-    );
+  if (data.targetKind === "csvFile") {
+    throw new Error("Selected CSV frontend has no File renderer");
   }
   return null;
 }
@@ -532,37 +520,6 @@ function FormatFunctionUnavailable({
   );
 }
 
-
-/**
- * CSV's two pages.
- *
- * Its picture opens nothing — `csv-standard-v1` declares no node beneath the
- * file — so the host is given no drill and the card states the absence.
- */
-function CsvRouteView({
-  ui,
-  data,
-  actions,
-  route,
-}: {
-  ui: InspectionSessionBinding["ui"];
-  data: CsvInspectorData;
-  actions: CsvInspectorActions;
-  route: CsvFileRoute;
-}) {
-  const picture = useQuickLookPicture({
-    subject: csvQuickLookSubject(route),
-    quickLook: data.quickLook,
-    actions,
-    expanded: ui.quickLookExpanded,
-    hoverKey: ui.quickLookHover,
-  });
-  return (
-    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
-      <CsvStructureView data={data} route={route} picture={picture} />
-    </StructureRoutePage>
-  );
-}
 
 function HudiRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: {
   session: InspectionSessionBinding;
@@ -1015,6 +972,9 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   if (data.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no SQL completion projection");
   }
+  if (data.targetKind === "csvFile") {
+    throw new Error("Selected CSV frontend has no SQL completion projection");
+  }
   if (data.targetKind === "parquetFile") {
     return sqlCompletionFields(data.overview?.schema ?? []);
   }
@@ -1028,7 +988,6 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
         .map((field) => field.name)
       : [];
   }
-  if (data.targetKind === "csvFile") return data.overview?.fields ?? [];
   return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)
     .filter((name): name is string => Boolean(name)) ?? [] : [];

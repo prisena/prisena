@@ -16,7 +16,6 @@ import { quickLookKey } from "../api/quickLookDecode";
 // Route-to-subject mapping is each format adapter's, and a second copy of it
 // here would let the key this module requests drift from the key the page
 // looks up — which reads as a picture that never arrives (ADR-0087).
-import { csvQuickLookSubject } from "../components/csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
 import { icebergQuickLookSubject } from "../components/iceberg/quickLookIceberg";
@@ -446,12 +445,6 @@ function createInspectionSessionIOCallbacks({
     // Standalone ORC and Avro are handled by their module hooks above. A
     // member file is addressed by the table's Route, so it never lands in a
     // standalone adapter and keeps its owning table's private Function boundary.
-    if (BUILD_FORMAT_CSV && route.root === "file" && route.file.kind === "csvFile") {
-      return loadQuickLook(
-        sessionId,
-        { subject: csvQuickLookSubject(route.file.page), detail: "folded" },
-      );
-    }
     const page = addressedParquetPage(route);
     if (!page) return Promise.resolve();
     const subject = parquetQuickLookSubject(page);
@@ -1213,6 +1206,9 @@ function createInspectionSessionIOCallbacks({
   const selectedAvroIO = (BUILD_FORMAT_AVRO
     ? bundledFormatFrontendModule("avroFile").createSessionIO?.(formatIORuntime)
     : undefined) as AvroSessionIO | undefined;
+  const selectedCsvIO = BUILD_FORMAT_CSV
+    ? bundledFormatFrontendModule("csvFile").createSessionIO?.(formatIORuntime)
+    : undefined;
 
   const findPaimonDataFileIdentityPage = (
     sessionId: string,
@@ -1254,6 +1250,18 @@ function createInspectionSessionIOCallbacks({
       );
     }
     return selectedAvroIO;
+  };
+
+  const standaloneCsvIOFor = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "csvFile") return null;
+    if (!selectedCsvIO) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        "Selected CSV frontend has no Session I/O contribution",
+      );
+    }
+    return selectedCsvIO;
   };
 
   const loadOrcSchemaPage = async (
@@ -2144,6 +2152,12 @@ function createInspectionSessionIOCallbacks({
       let tablePhysicalKind = (paimonPhysical ?? icebergPhysical)?.kind;
       if (resolvedPaimonChildFormat === "orc") tablePhysicalKind = "orcFile";
       else if (resolvedPaimonChildFormat === "avro") tablePhysicalKind = "avroFile";
+      if (targetKind === "csvFile" && !previewModule?.readPreview) {
+        throw new FormatFrontendError(
+          "incompleteModuleOwnership",
+          "Selected CSV frontend has no Preview reader",
+        );
+      }
       const data = previewModule?.readPreview && route.root === "file"
         ? await previewModule.readPreview({
             sessionId,
@@ -2168,13 +2182,7 @@ function createInspectionSessionIOCallbacks({
               INLINE_PREVIEW_PAGE_SIZE,
               fileReference,
             )
-          : targetKind === "csvFile"
-            ? await inspectorApi.previewCsvData(
-                sessionId,
-                offset,
-                INLINE_PREVIEW_PAGE_SIZE,
-              )
-            : fileReference && scope.kind === "file" && targetKind === "paimonTable"
+          : fileReference && scope.kind === "file" && targetKind === "paimonTable"
               ? await inspectorApi.previewPaimonFileRows(
                   sessionId,
                   fileReference,
@@ -2291,6 +2299,11 @@ function createInspectionSessionIOCallbacks({
     }
     if (route.file.kind === "avroFile") {
       const standalone = standaloneAvroIOFor(sessionId);
+      if (standalone) await standalone.ensureRouteData(sessionId, route);
+      return;
+    }
+    if (route.file.kind === "csvFile") {
+      const standalone = standaloneCsvIOFor(sessionId);
       if (standalone) await standalone.ensureRouteData(sessionId, route);
       return;
     }
@@ -2848,12 +2861,8 @@ function createInspectionSessionIOCallbacks({
       return;
     }
     if (targetKind === "csvFile") {
-      // A CSV Session fills no structure windows, so it never reaches
-      // `ensureRouteData` — and the opening Route's account is the one that
-      // states why this format has no picture. Asked for here rather than left
-      // to the page's mount, so the two asks stay in the same order for every
-      // format: the Route first, the page only for what the Route never saw.
-      await ensureQuickLook(sessionId, route);
+      const standalone = standaloneCsvIOFor(sessionId);
+      if (standalone) await standalone.initializeSession(sessionId, route);
       return;
     }
   };

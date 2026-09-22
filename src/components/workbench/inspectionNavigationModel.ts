@@ -13,7 +13,6 @@ import type {
   ParquetPage,
 } from "../../types";
 import {
-  csvRoute,
   inspectionRouteKey,
   icebergRoute,
   deltaRoute,
@@ -138,6 +137,7 @@ export interface InspectionNavigationLabels {
   avroHeader: string;
   avroBlocks: string;
   avroBlock(ordinal: number): string;
+  csvContract: string;
   manifestRange(start: number, end: number): string;
   entryRange(start: number, end: number): string;
 }
@@ -230,6 +230,7 @@ export function projectInspectionNavigation(
     && (
       session.data.targetKind === "orcFile"
       || session.data.targetKind === "avroFile"
+      || session.data.targetKind === "csvFile"
       || session.data.targetKind === "paimonTable"
     )
   ) {
@@ -241,9 +242,7 @@ export function projectInspectionNavigation(
       ? projectDeltaFile(session, labels)
     : BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable"
       ? projectHudiFileDeep(session, labels)
-    : session.data.targetKind === "csvFile"
-          ? projectCsvFile(labels)
-          : unsupportedFormatNavigation(session.data.targetKind));
+    : unsupportedFormatNavigation(session.data.targetKind));
   const navigation = [
     file,
     // Beside the file rather than under it: the Revision is a fact about the
@@ -1020,19 +1019,6 @@ function icebergMemberNavigation(
     ];
   }
   return [];
-}
-
-function projectCsvFile(labels: InspectionNavigationLabels): InspectionNavigationNode {
-  return {
-    id: "file",
-    label: labels.fileOverview,
-    route: { root: "file", file: csvRoute({ page: "overview" }) },
-    children: [leaf(
-      "csv-contract",
-      "Read Contract",
-      { root: "file", file: csvRoute({ page: "contract" }) },
-    )],
-  };
 }
 
 function chain(nodes: InspectionNavigationNode[]): InspectionNavigationNode[] {

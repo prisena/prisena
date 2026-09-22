@@ -19,6 +19,7 @@ const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|Brow
 const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\/)/;
 const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|avro|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:avro|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonAvroFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
+const nonCsvFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|avro|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 // Step 4 still composes these Parquet helpers through shared Workbench code.
 // Keep the allowance exact: the ORC profile must not acquire the standalone
 // Parquet module, generator, or any additional Parquet implementation source.
@@ -40,6 +41,7 @@ const avroSharedParquetTransition = new Set([
   "src/formats/frontend/parquetActions.ts",
   "src/formats/frontend/parquetSessionIO.ts",
 ]);
+const csvSharedParquetTransition = new Set(avroSharedParquetTransition);
 
 const standaloneAvroSources = Object.freeze([
   "src/formats/frontend/avro.ts",
@@ -49,11 +51,19 @@ const standaloneAvroSources = Object.freeze([
   "src/formats/frontend/avroSessionIO.ts",
   "src/components/avro/AvroFileRouteView.tsx",
 ]);
+const standaloneCsvSources = Object.freeze([
+  "src/formats/frontend/csv.ts",
+  "src/formats/frontend/csvNavigation.ts",
+  "src/formats/frontend/csvOutline.ts",
+  "src/formats/frontend/csvBreadcrumbs.ts",
+  "src/formats/frontend/csvSessionIO.ts",
+  "src/components/csv/CsvFileRouteView.tsx",
+]);
 
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "orc" | "avro" | "paimon";
+  format: "parquet" | "orc" | "avro" | "csv" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -133,7 +143,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       ? nonOrcFormatRoot
       : profile.format === "avro"
         ? nonAvroFormatRoot
-        : unselectedFormatRoot;
+        : profile.format === "csv"
+          ? nonCsvFormatRoot
+          : unselectedFormatRoot;
   const unwanted = [...rendered]
     .filter(([source, bytes]) => (
       bytes > 0
@@ -141,6 +153,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       && !provenanceOnly.has(source)
       && !(profile.format === "orc" && orcSharedParquetTransition.has(source))
       && !(profile.format === "avro" && avroSharedParquetTransition.has(source))
+      && !(profile.format === "csv" && csvSharedParquetTransition.has(source))
     ))
     .map(([source, bytes]) => `${source} (${bytes} bytes)`);
   assert.deepEqual(unwanted, [], `${profile.name}: unselected format code entered the bundle`);
@@ -164,6 +177,12 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
             ...standaloneAvroSources,
             "src/components/avro/AvroStructureViews.tsx",
             "src/components/avro/quickLookAvro.ts",
+          ]
+      : profile.format === "csv"
+        ? [
+            ...standaloneCsvSources,
+            "src/components/csv/CsvStructureViews.tsx",
+            "src/components/csv/quickLookCsv.ts",
           ]
       : [
           "src/formats/frontend/paimon.ts",
@@ -195,6 +214,15 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       );
     }
   }
+  if (profile.format !== "csv") {
+    for (const source of standaloneCsvSources) {
+      assert.equal(
+        rendered.get(source) ?? 0,
+        0,
+        `${profile.name}: unselected standalone CSV source ${source} was rendered`,
+      );
+    }
+  }
   if (profile.format !== "parquet") {
     assert.equal(
       rendered.get("src/formats/generator/parquet.ts") ?? 0,
@@ -213,6 +241,19 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       rendered.get(avroGeneratorSource) ?? 0,
       0,
       `${profile.name}: unselected Avro Generator contribution was rendered`,
+    );
+  }
+  const csvGeneratorSource = "src/formats/generator/csv.ts";
+  if (profile.format === "csv" && profile.generate) {
+    assert(
+      (rendered.get(csvGeneratorSource) ?? 0) > 0,
+      `${profile.name}: selected CSV Generator contribution was removed`,
+    );
+  } else {
+    assert.equal(
+      rendered.get(csvGeneratorSource) ?? 0,
+      0,
+      `${profile.name}: unselected CSV Generator contribution was rendered`,
     );
   }
 
@@ -234,6 +275,8 @@ async function main(): Promise<void> {
     const orcConfig = join(outputRoot, "orc-inspect.json");
     const avroConfig = join(outputRoot, "avro-inspect.json");
     const avroGenerateConfig = join(outputRoot, "avro-generate.json");
+    const csvConfig = join(outputRoot, "csv-inspect.json");
+    const csvGenerateConfig = join(outputRoot, "csv-generate.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -257,6 +300,18 @@ async function main(): Promise<void> {
       formats: ["avro"],
       query: false,
       generate: ["avro"],
+    }));
+    await writeFile(csvConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["csv"],
+      query: true,
+      generate: [],
+    }));
+    await writeFile(csvGenerateConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["csv"],
+      query: false,
+      generate: ["csv"],
     }));
     const profiles: Profile[] = [
       {
@@ -283,6 +338,20 @@ async function main(): Promise<void> {
         name: "avro-generate",
         configPath: avroGenerateConfig,
         format: "avro",
+        query: false,
+        generate: true,
+      },
+      {
+        name: "csv-inspect",
+        configPath: csvConfig,
+        format: "csv",
+        query: true,
+        generate: false,
+      },
+      {
+        name: "csv-generate",
+        configPath: csvGenerateConfig,
+        format: "csv",
         query: false,
         generate: true,
       },

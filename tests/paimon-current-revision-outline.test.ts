@@ -170,6 +170,7 @@ const labels: InspectionNavigationLabels = {
   avroHeader: "Header",
   avroBlocks: "Data Blocks",
   avroBlock: (block) => `Data Block ${block}`,
+  csvContract: "CSV read contract",
   iceberg: {
     boundSnapshot: "Bound Snapshot",
     schema: "Selected Schema",

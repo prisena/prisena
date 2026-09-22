@@ -1,6 +1,7 @@
 import type { MessageKey } from "../i18n";
 import type {
   GenerationAvroOptions,
+  GenerationCsvOptions,
   GenerationFormat,
   GenerationFormatOptions,
   GenerationParquetOptions,
@@ -16,11 +17,12 @@ export type { GenerationOptionField } from "../formats/generator/types";
 
 const parquetGenerator = bundledFormatGeneratorContribution("parquet");
 const avroGenerator = bundledFormatGeneratorContribution("avro");
+const csvGenerator = bundledFormatGeneratorContribution("csv");
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
   parquet: parquetGenerator?.label ?? "generator.formatParquet",
   avro: avroGenerator?.label ?? "generator.formatAvro",
-  csv: "generator.formatCsv",
+  csv: csvGenerator?.label ?? "generator.formatCsv",
   paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta",
 };
 
@@ -36,10 +38,17 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
   const selectedAvro = (): GenerationAvroOptions => (
     avroGenerator?.createDefaultOptions() ?? avro()
   );
+  const csv = (): GenerationCsvOptions => ({
+    lineEnding: "crlf",
+    quoteStyle: "necessary",
+  });
+  const selectedCsv = (): GenerationCsvOptions => (
+    csvGenerator?.createDefaultOptions() ?? csv()
+  );
   return {
     parquet: selectedParquet(),
     avro: selectedAvro(),
-    csv: { lineEnding: "crlf", quoteStyle: "necessary" },
+    csv: selectedCsv(),
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
     iceberg: { dataFileRows: 65536, parquet: selectedParquet() },
     delta: { dataFileRows: 65536, parquet: selectedParquet() },
@@ -76,15 +85,22 @@ const avroFields: readonly GenerationOptionField[] = [
     ["zstandard", "generator.options.zstd"],
   ]),
 ];
+const csvFields: readonly GenerationOptionField[] = [
+  choiceField("lineEnding", "generator.options.lineEnding", [
+    ["lf", "generator.options.lf"],
+    ["crlf", "generator.options.crlf"],
+  ]),
+  choiceField("quoteStyle", "generator.options.quoteStyle", [
+    ["necessary", "generator.options.quoteNecessary"],
+    ["always", "generator.options.quoteAlways"],
+  ]),
+];
 
 /** Only these statically declared native options can be edited or projected. */
 export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly GenerationOptionField[]> = {
   parquet: parquetGenerator?.fields ?? parquetFields,
   avro: avroGenerator?.fields ?? avroFields,
-  csv: [
-    choiceField("lineEnding", "generator.options.lineEnding", [["lf", "generator.options.lf"], ["crlf", "generator.options.crlf"]]),
-    choiceField("quoteStyle", "generator.options.quoteStyle", [["necessary", "generator.options.quoteNecessary"], ["always", "generator.options.quoteAlways"]]),
-  ],
+  csv: csvGenerator?.fields ?? csvFields,
   paimon: [
     numberField("targetFileMiB", "generator.options.targetFileMiB", 1, 256),
     numberField("parquetBufferMiB", "generator.options.parquetBufferMiB", 1, 128),
@@ -99,7 +115,7 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
 export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
   parquet: parquetGenerator?.note ?? "generator.options.parquetNote",
   avro: avroGenerator?.note ?? "generator.options.avroNote",
-  csv: "generator.options.csvNote",
+  csv: csvGenerator?.note ?? "generator.options.csvNote",
   paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote",
 };
 
@@ -161,6 +177,11 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
       }
     } else if (format === "avro" && avroGenerator) {
       problems.push(...avroGenerator.validate(options.avro).map((problem) => ({
+        format,
+        ...problem,
+      })));
+    } else if (format === "csv" && csvGenerator) {
+      problems.push(...csvGenerator.validate(options.csv).map((problem) => ({
         format,
         ...problem,
       })));

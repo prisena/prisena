@@ -297,14 +297,7 @@ export function projectSessionState(
   } else if (session.overview.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no Session data projector");
   } else if (session.overview.targetKind === "csvFile") {
-    data = {
-      targetKind: "csvFile",
-      overview: session.overview,
-      quickLook,
-      preview,
-      pageDetail: null,
-      query,
-    };
+    throw new Error("Selected CSV frontend has no Session data projector");
   } else if (session.overview.targetKind === "icebergTable") {
     const icebergPage = tab.route.root === "file"
       && tab.route.file.kind === "icebergTable"

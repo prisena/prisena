@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/csv.ts",
     "moduleExport": "csvFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/csv.ts",
+    "moduleExport": "csvGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-csv",
     "queryFeature": "query",

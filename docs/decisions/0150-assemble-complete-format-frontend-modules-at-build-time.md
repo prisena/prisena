@@ -39,7 +39,13 @@
   admission no longer enumerate Avro. Remaining Avro conditions are explicit
   missing-contribution failures, generated/static composition, or table-owned
   private-child adapters; broader shared/private-child cleanup remains in
-  migration.
+  migration. Standalone CSV has now crossed the same complete frontend seam in
+  one pass: File rendering, Session data, Preview/Quick Look, navigation,
+  Outline, Breadcrumb, no-structure Session initialization, typed actions,
+  Section/Quick Access/SQL policy and its Generator contribution are
+  module-owned. Separate CSV inspect and generate profiles prove exclusion from
+  every other selected build. CSV remains a development format and is not in
+  the default product selection.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

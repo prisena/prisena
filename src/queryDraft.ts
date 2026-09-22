@@ -1,6 +1,5 @@
 import type { FileOverview } from "./types";
 import { bundledFormatFrontendModule } from "./formats/frontend";
-import { defaultQueryForColumns } from "./queryDraftBase";
 
 export {
   defaultQueryForColumns,
@@ -28,6 +27,8 @@ export function defaultQueryForOverview(overview: FileOverview): string {
   if (overview.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no initial Query draft");
   }
-  if (overview.targetKind === "csvFile") return defaultQueryForColumns(overview.fields);
+  if (overview.targetKind === "csvFile") {
+    throw new Error("Selected CSV frontend has no initial Query draft");
+  }
   return "SELECT\n  *\nFROM data";
 }

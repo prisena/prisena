@@ -46,6 +46,19 @@ describe("format-specific Generator options", () => {
       .toEqual([]);
   });
 
+  test("uses the build-selected CSV Generator contribution", () => {
+    const contribution = bundledFormatGeneratorContribution("csv");
+    expect(contribution?.format).toBe("csv");
+    expect(contribution?.fields).toBe(GENERATION_OPTION_FIELDS.csv);
+    expect(contribution?.label).toBe(GENERATION_FORMAT_LABELS.csv);
+    expect(contribution?.note).toBe(GENERATION_OPTION_NOTES.csv);
+    expect(contribution?.createDefaultOptions()).toEqual(
+      createDefaultGenerationFormatOptions().csv,
+    );
+    expect(contribution?.validate({ lineEnding: "lf", quoteStyle: "always" }))
+      .toEqual([]);
+  });
+
   test("standalone, Iceberg and Delta Parquet options are independent objects", () => {
     const options = createDefaultGenerationFormatOptions();
     options.iceberg.parquet.rowGroupRows = 128;
