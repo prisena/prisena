@@ -1,3 +1,4 @@
+import { FormatProviderScope } from "../../formats/frontend/context";
 import {
   createContext,
   memo,
@@ -519,7 +520,9 @@ function InspectorWorkbenchLayout({
           viewResetKey={(view) => view === "workspaceExplorer"
             ? workspaceRoot?.rootId ?? "no-root"
             : sessionPresentationResetKey(activeSession)}
-          renderView={(view) => {
+          renderView={(view) => (
+            <FormatProviderScope provider={view === "workspaceExplorer" ? null : activeSession?.data.overview?.worker}>
+            {(() => {
             if (view === "workspaceExplorer") {
               return (
                 <WorkspaceExplorer
@@ -562,7 +565,9 @@ function InspectorWorkbenchLayout({
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "runResult") return <RunResultToolView />;
             return assertNeverWorkbenchView(view);
-          }}
+            })()}
+            </FormatProviderScope>
+          )}
           renderViewActions={(view) => {
             return view === "workspaceExplorer" ? (
               <>

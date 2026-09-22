@@ -233,13 +233,73 @@ export function createInspectionSessionIO({
   metadataRequests = createMetadataRequestCoordinator(),
   sequences = { metadata: 0, preview: 0, pageDetail: 0 },
 }: InspectionSessionIODependencies) {
-  return createInspectionSessionIOCallbacks({
-    workspaceRef,
-    dispatch,
-    formatFunctions,
-    metadataRequests,
-    sequences,
-  });
+  const dependencies = { workspaceRef, dispatch, formatFunctions, metadataRequests, sequences };
+  const callbacks = createInspectionSessionIOCallbacks(dependencies);
+  type Callbacks = typeof callbacks;
+  const byProducer = new Map<string, { binding: string; callbacks: Callbacks }>();
+
+  function forSession(sessionId: string): Callbacks {
+    const producer = getSessionState(workspaceRef.current, sessionId)?.overview.worker;
+    if (!producer) return callbacks;
+    const binding = JSON.stringify([producer.entryReference, producer.epochReference]);
+    let scoped = byProducer.get(producer.workerGroupId);
+    if (!scoped || scoped.binding !== binding) {
+      scoped = {
+        binding,
+        callbacks: createInspectionSessionIOCallbacks({
+          ...dependencies, formatFunctions: formatFunctions.forProvider(producer),
+        }),
+      };
+      // Keep one cached closure per admitted provider, not one for every retry
+      // epoch. An in-flight call retains the closure it already selected.
+      byProducer.set(producer.workerGroupId, scoped);
+    }
+    return scoped.callbacks;
+  }
+
+  function bind<Args extends unknown[], Result>(
+    select: (scoped: Callbacks) => (sessionId: string, ...args: Args) => Result,
+  ): (sessionId: string, ...args: Args) => Result {
+    return (sessionId, ...args) => select(forSession(sessionId))(sessionId, ...args);
+  }
+
+  return {
+    loadRowGroupPage: bind((scoped) => scoped.loadRowGroupPage),
+    loadColumnChunkPage: bind((scoped) => scoped.loadColumnChunkPage),
+    loadParquetPagePage: bind((scoped) => scoped.loadParquetPagePage),
+    loadParquetPageDetail: bind((scoped) => scoped.loadParquetPageDetail),
+    loadPreview: bind((scoped) => scoped.loadPreview),
+    ensureRouteData: bind((scoped) => scoped.ensureRouteData),
+    loadQuickLook: bind((scoped) => scoped.loadQuickLook),
+    loadManifestPage: bind((scoped) => scoped.loadManifestPage),
+    loadManifestEntryPage: bind((scoped) => scoped.loadManifestEntryPage),
+    loadPaimonCurrentRevisionRoot: bind((scoped) => scoped.loadPaimonCurrentRevisionRoot),
+    loadPaimonAccountPage: bind((scoped) => scoped.loadPaimonAccountPage),
+    findPaimonMetadataDestination: bind((scoped) => scoped.findPaimonMetadataDestination),
+    findPaimonDataFileIdentityPage: bind((scoped) => scoped.findPaimonDataFileIdentityPage),
+    findPaimonDataFileIdentityByFileReference: bind((scoped) => scoped.findPaimonDataFileIdentityByFileReference),
+    loadPaimonCurrentRevisionRawValue: bind((scoped) => scoped.loadPaimonCurrentRevisionRawValue),
+    loadPaimonCurrentRevisionText: bind((scoped) => scoped.loadPaimonCurrentRevisionText),
+    loadPaimonOutlineStructure: bind((scoped) => scoped.loadPaimonOutlineStructure),
+    loadIcebergRevisionRoot: bind((scoped) => scoped.loadIcebergRevisionRoot),
+    loadIcebergPage: bind((scoped) => scoped.loadIcebergPage),
+    loadIcebergRetainedValue: bind((scoped) => scoped.loadIcebergRetainedValue),
+    loadDeltaRevisionRoot: bind((scoped) => scoped.loadDeltaRevisionRoot),
+    loadDeltaPage: bind((scoped) => scoped.loadDeltaPage),
+    loadDeltaRetainedRaw: bind((scoped) => scoped.loadDeltaRetainedRaw),
+    loadHudiRevisionRoot: bind((scoped) => scoped.loadHudiRevisionRoot),
+    loadHudiPage: bind((scoped) => scoped.loadHudiPage),
+    loadHudiRaw: bind((scoped) => scoped.loadHudiRaw),
+    loadOrcSchemaPage: bind((scoped) => scoped.loadOrcSchemaPage),
+    loadOrcStripePage: bind((scoped) => scoped.loadOrcStripePage),
+    loadOrcColumnPage: bind((scoped) => scoped.loadOrcColumnPage),
+    loadOrcStreamPage: bind((scoped) => scoped.loadOrcStreamPage),
+    loadAvroSchemaPage: bind((scoped) => scoped.loadAvroSchemaPage),
+    loadAvroBlockPage: bind((scoped) => scoped.loadAvroBlockPage),
+    initializeSession: bind((scoped) => scoped.initializeSession),
+    introspectOrcStream: bind((scoped) => scoped.introspectOrcStream),
+    introspectAvroBlock: bind((scoped) => scoped.introspectAvroBlock),
+  } satisfies Callbacks;
 }
 
 export function useInspectionSessionIO({

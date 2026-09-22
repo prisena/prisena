@@ -557,7 +557,11 @@ fn validate_request(request: &WorkerStartupRequestV1, mode: &str) -> io::Result<
                     "parquet.writer",
                     "shared.query-engine",
                 ],
-                "test.parquet.worker",
+                if mode.contains("parquet-alternate") {
+                    "test.parquet.alternate"
+                } else {
+                    "test.parquet.worker"
+                },
             )
         };
     let expected_build_groups = vec![

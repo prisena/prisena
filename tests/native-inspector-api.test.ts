@@ -155,6 +155,7 @@ describe("native inspector data layer", () => {
     expect(host.calls[4]?.args).toEqual({
       request: {
         operationKey: "parquet.open.v1",
+        workerGroupId: "default-format-worker",
         openRequestId: "open-1",
         selection: { kind: "standaloneFile", rootId: "root-1", entryId: "entry-1" },
       },
@@ -175,6 +176,7 @@ describe("native inspector data layer", () => {
     expect(host.calls[expected]?.args).toEqual({
       request: {
         operationKey: "iceberg.open.v1",
+        workerGroupId: "default-format-worker",
         openRequestId: "open-iceberg",
         selection: { kind: "tableRootWithMetadata", rootId: "root-1", rootEntryId: "entry-5", metadataEntryId: "entry-3" },
       },
@@ -351,7 +353,7 @@ describe("native inspector data layer", () => {
     expect(picked.canceled).toBe(false);
     expect(picked.file?.sessionId).toBe("session-handle-0001");
     expect(host.calls[0]?.args).toEqual({
-      request: { openRequestId: "open-1", kind: "file", operationKeys: { parquet: "parquet.open.v1" } },
+      request: { openRequestId: "open-1", kind: "file", operationKeys: { parquet: "parquet.open.v1" }, workerGroupIds: { parquet: "default-format-worker" } },
     });
   });
 
@@ -396,7 +398,7 @@ describe("native inspector data layer", () => {
     const opened = await native.generator.openGeneratedTarget(started.jobId, "generated-output-1", "open-generated");
     expect(opened.sessionId).toBe("session-handle-0001");
     expect(host.calls.find((call) => call.command === "accept_published_generation_output")?.args).toEqual({
-      request: { operationKey: "parquet.open.v1", outputReference: "generated-output-1", openRequestId: "open-generated" },
+      request: { operationKey: "parquet.open.v1", workerGroupId: "default-format-worker", outputReference: "generated-output-1", openRequestId: "open-generated" },
     });
   });
 });
@@ -460,7 +462,7 @@ describe("native inspector data layer on an object-store Root", () => {
       targetRevisionId: "etag-0123456789abcdef01234567",
     });
     expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
-      request: { operationKey: "parquet.open.v1", openRequestId: "open-remote", selection: { kind: "standaloneFile", rootId: "root-2", entryId: "entry-10" } },
+      request: { operationKey: "parquet.open.v1", workerGroupId: "default-format-worker", openRequestId: "open-remote", selection: { kind: "standaloneFile", rootId: "root-2", entryId: "entry-10" } },
     });
     const again = await native.activateWorkspaceEntry("root-2", "entry-10", "focusOrOpen", "open-remote-2");
     expect(again.kind).toBe("existing");

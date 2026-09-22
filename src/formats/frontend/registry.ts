@@ -37,6 +37,7 @@ import {
   type FormatFrontendModule,
   type FormatFrontendRouteProjection,
   type FormatFunctionCallability,
+  type FormatProviderSelection,
   type ProjectedFormatFunction,
 } from "./types";
 
@@ -279,6 +280,7 @@ function unavailable(
 function deriveCallability(
   inputs: FormatCapabilityInputs,
   functionId: FormatFunctionId,
+  provider: FormatProviderSelection | null,
 ): { callability: FormatFunctionCallability; worker: AdmittedWorkerEntry | null } {
   if (inputs.fault !== null) {
     return { callability: unavailable("syncFault", null, inputs.fault.code), worker: null };
@@ -303,17 +305,25 @@ function deriveCallability(
   if (root.status === "stopping") {
     return { callability: unavailable("rootStopping", null, null), worker: null };
   }
-  const ownerReference = admitted.ownerByFunction.get(functionId);
-  const worker = admitted.workers.find((candidate) => (
-    ownerReference !== undefined
-      ? candidate.entry.entryReference === ownerReference
-      : candidate.entry.expectedFunctionIds.includes(functionId)
-        || candidate.entry.verifiedFunctionIds.includes(functionId)
-  )) ?? null;
+  const candidates = admitted.workers.filter((candidate) => (
+    (candidate.entry.expectedFunctionIds.includes(functionId)
+      || candidate.entry.verifiedFunctionIds.includes(functionId))
+    && (provider === null || (
+      candidate.entry.verifiedWorkerGroupId === provider.workerGroupId
+      && (provider.entryReference === undefined || candidate.entry.entryReference === provider.entryReference)
+    ))
+  ));
+  if (candidates.length > 1) {
+    return { callability: unavailable("workerRejected", null, "ambiguousProvider"), worker: null };
+  }
+  const worker = candidates[0] ?? null;
   if (worker === null) {
     return { callability: unavailable("notDeclared", null, null), worker: null };
   }
   const reference = worker.entry.entryReference;
+  if (provider?.epochReference !== undefined && worker.entry.epochReference !== provider.epochReference) {
+    return { callability: unavailable("workerFailed", reference, "workerEpochMismatch"), worker };
+  }
   if (worker.rejection !== null) {
     return { callability: unavailable("workerRejected", reference, worker.rejection.code), worker };
   }
@@ -375,13 +385,26 @@ class LiveFormatCapabilities implements FormatCapabilities {
   readonly #inputs: FormatCapabilityInputs;
   readonly #modules: FormatFrontendModuleMap;
   readonly #cache = new Map<FormatFunctionId, FormatCapabilityProjection>();
+  readonly #provider: FormatProviderSelection | null;
+  readonly #providerFacades = new Map<string, FormatCapabilities>();
 
-  constructor(inputs: FormatCapabilityInputs, modules: FormatFrontendModuleMap) {
+  constructor(inputs: FormatCapabilityInputs, modules: FormatFrontendModuleMap, provider: FormatProviderSelection | null = null) {
     this.phase = inputs.phase;
     this.directory = inputs.admitted?.directory ?? null;
     this.#inputs = inputs;
     this.#modules = modules;
+    this.#provider = provider === null ? null : Object.freeze({ ...provider });
     Object.freeze(this);
+  }
+
+  forProvider(provider: FormatProviderSelection): FormatCapabilities {
+    const key = JSON.stringify([provider.workerGroupId, provider.entryReference, provider.epochReference]);
+    let facade = this.#providerFacades.get(key);
+    if (facade === undefined) {
+      facade = new LiveFormatCapabilities(this.#inputs, this.#modules, provider);
+      this.#providerFacades.set(key, facade);
+    }
+    return facade;
   }
 
   capability(functionId: FormatFunctionId): FormatCapabilityProjection {
@@ -394,7 +417,7 @@ class LiveFormatCapabilities implements FormatCapabilities {
         `Unknown format function ${String(functionId)}`,
       );
     }
-    const { callability, worker } = deriveCallability(this.#inputs, functionId);
+    const { callability, worker } = deriveCallability(this.#inputs, functionId, this.#provider);
     const projection: FormatCapabilityProjection = Object.freeze({
       functionId,
       owner: entry.owner,

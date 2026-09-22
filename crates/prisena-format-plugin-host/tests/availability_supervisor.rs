@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use prisena_core::{
+    FormatJobTarget, FormatWorkerRegistry, LocalSourceSelection, PrivateFormatPayload,
+    ProcessWorkbenchRuntime, SelectedHostErrorCode,
+};
+use prisena_format_plugin_host::contract::grpc_wire::JobState;
 use prisena_format_plugin_host::contract::{
     ArtifactFileDeclarationV1, ArtifactFileRole, ArtifactIdentity, CoarseBuildGroup,
     CoarseBuildGroupKind, FormatContributionV1, FormatPackageManifestV1, FormatProviderV1,
@@ -11,13 +16,14 @@ use prisena_format_plugin_host::contract::{
     PACKAGE_SCHEMA_V1, PlatformIdentity, PluginInventoryV1, RecognitionCandidateKind,
     RecognitionRuleV1, RecognizerDeclarationV1, SelectedPackageV1, SelectedWorkerDeclarationV1,
     SelectedWorkerOperationV1, Sha256Digest, SourceMode, StartupAdmissionDiagnosticCode,
-    WorkerAvailabilityStatusV1, WorkerLaunchPolicyV1, WorkerRecoveryStateV1,
-    lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
-    managed_startup_contract_identity_v1,
+    WorkerAvailabilityStatusV1, WorkerJobSettingsV1, WorkerLaunchPolicyV1, WorkerOpenReadPolicyV1,
+    WorkerRecoveryStateV1, lifecycle_test_operation_catalog_v1,
+    lifecycle_test_peer_operation_catalog_v1, managed_startup_contract_identity_v1,
 };
 use prisena_format_plugin_host::{
     AvailabilityErrorCode, AvailabilitySupervisorConfig, ExplicitInventoryProvider,
-    FormatCapabilitySupervisor, HostCatalog, RecognitionOutcome, RecognitionRoot,
+    FormatCapabilitySupervisor, FrozenHostJobPolicy, HostCatalog, RecognitionOutcome,
+    RecognitionRoot,
 };
 use sha2::{Digest, Sha256};
 
@@ -77,6 +83,16 @@ fn paimon_worker(executable_name: &'static str, launch_policy: WorkerLaunchPolic
         generate_function_id: "paimon.generate",
         launch_policy,
         peer_catalog: true,
+    }
+}
+
+fn alternate_parquet_worker() -> WorkerSpec {
+    WorkerSpec {
+        entry_id: "parquet-alternate",
+        display_name: "Alternate Parquet Worker",
+        package_id: "test.parquet.alternate.package",
+        worker_group_id: "test.parquet.alternate",
+        ..parquet_worker("worker-parquet-alternate-good", WorkerLaunchPolicyV1::Lazy)
     }
 }
 
@@ -292,6 +308,492 @@ fn rewrite_inventory(root: &Path, rewrite: impl FnOnce(&mut PluginInventoryV1)) 
         serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     rewrite(&mut inventory);
     fs::write(path, serde_json::to_vec_pretty(&inventory).unwrap()).unwrap();
+}
+
+#[test]
+fn cold_source_acceptance_keeps_its_validated_provider_through_lazy_start_and_publication() {
+    let installed = install_inventory(
+        &[
+            parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy),
+            alternate_parquet_worker(),
+        ],
+        false,
+    );
+    let source_path = installed.root_path.join("cold.parquet");
+    fs::write(&source_path, b"PAR1cold source authority fixturePAR1").unwrap();
+    let supervisor = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    let selected_a = supervisor
+        .resolve_operation_for_provider("test.parquet.worker", "lifecycle.open")
+        .unwrap();
+    let selected_b = supervisor
+        .resolve_operation_for_provider("test.parquet.alternate", "lifecycle.open")
+        .unwrap();
+    let registry = Arc::new(FormatWorkerRegistry::default());
+    let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+    let workbench = process.create_workbench("window-cold-provider").unwrap();
+    let source_reference = workbench
+        .accept_local_source_qualified(
+            &selected_a,
+            "open-cold-a",
+            LocalSourceSelection::StandaloneFile(&source_path),
+        )
+        .unwrap();
+    let target = FormatJobTarget::Opening {
+        open_request_id: "open-cold-a".into(),
+    };
+    assert_eq!(
+        workbench
+            .accepted_operation_selection("lifecycle.open", &target)
+            .unwrap(),
+        Some(selected_a.clone())
+    );
+    assert!(registry.operation_descriptor("lifecycle.open").is_none());
+    assert!(supervisor.ready_connections().is_empty());
+    assert_eq!(workbench.ownership_snapshot().jobs, 0);
+    assert_eq!(workbench.ownership_snapshot().sessions, 0);
+
+    // This second accepted source is closed before either provider starts.
+    workbench
+        .accept_local_source_qualified(
+            &selected_a,
+            "open-cold-closed",
+            LocalSourceSelection::StandaloneFile(&source_path),
+        )
+        .unwrap();
+    let closed_target = FormatJobTarget::Opening {
+        open_request_id: "open-cold-closed".into(),
+    };
+    assert!(workbench.close_opening("open-cold-closed").unwrap());
+    supervisor.start();
+    wait_directory(&supervisor, |directory| {
+        directory
+            .workers
+            .iter()
+            .all(|worker| worker.status == WorkerAvailabilityStatusV1::NotStarted)
+    });
+
+    // Register B first: a bare operation-key lookup would incorrectly pick B.
+    let request_b = supervisor
+        .begin_validated_operation_request(&selected_b, "window-peer")
+        .unwrap();
+    let ready_b = supervisor.wait_for_request(&request_b).unwrap();
+    registry
+        .register_connection(
+            ready_b.worker_group_id.clone(),
+            ready_b.entry_reference.clone(),
+            ready_b.epoch_reference.clone(),
+            Arc::clone(&ready_b.connection),
+        )
+        .unwrap();
+    assert_eq!(
+        workbench
+            .operation_provider("lifecycle.open", &target)
+            .unwrap(),
+        selected_a.worker_group_id()
+    );
+    let frozen = workbench
+        .accepted_operation_selection("lifecycle.open", &target)
+        .unwrap()
+        .unwrap();
+    assert_eq!(frozen, selected_a);
+    let policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        workbench
+            .prepare_job(
+                "lifecycle.open",
+                &target,
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                policy,
+            )
+            .unwrap_err()
+            .code,
+        SelectedHostErrorCode::UnknownOperation
+    );
+    assert!(
+        workbench
+            .accepted_operation_selection("lifecycle.open", &closed_target)
+            .is_err()
+    );
+    assert!(
+        workbench
+            .operation_provider("lifecycle.open", &closed_target)
+            .is_err()
+    );
+    assert!(
+        worker(&supervisor.read_directory().unwrap(), "parquet-worker")
+            .epoch_reference
+            .is_none()
+    );
+
+    let request_a = supervisor
+        .begin_validated_operation_request(&frozen, workbench.window_id())
+        .unwrap();
+    let ready_a = supervisor.wait_for_request(&request_a).unwrap();
+    registry
+        .register_connection(
+            ready_a.worker_group_id.clone(),
+            ready_a.entry_reference.clone(),
+            ready_a.epoch_reference.clone(),
+            Arc::clone(&ready_a.connection),
+        )
+        .unwrap();
+    let submitted = workbench
+        .submit_job(
+            "lifecycle.open",
+            &target,
+            PrivateFormatPayload::new(br#"{"value":"frozen-provider-a"}"#.to_vec()).unwrap(),
+            policy,
+        )
+        .unwrap();
+    let job_id = submitted.job_id.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let reference = loop {
+        let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
+        match JobState::try_from(snapshot.state).unwrap() {
+            JobState::Succeeded => break snapshot.result.unwrap(),
+            JobState::Failed | JobState::Canceled => {
+                panic!("cold Open failed: {:?}", snapshot.failure)
+            }
+            _ => {
+                assert!(Instant::now() < deadline, "cold Open did not finish");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    };
+    let result = workbench.fetch_result(&job_id).unwrap().unwrap();
+    let payload: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+    assert_eq!(payload["value"], "frozen-provider-a");
+    let attachment = workbench
+        .accept_decoded_result(&job_id, reference)
+        .unwrap()
+        .attachment
+        .unwrap();
+    assert_eq!(
+        attachment.worker.worker_group_id,
+        selected_a.worker_group_id()
+    );
+    assert_eq!(attachment.worker.epoch_reference, ready_a.epoch_reference);
+    assert_eq!(attachment.source_reference, source_reference);
+    assert_eq!(workbench.ownership_snapshot().sessions, 1);
+    assert!(
+        workbench
+            .prepare_job(
+                "lifecycle.open",
+                &closed_target,
+                PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                policy,
+            )
+            .is_err()
+    );
+    assert!(ready_b.connection.is_live());
+    workbench.fence();
+    workbench.shutdown().unwrap();
+    supervisor.shutdown();
+}
+
+#[test]
+fn same_format_providers_freeze_qualified_startup_and_isolate_loss() {
+    let installed = install_inventory(
+        &[
+            parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy),
+            alternate_parquet_worker(),
+        ],
+        false,
+    );
+    let supervisor = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    // Selection is trusted inventory validation, not artifact readiness or launch.
+    let first = supervisor
+        .resolve_operation_for_provider("test.parquet.worker", "lifecycle.open")
+        .unwrap();
+    let second = supervisor
+        .resolve_operation_for_provider("test.parquet.alternate", "lifecycle.open")
+        .unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.function_id(), "parquet.recognize");
+    assert_eq!(first.operation_key(), second.operation_key());
+    assert_eq!(
+        supervisor
+            .resolve_operation("lifecycle.open")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::AmbiguousProvider
+    );
+    assert_eq!(
+        supervisor
+            .begin_operation_request("lifecycle.open", "window-bare")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::AmbiguousProvider
+    );
+    assert_eq!(
+        supervisor
+            .begin_function_request("parquet.recognize", "window-bare")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::AmbiguousProvider
+    );
+    assert!(supervisor.ready_connections().is_empty());
+    let a = supervisor
+        .begin_validated_operation_request(&first, "window-a")
+        .unwrap();
+    let a_peer = supervisor
+        .begin_validated_operation_request(&first, "window-a-peer")
+        .unwrap();
+    let b = supervisor
+        .begin_validated_operation_request(&second, "window-b")
+        .unwrap();
+    supervisor.start();
+    let ready_a = supervisor.wait_for_request(&a).unwrap();
+    let ready_a_peer = supervisor.wait_for_request(&a_peer).unwrap();
+    let ready_b = supervisor.wait_for_request(&b).unwrap();
+    assert_eq!(ready_a.worker_group_id, first.worker_group_id());
+    assert_eq!(ready_b.worker_group_id, second.worker_group_id());
+    assert_eq!(ready_a.epoch_reference, ready_a_peer.epoch_reference);
+    assert!(Arc::ptr_eq(&ready_a.connection, &ready_a_peer.connection));
+    assert_ne!(ready_a.epoch_reference, ready_b.epoch_reference);
+    assert_ne!(
+        ready_a.connection.process_epoch(),
+        ready_b.connection.process_epoch()
+    );
+    let directory = supervisor.read_directory().unwrap();
+    let owners = directory
+        .implementations
+        .iter()
+        .filter(|implementation| implementation.operation_key == "lifecycle.open")
+        .map(|implementation| implementation.entry_reference.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(owners.len(), 2);
+    ready_a.connection.abort();
+    let failed = wait_directory(&supervisor, |directory| {
+        let entry = worker(directory, "parquet-worker");
+        entry.status == WorkerAvailabilityStatusV1::Failed
+            && entry.recovery == WorkerRecoveryStateV1::Retryable
+    });
+    assert_eq!(
+        worker(&failed, "parquet-alternate").status,
+        WorkerAvailabilityStatusV1::Ready
+    );
+    assert!(ready_b.connection.is_live());
+    assert_eq!(
+        supervisor
+            .resolve_operation("lifecycle.open")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::AmbiguousProvider
+    );
+    assert_eq!(
+        supervisor
+            .begin_validated_operation_request(&first, "window-no-replay")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::Unavailable
+    );
+    let request_b = supervisor
+        .begin_function_request_for_provider(
+            "test.parquet.alternate",
+            "parquet.recognize",
+            "window-b-new",
+        )
+        .unwrap();
+    assert_eq!(
+        supervisor
+            .wait_for_request(&request_b)
+            .unwrap()
+            .epoch_reference,
+        ready_b.epoch_reference
+    );
+    let failed_a = worker(&failed, "parquet-worker");
+    supervisor
+        .retry_failed_entry(
+            &failed_a.entry_reference,
+            failed_a.state_revision.parse().unwrap(),
+        )
+        .unwrap();
+    let recovered = supervisor
+        .begin_validated_operation_request(&first, "window-explicit-reopen")
+        .unwrap();
+    let recovered = supervisor.wait_for_request(&recovered).unwrap();
+    assert_ne!(recovered.epoch_reference, ready_a.epoch_reference);
+    assert_eq!(recovered.worker_group_id, first.worker_group_id());
+    assert!(ready_b.connection.is_live());
+    supervisor.shutdown();
+}
+
+#[test]
+fn qualified_selection_rejects_unselected_operations_and_other_inventory() {
+    let installed = install_inventory(
+        &[parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy)],
+        false,
+    );
+    let original =
+        FormatCapabilitySupervisor::new(installed.provider.clone(), installed.catalog.clone());
+    let selection = original
+        .resolve_operation_for_provider("test.parquet.worker", "lifecycle.open")
+        .unwrap();
+    let other =
+        FormatCapabilitySupervisor::new(installed.provider.clone(), installed.catalog.clone());
+    assert_eq!(
+        other
+            .begin_validated_operation_request(&selection, "window")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::SelectionMismatch
+    );
+    assert_eq!(
+        original
+            .resolve_operation_for_provider("unknown-provider", "lifecycle.open")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::UnknownFunction
+    );
+    rewrite_inventory(&installed.root_path, |inventory| {
+        inventory.packages[0]
+            .selected_functions
+            .retain(|id| id != "parquet.query");
+    });
+    let subset = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    assert_eq!(
+        subset
+            .resolve_operation_for_provider("test.parquet.worker", "lifecycle.query")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::UnknownFunction
+    );
+    assert!(original.ready_connections().is_empty());
+    assert!(other.ready_connections().is_empty());
+    assert!(subset.ready_connections().is_empty());
+    original.shutdown();
+    other.shutdown();
+    subset.shutdown();
+}
+
+#[test]
+fn duplicate_provider_and_cross_provider_prerequisites_are_rejected() {
+    let installed = install_inventory(
+        &[
+            parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy),
+            alternate_parquet_worker(),
+        ],
+        false,
+    );
+    rewrite_inventory(&installed.root_path, |inventory| {
+        inventory.packages[1]
+            .expected_worker
+            .as_mut()
+            .unwrap()
+            .worker_group_id = "test.parquet.worker".into();
+    });
+    let duplicate = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    let directory = duplicate.read_directory().unwrap();
+    assert!(
+        directory
+            .workers
+            .iter()
+            .all(|worker| worker.status == WorkerAvailabilityStatusV1::Failed)
+    );
+    assert!(directory.workers.iter().all(|worker| {
+        worker
+            .diagnostics
+            .iter()
+            .any(|d| d.code == StartupAdmissionDiagnosticCode::DuplicateWorkerGroup)
+    }));
+    duplicate.shutdown();
+
+    let installed = install_inventory(
+        &[
+            parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy),
+            alternate_parquet_worker(),
+        ],
+        false,
+    );
+    rewrite_inventory(&installed.root_path, |inventory| {
+        // A's Open cannot borrow B's recognition prerequisite.
+        inventory.packages[0].selected_functions = vec!["parquet.open".into()];
+        inventory.packages[0]
+            .expected_worker
+            .as_mut()
+            .unwrap()
+            .provided_function_ids
+            .push("parquet.open".into());
+    });
+    let split = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    let directory = split.read_directory().unwrap();
+    assert_eq!(
+        worker(&directory, "parquet-worker").status,
+        WorkerAvailabilityStatusV1::Failed
+    );
+    assert!(
+        worker(&directory, "parquet-worker")
+            .diagnostics
+            .iter()
+            .any(|d| d.code == StartupAdmissionDiagnosticCode::CrossProviderRequirement)
+    );
+    assert_eq!(
+        worker(&directory, "parquet-alternate").status,
+        WorkerAvailabilityStatusV1::Checking
+    );
+    split.shutdown();
+}
+
+#[test]
+fn one_same_format_provider_catalog_mismatch_does_not_reject_its_peer() {
+    let installed = install_inventory(
+        &[
+            parquet_worker("worker-good", WorkerLaunchPolicyV1::Lazy),
+            alternate_parquet_worker(),
+        ],
+        false,
+    );
+    rewrite_inventory(&installed.root_path, |inventory| {
+        // The independently verified operation catalog must reproduce this
+        // expected declaration; a peer's valid same-format catalog cannot do so.
+        inventory.packages[0]
+            .expected_worker
+            .as_mut()
+            .unwrap()
+            .operations[0]
+            .operation_key = "mismatched.operation".into();
+    });
+    let supervisor = FormatCapabilitySupervisor::new(installed.provider, installed.catalog);
+    supervisor.start();
+    let directory = wait_directory(&supervisor, |directory| {
+        worker(directory, "parquet-worker").status == WorkerAvailabilityStatusV1::Failed
+            && worker(directory, "parquet-alternate").status
+                == WorkerAvailabilityStatusV1::NotStarted
+    });
+    assert!(
+        worker(&directory, "parquet-worker")
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code
+                == StartupAdmissionDiagnosticCode::ArtifactIdentityMismatch)
+    );
+    assert!(
+        directory
+            .implementations
+            .iter()
+            .all(|implementation| implementation.entry_reference
+                == worker(&directory, "parquet-alternate").entry_reference)
+    );
+    let selected = supervisor
+        .resolve_operation_for_provider("test.parquet.alternate", "lifecycle.open")
+        .unwrap();
+    let request = supervisor
+        .begin_validated_operation_request(&selected, "window-peer")
+        .unwrap();
+    assert_eq!(
+        supervisor
+            .wait_for_request(&request)
+            .unwrap()
+            .worker_group_id,
+        "test.parquet.alternate"
+    );
+    supervisor.shutdown();
 }
 
 #[test]

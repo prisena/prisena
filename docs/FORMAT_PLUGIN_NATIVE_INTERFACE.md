@@ -1,5 +1,18 @@
 # Format Worker native interface
 
+> **Provider-routing checkpoint (ADR-0151 / #402):** the native Host can admit
+> explicitly selected Parquet providers with overlapping private operation,
+> Job, Session and Run identities. A validated inventory selection is frozen
+> before source acceptance and lazy startup. Session-derived operations retain
+> their original provider and exact live epoch. Public Job/Run handles are
+> Host-owned; Worker Job IDs remain private RPC/evidence identities. The Tauri
+> result envelope exposes a bounded `workerJobId` only to correlate its strictly
+> decoded private evidence; it is never accepted as dispatch authority.
+> Worker response correlation violations fence that connection, while an invalid
+> caller receipt is rejected without stopping a healthy Worker. Production
+> packaging still contains one Default Worker; independent plugin packages,
+> capability manifests and default-selection UI remain later ADR-0151 work.
+
 > [!IMPORTANT]
 > **Accepted target, implemented and cut over on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322).** ADR-0139 through

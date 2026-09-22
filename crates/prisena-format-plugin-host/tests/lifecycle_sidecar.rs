@@ -1161,7 +1161,7 @@ fn started_sidecar(executable_name: &str) -> (tempfile::TempDir, StartedInventor
         0o644,
         &operation_catalog_bytes,
     );
-    let host_catalog = HostCatalog::managed(Vec::new()).unwrap();
+    let host_catalog = HostCatalog::managed().unwrap();
     let format = host_catalog.format("parquet").unwrap();
     let function = host_catalog.function("parquet.recognize").unwrap();
     let query_function = host_catalog.function("parquet.query").unwrap();
@@ -1281,7 +1281,6 @@ fn artifact_content_identity(artifacts: &[ArtifactFileDeclarationV1]) -> Sha256D
     for artifact in artifacts {
         let role = match artifact.role {
             ArtifactFileRole::Worker => "worker",
-            ArtifactFileRole::Helper => "helper",
             ArtifactFileRole::PrivateSchema => "privateSchema",
             ArtifactFileRole::Resource => "resource",
             ArtifactFileRole::Notice => "notice",

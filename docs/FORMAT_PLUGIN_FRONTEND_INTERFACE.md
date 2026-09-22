@@ -1,5 +1,16 @@
 # Format-native frontend registration and live availability
 
+> **Provider-routing checkpoint (ADR-0151 / #402):** the live directory retains
+> multiple Parquet providers and exposes provider-scoped capability projections.
+> File/Run content, Tool admission, Session I/O and Query use the producing
+> Worker's binding and epoch, independently of a new-request selection. Bare
+> lookup is unavailable when ambiguous; it never selects another healthy
+> provider. The native client accepts an explicit provider for a new Open and
+> validates private Run identity against the Host-verified `workerJobId`, while
+> assigning the public Run the collision-free Host Job handle. The frontend
+> module registry is still format-keyed: separate complete plugin renderers,
+> optional capability composition and persisted defaults remain later tasks.
+
 > **Accepted next design, partially implemented:**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the

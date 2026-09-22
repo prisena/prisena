@@ -19,6 +19,7 @@ export type FakeHostCall = { command: string; args: Record<string, unknown> | un
 export interface FakeJobOutcome {
   /** The Worker's private result; JSON-encoded by the fake host. */
   privatePayload?: unknown;
+  workerJobId?: string;
   publishesSession?: boolean;
   queryRun?: Record<string, unknown>;
   generationResult?: Record<string, unknown>;
@@ -42,6 +43,7 @@ export interface FakeSnapshot {
 }
 
 export interface FakeHostScript {
+  workerBindings?: Record<string, { workerGroupId: string; entryReference: string; epochReference: string }>;
   /** The outcome of one dispatched Job, by the request the frontend sent. */
   job(request: {
     command: "dispatch_format_operation" | "dispatch_format_query" | "dispatch_format_generation";
@@ -94,7 +96,8 @@ export function completeNativeCapabilities(): FormatCapabilities {
 export function createFakeHost(script: FakeHostScript) {
   const calls: FakeHostCall[] = [];
   const jobs = new Map<string, FakeJob>();
-  const openings = new Map<string, { sourceReference: string; operationKey: string }>();
+  const openings = new Map<string, { sourceReference: string; operationKey: string; workerGroupId: string }>();
+  const sessionProviders = new Map<string, string>();
   let sequence = 0;
   let sources = 0;
   let handles = 0;
@@ -105,11 +108,11 @@ export function createFakeHost(script: FakeHostScript) {
     return value as Record<string, unknown>;
   }
 
-  function acceptSource(openRequestId: string, operationKey: string): string {
+  function acceptSource(openRequestId: string, operationKey: string, workerGroupId = "default-format-worker"): string {
     if (openings.has(openRequestId)) throw '{"code":"requestConflict","subject":"source-authority"}';
     sources += 1;
     const sourceReference = `source-${String(sources).padStart(4, "0")}`;
-    openings.set(openRequestId, { sourceReference, operationKey });
+    openings.set(openRequestId, { sourceReference, operationKey, workerGroupId });
     return sourceReference;
   }
 
@@ -160,15 +163,15 @@ export function createFakeHost(script: FakeHostScript) {
     switch (command) {
       case "accept_workspace_entry_source": {
         const r = request(args);
-        return acceptSource(String(r.openRequestId), String(r.operationKey));
+        return acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
       }
       case "reopen_session_source": {
         const r = request(args);
-        return acceptSource(String(r.openRequestId), String(r.operationKey ?? "session-open"));
+        return acceptSource(String(r.openRequestId), String(r.operationKey ?? "session-open"), typeof r.workerGroupId === "string" ? r.workerGroupId : sessionProviders.get(String(r.sessionHandle)));
       }
       case "accept_published_generation_output": {
         const r = request(args);
-        return acceptSource(String(r.openRequestId), String(r.operationKey));
+        return acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);
       }
       case "dispatch_format_operation": {
         const r = request(args);
@@ -210,6 +213,7 @@ export function createFakeHost(script: FakeHostScript) {
         if (!job || job.outcome.failureCode !== undefined || job.canceled) return null;
         job.fetched = true;
         return {
+          workerJobId: job.outcome.workerJobId ?? job.jobId,
           privatePayloadJson: JSON.stringify(job.outcome.privatePayload ?? {}),
           publishesSession: job.outcome.publishesSession ?? job.kind === "opening",
           ...(job.outcome.queryRun ? { queryRun: job.outcome.queryRun } : {}),
@@ -223,11 +227,14 @@ export function createFakeHost(script: FakeHostScript) {
         if (job.kind === "opening") {
           handles += 1;
           const opening = openings.get(job.openRequestId ?? "");
+          const sessionHandle = `session-handle-${String(handles).padStart(4, "0")}`;
+          const group = opening?.workerGroupId ?? "default-format-worker";
+          sessionProviders.set(sessionHandle, group);
           return {
             disposition: "claimed",
             attachment: {
-              sessionHandle: `session-handle-${String(handles).padStart(4, "0")}`,
-              worker: { workerGroupId: "default-format-worker", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
+              sessionHandle,
+              worker: script.workerBindings?.[group] ?? { workerGroupId: "default-format-worker", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
               sourceReference: opening?.sourceReference ?? "source-unknown",
             },
           };
@@ -279,7 +286,7 @@ export function createFakeHost(script: FakeHostScript) {
         if (answer.kind === "accepted") {
           const r = request(args);
           const keys = r.operationKeys as Record<string, string>;
-          acceptSource(String(r.openRequestId), keys[String(answer.formatId)] ?? "unknown");
+          acceptSource(String(r.openRequestId), keys[String(answer.formatId)] ?? "unknown", (r.workerGroupIds as Record<string, string> | undefined)?.[String(answer.formatId)]);
         }
         return answer;
       }

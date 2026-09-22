@@ -42,5 +42,6 @@ tonic.workspace = true
 tower.workspace = true
 
 [dev-dependencies]
+prisena-core = { path = "../prisena-core" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 tempfile = "3"
