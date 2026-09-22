@@ -48,12 +48,21 @@ import {
 } from "./WorkbenchProjectionContext";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
+import { sessionPresentationResetKey, WorkbenchSurfaceBoundary } from "./WorkbenchSurfaceBoundary";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
 }: {
   session: InspectionSessionBinding;
 }) {
+  return (
+    <WorkbenchSurfaceBoundary surface={session.tab.kind} resetKey={sessionPresentationResetKey(session)}>
+      <SessionRouteContent session={session} />
+    </WorkbenchSurfaceBoundary>
+  );
+});
+
+function SessionRouteContent({ session }: { session: InspectionSessionBinding }) {
   const { t } = useI18n();
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
@@ -129,7 +138,7 @@ export const SessionRoute = memo(function SessionRoute({
     )}
     </>
   );
-});
+}
 
 function ScrollablePage({
   memory,

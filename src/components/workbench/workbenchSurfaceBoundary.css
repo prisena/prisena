@@ -1,0 +1,9 @@
+/* File workareas and Tool bodies clip their children. Keep the whole border
+ * box plus its two margins inside that height, and scroll the failure itself
+ * when a short Panel cannot show both the explanation and its Retry control. */
+.workbench-surface-failure { box-sizing: border-box; min-width: 0; min-height: 0; max-height: calc(100% - 24px); margin: 12px; padding: 12px; display: grid; grid-auto-rows: max-content; align-content: start; align-self: start; justify-items: start; gap: 8px; overflow: auto; overscroll-behavior: contain; color: var(--text-primary); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-control); overflow-wrap: anywhere; }
+.workbench-surface-failure > strong { color: var(--status-warning-fg); font-size: var(--font-size-md); }
+.workbench-surface-failure > p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-md); line-height: 1.4; }
+.workbench-surface-failure > button { padding: 3px 12px; font: inherit; font-size: var(--font-size-md); color: var(--text-primary); background: var(--surface-hover); border: 1px solid var(--border-widget); border-radius: 3px; }
+.workbench-surface-failure > button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.workbench-surface-failure > .workbench-surface-failure__hint { font-size: 11px; color: var(--text-muted); }
