@@ -2345,7 +2345,6 @@ mod tests {
         for job_id in ["", "../untrusted"] {
             reference.job = Some(JobReference {
                 job_id: Some(job_id.into()),
-                ..Default::default()
             });
             assert_eq!(
                 fetched_worker_job_id(&reference),
@@ -2354,7 +2353,6 @@ mod tests {
         }
         reference.job = Some(JobReference {
             job_id: Some("worker-job-1".into()),
-            ..Default::default()
         });
         assert_eq!(fetched_worker_job_id(&reference), Ok("worker-job-1".into()));
     }

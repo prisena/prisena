@@ -192,6 +192,28 @@ packaged Parquet provider; a two-plugin application and its complete native
 matrix remain #404/#410 acceptance. The frontend registry still uses the existing
 Parquet presentation until #406 provides independently owned renderers.
 
+The #402 gate passes 766 locked Rust workspace tests (3 intentionally ignored),
+workspace all-target Clippy with warnings denied, 1,909 frontend tests,
+type checking, generated startup-identity checking and a development-profile
+macOS arm64 application build. An additional response-correlation regression
+confirms a malformed Worker snapshot fences its connection while a caller's
+invalid receipt does not fence a healthy Worker. The typed Session I/O wrapper
+also passes its 62 focused provider/I/O tests after review.
+
+A freshly built native WKWebView smoke opened the repository's 6,000-row
+Parquet fixture, read its first 50 rows, ran `COUNT(*) = 6000`, and displayed
+Plans and Arrow evidence under a Host Run handle while retaining Worker-local
+batch identities. Open Latest created an independent File Tab. Generation
+published one five-row REGION Parquet in a disposable local folder; its
+independent Open/Preview read AFRICA, AMERICA, ASIA, EUROPE and MIDDLE EAST.
+Terminating that app's Worker produced lost Sessions; explicit Retry reached
+epoch 2 without reopening them, explicit Reopen restored the selected source,
+and the old Run still showed `6000`. Normal Quit reaped the Worker.
+The application receipt for this smoke was
+`9a7d3cce79af0b6d0e96b851db47be08353fe3d13d9f7e53c1ee5f6db2a3fc33`.
+This is focused default-Parquet native regression evidence, not the two-plugin
+packaged-application, complete visual/accessibility or performance matrix.
+
 The architecture decision and staged plan are recorded. The existing runtime
 still uses one Default Format Worker, format-keyed frontend registration and
 shared Query/Run presentation. Implementation and native acceptance of the
