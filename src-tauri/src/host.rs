@@ -30,7 +30,8 @@ use prisena_core::{
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc::valid_wire_id;
 use prisena_format_plugin_host::contract::grpc_wire::{
-    AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, SubmissionDisposition,
+    AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, ResultReference,
+    SubmissionDisposition,
 };
 use prisena_format_plugin_host::contract::{
     QueryImplementationDeclarationV1, QuerySettingDescriptorV1, QuerySettingValueV1,
@@ -546,6 +547,16 @@ struct FormatJobResultResponse {
     generation_result: Option<prisena_format_plugin_host::contract::GenerationResultEnvelopeV1>,
 }
 
+fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static str> {
+    reference
+        .job
+        .as_ref()
+        .and_then(|job| job.job_id.as_deref())
+        .filter(|job_id| valid_wire_id(job_id, 96))
+        .map(str::to_owned)
+        .ok_or("formatPluginPrivateResponseInvalid")
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FormatJobAckResponse {
@@ -965,13 +976,15 @@ async fn fetch_format_job_result<R: Runtime>(
         else {
             return Ok(None);
         };
-        let worker_job_id = result
-            .reference
-            .job
-            .as_ref()
-            .ok_or_else(|| "formatPluginPrivateResponseInvalid".to_owned())?
-            .job_id
-            .clone();
+        let worker_job_id = match fetched_worker_job_id(&result.reference) {
+            Ok(job_id) => job_id,
+            Err(code) => {
+                // The result may have expired since fetch. Discard is best
+                // effort; neither absence nor expiry licenses another ID.
+                let _ = workbench.discard_result(&request.job_id, result.reference);
+                return Err(code.to_owned());
+            }
+        };
         let publishes_session = result.reference.published_session.is_some();
         let private_payload_json = String::from_utf8(result.private_result)
             .ok()
@@ -2313,6 +2326,37 @@ mod tests {
         assert_eq!(value["publishesSession"], true);
         assert!(value.get("publishedSessionId").is_none());
         assert!(value.get("sessionId").is_none());
+    }
+
+    #[test]
+    fn fetched_private_job_identity_requires_both_optional_wire_fields() {
+        use prisena_format_plugin_host::contract::grpc_wire::JobReference;
+
+        let mut reference = ResultReference::default();
+        assert_eq!(
+            fetched_worker_job_id(&reference),
+            Err("formatPluginPrivateResponseInvalid")
+        );
+        reference.job = Some(JobReference::default());
+        assert_eq!(
+            fetched_worker_job_id(&reference),
+            Err("formatPluginPrivateResponseInvalid")
+        );
+        for job_id in ["", "../untrusted"] {
+            reference.job = Some(JobReference {
+                job_id: Some(job_id.into()),
+                ..Default::default()
+            });
+            assert_eq!(
+                fetched_worker_job_id(&reference),
+                Err("formatPluginPrivateResponseInvalid")
+            );
+        }
+        reference.job = Some(JobReference {
+            job_id: Some("worker-job-1".into()),
+            ..Default::default()
+        });
+        assert_eq!(fetched_worker_job_id(&reference), Ok("worker-job-1".into()));
     }
 
     #[test]

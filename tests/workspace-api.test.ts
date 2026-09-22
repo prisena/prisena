@@ -70,9 +70,11 @@ describe("Workspace discovery native facade", () => {
         kind: "remote", connectionId: root.remote.connectionId,
         connectionRevision: root.remote.connectionRevision,
       });
+      expect(activation.overview.worker).toMatchObject({ workerGroupId: "default-format-worker" });
       expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
         request: {
           operationKey: `${format}.open.v1`, openRequestId: `open.mounted.${format}`,
+          workerGroupId: "default-format-worker",
           selection: {
             kind: format === "paimon" ? "tableRoot" : "standaloneFile",
             rootId: root.rootId, entryId: entry.entryId,
