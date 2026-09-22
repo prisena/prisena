@@ -279,6 +279,24 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: unselected CSV Generator contribution was rendered`,
     );
   }
+  const icebergGeneratorSource = "src/formats/generator/iceberg.ts";
+  const parquetOptionsSource = "src/formats/generator/parquetOptions.ts";
+  if (profile.format === "iceberg" && profile.generate) {
+    assert(
+      (rendered.get(icebergGeneratorSource) ?? 0) > 0,
+      `${profile.name}: selected Iceberg Generator contribution was removed`,
+    );
+    assert(
+      (rendered.get(parquetOptionsSource) ?? 0) > 0,
+      `${profile.name}: Iceberg private Parquet options were removed`,
+    );
+  } else {
+    assert.equal(
+      rendered.get(icebergGeneratorSource) ?? 0,
+      0,
+      `${profile.name}: unselected Iceberg Generator contribution was rendered`,
+    );
+  }
 
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
   if (profile.generate) {
@@ -301,6 +319,7 @@ async function main(): Promise<void> {
     const csvConfig = join(outputRoot, "csv-inspect.json");
     const csvGenerateConfig = join(outputRoot, "csv-generate.json");
     const icebergConfig = join(outputRoot, "iceberg-inspect.json");
+    const icebergGenerateConfig = join(outputRoot, "iceberg-generate.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -342,6 +361,12 @@ async function main(): Promise<void> {
       formats: ["iceberg"],
       query: true,
       generate: [],
+    }));
+    await writeFile(icebergGenerateConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["iceberg"],
+      query: false,
+      generate: ["iceberg"],
     }));
     const profiles: Profile[] = [
       {
@@ -391,6 +416,13 @@ async function main(): Promise<void> {
         format: "iceberg",
         query: true,
         generate: false,
+      },
+      {
+        name: "iceberg-generate",
+        configPath: icebergGenerateConfig,
+        format: "iceberg",
+        query: false,
+        generate: true,
       },
       {
         name: "paimon-inspect-only",

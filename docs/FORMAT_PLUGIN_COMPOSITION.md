@@ -64,8 +64,10 @@
 > has one module entry through a temporary typed adapter over the existing
 > revision/member-fenced host runtime; typed actions, table/member Quick Look,
 > private child Preview/Introspect admission, Quick Access, Section and SQL
-> policy are module-owned. Generator ownership and narrowing that adapter
-> remain pending.
+> policy are module-owned. A generated Iceberg Generator contribution owns its
+> row limit and private `parquet.*` writer options; a generate-only profile
+> proves that private helper does not register the standalone Parquet writer.
+> Narrowing the temporary host adapter remains pending.
 
 ## Outcome and scope
 
@@ -472,6 +474,10 @@ The third checkpoint makes that module the sole Iceberg Session-I/O and action
 entry and gives it every table/member capability projection. The host still
 executes the established revision and member-fenced requests behind a temporary
 typed adapter; this is an explicit migration boundary rather than a fallback.
+The generated Iceberg writer contribution then completes its option ownership
+through a non-registering Parquet options helper shared with the standalone
+Parquet contribution. Iceberg-only generation retains that helper and excludes
+the standalone Parquet Generator contribution.
 
 ## Acceptance matrix
 

@@ -5,6 +5,7 @@ import type {
   GenerationFormat,
   GenerationFormatOptions,
   GenerationParquetOptions,
+  GenerationTableParquetOptions,
 } from "../types";
 import { bundledFormatGeneratorContribution } from "../formats/generator/registry";
 import {
@@ -18,12 +19,15 @@ export type { GenerationOptionField } from "../formats/generator/types";
 const parquetGenerator = bundledFormatGeneratorContribution("parquet");
 const avroGenerator = bundledFormatGeneratorContribution("avro");
 const csvGenerator = bundledFormatGeneratorContribution("csv");
+const icebergGenerator = bundledFormatGeneratorContribution("iceberg");
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
   parquet: parquetGenerator?.label ?? "generator.formatParquet",
   avro: avroGenerator?.label ?? "generator.formatAvro",
   csv: csvGenerator?.label ?? "generator.formatCsv",
-  paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta",
+  paimon: "generator.formatPaimon",
+  iceberg: icebergGenerator?.label ?? "generator.formatIceberg",
+  delta: "generator.formatDelta",
 };
 
 export function createDefaultGenerationFormatOptions(): GenerationFormatOptions {
@@ -45,13 +49,20 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
   const selectedCsv = (): GenerationCsvOptions => (
     csvGenerator?.createDefaultOptions() ?? csv()
   );
+  const table = (): GenerationTableParquetOptions => ({
+    dataFileRows: 65_536,
+    parquet: selectedParquet(),
+  });
+  const selectedIceberg = (): GenerationTableParquetOptions => (
+    icebergGenerator?.createDefaultOptions() ?? table()
+  );
   return {
     parquet: selectedParquet(),
     avro: selectedAvro(),
     csv: selectedCsv(),
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
-    iceberg: { dataFileRows: 65536, parquet: selectedParquet() },
-    delta: { dataFileRows: 65536, parquet: selectedParquet() },
+    iceberg: selectedIceberg(),
+    delta: table(),
   };
 }
 
@@ -108,7 +119,7 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
     choiceField("compression", "generator.options.compression", [...compressionChoices, ["lz4", "generator.options.lz4"]]),
     choiceField("metadataStats", "generator.options.metadataStats", [["none", "generator.options.off"], ["counts", "generator.options.counts"], ["full", "generator.options.fullStatistics"]]),
   ],
-  iceberg: tableFields(),
+  iceberg: icebergGenerator?.fields ?? tableFields(),
   delta: tableFields(),
 };
 
@@ -116,7 +127,9 @@ export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
   parquet: parquetGenerator?.note ?? "generator.options.parquetNote",
   avro: avroGenerator?.note ?? "generator.options.avroNote",
   csv: csvGenerator?.note ?? "generator.options.csvNote",
-  paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote",
+  paimon: "generator.options.paimonNote",
+  iceberg: icebergGenerator?.note ?? "generator.options.icebergNote",
+  delta: "generator.options.deltaNote",
 };
 
 export function generationOptionId(format: GenerationFormat, key: string): string { return `${format}.${key}`; }
@@ -182,6 +195,11 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
       })));
     } else if (format === "csv" && csvGenerator) {
       problems.push(...csvGenerator.validate(options.csv).map((problem) => ({
+        format,
+        ...problem,
+      })));
+    } else if (format === "iceberg" && icebergGenerator) {
+      problems.push(...icebergGenerator.validate(options.iceberg).map((problem) => ({
         format,
         ...problem,
       })));
