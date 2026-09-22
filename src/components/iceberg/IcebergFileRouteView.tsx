@@ -34,7 +34,10 @@ import {
   AvroStoredPayloadView,
   AvroStructureView,
 } from "../avro/AvroStructureViews";
-import { FormatRouteFrame } from "../workbench/FormatRouteFrame";
+import {
+  FormatRouteFrame,
+  formatActionIsPresented,
+} from "../workbench/FormatRouteFrame";
 import { MemberStructurePendingCard } from "../workbench/MemberStructurePendingCard";
 import {
   IcebergAccountRoutePage,
@@ -43,6 +46,10 @@ import {
   IcebergOverviewPage,
 } from "./IcebergStructureViews";
 import { icebergQuickLookSubject } from "./quickLookIceberg";
+import {
+  type FormatCapabilities,
+  type FormatNativeActionProjection,
+} from "../../formats/frontend/types";
 
 export interface IcebergFileRouteViewProps {
   session: InspectionSessionBinding & {
@@ -53,6 +60,23 @@ export interface IcebergFileRouteViewProps {
   tableScroll: number;
   rememberTableScroll(value: number): void;
   onNavigate(route: InspectionRoute): void;
+  formatCapabilities: FormatCapabilities;
+  projectPreview(
+    capabilities: FormatCapabilities,
+    route: IcebergTableRoute,
+  ): FormatNativeActionProjection<"preview">;
+  projectPageIntrospect(
+    capabilities: FormatCapabilities,
+    route: IcebergTableRoute,
+  ): FormatNativeActionProjection<"pageIntrospect">;
+  projectStreamIntrospect(
+    capabilities: FormatCapabilities,
+    route: IcebergTableRoute,
+  ): FormatNativeActionProjection<"streamIntrospect">;
+  projectBlockDetail(
+    capabilities: FormatCapabilities,
+    route: IcebergTableRoute,
+  ): FormatNativeActionProjection<"blockDetail">;
 }
 
 /** Complete Iceberg File-route presentation, including its private child readers. */
@@ -62,6 +86,11 @@ export function IcebergFileRouteView({
   tableScroll,
   rememberTableScroll,
   onNavigate,
+  formatCapabilities,
+  projectPreview,
+  projectPageIntrospect,
+  projectStreamIntrospect,
+  projectBlockDetail,
 }: IcebergFileRouteViewProps) {
   const { data, actions } = session;
   const { formats, t } = useI18n();
@@ -73,6 +102,9 @@ export function IcebergFileRouteView({
     expanded: session.ui.quickLookExpanded,
     hoverKey: session.ui.quickLookHover,
   });
+  const previewAdmission = projectPreview(formatCapabilities, route);
+  const streamIntrospect = projectStreamIntrospect(formatCapabilities, route);
+  const blockDetail = projectBlockDetail(formatCapabilities, route);
   if (route.page === "overview") {
     return <IcebergOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
   }
@@ -151,8 +183,10 @@ export function IcebergFileRouteView({
         scope={{ kind: "file" }}
         ui={session.ui}
         actions={actions}
+        previewAdmission={previewAdmission}
         introspect={page.page === "stream"
           ? {
+              admission: streamIntrospect,
               busy: orcData.streamDetail?.loading === true,
               onInvoke: () => void actions.introspectOrcStream(page.stripe, page.stream),
             }
@@ -165,6 +199,7 @@ export function IcebergFileRouteView({
           route={page}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
+          streamIntrospectAvailable={formatActionIsPresented(streamIntrospect)}
           onOpenSchema={() => onNavigate(memberRoute({
             within: null,
             physical: { kind: "orcFile", page: { page: "schema" } },
@@ -211,7 +246,12 @@ export function IcebergFileRouteView({
       return <AvroStoredPayloadView data={avroData} block={page.block} />;
     }
     return (
-      <FormatRouteFrame scope={{ kind: "file" }} ui={session.ui} actions={actions}>
+      <FormatRouteFrame
+        scope={{ kind: "file" }}
+        ui={session.ui}
+        actions={actions}
+        previewAdmission={previewAdmission}
+      >
         <AvroStructureView
           hostClaims={memberClaims}
           data={avroData}
@@ -219,6 +259,7 @@ export function IcebergFileRouteView({
           route={page}
           scrollTop={tableScroll}
           onScrollTopChange={rememberTableScroll}
+          blockDetailAvailable={formatActionIsPresented(blockDetail)}
           onOpenSchema={() => onNavigate(memberRoute({
             within: null,
             physical: { kind: "avroFile", page: { page: "schema" } },
@@ -317,8 +358,10 @@ export function IcebergFileRouteView({
       scope={previewScope}
       ui={session.ui}
       actions={actions}
+      previewAdmission={previewAdmission}
       introspect={page.page === "page"
         ? {
+            admission: projectPageIntrospect(formatCapabilities, route),
             busy: pageDetailIsLoading(
               data.pageDetail,
               subjectKey,

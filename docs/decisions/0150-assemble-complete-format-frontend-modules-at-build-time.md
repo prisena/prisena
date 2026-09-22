@@ -51,8 +51,12 @@
   standalone module is selected with the three private readers while every
   unrelated standalone format remains absent. Its dynamic Quick Navigation,
   capability-gated lazy full Outline, ancestor expansion and Breadcrumb paths
-  now cross the module seam too; request/action, Quick Access/SQL and Generator
-  ownership still remain in migration.
+  now cross the module seam too. Session I/O has one module entry through a
+  temporary typed adapter over the existing revision/member-fenced host
+  runtime; typed actions, table/member Quick Look, private child Preview and
+  Introspect admission, Quick Access, Section and SQL policy are module-owned.
+  Generator ownership and narrowing the temporary host adapter remain in
+  migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

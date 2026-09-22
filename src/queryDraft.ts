@@ -30,5 +30,8 @@ export function defaultQueryForOverview(overview: FileOverview): string {
   if (overview.targetKind === "csvFile") {
     throw new Error("Selected CSV frontend has no initial Query draft");
   }
+  if (overview.targetKind === "icebergTable") {
+    throw new Error("Selected Iceberg frontend has no initial Query draft");
+  }
   return "SELECT\n  *\nFROM data";
 }

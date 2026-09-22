@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
@@ -19,7 +19,6 @@ import {
 } from "../../workbench/inspectionRoute";
 import { DELTA_QUICK_LOOK_OUTLINE_IDS } from "../delta/quickLookDelta";
 import { HUDI_QUICK_LOOK_OUTLINE_IDS } from "../hudi/quickLookHudi";
-import { ICEBERG_QUICK_LOOK_OUTLINE_IDS } from "../iceberg/quickLookIceberg";
 import {
   orcQuickLookOutlineIds,
   orcQuickLookSubject,
@@ -476,9 +475,6 @@ function quickLookOutlineIdByNode(
   // picture is Parquet's, whose ids these Outlines qualify with the identity
   // that owns them. Reaching the Parquet branch below would ring ids no Iceberg,
   // Delta or Hudi Outline ever mints.
-  if (BUILD_FORMAT_ICEBERG && route.root === "file" && route.file.kind === "icebergTable") {
-    return ICEBERG_QUICK_LOOK_OUTLINE_IDS;
-  }
   if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
     return DELTA_QUICK_LOOK_OUTLINE_IDS;
   }

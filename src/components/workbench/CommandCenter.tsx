@@ -32,11 +32,10 @@ import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, isBuiltInspectionFormat } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, isBuiltInspectionFormat } from "../../buildSelection";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
-import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
 import { deltaRouteTitle } from "../delta/DeltaStructureViews";
 import { hudiRouteTitle } from "../hudi/HudiStructureViews";
 import {
@@ -733,13 +732,8 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   if (route.file.kind === "csvFile") {
     throw new Error("Selected CSV frontend has no Quick Access route labels");
   }
-  if (BUILD_FORMAT_ICEBERG && route.file.kind === "icebergTable") {
-    const page = route.file.page;
-    // A member Route inside a file identity is named by the level it addresses;
-    // everything else takes the one title its page and breadcrumb already use.
-    return page.page === "file-identity" && page.within
-      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
-      : icebergRouteTitle(page, t);
+  if (route.file.kind === "icebergTable") {
+    throw new Error("Selected Iceberg frontend has no Quick Access route labels");
   }
   if (BUILD_FORMAT_DELTA && route.file.kind === "deltaTable") {
     const page = route.file.page;
