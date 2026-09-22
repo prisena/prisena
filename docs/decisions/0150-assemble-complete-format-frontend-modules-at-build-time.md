@@ -49,8 +49,10 @@
   renderer and Session-data projection, including private Parquet/ORC/Avro
   members, are module-owned. An Iceberg-only inspection profile proves the
   standalone module is selected with the three private readers while every
-  unrelated standalone format remains absent; navigation, request/action and
-  Generator ownership still remain in migration.
+  unrelated standalone format remains absent. Its dynamic Quick Navigation,
+  capability-gated lazy full Outline, ancestor expansion and Breadcrumb paths
+  now cross the module seam too; request/action, Quick Access/SQL and Generator
+  ownership still remain in migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

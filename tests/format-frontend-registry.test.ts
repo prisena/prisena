@@ -202,6 +202,12 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("csvFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectData).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").projectNavigation).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").projectOutline).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").outlineAncestorIds).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").outlineLoadIsAvailable).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").outlineRouteAllowsExpansion).toBeFunction();
+    expect(bundledFormatFrontendModule("icebergTable").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectData).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectNavigation).toBeFunction();

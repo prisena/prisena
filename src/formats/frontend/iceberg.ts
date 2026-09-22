@@ -15,6 +15,14 @@ import {
   addressedFileReference,
   addressedParquetSubjectKey,
 } from "../../workbench/inspectionRoute";
+import { projectIcebergNavigation } from "./icebergNavigation";
+import { projectIcebergBreadcrumbs } from "./icebergBreadcrumbs";
+import {
+  icebergOutlineAncestorIds,
+  icebergOutlineLoadIsAvailable,
+  icebergOutlineRouteAllowsExpansion,
+  projectIcebergOutline,
+} from "./icebergOutline";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -264,4 +272,10 @@ export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
       query: input.query,
     };
   },
+  projectNavigation: projectIcebergNavigation,
+  projectOutline: projectIcebergOutline,
+  outlineAncestorIds: icebergOutlineAncestorIds,
+  outlineLoadIsAvailable: icebergOutlineLoadIsAvailable,
+  outlineRouteAllowsExpansion: icebergOutlineRouteAllowsExpansion,
+  projectBreadcrumbs: projectIcebergBreadcrumbs,
 });

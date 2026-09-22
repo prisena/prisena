@@ -1,6 +1,5 @@
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI } from "../../buildSelection";
 import type {
-  IcebergInspectorData,
   IcebergPageRequest,
   DeltaInspectorData,
   DeltaPageRequest,
@@ -13,12 +12,10 @@ import type {
 import {
   inspectionRouteKey,
 } from "../../workbench/inspectionRoute";
-import { icebergPageKey } from "../../workbench/icebergRevisionState";
 import { deltaPageKey } from "../../workbench/deltaRevisionState";
 import{hudiPageKey}from"../../workbench/hudiRevisionState";
 import { deltaStableAncestorIds } from "../delta/deltaInformationArchitecture";
 import { hudiStableAncestorIds } from "../hudi/hudiInformationArchitecture";
-import { icebergStableAncestorIds } from "../iceberg/icebergInformationArchitecture";
 import {
   projectInspectionNavigation,
   type InspectionNavigationLabels,
@@ -155,18 +152,6 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
-      appendCurrentIcebergNavigationNode(
-        node,
-        0,
-        expandedIds,
-        append,
-        { ...session, data: session.data },
-      );
-    }
-    return rows;
-  }
   if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
     return rows;
@@ -189,6 +174,7 @@ export function projectInspectionOutline(
     || session.data.targetKind === "orcFile"
     || session.data.targetKind === "avroFile"
     || session.data.targetKind === "csvFile"
+    || session.data.targetKind === "icebergTable"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
@@ -348,10 +334,6 @@ export function inspectionOutlineAncestorIds(
   if (session.tab.kind === "run") {
     return session.route.root === "run" ? ["run"] : [];
   }
-  if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
-    if (session.route.root !== "file" || session.route.file.kind !== "icebergTable") return [];
-    return icebergStableAncestorIds(session.route.file.page);
-  }
   if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "deltaTable") return [];
     return deltaStableAncestorIds(session.route.file.page);
@@ -369,6 +351,7 @@ export function inspectionOutlineAncestorIds(
     || session.data.targetKind === "orcFile"
     || session.data.targetKind === "avroFile"
     || session.data.targetKind === "csvFile"
+    || session.data.targetKind === "icebergTable"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);
@@ -393,52 +376,6 @@ function appendNavigationNode(
   if (!expandable || !expandedIds.has(node.id)) return;
   for (const child of node.children) {
     appendNavigationNode(child, depth + 1, expandedIds, append);
-  }
-}
-
-function appendCurrentIcebergNavigationNode(
-  node: InspectionNavigationNode,
-  depth: number,
-  expandedIds: ReadonlySet<string>,
-  append: (
-    id: string,
-    label: string,
-    route: InspectionRoute | null,
-    depth: number,
-    expandable: boolean,
-    loadOnExpand?: InspectionOutlineLoad,
-  ) => void,
-  session: InspectionSessionBinding & { data: IcebergInspectorData },
-) {
-  const request = node.icebergLoadRequest;
-  // The route lane's window counts only when it IS this node's window. Matching
-  // on kind alone let an Editor sitting at offset 200 mark the node's own
-  // offset-0 request retained, so the Outline never fetched the rows it draws.
-  const routeWindow = session.data.currentPage;
-  const retained = request
-    ? session.data.outlinePages[icebergPageKey(request)] !== undefined
-      || (routeWindow?.kind === request.kind
-        && routeWindow.parentRef === request.parentRef
-        && Number(routeWindow.offset) === request.offset)
-    : true;
-  const expandable = node.children.length > 0 || request !== undefined;
-  append(
-    node.id,
-    node.label,
-    node.route,
-    depth,
-    expandable,
-    request && !retained ? { kind: "icebergAccount", request } : undefined,
-  );
-  if (!expandable || !expandedIds.has(node.id)) return;
-  for (const child of node.children) {
-    appendCurrentIcebergNavigationNode(
-      child,
-      depth + 1,
-      expandedIds,
-      append,
-      session,
-    );
   }
 }
 

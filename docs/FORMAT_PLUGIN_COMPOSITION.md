@@ -59,7 +59,9 @@
 > owns its complete File renderer and Session-data projection, including its
 > private Parquet/ORC/Avro member presentation. An Iceberg-only profile retains
 > those private readers while excluding every unrelated standalone module.
-> Iceberg navigation, request/action and Generator ownership remain pending.
+> Dynamic Quick Navigation, capability-gated lazy full Outline, ancestor
+> expansion and Breadcrumb paths are module-owned too. Iceberg request/action,
+> Quick Access/SQL and Generator ownership remain pending.
 
 ## Outcome and scope
 
@@ -459,6 +461,9 @@ Session-data projection behind its module without delegating member semantics
 to standalone child modules. The selected Iceberg bundle keeps private
 Parquet/ORC/Avro views and only the shared Avro Breadcrumb vocabulary it uses;
 standalone child frontend entries and unrelated table formats remain absent.
+The second checkpoint moves Iceberg's retained-account navigation tree, lazy
+Outline request mapping, stable ancestors and complete member Breadcrumbs into
+the same module without flattening any child hierarchy.
 
 ## Acceptance matrix
 
