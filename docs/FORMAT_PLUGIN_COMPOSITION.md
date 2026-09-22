@@ -67,7 +67,11 @@
 > policy are module-owned. A generated Iceberg Generator contribution owns its
 > row limit and private `parquet.*` writer options; a generate-only profile
 > proves that private helper does not register the standalone Parquet writer.
-> Narrowing the temporary host adapter remains pending.
+> Narrowing the temporary host adapter remains pending. Delta now has the
+> corresponding generated writer contribution over the same non-registering
+> helper. Its generate-only profile retains the private Parquet options while
+> excluding the standalone Parquet Generator and every unrelated format
+> module; Delta frontend ownership remains Step 5 work.
 
 ## Outcome and scope
 
@@ -478,6 +482,9 @@ The generated Iceberg writer contribution then completes its option ownership
 through a non-registering Parquet options helper shared with the standalone
 Parquet contribution. Iceberg-only generation retains that helper and excludes
 the standalone Parquet Generator contribution.
+Delta generation now uses the same composition rule with an independent option
+object and contribution identity; this completes its writer-option ownership
+without implying that Delta's frontend migration is complete.
 
 ## Acceptance matrix
 

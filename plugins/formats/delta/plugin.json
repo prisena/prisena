@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/delta.ts",
     "moduleExport": "deltaFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/delta.ts",
+    "moduleExport": "deltaGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-delta",
     "queryFeature": "query",

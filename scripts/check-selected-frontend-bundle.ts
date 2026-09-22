@@ -21,6 +21,7 @@ const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|B
 const nonAvroFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonCsvFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|avro|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonIcebergFormatRoot = /^src\/(?:api\/(?:paimon|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|delta|hudi)\/)/;
+const nonDeltaFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|iceberg|hudi)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|iceberg|hudi)\/)/;
 // Step 4 still composes these Parquet helpers through shared Workbench code.
 // Keep the allowance exact: the ORC profile must not acquire the standalone
 // Parquet module, generator, or any additional Parquet implementation source.
@@ -67,7 +68,7 @@ const standaloneCsvSources = Object.freeze([
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "paimon";
+  format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "delta" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -151,7 +152,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
           ? nonCsvFormatRoot
           : profile.format === "iceberg"
             ? nonIcebergFormatRoot
-            : unselectedFormatRoot;
+            : profile.format === "delta"
+              ? nonDeltaFormatRoot
+              : unselectedFormatRoot;
   const unwanted = [...rendered]
     .filter(([source, bytes]) => (
       bytes > 0
@@ -203,6 +206,13 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
             "src/components/parquet/ParquetAccountPages.tsx",
             "src/components/orc/OrcStructureViews.tsx",
             "src/components/avro/AvroStructureViews.tsx",
+          ]
+      : profile.format === "delta"
+        ? [
+            "src/formats/frontend/delta.ts",
+            "src/api/deltaDecode.ts",
+            "src/components/delta/DeltaStructureViews.tsx",
+            "src/components/parquet/ParquetAccountPages.tsx",
           ]
       : [
           "src/formats/frontend/paimon.ts",
@@ -297,6 +307,23 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: unselected Iceberg Generator contribution was rendered`,
     );
   }
+  const deltaGeneratorSource = "src/formats/generator/delta.ts";
+  if (profile.format === "delta" && profile.generate) {
+    assert(
+      (rendered.get(deltaGeneratorSource) ?? 0) > 0,
+      `${profile.name}: selected Delta Generator contribution was removed`,
+    );
+    assert(
+      (rendered.get(parquetOptionsSource) ?? 0) > 0,
+      `${profile.name}: Delta private Parquet options were removed`,
+    );
+  } else {
+    assert.equal(
+      rendered.get(deltaGeneratorSource) ?? 0,
+      0,
+      `${profile.name}: unselected Delta Generator contribution was rendered`,
+    );
+  }
 
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
   if (profile.generate) {
@@ -320,6 +347,7 @@ async function main(): Promise<void> {
     const csvGenerateConfig = join(outputRoot, "csv-generate.json");
     const icebergConfig = join(outputRoot, "iceberg-inspect.json");
     const icebergGenerateConfig = join(outputRoot, "iceberg-generate.json");
+    const deltaGenerateConfig = join(outputRoot, "delta-generate.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -367,6 +395,12 @@ async function main(): Promise<void> {
       formats: ["iceberg"],
       query: false,
       generate: ["iceberg"],
+    }));
+    await writeFile(deltaGenerateConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["delta"],
+      query: false,
+      generate: ["delta"],
     }));
     const profiles: Profile[] = [
       {
@@ -421,6 +455,13 @@ async function main(): Promise<void> {
         name: "iceberg-generate",
         configPath: icebergGenerateConfig,
         format: "iceberg",
+        query: false,
+        generate: true,
+      },
+      {
+        name: "delta-generate",
+        configPath: deltaGenerateConfig,
+        format: "delta",
         query: false,
         generate: true,
       },

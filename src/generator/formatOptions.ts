@@ -20,6 +20,7 @@ const parquetGenerator = bundledFormatGeneratorContribution("parquet");
 const avroGenerator = bundledFormatGeneratorContribution("avro");
 const csvGenerator = bundledFormatGeneratorContribution("csv");
 const icebergGenerator = bundledFormatGeneratorContribution("iceberg");
+const deltaGenerator = bundledFormatGeneratorContribution("delta");
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
   parquet: parquetGenerator?.label ?? "generator.formatParquet",
@@ -27,7 +28,7 @@ export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
   csv: csvGenerator?.label ?? "generator.formatCsv",
   paimon: "generator.formatPaimon",
   iceberg: icebergGenerator?.label ?? "generator.formatIceberg",
-  delta: "generator.formatDelta",
+  delta: deltaGenerator?.label ?? "generator.formatDelta",
 };
 
 export function createDefaultGenerationFormatOptions(): GenerationFormatOptions {
@@ -56,13 +57,16 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
   const selectedIceberg = (): GenerationTableParquetOptions => (
     icebergGenerator?.createDefaultOptions() ?? table()
   );
+  const selectedDelta = (): GenerationTableParquetOptions => (
+    deltaGenerator?.createDefaultOptions() ?? table()
+  );
   return {
     parquet: selectedParquet(),
     avro: selectedAvro(),
     csv: selectedCsv(),
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
     iceberg: selectedIceberg(),
-    delta: table(),
+    delta: selectedDelta(),
   };
 }
 
@@ -120,7 +124,7 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
     choiceField("metadataStats", "generator.options.metadataStats", [["none", "generator.options.off"], ["counts", "generator.options.counts"], ["full", "generator.options.fullStatistics"]]),
   ],
   iceberg: icebergGenerator?.fields ?? tableFields(),
-  delta: tableFields(),
+  delta: deltaGenerator?.fields ?? tableFields(),
 };
 
 export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
@@ -129,7 +133,7 @@ export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
   csv: csvGenerator?.note ?? "generator.options.csvNote",
   paimon: "generator.options.paimonNote",
   iceberg: icebergGenerator?.note ?? "generator.options.icebergNote",
-  delta: "generator.options.deltaNote",
+  delta: deltaGenerator?.note ?? "generator.options.deltaNote",
 };
 
 export function generationOptionId(format: GenerationFormat, key: string): string { return `${format}.${key}`; }
@@ -200,6 +204,11 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
       })));
     } else if (format === "iceberg" && icebergGenerator) {
       problems.push(...icebergGenerator.validate(options.iceberg).map((problem) => ({
+        format,
+        ...problem,
+      })));
+    } else if (format === "delta" && deltaGenerator) {
+      problems.push(...deltaGenerator.validate(options.delta).map((problem) => ({
         format,
         ...problem,
       })));
