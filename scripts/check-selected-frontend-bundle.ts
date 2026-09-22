@@ -193,6 +193,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       : profile.format === "iceberg"
         ? [
             "src/formats/frontend/iceberg.ts",
+            "src/formats/frontend/icebergNavigation.ts",
+            "src/formats/frontend/icebergOutline.ts",
+            "src/formats/frontend/icebergBreadcrumbs.ts",
             "src/api/icebergDecode.ts",
             "src/components/iceberg/IcebergFileRouteView.tsx",
             "src/components/iceberg/IcebergStructureViews.tsx",
