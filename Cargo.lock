@@ -5875,6 +5875,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hyper-util",
  "libc",
+ "prisena-core",
  "prisena-format-plugin-contract",
  "prisena-format-worker-runtime",
  "serde",

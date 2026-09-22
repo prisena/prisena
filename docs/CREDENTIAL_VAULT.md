@@ -7,7 +7,7 @@ entitlements. Application signing, notarization and operating-system installatio
 trust remain separate concerns. The integrated application still targets macOS;
 this change does not establish Windows support.
 
-ADR-0151 supersedes the earlier Keychain, environment-variable and AWS Profile
+ADR-0152 supersedes the earlier Keychain, environment-variable and AWS Profile
 credential-storage choices. Historical Keychain acceptance failures do not
 describe the new vault backend.
 
@@ -204,6 +204,6 @@ by the native/core ownership tests, not a real remote-service long-running Job i
 this smoke. No Windows runtime, full cross-platform build matrix, power-loss
 hardware test, complete security audit or distribution acceptance is claimed.
 
-See [ADR-0151](decisions/0151-own-credentials-in-a-user-controlled-sqlcipher-vault.md),
+See [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md),
 the [vault module](../crates/prisena-credential-vault/README.md) and the
 [SQLCipher proof](../spikes/sqlcipher-credential-vault/README.md).

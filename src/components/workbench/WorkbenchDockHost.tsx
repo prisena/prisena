@@ -33,6 +33,7 @@ import {
 } from "../overlays/contextMenuModel";
 import { panelContextMenuEntries } from "./workbenchContextMenus";
 import type { WorkbenchWindowRole } from "./workbenchWindowRole";
+import { WorkbenchSurfaceBoundary } from "./WorkbenchSurfaceBoundary";
 
 interface WorkbenchDockHostProps {
   state: WorkbenchLayoutState;
@@ -48,6 +49,7 @@ interface WorkbenchDockHostProps {
   };
   editor: ReactNode;
   renderView(view: WorkbenchViewId): ReactNode;
+  viewResetKey?(view: WorkbenchViewId): string;
   renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
   renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
@@ -145,6 +147,7 @@ export function WorkbenchDockHost({
   primaryActivity,
   editor,
   renderView,
+  viewResetKey,
   renderPanelTabActions,
   renderStackedViewActions,
   renderViewActions,
@@ -220,6 +223,7 @@ export function WorkbenchDockHost({
       projection={projection}
       dropIndex={dropPlacement?.region === "bottomPanel" ? dropPlacement.index : null}
       renderView={renderView}
+      viewResetKey={viewResetKey}
       renderPanelTabActions={renderPanelTabActions}
       renderStackedViewActions={renderStackedViewActions}
       renderViewActions={renderViewActions}
@@ -298,6 +302,7 @@ export function WorkbenchDockHost({
           projection={projection}
           dropIndex={dropPlacement?.region === "primarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
+          viewResetKey={viewResetKey}
           renderPanelTabActions={renderPanelTabActions}
           renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
@@ -350,6 +355,7 @@ export function WorkbenchDockHost({
           projection={projection}
           dropIndex={dropPlacement?.region === "secondarySidebar" ? dropPlacement.index : null}
           renderView={renderView}
+          viewResetKey={viewResetKey}
           renderPanelTabActions={renderPanelTabActions}
           renderStackedViewActions={renderStackedViewActions}
           renderViewActions={renderViewActions}
@@ -456,6 +462,7 @@ function DockRegion({
   projection,
   dropIndex,
   renderView,
+  viewResetKey,
   renderPanelTabActions,
   renderStackedViewActions,
   renderViewActions,
@@ -467,6 +474,7 @@ function DockRegion({
   projection: WorkbenchLayoutProjection;
   dropIndex: number | null;
   renderView(view: WorkbenchViewId): ReactNode;
+  viewResetKey?(view: WorkbenchViewId): string;
   renderPanelTabActions?(view: WorkbenchViewId, active: boolean): ReactNode;
   renderStackedViewActions?(view: WorkbenchViewId): ReactNode;
   renderViewActions?(view: WorkbenchViewId): ReactNode;
@@ -706,13 +714,23 @@ function DockRegion({
                 onTransition={onTransition}
                 onBeginDrag={onBeginDrag}
               >
-                {renderView(view)}
+                <WorkbenchSurfaceBoundary surface="tool" resetKey={viewResetKey?.(view) ?? view}>
+                  <ToolViewContent view={view} renderView={renderView} />
+                </WorkbenchSurfaceBoundary>
               </DockViewFrame>
             ))
         )}
       </div>
     </section>
   );
+}
+
+/** Invoke the contribution beneath its boundary, including errors before it returns JSX. */
+function ToolViewContent({ view, renderView }: {
+  view: WorkbenchViewId;
+  renderView(view: WorkbenchViewId): ReactNode;
+}) {
+  return renderView(view);
 }
 
 function DockViewFrame({

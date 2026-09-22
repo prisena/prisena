@@ -1,0 +1,39 @@
+# Browser client regression fixtures
+
+These development-only pages mount real React client roots and exercise the
+production Workbench components with illustrative data. They are not imported
+by the production application and are not run by `bun test tests`.
+
+## Surface error boundaries
+
+Start the local development server from the repository root:
+
+```sh
+bun run dev:browser --host 127.0.0.1
+```
+
+Open `/tests/browser/surface-boundaries.html` on the printed local URL. The
+report must have `data-result="passed"` and 27 `PASS` lines. It covers actual
+Parquet File and Run render failures, Tool contribution callbacks, independent
+controls, stable/reset identities, explicit display retry and a short Tool
+body whose error card must scroll to expose Retry.
+
+For visual checks, use:
+
+```text
+/tests/browser/surface-boundaries.html?visual=file&theme=light
+/tests/browser/surface-boundaries.html?visual=run&theme=dark
+/tests/browser/surface-boundaries.html?visual=tool&panel=120&theme=dark
+```
+
+The controls switch File/Run/Tool failures and light/dark appearance. At both
+1440×920 and 1080×700, inspect each failed surface and its unaffected peers in
+both themes. Select **Allow display retry**, then use the failed surface's
+**Retry display** button; the short Tool card must scroll without scrolling the
+page. No fixture action reads a source or executes a native Job.
+
+This fixture proves client render-error isolation, not native parsing, RPC or
+WKWebView application acceptance. React boundaries do not isolate a frontend
+dead loop, event-handler error, asynchronous rejection or error in shared state
+projection outside the boundary. The boundary itself performs only presentation
+retry; mounted plugin loaders retain their normal correlation/cache rules.

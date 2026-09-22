@@ -459,20 +459,44 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Format Plugin**:
-A repository-maintained package admitted by the build-selected, verified inventory to supply declared Inspection, Query or Generator capabilities with matching presentation identities. Its lifetime-fixed declarations distinguish Inspection ownership from Query provision, so a future Query-only package need not own a format's Inspection Sessions.
-_Avoid_: Tauri plugin, Inspection Target, universal structure adapter
+A complete provider of a format's interpretation and matching presentation, with Open as its required capability and Metadata Preview, Data Preview, Query with Run presentation, and Generate as optional capabilities. Distinct Format Plugins may interpret the same Format Identity without sharing their private evidence or Session identities.
+_Avoid_: Format Identity, Tauri plugin, Query-only provider, universal structure adapter
+
+**Format Identity**:
+The identity of a storage format such as Parquet, independent of which Format Plugin interprets it. It describes the source's format rather than an implementation, engine or selected provider.
+_Avoid_: Plugin Identity, Worker Package, Query Engine
+
+**Plugin Identity**:
+The stable identity of one complete Format Plugin, distinct from its Format Identity and from any particular release or running lifetime. Two plugins for Parquet have different Plugin Identities even when they expose the same capability names.
+_Avoid_: Format Identity, Worker Epoch, package version
+
+**Default Plugin Selection**:
+The application preference identifying which admitted Format Plugin receives a newly accepted independent Open or Generation Request for a format. It changes no existing Plugin Binding or already accepted request.
+_Avoid_: capability declaration, Worker Availability, automatic fallback, Session migration
+
+**Plugin Binding**:
+The frozen association of an accepted operation, Inspection Session or Execution Run with its owning Plugin Identity and exact admitted implementation and evidence meaning. A later default selection cannot reinterpret that object's evidence or transfer its native references to another plugin.
+_Avoid_: current default, Format Identity, transferable Session, renderer preference
+
+**Metadata Preview**:
+An optional bounded presentation of format-native metadata supplied by the owning Format Plugin. It is distinct from the minimum source and Revision identity established by Open and from a preview of stored data values.
+_Avoid_: Data Preview, mandatory Open result, universal structure schema
+
+**Data Preview**:
+An optional bounded presentation of data values for one declared source or structural scope, supplied by the owning Format Plugin. Its scope and coverage distinguish it from Query Results and from Metadata Preview.
+_Avoid_: Query Run, complete dataset, Metadata Preview
 
 **Format Plugin Contribution**:
-One repository-owned format's native capabilities and matching frontend behavior, assembled together into an application. A contribution is distinct from its containing Worker Package and does not imply a separate process or independent installation.
-_Avoid_: Tauri plugin, Worker process, installed extension
+The declared capabilities and matching presentation belonging to one Plugin Identity in an application composition. It describes that plugin's contribution without granting source authority or implying independent installation.
+_Avoid_: Format Identity, Worker process, installed extension
 
 **Plugin Source Manifest**:
 The declaration of a Format Plugin Contribution's identity, implementation entries, capabilities and dependency roles. It describes what may be assembled, rather than what is installed, currently callable or authorized to read a source.
 _Avoid_: Format Plugin Startup Inventory, runtime plugin discovery, source grant
 
 **Inspection Owner**:
-The one admitted Format Worker responsible for a format's declared target kinds and their Open, retained structure and inspection lifecycle. Other Workers may declare Query implementations for those kinds without acquiring its Inspection Sessions or recognition ownership.
-_Avoid_: only Query engine, universal format provider, shared Session owner
+The Format Plugin responsible for one accepted Open and the resulting Inspection Session's evidence and lifecycle. Another plugin for the same format acquires no ownership of that Session merely by becoming the default.
+_Avoid_: format-wide singleton, only Query engine, universal format provider
 
 **Query Implementation**:
 One Worker-qualified operation that supplies a public Query capability for declared target kinds and source-binding requirements. It is distinct from the capability's product identity and from the execution engine it uses.
@@ -483,7 +507,7 @@ The execution technology used by a Query Implementation, identified independentl
 _Avoid_: Format Worker, target kind, Inspection Session, client SDK
 
 **Query Route**:
-The host-authorized association from a Session's target kind and Query capability to one qualified Query Implementation for a Job. The current destination selects the Session's Inspection owner and preserves that choice through completion or failure.
+The host-authorized association from a Session's Plugin Binding and declared Query capability to one qualified Query Implementation for a Job. It preserves the Inspection Owner through completion or failure, independently of later default selections.
 _Avoid_: editor route, automatic engine fallback, transferable Session handle
 
 **Engine Binding**:
@@ -499,8 +523,8 @@ A reserved Connection to an external query execution service, separate from the 
 _Avoid_: data-source Connection, Inspection Target, Credential Generation, cluster data permission
 
 **Format Worker**:
-The first-party native process that owns its Inspection Sessions and execution engine and supplies declared format capabilities to the host. One Worker serves its mapped Windows and Sessions, and its current epoch scopes its Sessions, jobs and handles.
-_Avoid_: Per-format process requirement, Per-Session process, plugin sandbox, host-owned Session arena
+The native execution owner of a Format Plugin's Inspection Sessions and declared operations across the application's Windows. Its current epoch scopes its Sessions, jobs and handles; sharing this owner does not merge the Windows' separate Session ownership or source authority.
+_Avoid_: Per-Window worker, Per-Session process, plugin sandbox, host-owned Session arena
 
 **Default Format Worker**:
 The implemented first-party Rust Worker package for the application. Its build-selected inspection adapters and declared Query/Generate capabilities own their Sessions and execution inside one Worker process; lazy process start does not select or add capabilities.
@@ -595,7 +619,7 @@ The deterministic, fully resolved composition of the host, frontend, Worker Pack
 _Avoid_: Startup inventory, runtime catalog, mutable Settings, dependency guess
 
 **Application Build Configuration**:
-The explicit, versioned input that selects public inspection formats, whether Query is offered, and which selected formats offer Rust Generate. A private child reader or internal engine dependency does not silently add a public capability. It is separate from runtime Settings and Worker Availability.
+The explicit input selecting which Format Plugin Contributions and capability implementations belong to an application. It is distinct from Default Plugin Selection among those contributions, and a private reader or engine dependency adds no public capability.
 _Avoid_: Cargo feature list, runtime plugin directory, selected Worker cohort, mutable user Settings
 
 **Application Build Cache Cohort**:
@@ -623,11 +647,11 @@ The native application's bounded, revisioned projection of trusted Worker entrie
 _Avoid_: immutable startup selection, frontend module registry, source capability evidence, renderer authority
 
 **Frontend Format Registry**:
-The statically compiled mapping of semantic Function IDs and target kinds to their one frontend owner, format module, prerequisites and exact evidence/editor profiles. It never learns executable presentation from a Worker catalog and contains no live Worker state.
+The inventory of admitted plugin presentation owners, their declared capabilities, prerequisites and exact evidence meanings. It distinguishes plugins for the same format and contains neither current default selection nor live Worker Availability.
 _Avoid_: Format Capability Directory, runtime-loaded module, Worker catalog, source registry
 
 **Format Frontend Module**:
-The format-owned frontend behavior for one Inspection Target kind, including its typed data and routes, presentation, navigation, loading and optional generation controls. It is assembled into the static Frontend Format Registry and preserves format-native evidence while shared roots, Workbench lifetime and native authority keep their existing owners.
+The presentation owned by one Format Plugin for its declared capabilities, including File and Run views, navigation, loading and optional generation controls. It preserves that plugin's evidence meanings while the Workbench owns the surrounding Windows, Tabs and Tool arrangement.
 _Avoid_: Remote frontend, second React root, generic structure renderer, Format Worker
 
 **Table Format Target**:

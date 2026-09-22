@@ -122,6 +122,8 @@ export function projectActiveTabTools(
   session: InspectionSessionBinding | null,
   formatCapabilities: FormatCapabilities,
 ): ActiveTabToolsProjection {
+  const producer = session?.data.overview?.worker;
+  if (producer) formatCapabilities = formatCapabilities.forProvider(producer);
   if (!session) {
     return {
       activeTabKind: "none",

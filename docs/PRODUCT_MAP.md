@@ -1,6 +1,6 @@
 # Product Map
 
-> **Credential storage:** ADR-0151 adds one user-controlled SQLCipher vault,
+> **Credential storage:** ADR-0152 adds one user-controlled SQLCipher vault,
 > native secret entry, a master-password default, and explicitly warned public-key
 > weak protection. Soft lock preserves in-flight tasks. This does not expand the
 > macOS/local-Parquet supported-product boundary; see [Credential Vault](CREDENTIAL_VAULT.md).

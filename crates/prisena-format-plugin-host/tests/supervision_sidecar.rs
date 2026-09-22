@@ -320,6 +320,50 @@ fn real_sidecar_reaches_ready_then_correlated_shutdown_stops_and_reaps() {
 }
 
 #[test]
+fn legacy_inventory_keeps_same_format_providers_and_rejects_bare_function_choice() {
+    let tree = TempTree::new("same-format-providers");
+    let second = WorkerSpec {
+        package_id: "test.parquet.alternate.package",
+        worker_group_id: "test.parquet.alternate",
+        ..parquet_worker("worker-parquet-alternate-good")
+    };
+    let mut started = match startup(&tree, &[parquet_worker("worker-good"), second]) {
+        StartupOutcome::Ready(started) => started,
+        StartupOutcome::Blocked(blocked) => panic!(
+            "distinct providers were rejected: {:?}",
+            blocked.diagnostics
+        ),
+    };
+    assert_eq!(started.formats().count(), 2);
+    assert!(started.format("parquet").is_none());
+    assert!(
+        started
+            .format_for_provider("test.parquet.worker", "parquet")
+            .is_some()
+    );
+    assert!(
+        started
+            .format_for_provider("test.parquet.alternate", "parquet")
+            .is_some()
+    );
+    assert_eq!(
+        started.function_runtime_status("parquet.recognize"),
+        FunctionRuntimeStatus::AmbiguousProvider
+    );
+    for provider in ["test.parquet.worker", "test.parquet.alternate"] {
+        assert_eq!(
+            started.function_runtime_status_for_provider(provider, "parquet.recognize"),
+            FunctionRuntimeStatus::Available
+        );
+    }
+    assert_ne!(
+        started.worker_epoch("test.parquet.worker"),
+        started.worker_epoch("test.parquet.alternate")
+    );
+    started.shutdown().unwrap();
+}
+
+#[test]
 fn real_sidecar_rejects_bad_hello_oversized_frame_and_early_exit() {
     for (name, expected) in [
         ("worker-bad-hello", "WorkerIdentityMismatch"),

@@ -1,6 +1,6 @@
 # Prisena Agent Guide
 
-## Credential vault policy (ADR-0151, 2026-09-22)
+## Credential vault policy (ADR-0152, 2026-09-22)
 
 The current credential implementation uses a process-wide, user-controlled
 SQLCipher 4.19.0 vault. Master password is the default; the explicitly confirmed
@@ -11,7 +11,7 @@ sources are vault-static and anonymous. Old Keychain/environment/profile paths
 are retired; v4 settings preserve non-secret configurations but require credential
 re-entry. No actual legacy Keychain items or external AWS files are touched.
 The Keychain/signing statements and test history below are historical and are
-superseded for credential storage by ADR-0151; remote/distribution acceptance
+superseded for credential storage by ADR-0152; remote/distribution acceptance
 remains separate. See docs/CREDENTIAL_VAULT.md for current behavior and gates.
 
 
@@ -22,6 +22,18 @@ source repository.
 
 ## Repository scope
 
+- **Accepted next Parquet plugin design:** read
+  `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
+  and `docs/PARQUET_PLUGIN_REFACTOR.md` before changing plugin composition,
+  capability presentation, default selection, Worker ownership or Run rendering.
+  ADR-0151 selects statically compiled complete frontend/backend plugins with
+  distinct format/plugin identities, one application-wide process per plugin,
+  optional capabilities shown with explicit unavailable explanations, and frozen
+  existing Session/Run bindings. This is an accepted migration target, not the
+  implemented runtime. Scope is Parquet plus necessary shared interfaces; preserve
+  other formats' internal implementations. The current one-Worker baseline below
+  remains factual until a dated implementation gate replaces it. Resource limits
+  remain per plugin; do not add application-wide task concurrency limits.
 - This directory is an independent Git repository under `~/Source`.
 - Run Git commands from this repository root. Before a commit, verify the root
   with `git rev-parse --show-toplevel`.

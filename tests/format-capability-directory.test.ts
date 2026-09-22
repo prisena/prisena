@@ -216,7 +216,7 @@ describe("format capability directory admission", () => {
     expect(unknownFormat.workers[0]?.rejection).toEqual({ code: "unknownFormat" });
   });
 
-  test("never aggregates providers: two entries claiming one Function fail together", () => {
+  test("keeps separate providers of one Function and leaves bare ownership ambiguous", () => {
     const parquet = formatWorkerWire("parquet");
     const other = formatWorkerWire("parquet", {
       entryReference: "worker-entry-other",
@@ -230,7 +230,8 @@ describe("format capability directory admission", () => {
     });
     const admitted = admit(directoryWire({}, [parquet, other, orc]));
     expect(admitted.workers.map((worker) => worker.rejection?.code ?? null))
-      .toEqual(["duplicateFunctionOwner", "duplicateFunctionOwner", null]);
+      .toEqual([null, null, null]);
+    expect(admitted.ownersByFunction.get("parquet.open")).toEqual([ENTRY, "worker-entry-other"]);
     expect(admitted.ownerByFunction.get("parquet.open")).toBeUndefined();
     expect(admitted.ownerByFunction.get("orc.open")).toBe("worker-entry-orc");
   });

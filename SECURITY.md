@@ -7,7 +7,7 @@ Other formats are under development and disabled by default
 controls and known risks below also cover explicit development configurations
 and remote-access work; the narrower default does not close their release gates.
 
-## User-controlled credential vault (ADR-0151)
+## User-controlled credential vault (ADR-0152)
 
 The application host now owns one SQLCipher 4.19.0 credential vault shared across
 Windows. Master-password protection is the default. An explicitly confirmed

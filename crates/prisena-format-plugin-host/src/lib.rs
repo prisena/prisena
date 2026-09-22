@@ -24,7 +24,8 @@ pub use admission::{
 };
 pub use availability::{
     AvailabilityError, AvailabilityErrorCode, AvailabilitySupervisorConfig,
-    FormatCapabilitySupervisor, ReadyWorker, WorkerAvailabilityRequest,
+    FormatCapabilitySupervisor, ReadyWorker, ValidatedOperationSelection,
+    WorkerAvailabilityRequest,
 };
 pub use catalog::{
     CatalogError, CatalogErrorCode, HostCatalog, HostFormatDefinition, HostFunctionDefinition,

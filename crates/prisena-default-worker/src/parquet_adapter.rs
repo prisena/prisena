@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -47,7 +48,7 @@ use crate::parquet_source::{
     JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
     guarded_table_provider, local_open_path,
 };
-use crate::query_engine::{DataFusionSettings, execute_query_async};
+use crate::query_engine::{DataFusionQueryOutput, DataFusionSettings, execute_query_async};
 use crate::session_admission::SessionAdmission;
 
 const MIB: u64 = 1024 * 1024;
@@ -466,14 +467,17 @@ impl ParquetAdapter {
         })?;
         context.check_cancelled()?;
         context.report_progress("validate", 1, Some(2));
-        let private_result = encode(&serde_json::json!({
-            "schemaVersion": "prisena-datafusion-query-result-v1",
-            "runId": job.job_id,
-            "sql": request.sql,
-            "targetRevision": session.overview.source_revision,
-            "engineVersion": datafusion::DATAFUSION_VERSION,
-            "output": output,
-        }))?;
+        let private_result = encode_query_result(
+            &QueryResult {
+                schema_version: "prisena-datafusion-query-result-v1",
+                run_id: &job.job_id,
+                sql: &request.sql,
+                target_revision: &session.overview.source_revision,
+                engine_version: datafusion::DATAFUSION_VERSION,
+                output: &output,
+            },
+            job.result_policy.payload_bytes,
+        )?;
         let execution = &output.execution;
         let total_rows = execution.total_rows;
         let retained_rows = execution.rows.len() as u64;
@@ -918,6 +922,17 @@ struct QueryRequest {
     sql: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryResult<'a> {
+    schema_version: &'static str,
+    run_id: &'a str,
+    sql: &'a str,
+    target_revision: &'a str,
+    engine_version: &'static str,
+    output: &'a DataFusionQueryOutput,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EmptyRequest {}
@@ -1207,6 +1222,47 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8], subject: &str) -> Result<T
 
 fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
     serde_json::to_vec(value).map_err(|_| AdapterFailure::new("privateResult", "serialization"))
+}
+
+// Serialize directly from the retained Query output, without a second full
+// serde_json::Value tree. A valid oversized result is a Job capacity failure,
+// so reject it before constructing the success envelope. This bounds encoded
+// payload accumulation, not DataFusion execution or retained-row allocation.
+fn encode_query_result(
+    value: &impl Serialize,
+    maximum_bytes: u64,
+) -> Result<Vec<u8>, AdapterFailure> {
+    let mut writer = QueryResultWriter {
+        bytes: Vec::new(),
+        maximum_bytes: usize::try_from(maximum_bytes).unwrap_or(usize::MAX),
+        exceeded: false,
+    };
+    match serde_json::to_writer(&mut writer, value) {
+        Ok(()) => Ok(writer.bytes),
+        Err(_) if writer.exceeded => Err(AdapterFailure::new("resultTooLarge", "result")),
+        Err(_) => Err(AdapterFailure::new("privateResult", "serialization")),
+    }
+}
+
+struct QueryResultWriter {
+    bytes: Vec<u8>,
+    maximum_bytes: usize,
+    exceeded: bool,
+}
+
+impl io::Write for QueryResultWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.maximum_bytes.saturating_sub(self.bytes.len()) {
+            self.exceeded = true;
+            return Err(io::Error::other("query result exceeds the payload budget"));
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, AdapterFailure> {
@@ -1605,5 +1661,22 @@ fn query_revision(source_revision: &str) -> String {
     } else {
         let digest = format!("{:x}", Sha256::digest(source_revision.as_bytes()));
         format!("revision-{}", &digest[..24])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_payload_limit_counts_encoded_utf8_and_json_escaping() {
+        let value = serde_json::json!({"value": "水\n\"\\"});
+        let expected = serde_json::to_vec(&value).unwrap();
+        assert_eq!(
+            encode_query_result(&value, expected.len() as u64).unwrap(),
+            expected
+        );
+        let failure = encode_query_result(&value, expected.len() as u64 - 1).unwrap_err();
+        assert_eq!(failure, AdapterFailure::new("resultTooLarge", "result"));
     }
 }

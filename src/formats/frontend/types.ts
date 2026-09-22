@@ -177,8 +177,17 @@ export type FormatCapabilityPhase = "syncing" | "synced" | "faulted";
  * reads. It hides directory revisions, Worker tables and events; a new facade
  * replaces the old one atomically whenever the realm's directory changes.
  */
+/** New requests may name a provider; a retained Session also pins its entry and epoch. */
+export interface FormatProviderSelection {
+  readonly workerGroupId: string;
+  readonly entryReference?: string;
+  readonly epochReference?: string;
+}
+
 export interface FormatCapabilities {
   readonly phase: FormatCapabilityPhase;
+  /** A fresh facade over the same directory, bound to this producer without fallback. */
+  forProvider(provider: FormatProviderSelection): FormatCapabilities;
   /** The last valid decoded directory this realm applied, if any. */
   readonly directory: FormatCapabilityDirectory | null;
   capability(functionId: FormatFunctionId): FormatCapabilityProjection;

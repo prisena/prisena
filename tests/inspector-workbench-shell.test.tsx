@@ -178,14 +178,18 @@ describe("Inspector Workbench shell", () => {
       .toHaveLength(11);
     expect(markup).toContain("<dt>Quick Access</dt>");
     expect(markup).toContain("<dd><kbd>⌘</kbd><kbd>P</kbd></dd>");
-    // The split-button cards and both of their menus are gone, so the empty
-    // Workspace offers no menu at all.
+    // Welcome's Start/target actions remain flat links. Inactive Activities
+    // stay mounted while hidden and can legitimately own their own menus.
     expect(markup).not.toContain('workspace-welcome-command');
     expect(markup).not.toContain('workspace-welcome__action-card');
     expect(markup).not.toContain('open-source-split-button__separator');
     expect(markup).not.toContain('aria-label="Open File… options"');
     expect(markup).not.toContain('aria-label="Open workspace options"');
-    expect(markup).not.toContain('aria-haspopup="menu"');
+    const welcomeStart = markup.indexOf('class="workspace-empty-column workspace-welcome"');
+    const welcomeEnd = markup.indexOf('class="workspace-welcome__footnote"', welcomeStart);
+    expect(welcomeStart).toBeGreaterThan(-1);
+    expect(welcomeEnd).toBeGreaterThan(welcomeStart);
+    expect(markup.slice(welcomeStart, welcomeEnd)).not.toContain('aria-haspopup="menu"');
     expect(markup).not.toContain('aria-label="Open local source"');
     // No drag region anywhere: the row moves its own window by name (ADR-0127).
     expect(markup).not.toContain("data-tauri-drag-region");

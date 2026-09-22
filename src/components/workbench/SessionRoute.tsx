@@ -48,12 +48,21 @@ import {
 } from "./WorkbenchProjectionContext";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
+import { sessionPresentationResetKey, WorkbenchSurfaceBoundary } from "./WorkbenchSurfaceBoundary";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
 }: {
   session: InspectionSessionBinding;
 }) {
+  return (
+    <WorkbenchSurfaceBoundary surface={session.tab.kind} resetKey={sessionPresentationResetKey(session)}>
+      <SessionRouteContent session={session} />
+    </WorkbenchSurfaceBoundary>
+  );
+});
+
+function SessionRouteContent({ session }: { session: InspectionSessionBinding }) {
   const { t } = useI18n();
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
@@ -129,7 +138,7 @@ export const SessionRoute = memo(function SessionRoute({
     )}
     </>
   );
-});
+}
 
 function ScrollablePage({
   memory,
@@ -285,7 +294,12 @@ function LostSessionBanner({ session }: { session: InspectionSessionBinding }) {
   const formatCapabilities = useFormatCapabilities();
   const presentation = session.tab.presentation;
   if (presentation.state !== "lost") return null;
-  const open = formatCapabilities
+  const producer = session.data.overview?.worker;
+  // Reopen may start the same provider's new epoch; retained reads keep the old epoch fence.
+  const reopenCapabilities = producer
+    ? formatCapabilities.forProvider({ workerGroupId: producer.workerGroupId })
+    : formatCapabilities;
+  const open = reopenCapabilities
     .projectRoute(overviewFileRoute(session.data.targetKind))
     .required.callability;
   const reopenable = isRequestableCallability(open);

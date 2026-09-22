@@ -5,7 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import type { FormatCapabilityRealmState, FormatCapabilityStore } from "./store";
-import { FormatFrontendError, type FormatCapabilities } from "./types";
+import { FormatFrontendError, type FormatCapabilities, type FormatProviderSelection } from "./types";
 
 /**
  * One observable capability store per renderer realm. The value has no
@@ -39,6 +39,16 @@ export function useFormatCapabilityStore(): FormatCapabilityStore {
   return store;
 }
 
+const FormatProviderContext = createContext<FormatProviderSelection | null>(null);
+
+/** Bind content to its Session producer; this never selects a new provider. */
+export function FormatProviderScope({ provider, children }: {
+  provider?: FormatProviderSelection | null;
+  children: ReactNode;
+}) {
+  return <FormatProviderContext.Provider value={provider ?? null}>{children}</FormatProviderContext.Provider>;
+}
+
 /** The realm's whole current directory state, for the Status Bar surface. */
 export function useFormatCapabilityRealm(): FormatCapabilityRealmState {
   const store = useFormatCapabilityStore();
@@ -47,5 +57,7 @@ export function useFormatCapabilityRealm(): FormatCapabilityRealmState {
 
 /** The current facade shared by every route, Tool, Outline, Query and I/O consumer. */
 export function useFormatCapabilities(): FormatCapabilities {
-  return useFormatCapabilityRealm().capabilities;
+  const capabilities = useFormatCapabilityRealm().capabilities;
+  const provider = useContext(FormatProviderContext);
+  return provider === null ? capabilities : capabilities.forProvider(provider);
 }

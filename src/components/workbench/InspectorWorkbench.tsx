@@ -1,3 +1,4 @@
+import { FormatProviderScope } from "../../formats/frontend/context";
 import {
   createContext,
   memo,
@@ -70,6 +71,7 @@ import {
   PaneNavigation,
 } from "./PaneNavigation";
 import { SessionRoute } from "./SessionRoute";
+import { sessionPresentationResetKey } from "./WorkbenchSurfaceBoundary";
 import { ErrorBanner } from "./ErrorBanner";
 import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
@@ -515,7 +517,12 @@ function InspectorWorkbenchLayout({
               </>
             ),
           }}
-          renderView={(view) => {
+          viewResetKey={(view) => view === "workspaceExplorer"
+            ? workspaceRoot?.rootId ?? "no-root"
+            : sessionPresentationResetKey(activeSession)}
+          renderView={(view) => (
+            <FormatProviderScope provider={view === "workspaceExplorer" ? null : activeSession?.data.overview?.worker}>
+            {(() => {
             if (view === "workspaceExplorer") {
               return (
                 <WorkspaceExplorer
@@ -558,7 +565,9 @@ function InspectorWorkbenchLayout({
             if (view === "physicalEntries") return <PhysicalEntriesToolView />;
             if (view === "runResult") return <RunResultToolView />;
             return assertNeverWorkbenchView(view);
-          }}
+            })()}
+            </FormatProviderScope>
+          )}
           renderViewActions={(view) => {
             return view === "workspaceExplorer" ? (
               <>

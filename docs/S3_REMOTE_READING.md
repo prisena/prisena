@@ -1,6 +1,6 @@
 # Connection-based S3-compatible remote reading
 
-> **Credential update:** [ADR-0151](decisions/0151-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
+> **Credential update:** [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 > replaces Keychain/environment/profile resolution with native-entry SQLCipher
 > vault credentials. Existing non-secret connections survive, credentials require
 > re-entry. Historical Keychain signing failures below are not current vault

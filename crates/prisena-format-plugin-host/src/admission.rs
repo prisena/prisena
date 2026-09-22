@@ -152,7 +152,7 @@ pub(crate) struct PreparedWorkerLaunch {
 
 pub(crate) struct ReadyInventory {
     startup: StartupAdmissionEnvelope,
-    formats: BTreeMap<String, AdmittedFormat>,
+    formats: BTreeMap<(String, String), AdmittedFormat>,
     worker_groups: BTreeMap<String, AdmittedWorkerGroup>,
     verified_workers: BTreeMap<String, VerifiedWorkerArtifact>,
     recognitions: Vec<CompiledFormatRecognition>,
@@ -169,10 +169,23 @@ impl ReadyInventory {
     }
 
     pub(crate) fn format(&self, format_id: &str) -> Option<&AdmittedFormat> {
-        self.formats.get(format_id)
+        let mut formats = self
+            .formats
+            .values()
+            .filter(|format| format.format_id == format_id);
+        let first = formats.next()?;
+        formats.next().is_none().then_some(first)
     }
 
-    #[cfg(test)]
+    pub(crate) fn format_for_provider(
+        &self,
+        worker_group_id: &str,
+        format_id: &str,
+    ) -> Option<&AdmittedFormat> {
+        self.formats
+            .get(&(worker_group_id.to_owned(), format_id.to_owned()))
+    }
+
     pub(crate) fn worker_groups(&self) -> impl ExactSizeIterator<Item = &AdmittedWorkerGroup> {
         self.worker_groups.values()
     }
@@ -1479,9 +1492,9 @@ fn validate_global(
     let mut total_magic_bytes = 0usize;
     let mut package_ids = BTreeSet::new();
     let mut worker_ids = BTreeSet::new();
-    let mut inspection_owners = BTreeMap::new();
-    let mut function_owners = BTreeMap::new();
-    let mut selected = BTreeMap::new();
+    let mut inspection_owners = BTreeSet::new();
+    let mut function_owners = BTreeSet::new();
+    let mut selected = BTreeSet::new();
     for package in packages {
         total_recognition_rules =
             total_recognition_rules.saturating_add(package.recognition_rule_count);
@@ -1501,10 +1514,11 @@ fn validate_global(
                 worker,
             );
         }
+        // This migration admits alternate Parquet providers only; preserve
+        // the existing ownership rules for the deferred development formats.
         for target in package_inspection_targets(package) {
-            if inspection_owners
-                .insert(target, package.provider_key.clone())
-                .is_some()
+            if target != prisena_format_plugin_contract::InspectionTargetKindV1::ParquetFile
+                && !inspection_owners.insert(target)
             {
                 push_diagnostic(
                     diagnostics,
@@ -1514,13 +1528,10 @@ fn validate_global(
             }
         }
         for function in &package.provided_functions {
-            if function_owners
-                .insert(function.clone(), package.provider_key.clone())
-                .is_some()
-                && catalog.function(function).is_none_or(|definition| {
-                    definition.build_group
-                        != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
-                })
+            if catalog.function(function).is_some_and(|definition| {
+                definition.owner_format_id != "parquet"
+                    && definition.build_group != CoarseBuildGroupKind::Query
+            }) && !function_owners.insert(function.clone())
             {
                 push_diagnostic(
                     diagnostics,
@@ -1529,9 +1540,7 @@ fn validate_global(
                 );
             }
         }
-        for function in &package.selected_functions {
-            selected.insert(function.clone(), package.provider_key.clone());
-        }
+        selected.extend(package.selected_functions.iter().cloned());
     }
     if total_recognition_rules > MAX_RECOGNITION_RULES_PER_INVENTORY
         || total_magic_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE
@@ -1542,25 +1551,23 @@ fn validate_global(
             "recognition",
         );
     }
-    for (function, provider) in &selected {
-        let definition = catalog
-            .function(function)
-            .expect("selected functions are known");
-        for requirement in &definition.requires {
-            let Some(requirement_provider) = selected.get(requirement) else {
-                push_diagnostic(
-                    diagnostics,
-                    StartupAdmissionDiagnosticCode::IncompleteFunctionClosure,
-                    function,
-                );
-                continue;
-            };
-            if requirement_provider != provider {
-                push_diagnostic(
-                    diagnostics,
-                    StartupAdmissionDiagnosticCode::CrossProviderRequirement,
-                    function,
-                );
+    for package in packages {
+        for function in &package.selected_functions {
+            let definition = catalog
+                .function(function)
+                .expect("selected functions are known");
+            for requirement in &definition.requires {
+                if !package.selected_functions.contains(requirement) {
+                    push_diagnostic(
+                        diagnostics,
+                        if selected.contains(requirement) {
+                            StartupAdmissionDiagnosticCode::CrossProviderRequirement
+                        } else {
+                            StartupAdmissionDiagnosticCode::IncompleteFunctionClosure
+                        },
+                        function,
+                    );
+                }
             }
         }
     }
@@ -1678,7 +1685,8 @@ pub(crate) fn ready(
         }
         for format in package.formats {
             if inspection_formats.contains(format.format_id.as_str()) {
-                formats.insert(format.format_id.clone(), format);
+                let AdmittedProvider::WorkerGroup { worker_group_id } = &format.provider;
+                formats.insert((worker_group_id.clone(), format.format_id.clone()), format);
             }
         }
         recognitions.extend(
@@ -2059,6 +2067,68 @@ mod tests {
             panic!("expected verified worker inventory");
         };
         pending.verified
+    }
+
+    #[test]
+    fn same_format_inventory_retains_each_provider_without_overwriting() {
+        let tree = TempTree::new("qualified-formats");
+        let mut first = tree.worker_manifest("first.formats", "worker");
+        let mut second = tree.worker_manifest("second.formats", "worker");
+        for manifest in [&mut first, &mut second] {
+            manifest
+                .formats
+                .retain(|format| format.format_id == "parquet");
+            let FormatProviderV1::WorkerGroup {
+                build_groups,
+                compiled_private_roles,
+                ..
+            } = &mut manifest.provider;
+            build_groups.retain(|group| group.format_id == "parquet");
+            compiled_private_roles.retain(|role| role.starts_with("parquet."));
+        }
+        first.formats[0].source_modes = vec![SourceMode::LocalFd];
+        second.formats[0].source_modes = vec![SourceMode::RemoteProxy];
+        let provider = tree.install(vec![
+            (
+                "packages/first.formats/manifest.json".into(),
+                first,
+                vec!["parquet.recognize".into()],
+            ),
+            (
+                "packages/second.formats/manifest.json".into(),
+                second,
+                vec!["parquet.recognize".into()],
+            ),
+        ]);
+        let ready = recognition_ready_from_pending_for_test(admit_inventory(&provider, &catalog()));
+        assert_eq!(ready.formats().count(), 2);
+        assert!(
+            ready.format("parquet").is_none(),
+            "bare format lookup must not choose a provider"
+        );
+        assert_eq!(
+            ready
+                .format_for_provider("first.formats.worker", "parquet")
+                .unwrap()
+                .package_id,
+            "first.formats"
+        );
+        assert_eq!(
+            ready
+                .format_for_provider("second.formats.worker", "parquet")
+                .unwrap()
+                .package_id,
+            "second.formats"
+        );
+        tree.write("data.parquet", b"PAR1bounded bodyPAR1");
+        let root = crate::RecognitionRoot::open_authorized(&tree.root).unwrap();
+        assert_eq!(
+            ready.recognize_relative(&root, Path::new("data.parquet")),
+            crate::RecognitionOutcome::Recognized {
+                format_id: "parquet".into(),
+                source_modes: vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+            }
+        );
     }
 
     #[test]

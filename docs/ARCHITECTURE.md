@@ -1,6 +1,6 @@
 # Architecture
 
-> **Credential storage update (ADR-0151):** The host now owns a user-controlled
+> **Credential storage update (ADR-0152):** The host now owns a user-controlled
 > SQLCipher vault shared across Windows, with master-password protection or an
 > explicitly warned public default key. Current sources are vault-static and
 > anonymous; historical Keychain/environment/profile descriptions below retain

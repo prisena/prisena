@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Prisena surface boundary client tests</title></head>
+  <body>
+    <header id="fixture-controls">
+      <h1>Surface boundary client tests</h1>
+      <p>This development-only fixture injects React render failures. It performs no source I/O.</p>
+      <div id="manual-controls" hidden>
+        <button type="button" data-inject="file">File failure</button>
+        <button type="button" data-inject="run">Run failure</button>
+        <button type="button" data-inject="tool">Tool failure</button>
+        <button type="button" id="allow-retry">Allow display retry</button>
+        <button type="button" data-fixture-theme="light">Light</button>
+        <button type="button" data-fixture-theme="dark">Dark</button>
+        <span id="manual-status" role="status"></span>
+      </div>
+      <details id="test-details" open>
+        <summary>Automated client assertions</summary>
+        <pre id="report" role="status">Running…</pre>
+      </details>
+    </header>
+    <div id="fixture"></div>
+    <style>
+      #fixture-controls { font-size: 12px; padding-bottom: 8px; }
+      #fixture-controls h1 { margin: 0 0 6px; font-size: 16px; }
+      #fixture-controls p { margin: 0 0 6px; }
+      #manual-controls:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+      #manual-controls button { padding: 3px 8px; border: 1px solid var(--border-widget); background: var(--surface-hover); color: var(--text-primary); border-radius: 3px; font: inherit; }
+      #manual-controls button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+      #manual-status { color: var(--text-secondary); }
+      #report { white-space: pre-wrap; }
+      #fixture { min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
+      .fixture-editor { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+      .fixture-editor__toolbar { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 4px; }
+      body[data-visual-fixture] #report { max-height: 30vh; overflow: auto; }
+    </style>
+    <script type="module" src="./surface-boundaries.tsx"></script>
+  </body>
+</html>

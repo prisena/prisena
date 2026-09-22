@@ -232,6 +232,7 @@ export interface NativeInspectorDependencies {
 }
 
 interface OpeningRecord {
+  implementation: QualifiedFunctionImplementation | null;
   openRequestId: string;
   sourceName: string | null;
   status: "selecting" | "dispatching" | "running" | "succeeded" | "failed" | "canceled";
@@ -362,8 +363,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   // Capability routing
   // -------------------------------------------------------------------------
 
-  function implementation(functionId: string): QualifiedFunctionImplementation {
-    const capabilities = dependencies.capabilities();
+  function implementation(functionId: string, producer?: { workerGroupId: string; entryReference?: string; epochReference?: string }): QualifiedFunctionImplementation {
+    const global = dependencies.capabilities();
+    const capabilities = producer === undefined ? global : global.forProvider(producer);
     const projection = capabilities.requireRequestable(functionId as FormatFunctionId);
     if (projection.implementation === null) {
       throw new FormatFrontendError(
@@ -374,10 +376,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return projection.implementation;
   }
 
-  function openOperationKeys(formats: readonly ManagedFormatId[]): Record<string, string> {
-    const keys: Record<string, string> = {};
-    for (const format of formats) keys[format] = implementation(`${format}.open`).operationKey;
-    return keys;
+  function selectOpenImplementation(opening: OpeningRecord, format: ManagedFormatId, workerGroupId?: string) {
+    const selected = implementation(`${format}.open`, workerGroupId === undefined ? undefined : { workerGroupId });
+    opening.implementation = selected;
+    return selected;
   }
 
   function session(sessionId: string): SessionRecord {
@@ -393,7 +395,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     payload: unknown,
     decode: (value: unknown) => T,
   ): Promise<T> {
-    const impl = implementation(functionId);
+    const impl = implementation(functionId, owner.worker);
     if (impl.class === "retainedProjection") {
       return decode(await projectRetainedFormatEvidence(impl.operationKey, owner.handle, payload, transport));
     }
@@ -448,6 +450,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   function trackOpening(openRequestId: string, sourceName: string | null): OpeningRecord {
     if (openings.has(openRequestId)) throw new Error("Open request id cannot be reused");
     const opening: OpeningRecord = {
+      implementation: null,
       openRequestId,
       sourceName,
       status: "selecting",
@@ -496,7 +499,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     openedFrom: { rootId: string; entryId: string } | null = null,
   ): Promise<FileOverview> {
     try {
-      const impl = implementation(`${formatId}.open`);
+      const impl = opening.implementation ?? selectOpenImplementation(opening, formatId);
       if (impl.class !== "open") throw new Error(`${formatId}.open is not an Open operation`);
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
@@ -540,6 +543,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const worker = normalizeWorkerPresentationBinding(attachment.worker);
       if (worker === null) throw new Error("The Open attached no Worker binding");
+      if (worker.workerGroupId !== impl.workerGroupId || worker.entryReference !== impl.entryReference) {
+        throw new Error("The Open attached a different provider than the accepted selection");
+      }
       const overview: FileOverview = {
         ...claimed.value.overview,
         sessionId: attachment.sessionHandle,
@@ -700,9 +706,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     if (!isBuiltInspectionFormat(member.format)) throw new Error("That member format has no standalone Open in this application build");
     const opening = trackOpening(openRequestId, member.relativePath.split("/").pop() ?? null);
     try {
-      const impl = implementation(`${member.format}.open`);
+      const impl = selectOpenImplementation(opening, member.format);
       await host("reopen_session_source", {
-        request: { sessionHandle: owner.handle, openRequestId, operationKey: impl.operationKey },
+        request: { sessionHandle: owner.handle, openRequestId, operationKey: impl.operationKey, workerGroupId: impl.workerGroupId },
       });
     } catch (error) {
       settleOpening(opening, error);
@@ -879,6 +885,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       };
       const dispatched = await dispatchFormatGeneration({
         operationKey: impl.operationKey,
+        workerGroupId: impl.workerGroupId,
         generationId: active.generationId,
         destination: request.destination,
         directoryName: request.directoryName,
@@ -915,9 +922,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const formatId = managedFormat(output.format, "Generated output");
       const opening = trackOpening(openRequestId, output.relativeDisplayPath.split("/").pop() ?? null);
       try {
-        const impl = implementation(`${formatId}.open`);
+        const impl = selectOpenImplementation(opening, formatId);
         await host("accept_published_generation_output", {
-          request: { operationKey: impl.operationKey, outputReference: outputId, openRequestId },
+          request: { operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, outputReference: outputId, openRequestId },
         });
       } catch (error) {
         settleOpening(opening, error);
@@ -1002,6 +1009,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       entryId: string,
       mode: "focusOrOpen" | "fresh",
       openRequestId: string,
+      workerGroupId?: string,
     ): Promise<WorkspaceActivation> {
       const { cache, entry } = workspaceEntry(rootId, entryId);
       if (entry.recognition.status !== "candidate") {
@@ -1014,6 +1022,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (mode === "focusOrOpen") {
         const matching = [...sessions.values()].filter((candidate) => (
           candidate.openedFrom?.rootId === rootId && candidate.openedFrom.entryId === entryId
+          && (workerGroupId === undefined || candidate.worker.workerGroupId === workerGroupId)
         ));
         const live: SessionRecord[] = [];
         for (const candidate of matching) if (await sessionIsLive(candidate.handle)) live.push(candidate);
@@ -1033,9 +1042,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           const tablePrefix = tableRoot === undefined ? "" : `${tableRoot.relativeDisplayPath}/`;
           openRequest = { metadataRelativePath: relativeTo(entry.relativeDisplayPath, tablePrefix.replace(/\/$/, "")) ?? entry.relativeDisplayPath };
         }
-        const impl = implementation(`${formatId}.open`);
+        const impl = selectOpenImplementation(opening, formatId, workerGroupId);
         await host("accept_workspace_entry_source", {
-          request: { operationKey: impl.operationKey, openRequestId, selection },
+          request: { operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, openRequestId, selection },
         });
       } catch (error) {
         settleOpening(opening, error);
@@ -1049,15 +1058,19 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       kind: "file" | "directory",
       formats: readonly ManagedFormatId[],
       presentingWindow?: string,
+      workerGroupId?: string,
     ): Promise<PickResult> {
       const opening = trackOpening(openRequestId, null);
       let accepted: Record<string, unknown>;
+      const selections = new Map<ManagedFormatId, QualifiedFunctionImplementation>();
       try {
+        for (const format of formats) selections.set(format, implementation(`${format}.open`, workerGroupId === undefined ? undefined : { workerGroupId }));
         const raw = record(await host<unknown>("pick_local_open_source", {
           request: {
             openRequestId,
             kind,
-            operationKeys: openOperationKeys(formats),
+            operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
+            workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
             ...(presentingWindow === undefined ? {} : { presentingWindow }),
           },
         }));
@@ -1077,6 +1090,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         settleOpening(opening, error);
       }
       const formatId = managedFormat(text(accepted.formatId), "Picked source");
+      opening.implementation = selections.get(formatId) ?? null;
+      if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
       opening.sourceName = text(accepted.displayName) || null;
       return { canceled: false, file: await openTracked(opening, formatId, {}) };
     },
@@ -1096,6 +1111,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const owner = session(sessionId);
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
+        selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
         await host("reopen_session_source", { request: { sessionHandle: owner.handle, openRequestId } });
       } catch (error) {
         settleOpening(opening, error);
@@ -1530,7 +1546,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (hudiQuery?.status === "disabled") throw new Error(hudiQuery.reason);
       const owner = session(sessionId);
       const functionId = `${owner.formatId}.query`;
-      const impl = implementation(functionId);
+      const impl = implementation(functionId, owner.worker);
       if (impl.class !== "engineExecution") throw new Error(`${functionId} is not a Query operation`);
       const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
       const startedAt = now();
@@ -1544,7 +1560,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         if (raw.schemaVersion !== "prisena-datafusion-query-result-v1") {
           throw new Error("Query returned an unsupported private result");
         }
-        if (result.queryRun === undefined || result.queryRun.runId !== outcome.jobId) {
+        if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId || raw.runId !== result.workerJobId) {
           throw new Error("Query Run envelope does not name this Job");
         }
         const execution = record(record(raw.output).execution);

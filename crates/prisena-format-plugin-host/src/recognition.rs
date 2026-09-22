@@ -166,7 +166,13 @@ pub(crate) fn recognize(
                 &mut enumerated_entries,
             ) {
                 Ok(true) => {
-                    matches.insert(format.format_id.clone(), format.source_modes.clone());
+                    let modes = matches.entry(format.format_id.clone()).or_default();
+                    for mode in &format.source_modes {
+                        if !modes.contains(mode) {
+                            modes.push(*mode);
+                        }
+                    }
+                    modes.sort();
                     break;
                 }
                 Ok(false) => {}
