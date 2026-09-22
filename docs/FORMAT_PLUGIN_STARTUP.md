@@ -1,5 +1,15 @@
 # Format Worker startup and availability
 
+> **Provider-routing checkpoint (ADR-0151 / #402):** trusted inventory may name
+> multiple Parquet providers. Selection is qualified by the stable Worker group
+> and fixed inventory entry; `ValidatedOperationSelection` cannot be fabricated
+> by a renderer or reused across supervisor inventories. Selecting an operation
+> does not start its process. The accepted selection survives lazy startup;
+> starting another provider cannot capture the pending request. Unqualified
+> lookup rejects multiple candidates even when only one is healthy. The other
+> formats retain their existing single-owner admission rules. This is routing
+> infrastructure; the normal application build still packages one Default Worker.
+
 > [!IMPORTANT]
 > **Native availability and frontend implemented; product cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).**

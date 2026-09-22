@@ -173,6 +173,25 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+Task #401 landed in [PR #411](https://github.com/prisena/prisena/pull/411),
+local render-error isolation (#408) in
+[PR #413](https://github.com/prisena/prisena/pull/413), and the Query payload
+failure fix (#409) in [PR #412](https://github.com/prisena/prisena/pull/412).
+The dated pre-merge record below is retained as evidence from that earlier
+combined working tree, not a statement that these PRs remain pending.
+
+The #402 branch now implements explicit provider-qualified native admission,
+cold source acceptance/startup, Session reads/Query/Reopen, collision-free Host
+Job/Run handles, and producer-scoped frontend admission. A thin explicit
+selection interface uses the verified Worker group as the provider identity;
+full plugin manifest composition and persisted default settings are still
+#403/#405 work. Private Worker IDs are preserved in authoritative evidence.
+Independent processes with colliding private IDs and the complete cold startup
+chain are exercised through real RPC fixtures. Production still contains one
+packaged Parquet provider; a two-plugin application and its complete native
+matrix remain #404/#410 acceptance. The frontend registry still uses the existing
+Parquet presentation until #406 provides independently owned renderers.
+
 The architecture decision and staged plan are recorded. The existing runtime
 still uses one Default Format Worker, format-keyed frontend registration and
 shared Query/Run presentation. Implementation and native acceptance of the
