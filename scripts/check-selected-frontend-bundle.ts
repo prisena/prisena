@@ -349,6 +349,20 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     );
   }
 
+  const paimonGeneratorSource = "src/formats/generator/paimon.ts";
+  if (profile.format === "paimon" && profile.generate) {
+    assert(
+      (rendered.get(paimonGeneratorSource) ?? 0) > 0,
+      `${profile.name}: selected Paimon Generator contribution was removed`,
+    );
+  } else {
+    assert.equal(
+      rendered.get(paimonGeneratorSource) ?? 0,
+      0,
+      `${profile.name}: unselected Paimon Generator contribution was rendered`,
+    );
+  }
+
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
   if (profile.generate) {
     assert((rendered.get(generatorSource) ?? 0) > 0, `${profile.name}: selected Generate fixture was removed`);

@@ -26,6 +26,14 @@ records the retained Worker lifecycle and
 [ADR-0089](decisions/0089-expose-format-native-generation-options.md)
 records the retained format-native controls.
 
+All six Rust writers declare an independently selected frontend Generator
+contribution in their Plugin Source Manifest. The generated registration supplies
+each selected writer's fields, defaults, labels and cross-field validation.
+Paimon's contribution retains the native bucket-count and 256 MiB combined
+buffer rules. Shared typed drafts still preserve inactive option slots; the
+broader plugin extension gate remains incomplete. This composition change does
+not alter Worker output authority, frozen options or publication behavior.
+
 ## Use
 
 Select **Data generator** in the far-left Activity Bar. The Primary Sidebar

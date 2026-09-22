@@ -15,6 +15,45 @@ import {
 const root = { kind: "localDirectory" as const, rootId: "test-root", displayName: "Test", displayPath: "/Test" };
 
 describe("format-specific Generator options", () => {
+  test("uses the selected Paimon contribution and keeps the native bucket-buffer bound", () => {
+    const contribution = bundledFormatGeneratorContribution("paimon");
+    if (!contribution) throw new Error("Expected selected Paimon Generator");
+    expect(contribution.fields).toBe(GENERATION_OPTION_FIELDS.paimon);
+    expect(contribution.label).toBe(GENERATION_FORMAT_LABELS.paimon);
+    expect(contribution.note).toBe(GENERATION_OPTION_NOTES.paimon);
+    expect(contribution.createDefaultOptions()).toEqual(createDefaultGenerationFormatOptions().paimon);
+    const options = createDefaultGenerationFormatOptions();
+    options.paimon.bucketCount = 16;
+    expect(resolveGenerationFormatOptions(options, {}, ["paimon"]).problems).toEqual([]);
+    options.paimon.bucketCount = 17;
+    expect(resolveGenerationFormatOptions(options, {}, ["paimon"]).problems).toEqual([{
+      format: "paimon", key: "parquetBufferMiB", message: "generator.options.bucketBufferLimit",
+    }]);
+    options.paimon.bucketCount = -1;
+    options.paimon.parquetBufferMiB = 128;
+    expect(resolveGenerationFormatOptions(options, {}, ["paimon"]).problems).toEqual([]);
+    expect(resolveGenerationFormatOptions(options, { "paimon.bucketCount": "0" }, ["paimon"]).problems)
+      .toMatchObject([{ format: "paimon", key: "bucketCount", message: "generator.options.specialRange" }]);
+    expect(contribution.createDefaultOptions().bucketCount).toBe(-1);
+  });
+
+  test("freezes selected Paimon options in the accepted generation request", () => {
+    const draft = createGenerationDraft();
+    draft.format = "paimon";
+    draft.optionNumberInputs["paimon.bucketCount"] = "4";
+    draft.optionNumberInputs["paimon.parquetBufferMiB"] = "64";
+    draft.formatOptions.paimon.compression = "lz4";
+    const request = generationRequest(draft, root)!;
+    expect(request.formatOptions.paimon).toMatchObject({ bucketCount: 4, parquetBufferMiB: 64, compression: "lz4" });
+    const browser = createBrowserGenerator({ now: () => 0, scenario: () => "completed", workspacePath: () => "/Test" });
+    const accepted = browser.start(request);
+    request.formatOptions.paimon.parquetBufferMiB = 1;
+    expect(accepted.formatOptions.paimon.parquetBufferMiB).toBe(64);
+    const changed = structuredClone(accepted);
+    changed.formatOptions.paimon.compression = "zstd";
+    expect(acceptGenerationSnapshot(accepted, changed)).toBe(false);
+  });
+
   test("uses the build-selected Parquet Generator contribution", () => {
     const contribution = bundledFormatGeneratorContribution("parquet");
     expect(contribution?.format).toBe("parquet");

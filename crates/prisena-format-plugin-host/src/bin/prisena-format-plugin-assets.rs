@@ -1188,7 +1188,7 @@ mod tests {
                 .filter(|manifest| manifest.generator.is_some())
                 .map(|manifest| manifest.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["avro", "csv", "delta", "iceberg", "parquet"])
+            BTreeSet::from(["avro", "csv", "delta", "iceberg", "paimon", "parquet"])
         );
     }
 

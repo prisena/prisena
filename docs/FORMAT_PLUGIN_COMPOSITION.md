@@ -19,8 +19,8 @@
 > Paimon and Iceberg still enter host hydration through temporary typed adapters.
 > Shared typed state/actions, some legacy policy switches, native/Browser Mock
 > adapters and private-child composition remain migration work.
-> Parquet, Avro, CSV, Iceberg and Delta have independently selected Generator
-> option contributions; Paimon's options remain shared. Thirteen selected-bundle
+> All six Rust writers have independently selected Generator option contributions.
+> The shared typed draft still retains inactive option slots. Thirteen selected-bundle
 > profiles include Delta-only and Hudi-only inspection with private Parquet views.
 > Native acceptance, unknown-format extension proof and V4 composition receipts
 > remain incomplete. The default supported product is still Parquet only.
@@ -452,6 +452,14 @@ bundles exclude every other standalone frontend entry while keeping private
 Parquet views. This removes the last shared File-render/data/navigation/
 Outline/Breadcrumb fallback implementations, not the remaining shared typed
 state, action composition or native transport adapters.
+
+Paimon's generated Generator contribution completes the six selected writer
+option entries. It owns file and buffer sizes, bucket count (including the
+`-1` append mode), compression, metadata statistics, defaults and copy, and the
+256 MiB combined bucket-buffer bound. The existing Paimon inspect/generate
+bundle profiles prove it appears only with Generate selected. The native
+writer, option wire shape and publication lifecycle are unchanged; inactive
+all-format draft defaults/fields remain part of the shared typed-state migration.
 
 ## Acceptance matrix
 
