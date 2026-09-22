@@ -27,9 +27,13 @@
   Navigation, bounded full-Outline and Breadcrumb projection are module-owned.
   An Avro-only bundle profile proves those public presentation sources are
   selected together, while Paimon-only retains the private Avro structure view
-  without rendering any standalone Avro presentation module. Avro Session I/O,
-  typed action binding, Tool capability, Quick Access labels, initial SQL and
-  Generator ownership remain in migration.
+  without rendering any standalone Avro presentation module. Standalone Avro
+  Session I/O now enters only through the module and gates Header, Schema,
+  Blocks, Quick Look, Preview and Block Detail independently from one live
+  capability snapshot. Typed action binding, Tool admission, Quick Access
+  labels and the initial SQL draft are module-owned too. Avro Generator
+  ownership and the remaining shared/private-child cleanup remain in
+  migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

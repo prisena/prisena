@@ -426,6 +426,7 @@ function reduceInspectorWorkspace(
         },
       }));
     case "orc/metadata-failed":
+    case "avro/metadata-failed":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
         error: action.error,
@@ -575,6 +576,16 @@ function reduceInspectorWorkspace(
           avroHeader: action.header,
           avroSchema: action.schema,
           avroBlocks: action.blocks,
+        },
+      }));
+    case "avro/header-loaded":
+      return updateSession(state, action.sessionId, (session) => ({
+        ...session,
+        error: null,
+        errorCategory: null,
+        metadata: {
+          ...formatMetadataForSubject(session.metadata, action.subjectKey),
+          avroHeader: action.header,
         },
       }));
     case "avro/schema-loaded":

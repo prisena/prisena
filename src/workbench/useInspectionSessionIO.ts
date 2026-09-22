@@ -16,7 +16,6 @@ import { quickLookKey } from "../api/quickLookDecode";
 // Route-to-subject mapping is each format adapter's, and a second copy of it
 // here would let the key this module requests drift from the key the page
 // looks up — which reads as a picture that never arrives (ADR-0087).
-import { avroQuickLookSubject } from "../components/avro/quickLookAvro";
 import { csvQuickLookSubject } from "../components/csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
@@ -45,6 +44,7 @@ import {
   type ParquetSessionIO,
 } from "../formats/frontend/parquetSessionIO";
 import type { OrcSessionIO } from "../formats/frontend/orcSessionIO";
+import type { AvroSessionIO } from "../formats/frontend/avroSessionIO";
 import type {
   PaimonSessionIO,
   PaimonSessionIORuntime,
@@ -443,14 +443,9 @@ function createInspectionSessionIOCallbacks({
         asked.fileReference,
       );
     }
-    // Standalone ORC is handled by its module hook above. A member ORC or Avro
-    // file is addressed by the table's Route, so it never lands in a standalone
-    // adapter and keeps its owning table's private Function boundary.
-    if (BUILD_FORMAT_AVRO && route.root === "file" && route.file.kind === "avroFile") {
-      const subject = avroQuickLookSubject(route.file.page);
-      if (!subject) return Promise.resolve();
-      return loadQuickLook(sessionId, { subject, detail: "folded" });
-    }
+    // Standalone ORC and Avro are handled by their module hooks above. A
+    // member file is addressed by the table's Route, so it never lands in a
+    // standalone adapter and keeps its owning table's private Function boundary.
     if (BUILD_FORMAT_CSV && route.root === "file" && route.file.kind === "csvFile") {
       return loadQuickLook(
         sessionId,
@@ -1215,6 +1210,9 @@ function createInspectionSessionIOCallbacks({
   const selectedOrcIO = (BUILD_FORMAT_ORC
     ? bundledFormatFrontendModule("orcFile").createSessionIO?.(formatIORuntime)
     : undefined) as OrcSessionIO | undefined;
+  const selectedAvroIO = (BUILD_FORMAT_AVRO
+    ? bundledFormatFrontendModule("avroFile").createSessionIO?.(formatIORuntime)
+    : undefined) as AvroSessionIO | undefined;
 
   const findPaimonDataFileIdentityPage = (
     sessionId: string,
@@ -1244,6 +1242,18 @@ function createInspectionSessionIOCallbacks({
       );
     }
     return selectedOrcIO;
+  };
+
+  const standaloneAvroIOFor = (sessionId: string): AvroSessionIO | null => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "avroFile") return null;
+    if (!selectedAvroIO) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        "Selected Avro frontend has no Session I/O contribution",
+      );
+    }
+    return selectedAvroIO;
   };
 
   const loadOrcSchemaPage = async (
@@ -1448,6 +1458,16 @@ function createInspectionSessionIOCallbacks({
     offset: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneAvroIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone Avro structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadAvroSchemaPage(sessionId, offset);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -1488,6 +1508,16 @@ function createInspectionSessionIOCallbacks({
     offset: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneAvroIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone Avro structure cannot use a private file reference",
+        );
+      }
+      return standalone.loadAvroBlockPage(sessionId, offset);
+    }
     if (!requirePaimonChildStructureForSession(
       formatFunctions,
       workspaceRef.current,
@@ -2259,6 +2289,11 @@ function createInspectionSessionIOCallbacks({
       if (standalone) await standalone.ensureRouteData(sessionId, route);
       return;
     }
+    if (route.file.kind === "avroFile") {
+      const standalone = standaloneAvroIOFor(sessionId);
+      if (standalone) await standalone.ensureRouteData(sessionId, route);
+      return;
+    }
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
     if (!requireProjectedFormatRoute(formatFunctions, route)) return;
     // Before the level windows, because the picture is what the page states
@@ -2266,27 +2301,6 @@ function createInspectionSessionIOCallbacks({
     // Quick Look read from stale Route shape before retained-format validation.
     await ensureQuickLook(sessionId, route);
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
-    const standaloneFormatSubjectKey = "session";
-    if (route.file.kind === "avroFile") {
-      try {
-        const [header, schema, blocks] = await Promise.all([
-          inspectorApi.getAvroHeader(sessionId),
-          inspectorApi.getAvroSchema(sessionId, 0, structureWindowRows()),
-          inspectorApi.getAvroBlocks(sessionId, 0, structureWindowRows()),
-        ]);
-        dispatch({
-          type: "avro/structure-loaded",
-          sessionId,
-          subjectKey: standaloneFormatSubjectKey,
-          header,
-          schema,
-          blocks,
-        });
-      } catch (error) {
-        dispatch({ type: "orc/metadata-failed", sessionId, error: errorMessage(error) });
-      }
-      return;
-    }
     const deltaPage = BUILD_FORMAT_DELTA && route.file.kind === "deltaTable" ? route.file.page : null;
     const hudiPage=BUILD_FORMAT_HUDI&&route.file.kind==="hudiTable"?route.file.page:null;if(hudiPage){const s=getSessionState(workspaceRef.current,sessionId);if(!s?.hudiRevision.root)await loadHudiRevisionRoot(sessionId);const request=hudiPageRequestForRoute(route),current=getSessionState(workspaceRef.current,sessionId)?.hudiRevision.routePage;if(request&&(!current?.committedRequest||!sameHudiPageRequest(current.committedRequest,request)))await loadHudiPage(sessionId,request);if(hudiPage.page==="raw-value")await loadHudiRaw(sessionId,{valueRef:hudiPage.valueRef,offset:0,length:65536});if(hudiPage.page!=="active-base-file")return;
       if (
@@ -2829,7 +2843,8 @@ function createInspectionSessionIOCallbacks({
       return;
     }
     if (targetKind === "avroFile") {
-      await ensureRouteData(sessionId, route);
+      const standalone = standaloneAvroIOFor(sessionId);
+      if (standalone) await standalone.initializeSession(sessionId, route);
       return;
     }
     if (targetKind === "csvFile") {
@@ -2963,6 +2978,16 @@ function createInspectionSessionIOCallbacks({
     block: number,
     fileReference?: string,
   ) => {
+    const standalone = standaloneAvroIOFor(sessionId);
+    if (standalone) {
+      if (fileReference !== undefined) {
+        throw new FormatFrontendError(
+          "projectionTargetMismatch",
+          "Standalone Avro Block Detail cannot use a private file reference",
+        );
+      }
+      return standalone.introspectAvroBlock(sessionId, tabId, block);
+    }
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session || !sessionIsLive(session)) return;
     if (BUILD_FORMAT_PAIMON && session.overview.targetKind === "paimonTable") {

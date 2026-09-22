@@ -1833,6 +1833,79 @@ describe("Paimon data-file route hydration", () => {
 });
 
 describe("Inspection Session Avro structure and Block Detail", () => {
+  test("stops standalone Avro structure, Quick Look and Preview before unselected native I/O", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: avroRoute({ page: "overview" }),
+    };
+    const formatFunctions = createReducedFormatFrontendsForTest({
+      declared: ["avro.recognize", "avro.open"],
+    });
+    const harness = createHarness(avroSeed(route), formatFunctions);
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount");
+    const headerSpy = spyOn(inspectorApi, "getAvroHeader");
+    const schemaSpy = spyOn(inspectorApi, "getAvroSchema");
+    const blocksSpy = spyOn(inspectorApi, "getAvroBlocks");
+    const previewSpy = spyOn(inspectorApi, "previewAvroData");
+
+    try {
+      await harness.io.initializeSession("session-avro-io", route);
+      await harness.io.loadPreview(
+        "session-avro-io",
+        "session-avro-io",
+        { kind: "file" },
+        0,
+      );
+      await harness.io.loadAvroSchemaPage("session-avro-io", 0);
+      await harness.io.loadAvroBlockPage("session-avro-io", 0);
+
+      for (const spy of [
+        quickLookSpy,
+        headerSpy,
+        schemaSpy,
+        blocksSpy,
+        previewSpy,
+      ]) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      expect(getSessionTabState(harness.state, "session-avro-io")?.preview).toBeNull();
+      expect(harness.state.sessions["session-avro-io"].metadata)
+        .toEqual(emptyMetadata());
+    } finally {
+      for (const spy of [
+        quickLookSpy,
+        headerSpy,
+        schemaSpy,
+        blocksSpy,
+        previewSpy,
+      ]) spy.mockRestore();
+    }
+  });
+
+  test("stops standalone Block Detail when its Avro function is not selected", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: avroRoute({ page: "block", block: 0 }),
+    };
+    const formatFunctions = createReducedFormatFrontendsForTest({
+      declared: ["avro.recognize", "avro.open", "avro.blocks"],
+    });
+    const harness = createHarness(avroSeed(route), formatFunctions);
+    const detailSpy = spyOn(inspectorApi, "introspectAvroBlock");
+    try {
+      await harness.io.introspectAvroBlock(
+        "session-avro-io",
+        "session-avro-io",
+        0,
+      );
+      expect(detailSpy).not.toHaveBeenCalled();
+      expect(harness.state.sessions["session-avro-io"].metadata.avroBlockDetail)
+        .toBeNull();
+    } finally {
+      detailSpy.mockRestore();
+    }
+  });
+
   test("forwards exact standalone and nested structure-page offsets", async () => {
     const standalone = createHarness(avroSeed({
       root: "file",

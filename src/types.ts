@@ -3130,12 +3130,15 @@ export interface OrcInspectorActions extends SharedInspectorActions, OrcLevelAct
   targetKind: "orcFile";
 }
 
-export interface AvroInspectorActions extends SharedInspectorActions {
-  targetKind: "avroFile";
+export interface AvroLevelActions {
   loadAvroSchemaPage(offset: number): Promise<void>;
   loadAvroBlockPage(offset: number): Promise<void>;
   selectAvroBlock(block: AvroBlock): void;
   introspectAvroBlock(block: number): Promise<void>;
+}
+
+export interface AvroInspectorActions extends SharedInspectorActions, AvroLevelActions {
+  targetKind: "avroFile";
 }
 
 export interface CsvInspectorActions extends SharedInspectorActions {

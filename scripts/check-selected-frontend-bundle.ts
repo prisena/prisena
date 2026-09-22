@@ -41,11 +41,12 @@ const avroSharedParquetTransition = new Set([
   "src/formats/frontend/parquetSessionIO.ts",
 ]);
 
-const standaloneAvroPresentationSources = Object.freeze([
+const standaloneAvroSources = Object.freeze([
   "src/formats/frontend/avro.ts",
   "src/formats/frontend/avroNavigation.ts",
   "src/formats/frontend/avroOutline.ts",
   "src/formats/frontend/avroBreadcrumbs.ts",
+  "src/formats/frontend/avroSessionIO.ts",
   "src/components/avro/AvroFileRouteView.tsx",
 ]);
 
@@ -160,7 +161,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
         ]
       : profile.format === "avro"
         ? [
-            ...standaloneAvroPresentationSources,
+            ...standaloneAvroSources,
             "src/components/avro/AvroStructureViews.tsx",
             "src/components/avro/quickLookAvro.ts",
           ]
@@ -186,11 +187,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     assert.equal(rendered.get(source) ?? 0, 0, `${profile.name}: unselected standalone ${source} was rendered`);
   }
   if (profile.format !== "avro") {
-    for (const source of standaloneAvroPresentationSources) {
+    for (const source of standaloneAvroSources) {
       assert.equal(
         rendered.get(source) ?? 0,
         0,
-        `${profile.name}: unselected standalone Avro presentation ${source} was rendered`,
+        `${profile.name}: unselected standalone Avro source ${source} was rendered`,
       );
     }
   }

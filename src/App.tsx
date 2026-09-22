@@ -23,6 +23,7 @@ import { errorMessage } from "./shared/errors";
 import type {
   AvroBlock,
   AvroFileRoute,
+  AvroLevelActions,
   ColumnChunk,
   GenerationSnapshot,
   InspectionRoute,
@@ -531,6 +532,23 @@ export function App() {
       },
       dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
     };
+    const avroLevelActions: AvroLevelActions = {
+      loadAvroSchemaPage(offset: number) {
+        return loadAvroSchemaPage(sessionId, offset);
+      },
+      loadAvroBlockPage(offset: number) {
+        return loadAvroBlockPage(sessionId, offset);
+      },
+      selectAvroBlock(block: AvroBlock) {
+        navigate(tabId, {
+          root: "file",
+          file: avroRoute({ page: "block", block: block.ordinal }),
+        });
+      },
+      introspectAvroBlock(block: number) {
+        return introspectAvroBlock(sessionId, tabId, block);
+      },
+    };
 
     const navigatePaimonPhysical = (
       physical:
@@ -783,6 +801,7 @@ export function App() {
       sharedActions: shared,
       parquetLevelActions: shared,
       orcLevelActions,
+      avroLevelActions,
       paimonLevelActions,
       openTarget: () => openFormat(formatModule.descriptor.formatId),
     });
@@ -794,25 +813,7 @@ export function App() {
       throw new Error("Selected ORC frontend has no action binding");
     }
     if (targetKind === "avroFile") {
-      return {
-        targetKind,
-        ...shared,
-        loadAvroSchemaPage(offset: number) {
-          return loadAvroSchemaPage(sessionId, offset);
-        },
-        loadAvroBlockPage(offset: number) {
-          return loadAvroBlockPage(sessionId, offset);
-        },
-        selectAvroBlock(block: AvroBlock) {
-          navigate(tabId, {
-            root: "file",
-            file: avroRoute({ page: "block", block: block.ordinal }),
-          });
-        },
-        introspectAvroBlock(block: number) {
-          return introspectAvroBlock(sessionId, tabId, block);
-        },
-      };
+      throw new Error("Selected Avro frontend has no action binding");
     }
     if (targetKind === "csvFile") {
       return {

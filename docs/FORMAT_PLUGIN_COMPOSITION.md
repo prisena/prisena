@@ -39,8 +39,11 @@
 > profile and checks all split Avro presentation sources, not only `avro.ts`.
 > Its Paimon-only profiles still retain the private Avro structure view while
 > excluding the standalone Avro renderer, navigation, Outline and Breadcrumb
-> modules. Avro Session I/O, action binding, Tool capability, Quick Access
-> labels, initial SQL and Generator ownership remain Step 5 work.
+> modules. Standalone Avro Session I/O now has the same sole module entry and
+> independently gates Header, Schema, Blocks, Quick Look, Preview and Block
+> Detail. Typed action binding, Tool admission, Quick Access labels and the
+> initial SQL draft are module-owned too. Avro Generator ownership and the
+> remaining shared/private-child cleanup remain Step 5 work.
 
 ## Outcome and scope
 
@@ -415,9 +418,14 @@ selected Avro module for File presentation, Session data, Preview/Quick Look,
 Block Detail admission, Quick Navigation, full Outline and Breadcrumbs; a
 missing hook fails closed instead of falling back to a second Avro path. The
 Avro-only bundle profile and both Paimon-only profiles jointly prove the public
-versus private-child boundary for these presentation sources. This checkpoint
-does not yet move Avro's request orchestration, action binding, Tool policy,
-route labels, default Query draft or Generator contribution.
+versus private-child boundary for these presentation sources. The next Avro
+checkpoint moves standalone request orchestration and typed action binding
+through the same module. Header, Schema, Blocks, Quick Look, Preview and Block
+Detail each stop before native I/O when their Function is not requestable;
+Quick Access labels, Tool admission and the default Query draft also come from
+the module. Paimon and Iceberg retain their separately admitted private Avro
+child paths. Avro's Generator contribution and remaining shared child and
+presentation switches have not moved yet.
 
 ## Acceptance matrix
 

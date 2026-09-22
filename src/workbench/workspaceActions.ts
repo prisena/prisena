@@ -226,6 +226,7 @@ export type InspectorWorkspaceAction =
         | { kind: "avroFile"; value: AvroFileEvidence };
     }
   | { type: "orc/metadata-failed"; sessionId: string; error: string }
+  | { type: "avro/metadata-failed"; sessionId: string; error: string }
   | {
       type: "avro/structure-loaded";
       sessionId: string;
@@ -233,6 +234,12 @@ export type InspectorWorkspaceAction =
       header: AvroHeaderEvidence;
       schema: BoundedPage<AvroSchemaNode>;
       blocks: BoundedPage<AvroBlock>;
+    }
+  | {
+      type: "avro/header-loaded";
+      sessionId: string;
+      subjectKey: string;
+      header: AvroHeaderEvidence;
     }
   | {
       type: "avro/schema-loaded";
