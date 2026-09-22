@@ -263,6 +263,98 @@ fn public_worker_runs_the_complete_local_parquet_session() {
 }
 
 #[test]
+fn oversized_query_result_fails_only_its_job_and_keeps_the_session_usable() {
+    let worker = ConnectedWorker::start();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let source = local_source("source-query-size", &fixture.path);
+    let policy = default_policy();
+    let session_id = open_session(
+        &worker.connection,
+        "window-query-size",
+        "open-query-size",
+        source.clone(),
+        policy,
+    );
+    // Five 4,096-character columns in 500 retained rows exceed the default
+    // 8 MiB payload budget. The same valid SQL succeeds with one retained row.
+    let sql = "select repeat('x', 4096) as a, repeat('x', 4096) as b, \
+        repeat('x', 4096) as c, repeat('x', 4096) as d, repeat('x', 4096) as e \
+        from data a cross join data b cross join data c cross join data d";
+    let small_policy = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1 {
+            result_rows: 1,
+            ..WorkerJobSettingsV1::default()
+        },
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap();
+    let small = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-query-size",
+        &session_id,
+        &source,
+        serde_json::json!({"sql": sql}),
+        small_policy,
+    );
+    assert_succeeded(&small);
+    let reference = small.result.unwrap();
+    let run: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(run.result_coverage.total_rows, 625);
+    assert_eq!(run.result_coverage.retained_rows, 1);
+    worker.connection.fetch_result(reference.clone()).unwrap();
+    worker.connection.acknowledge_result(reference).unwrap();
+
+    let oversized = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-query-size",
+        &session_id,
+        &source,
+        serde_json::json!({"sql": sql}),
+        policy,
+    );
+    assert_eq!(
+        JobState::try_from(oversized.state).unwrap(),
+        JobState::Failed
+    );
+    assert_eq!(
+        oversized
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.code.as_deref()),
+        Some("resultTooLarge")
+    );
+    assert!(oversized.result.is_none());
+    assert!(worker.connection.is_live());
+    let schema = project(
+        &worker.connection,
+        "parquet.schema.v1",
+        &session_id,
+        serde_json::json!({}),
+    );
+    assert_eq!(schema["status"], "available");
+    let subsequent = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-query-size",
+        &session_id,
+        &source,
+        serde_json::json!({"sql": "select count(*) as total from data"}),
+        policy,
+    );
+    assert_succeeded(&subsequent);
+    let reference = subsequent.result.unwrap();
+    let result = worker.connection.fetch_result(reference.clone()).unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+    assert_eq!(result["output"]["execution"]["rows"][0][0], "5");
+    worker.connection.acknowledge_result(reference).unwrap();
+    worker.stop();
+}
+
+#[test]
 fn public_worker_keeps_windows_independent_and_rejects_revision_drift() {
     let worker = ConnectedWorker::start();
     let first = ParquetFixture::new(TpchTable::Region, inspectable_options());

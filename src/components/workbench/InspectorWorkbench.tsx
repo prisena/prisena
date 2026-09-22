@@ -71,6 +71,7 @@ import {
   PaneNavigation,
 } from "./PaneNavigation";
 import { SessionRoute } from "./SessionRoute";
+import { sessionPresentationResetKey } from "./WorkbenchSurfaceBoundary";
 import { ErrorBanner } from "./ErrorBanner";
 import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
@@ -516,6 +517,9 @@ function InspectorWorkbenchLayout({
               </>
             ),
           }}
+          viewResetKey={(view) => view === "workspaceExplorer"
+            ? workspaceRoot?.rootId ?? "no-root"
+            : sessionPresentationResetKey(activeSession)}
           renderView={(view) => (
             <FormatProviderScope provider={view === "workspaceExplorer" ? null : activeSession?.data.overview?.worker}>
             {(() => {
