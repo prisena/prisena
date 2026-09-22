@@ -160,6 +160,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("paimonTable").outlineAncestorIds).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").outlineLoadIsAvailable).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").outlineRouteAllowsExpansion).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").projectBreadcrumbs).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());

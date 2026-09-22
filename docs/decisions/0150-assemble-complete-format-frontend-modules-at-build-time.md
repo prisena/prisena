@@ -16,8 +16,8 @@
   Physical entries Tool capability, Quick Access labels and initial SQL draft
   are module-owned too. Paimon's Current Revision and private Parquet/ORC/Avro
   Session data projection, complete File renderer, dynamic Quick Navigation
-  and full bounded/lazy Outline have also crossed the seam without a universal
-  child evidence DTO.
+  full bounded/lazy Outline and Breadcrumb projection have also crossed the
+  seam without a universal child evidence DTO.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly
