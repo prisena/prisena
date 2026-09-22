@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
-import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
+import { COMPLETE_PLUGIN_SOURCE_CATALOG, FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:iceberg|delta|hudi)\/)/;
@@ -68,6 +68,7 @@ const standaloneCsvSources = Object.freeze([
 
 interface Profile {
   name: string;
+  plugins?: readonly string[];
   configPath?: string;
   format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "delta" | "hudi" | "paimon";
   query: boolean;
@@ -99,6 +100,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       for (const format of sourceGenerateIds) {
         const suffix = format.toUpperCase().replaceAll("-", "_");
         assert.equal(config.define[`__PRISENA_GENERATE_${suffix}__`], String(profile.generate && format === profile.format), `${profile.name}: ${format} Generate selection`);
+      }
+      const selectedPlugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
+      for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
+        const suffix = plugin.pluginId.toUpperCase().replaceAll("-", "_");
+        assert.equal(config.define[`__PRISENA_PLUGIN_${suffix}__`], String(selectedPlugins.includes(plugin.pluginId)), `${profile.name}: ${plugin.pluginId} selection`);
       }
       checkedConfig = true;
     },
@@ -173,7 +179,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   const requiredSources = profile.format === "parquet"
     ? [
         "src/formats/frontend/parquet.ts",
-        "src/formats/generator/parquet.ts",
+        ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
         "src/components/parquet/ParquetStructureViews.tsx",
       ]
     : profile.format === "orc"
@@ -253,6 +259,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
         ];
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
+  }
+  const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
+  for (const [id, source] of [["parquet", "src/formats/frontend/parquetCapabilities.tsx"],
+    ["parquet-basic", "src/formats/frontend/parquetBasicCapabilities.ts"]]) {
+    assert.equal((rendered.get(source) ?? 0) > 0, plugins.includes(id), `${profile.name}: ${id} unique contribution closure`);
   }
   for (const source of sourceFormatIds
     .filter((format) => format !== profile.format)
@@ -387,6 +398,10 @@ async function main(): Promise<void> {
     const icebergGenerateConfig = join(outputRoot, "iceberg-generate.json");
     const deltaConfig = join(outputRoot, "delta-inspect.json");
     const hudiConfig = join(outputRoot, "hudi-inspect.json");
+    const basicConfig = join(outputRoot, "parquet-open-only.json");
+    await writeFile(basicConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-basic"], formats: [], query: true, generate: [],
+    }));
     for (const [path, format] of [[deltaConfig, "delta"], [hudiConfig, "hudi"]]) {
       await writeFile(path, JSON.stringify({
         schemaVersion: "prisena-build-selection-v1", formats: [format], query: true, generate: [],
@@ -448,6 +463,8 @@ async function main(): Promise<void> {
       generate: ["delta"],
     }));
     const profiles: Profile[] = [
+      { name: "parquet-open-only", configPath: basicConfig, format: "parquet", plugins: ["parquet-basic"], query: false, generate: false },
+      { name: "parquet-two-plugins", configPath: join(repositoryRoot, "build-configs/parquet-plugins-development.json"), format: "parquet", plugins: ["parquet", "parquet-basic"], query: true, generate: true },
       { name: "delta-inspect", configPath: deltaConfig, format: "delta", query: true, generate: false },
       { name: "hudi-inspect", configPath: hudiConfig, format: "hudi", query: true, generate: false },
       {

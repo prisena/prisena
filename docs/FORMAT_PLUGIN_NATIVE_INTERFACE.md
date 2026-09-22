@@ -1,5 +1,14 @@
 # Format Worker native interface
 
+> **Parquet process checkpoint (#404):** the application build now gives each
+> selected Parquet plugin its own immutable package identity and backend
+> process, compiled from the generated factory table. The existing Host owns
+> one shared registry across Windows; each plugin separately owns scheduling,
+> retained state and its resource limits. Source/output authority, owner
+> checks, complete publication and exact epoch fences are unchanged. Legacy
+> development formats retain their aggregate Worker. Default settings and
+> complete frontend ownership are still subsequent ADR-0151 work.
+
 > **Provider-routing checkpoint (ADR-0151 / #402):** the native Host can admit
 > explicitly selected Parquet providers with overlapping private operation,
 > Job, Session and Run identities. A validated inventory selection is frozen

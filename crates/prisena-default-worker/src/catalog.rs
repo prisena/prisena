@@ -251,6 +251,7 @@ pub enum CatalogMode {
         feature = "format-hudi"
     ))]
     #[doc(hidden)]
+    #[cfg_attr(prisena_plugin_selected, allow(dead_code))]
     AdapterTest,
     Production,
 }

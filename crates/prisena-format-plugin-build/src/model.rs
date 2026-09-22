@@ -7,11 +7,12 @@ use prisena_format_plugin_contract::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const APPLICATION_BUILD_PLAN_SCHEMA_V3: &str = "prisena-application-build-plan-v3";
+pub const APPLICATION_BUILD_PLAN_SCHEMA_V4: &str = "prisena-application-build-plan-v4";
 pub const APPLICATION_BUILD_SOURCE_SCHEMA_V2: &str = "prisena-application-build-source-v2";
-pub const APPLICATION_BUILD_RECEIPT_SCHEMA_V3: &str = "prisena-application-build-receipt-v3";
-pub const APPLICATION_BUILD_REPORT_SCHEMA_V3: &str = "prisena-application-build-report-v3";
+pub const APPLICATION_BUILD_RECEIPT_SCHEMA_V4: &str = "prisena-application-build-receipt-v4";
+pub const APPLICATION_BUILD_REPORT_SCHEMA_V4: &str = "prisena-application-build-report-v4";
 pub const HOST_GRAPH_REPORT_SCHEMA_V2: &str = "prisena-host-graph-report-v2";
+pub const BUILD_SELECTION_SCHEMA_V2: &str = "prisena-build-selection-v2";
 pub const BUILD_SELECTION_SCHEMA_V1: &str = "prisena-build-selection-v1";
 pub const DEFAULT_BUILD_CONFIG: &str = "build-configs/default.json";
 
@@ -63,8 +64,10 @@ impl BuildRequest {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuildSelectionV1 {
+pub struct BuildSelection {
     pub schema_version: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<String>,
     pub formats: Vec<String>,
     pub query: bool,
     pub generate: Vec<String>,
@@ -91,7 +94,7 @@ impl BuildPhaseV2 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuildInputIdentitiesV3 {
+pub struct BuildInputIdentitiesV4 {
     pub cargo_lock_sha256: Sha256Digest,
     pub rust_toolchain_sha256: Sha256Digest,
     pub bun_lock_sha256: Sha256Digest,
@@ -156,6 +159,7 @@ pub struct PlannedFrontendContractV2 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlannedWorkerV2 {
+    pub plugin_id: Option<String>,
     pub worker_group_id: String,
     pub package_id: String,
     pub entry_id: String,
@@ -189,13 +193,13 @@ pub struct BuildCacheLayoutV2 {
 /// The versioned, deterministic, selection-bound Application Build Plan.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ApplicationBuildPlanV3 {
+pub struct ApplicationBuildPlanV4 {
     pub schema_version: String,
     pub platform: PlatformIdentity,
     pub profile: BuildProfileV2,
     pub build_config_path: String,
-    pub selection: BuildSelectionV1,
-    pub input_identities: BuildInputIdentitiesV3,
+    pub selection: BuildSelection,
+    pub input_identities: BuildInputIdentitiesV4,
     pub host: PlannedHostV2,
     pub frontend: PlannedFrontendV2,
     pub application: PlannedApplicationV2,
@@ -247,7 +251,7 @@ pub struct BuildArtifactV2 {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReceiptIdentitiesV3 {
+pub struct ReceiptIdentitiesV4 {
     pub build_config_path: String,
     pub build_config_sha256: Sha256Digest,
     pub startup_contract: StartupContractIdentity,
@@ -261,14 +265,14 @@ pub struct ReceiptIdentitiesV3 {
 /// The phase-complete Application Build Receipt (ADR-0144).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ApplicationBuildReceiptV3 {
+pub struct ApplicationBuildReceiptV4 {
     pub schema_version: String,
     pub phase: BuildPhaseV2,
     pub receipt_id: Sha256Digest,
     pub workspace_sha256: Sha256Digest,
     pub plan_sha256: Sha256Digest,
     pub source_manifest_sha256: Sha256Digest,
-    pub identities: ReceiptIdentitiesV3,
+    pub identities: ReceiptIdentitiesV4,
     pub artifacts: Vec<BuildArtifactV2>,
 }
 
@@ -356,15 +360,15 @@ pub struct ArtifactSizeReportV2 {
 /// carries that.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BuildExecutionReportV3 {
+pub struct BuildExecutionReportV4 {
     pub schema_version: String,
     pub report_id: Sha256Digest,
     pub operation: String,
     pub phase: BuildPhaseV2,
     pub environment_allowlist: Vec<String>,
-    pub plan: ApplicationBuildPlanV3,
+    pub plan: ApplicationBuildPlanV4,
     pub source_manifest: SourceManifestV2,
-    pub receipt: ApplicationBuildReceiptV3,
+    pub receipt: ApplicationBuildReceiptV4,
     pub cache_observations: Vec<BuildCacheObservationV2>,
     pub commands: Vec<BuildCommandReportV2>,
     pub cargo_units: Vec<CargoUnitReportV2>,

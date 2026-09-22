@@ -1,3 +1,4 @@
+import { BUILT_PLUGIN_IDS } from "../../buildSelection";
 import {
   FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
   COMPLETE_PLUGIN_SOURCE_CATALOG,
@@ -19,9 +20,9 @@ import type { FormatCapabilityStoreDependencies } from "./store";
 // Browser Mock uses the selected contribution's routing identity while its
 // package, epoch and displayed origin remain explicitly mocked.
 const mockProviderId = (() => {
-  const plugin = COMPLETE_PLUGIN_SOURCE_CATALOG.find(plugin => plugin.legacyDefault);
-  if (!plugin) throw new Error("Browser Mock has no compiled default plugin");
-  return plugin.providerId;
+  const selected = COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => BUILT_PLUGIN_IDS.includes(plugin.pluginId));
+  const plugin = selected.find(plugin => plugin.legacyDefault) ?? selected[0];
+  return plugin?.providerId ?? "prisena.default-worker.v1";
 })();
 
 /**

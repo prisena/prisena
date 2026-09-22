@@ -27,6 +27,10 @@ export const PARQUET_CAPABILITY_FUNCTIONS = {
 import { parquetFrontendModule as frontend0 } from "./parquet";
 import { parquetPluginCapabilities as capabilities0 } from "./parquetCapabilities";
 declare const __PRISENA_PLUGIN_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_PARQUET_QUERY__: boolean;
+const QUERY_0 = typeof __PRISENA_PLUGIN_PARQUET_QUERY__ === "undefined" ? BUILD_QUERY : __PRISENA_PLUGIN_PARQUET_QUERY__;
+declare const __PRISENA_PLUGIN_PARQUET_GENERATE__: boolean;
+const GENERATE_0 = typeof __PRISENA_PLUGIN_PARQUET_GENERATE__ === "undefined" ? BUILD_GENERATE_PARQUET : __PRISENA_PLUGIN_PARQUET_GENERATE__;
 const selected0 = typeof __PRISENA_PLUGIN_PARQUET__ === "undefined" ? BUILD_FORMAT_PARQUET : __PRISENA_PLUGIN_PARQUET__;
 const declaration0: ParquetPluginDeclaration = {
   "capabilities": [
@@ -56,13 +60,43 @@ const declaration0: ParquetPluginDeclaration = {
   ],
   "legacyDefault": true,
   "pluginId": "parquet",
-  "providerId": "prisena.default-worker.v1",
+  "providerId": "prisena.plugin.parquet.v1",
+  "targetKind": "parquetFile"
+};
+import { parquetBasicFrontendModule as frontend1 } from "./parquetBasic";
+import { parquetBasicCapabilities as capabilities1 } from "./parquetBasicCapabilities";
+declare const __PRISENA_PLUGIN_PARQUET_BASIC__: boolean;
+declare const __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__: boolean;
+const QUERY_1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__;
+declare const __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__: boolean;
+const GENERATE_1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__;
+const selected1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC__;
+const declaration1: ParquetPluginDeclaration = {
+  "capabilities": [
+    "open"
+  ],
+  "formatId": "parquet",
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v1",
+    "sha256": "834c547e67f73d46cd4dca576b24bb529dd63cdcb5298e1aa7299bf73d006393"
+  },
+  "functionIds": [
+    "parquet.open",
+    "parquet.recognize"
+  ],
+  "legacyDefault": false,
+  "pluginId": "parquet-basic",
+  "providerId": "prisena.plugin.parquet-basic.v1",
   "targetKind": "parquetFile"
 };
 export const BUNDLED_PARQUET_PLUGINS: readonly CompiledParquetPlugin[] = Object.freeze([
   ...(selected0 ? [defineParquetPlugin({ ...declaration0,
-    functionIds: declaration0.functionIds.filter(id => (!id.endsWith(".query") || BUILD_QUERY) && (!id.endsWith(".generate") || BUILD_GENERATE_PARQUET)),
-    capabilities: declaration0.capabilities.filter(name => (name !== "query" || BUILD_QUERY) && (name !== "generate" || BUILD_GENERATE_PARQUET)),
-  }, frontend0, capabilities0)] : []),
+    functionIds: declaration0.functionIds.filter(id => (!id.endsWith(".query") || QUERY_0) && (!id.endsWith(".generate") || GENERATE_0)),
+    capabilities: declaration0.capabilities.filter(name => (name !== "query" || QUERY_0) && (name !== "generate" || GENERATE_0)),
+  }, frontend0, { open: capabilities0.open, metadataPreview: capabilities0.metadataPreview, dataPreview: capabilities0.dataPreview, ...(QUERY_0 ? { query: capabilities0.query } : {}), ...(GENERATE_0 ? { generate: capabilities0.generate } : {}) })] : []),
+  ...(selected1 ? [defineParquetPlugin({ ...declaration1,
+    functionIds: declaration1.functionIds.filter(id => (!id.endsWith(".query") || QUERY_1) && (!id.endsWith(".generate") || GENERATE_1)),
+    capabilities: declaration1.capabilities.filter(name => (name !== "query" || QUERY_1) && (name !== "generate" || GENERATE_1)),
+  }, frontend1, { open: capabilities1.open })] : []),
 ]);
 

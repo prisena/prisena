@@ -1,13 +1,53 @@
 # Application Build Plan
 
+> **Parquet plugin packages, 2026-09-22 (#404 / ADR-0151):** the current plan,
+> receipt and execution report are V4. Each selected Parquet Plugin Identity
+> records its own provider, package, cache and compiled factory selection.
+> `PRISENA_PLUGIN_ID` is an orchestrator-owned Cargo input embedded in the
+> executable; ambient overrides are rejected and launch does not choose code.
+> Native declarations must reproduce the planned identity and Function set.
+> Unselected factories are compiled out. The featureless Host and RPC protocol
+> are unchanged. The dated V3 baseline below describes the preceding cutover;
+> full private frontend ownership and final composition acceptance remain open.
+
+`build-configs/default.json` now uses `prisena-build-selection-v2`, with
+`plugins: ["parquet"]`, `formats: []`, public Query and `generate: ["parquet"]`.
+In V2, Parquet is selected only by Plugin Identity; `formats` remains the
+development selection of the other seven formats. Generate names a selected
+plugin or legacy format that actually supplies its writer. V1 configurations
+remain accepted: their `parquet` format maps explicitly to the same-named
+plugin. Selected legacy formats share the existing development Worker, while
+each Parquet plugin has its own package and process. No global Job queue or
+task permit is introduced.
+
+`build-configs/parquet-plugins-development.json` selects the full plugin plus
+the non-shipping `parquet-basic` Open-only verification contribution. It reuses
+the Parquet reader and current presentation library, with only Open exposed.
+It is not a new supported format or an independently accepted renderer.
+
+The explicit backend acceptance lane is:
+
+```sh
+bun run prisena:prepare -- --profile dev --config build-configs/parquet-plugins-development.json
+PRISENA_PLUGIN_TEST_ROOT="$PWD/.scratch/format-build/staging/active/format-plugins/macos-aarch64" \
+  cargo test --locked -p prisena-format-plugin-host --test plugin_packages -- --ignored --nocapture
+```
+
+Use `macos-x86_64` on Intel. This test starts only the staged, verified packages,
+opens the tracked 6,000-row fixture under distinct Window owners, observes
+different PIDs/process groups, kills only its own A process, confirms B still
+serves, retries A without replay and verifies complete process reaping. It does
+not substitute for WKWebView interaction, performance or release acceptance.
+
 > **Next composition design:**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > specifies repository Plugin Source Manifests, generated native/frontend
 > assembly and V4 composition proof. V1 Plugin Source Manifests and generated
-> Vite/frontend composition are now closed V3 source inputs; V4 identity fields
-> and complete module migration are pending. See
-> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). It is not
-> fully implemented; the V3 commands and receipts below remain current.
+> Vite/frontend composition became closed V3 source inputs. The V4 package
+> bindings above implement the backend selection slice; complete private
+> module ownership and final composition proof remain pending. See
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). The remaining V3
+> descriptions below record the preceding build baseline.
 
 > [!IMPORTANT]
 > **Implemented on 2026-09-19 by

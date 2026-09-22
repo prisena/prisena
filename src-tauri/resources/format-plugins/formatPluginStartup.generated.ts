@@ -224,7 +224,16 @@ export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
     "formatId": "parquet",
     "legacyDefault": true,
     "pluginId": "parquet",
-    "providerId": "prisena.default-worker.v1"
+    "providerId": "prisena.plugin.parquet.v1"
+  },
+  {
+    "capabilities": [
+      "open"
+    ],
+    "formatId": "parquet",
+    "legacyDefault": false,
+    "pluginId": "parquet-basic",
+    "providerId": "prisena.plugin.parquet-basic.v1"
   }
 ] as const);
 

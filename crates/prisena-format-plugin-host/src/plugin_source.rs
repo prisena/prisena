@@ -211,7 +211,7 @@ pub fn validate_plugin_source_manifests(
         return Err("format plugin source ids do not match the managed format catalog".into());
     }
     let mut plugin_ids = BTreeSet::new();
-    let mut provider_ids = BTreeSet::new();
+    let mut provider_ids = BTreeSet::from(["prisena.default-worker.v1"]);
     let mut target_kinds = BTreeSet::new();
     let mut open_orders = BTreeSet::new();
     for manifest in manifests {
@@ -581,7 +581,7 @@ mod tests {
         );
         let mut invalid = sources.clone();
         invalid.last_mut().unwrap().native.worker_group_id =
-            Some("prisena.default-worker.v1".into());
+            Some("prisena.plugin.parquet.v1".into());
         assert!(
             validate_plugin_source_manifests(repository(), &invalid)
                 .unwrap_err()

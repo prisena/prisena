@@ -9,13 +9,14 @@ use prisena_format_plugin_contract::Sha256Digest;
 use sha2::{Digest, Sha256};
 
 use crate::identity::sha256;
-use crate::model::BuildSelectionV1;
+use crate::model::BuildSelection;
 use crate::model::{
     APPLICATION_BUILD_SOURCE_SCHEMA_V2, BuildFailure, BuildFailureCode, SourceEntryV2,
     SourceManifestV2,
 };
 use crate::plan::{
     ApplicationIdentityInputs, FRONTEND_PACKAGE_MANAGER_KEY, HOST_TAURI_CONFIG, PlanInputs,
+    PluginBuildSource,
 };
 use crate::tree::read_small_regular_file;
 
@@ -32,30 +33,78 @@ pub(crate) fn plan_inputs(
     let config_bytes =
         read_small_regular_file(&repository_root.join(config_path), MAX_TRACKED_JSON_BYTES)
             .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config"))?;
+    validate_selection_document(&config_bytes)?;
+    let sources =
+        prisena_format_plugin_host::plugin_source::read_plugin_source_catalog(repository_root)
+            .map_err(|_| {
+                BuildFailure::new(
+                    BuildFailureCode::SourceInputInvalid,
+                    "plugin-source-catalog",
+                )
+            })?;
+    let plugins = sources
+        .iter()
+        .filter(|source| source.is_complete_plugin())
+        .map(|source| {
+            let provider_id = source.native.worker_group_id.clone().ok_or_else(|| {
+                BuildFailure::new(BuildFailureCode::SourceInputInvalid, "plugin-provider")
+            })?;
+            Ok((
+                source.id.clone(),
+                PluginBuildSource {
+                    plugin_id: source.id.clone(),
+                    provider_id,
+                    format_id: source.format_id().into(),
+                    functions: source.functions.clone(),
+                    inspection_feature: source.native.inspection_feature.clone(),
+                    query_feature: source.native.query_feature.clone(),
+                    generate_feature: source.native.generate_feature.clone(),
+                },
+            ))
+        })
+        .collect::<Result<_, BuildFailure>>()?;
     Ok(PlanInputs {
-        source_functions: prisena_format_plugin_host::plugin_source::read_plugin_source_catalog(
-            repository_root,
-        )
-        .map_err(|_| {
-            BuildFailure::new(
-                BuildFailureCode::SourceInputInvalid,
-                "plugin-source-catalog",
-            )
-        })?
-        .into_iter()
-        .filter(|plugin| plugin.id == plugin.format_id())
-        .map(|plugin| (plugin.id, plugin.functions))
-        .collect(),
+        plugins,
+        source_functions: sources
+            .into_iter()
+            .filter(|plugin| plugin.id == plugin.format_id())
+            .map(|plugin| (plugin.id, plugin.functions))
+            .collect(),
         cargo_lock_sha256: read_required_digest(repository_root, "Cargo.lock")?,
         rust_toolchain_sha256: read_required_digest(repository_root, "rust-toolchain.toml")?,
         bun_lock_sha256: read_required_digest(repository_root, "bun.lock")?,
         package_json_sha256: read_required_digest(repository_root, "package.json")?,
         build_config_sha256: sha256(&config_bytes),
-        selection: serde_json::from_slice::<BuildSelectionV1>(&config_bytes)
+        selection: serde_json::from_slice::<BuildSelection>(&config_bytes)
             .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config"))?,
         package_manager: declared_package_manager(repository_root)?,
         application: application_identity(repository_root)?,
     })
+}
+
+/// V1 and V2 have distinct closed authoring shapes; the resolved plan's
+/// in-memory selection retains defaults only after this source boundary.
+fn validate_selection_document(bytes: &[u8]) -> Result<(), BuildFailure> {
+    let invalid = || BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config-schema");
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    let object = value.as_object().ok_or_else(invalid)?;
+    let expected = match object
+        .get("schemaVersion")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some(crate::model::BUILD_SELECTION_SCHEMA_V1) => {
+            vec!["formats", "generate", "query", "schemaVersion"]
+        }
+        Some(crate::model::BUILD_SELECTION_SCHEMA_V2) => {
+            vec!["formats", "generate", "plugins", "query", "schemaVersion"]
+        }
+        _ => return Err(invalid()),
+    };
+    if object.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected.into_iter().collect()
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Keep the only build selector in the repository's closed source tree. A
@@ -455,6 +504,14 @@ fn update_length_prefixed(material: &mut Sha256, value: &[u8]) {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn selection_versions_require_their_exact_authoring_fields() {
+        assert!(validate_selection_document(br#"{"schemaVersion":"prisena-build-selection-v1","formats":["parquet"],"query":true,"generate":[]}"#).is_ok());
+        assert!(validate_selection_document(br#"{"schemaVersion":"prisena-build-selection-v2","plugins":["parquet"],"formats":[],"query":true,"generate":[]}"#).is_ok());
+        assert!(validate_selection_document(br#"{"schemaVersion":"prisena-build-selection-v1","plugins":[],"formats":["parquet"],"query":true,"generate":[]}"#).is_err());
+        assert!(validate_selection_document(br#"{"schemaVersion":"prisena-build-selection-v2","formats":["orc"],"query":true,"generate":[]}"#).is_err());
+    }
 
     fn git(root: &Path, args: &[&str]) {
         let status = Command::new("git")

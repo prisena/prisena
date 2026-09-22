@@ -173,6 +173,18 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #404 implementation resolves one package/cache/executable identity for
+each selected Parquet plugin and preserves the other formats' development
+Worker. Build configuration V2 names Plugin Identities; V1 maps Parquet to its
+same-named plugin. V4 plans/receipts bind the compiled selection, package
+artifacts and frontend inputs. The full plugin and non-shipping Open-only
+plugin passed real staged-package startup and RPC acceptance: different PIDs,
+one A process across two Window owners, cross-owner reference rejection,
+owner-close isolation, A termination while B still opens the 6,000-row fixture,
+explicit A retry without Session replay, rejection of old references and
+complete shutdown/reaping. This is backend process evidence; GUI/default
+switching and the final two-plugin/performance matrix remain later gates.
+
 The #403 implementation adds Parquet V2 source declarations with separate
 plugin/format identities, an exact profile binding, mandatory Open and optional
 capability groups. Generated native factories and frontend contributions share

@@ -7,6 +7,18 @@ source repository.
 
 ## Repository scope
 
+- **Parquet plugin process checkpoint (ADR-0151, #404):** V2 build selection
+  names complete Parquet Plugin Identities. V4 plans/receipts stage a separate
+  native package/process for each selected plugin, with generated factories
+  compiled by the orchestrator-owned `PRISENA_PLUGIN_ID` input. The default is
+  the full `parquet` plugin; `parquet-basic` is a non-shipping Open-only test
+  contribution selected only by its development configuration. V1 configs map
+  Parquet to the same-named plugin. Other formats keep their existing aggregate
+  development Worker. Read `docs/APPLICATION_BUILD_PLAN.md` for current commands
+  and real package acceptance; older single-Worker cutover statements below
+  remain baseline history. Defaults, complete private frontend ownership and
+  final GUI/performance acceptance remain staged work.
+
 - **Accepted next Parquet plugin design:** read
   `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
   and `docs/PARQUET_PLUGIN_REFACTOR.md` before changing plugin composition,
@@ -92,8 +104,9 @@ source repository.
   remaining policy switches, native/Browser Mock adapters and private-child
   composition still require migration. Thirteen selected-bundle profiles cover
   default and development variants; they are not native acceptance.
-  Do not describe the new extension interface or V4 composition receipts as
-  implemented. Preserve the existing native authority/lifetime contracts and
+  Do not describe the complete extension interface or final composition proof
+  as implemented; V4 package receipts cover the process-selection slice only.
+  Preserve the existing native authority/lifetime contracts and
   Parquet default while following its staged migration and acceptance gates.
 - For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148, ADR-0149 and
   `docs/APPLICATION_BUILD_PLAN.md`.

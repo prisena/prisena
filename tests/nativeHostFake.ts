@@ -108,7 +108,7 @@ export function createFakeHost(script: FakeHostScript) {
     return value as Record<string, unknown>;
   }
 
-  function acceptSource(openRequestId: string, operationKey: string, workerGroupId = "prisena.default-worker.v1"): string {
+  function acceptSource(openRequestId: string, operationKey: string, workerGroupId = "prisena.plugin.parquet.v1"): string {
     if (openings.has(openRequestId)) throw '{"code":"requestConflict","subject":"source-authority"}';
     sources += 1;
     const sourceReference = `source-${String(sources).padStart(4, "0")}`;
@@ -228,13 +228,13 @@ export function createFakeHost(script: FakeHostScript) {
           handles += 1;
           const opening = openings.get(job.openRequestId ?? "");
           const sessionHandle = `session-handle-${String(handles).padStart(4, "0")}`;
-          const group = opening?.workerGroupId ?? "prisena.default-worker.v1";
+          const group = opening?.workerGroupId ?? "prisena.plugin.parquet.v1";
           sessionProviders.set(sessionHandle, group);
           return {
             disposition: "claimed",
             attachment: {
               sessionHandle,
-              worker: script.workerBindings?.[group] ?? { workerGroupId: "prisena.default-worker.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
+              worker: script.workerBindings?.[group] ?? { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
               sourceReference: opening?.sourceReference ?? "source-unknown",
             },
           };
@@ -248,7 +248,7 @@ export function createFakeHost(script: FakeHostScript) {
               generationId: job.generationId,
               jobId: job.jobId,
               directoryName: envelope.directoryName,
-              worker: { workerGroupId: "prisena.default-worker.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
+              worker: { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
               totalRows: envelope.totalRows,
               totalBytes: envelope.totalBytes,
               outputs: outputs.map((output, index) => ({

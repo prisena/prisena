@@ -16,6 +16,8 @@ declare const __PRISENA_GENERATE_PAIMON__: boolean;
 declare const __PRISENA_GENERATE_ICEBERG__: boolean;
 declare const __PRISENA_GENERATE_DELTA__: boolean;
 declare const __PRISENA_QUERY__: boolean;
+declare const __PRISENA_PLUGIN_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_PARQUET_BASIC__: boolean;
 
 export const BUILD_FORMAT_AVRO = typeof __PRISENA_FORMAT_AVRO__ === "undefined" ? true : __PRISENA_FORMAT_AVRO__;
 export const BUILD_FORMAT_CSV = typeof __PRISENA_FORMAT_CSV__ === "undefined" ? true : __PRISENA_FORMAT_CSV__;
@@ -80,3 +82,7 @@ export const BUILT_GENERATION_FORMATS = Object.freeze([
 export function isBuiltInspectionFormat(value: string): value is ManagedBuildFormatId {
   return (BUILT_INSPECTION_FORMATS as readonly string[]).includes(value);
 }
+export const BUILT_PLUGIN_IDS: readonly string[] = Object.freeze([
+  ...((typeof __PRISENA_PLUGIN_PARQUET__ === "undefined" ? BUILD_FORMAT_PARQUET : __PRISENA_PLUGIN_PARQUET__) ? ["parquet"] : []),
+  ...((typeof __PRISENA_PLUGIN_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC__) ? ["parquet-basic"] : []),
+]);

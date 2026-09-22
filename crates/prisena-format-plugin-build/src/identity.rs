@@ -2,7 +2,7 @@ use prisena_format_plugin_contract::{ArtifactFileDeclarationV1, ArtifactFileRole
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::model::{ApplicationBuildReceiptV3, BuildFailure, BuildFailureCode};
+use crate::model::{ApplicationBuildReceiptV4, BuildFailure, BuildFailureCode};
 
 pub(crate) fn sha256(bytes: &[u8]) -> Sha256Digest {
     hex_digest(&Sha256::digest(bytes))
@@ -37,9 +37,9 @@ pub(crate) fn digest_json(value: &impl Serialize) -> Result<Sha256Digest, BuildF
 
 /// The receipt identity binds every field but the identity itself, so a
 /// receipt copied between worktrees or edited after the fact cannot verify.
-pub(crate) fn receipt_identity(receipt: &ApplicationBuildReceiptV3) -> Sha256Digest {
+pub(crate) fn receipt_identity(receipt: &ApplicationBuildReceiptV4) -> Sha256Digest {
     let mut material = Sha256::new();
-    material.update(b"prisena-application-build-receipt-v3\0");
+    material.update(b"prisena-application-build-receipt-v4\0");
     update_length_prefixed(&mut material, receipt.schema_version.as_bytes());
     update_length_prefixed(&mut material, receipt.phase.name().as_bytes());
     update_length_prefixed(&mut material, receipt.workspace_sha256.0.as_bytes());
