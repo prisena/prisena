@@ -314,3 +314,5 @@
 
 /* Editor Windows share the Tool Dock without the Workspace Activity rail. */
 .workspace-shell.is-editor-window { --activitybar-width: 0px; --activitybar-lane: 0px; --activitybar-gap: 0px; }
+
+.connections-vault { min-width: 0; display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }

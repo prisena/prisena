@@ -1,0 +1,208 @@
+{
+  "recorded_at_utc": "2026-09-22T07:36:38.906065+00:00",
+  "lane": "bundled",
+  "matrix_exit_code": 1,
+  "unit_tests_exit_code": 0,
+  "machine": {
+    "os": "Darwin",
+    "os_version": "27.0",
+    "arch": "arm64",
+    "cpu": "Apple M4 Pro",
+    "rust": "rustc 1.94.0 (4a4ef493e 2026-03-02)"
+  },
+  "build_wall_seconds_with_existing_cache": 14.082870666000002,
+  "executable_bytes": 6287008,
+  "executable_sha256": "0e07cd5a8e5cde9bd2b650f0a75d0662aa8c6b7095cc49e04782709330f3a13d",
+  "signing": [
+    "Signature=adhoc",
+    "Info.plist=not bound",
+    "TeamIdentifier=not set"
+  ],
+  "dynamic_libraries": [
+    "/usr/lib/libiconv.2.dylib (compatibility version 7.0.0, current version 7.0.0)",
+    "/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+  ],
+  "source_sha256": {
+    "Cargo.toml": "ff038dd735fd7296a30dd59f65b9ca245c56ccbf03d21b2407a11e4e35417664",
+    "Cargo.lock": "3b3ab34fb14c90235cb931048fef6ead15628da2c011adeb0752c0cfc893137b",
+    "src/main.rs": "f30880272949d2eae18a3b77f7fcd00191cc1c86fa71ba58da9f862b898a950e",
+    "src/lib.rs": "7bcc70f22569ec9c7e18f45075fa6c75cf48629f6a8ed9d88bd06a00772d1a56",
+    "verify.py": "4fdbffa93c926f1fffd190d3194e1f2e581c58798dfed387526e82f52eb5f341",
+    "build_upstream.py": "2bb0bbd39eb148972887e7cecbbef1e5e639b674bb12405cf603dccc82fc1179"
+  },
+  "matrix": {
+    "architecture": "aarch64",
+    "artifacts": {
+      "active_wal_bytes": 8272,
+      "database_bytes": 45056,
+      "hot_journal_bytes": 44552,
+      "scanned_bytes": 100352,
+      "scanned_files": 6
+    },
+    "cases": [
+      {
+        "case": "empty_and_raw_key_passwords_rejected_without_file_creation",
+        "passed": true
+      },
+      {
+        "case": "runtime_engine_provider_and_temp_store_verified",
+        "passed": true
+      },
+      {
+        "case": "runtime_kdf_hmac_page_and_memory_policy_verified",
+        "passed": true
+      },
+      {
+        "case": "bounded_crud_duplicate_and_integrity",
+        "passed": true
+      },
+      {
+        "case": "wrong_password_existing_create_and_missing_open_preserve_files",
+        "passed": true
+      },
+      {
+        "case": "restart_in_fresh_process_and_wrong_password",
+        "passed": true
+      },
+      {
+        "case": "unkeyed_and_plaintext_paths_rejected_with_scanner_control",
+        "passed": true
+      },
+      {
+        "case": "header_data_tampering_and_truncation_detected",
+        "passed": true
+      },
+      {
+        "case": "active_wal_encrypted_backup_reopens_in_fresh_process",
+        "passed": true
+      },
+      {
+        "case": "SIGKILL_before_commit_recovers_previous_record_and_encrypted_journal",
+        "passed": true
+      },
+      {
+        "case": "SIGKILL_after_commit_preserves_committed_record",
+        "passed": true
+      },
+      {
+        "case": "rekey_new_password_works_old_fails_and_backup_keeps_original_password",
+        "passed": true
+      },
+      {
+        "case": "five_independent_unlock_and_durable_insert_samples",
+        "passed": true
+      },
+      {
+        "case": "all_remaining_synthetic_database_artifacts_free_of_secret_sentinels",
+        "passed": true
+      },
+      {
+        "case": "blocked_rekey_reports_failure_and_keeps_original_password",
+        "passed": false
+      }
+    ],
+    "cipher_settings": {
+      "cipher_hmac_algorithm": "HMAC_SHA512",
+      "cipher_kdf_algorithm": "PBKDF2_HMAC_SHA512",
+      "cipher_memory_security": "1",
+      "cipher_page_size": "4096",
+      "cipher_use_hmac": "1",
+      "kdf_iter": "256000"
+    },
+    "duration_seconds": 2.544762583,
+    "engine": {
+      "cipher_status": 1,
+      "cipher_version": "4.14.0 community",
+      "provider": "openssl",
+      "provider_version": "OpenSSL 3.6.3 9 Jun 2026",
+      "sqlite_version": "3.51.3"
+    },
+    "limits": [
+      "synthetic data only",
+      "no GUI or Worker integration",
+      "no Windows runtime test",
+      "no power-loss simulation",
+      "no process-memory secrecy proof"
+    ],
+    "passed": false,
+    "platform": "macos",
+    "settings": {
+      "compile_options": [
+        "ATOMIC_INTRINSICS=1",
+        "COMPILER=clang-21.0.0",
+        "DEFAULT_AUTOVACUUM",
+        "DEFAULT_CACHE_SIZE=-2000",
+        "DEFAULT_FILE_FORMAT=4",
+        "DEFAULT_FOREIGN_KEYS",
+        "DEFAULT_JOURNAL_SIZE_LIMIT=-1",
+        "DEFAULT_MMAP_SIZE=0",
+        "DEFAULT_PAGE_SIZE=4096",
+        "DEFAULT_PCACHE_INITSZ=20",
+        "DEFAULT_RECURSIVE_TRIGGERS",
+        "DEFAULT_SECTOR_SIZE=4096",
+        "DEFAULT_SYNCHRONOUS=2",
+        "DEFAULT_WAL_AUTOCHECKPOINT=1000",
+        "DEFAULT_WAL_SYNCHRONOUS=2",
+        "DEFAULT_WORKER_THREADS=0",
+        "DIRECT_OVERFLOW_READ",
+        "ENABLE_API_ARMOR",
+        "ENABLE_COLUMN_METADATA",
+        "ENABLE_DBSTAT_VTAB",
+        "ENABLE_FTS3",
+        "ENABLE_FTS3_PARENTHESIS",
+        "ENABLE_FTS5",
+        "ENABLE_LOAD_EXTENSION",
+        "ENABLE_MEMORY_MANAGEMENT",
+        "ENABLE_RTREE",
+        "ENABLE_STAT4",
+        "EXTRA_INIT=sqlcipher_extra_init",
+        "EXTRA_SHUTDOWN=sqlcipher_extra_shutdown",
+        "HAS_CODEC",
+        "HAVE_ISNAN",
+        "MALLOC_SOFT_LIMIT=1024",
+        "MAX_ATTACHED=10",
+        "MAX_COLUMN=2000",
+        "MAX_COMPOUND_SELECT=500",
+        "MAX_DEFAULT_PAGE_SIZE=8192",
+        "MAX_EXPR_DEPTH=1000",
+        "MAX_FUNCTION_ARG=1000",
+        "MAX_LENGTH=1000000000",
+        "MAX_LIKE_PATTERN_LENGTH=50000",
+        "MAX_MMAP_SIZE=0x7fff0000",
+        "MAX_PAGE_COUNT=0xfffffffe",
+        "MAX_PAGE_SIZE=65536",
+        "MAX_SQL_LENGTH=1000000000",
+        "MAX_TRIGGER_DEPTH=1000",
+        "MAX_VARIABLE_NUMBER=32766",
+        "MAX_VDBE_OP=250000000",
+        "MAX_WORKER_THREADS=8",
+        "MUTEX_PTHREADS",
+        "SOUNDEX",
+        "SYSTEM_MALLOC",
+        "TEMP_STORE=2",
+        "THREADSAFE=1",
+        "USE_URI"
+      ],
+      "synchronous": 2,
+      "temp_store": 2
+    },
+    "timings_ms": {
+      "create": 47.708,
+      "insert_samples": [
+        0.829583,
+        0.593958,
+        0.532708,
+        0.5445,
+        0.519
+      ],
+      "rekey": 44.008832999999996,
+      "unlock_samples": [
+        43.851584,
+        43.7755,
+        45.18875,
+        43.535167,
+        43.908375
+      ]
+    }
+  }
+}

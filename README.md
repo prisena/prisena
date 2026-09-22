@@ -40,6 +40,21 @@ Opened data stays read-only. File structure is captured at Open; Preview and
 Introspect perform explicit, bounded reads. Query results retain a bounded
 window while reporting totals from the completed execution.
 
+## Saved credentials
+
+Connections collect S3 credentials in a native input window. A shared local
+SQLCipher vault uses a master password by default, requested on first use after
+restart or manual lock. Local inspection needs no password. You may explicitly
+skip the master password and use the public default key; anyone who obtains that
+credential database can decrypt it, and the interface keeps this warning visible.
+Changing or locking storage leaves already executing tasks unaffected. Forgotten
+password reset archives the old database and requires credential re-entry.
+
+Old connection names, locations and preferences remain, but Keychain, environment
+and profile credential sources are retired. No developer signing identity is
+required by this storage mechanism. Application distribution signing is separate.
+See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
+
 ## Format support
 
 | Format | Current status |

@@ -2,6 +2,7 @@
 //! supervises the Default Format Worker (ADR-0144).
 
 mod connection_runtime;
+mod credential_vault;
 #[cfg(target_os = "macos")]
 mod editor_window_configuration;
 #[cfg(target_os = "macos")]
@@ -12,7 +13,7 @@ mod host;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
-mod macos_keychain;
+mod macos_vault_sheet;
 mod native_shell_copy;
 #[cfg(target_os = "macos")]
 mod native_tab_drag_reveal;

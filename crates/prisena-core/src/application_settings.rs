@@ -5,8 +5,8 @@
 //! Connection, Mount, and tombstone records together with its typed preference
 //! sections. Typed Connection, Mount, cleanup, and preference mutations use one
 //! optimistic-concurrency and atomic current-mirror commit boundary. A V1
-//! document migrates through V2 to V3 by structural addition when it is read;
-//! the V3 shape is written at the next commit.
+//! document migrates through V2/V3 to V4 on read; non-secret configuration
+//! survives while legacy credentials are retired. V4 is written at the next commit.
 
 use crate::application_preferences::{
     AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, EvidenceSection,
@@ -31,7 +31,7 @@ const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
 pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
-const CURRENT_SCHEMA_VERSION: u64 = 3;
+const CURRENT_SCHEMA_VERSION: u64 = 4;
 const PREVIOUS_SCHEMA_VERSION: u64 = 2;
 const LEGACY_SCHEMA_VERSION: u64 = 1;
 const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
@@ -151,10 +151,10 @@ pub enum SettingsMutation {
     },
     /// Removes a deletion tombstone after every cleanup obligation is gone.
     CompleteConnectionDeletion { connection_id: String },
-    /// Records that one exact superseded Keychain item has already been removed.
+    /// Records that one exact superseded vault item has already been removed.
     CompleteCredentialCleanup {
         connection_id: String,
-        keychain_binding_id: String,
+        vault_binding_id: String,
     },
     /// Assigns the shell appearance. `None` restores the registered default.
     SetAppearanceMode { mode: Option<AppearanceMode> },
@@ -253,10 +253,10 @@ struct SettingsDocumentV1 {
     format: String,
     schema_version: u64,
     document_revision: u64,
-    connections: Vec<ConnectionRecord>,
+    connections: Vec<LegacyConnectionRecord>,
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
-    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
 }
 
 /// Schema v2 adds the baseline preference sections to V1 by
@@ -268,10 +268,10 @@ struct SettingsDocumentV2 {
     format: String,
     schema_version: u64,
     document_revision: u64,
-    connections: Vec<ConnectionRecord>,
+    connections: Vec<LegacyConnectionRecord>,
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
-    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     appearance: Option<AppearanceSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -282,17 +282,40 @@ struct SettingsDocumentV2 {
     evidence: Option<EvidenceSection>,
 }
 
-/// The current schema-v3 document adds only the optional Worker Job section.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Strict schema-v3 input, admitted only for retirement of legacy sources.
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SettingsDocumentV3 {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<LegacyConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worker_jobs: Option<WorkerJobsSection>,
+}
+
+/// Schema v4 stores only vault/anonymous sources and vault cleanup obligations.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV4 {
     format: String,
     schema_version: u64,
     document_revision: u64,
     connections: Vec<ConnectionRecord>,
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
-    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV4>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     appearance: Option<AppearanceSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,7 +352,7 @@ impl SettingsDocumentV2 {
     fn migrate(self) -> SettingsDocumentV3 {
         SettingsDocumentV3 {
             format: self.format,
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: 3,
             document_revision: self.document_revision,
             connections: self.connections,
             mounted_roots: self.mounted_roots,
@@ -341,6 +364,122 @@ impl SettingsDocumentV2 {
             evidence: self.evidence,
             worker_jobs: None,
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyConnectionRecord {
+    connection_id: String,
+    display_name: String,
+    presentation_order: u32,
+    connection_revision: String,
+    endpoint: ConnectionEndpoint,
+    addressing: Addressing,
+    transport: TransportSecurity,
+    credential_binding: LegacyCredentialBinding,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyCredentialBinding {
+    binding_id: String,
+    source: LegacyCredentialSource,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum LegacyCredentialSource {
+    KeychainStatic {},
+    EnvironmentOnly {},
+    SharedStaticProfile {
+        #[serde(rename = "profileName")]
+        profile_name: String,
+    },
+    Anonymous {},
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyCredentialCleanupTombstone {
+    connection_id: String,
+    keychain_binding_id: String,
+}
+
+impl SettingsDocumentV3 {
+    fn migrate(self) -> io::Result<Option<SettingsDocumentV4>> {
+        if self.schema_version != 3 {
+            return Ok(None);
+        }
+        let mut connections = Vec::with_capacity(self.connections.len());
+        for connection in self.connections {
+            let source = match connection.credential_binding.source {
+                LegacyCredentialSource::SharedStaticProfile { profile_name } => {
+                    if !is_valid_profile_name(&profile_name) {
+                        return Ok(None);
+                    }
+                    CredentialSource::VaultStatic {}
+                }
+                LegacyCredentialSource::KeychainStatic {}
+                | LegacyCredentialSource::EnvironmentOnly {} => CredentialSource::VaultStatic {},
+                LegacyCredentialSource::Anonymous {} => CredentialSource::Anonymous {},
+            };
+            connections.push(ConnectionRecord {
+                connection_id: connection.connection_id,
+                display_name: connection.display_name,
+                presentation_order: connection.presentation_order,
+                connection_revision: connection.connection_revision,
+                endpoint: connection.endpoint,
+                addressing: connection.addressing,
+                transport: connection.transport,
+                credential_binding: CredentialBinding {
+                    binding_id: connection.credential_binding.binding_id,
+                    source,
+                },
+            });
+        }
+        let mut document = SettingsDocumentV4 {
+            format: self.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections,
+            mounted_roots: self.mounted_roots,
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self
+                .credential_cleanup_tombstones
+                .into_iter()
+                .map(|item| CredentialCleanupTombstoneV4 {
+                    connection_id: item.connection_id,
+                    vault_binding_id: item.keychain_binding_id,
+                })
+                .collect(),
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+        };
+        // Validate every old reference and bound before discarding any obligation.
+        if !is_valid_settings_document(&document) {
+            return Ok(None);
+        }
+        for connection in &mut document.connections {
+            if matches!(
+                connection.credential_binding.source,
+                CredentialSource::VaultStatic {}
+            ) {
+                let mut random = [0_u8; 16];
+                getrandom::fill(&mut random)
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+                connection.credential_binding.binding_id =
+                    format!("binding.{:032x}", u128::from_be_bytes(random));
+            }
+        }
+        // Retired Keychain entries are never read, migrated, or deleted. Their
+        // old cleanup obligations must never target the new vault backend.
+        document.credential_cleanup_tombstones.clear();
+        document.connection_deletion_tombstones.clear();
+        Ok(Some(document))
     }
 }
 
@@ -502,12 +641,7 @@ pub struct CredentialBinding {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum CredentialSource {
-    KeychainStatic {},
-    EnvironmentOnly {},
-    SharedStaticProfile {
-        #[serde(rename = "profileName")]
-        profile_name: String,
-    },
+    VaultStatic {},
     Anonymous {},
 }
 
@@ -537,9 +671,9 @@ struct ConnectionDeletionTombstoneV1 {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CredentialCleanupTombstoneV1 {
+struct CredentialCleanupTombstoneV4 {
     connection_id: String,
-    keychain_binding_id: String,
+    vault_binding_id: String,
 }
 
 enum SettingsMirrorClassification {
@@ -555,7 +689,7 @@ pub struct SettingsSnapshot {
     connections: Vec<ConnectionRecord>,
     mounted_roots: Vec<MountedRootRecord>,
     connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
-    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV4>,
     appearance: AppearanceSection,
     query_engine: QueryEngineSection,
     open_budget: OpenBudgetSection,
@@ -751,7 +885,7 @@ impl NativeSettings {
 
     /// Validates one candidate without publishing it. The Connection
     /// Authority uses this before presenting/staging a native credential so an
-    /// invalid non-secret draft cannot create a Keychain side effect.
+    /// invalid non-secret draft cannot create a credential-store side effect.
     pub(crate) fn validate_mutation(
         &self,
         expected_document_revision: u64,
@@ -1053,7 +1187,7 @@ fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> 
 }
 
 fn apply_settings_mutation(
-    document: &mut SettingsDocumentV3,
+    document: &mut SettingsDocumentV4,
     mutation: SettingsMutation,
 ) -> Result<bool, SettingsApplyError> {
     match mutation {
@@ -1133,14 +1267,14 @@ fn apply_settings_mutation(
             {
                 return Err(SettingsApplyError::InvalidMutation);
             }
-            if connection.credential_binding.source == (CredentialSource::KeychainStatic {})
+            if connection.credential_binding.source == (CredentialSource::VaultStatic {})
                 && connection.credential_binding.binding_id != credential_binding.binding_id
             {
                 document
                     .credential_cleanup_tombstones
-                    .push(CredentialCleanupTombstoneV1 {
+                    .push(CredentialCleanupTombstoneV4 {
                         connection_id: connection_id.clone(),
-                        keychain_binding_id: connection.credential_binding.binding_id.clone(),
+                        vault_binding_id: connection.credential_binding.binding_id.clone(),
                     });
             }
             connection.connection_revision = connection_revision;
@@ -1187,12 +1321,12 @@ fn apply_settings_mutation(
                 .push(ConnectionDeletionTombstoneV1 {
                     connection_id: connection_id.clone(),
                 });
-            if connection.credential_binding.source == (CredentialSource::KeychainStatic {}) {
+            if connection.credential_binding.source == (CredentialSource::VaultStatic {}) {
                 document
                     .credential_cleanup_tombstones
-                    .push(CredentialCleanupTombstoneV1 {
+                    .push(CredentialCleanupTombstoneV4 {
                         connection_id,
-                        keychain_binding_id: connection.credential_binding.binding_id,
+                        vault_binding_id: connection.credential_binding.binding_id,
                     });
             }
             Ok(true)
@@ -1313,12 +1447,12 @@ fn apply_settings_mutation(
                     .push(ConnectionDeletionTombstoneV1 {
                         connection_id: connection.connection_id.clone(),
                     });
-                if connection.credential_binding.source == (CredentialSource::KeychainStatic {}) {
+                if connection.credential_binding.source == (CredentialSource::VaultStatic {}) {
                     document
                         .credential_cleanup_tombstones
-                        .push(CredentialCleanupTombstoneV1 {
+                        .push(CredentialCleanupTombstoneV4 {
                             connection_id: connection.connection_id.clone(),
-                            keychain_binding_id: connection.credential_binding.binding_id.clone(),
+                            vault_binding_id: connection.credential_binding.binding_id.clone(),
                         });
                 }
             }
@@ -1351,10 +1485,9 @@ fn apply_settings_mutation(
         }
         SettingsMutation::CompleteCredentialCleanup {
             connection_id,
-            keychain_binding_id,
+            vault_binding_id,
         } => {
-            if !is_valid_registry_id(&connection_id) || !is_valid_registry_id(&keychain_binding_id)
-            {
+            if !is_valid_registry_id(&connection_id) || !is_valid_registry_id(&vault_binding_id) {
                 return Err(SettingsApplyError::InvalidMutation);
             }
             let Some(cleanup_index) =
@@ -1363,7 +1496,7 @@ fn apply_settings_mutation(
                     .iter()
                     .position(|tombstone| {
                         tombstone.connection_id == connection_id
-                            && tombstone.keychain_binding_id == keychain_binding_id
+                            && tombstone.vault_binding_id == vault_binding_id
                     })
             else {
                 return Ok(false);
@@ -1639,7 +1772,16 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV4>(&bytes) else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document
+        }
+        3 => {
             let Ok(document) = serde_json::from_slice::<SettingsDocumentV3>(&bytes) else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            let Some(document) = document.migrate()? else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
             document
@@ -1651,7 +1793,10 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
             if document.schema_version != PREVIOUS_SCHEMA_VERSION {
                 return Ok(SettingsMirrorClassification::Damaged);
             }
-            document.migrate()
+            let Some(document) = document.migrate().migrate()? else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document
         }
         LEGACY_SCHEMA_VERSION => {
             let Ok(document) = serde_json::from_slice::<SettingsDocumentV1>(&bytes) else {
@@ -1660,7 +1805,10 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
             if document.schema_version != LEGACY_SCHEMA_VERSION {
                 return Ok(SettingsMirrorClassification::Damaged);
             }
-            document.migrate().migrate()
+            let Some(document) = document.migrate().migrate().migrate()? else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document
         }
         _ => return Ok(SettingsMirrorClassification::Damaged),
     };
@@ -1675,7 +1823,7 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     )))
 }
 
-fn is_valid_settings_document(document: &SettingsDocumentV3) -> bool {
+fn is_valid_settings_document(document: &SettingsDocumentV4) -> bool {
     if !are_valid_preference_sections(document) {
         return false;
     }
@@ -1746,11 +1894,11 @@ fn is_valid_settings_document(document: &SettingsDocumentV3) -> bool {
     let mut cleanup_bindings = HashSet::new();
     for tombstone in &document.credential_cleanup_tombstones {
         if !is_valid_registry_id(&tombstone.connection_id)
-            || !is_valid_registry_id(&tombstone.keychain_binding_id)
+            || !is_valid_registry_id(&tombstone.vault_binding_id)
             || (!connections.contains_key(tombstone.connection_id.as_str())
                 && !deleted_connections.contains(tombstone.connection_id.as_str()))
-            || current_bindings.contains(tombstone.keychain_binding_id.as_str())
-            || !cleanup_bindings.insert(tombstone.keychain_binding_id.as_str())
+            || current_bindings.contains(tombstone.vault_binding_id.as_str())
+            || !cleanup_bindings.insert(tombstone.vault_binding_id.as_str())
         {
             return false;
         }
@@ -1761,7 +1909,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV3) -> bool {
 
 /// Rejects any preference section whose stored fields fall outside the
 /// registered schema. Absent sections are always valid.
-fn are_valid_preference_sections(document: &SettingsDocumentV3) -> bool {
+fn are_valid_preference_sections(document: &SettingsDocumentV4) -> bool {
     if let Some(query_engine) = &document.query_engine
         && query_engine.validate().is_err()
     {
@@ -1787,7 +1935,7 @@ fn are_valid_preference_sections(document: &SettingsDocumentV3) -> bool {
 
 /// Drops a section that carries no field, so an emptied section never persists
 /// as a redundant empty object.
-fn prune_empty_preference_sections(document: &mut SettingsDocumentV3) {
+fn prune_empty_preference_sections(document: &mut SettingsDocumentV4) {
     if document
         .appearance
         .as_ref()
@@ -1949,14 +2097,10 @@ fn is_valid_custom_endpoint(base_url: &str, transport: TransportSecurity) -> boo
 }
 
 fn is_valid_credential_source(source: &CredentialSource) -> bool {
-    match source {
-        CredentialSource::SharedStaticProfile { profile_name } => {
-            is_valid_profile_name(profile_name)
-        }
-        CredentialSource::KeychainStatic {}
-        | CredentialSource::EnvironmentOnly {}
-        | CredentialSource::Anonymous {} => true,
-    }
+    matches!(
+        source,
+        CredentialSource::VaultStatic {} | CredentialSource::Anonymous {}
+    )
 }
 
 fn is_valid_region_binding(region_binding: &RegionBinding) -> bool {
@@ -2084,7 +2228,7 @@ impl SettingsSnapshot {
         }
     }
 
-    fn from_document(document: SettingsDocumentV3) -> Self {
+    fn from_document(document: SettingsDocumentV4) -> Self {
         Self {
             document_revision: document.document_revision,
             connections: document.connections,
@@ -2099,8 +2243,8 @@ impl SettingsSnapshot {
         }
     }
 
-    fn into_document(self) -> SettingsDocumentV3 {
-        SettingsDocumentV3 {
+    fn into_document(self) -> SettingsDocumentV4 {
+        SettingsDocumentV4 {
             format: SETTINGS_FORMAT.to_owned(),
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
@@ -2187,7 +2331,7 @@ impl SettingsSnapshot {
         self.credential_cleanup_tombstones.iter().map(|tombstone| {
             (
                 tombstone.connection_id.as_str(),
-                tombstone.keychain_binding_id.as_str(),
+                tombstone.vault_binding_id.as_str(),
             )
         })
     }
@@ -2225,7 +2369,7 @@ mod tests {
                 .join("application-settings.json"),
             br#"{
               "format": "prisena.application-settings",
-              "schemaVersion": 1,
+              "schemaVersion": 4,
               "documentRevision": 18,
               "connections": [],
               "mountedRoots": [],
@@ -2235,7 +2379,7 @@ mod tests {
               "credentialCleanupTombstones": [
                 {
                   "connectionId": "connection-deleted-1",
-                  "keychainBindingId": "binding-static-7"
+                  "vaultBindingId": "binding-static-7"
                 }
               ]
             }"#,
@@ -2254,7 +2398,7 @@ mod tests {
                 18,
                 SettingsMutation::CompleteCredentialCleanup {
                     connection_id: "connection-deleted-1".to_owned(),
-                    keychain_binding_id: "binding-static-7".to_owned(),
+                    vault_binding_id: "binding-static-7".to_owned(),
                 },
             )
             .expect_err("a post-commit failure must be indeterminate");
@@ -2267,7 +2411,7 @@ mod tests {
                 18,
                 SettingsMutation::CompleteCredentialCleanup {
                     connection_id: "connection-deleted-1".to_owned(),
-                    keychain_binding_id: "binding-static-7".to_owned(),
+                    vault_binding_id: "binding-static-7".to_owned(),
                 },
             ),
             Err(SettingsApplyError::CommitIndeterminate(_))
@@ -2294,7 +2438,7 @@ mod tests {
                 .join("application-settings.json"),
             br#"{
               "format": "prisena.application-settings",
-              "schemaVersion": 1,
+              "schemaVersion": 4,
               "documentRevision": 18,
               "connections": [],
               "mountedRoots": [],
@@ -2304,7 +2448,7 @@ mod tests {
               "credentialCleanupTombstones": [
                 {
                   "connectionId": "connection-deleted-1",
-                  "keychainBindingId": "binding-static-7"
+                  "vaultBindingId": "binding-static-7"
                 }
               ]
             }"#,
@@ -2323,7 +2467,7 @@ mod tests {
                 18,
                 SettingsMutation::CompleteCredentialCleanup {
                     connection_id: "connection-deleted-1".to_owned(),
-                    keychain_binding_id: "binding-static-7".to_owned(),
+                    vault_binding_id: "binding-static-7".to_owned(),
                 },
             )
             .expect_err("a pre-commit failure must not publish the candidate");
@@ -2344,7 +2488,7 @@ mod tests {
                 18,
                 SettingsMutation::CompleteCredentialCleanup {
                     connection_id: "connection-deleted-1".to_owned(),
-                    keychain_binding_id: "binding-static-7".to_owned(),
+                    vault_binding_id: "binding-static-7".to_owned(),
                 },
             )
             .expect("a pre-commit failure must remain retryable");
@@ -2375,7 +2519,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn a_legacy_document_chains_to_v3_and_writes_only_on_commit() {
+    fn a_legacy_document_chains_to_v4_and_writes_only_on_commit() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(directory.path().join(PRIMARY_FILE_NAME), LEGACY_DOCUMENT)
             .expect("commit a legacy document");
@@ -2400,13 +2544,13 @@ mod tests {
             )
             .expect("commit one appearance change");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 3);
+        assert_eq!(committed["schemaVersion"], 4);
         assert_eq!(committed["documentRevision"], 5);
         assert_eq!(committed["appearance"]["mode"], "dark");
     }
 
     #[test]
-    fn a_v2_document_migrates_losslessly_to_v3() {
+    fn a_v2_document_migrates_retiring_legacy_credentials_to_v4() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         let v2 = r#"{
           "format": "prisena.application-settings",
@@ -2448,8 +2592,8 @@ mod tests {
         );
         assert_eq!(settings.snapshot().connection_count(), 1);
         assert_eq!(settings.snapshot().mounted_root_count(), 1);
-        assert_eq!(settings.snapshot().connection_deletion_tombstone_count(), 1);
-        assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 1);
+        assert_eq!(settings.snapshot().connection_deletion_tombstone_count(), 0);
+        assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
         assert!(settings.snapshot().worker_jobs().is_default());
         assert_eq!(primary_json(directory.path())["schemaVersion"], 2);
         settings
@@ -2461,7 +2605,7 @@ mod tests {
             )
             .expect("commit a worker setting");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 3);
+        assert_eq!(committed["schemaVersion"], 4);
         assert_eq!(committed["appearance"]["mode"], "dark");
         assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
         assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
@@ -2470,14 +2614,90 @@ mod tests {
             committed["connectionDeletionTombstones"]
                 .as_array()
                 .map(Vec::len),
-            Some(1)
+            Some(0)
         );
         assert_eq!(
             committed["credentialCleanupTombstones"]
                 .as_array()
                 .map(Vec::len),
-            Some(1)
+            Some(0)
         );
+    }
+
+    #[test]
+    fn v3_sources_retire_to_missing_vault_bindings_without_losing_preferences_or_mounts() {
+        for source in [
+            serde_json::json!({"kind": "keychainStatic"}),
+            serde_json::json!({"kind": "environmentOnly"}),
+            serde_json::json!({"kind": "sharedStaticProfile", "profileName": "analytics"}),
+            serde_json::json!({"kind": "anonymous"}),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let anonymous = source["kind"] == "anonymous";
+            let document = serde_json::json!({
+                "format": SETTINGS_FORMAT, "schemaVersion": 3, "documentRevision": 12,
+                "connections": [{
+                    "connectionId": "connection.kept", "connectionRevision": "revision.kept", "displayName": "Kept", "presentationOrder": 7,
+                    "endpoint": {"kind": "awsRegional", "region": "us-east-1"}, "addressing": "virtualHostedStyle", "transport": "httpsSystemTrust",
+                    "credentialBinding": {"bindingId": "binding.retired", "source": source},
+                }],
+                "mountedRoots": [{"mountId": "mount.kept", "connectionId": "connection.kept", "displayName": "Kept mount", "bucket": "warehouse", "prefix": "data", "regionBinding": {"kind": "connectionDefault"}}],
+                "connectionDeletionTombstones": [{"connectionId": "connection.deleted"}],
+                "credentialCleanupTombstones": [{"connectionId": "connection.deleted", "keychainBindingId": "binding.deleted"}],
+                "appearance": {"mode": "dark"}, "workerJobs": {"openConcurrency": 4},
+            });
+            let original = serde_json::to_vec(&document).unwrap();
+            std::fs::write(directory.path().join(PRIMARY_FILE_NAME), &original).unwrap();
+            let mut settings = open_ready(directory.path());
+            let restored = settings.snapshot().connections().first().unwrap();
+            assert_eq!(restored.connection_id, "connection.kept");
+            assert_eq!(restored.connection_revision, "revision.kept");
+            assert_eq!(restored.presentation_order, 7);
+            if anonymous {
+                assert_eq!(
+                    restored.credential_binding.source,
+                    CredentialSource::Anonymous {}
+                );
+                assert_eq!(restored.credential_binding.binding_id, "binding.retired");
+            } else {
+                assert_eq!(
+                    restored.credential_binding.source,
+                    CredentialSource::VaultStatic {}
+                );
+                assert_ne!(restored.credential_binding.binding_id, "binding.retired");
+            }
+            assert_eq!(settings.snapshot().mounted_root_count(), 1);
+            assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
+            assert_eq!(settings.snapshot().connection_deletion_tombstone_count(), 0);
+            assert_eq!(
+                std::fs::read(directory.path().join(PRIMARY_FILE_NAME)).unwrap(),
+                original,
+                "opening never rewrites user files"
+            );
+            settings
+                .apply(
+                    12,
+                    SettingsMutation::SetAppearanceMode {
+                        mode: Some(AppearanceMode::Light),
+                    },
+                )
+                .unwrap();
+            let committed = primary_json(directory.path());
+            assert_eq!(committed["schemaVersion"], 4);
+            assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
+            assert_eq!(committed["mountedRoots"], document["mountedRoots"]);
+        }
+    }
+
+    #[test]
+    fn current_schema_rejects_every_retired_source_without_fallback() {
+        for source in [
+            serde_json::json!({"kind": "keychainStatic"}),
+            serde_json::json!({"kind": "environmentOnly"}),
+            serde_json::json!({"kind": "sharedStaticProfile", "profileName": "analytics"}),
+        ] {
+            assert!(serde_json::from_value::<CredentialSource>(source).is_err());
+        }
     }
 
     #[test]
@@ -2505,7 +2725,7 @@ mod tests {
         );
         let settings = recovery.recover().expect("restore the supported v2 backup");
         assert_eq!(settings.snapshot().document_revision(), 4);
-        assert_eq!(primary_json(directory.path())["schemaVersion"], 3);
+        assert_eq!(primary_json(directory.path())["schemaVersion"], 4);
     }
 
     #[test]
@@ -2541,13 +2761,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(
             directory.path().join(PRIMARY_FILE_NAME),
-            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 4"),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 5"),
         )
         .expect("commit a future document");
 
         match NativeSettings::open(directory.path()).expect("classify the mirror") {
             SettingsStartup::UnsupportedVersion(unsupported) => {
-                assert_eq!(unsupported.schema_version(), 4);
+                assert_eq!(unsupported.schema_version(), 5);
             }
             other => panic!("expected an unsupported version, got {other:?}"),
         }

@@ -1,0 +1,17 @@
+{
+  "source_url": "https://codeload.github.com/sqlcipher/sqlcipher/tar.gz/refs/tags/v4.19.0",
+  "source_tag": "v4.19.0",
+  "source_git_commit": "c4b275a47932888216bade83aff2bbc73df0ff85",
+  "archive_sha256": "7075f96cbabe45b4ecfc2e6b1745a625f856f695b0827a5506ce9ed85b906aa0",
+  "sqlite_baseline": "3.53.4",
+  "sqlite_source_manifest": "bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+  "amalgamation_sha256": "8640c653acadf665cce6331646f60b5b74a4690746f2c4a2d8f688a0570a0c0c",
+  "openssl_version": "3.6.3",
+  "files": {
+    "sqlcipher/sqlite3.c": "8640c653acadf665cce6331646f60b5b74a4690746f2c4a2d8f688a0570a0c0c",
+    "sqlcipher/bindgen_bundled_version.rs": "e96743ec615eaf184e817455a9676d7f1957719fd8a2ac16992369ec28acdfa7",
+    "sqlcipher/sqlite3.h": "8a9d1bff44d75174ca6dea3ea9bac50a6104d86facb566647b8bb839375b7b3a",
+    "sqlcipher/sqlite3ext.h": "ac9645e5c9ff0cf176efdd6e75cb5e98f46295d38e02db5c4d208826a39ab4be"
+  },
+  "binding_base": "libsqlite3-sys 0.38.2 SQLCipher ABI bindings, upstream sqlite3 3.51.3 compatible subset; version/source constants updated from pinned 3.53.4 header"
+}

@@ -2,7 +2,7 @@
 //!
 //! Remote transports remain worker-cutover work, but the Selected Worker host
 //! must still be the sole durable owner of non-secret settings, credential
-//! bindings, revisions, and Keychain handoff. No format or engine type enters
+//! bindings, revisions, and credential vault handoff. No format or engine type enters
 //! this module.
 
 use prisena_core::application_preferences::{
@@ -159,12 +159,7 @@ pub(crate) enum ConnectionMutationRequest {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum CredentialSourceRequest {
-    KeychainStatic {},
-    EnvironmentOnly {},
-    SharedStaticProfile {
-        #[serde(rename = "profileName")]
-        profile_name: String,
-    },
+    VaultStatic {},
     Anonymous {},
 }
 
@@ -246,15 +241,17 @@ pub(crate) struct RegistryReplacementResponse {
 }
 
 pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
+    let mut vault = crate::credential_vault::CredentialVaultState::unavailable();
     let runtime = match app.path().app_config_dir() {
         Ok(directory) => match NativeSettings::open(&directory) {
             Ok(SettingsStartup::FirstRun(settings) | SettingsStartup::Ready(settings)) => {
                 #[cfg(target_os = "macos")]
                 {
+                    vault = crate::credential_vault::CredentialVaultState::open(&directory);
                     ApplicationRegistryRuntime::Ready(
                         ConnectionAuthority::new_with_native_credential_store(
                             settings,
-                            crate::macos_keychain::native_credential_store(),
+                            vault.store(),
                         ),
                     )
                 }
@@ -268,10 +265,11 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
                 ApplicationRegistryRuntime::UnsupportedVersion(settings)
             }
             Ok(SettingsStartup::RecoveryRequired(settings)) => {
+                vault = crate::credential_vault::CredentialVaultState::open(&directory);
                 ApplicationRegistryRuntime::RecoveryRequired {
                     settings,
                     #[cfg(target_os = "macos")]
-                    native_credential_store: crate::macos_keychain::native_credential_store(),
+                    native_credential_store: vault.store(),
                 }
             }
             Ok(SettingsStartup::Damaged(settings)) => {
@@ -285,6 +283,7 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
         runtime: Arc::new(Mutex::new(runtime)),
     };
     app.manage(state.clone());
+    app.manage(vault);
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(view) = state.application_settings_view().await {
@@ -294,6 +293,34 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
 }
 
 impl ApplicationRegistryState {
+    /// Explicit user-operation preflight; never prompt from Worker polling.
+    pub(crate) async fn ensure_connection_credentials<R: Runtime>(
+        &self,
+        window: &WebviewWindow<R>,
+        connection_id: &str,
+    ) -> Result<(), String> {
+        let uses_vault = {
+            let runtime = self.runtime.lock().await;
+            let snapshot = ready_authority_ref(&runtime)?.snapshot();
+            let connection = snapshot
+                .connections
+                .iter()
+                .find(|c| c.connection_id == connection_id)
+                .ok_or_else(|| "unknownConnection".to_owned())?;
+            matches!(
+                connection.credential_source,
+                prisena_core::application_settings::CredentialSource::VaultStatic {}
+            )
+        };
+        if uses_vault {
+            let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+            if !vault.ensure_ready(window).await? {
+                return Err("vaultCanceled".to_owned());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn application_settings_view(
         &self,
     ) -> Result<ApplicationSettingsView, String> {
@@ -533,9 +560,7 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     #[cfg(target_os = "macos")]
     let mut authority = ConnectionAuthority::new_with_native_credential_store(
         recovered,
-        settings
-            .1
-            .expect("macOS recovery retains its credential store"),
+        settings.1.expect("recovery retains its credential store"),
     );
     #[cfg(not(target_os = "macos"))]
     let mut authority = ConnectionAuthority::new(recovered);
@@ -617,23 +642,68 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
 ) -> Result<ConnectionMutationOutcome, String> {
     let requires_native_static = mutation.requires_native_static_handoff();
     let intent = ConnectionChangeIntent::from(mutation);
+    let (prepared, non_static_intent) = if requires_native_static {
+        let runtime = state.runtime.lock().await;
+        let prepared = ready_authority_ref(&runtime)?
+            .prepare_native_static_change(intent)
+            .map_err(safe_registry_mutation_error)?;
+        (Some(prepared), None)
+    } else {
+        (None, Some(intent))
+    };
+    #[cfg(target_os = "macos")]
+    let (presenter, _vault_mutation_guard) = if requires_native_static {
+        let vault = owner_window.state::<crate::credential_vault::CredentialVaultState>();
+        let Some(guard) = vault.begin_static_entry(&owner_window).await? else {
+            return Ok(ConnectionMutationOutcome::NativeStaticCredentialCanceled);
+        };
+        // Collect outside the registry lock; the authority revalidates OCC and
+        // owns the single stage/commit/compensation workflow after submission.
+        let outcome = native_static_credential_presenter(owner_window.clone())
+            .present()
+            .await
+            .map_err(|status| {
+                safe_registry_mutation_error(
+                    ConnectionAuthorityError::NativeCredentialPresentation { status },
+                )
+            })?;
+        if matches!(
+            outcome,
+            prisena_core::connection_registry::NativeStaticCredentialPromptOutcome::Canceled
+        ) {
+            return Ok(ConnectionMutationOutcome::NativeStaticCredentialCanceled);
+        }
+        (
+            Some(
+                prisena_core::connection_registry::NativeStaticCredentialPresenter::new(
+                    move || async move { Ok(outcome) },
+                ),
+            ),
+            Some(guard),
+        )
+    } else {
+        (None, None)
+    };
     let mut runtime = state.runtime.lock().await;
     let authority = ready_authority(&mut runtime)?;
     #[cfg(target_os = "macos")]
     let outcome = if requires_native_static {
         authority
-            .apply_with_native_static_handoff(
-                intent,
-                native_static_credential_presenter(owner_window.clone()),
+            .apply_prepared_native_static(
+                prepared.expect("static draft was prevalidated"),
+                presenter.expect("static input was collected natively"),
             )
             .await
     } else {
-        authority.apply(intent)
+        authority.apply(non_static_intent.expect("non-static intent"))
     };
     #[cfg(not(target_os = "macos"))]
     let outcome = {
-        let _ = requires_native_static;
-        authority.apply(intent)
+        let _ = prepared;
+        if requires_native_static {
+            return Err("vaultSheetUnavailable".to_owned());
+        }
+        authority.apply(non_static_intent.expect("non-static intent"))
     };
     let revision_fences = authority.take_worker_revision_fences();
     drop(runtime);
@@ -658,13 +728,17 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) async fn check_connection(
+pub(crate) async fn check_connection<R: Runtime>(
+    owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
     connection_id: String,
     connection_revision: String,
     request_id: String,
 ) -> Result<ConnectionCheckResponse, String> {
     validate_request_id(&request_id)?;
+    state
+        .ensure_connection_credentials(&owner_window, &connection_id)
+        .await?;
     let runtime = state.runtime.lock().await;
     let outcome = ready_authority_ref(&runtime)?
         .check_current(&connection_id, &connection_revision)
@@ -965,32 +1039,28 @@ fn safe_registry_mutation_error(error: ConnectionAuthorityError) -> String {
     match error {
         ConnectionAuthorityError::NativeCredentialStore {
             operation: NativeCredentialStoreOperation::Stage,
-            status: NativeCredentialStoreError::MissingEntitlement,
-        } => "keychainSigningRequired".to_owned(),
-        ConnectionAuthorityError::NativeCredentialStore {
-            operation: NativeCredentialStoreOperation::Stage,
             status: NativeCredentialStoreError::Locked,
-        } => "keychainLocked".to_owned(),
+        } => "vaultLocked".to_owned(),
         ConnectionAuthorityError::NativeCredentialStore {
             operation: NativeCredentialStoreOperation::Stage,
             status: NativeCredentialStoreError::Duplicate,
-        } => "keychainBindingConflict".to_owned(),
+        } => "vaultBindingConflict".to_owned(),
         ConnectionAuthorityError::NativeCredentialStore {
             operation: NativeCredentialStoreOperation::Stage,
             status: NativeCredentialStoreError::Misconfigured,
-        } => "keychainMisconfigured".to_owned(),
+        } => "vaultInvalidData".to_owned(),
         ConnectionAuthorityError::NativeCredentialStore {
             operation: NativeCredentialStoreOperation::Stage,
             status: NativeCredentialStoreError::Missing | NativeCredentialStoreError::Unavailable,
-        } => "keychainUnavailable".to_owned(),
+        } => "vaultUnavailable".to_owned(),
         ConnectionAuthorityError::NativeCredentialPresentation {
             status: NativeCredentialPresentationError::InvalidInput,
-        } => "keychainCredentialInvalid".to_owned(),
+        } => "vaultCredentialInvalid".to_owned(),
         ConnectionAuthorityError::NativeCredentialPresentation { .. } => {
-            "keychainSheetUnavailable".to_owned()
+            "vaultSheetUnavailable".to_owned()
         }
         ConnectionAuthorityError::NativeCredentialCompensationFailed { .. } => {
-            "keychainCompensationFailed".to_owned()
+            "vaultCompensationFailed".to_owned()
         }
         ConnectionAuthorityError::StaleDocumentRevision { .. } => {
             "staleSettingsDocumentRevision".to_owned()
@@ -1027,11 +1097,11 @@ impl ConnectionMutationRequest {
         matches!(
             self,
             Self::CreateConnection {
-                credential_source: CredentialSourceRequest::KeychainStatic {},
+                credential_source: CredentialSourceRequest::VaultStatic {},
                 ..
             } | Self::ReplaceConnectionAccess {
                 credential: CredentialChangeRequest::Replace {
-                    source: CredentialSourceRequest::KeychainStatic {},
+                    source: CredentialSourceRequest::VaultStatic {},
                 },
                 ..
             }
@@ -1196,11 +1266,7 @@ impl From<PreferenceMutationRequest> for PreferenceMutation {
 impl From<CredentialSourceRequest> for CredentialSourceIntent {
     fn from(source: CredentialSourceRequest) -> Self {
         match source {
-            CredentialSourceRequest::KeychainStatic {} => Self::KeychainStatic,
-            CredentialSourceRequest::EnvironmentOnly {} => Self::EnvironmentOnly,
-            CredentialSourceRequest::SharedStaticProfile { profile_name } => {
-                Self::SharedStaticProfile { profile_name }
-            }
+            CredentialSourceRequest::VaultStatic {} => Self::VaultStatic,
             CredentialSourceRequest::Anonymous {} => Self::Anonymous,
         }
     }

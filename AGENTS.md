@@ -1,5 +1,20 @@
 # Prisena Agent Guide
 
+## Credential vault policy (ADR-0151, 2026-09-22)
+
+The current credential implementation uses a process-wide, user-controlled
+SQLCipher 4.19.0 vault. Master password is the default; the explicitly confirmed
+public built-in key is weak protection and must remain visibly warned. All
+secrets enter through native sheets, never WebView DTOs. Lock stops subsequent
+credential acquisition only; already issued task credentials continue. Current
+sources are vault-static and anonymous. Old Keychain/environment/profile paths
+are retired; v4 settings preserve non-secret configurations but require credential
+re-entry. No actual legacy Keychain items or external AWS files are touched.
+The Keychain/signing statements and test history below are historical and are
+superseded for credential storage by ADR-0151; remote/distribution acceptance
+remains separate. See docs/CREDENTIAL_VAULT.md for current behavior and gates.
+
+
 This file applies to the standalone repository rooted at this directory and is
 the complete project-specific guide. The repository lives directly under the
 owner's `~/Source` directory and does not inherit instructions from an enclosing

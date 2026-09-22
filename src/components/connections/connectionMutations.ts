@@ -51,30 +51,30 @@ export async function applyConnectionMutationAndRefresh(
   }
 }
 
-export type ConnectionMutationFailureKey =
-  | "connections.keychainSigningRequired"
-  | "connections.keychainLocked"
-  | "connections.keychainBindingConflict"
-  | "connections.keychainMisconfigured"
-  | "connections.keychainUnavailable"
-  | "connections.keychainCredentialInvalid"
-  | "connections.keychainSheetUnavailable"
-  | "connections.keychainCompensationFailed"
-  | "connections.connectionMutationFailed";
+const mutationFailures = {
+  vaultLocked: "connections.vaultLocked",
+  vaultUnavailable: "connections.vaultUnavailable",
+  vaultUnlockFailed: "connections.vaultUnlockFailed",
+  vaultPasswordMismatch: "connections.vaultPasswordMismatch",
+  vaultInvalidPassword: "connections.vaultInvalidPassword",
+  vaultBindingConflict: "connections.vaultBindingConflict",
+  vaultCredentialInvalid: "connections.vaultCredentialInvalid",
+  vaultSheetUnavailable: "connections.vaultSheetUnavailable",
+  vaultCompensationFailed: "connections.vaultCompensationFailed",
+  vaultBusy: "connections.vaultBusy",
+  vaultUnsupportedMode: "connections.vaultUnsupportedMode",
+  vaultAlreadyInitialized: "connections.vaultAlreadyInitialized",
+  vaultUninitialized: "connections.vaultUninitialized",
+  vaultCleanupRequired: "connections.vaultCleanupRequired",
+  vaultRecoveryRequired: "connections.vaultRecoveryRequired",
+  vaultInvalidData: "connections.vaultInvalidData",
+  connectionMutationFailed: "connections.connectionMutationFailed",
+} as const;
 
-export function connectionMutationFailureKey(
-  message: string,
-): ConnectionMutationFailureKey | null {
-  switch (message) {
-    case "keychainSigningRequired": return "connections.keychainSigningRequired";
-    case "keychainLocked": return "connections.keychainLocked";
-    case "keychainBindingConflict": return "connections.keychainBindingConflict";
-    case "keychainMisconfigured": return "connections.keychainMisconfigured";
-    case "keychainUnavailable": return "connections.keychainUnavailable";
-    case "keychainCredentialInvalid": return "connections.keychainCredentialInvalid";
-    case "keychainSheetUnavailable": return "connections.keychainSheetUnavailable";
-    case "keychainCompensationFailed": return "connections.keychainCompensationFailed";
-    case "connectionMutationFailed": return "connections.connectionMutationFailed";
-    default: return null;
-  }
+export type ConnectionMutationFailureKey = typeof mutationFailures[keyof typeof mutationFailures];
+
+export function connectionMutationFailureKey(message: string): ConnectionMutationFailureKey | null {
+  return Object.hasOwn(mutationFailures, message)
+    ? mutationFailures[message as keyof typeof mutationFailures]
+    : null;
 }

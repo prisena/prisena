@@ -70,7 +70,7 @@ fn present_sheet(
     let alert = NSAlert::new(main_thread);
     alert.setMessageText(&NSString::from_str("Store S3 credentials"));
     alert.setInformativeText(&NSString::from_str(
-        "Credentials are sent directly to macOS Keychain and never enter the Prisena web view.",
+        "Credentials are saved in Prisena's credential vault using its selected protection mode. They never enter the Prisena web view.",
     ));
     alert.addButtonWithTitle(&NSString::from_str("Save"));
     alert.addButtonWithTitle(&NSString::from_str("Cancel"));

@@ -13,6 +13,8 @@ import {
   applyConnectionMutationAndRefresh,
   connectionMutationFailureKey,
 } from "../src/components/connections/connectionMutations";
+import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
+import { en } from "../src/i18n/en";
 import { I18nProvider } from "../src/i18n";
 import {
   createWorkbenchLayout,
@@ -20,50 +22,45 @@ import {
 } from "../src/workbenchLayout";
 
 describe("Connections Activity", () => {
-  test("makes portable credential sources actionable without WebView secrets", () => {
-    const form = renderToStaticMarkup(
-      <I18nProvider>
-        <ConnectionAccessForm
-          mode="create"
-          busy={false}
-          onCancel={() => {}}
-          onSubmit={() => {}}
-        />
-      </I18nProvider>,
-    );
-    const environmentIndex = form.indexOf('value="environmentOnly"');
-    const profileIndex = form.indexOf('value="sharedStaticProfile"');
-    const keychainIndex = form.indexOf('value="keychainStatic"');
-
-    expect(environmentIndex).toBeGreaterThan(-1);
-    expect(environmentIndex).toBeLessThan(profileIndex);
-    expect(profileIndex).toBeLessThan(keychainIndex);
-    expect(form).toContain('value="environmentOnly" selected=""');
-    expect(form).toContain("AWS_ACCESS_KEY_ID");
-    expect(form).toContain("AWS_SECRET_ACCESS_KEY");
-    expect(form).toContain("AWS_SESSION_TOKEN");
-    expect(form).not.toContain('type="password"');
-    expect(form).not.toContain('name="secret');
-
-    const profile = renderToStaticMarkup(
-      <I18nProvider>
-        <CredentialSourceGuidance sourceKind="sharedStaticProfile" />
-      </I18nProvider>,
-    );
-    expect(profile).toContain("~/.aws/credentials");
-    expect(profile).toContain("~/.aws/config");
-    expect(profile).toContain("exact profile name");
-    expect(profile).toContain("path override variables are ignored");
-
-    const keychain = renderToStaticMarkup(
-      <I18nProvider>
-        <CredentialSourceGuidance sourceKind="keychainStatic" />
-      </I18nProvider>,
-    );
-    expect(keychain).toContain("signed macOS build");
+  test("a missing credential after vault reset never publishes Check success", () => {
+    const message = en[connectionCheckNoticeKey("missing")];
+    expect(message).toContain("No saved credential");
+    expect(message).toContain("Edit Access");
+    expect(message).toContain("Remote access was not tested");
+    expect(message).not.toContain("succeeded");
   });
 
-  test("retains a native Keychain failure while refreshing the registry", async () => {
+  test("only ready local Checks report successful construction", () => {
+    expect(en[connectionCheckNoticeKey("ready")]).toContain("construction succeeded");
+    expect(en[connectionCheckNoticeKey("ready")]).toContain("No remote authentication was claimed");
+    for (const availability of ["unchecked", "missing", "locked", "expired", "unavailable", "misconfigured", "revoked"] as const) {
+      const message = en[connectionCheckNoticeKey(availability)];
+      expect(message).not.toContain("succeeded");
+      expect(message).toContain("Remote access was not tested");
+    }
+  });
+  test("defaults to the local vault and keeps all secret input native", () => {
+    const form = renderToStaticMarkup(
+      <I18nProvider>
+        <ConnectionAccessForm mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />
+      </I18nProvider>,
+    );
+    expect(form).toContain('value="vaultStatic" selected=""');
+    expect(form).toContain('value="anonymous"');
+    expect(form).toContain("native secure sheet");
+    expect(form).not.toContain("environmentOnly");
+    expect(form).not.toContain("sharedStaticProfile");
+    expect(form).not.toContain("keychainStatic");
+    expect(form).not.toContain('type="password"');
+    expect(form).not.toContain('name="secret');
+    const guidance = renderToStaticMarkup(
+      <I18nProvider><CredentialSourceGuidance sourceKind="vaultStatic" /></I18nProvider>,
+    );
+    expect(guidance).toContain("Secret fields never enter this WebView");
+    expect(guidance).not.toContain("signed macOS build");
+  });
+
+  test("retains a native vault failure while refreshing the registry", async () => {
     const refreshed = {
       status: "ready" as const,
       registry: {
@@ -82,10 +79,10 @@ describe("Connections Activity", () => {
       endpoint: { kind: "awsRegional", region: "us-east-1" },
       addressing: "pathStyle",
       transport: "httpsSystemTrust",
-      credentialSource: { kind: "keychainStatic" },
+      credentialSource: { kind: "vaultStatic" },
     }, {
       async applyConnectionMutation() {
-        throw "keychainSigningRequired";
+        throw "vaultLocked";
       },
       async getConnectionRegistry() {
         return refreshed;
@@ -94,14 +91,14 @@ describe("Connections Activity", () => {
 
     expect(result).toEqual({
       kind: "failed",
-      message: "keychainSigningRequired",
+      message: "vaultLocked",
       runtime: refreshed,
     });
     // A completed mutation carries an outcome instead of a message, so the
     // failure branch has to be proved before its message can be read.
     if (result.kind !== "failed") throw new Error("failed mutation");
     expect(connectionMutationFailureKey(result.message))
-      .toBe("connections.keychainSigningRequired");
+      .toBe("connections.vaultLocked");
   });
 
   test("keeps AWS region resolution inline and separate from durable region bindings", () => {

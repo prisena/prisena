@@ -36,7 +36,7 @@ fn fake_native_credential_store() -> (
         move |binding_id, payload| {
             let state = Arc::clone(&add_state);
             async move {
-                let mut state = state.lock().expect("fake Keychain lock");
+                let mut state = state.lock().expect("fake vault lock");
                 if state.items.contains_key(&binding_id) {
                     return Err(NativeCredentialStoreError::Duplicate);
                 }
@@ -50,7 +50,7 @@ fn fake_native_credential_store() -> (
             async move {
                 let bytes = state
                     .lock()
-                    .expect("fake Keychain lock")
+                    .expect("fake vault lock")
                     .items
                     .get(&binding_id)
                     .cloned()
@@ -62,7 +62,7 @@ fn fake_native_credential_store() -> (
         move |binding_id| {
             let state = Arc::clone(&delete_state);
             async move {
-                let mut state = state.lock().expect("fake Keychain lock");
+                let mut state = state.lock().expect("fake vault lock");
                 state.delete_count += 1;
                 state.items.remove(&binding_id);
                 Ok(())
@@ -312,7 +312,7 @@ fn access_change_mints_revision_and_can_keep_the_exact_credential_binding() {
 }
 
 #[test]
-fn replacing_a_keychain_binding_records_cleanup_without_exposing_secret_material() {
+fn replacing_a_vault_binding_records_cleanup_without_exposing_secret_material() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut settings = match NativeSettings::open(app_config_directory.path())
         .expect("open isolated application settings")
@@ -333,13 +333,13 @@ fn replacing_a_keychain_binding_records_cleanup_without_exposing_secret_material
                     addressing: Addressing::PathStyle,
                     transport: TransportSecurity::HttpCleartext,
                     credential_binding: CredentialBinding {
-                        binding_id: "binding.seed.keychain".to_owned(),
-                        source: CredentialSource::KeychainStatic {},
+                        binding_id: "binding.seed.vault".to_owned(),
+                        source: CredentialSource::VaultStatic {},
                     },
                 },
             },
         )
-        .expect("seed one already-committed Keychain binding");
+        .expect("seed one already-committed vault binding");
     let mut authority = ConnectionAuthority::new(settings);
 
     let outcome = authority
@@ -350,11 +350,11 @@ fn replacing_a_keychain_binding_records_cleanup_without_exposing_secret_material
             endpoint: custom_endpoint(),
             addressing: Addressing::PathStyle,
             transport: TransportSecurity::HttpCleartext,
-            credential: CredentialChangeIntent::Replace(CredentialSourceIntent::EnvironmentOnly),
+            credential: CredentialChangeIntent::Replace(CredentialSourceIntent::Anonymous),
         })
-        .expect("replace the static binding with environment-only access");
+        .expect("replace the static binding with anonymous access");
     let ConnectionMutationOutcome::Applied(receipt) = outcome else {
-        panic!("environment-only replacement needs no native credential entry")
+        panic!("anonymous replacement needs no native credential entry")
     };
     let ConnectionMutationTarget::Connection {
         credential_binding_id,
@@ -365,12 +365,12 @@ fn replacing_a_keychain_binding_records_cleanup_without_exposing_secret_material
     };
 
     assert_native_identity(&credential_binding_id, "binding.");
-    assert_ne!(credential_binding_id, "binding.seed.keychain");
+    assert_ne!(credential_binding_id, "binding.seed.vault");
     let snapshot = authority.snapshot();
     assert_eq!(snapshot.credential_cleanup_tombstone_count, 1);
     assert_eq!(
         snapshot.connections[0].credential_source,
-        CredentialSource::EnvironmentOnly {}
+        CredentialSource::Anonymous {}
     );
     let debug = format!("{snapshot:?}");
     assert!(!debug.contains("accessKey"));
@@ -379,7 +379,7 @@ fn replacing_a_keychain_binding_records_cleanup_without_exposing_secret_material
 }
 
 #[test]
-fn keychain_static_intent_requires_native_handoff_and_does_not_mutate_settings() {
+fn vault_static_intent_requires_native_handoff_and_does_not_mutate_settings() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut authority = first_run_authority(app_config_directory.path());
 
@@ -391,7 +391,7 @@ fn keychain_static_intent_requires_native_handoff_and_does_not_mutate_settings()
             endpoint: custom_endpoint(),
             addressing: Addressing::PathStyle,
             transport: TransportSecurity::HttpCleartext,
-            credential_source: CredentialSourceIntent::KeychainStatic,
+            credential_source: CredentialSourceIntent::VaultStatic,
         })
         .expect("request a native static-credential handoff");
 
@@ -407,12 +407,12 @@ fn keychain_static_intent_requires_native_handoff_and_does_not_mutate_settings()
             .path()
             .join("application-settings.json")
             .exists(),
-        "no settings commit may precede native Sheet and Keychain staging"
+        "no settings commit may precede native Sheet and vault staging"
     );
 }
 
 #[tokio::test]
-async fn native_static_handoff_stages_keychain_before_commit_without_leaking_secret_material() {
+async fn native_static_handoff_stages_vault_before_commit_without_leaking_secret_material() {
     const ACCESS_KEY_SENTINEL: &str = "AKIA-PRISENA-NATIVE-HANDOFF-SENTINEL";
     const SECRET_SENTINEL: &str = "prisena-secret-handoff-sentinel-7d39";
     const TOKEN_SENTINEL: &str = "prisena-session-token-handoff-sentinel-62e1";
@@ -430,7 +430,7 @@ async fn native_static_handoff_stages_keychain_before_commit_without_leaking_sec
                 endpoint: custom_endpoint(),
                 addressing: Addressing::PathStyle,
                 transport: TransportSecurity::HttpCleartext,
-                credential_source: CredentialSourceIntent::KeychainStatic,
+                credential_source: CredentialSourceIntent::VaultStatic,
             },
             submitted_static_credential(ACCESS_KEY_SENTINEL, SECRET_SENTINEL, Some(TOKEN_SENTINEL)),
         )
@@ -452,7 +452,7 @@ async fn native_static_handoff_stages_keychain_before_commit_without_leaking_sec
     assert_native_identity(&connection_revision, "revision.");
     assert_native_identity(&credential_binding_id, "binding.");
     {
-        let state = store_state.lock().expect("fake Keychain lock");
+        let state = store_state.lock().expect("fake vault lock");
         assert_eq!(state.add_count, 1);
         assert_eq!(state.delete_count, 0);
         assert!(state.items.contains_key(&credential_binding_id));
@@ -467,7 +467,7 @@ async fn native_static_handoff_stages_keychain_before_commit_without_leaking_sec
     assert_eq!(snapshot.document_revision, 1);
     assert_eq!(
         snapshot.connections[0].credential_source,
-        CredentialSource::KeychainStatic {}
+        CredentialSource::VaultStatic {}
     );
 
     let safe_surfaces = [
@@ -495,7 +495,7 @@ async fn native_static_handoff_stages_keychain_before_commit_without_leaking_sec
 }
 
 #[tokio::test]
-async fn canceling_native_static_handoff_mutates_neither_keychain_nor_settings() {
+async fn canceling_native_static_handoff_mutates_neither_vault_nor_settings() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let (store, store_state) = fake_native_credential_store();
     let mut authority = first_run_authority_with_store(app_config_directory.path(), store);
@@ -509,7 +509,7 @@ async fn canceling_native_static_handoff_mutates_neither_keychain_nor_settings()
                 endpoint: custom_endpoint(),
                 addressing: Addressing::PathStyle,
                 transport: TransportSecurity::HttpCleartext,
-                credential_source: CredentialSourceIntent::KeychainStatic,
+                credential_source: CredentialSourceIntent::VaultStatic,
             },
             canceled_static_credential(),
         )
@@ -520,7 +520,7 @@ async fn canceling_native_static_handoff_mutates_neither_keychain_nor_settings()
         outcome,
         ConnectionMutationOutcome::NativeStaticCredentialCanceled
     );
-    let state = store_state.lock().expect("fake Keychain lock");
+    let state = store_state.lock().expect("fake vault lock");
     assert_eq!(state.add_count, 0);
     assert_eq!(state.delete_count, 0);
     assert!(state.items.is_empty());
@@ -536,7 +536,7 @@ async fn canceling_native_static_handoff_mutates_neither_keychain_nor_settings()
 }
 
 #[tokio::test]
-async fn keychain_cleanup_waits_for_the_final_lease_of_the_superseded_binding() {
+async fn vault_cleanup_waits_for_the_final_lease_of_the_superseded_binding() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let (store, store_state) = fake_native_credential_store();
     let mut authority = first_run_authority_with_store(app_config_directory.path(), store);
@@ -550,7 +550,7 @@ async fn keychain_cleanup_waits_for_the_final_lease_of_the_superseded_binding() 
                 endpoint: custom_endpoint(),
                 addressing: Addressing::PathStyle,
                 transport: TransportSecurity::HttpCleartext,
-                credential_source: CredentialSourceIntent::KeychainStatic,
+                credential_source: CredentialSourceIntent::VaultStatic,
             },
             submitted_static_credential("old-access", "old-secret", None),
         )
@@ -604,7 +604,7 @@ async fn keychain_cleanup_waits_for_the_final_lease_of_the_superseded_binding() 
                 endpoint: custom_endpoint(),
                 addressing: Addressing::PathStyle,
                 transport: TransportSecurity::HttpCleartext,
-                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::KeychainStatic),
+                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::VaultStatic),
             },
             submitted_static_credential("new-access", "new-secret", Some("new-token")),
         )
@@ -631,7 +631,7 @@ async fn keychain_cleanup_waits_for_the_final_lease_of_the_superseded_binding() 
     assert_eq!(deferred.deferred_active_binding_count, 1);
     assert_eq!(deferred.document_revision, 3);
     {
-        let state = store_state.lock().expect("fake Keychain lock");
+        let state = store_state.lock().expect("fake vault lock");
         assert_eq!(state.items.len(), 2);
         assert!(state.items.contains_key(&old_binding));
         assert!(state.items.contains_key(&new_binding));
@@ -646,7 +646,7 @@ async fn keychain_cleanup_waits_for_the_final_lease_of_the_superseded_binding() 
     assert_eq!(completed.deferred_active_binding_count, 0);
     assert_eq!(completed.document_revision, 4);
     assert_eq!(authority.snapshot().credential_cleanup_tombstone_count, 0);
-    let state = store_state.lock().expect("fake Keychain lock");
+    let state = store_state.lock().expect("fake vault lock");
     assert_eq!(state.items.len(), 1);
     assert!(!state.items.contains_key(&old_binding));
     assert!(state.items.contains_key(&new_binding));
@@ -704,7 +704,7 @@ fn mount_identity_is_native_and_connection_delete_removes_mount_but_retains_tomb
 }
 
 #[tokio::test]
-async fn reconciliation_completes_a_deletion_with_no_keychain_obligation() {
+async fn reconciliation_completes_a_deletion_with_no_vault_obligation() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut authority = first_run_authority(app_config_directory.path());
     let (connection_id, connection_revision, _) =

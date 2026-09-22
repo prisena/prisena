@@ -1228,6 +1228,43 @@ impl Workbench {
         Ok(reference)
     }
 
+    /// Non-secret preflight for an explicit native operation. Resolves only
+    /// this Window's already accepted target and never reads a credential.
+    pub fn target_requires_vault(
+        &self,
+        target: &FormatJobTarget,
+    ) -> Result<bool, SelectedHostError> {
+        self.ensure_open()?;
+        let state = lock(&self.state)?;
+        let source = match target {
+            FormatJobTarget::Opening { open_request_id } => {
+                &state
+                    .openings
+                    .get(open_request_id)
+                    .ok_or_else(|| {
+                        SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "opening")
+                    })?
+                    .source
+            }
+            FormatJobTarget::Session { session_handle } => {
+                &state
+                    .sessions
+                    .get(session_handle)
+                    .ok_or_else(|| {
+                        SelectedHostError::new(
+                            SelectedHostErrorCode::OwnerMismatch,
+                            "session-handle",
+                        )
+                    })?
+                    .source
+            }
+            FormatJobTarget::Generation { .. } => return Ok(false),
+        };
+        Ok(source
+            .credential_intent()
+            .is_some_and(|intent| intent.uses_vault_credentials()))
+    }
+
     pub fn accept_local_source(
         &self,
         operation_key: &str,
