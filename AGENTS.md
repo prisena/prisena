@@ -7,6 +7,18 @@ source repository.
 
 ## Repository scope
 
+- **Accepted next Parquet plugin design:** read
+  `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
+  and `docs/PARQUET_PLUGIN_REFACTOR.md` before changing plugin composition,
+  capability presentation, default selection, Worker ownership or Run rendering.
+  ADR-0151 selects statically compiled complete frontend/backend plugins with
+  distinct format/plugin identities, one application-wide process per plugin,
+  optional capabilities shown with explicit unavailable explanations, and frozen
+  existing Session/Run bindings. This is an accepted migration target, not the
+  implemented runtime. Scope is Parquet plus necessary shared interfaces; preserve
+  other formats' internal implementations. The current one-Worker baseline below
+  remains factual until a dated implementation gate replaces it. Resource limits
+  remain per plugin; do not add application-wide task concurrency limits.
 - This directory is an independent Git repository under `~/Source`.
 - Run Git commands from this repository root. Before a commit, verify the root
   with `git rev-parse --show-toplevel`.
