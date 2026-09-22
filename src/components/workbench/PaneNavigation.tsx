@@ -11,7 +11,6 @@ import {
 import { useI18n, type MessageKey } from "../../i18n";
 import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import type {
-  AvroFileRoute,
   GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
@@ -24,7 +23,6 @@ import { icebergRouteTitle } from "../iceberg/IcebergStructureViews";
 import { hudiRouteTitle } from "../hudi/HudiStructureViews";
 import {
   addressedParquetPage,
-  avroRoute,
   icebergRoute,
   deltaRoute,
   hudiRoute,
@@ -35,6 +33,7 @@ import {
   parquetLevelBreadcrumbItems,
   schemaBreadcrumbItems,
 } from "../../formats/frontend/parquetBreadcrumbs";
+import { avroBreadcrumbItem } from "../../formats/frontend/avroBreadcrumbs";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -1018,22 +1017,7 @@ function breadcrumbItems(
     throw new Error("Selected ORC frontend has no Breadcrumb projection");
   }
   if (session.data.targetKind === "avroFile") {
-    if (route.file.kind !== "avroFile" || route.file.page.page === "overview") return items;
-    const page = route.file.page;
-    if (page.page === "block-stored-payload") {
-      return [...items, {
-        ...avroBreadcrumbItem({ page: "block", block: page.block }, t),
-        route: {
-          root: "file" as const,
-          file: avroRoute({ page: "block", block: page.block }),
-        },
-      }, {
-        key: `avro-block-stored-${page.block}`,
-        label: t("pages.byteViewerStoredLayer"),
-        tone: "page" as const,
-      }];
-    }
-    return [...items, avroBreadcrumbItem(page, t)];
+    throw new Error("Selected Avro frontend has no Breadcrumb projection");
   }
   if (session.data.targetKind === "csvFile") {
     if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
@@ -1171,26 +1155,6 @@ function icebergBreadcrumbItems(
     (nestedPage) => icebergRoute({ ...page, within: nestedPage, physical: null }),
     t,
   )];
-}
-
-function avroBreadcrumbItem(
-  page: Exclude<AvroFileRoute, { page: "overview" | "block-stored-payload" }>,
-  t: Translate,
-): BreadcrumbItem {
-  switch (page.page) {
-    case "header":
-      return { key: "avro-header", label: t("avro.header"), tone: "row-group" };
-    case "schema":
-      return { key: "avro-schema", label: t("nav.schema"), tone: "schema" };
-    case "blocks":
-      return { key: "avro-blocks", label: t("avro.dataBlocks"), tone: "row-group" };
-    case "block":
-      return {
-        key: `avro-block-${page.block}`,
-        label: t("avro.blockLabel", { block: page.block }),
-        tone: "row-group",
-      };
-  }
 }
 
 export function inspectionTabId(tabId: string): string {

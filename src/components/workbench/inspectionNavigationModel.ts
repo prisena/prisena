@@ -13,7 +13,6 @@ import type {
   ParquetPage,
 } from "../../types";
 import {
-  avroRoute,
   csvRoute,
   inspectionRouteKey,
   icebergRoute,
@@ -228,7 +227,11 @@ export function projectInspectionNavigation(
   const moduleNavigation = formatModule.projectNavigation?.(session, labels);
   if (
     !moduleNavigation
-    && (session.data.targetKind === "orcFile" || session.data.targetKind === "paimonTable")
+    && (
+      session.data.targetKind === "orcFile"
+      || session.data.targetKind === "avroFile"
+      || session.data.targetKind === "paimonTable"
+    )
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no navigation projection`);
   }
@@ -238,9 +241,7 @@ export function projectInspectionNavigation(
       ? projectDeltaFile(session, labels)
     : BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable"
       ? projectHudiFileDeep(session, labels)
-    : session.data.targetKind === "avroFile"
-        ? projectAvroFile(session, labels)
-        : session.data.targetKind === "csvFile"
+    : session.data.targetKind === "csvFile"
           ? projectCsvFile(labels)
           : unsupportedFormatNavigation(session.data.targetKind));
   const navigation = [
@@ -1031,46 +1032,6 @@ function projectCsvFile(labels: InspectionNavigationLabels): InspectionNavigatio
       "Read Contract",
       { root: "file", file: csvRoute({ page: "contract" }) },
     )],
-  };
-}
-
-function projectAvroFile(
-  session: InspectionSessionBinding,
-  labels: InspectionNavigationLabels,
-): InspectionNavigationNode {
-  if (session.data.targetKind !== "avroFile") throw new Error("Avro navigation target mismatch");
-  const page = session.route.root === "file" && session.route.file.kind === "avroFile"
-    ? session.route.file.page
-    : null;
-  const block = page?.page === "block" || page?.page === "block-stored-payload"
-    ? page.block
-    : null;
-  const blockChildren = block === null ? [] : [{
-    id: `avro-block:${block}`,
-    label: `Block ${block}`,
-    route: { root: "file" as const, file: avroRoute({ page: "block", block }) },
-    children: page?.page === "block-stored-payload"
-      ? [leaf(
-          `avro-block-stored:${block}`,
-          labels.storedPayload,
-          { root: "file", file: avroRoute(page) },
-        )]
-      : [],
-  }];
-  return {
-    id: "file",
-    label: labels.fileOverview,
-    route: { root: "file", file: avroRoute({ page: "overview" }) },
-    children: [
-      leaf("avro-header", "Header", { root: "file", file: avroRoute({ page: "header" }) }),
-      leaf("schema", labels.schema, { root: "file", file: avroRoute({ page: "schema" }) }),
-      {
-        id: "avro-blocks",
-        label: "Data Blocks",
-        route: { root: "file", file: avroRoute({ page: "blocks" }) },
-        children: blockChildren,
-      },
-    ],
   };
 }
 

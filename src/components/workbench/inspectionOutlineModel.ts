@@ -25,9 +25,6 @@ import {
   type InspectionNavigationNode,
 } from "./inspectionNavigationModel";
 import {
-  appendStandaloneAvroOutline,
-} from "./paimonOutlineStructureModel";
-import {
   bundledFormatFrontendModule,
   isRequestableCallability,
   type FormatCapabilities,
@@ -158,27 +155,6 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (session.data.targetKind === "avroFile") {
-    // The tree belongs to the format, not to the tab the file happened to be
-    // opened from. ORC now supplies the same shape through its module hook.
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
-      if (node.id !== "file") {
-        appendNavigationNode(node, 0, expandedIds, append);
-        continue;
-      }
-      append(node.id, node.label, node.route, 0, true);
-      if (!expandedIds.has(node.id)) continue;
-      appendStandaloneAvroOutline({
-        data: session.data,
-        depth: 1,
-        expandedIds,
-        labels,
-        currentKey,
-        rows,
-      });
-    }
-    return rows;
-  }
   if (session.data.targetKind === "csvFile") {
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendNavigationNode(node, 0, expandedIds, append);
@@ -218,6 +194,7 @@ export function projectInspectionOutline(
   if (
     session.data.targetKind === "parquetFile"
     || session.data.targetKind === "orcFile"
+    || session.data.targetKind === "avroFile"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
@@ -377,16 +354,6 @@ export function inspectionOutlineAncestorIds(
   if (session.tab.kind === "run") {
     return session.route.root === "run" ? ["run"] : [];
   }
-  if (session.data.targetKind === "avroFile") {
-    if (session.route.root !== "file" || session.route.file.kind !== "avroFile") return [];
-    const page = session.route.file.page;
-    if (page.page === "overview") return [];
-    if (page.page === "block") return ["file", "avro-blocks"];
-    if (page.page === "block-stored-payload") {
-      return ["file", "avro-blocks", `avro-block:${page.block}`];
-    }
-    return ["file"];
-  }
   if (session.data.targetKind === "csvFile") {
     if (session.route.root !== "file" || session.route.file.kind !== "csvFile") return [];
     return session.route.file.page.page === "overview" ? [] : ["file"];
@@ -410,6 +377,7 @@ export function inspectionOutlineAncestorIds(
   if (
     session.data.targetKind === "parquetFile"
     || session.data.targetKind === "orcFile"
+    || session.data.targetKind === "avroFile"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);

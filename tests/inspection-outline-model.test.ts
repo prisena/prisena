@@ -11,6 +11,12 @@ import {
   mockQueryResult,
   mockRowGroups,
 } from "../src/mockData";
+import {
+  mockAvroBlocks,
+  mockAvroHeader,
+  mockAvroOverview,
+  mockAvroSchema,
+} from "../src/api/formatBrowserFixtures";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
@@ -270,6 +276,44 @@ function orcSession(page: unknown): InspectionSessionBinding {
       pageDetail: null,
       query: null,
     } as InspectionSessionBinding["data"],
+  };
+}
+
+/** A standalone Avro Target, with its Open-time bounded structure windows. */
+function avroSession(page: unknown): InspectionSessionBinding {
+  const route = {
+    root: "file" as const,
+    file: { kind: "avroFile" as const, page: page as never },
+  } as InspectionRoute;
+  const base = session();
+  return {
+    ...base,
+    tab: { ...base.tab, targetKind: "avroFile", route } as InspectionSessionBinding["tab"],
+    route,
+    data: {
+      targetKind: "avroFile",
+      overview: mockAvroOverview,
+      quickLook: {},
+      header: mockAvroHeader,
+      schema: {
+        offset: 0,
+        limit: 100,
+        total: mockAvroSchema.length,
+        items: mockAvroSchema,
+      },
+      blocks: {
+        offset: 0,
+        limit: 100,
+        total: mockAvroBlocks.length,
+        items: mockAvroBlocks,
+      },
+      blockDetails: {},
+      blockDetail: null,
+      preview: null,
+      pageDetail: null,
+      query: null,
+    },
+    actions: { ...base.actions, targetKind: "avroFile" } as InspectionSessionBinding["actions"],
   };
 }
 
@@ -1372,5 +1416,72 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(inspectionOutlineAncestorIds(
       orcSession({ page: "column", stripe: 3, column: 2 }),
     )).toEqual(["file", "orc-stripes", "orc-stripe:3"]);
+  });
+
+  test("gives a standalone Avro file its complete module-owned address tree", () => {
+    const collapsed = projectInspectionOutline(
+      avroSession({ page: "blocks" }),
+      labels,
+      new Set(["file"]),
+    );
+    expect(collapsed.map((row) => row.id)).toEqual([
+      "file",
+      "avro-header",
+      "avro-schema",
+      "avro-blocks",
+      "revision",
+      "query",
+    ]);
+    expect(collapsed.find((row) => row.id === "avro-blocks")).toMatchObject({
+      label: "Data Blocks",
+      expandable: true,
+      loadOnExpand: undefined,
+    });
+
+    const expanded = projectInspectionOutline(
+      avroSession({ page: "block", block: 0 }),
+      labels,
+      new Set(["file", "avro-blocks", "avro-block:0"]),
+    );
+    expect(expanded.find((row) => row.id === "avro-block:0")).toMatchObject({
+      label: "Data Block 0",
+      current: true,
+      expandable: true,
+    });
+    expect(expanded.find((row) => row.id === "avro-block:0:stored-payload"))
+      .toMatchObject({ label: "Stored payload" });
+  });
+
+  test("filters standalone Avro navigation and detail disclosure through its module capabilities", () => {
+    const admitted = createReducedFormatFrontendsForTest({
+      declared: ["avro.recognize", "avro.open", "avro.blocks"],
+    });
+    const current = avroSession({ page: "blocks" });
+    const navigation = projectInspectionNavigation(current, labels, admitted);
+    const file = navigation.find((node) => node.id === "file");
+    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
+    expect(file?.children.map((node) => node.id)).toEqual(["avro-blocks"]);
+
+    const outline = projectInspectionOutline(
+      current,
+      labels,
+      new Set(["file", "avro-blocks"]),
+      admitted,
+    );
+    expect(outline.map((row) => row.id)).not.toContain("avro-header");
+    expect(outline.map((row) => row.id)).not.toContain("avro-schema");
+    expect(outline.find((row) => row.id === "avro-block:0")).toMatchObject({
+      expandable: false,
+    });
+  });
+
+  test("opens a standalone Avro outline down to the addressed Block payload", () => {
+    expect(inspectionOutlineAncestorIds(avroSession({ page: "blocks" })))
+      .toEqual(["file"]);
+    expect(inspectionOutlineAncestorIds(avroSession({ page: "block", block: 3 })))
+      .toEqual(["file", "avro-blocks"]);
+    expect(inspectionOutlineAncestorIds(
+      avroSession({ page: "block-stored-payload", block: 3 }),
+    )).toEqual(["file", "avro-blocks", "avro-block:3"]);
   });
 });

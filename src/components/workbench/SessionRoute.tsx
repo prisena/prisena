@@ -7,14 +7,13 @@ import {
 } from "react";
 import { useI18n } from "../../i18n";
 import {
-  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
+  BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
   BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PARQUET,
   BUILD_QUERY, isBuiltInspectionFormat,
 } from "../../buildSelection";
 import { AccountCard } from "../primitives/AccountCard";
 import type {
   IcebergFileIdentityItem,
-  AvroFileRoute,
   InspectionRoute,
   InspectionSessionBinding,
   IcebergInspectorActions,
@@ -27,7 +26,6 @@ import type {
   HudiInspectorData,
   HudiTableRoute,
   AvroFileEvidence,
-  AvroInspectorActions,
   AvroInspectorData,
   CsvFileRoute,
   CsvInspectorActions,
@@ -44,7 +42,6 @@ import type {
 } from "../../types";
 import {
   addressedParquetSubjectKey,
-  avroRoute,
   icebergRoute,
   deltaRoute,
   hudiRoute,
@@ -63,11 +60,6 @@ import {
   parquetArenaReads,
 } from "../parquet/ParquetFileRouteView";
 import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
-import {
-  avroIdentityLabel,
-  avroQuickLookRoute,
-  avroQuickLookSubject,
-} from "../avro/quickLookAvro";
 import { csvQuickLookSubject } from "../csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
@@ -418,23 +410,8 @@ function SessionRouteView({
     return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
   }
   if(BUILD_FORMAT_HUDI&&data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
-  if (
-    BUILD_FORMAT_AVRO
-    && data.targetKind === "avroFile"
-    && actions.targetKind === "avroFile"
-    && route.file.kind === "avroFile"
-  ) {
-    return (
-      <AvroRouteView
-        ui={ui}
-        data={data}
-        actions={actions}
-        route={route.file.page}
-        tableScroll={tableScroll}
-        rememberTableScroll={rememberTableScroll}
-        onNavigate={onNavigate}
-      />
-    );
+  if (data.targetKind === "avroFile") {
+    throw new Error("Selected Avro frontend has no File renderer");
   }
   if (
     BUILD_FORMAT_CSV
@@ -555,71 +532,6 @@ function FormatFunctionUnavailable({
   );
 }
 
-
-/** Avro's own chain: overview, header, schema, blocks, one block. */
-function AvroRouteView({
-  ui,
-  data,
-  actions,
-  route,
-  tableScroll,
-  rememberTableScroll,
-  onNavigate,
-}: {
-  ui: InspectionSessionBinding["ui"];
-  data: AvroInspectorData;
-  actions: AvroInspectorActions;
-  route: AvroFileRoute;
-  tableScroll: number;
-  rememberTableScroll(value: number): void;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  const picture = useQuickLookPicture({
-    subject: avroQuickLookSubject(route),
-    quickLook: data.quickLook,
-    actions,
-    expanded: ui.quickLookExpanded,
-    hoverKey: ui.quickLookHover,
-    onDrill: (identity) => {
-      const level = avroQuickLookRoute(identity);
-      if (level) onNavigate({ root: "file", file: avroRoute(level) });
-    },
-    identityLabel: (identity) => avroIdentityLabel(identity, t, formats),
-  });
-  if (route.page === "block-stored-payload") {
-    return <AvroStoredPayloadView data={data} block={route.block} />;
-  }
-  return (
-    <StructureRoutePage scope={{ kind: "file" }} ui={ui} actions={actions}>
-      <AvroStructureView
-        data={data}
-        read={sessionStructureRead(ui)}
-        actions={actions}
-        route={route}
-        picture={picture}
-        scrollTop={tableScroll}
-        onScrollTopChange={rememberTableScroll}
-        onOpenSchema={() => onNavigate({
-          root: "file",
-          file: avroRoute({ page: "schema" }),
-        })}
-        onOpenBlocks={() => onNavigate({
-          root: "file",
-          file: avroRoute({ page: "blocks" }),
-        })}
-        onOpenStoredPayload={route.page === "block"
-          ? () => onNavigate({
-              root: "file",
-              file: avroRoute({ page: "block-stored-payload", block: route.block }),
-            })
-          : undefined}
-        onSchemaPageChange={actions.loadAvroSchemaPage}
-        onBlockPageChange={actions.loadAvroBlockPage}
-      />
-    </StructureRoutePage>
-  );
-}
 
 /**
  * CSV's two pages.

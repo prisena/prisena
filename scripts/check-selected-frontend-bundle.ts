@@ -15,9 +15,10 @@ import { build, type Plugin } from "vite";
 import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)\.ts|components\/(?:iceberg|delta|hudi)\/)/;
-const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\.ts|components\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\/)/;
-const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet(?:Actions|Breadcrumbs|Navigation|Outline|OutlineSupport|SessionIO)?|avro|csv|paimon|iceberg|delta|hudi)\.ts|components\/(?:avro|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
+const unselectedFormatRoot = /^src\/(?:api\/(?:iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:iceberg|delta|hudi)\/)/;
+const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|csv|paimon|iceberg|delta|hudi)\/)/;
+const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|avro|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:avro|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
+const nonAvroFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 // Step 4 still composes these Parquet helpers through shared Workbench code.
 // Keep the allowance exact: the ORC profile must not acquire the standalone
 // Parquet module, generator, or any additional Parquet implementation source.
@@ -30,11 +31,28 @@ const orcSharedParquetTransition = new Set([
   "src/formats/frontend/parquetActions.ts",
   "src/formats/frontend/parquetSessionIO.ts",
 ]);
+const avroSharedParquetTransition = new Set([
+  "src/components/parquet/quickLookParquet.ts",
+  "src/components/parquet/parquetModel.ts",
+  "src/components/parquet/ParquetDetailInspector.tsx",
+  "src/components/parquet/ParquetPageViews.tsx",
+  "src/formats/frontend/parquetBreadcrumbs.ts",
+  "src/formats/frontend/parquetActions.ts",
+  "src/formats/frontend/parquetSessionIO.ts",
+]);
+
+const standaloneAvroPresentationSources = Object.freeze([
+  "src/formats/frontend/avro.ts",
+  "src/formats/frontend/avroNavigation.ts",
+  "src/formats/frontend/avroOutline.ts",
+  "src/formats/frontend/avroBreadcrumbs.ts",
+  "src/components/avro/AvroFileRouteView.tsx",
+]);
 
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "orc" | "paimon";
+  format: "parquet" | "orc" | "avro" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -112,13 +130,16 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     ? nonParquetFormatRoot
     : profile.format === "orc"
       ? nonOrcFormatRoot
-      : unselectedFormatRoot;
+      : profile.format === "avro"
+        ? nonAvroFormatRoot
+        : unselectedFormatRoot;
   const unwanted = [...rendered]
     .filter(([source, bytes]) => (
       bytes > 0
       && excludedRoots.test(source)
       && !provenanceOnly.has(source)
       && !(profile.format === "orc" && orcSharedParquetTransition.has(source))
+      && !(profile.format === "avro" && avroSharedParquetTransition.has(source))
     ))
     .map(([source, bytes]) => `${source} (${bytes} bytes)`);
   assert.deepEqual(unwanted, [], `${profile.name}: unselected format code entered the bundle`);
@@ -137,6 +158,12 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
           "src/components/orc/OrcFileRouteView.tsx",
           "src/components/orc/OrcStructureViews.tsx",
         ]
+      : profile.format === "avro"
+        ? [
+            ...standaloneAvroPresentationSources,
+            "src/components/avro/AvroStructureViews.tsx",
+            "src/components/avro/quickLookAvro.ts",
+          ]
       : [
           "src/formats/frontend/paimon.ts",
           "src/formats/frontend/paimonNavigation.ts",
@@ -157,6 +184,15 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     .filter((format) => format !== profile.format)
     .map((format) => `src/formats/frontend/${format}.ts`)) {
     assert.equal(rendered.get(source) ?? 0, 0, `${profile.name}: unselected standalone ${source} was rendered`);
+  }
+  if (profile.format !== "avro") {
+    for (const source of standaloneAvroPresentationSources) {
+      assert.equal(
+        rendered.get(source) ?? 0,
+        0,
+        `${profile.name}: unselected standalone Avro presentation ${source} was rendered`,
+      );
+    }
   }
   if (profile.format !== "parquet") {
     assert.equal(
@@ -182,6 +218,7 @@ async function main(): Promise<void> {
   try {
     const generateConfig = join(outputRoot, "paimon-generate.json");
     const orcConfig = join(outputRoot, "orc-inspect.json");
+    const avroConfig = join(outputRoot, "avro-inspect.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -191,6 +228,12 @@ async function main(): Promise<void> {
     await writeFile(orcConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["orc"],
+      query: true,
+      generate: [],
+    }));
+    await writeFile(avroConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["avro"],
       query: true,
       generate: [],
     }));
@@ -205,6 +248,13 @@ async function main(): Promise<void> {
         name: "orc-inspect",
         configPath: orcConfig,
         format: "orc",
+        query: true,
+        generate: false,
+      },
+      {
+        name: "avro-inspect",
+        configPath: avroConfig,
+        format: "avro",
         query: true,
         generate: false,
       },

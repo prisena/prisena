@@ -31,7 +31,16 @@
 > module-owned. The module is now the sole Paimon Session-I/O entry and uses a
 > temporary typed adapter over the existing fenced hydration runtime; moving
 > those internal request implementations behind narrower services remains Step
-> 5 cleanup. Other formats and V4 proof remain pending.
+> 5 cleanup. CSV, Iceberg, Delta, Hudi and V4 proof remain pending.
+> Standalone Avro has entered Step 5 through the same interface: its File
+> renderer, Session data, Preview/Quick Look and Block Detail admission,
+> Preview reader, Quick Navigation, bounded full-Outline and Breadcrumb are
+> module-owned. The selected-bundle gate now builds an Avro-only inspection
+> profile and checks all split Avro presentation sources, not only `avro.ts`.
+> Its Paimon-only profiles still retain the private Avro structure view while
+> excluding the standalone Avro renderer, navigation, Outline and Breadcrumb
+> modules. Avro Session I/O, action binding, Tool capability, Quick Access
+> labels, initial SQL and Generator ownership remain Step 5 work.
 
 ## Outcome and scope
 
@@ -400,6 +409,15 @@ Deleting branches without exercising explicit non-default configurations is
 not acceptable. Existing reader/containment/provider tests remain; replace
 obsolete adapter-plumbing tests only after equivalent behavioral tests cross
 the new interface.
+
+Step 5 now has its first Avro checkpoint. Shared Workbench code asks the
+selected Avro module for File presentation, Session data, Preview/Quick Look,
+Block Detail admission, Quick Navigation, full Outline and Breadcrumbs; a
+missing hook fails closed instead of falling back to a second Avro path. The
+Avro-only bundle profile and both Paimon-only profiles jointly prove the public
+versus private-child boundary for these presentation sources. This checkpoint
+does not yet move Avro's request orchestration, action binding, Tool policy,
+route labels, default Query draft or Generator contribution.
 
 ## Acceptance matrix
 
