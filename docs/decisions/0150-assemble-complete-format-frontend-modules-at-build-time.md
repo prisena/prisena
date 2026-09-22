@@ -19,7 +19,9 @@
   full bounded/lazy Outline and Breadcrumb projection have also crossed the
   seam without a universal child evidence DTO. Quick Look admission, Quick
   Access labels, the logical initial SQL draft and complete typed action
-  binding are module-owned too.
+  binding are module-owned too. Paimon Session I/O now enters only through the
+  module, using a temporary typed adapter over the existing fenced hydration
+  runtime while the internal request implementation remains host-owned.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

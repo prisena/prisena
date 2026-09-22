@@ -28,8 +28,10 @@
 > bounded/lazy Outline and Breadcrumb projection now cross the module seam
 > without flattening those child formats. Quick Look admission, Quick Access
 > labels, logical initial SQL draft and complete typed action binding are also
-> module-owned. Session I/O remains in migration. Other formats and V4 proof
-> remain pending.
+> module-owned. The module is now the sole Paimon Session-I/O entry and uses a
+> temporary typed adapter over the existing fenced hydration runtime; moving
+> those internal request implementations behind narrower services remains Step
+> 5 cleanup. Other formats and V4 proof remain pending.
 
 ## Outcome and scope
 

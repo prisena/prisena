@@ -46,6 +46,10 @@ import {
 } from "../formats/frontend/parquetSessionIO";
 import type { OrcSessionIO } from "../formats/frontend/orcSessionIO";
 import type {
+  PaimonSessionIO,
+  PaimonSessionIORuntime,
+} from "../formats/frontend/paimonSessionIO";
+import type {
   InspectionRoute,
   IcebergPageRequest,
   IcebergRetainedValueRequest,
@@ -2241,7 +2245,7 @@ function createInspectionSessionIOCallbacks({
     });
   };
 
-  const ensureRouteData = async (
+  const ensureLegacyRouteData = async (
     sessionId: string,
     route: InspectionRoute,
   ) => {
@@ -2757,6 +2761,33 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  const paimonIORuntime: PaimonSessionIORuntime = {
+    ...formatIORuntime,
+    delegatePaimonRouteData: ensureLegacyRouteData,
+  };
+  const selectedPaimonIO = (BUILD_FORMAT_PAIMON
+    ? bundledFormatFrontendModule("paimonTable").createSessionIO?.(paimonIORuntime)
+    : undefined) as PaimonSessionIO | undefined;
+  const paimonIOFor = (sessionId: string): PaimonSessionIO | null => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "paimonTable") return null;
+    if (!selectedPaimonIO) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        "Selected Paimon frontend has no Session I/O contribution",
+      );
+    }
+    return selectedPaimonIO;
+  };
+  const ensureRouteData = async (
+    sessionId: string,
+    route: InspectionRoute,
+  ) => {
+    const paimon = paimonIOFor(sessionId);
+    if (paimon) return paimon.ensureRouteData(sessionId, route);
+    return ensureLegacyRouteData(sessionId, route);
+  };
+
   const initializeSession = async (
     sessionId: string,
     route: InspectionRoute,
@@ -2777,8 +2808,8 @@ function createInspectionSessionIOCallbacks({
       && !requireProjectedFormatRoute(formatFunctions, route)
     ) return;
     if (targetKind === "paimonTable") {
-      await loadPaimonCurrentRevisionRoot(sessionId);
-      await ensureRouteData(sessionId, route);
+      const paimon = paimonIOFor(sessionId);
+      if (paimon) await paimon.initializeSession(sessionId, route);
       return;
     }
     if (BUILD_FORMAT_ICEBERG && targetKind === "icebergTable") {

@@ -165,6 +165,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("paimonTable").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").bindActions).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").createSessionIO).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
