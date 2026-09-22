@@ -1,6 +1,6 @@
 # Paimon 标准演示样例
 
-这是 Prisena 本地只读检查原型的真实 Paimon 样例集。十张小表覆盖当前主要展示路径，全部来自仓库已审核的 Java Paimon 1.3.1 / Spark 3.5.3 数据。不同表配置分别展示不同功能；不是一张包含全部特性的人工拼接表。
+这是 Prisena 本地只读检查的真实 Paimon 样例集。十张小表覆盖当前主要展示路径，全部来自仓库已审核的 Java Paimon 1.3.1 / Spark 3.5.3 数据。不同表配置分别展示不同功能；不是一张包含全部特性的人工拼接表。
 
 ## 打开方式
 
@@ -39,7 +39,7 @@
 
 本次导出验证（2026-09-07）：全部复制文件的字节比对、校验清单和拒绝覆盖检查通过。重新编译的 `observe_fixture_matrix` 对 append_only、pk_mor、schema_evo、orc_append、partitioned_buckets、pk_changelog、avro_append 的结构与查询校验通过；pk_dv 和 dynamic_pk 报 `Manifest occurrence lost its retained artifact relation`。showcase_pk_dv 不在该验证器的表清单中，其预期值来自已有审核记录。后续 Paimon Logical Preview 实现中，十张样例的 Preview 都已通过与生产 SQL 结果的对照；原生界面验证了表级 12 行、east 分区 6 行和桶级 3 行。上述旧 Manifest 验证器错误仍是单独的元数据投影问题，不表示这些表不能执行 SQL 或逻辑 Preview；全路径验收仍不能由此推断。
 
-这些是小规模功能演示数据，不用于性能压测。索引存在不表示查询使用了索引。History/Revision Change、同次 Query Scan Account 和表级索引载荷 Physical Artifact Detail 尚未实现，不能靠样例补齐。当前产品仍是本地检查原型。
+这些是小规模功能演示数据，不用于性能压测。索引存在不表示查询使用了索引。History/Revision Change、同次 Query Scan Account 和表级索引载荷 Physical Artifact Detail 尚未实现，不能靠样例补齐。当前产品仍是开发中的本地检查应用；Paimon 需要显式开发配置，默认仅启用 Parquet。
 
 `showcase_pk_dv` 从已审核的 `pk_dv` 复制，仅移除晚于 Snapshot 5 的 Snapshot JSON 并修改 LATEST；所有 Manifest、索引与数据载荷保持原始字节。其他表完整复制。来源记录见 `PROVENANCE.md`（其中仓库相对路径指向原项目）。
 

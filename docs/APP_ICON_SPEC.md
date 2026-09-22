@@ -231,8 +231,11 @@ Anyone revisiting this should know the exchange rate rather than rediscover it:
   edge refraction through `feDisplacementMap`, a measured dark-rim-then-caustic
   edge profile, frosting, forward scattering. None of it ships. Apple's guidance
   is that the system draws specular, shadow, bevel, blur and glow, and ADR-0047
-  exists because a previous icon drew them itself. The prototype survives under
-  `prototypes/icon-glass/` as the design record.
+  exists because a previous icon drew them itself. The independent renderer was
+  retired from the working tree on 2026-09-22; its [design record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/README.md)
+  and [SVG renderer source](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/GlassAppIcon.tsx)
+  remain in Git history. The native App Icon source and build contract above
+  continue to own the shipped artwork.
 - **A superellipse corner.** Better in the abstract — a circular arc meeting a
   straight edge leaves a curvature discontinuity a lit rim reveals — but not what
   the artwork does, and measurably so.

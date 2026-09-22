@@ -2,13 +2,9 @@
  * The specimen catalog: every mark, at every legal Render Profile, on both
  * surfaces, in the colour it owns, beside the text it ships with.
  *
- * ADR-0098 names specimens as a compiler target and, until this existed, the
- * only sheet of the whole system was the mark-sheet prototype (archived on
- * branch `archive/icon-prototypes`), which drew the prototypes' components
- * rather than the registry. That is the wrong thing to sign off against: the
- * sketch, not the record. This page is generated from the
- * same catalog the product reads, so what it shows is what ships, and a change
- * to any rendition or seed changes these bytes and trips `marks:check`.
+ * ADR-0098 names specimens as a compiler target. This page is generated from
+ * the same catalog the product reads, so what it shows is what ships, and a
+ * change to any rendition or seed changes these bytes and trips `marks:check`.
  *
  * It is one file with no script, no font and no external reference, so it can
  * be opened from a checkout and reviewed offline, which is the same constraint

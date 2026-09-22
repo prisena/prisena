@@ -1710,7 +1710,7 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 - [Architecture](ARCHITECTURE.md)
 - [Paimon Table Target specification](PAIMON_TABLE_TARGET.md)
 - [Frontend optimization map](FRONTEND_OPTIMIZATION_MAP.md)
-- [Prototype governance](PROTOTYPE_GOVERNANCE.md)
+- [Retired design prototype evidence](PROTOTYPE_GOVERNANCE.md)
 - [Architecture decision records](../DESIGN_DECISION.md)
 - [Security Policy](../SECURITY.md)
 - [Contributing](../CONTRIBUTING.md)

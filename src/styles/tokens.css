@@ -292,8 +292,8 @@
    * fact with nothing checking they agree. The light block declares none of
    * them, because an alias follows the theme on its own.
    *
-   * These are the eight shipping formats. The six on the roster are drawn in
-   * the prototypes and have no token here, because nothing renders them. */
+   * These aliases cover the eight implemented format modules. Build selection
+   * controls exposure; the default product enables Parquet. */
   --icon-parquet: var(--mark-target-apache-parquet);
   --icon-orc: var(--mark-target-apache-orc);
   --icon-avro: var(--mark-target-apache-avro);

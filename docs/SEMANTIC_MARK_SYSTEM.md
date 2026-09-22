@@ -494,9 +494,11 @@ performing it, as #216 asks.
   [`research/data-type-encoding-codec-vocabularies.md`](research/data-type-encoding-codec-vocabularies.md),
   [`research/target-identity-colors-and-trademark-boundaries.md`](research/target-identity-colors-and-trademark-boundaries.md),
   [`research/macos-document-icons-and-associations.md`](research/macos-document-icons-and-associations.md).
-- Prototypes: the icon line's routes are archived on the throwaway branch
-  `archive/icon-prototypes` and listed with their decision state in
-  [`PROTOTYPE_GOVERNANCE.md`](PROTOTYPE_GOVERNANCE.md).
+- Historical design evidence: the icon line's routes are archived on the
+  throwaway branch `archive/icon-prototypes`; the independent glass renderer
+  was retired on 2026-09-22. The [retirement record](PROTOTYPE_GOVERNANCE.md)
+  retains their source locations and decision states. The product registry and
+  compiler described here remain maintained.
 - Issues: map #202; #203–#206 closed; #207, #208, #212, #215, #217 open on the
   handoff; #209, #210, #211, #213, #214 and #216 are answered by the decisions
   and gates above and await the owner's closing note.

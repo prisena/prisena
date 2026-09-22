@@ -1380,7 +1380,7 @@ async fn open_paimon_table_with_optional_capture(
     );
 
     let mut warnings = vec![
-        "Prototype mode reads live data through selected paths. Retained structure remains available after later source mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision. A newer snapshot does not alter this Session's selected snapshot/schema pair."
+        "Live data is read through selected paths. Retained structure remains available after later source mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision. A newer snapshot does not alter this Session's selected snapshot/schema pair."
             .to_string(),
     ];
 

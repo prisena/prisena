@@ -1,4 +1,4 @@
-//! Reproducible local fixture for the Prisena prototype.
+//! Reproducible local fixture for Prisena inspection and query checks.
 //!
 //! This writes `test-data/prisena-demo.parquet`, the tracked fixture the
 //! Workbench checks open against. It lives beside the Parquet leaf because the

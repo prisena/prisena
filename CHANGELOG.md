@@ -291,6 +291,12 @@ interfaces are still experimental.
 
 ### Removed
 
+- Retired all remaining design prototype pages, their shared harness and index,
+  standalone HTML and desktop-preview entries, package scripts, separate
+  TypeScript check, and README-only records. Fixed Git references preserve
+  their design evidence; product Browser Mock, shipped design assets and
+  outstanding native acceptance gates remain in place.
+
 - The icon line's prototypes — the concept board, the Target Mark, mark-scheme,
   mnemonic, target-colour, Render Profile and Data Page choosers, the mark
   sheet, and the Structure Role, storage-glyph, product/document-icon and

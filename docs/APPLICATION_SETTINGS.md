@@ -55,8 +55,10 @@
 - **Research evidence:**
   [DataFusion 54.1 configuration catalog](https://github.com/prisena/prisena/blob/research/datafusion-54-configuration-catalog/docs/research/datafusion-54-configuration-catalog.md),
   [Code-OSS 1.132 settings editor study](https://github.com/prisena/prisena/blob/research/code-oss-1132-settings-editor/docs/research/code-oss-1.132-settings-editor.md)
-- **Prototype evidence:** `settings-page-prototype.html` +
-  `prototypes/settings-page/` (two variants, browser-verified)
+- **Historical design evidence:** the [two-variant settings-page record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/settings-page/README.md)
+  was retired with its browser and desktop-preview entries on 2026-09-22.
+  The baseline native pass above and the separate Worker Job control gate remain
+  authoritative; see the [retirement record](PROTOTYPE_GOVERNANCE.md).
 
 ## Worker Job extension (ADR-0142; implemented production route)
 

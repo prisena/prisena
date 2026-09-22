@@ -62,10 +62,9 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
 const noContextMenu: ShowContextMenu = () => undefined;
 
 /**
- * Asks the Window to open a menu. A surface rendered without the provider —
- * a test, a prototype page — gets a request that goes nowhere: there is no
- * Window to draw into, and the surface's own handler has already stopped the
- * native menu, so nothing is left for the request to do.
+ * Asks the Window to open a menu. Without the provider, such as in an isolated
+ * component test, the request is a no-op: there is no Window to draw into, and
+ * the surface's own handler has already stopped the native menu.
  */
 export function useContextMenu(): ShowContextMenu {
   return useContext(ContextMenuContext) ?? noContextMenu;

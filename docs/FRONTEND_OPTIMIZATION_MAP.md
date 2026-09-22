@@ -1,9 +1,9 @@
 # Frontend Optimization Map
 
-- **Status:** Active engineering map for prototype `0.1.0`
-- **Last updated:** 2026-08-05
+- **Status:** Active engineering map for the development application
+- **Last updated:** 2026-09-22 (design-source retirement; earlier gate results remain dated below)
 - **Scope:** Frontend structure, interaction consistency, visual-system
-  foundations, performance boundaries, prototype governance, and decisions
+  foundations, performance boundaries, retired design evidence, and decisions
   required before scope-expanding work
 
 This map turns the accepted frontend review into independently verifiable
@@ -32,8 +32,8 @@ deferral; an undocumented partial implementation does not count.
 | F07 | P1 | Spacing and typography scales | Complete | Repeated spacing and typography values consume `--space-*` and `--font-size-*` tokens in every theme, while deliberate dense evidence exceptions remain explicit. |
 | F08 | P1 | Render and large-collection boundaries | Complete | Scoped projections plus memoized Pane/Route/Plan-node boundaries isolate content; VirtualTable compares structural column contracts after render without per-frame string allocation; Column Chunk cards remain bounded to one 100-item page and use offscreen rendering containment. |
 | F09 | P1 | Shared geometry and paging constants | Complete | Plan Map geometry, inspection page sizes, table heights, and virtualization overscan have explicit model/configuration owners. |
-| F10 | P2 | Prototype graduation and archival | Complete | `PROTOTYPE_GOVERNANCE.md` and every prototype README record graduated, superseded, or deferred state plus an archive condition. |
-| F11 | P2 | i18n completeness validation | Complete | ADR-0020 explicitly keeps the prototype English-only; all production static copy remains typed, and the prior literal `NULL` marker now uses the catalog. |
+| F10 | P2 | Prototype graduation and archival | Complete | All remaining design prototype pages, harness, entries, scripts, separate type-check configuration and README-only records were retired on 2026-09-22. The [retirement record](PROTOTYPE_GOVERNANCE.md) links their fixed Git sources and preserves deferred design and outstanding native acceptance boundaries. |
+| F11 | P2 | i18n completeness validation | Complete | ADR-0020 keeps the application English-only; all production static copy remains typed, and the prior literal `NULL` marker now uses the catalog. |
 | F12 | P2 | Theme/layout/recent-source persistence decision | Complete — deferred | ADR-0019 rejects ad hoc WebView persistence and records the security, authorization, versioning, and migration contract required before implementation. |
 
 ## Closure record
