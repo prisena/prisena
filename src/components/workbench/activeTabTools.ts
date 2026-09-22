@@ -191,9 +191,8 @@ export function projectActivePageDetailContext(
   const subjectKey = addressedParquetSubjectKey(session.route);
   if (!routePage || !subjectKey) return null;
   if (
-    session.data.targetKind === "orcFile"
-    || session.data.targetKind === "avroFile"
-    || session.data.targetKind === "csvFile"
+    session.data.targetKind !== "parquetFile"
+    && !("nested" in session.data)
   ) return null;
   if (
     session.data.targetKind === "parquetFile"

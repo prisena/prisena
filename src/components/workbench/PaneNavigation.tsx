@@ -26,6 +26,7 @@ import {
   icebergRoute,
   deltaRoute,
   hudiRoute,
+  overviewFileRoute,
   paimonRoute,
   parquetRoute,
 } from "../../workbench/inspectionRoute";
@@ -952,21 +953,7 @@ function breadcrumbItems(
 
   const fileRoot: InspectionRoute = {
     root: "file",
-    file: session.data.targetKind === "paimonTable"
-      ? paimonRoute({ page: "overview" })
-      : session.data.targetKind === "icebergTable"
-        ? icebergRoute({ page: "overview" })
-      : session.data.targetKind === "deltaTable"
-        ? deltaRoute({ page: "overview" })
-      : session.data.targetKind === "hudiTable"
-        ? hudiRoute({page:"overview"})
-      : session.data.targetKind === "orcFile"
-        ? { kind: "orcFile", page: { page: "overview" } }
-        : session.data.targetKind === "avroFile"
-          ? { kind: "avroFile", page: { page: "overview" } }
-          : session.data.targetKind === "csvFile"
-            ? { kind: "csvFile", page: { page: "overview" } }
-            : parquetRoute({ page: "overview" }),
+    file: overviewFileRoute(session.data.targetKind),
   };
   const items: BreadcrumbItem[] = [
     { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },

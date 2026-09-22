@@ -1008,6 +1008,13 @@ function sessionStructureRead(ui: InspectionSessionBinding["ui"]): AccountRead {
 
 /** The column paths a target's query surface exposes, for SQL completion. */
 function queryCompletionFields(data: InspectionSessionBinding["data"]): string[] {
+  const moduleFields = bundledFormatFrontendModule(
+    data.targetKind,
+  ).queryCompletionFields?.(data);
+  if (moduleFields !== undefined) return [...moduleFields];
+  if (data.targetKind === "avroFile") {
+    throw new Error("Selected Avro frontend has no SQL completion projection");
+  }
   if (data.targetKind === "parquetFile") {
     return sqlCompletionFields(data.overview?.schema ?? []);
   }
@@ -1021,7 +1028,6 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
         .map((field) => field.name)
       : [];
   }
-  if (data.targetKind === "avroFile") return [];
   if (data.targetKind === "csvFile") return data.overview?.fields ?? [];
   return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)

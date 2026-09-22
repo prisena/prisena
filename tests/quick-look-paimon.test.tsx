@@ -1226,9 +1226,14 @@ describe("the Outline's end of the Tab's hover", () => {
     const session = {
       route: { root: "file", file: paimonRoute(partitionPage) },
       data: {
+        targetKind: "paimonTable",
         quickLook: {
           ...quickLook,
           [quickLookKey(wholeRequest)]: settled(whole, wholeRequest),
+        },
+        sessionProjection: {
+          currentRevisionPage: null,
+          outlineAccountPages: {},
         },
       },
       ui: {

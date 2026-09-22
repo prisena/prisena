@@ -18,6 +18,7 @@ import type {
   QuickLookRequest,
   QuickLookState,
   SharedInspectorActions,
+  SectionKey,
   TargetKind,
 } from "../../types";
 import type {
@@ -239,6 +240,18 @@ export interface FormatFrontendModule {
   routeLabel?(route: FileRoute, t: Translate): string;
   /** Optional during migration; complete modules seed their logical Query draft. */
   defaultQuery?(overview: FileOverview): string;
+  /** Optional during migration; complete modules map legacy Section actions. */
+  projectSectionRoute?(
+    session: InspectionSessionState,
+    route: InspectionRoute,
+    section: SectionKey,
+  ): InspectionRoute;
+  /** Optional during migration; complete modules project SQL completion fields. */
+  queryCompletionFields?(data: InspectorData): readonly string[];
+  /** Optional during migration; complete modules map Quick Look nodes to Outline ids. */
+  projectQuickLookOutlineIds?(
+    session: InspectionSessionBinding,
+  ): ReadonlyMap<string, string>;
   /** Optional during migration; complete modules own their format-native tree. */
   projectNavigation?(
     session: InspectionSessionBinding,

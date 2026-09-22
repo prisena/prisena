@@ -34,7 +34,12 @@
   labels and the initial SQL draft are module-owned too. A generated Avro
   Generator entry now owns its defaults, fields, labels, note and validation;
   an Avro generate profile proves it is included only when selected. The
-  remaining shared/private-child cleanup remains in migration.
+  module also owns legacy Section routing, SQL completion policy and Quick Look
+  to Outline node mapping. Shared Breadcrumb roots and Physical entries
+  admission no longer enumerate Avro. Remaining Avro conditions are explicit
+  missing-contribution failures, generated/static composition, or table-owned
+  private-child adapters; broader shared/private-child cleanup remains in
+  migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly
