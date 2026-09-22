@@ -33,6 +33,19 @@ describe("format-specific Generator options", () => {
     }]);
   });
 
+  test("uses the build-selected Avro Generator contribution", () => {
+    const contribution = bundledFormatGeneratorContribution("avro");
+    expect(contribution?.format).toBe("avro");
+    expect(contribution?.fields).toBe(GENERATION_OPTION_FIELDS.avro);
+    expect(contribution?.label).toBe(GENERATION_FORMAT_LABELS.avro);
+    expect(contribution?.note).toBe(GENERATION_OPTION_NOTES.avro);
+    expect(contribution?.createDefaultOptions()).toEqual(
+      createDefaultGenerationFormatOptions().avro,
+    );
+    expect(contribution?.validate({ blockKiB: 16, codec: "zstandard" }))
+      .toEqual([]);
+  });
+
   test("standalone, Iceberg and Delta Parquet options are independent objects", () => {
     const options = createDefaultGenerationFormatOptions();
     options.iceberg.parquet.rowGroupRows = 128;

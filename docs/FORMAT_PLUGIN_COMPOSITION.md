@@ -42,8 +42,10 @@
 > modules. Standalone Avro Session I/O now has the same sole module entry and
 > independently gates Header, Schema, Blocks, Quick Look, Preview and Block
 > Detail. Typed action binding, Tool admission, Quick Access labels and the
-> initial SQL draft are module-owned too. Avro Generator ownership and the
-> remaining shared/private-child cleanup remain Step 5 work.
+> initial SQL draft are module-owned too. A generated Avro Generator entry now
+> owns its defaults, fields, labels, note and validation, and an Avro generate
+> profile proves it is present only when selected. The remaining
+> shared/private-child cleanup remains Step 5 work.
 
 ## Outcome and scope
 
@@ -424,8 +426,9 @@ through the same module. Header, Schema, Blocks, Quick Look, Preview and Block
 Detail each stop before native I/O when their Function is not requestable;
 Quick Access labels, Tool admission and the default Query draft also come from
 the module. Paimon and Iceberg retain their separately admitted private Avro
-child paths. Avro's Generator contribution and remaining shared child and
-presentation switches have not moved yet.
+child paths. Avro's generated Generator contribution now owns its complete
+option surface and is checked in a separate selected build; remaining shared
+child and presentation switches have not moved yet.
 
 ## Acceptance matrix
 

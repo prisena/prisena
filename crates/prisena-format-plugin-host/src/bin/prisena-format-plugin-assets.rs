@@ -1026,6 +1026,8 @@ mod tests {
         assert!(bundled.contains("parquetFrontendModule"));
         assert!(bundled.contains("hudiFrontendModule"));
         let generators = String::from_utf8(generated[3].bytes.clone()).unwrap();
+        assert!(generators.contains("BUILD_GENERATE_AVRO"));
+        assert!(generators.contains("avroGeneratorContribution"));
         assert!(generators.contains("BUILD_GENERATE_PARQUET"));
         assert!(generators.contains("parquetGeneratorContribution"));
     }
@@ -1180,7 +1182,7 @@ mod tests {
                 .filter(|manifest| manifest.generator.is_some())
                 .map(|manifest| manifest.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["parquet"])
+            BTreeSet::from(["avro", "parquet"])
         );
     }
 
