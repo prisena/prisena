@@ -1,5 +1,10 @@
 import type { MessageKey } from "../i18n";
-import type { GenerationFormat, GenerationFormatOptions, GenerationParquetOptions } from "../types";
+import type {
+  GenerationAvroOptions,
+  GenerationFormat,
+  GenerationFormatOptions,
+  GenerationParquetOptions,
+} from "../types";
 import { bundledFormatGeneratorContribution } from "../formats/generator/registry";
 import {
   choiceField,
@@ -10,9 +15,12 @@ import {
 export type { GenerationOptionField } from "../formats/generator/types";
 
 const parquetGenerator = bundledFormatGeneratorContribution("parquet");
+const avroGenerator = bundledFormatGeneratorContribution("avro");
 
 export const GENERATION_FORMAT_LABELS: Record<GenerationFormat, MessageKey> = {
-  parquet: parquetGenerator?.label ?? "generator.formatParquet", avro: "generator.formatAvro", csv: "generator.formatCsv",
+  parquet: parquetGenerator?.label ?? "generator.formatParquet",
+  avro: avroGenerator?.label ?? "generator.formatAvro",
+  csv: "generator.formatCsv",
   paimon: "generator.formatPaimon", iceberg: "generator.formatIceberg", delta: "generator.formatDelta",
 };
 
@@ -24,9 +32,13 @@ export function createDefaultGenerationFormatOptions(): GenerationFormatOptions 
   const selectedParquet = (): GenerationParquetOptions => (
     parquetGenerator?.createDefaultOptions() ?? parquet()
   );
+  const avro = (): GenerationAvroOptions => ({ blockKiB: 16, codec: "null" });
+  const selectedAvro = (): GenerationAvroOptions => (
+    avroGenerator?.createDefaultOptions() ?? avro()
+  );
   return {
     parquet: selectedParquet(),
-    avro: { blockKiB: 16, codec: "null" },
+    avro: selectedAvro(),
     csv: { lineEnding: "crlf", quoteStyle: "necessary" },
     paimon: { targetFileMiB: 32, parquetBufferMiB: 16, bucketCount: -1, compression: "zstd", metadataStats: "full" },
     iceberg: { dataFileRows: 65536, parquet: selectedParquet() },
@@ -55,14 +67,20 @@ const tableFields = (): GenerationOptionField[] => [
   numberField("dataFileRows", "generator.options.dataFileRows", 1, 1048576),
   ...parquetFields.map((field) => ({ ...field, key: `parquet.${field.key}` })),
 ];
+const avroFields: readonly GenerationOptionField[] = [
+  numberField("blockKiB", "generator.options.blockKiB", 1, 1024),
+  choiceField("codec", "generator.options.codec", [
+    ["null", "generator.options.uncompressed"],
+    ["deflate", "generator.options.deflate"],
+    ["snappy", "generator.options.snappy"],
+    ["zstandard", "generator.options.zstd"],
+  ]),
+];
 
 /** Only these statically declared native options can be edited or projected. */
 export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly GenerationOptionField[]> = {
   parquet: parquetGenerator?.fields ?? parquetFields,
-  avro: [
-    numberField("blockKiB", "generator.options.blockKiB", 1, 1024),
-    choiceField("codec", "generator.options.codec", [["null", "generator.options.uncompressed"], ["deflate", "generator.options.deflate"], ["snappy", "generator.options.snappy"], ["zstandard", "generator.options.zstd"]]),
-  ],
+  avro: avroGenerator?.fields ?? avroFields,
   csv: [
     choiceField("lineEnding", "generator.options.lineEnding", [["lf", "generator.options.lf"], ["crlf", "generator.options.crlf"]]),
     choiceField("quoteStyle", "generator.options.quoteStyle", [["necessary", "generator.options.quoteNecessary"], ["always", "generator.options.quoteAlways"]]),
@@ -79,7 +97,9 @@ export const GENERATION_OPTION_FIELDS: Record<GenerationFormat, readonly Generat
 };
 
 export const GENERATION_OPTION_NOTES: Record<GenerationFormat, MessageKey> = {
-  parquet: parquetGenerator?.note ?? "generator.options.parquetNote", avro: "generator.options.avroNote", csv: "generator.options.csvNote",
+  parquet: parquetGenerator?.note ?? "generator.options.parquetNote",
+  avro: avroGenerator?.note ?? "generator.options.avroNote",
+  csv: "generator.options.csvNote",
   paimon: "generator.options.paimonNote", iceberg: "generator.options.icebergNote", delta: "generator.options.deltaNote",
 };
 
@@ -139,6 +159,11 @@ export function generationOptionProblems(options: GenerationFormatOptions, selec
       } else if (options.parquet.statistics === "page" && !options.parquet.offsetIndex) {
         problems.push({ format, key: "offsetIndex", message: "generator.options.pageRequiresOffsets" });
       }
+    } else if (format === "avro" && avroGenerator) {
+      problems.push(...avroGenerator.validate(options.avro).map((problem) => ({
+        format,
+        ...problem,
+      })));
     } else if (format === "iceberg" || format === "delta") {
       const parquet = options[format].parquet;
       if (parquet.statistics === "page" && !parquet.offsetIndex) problems.push({ format, key: "parquet.offsetIndex", message: "generator.options.pageRequiresOffsets" });

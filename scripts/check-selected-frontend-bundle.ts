@@ -202,6 +202,19 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: unselected Parquet Generator contribution was rendered`,
     );
   }
+  const avroGeneratorSource = "src/formats/generator/avro.ts";
+  if (profile.format === "avro" && profile.generate) {
+    assert(
+      (rendered.get(avroGeneratorSource) ?? 0) > 0,
+      `${profile.name}: selected Avro Generator contribution was removed`,
+    );
+  } else {
+    assert.equal(
+      rendered.get(avroGeneratorSource) ?? 0,
+      0,
+      `${profile.name}: unselected Avro Generator contribution was rendered`,
+    );
+  }
 
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
   if (profile.generate) {
@@ -220,6 +233,7 @@ async function main(): Promise<void> {
     const generateConfig = join(outputRoot, "paimon-generate.json");
     const orcConfig = join(outputRoot, "orc-inspect.json");
     const avroConfig = join(outputRoot, "avro-inspect.json");
+    const avroGenerateConfig = join(outputRoot, "avro-generate.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -237,6 +251,12 @@ async function main(): Promise<void> {
       formats: ["avro"],
       query: true,
       generate: [],
+    }));
+    await writeFile(avroGenerateConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["avro"],
+      query: false,
+      generate: ["avro"],
     }));
     const profiles: Profile[] = [
       {
@@ -258,6 +278,13 @@ async function main(): Promise<void> {
         format: "avro",
         query: true,
         generate: false,
+      },
+      {
+        name: "avro-generate",
+        configPath: avroGenerateConfig,
+        format: "avro",
+        query: false,
+        generate: true,
       },
       {
         name: "paimon-inspect-only",

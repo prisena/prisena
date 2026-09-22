@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/avro.ts",
     "moduleExport": "avroFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/avro.ts",
+    "moduleExport": "avroGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-avro",
     "queryFeature": "query",
