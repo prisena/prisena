@@ -26,12 +26,12 @@ export const PARQUET_CAPABILITY_FUNCTIONS = {
 } as const;
 import { parquetFrontendModule as frontend0 } from "./parquet";
 import { parquetPluginCapabilities as capabilities0 } from "./parquetCapabilities";
-declare const __PRISENA_PLUGIN_PARQUET__: boolean;
-declare const __PRISENA_PLUGIN_PARQUET_QUERY__: boolean;
-const QUERY_0 = typeof __PRISENA_PLUGIN_PARQUET_QUERY__ === "undefined" ? BUILD_QUERY : __PRISENA_PLUGIN_PARQUET_QUERY__;
-declare const __PRISENA_PLUGIN_PARQUET_GENERATE__: boolean;
-const GENERATE_0 = typeof __PRISENA_PLUGIN_PARQUET_GENERATE__ === "undefined" ? BUILD_GENERATE_PARQUET : __PRISENA_PLUGIN_PARQUET_GENERATE__;
-const selected0 = typeof __PRISENA_PLUGIN_PARQUET__ === "undefined" ? BUILD_FORMAT_PARQUET : __PRISENA_PLUGIN_PARQUET__;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_QUERY_PARQUET__: boolean;
+const QUERY_0 = typeof __PRISENA_PLUGIN_QUERY_PARQUET__ === "undefined" ? BUILD_QUERY : __PRISENA_PLUGIN_QUERY_PARQUET__;
+declare const __PRISENA_PLUGIN_GENERATE_PARQUET__: boolean;
+const GENERATE_0 = typeof __PRISENA_PLUGIN_GENERATE_PARQUET__ === "undefined" ? BUILD_GENERATE_PARQUET : __PRISENA_PLUGIN_GENERATE_PARQUET__;
+const selected0 = typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" ? BUILD_FORMAT_PARQUET : __PRISENA_PLUGIN_SELECTED_PARQUET__;
 const declaration0: ParquetPluginDeclaration = {
   "capabilities": [
     "open",
@@ -65,12 +65,12 @@ const declaration0: ParquetPluginDeclaration = {
 };
 import { parquetBasicFrontendModule as frontend1 } from "./parquetBasic";
 import { parquetBasicCapabilities as capabilities1 } from "./parquetBasicCapabilities";
-declare const __PRISENA_PLUGIN_PARQUET_BASIC__: boolean;
-declare const __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__: boolean;
-const QUERY_1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC_QUERY__;
-declare const __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__: boolean;
-const GENERATE_1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC_GENERATE__;
-const selected1 = typeof __PRISENA_PLUGIN_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_PARQUET_BASIC__;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
+declare const __PRISENA_PLUGIN_QUERY_PARQUET_BASIC__: boolean;
+const QUERY_1 = typeof __PRISENA_PLUGIN_QUERY_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_QUERY_PARQUET_BASIC__;
+declare const __PRISENA_PLUGIN_GENERATE_PARQUET_BASIC__: boolean;
+const GENERATE_1 = typeof __PRISENA_PLUGIN_GENERATE_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_GENERATE_PARQUET_BASIC__;
+const selected1 = typeof __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__;
 const declaration1: ParquetPluginDeclaration = {
   "capabilities": [
     "open"

@@ -68,10 +68,10 @@ for (const format of formatIds) {
 for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
   const suffix = plugin.pluginId.toUpperCase().replaceAll("-", "_");
   const selected = selection.plugins.includes(plugin.pluginId);
-  buildConstants[`__PRISENA_PLUGIN_${suffix}__`] = JSON.stringify(selected);
-  buildConstants[`__PRISENA_PLUGIN_${suffix}_QUERY__`] = JSON.stringify(selected && selection.query
+  buildConstants[`__PRISENA_PLUGIN_SELECTED_${suffix}__`] = JSON.stringify(selected);
+  buildConstants[`__PRISENA_PLUGIN_QUERY_${suffix}__`] = JSON.stringify(selected && selection.query
     && (plugin.capabilities as readonly string[]).includes("query"));
-  buildConstants[`__PRISENA_PLUGIN_${suffix}_GENERATE__`] = JSON.stringify(selected && selection.generate.includes(plugin.pluginId));
+  buildConstants[`__PRISENA_PLUGIN_GENERATE_${suffix}__`] = JSON.stringify(selected && selection.generate.includes(plugin.pluginId));
 }
 
 export default defineConfig({

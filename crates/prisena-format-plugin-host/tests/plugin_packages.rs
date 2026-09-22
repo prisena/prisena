@@ -173,6 +173,18 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
         })
     });
     assert!(ready_b.connection.is_live());
+    assert!(
+        registry
+            .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+            .is_err()
+    );
+    assert!(
+        registry
+            .worker_policy_status()
+            .unwrap()
+            .constraint
+            .is_some()
+    );
     assert_eq!(
         open(&window_b, &b, "open-b-after-a-loss")
             .worker
@@ -280,7 +292,11 @@ fn open(
             },
             payload(b"{}"),
             FrozenHostJobPolicy::new(
-                0,
+                window
+                    .process_worker_registry()
+                    .worker_policy_status()
+                    .unwrap()
+                    .committed_revision,
                 WorkerJobSettingsV1::default(),
                 WorkerOpenReadPolicyV1::default(),
             )

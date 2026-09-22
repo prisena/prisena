@@ -184,6 +184,10 @@ owner-close isolation, A termination while B still opens the 6,000-row fixture,
 explicit A retry without Session replay, rejection of old references and
 complete shutdown/reaping. This is backend process evidence; GUI/default
 switching and the final two-plugin/performance matrix remain later gates.
+Review additionally exposed the prior aggregate settings acknowledgement gate.
+Acknowledgements and dispatch now bind to each registered plugin, including
+after one fails; real package Open and real-RPC Query regressions cover a
+settings revision committed while A is unavailable and B remains usable.
 
 The #403 implementation adds Parquet V2 source declarations with separate
 plugin/format identities, an exact profile binding, mandatory Open and optional

@@ -9,6 +9,13 @@
 > development formats retain their aggregate Worker. Default settings and
 > complete frontend ownership are still subsequent ADR-0151 work.
 
+Worker Job settings retain the common committed document revision, but each
+registered plugin independently acknowledges it. Dispatch checks only that
+producer's acknowledged revision and exact epoch. Control acknowledgements run
+independently, and registration performs no RPC while holding the application
+registry lock. A failed or slow plugin can leave the aggregate Settings notice
+pending without blocking another plugin that has acknowledged the revision.
+
 > **Provider-routing checkpoint (ADR-0151 / #402):** the native Host can admit
 > explicitly selected Parquet providers with overlapping private operation,
 > Job, Session and Run identities. A validated inventory selection is frozen

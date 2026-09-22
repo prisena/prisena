@@ -195,7 +195,7 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         let suffix = typescript_constant_suffix(&plugin.id);
         writeln!(
             output,
-            "declare const __PRISENA_PLUGIN_{suffix}__: boolean;"
+            "declare const __PRISENA_PLUGIN_SELECTED_{suffix}__: boolean;"
         )?;
         for (name, capability, fallback) in [
             ("QUERY", PluginCapability::Query, "BUILD_QUERY"),
@@ -207,7 +207,7 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         ] {
             writeln!(
                 output,
-                "declare const __PRISENA_PLUGIN_{suffix}_{name}__: boolean;\nconst {name}_{index} = typeof __PRISENA_PLUGIN_{suffix}_{name}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{suffix}_{name}__;",
+                "declare const __PRISENA_PLUGIN_{name}_{suffix}__: boolean;\nconst {name}_{index} = typeof __PRISENA_PLUGIN_{name}_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{name}_{suffix}__;",
                 if plugin.provides(capability) {
                     fallback
                 } else {
@@ -217,7 +217,7 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         }
         writeln!(
             output,
-            "const selected{index} = typeof __PRISENA_PLUGIN_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{suffix}__;",
+            "const selected{index} = typeof __PRISENA_PLUGIN_SELECTED_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_SELECTED_{suffix}__;",
             if plugin.id == plugin.format_id() {
                 "BUILD_FORMAT_PARQUET"
             } else {
@@ -591,7 +591,7 @@ fn render_build_selection(all: &[PluginSourceManifest]) -> Result<String, Box<dy
     for plugin in all.iter().filter(|plugin| plugin.is_complete_plugin()) {
         writeln!(
             output,
-            "declare const __PRISENA_PLUGIN_{}__: boolean;",
+            "declare const __PRISENA_PLUGIN_SELECTED_{}__: boolean;",
             typescript_constant_suffix(&plugin.id)
         )?;
     }
@@ -709,7 +709,7 @@ fn render_build_selection(all: &[PluginSourceManifest]) -> Result<String, Box<dy
         };
         writeln!(
             output,
-            "  ...((typeof __PRISENA_PLUGIN_{suffix}__ === \"undefined\" ? {fallback} : __PRISENA_PLUGIN_{suffix}__) ? [\"{}\"] : []),",
+            "  ...((typeof __PRISENA_PLUGIN_SELECTED_{suffix}__ === \"undefined\" ? {fallback} : __PRISENA_PLUGIN_SELECTED_{suffix}__) ? [\"{}\"] : []),",
             plugin.id
         )?;
     }
@@ -1053,6 +1053,37 @@ fn write_generated_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_selection_and_capability_flags_have_disjoint_namespaces() {
+        let mut sources = load_plugin_source_manifests(&repository_root()).unwrap();
+        let primary = sources
+            .iter()
+            .find(|plugin| plugin.id == "parquet")
+            .unwrap()
+            .clone();
+        for (index, suffix) in ["query", "generate"].iter().enumerate() {
+            let mut plugin = primary.clone();
+            plugin.id = format!("parquet-{suffix}");
+            plugin.native.worker_group_id = Some(format!("test.parquet.{suffix}"));
+            plugin.open.order = 200 + index as u16;
+            sources.push(plugin);
+        }
+        validate_plugin_source_manifests(&repository_root(), &sources).unwrap();
+        let output = render_plugin_frontends(&sources).unwrap();
+        let declarations = output
+            .lines()
+            .filter_map(|line| line.strip_prefix("declare const "))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            declarations.iter().collect::<BTreeSet<_>>().len(),
+            declarations.len()
+        );
+        assert!(output.contains("__PRISENA_PLUGIN_SELECTED_PARQUET_QUERY__"));
+        assert!(output.contains("__PRISENA_PLUGIN_QUERY_PARQUET__"));
+        assert!(output.contains("__PRISENA_PLUGIN_SELECTED_PARQUET_GENERATE__"));
+        assert!(output.contains("__PRISENA_PLUGIN_GENERATE_PARQUET__"));
+    }
 
     #[test]
     fn open_only_source_generates_typed_capabilities_and_a_false_writer_constant() {

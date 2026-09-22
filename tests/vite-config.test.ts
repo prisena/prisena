@@ -6,7 +6,7 @@ import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plug
 describe("Vite development boundary", () => {
   test("uses the Parquet product selection for ordinary frontend builds and previews", () => {
     expect(viteConfig.define?.__PRISENA_FORMAT_PARQUET__).toBe("true");
-    expect(viteConfig.define?.__PRISENA_PLUGIN_PARQUET__).toBe("true");
+    expect(viteConfig.define?.__PRISENA_PLUGIN_SELECTED_PARQUET__).toBe("true");
     expect(viteConfig.define?.__PRISENA_QUERY__).toBe("true");
     expect(viteConfig.define?.__PRISENA_GENERATE_PARQUET__).toBe("true");
     for (const { formatId } of FORMAT_PLUGIN_SOURCE_CATALOG.filter(({ formatId }) => formatId !== "parquet")) {

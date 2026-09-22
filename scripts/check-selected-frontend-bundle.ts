@@ -104,7 +104,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       const selectedPlugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
       for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
         const suffix = plugin.pluginId.toUpperCase().replaceAll("-", "_");
-        assert.equal(config.define[`__PRISENA_PLUGIN_${suffix}__`], String(selectedPlugins.includes(plugin.pluginId)), `${profile.name}: ${plugin.pluginId} selection`);
+        assert.equal(config.define[`__PRISENA_PLUGIN_SELECTED_${suffix}__`], String(selectedPlugins.includes(plugin.pluginId)), `${profile.name}: ${plugin.pluginId} selection`);
       }
       checkedConfig = true;
     },
