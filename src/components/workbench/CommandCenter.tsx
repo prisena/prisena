@@ -760,23 +760,8 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
       ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
       : hudiRouteTitle(page, t);
   }
-  if (route.file.kind !== "paimonTable") return t("nav.overview");
-  switch (route.file.page.page) {
-    case "overview": return t("nav.overview");
-    case "snapshot": return t("paimon.snapshot");
-    case "schema": return t("nav.schema");
-    case "current-revision": return t("paimon.boundRevisionTitle");
-    case "capabilities": return t("paimon.readerSupportTitle");
-    case "data-files": return t("paimon.dataFileMembershipTitle");
-    case "manifests": return t("paimon.manifestOccurrencesTitle");
-    case "manifest": return t("paimon.manifestFile");
-    case "manifest-entry": return t("paimon.entriesTitle");
-    case "data-file": return route.file.page.within
-      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: route.file.page.within } }, t)
-      : t("paimon.dataFileTitle");
-    case "layout": return t("paimon.physicalLayoutTitle");
-    case "changelog": return t("paimon.changelogArtifactsTitle");
-    case "index": return t("paimon.tableIndexesTitle");
-    case "deletion-vector": return t("paimon.deletionVectorsTitle");
+  if (route.file.kind === "paimonTable") {
+    throw new Error("Selected Paimon frontend has no Quick Access route labels");
   }
+  return t("nav.overview");
 }

@@ -23,7 +23,7 @@ export function defaultQueryForOverview(overview: FileOverview): string {
     throw new Error("Selected ORC frontend has no initial Query draft");
   }
   if (overview.targetKind === "paimonTable") {
-    return defaultQueryForColumns(overview.fields.map((field) => field.name));
+    throw new Error("Selected Paimon frontend has no initial Query draft");
   }
   if (overview.targetKind === "avroFile") return "SELECT\n  *\nFROM data";
   if (overview.targetKind === "csvFile") return defaultQueryForColumns(overview.fields);
