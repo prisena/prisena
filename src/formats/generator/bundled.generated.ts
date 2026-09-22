@@ -2,16 +2,19 @@
 import {
   BUILD_GENERATE_AVRO,
   BUILD_GENERATE_CSV,
+  BUILD_GENERATE_ICEBERG,
   BUILD_GENERATE_PARQUET,
 } from "../../buildSelection";
 import type { AnyFormatGeneratorContribution } from "./types";
 import { avroGeneratorContribution } from "./avro";
 import { csvGeneratorContribution } from "./csv";
+import { icebergGeneratorContribution } from "./iceberg";
 import { parquetGeneratorContribution } from "./parquet";
 
 /** The exact build-selected Generator contribution composition. */
 export const BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS: readonly AnyFormatGeneratorContribution[] = Object.freeze([
   ...(BUILD_GENERATE_AVRO ? [avroGeneratorContribution] : []),
   ...(BUILD_GENERATE_CSV ? [csvGeneratorContribution] : []),
+  ...(BUILD_GENERATE_ICEBERG ? [icebergGeneratorContribution] : []),
   ...(BUILD_GENERATE_PARQUET ? [parquetGeneratorContribution] : []),
 ]);

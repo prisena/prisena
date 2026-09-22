@@ -6,6 +6,10 @@
     "entry": "src/formats/frontend/iceberg.ts",
     "moduleExport": "icebergFrontendModule"
   },
+  "generator": {
+    "entry": "src/formats/generator/iceberg.ts",
+    "moduleExport": "icebergGeneratorContribution"
+  },
   "native": {
     "inspectionFeature": "format-iceberg",
     "queryFeature": "query",

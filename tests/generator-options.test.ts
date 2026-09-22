@@ -59,6 +59,23 @@ describe("format-specific Generator options", () => {
       .toEqual([]);
   });
 
+  test("uses the build-selected Iceberg Generator and its private Parquet writer", () => {
+    const contribution = bundledFormatGeneratorContribution("iceberg");
+    expect(contribution?.format).toBe("iceberg");
+    expect(contribution?.fields).toBe(GENERATION_OPTION_FIELDS.iceberg);
+    expect(contribution?.label).toBe(GENERATION_FORMAT_LABELS.iceberg);
+    expect(contribution?.note).toBe(GENERATION_OPTION_NOTES.iceberg);
+    expect(contribution?.createDefaultOptions()).toEqual(
+      createDefaultGenerationFormatOptions().iceberg,
+    );
+    const invalid = createDefaultGenerationFormatOptions().iceberg;
+    invalid.parquet.offsetIndex = false;
+    expect(contribution?.validate(invalid)).toEqual([{
+      key: "parquet.offsetIndex",
+      message: "generator.options.pageRequiresOffsets",
+    }]);
+  });
+
   test("standalone, Iceberg and Delta Parquet options are independent objects", () => {
     const options = createDefaultGenerationFormatOptions();
     options.iceberg.parquet.rowGroupRows = 128;

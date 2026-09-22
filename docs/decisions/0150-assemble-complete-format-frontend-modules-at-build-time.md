@@ -55,8 +55,11 @@
   temporary typed adapter over the existing revision/member-fenced host
   runtime; typed actions, table/member Quick Look, private child Preview and
   Introspect admission, Quick Access, Section and SQL policy are module-owned.
-  Generator ownership and narrowing the temporary host adapter remain in
-  migration.
+  A generated Iceberg Generator contribution owns `dataFileRows` and its
+  private `parquet.*` writer options through a non-registering shared helper;
+  an Iceberg generate profile proves the private writer is present while the
+  standalone Parquet Generator contribution is absent. Narrowing the temporary
+  host adapter remains in migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly
