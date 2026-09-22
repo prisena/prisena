@@ -179,8 +179,8 @@ describe("semantic mark registry", () => {
 
   test("the specimen catalog draws every rendition from the same catalog, and nothing else", () => {
     // ADR-0098 names specimens as a compiler target. The sheet is generated
-    // from the catalog the product reads, so a reviewer signs off on what
-    // ships rather than on the prototypes' sketches — and it is one inert file:
+    // from the catalog the product reads, so a reviewer signs off on the
+    // product's renditions. It is one inert file:
     // no script, no font, no reference to anything outside itself.
     const html = readFileSync("design/icon-system/specimens.html", "utf8");
     expect(html).not.toMatch(/<script|<link|<iframe|\bsrc=|url\(|@import/i);

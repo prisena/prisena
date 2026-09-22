@@ -178,5 +178,5 @@ continue as a parallel Workbench implementation.
 - [ADR-0031: Adopt the locked VS Code 2026 Workbench direction](0031-adopt-the-vs-code-2026-workbench-direction.md)
 - [ADR-0032: Reuse bounded Code-OSS visual primitives through Prisena adapters](0032-reuse-bounded-code-oss-visual-primitives.md)
 - [ADR-0033: Use recursive directional Editor Groups](0033-use-recursive-directional-editor-groups.md)
-- [`docking-workbench` prototype record](../../src/prototypes/docking-workbench/README.md)
-- [Prototype governance](../PROTOTYPE_GOVERNANCE.md)
+- [`docking-workbench` historical prototype record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/docking-workbench/README.md) (source retired 2026-09-22; native acceptance remains separate)
+- [Retired design prototype record](../PROTOTYPE_GOVERNANCE.md)

@@ -1,5 +1,11 @@
 # ADR-0058: Replace the beam mark with a fanned glass stack
 
+> **Source-location maintenance, 2026-09-22:** The independent glass renderer
+> was retired from the working tree. Its [design record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/README.md)
+> and [renderer source](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/GlassAppIcon.tsx)
+> replace the historical source location below. The original decision body and
+> the production App Icon source/build contract remain unchanged.
+
 - **Status:** Accepted 2026-08-21
 - **Supersedes:** ADR-0047's composition, geometry, palette, and acceptance-gate
   clauses, and ADR-0049 entirely — it exists to keep the beam brighter than what

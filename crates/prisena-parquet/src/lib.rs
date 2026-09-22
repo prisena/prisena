@@ -123,7 +123,7 @@ pub struct ParquetSubject {
 }
 
 /// Internal identity of the regular-file object held throughout one Open.
-/// `FileStamp` remains the public/path-level prototype witness; device/inode
+/// `FileStamp` remains the public/path-level revision witness; device/inode
 /// stop the capture itself from silently switching objects between path opens.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct OpenedFileWitness {
@@ -1490,7 +1490,7 @@ fn build_overview(
     }
 
     let mut warnings = vec![
-        "Prototype mode reads live data through the selected path. Retained Overview, Schema, Row Group, Column Chunk, and Page structure remains available after later mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision."
+        "Live data is read through the selected path. Retained Overview, Schema, Row Group, Column Chunk, and Page structure remains available after later mutation; Preview, Page Detail, standalone refresh, and Query may fail until Open Latest Revision."
             .to_string(),
     ];
     if !has_bloom_filter {
@@ -1498,7 +1498,7 @@ fn build_overview(
     }
     if external_columns > 0 {
         warnings.push(format!(
-            "{external_columns} column chunks reference external files; this prototype does not follow them."
+            "{external_columns} column chunks reference external files; Prisena does not follow them."
         ));
     }
 

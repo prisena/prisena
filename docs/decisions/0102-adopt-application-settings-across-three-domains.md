@@ -25,7 +25,9 @@
   tickets #189–#195;
   [docs/APPLICATION_SETTINGS.md](../APPLICATION_SETTINGS.md);
   the DataFusion 54.1 catalog and Code-OSS 1.132 settings editor research
-  branches; the two-variant `prototypes/settings-page` route
+  branches; the [two-variant settings-page design record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/settings-page/README.md)
+  (source and preview entries retired 2026-09-22; current implementation and
+  native acceptance are recorded in `docs/APPLICATION_SETTINGS.md`)
 
 ## Context
 

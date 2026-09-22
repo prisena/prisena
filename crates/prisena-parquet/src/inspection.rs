@@ -3066,7 +3066,7 @@ fn reject_external_column_chunk(
 ) -> CommandResult<()> {
     if let Some(path) = chunk.file_path() {
         return Err(format!(
-            "Column chunk {column} in row group {row_group} references external file `{path}`; external Column Chunk files are not followed by this prototype"
+            "Column chunk {column} in row group {row_group} references external file `{path}`; Prisena does not follow external Column Chunk files"
         ));
     }
     Ok(())

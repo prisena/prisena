@@ -1,5 +1,10 @@
 # ADR-0076: Order a middle page's accounts by how deep into the evidence they reach
 
+> **Source-location maintenance, 2026-09-22:** The disposable route below was
+> retired; its [reasoning and observations](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/account-gradient/README.md)
+> remain in the fixed Git snapshot. This changes neither the original decision
+> body below nor the production ordering rule's acceptance requirements.
+
 - **Status:** Accepted 2026-08-26
 - **Amends:** ADR-0075's Account Grid — the grid, the card grammar, the coverage
   vocabulary and the honesty law all stand unchanged; this settles only the

@@ -1,5 +1,11 @@
 # ADR-0075: Compose middle pages as an Account Grid of coverage-declared evidence cards
 
+> **Source-location maintenance, 2026-09-22:** The disposable route below was
+> retired. Its [design record](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/README.md)
+> and [selection evaluation](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/EVALUATION.md)
+> remain in the fixed Git snapshot. This changes neither the original decision
+> body below nor the production Account Grid's acceptance requirements.
+
 - **Status:** Accepted 2026-08-26
 - **Amended by:** ADR-0080's siting of an admitting Introspect on the account
   it returns; the 2026-09-06 identity-bar revision below (no default readiness

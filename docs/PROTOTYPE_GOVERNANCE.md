@@ -1,26 +1,65 @@
-# Prototype Governance
+# Retired design prototype record
 
-- **Status:** Active inventory
-- **Reviewed:** 2026-09-11
+- **Status:** Retired; historical evidence only
+- **Retired:** 2026-09-22, on the repository owner's instruction
+- **Source snapshot:** [`425e30f0dca6`](https://github.com/prisena/prisena/commit/425e30f0dca6344d3f6343908303d7a970ba6f9a)
 
-Throwaway routes answer bounded design questions. They are never runtime or
-native evidence, do not define product state, and stop evolving after their
-learning graduates, is rejected, or the route is parked. A retained prototype
-is disposable decision evidence, not a parallel implementation.
+The repository no longer maintains the throwaway design prototype suite. All
+11 remaining browser pages, their shared harness, the index, the three
+README-only records, the settings desktop-preview overlay, root HTML entries,
+prototype package scripts and separate TypeScript configuration were removed.
+The directory and its source files remain recoverable at the fixed commit above;
+this document is an evidence index, not an active inventory or instructions for
+adding new prototype routes. No new archive branch or copy of the source tree is
+required by this retirement.
 
-| Prototype | Decision state | Production outcome | Archive condition |
+The owner chose source retirement even where the former inventory tied removal
+to a later acceptance milestone. This changes no product contract or acceptance
+status: browser design evidence does not establish native, source, remote,
+signing or distribution acceptance. Open native checks remain open. Parquet
+remains the default supported format, other formats remain under development,
+and the product support claim remains local-only.
+
+The product's Browser Mock, fixtures, format regression suites and design sources
+are separate from these retired routes. In particular, `src-tauri/AppIcon.icon/`,
+`scripts/generate-app-icon.ts`, `design/icon-system/` and the semantic-mark
+compiler remain maintained product assets.
+
+## Sources retired on 2026-09-22
+
+The links below resolve to the verified Git snapshot before removal, not to live
+routes. The [old index](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes-index.html) and its variant links are
+historical source; they are no longer a runnable entry in the current checkout.
+
+| Historical source | Decision state at retirement | Production outcome and retained boundary |
+| --- | --- | --- |
+| [workbench-projection](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/workbench-projection/README.md) | Graduated | Scoped Context projection is implemented in the Workbench. The File/Run Tab native recheck remains separate. |
+| [plan-map](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/plan-map/README.md) | Graduated | Direct surface, pure model, viewport hook and bounded rendering are implemented. Outstanding Map keyboard/viewport acceptance is not closed by retirement. |
+| [workbench-tab-management](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/workbench-tab-management/README.md) | Superseded | ADR-0018 binds Tabs to Files and immutable Runs; preview/pin and route-level Tabs were rejected. |
+| [sidebar-workbench](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/sidebar-workbench/README.md) | Superseded in part | Workspace Explorer and Pane-local Tabs graduated; its Session-local Query Tab model did not. |
+| [mature-workbench](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/mature-workbench/README.md) | Deferred | Comparison and Evidence Observatory remain outside current scope. Their mock interaction designs are retained in Git history only. |
+| [docking-workbench](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/docking-workbench/README.md) | Graduated | ADR-0034 owns Tool Dock Layout. The source retirement does not close its pending native acceptance. |
+| [account-gradient](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/account-gradient/README.md) | Graduated | ADR-0076 owns Account Grid evidence-depth ordering. The losing variants had already drifted from the production shell. |
+| [unified-middle-page](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/README.md) ([evaluation](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/unified-middle-page/EVALUATION.md)) | Graduated | ADR-0075 owns the Account Grid grammar; the original evaluation records the selected variant and amendments. |
+| [paimon-deep-inspection](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/paimon-deep-inspection/README.md) ([evaluation](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/paimon-deep-inspection/EVALUATION.md)) | Partially implemented; further design deferred | Current Revision inspection has a production specification. The evaluation of History, Revision Change, Query Scan and Physical Artifact Detail remains design evidence, not implemented capability or native acceptance. |
+| [settings-page](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/settings-page/README.md) | Graduated | APPLICATION_SETTINGS.md owns the implemented surface and records the 2026-08-25 native baseline pass. The later schema-v3 Worker Job controls retain their separate native gate. |
+| [icon-glass](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/README.md) ([renderer](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/icon-glass/GlassAppIcon.tsx)) | Graduated design | ADR-0058 and APP_ICON_SPEC.md own the shipped geometry and palette. The independent SVG glass renderer is retained in history; the native App Icon pipeline remains the product source. |
+| [menu-popover-seam](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/menu-popover-seam/README.md) | Graduated; README only | The executable prototype was removed on 2026-08-06. Its decision record retains the selected Menu/Popover adapter contract. |
+| [virtual-table-keyboard](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/virtual-table-keyboard/README.md) | Graduated; README only | The executable prototype was removed on 2026-08-06. Its decision record retains the focus-then-commit Grid contract. |
+| [sql-editor](https://github.com/prisena/prisena/blob/425e30f0dca6344d3f6343908303d7a970ba6f9a/prototypes/sql-editor/README.md) | Graduated; README only | The executable prototype was removed on 2026-08-06. Its decision record retains reducer-owned SQL and Session-bound editor-state ownership. |
+
+## Earlier archive record
+
+The following entries retain the archive history recorded through 2026-09-11.
+Their dated source locations and acceptance statements are historical, not new
+verification or a promise that an ignored local archive exists in every checkout.
+
+| Prototype | Decision state | Production outcome | Recorded archive outcome |
 | --- | --- | --- | --- |
 | `paimon-quicklook` | Graduated: owner selected A on 2026-09-11 | [ADR-0128](decisions/0128-use-a-paimon-matrix-to-enter-the-bucket-lsm.md) implements the Partition × Bucket matrix and bucket LSM using retained native counts, source Manifest kinds and existing authorized file drill-in | Full sources, A/B/C evaluation, entry patch and hashes captured in the ignored local `target/prototype-archives/paimon-quicklook-20260911-A.tar.gz`; disposable sources and route removed. Git archival awaits an explicit commit request |
-| `workbench-projection` | Graduated | Scoped Context projection is implemented in the Workbench | Archive after the File/Run Tab native recheck |
-| `plan-map` | Graduated | Direct surface, pure model, focused viewport hook, and bounded rendering are implemented | Archive after Map keyboard/viewport browser acceptance |
-| `workbench-tab-management` | Superseded | ADR-0018 binds Tabs to Files and immutable Runs; preview/pin and route-level Tabs were rejected | Archive after ADR-0018 native recheck |
-| `sidebar-workbench` | Superseded in part | Workspace Explorer and Pane-local Tabs graduated; its older Session-local Query Tab model did not | Archive after ADR-0018 native recheck |
-| `mature-workbench` | Deferred | Comparison and Observatory remain outside current scope | Archive when the current prototype evidence is captured in a future Comparison ADR, or delete if that milestone is dropped |
 | `theme-chrome` | Superseded | ADR-0029 selected the VS Code-shaped Shell on macOS-native chrome; the token retune landed instead of a session-only theme-pack flow | Archived 2026-08-07 by ADR-0029; assets removed from the tree, history retains them |
 | `vscode-shell` | Graduated and archived | Variant A plus the owner-requested shared active-Tab Outline graduated through #77–#79 and passed #80 native acceptance | Archived 2026-08-08; disposable route/assets removed, ADR-0031 and git history retain the evidence |
-| `docking-workbench` | Graduated; frozen for native recheck | [ADR-0034](decisions/0034-adopt-a-presentation-only-tool-dock-layout.md) Variant A is implemented with movable Explorer, active-Tab Outline, and real active-context Evidence projections across Primary/Secondary/Bottom regions; automated/browser gates pass and native acceptance remains explicit pending | Retain only through the native recheck, then archive the disposable route/assets; ADR-0034, acceptance record, and history remain durable evidence |
 | `spikes/gpui-workbench` | Parked and archived | [ADR-0038](decisions/0038-park-the-gpui-native-workbench-route.md) keeps Tauri and React as the active route while preserving the shell-independent Rust kernel and explicit GPUI revisit conditions | Archived 2026-08-10; disposable workspace removed, while ADR-0038, the integration-seam research, map and child-issue records, and earlier scaffold commits retain the evidence they captured |
-| `account-gradient` | Graduated | [ADR-0076](decisions/0076-order-account-cards-by-evidence-depth.md) selected the body-kind escalator: `AccountGridPage` orders accounts by evidence depth, `bodyKind` is required on every card, and reason-only accounts take one line at the page's foot | Archive once the escalator has passed native acceptance; the route's non-selected variants already no longer reproduce, since the shell now does the ordering they demonstrated |
 | `data-format-icons` | Settled | [ADR-0099](decisions/0099-give-identity-weight-and-keep-structure-quiet.md) reversed its "Role owns colour" proposal — Structure Glyphs are neutral line art — and [ADR-0103](decisions/0103-share-a-structure-silhouette-wherever-formats-share-a-concept.md) shares a silhouette wherever formats share a concept; its 43 silhouettes were rendered, not transcribed, into `design/icon-system/marks/structure/` by `scripts/semantic-marks/bootstrap.ts`, and the product draws them from the compiled registry | Archived 2026-09-05 on the owner's instruction to the throwaway branch `archive/icon-prototypes` (at `766a7b7`, the commit that finished the icon line); the route, assets and `prototype:*` script left the tree, while the registry under `design/icon-system/`, the ADRs, `docs/SEMANTIC_MARK_SYSTEM.md`, that branch and git history retain the evidence |
 | `storage-semantic-glyphs` | Settled | [ADR-0104](decisions/0104-settle-the-storage-namespace-budget.md) took one colour per sub-namespace rather than per family and collapsed fourteen codecs to five drawings; the cores were seeded into `design/icon-system/marks/storage/` by `seed-storage.ts` and the schema table draws Codec and Encoding marks through `storageMarkAdapter` | Archived 2026-09-05 on the owner's instruction to the throwaway branch `archive/icon-prototypes` (at `766a7b7`, the commit that finished the icon line); the route, assets and `prototype:*` script left the tree, while the registry under `design/icon-system/`, the ADRs, `docs/SEMANTIC_MARK_SYSTEM.md`, that branch and git history retain the evidence; the fourteen codec families it measured are recorded in ADR-0104 |
 | `product-document-icons` | Settled in part | The Target half is decided — [ADR-0099](decisions/0099-give-identity-weight-and-keep-structure-quiet.md) and [ADR-0100](decisions/0100-put-the-mnemonic-inside-the-target-icon.md) chose the framed two-letter mnemonic in a derived colour, seeded by `seed-targets.ts`, and [ADR-0106](decisions/0106-draw-the-target-icon-as-a-pictorial-mark.md) now replaces the letters with a pictorial mark one target at a time, Parquet first; the Document Icon half (#207, #212, #215, #217) is open pending the macOS Document Association decision and its disposable-environment spike | Archived 2026-09-05 on the owner's instruction to the throwaway branch `archive/icon-prototypes` (at `766a7b7`, the commit that finished the icon line); the route, assets and `prototype:*` script left the tree, while the registry under `design/icon-system/`, the ADRs, `docs/SEMANTIC_MARK_SYSTEM.md`, that branch and git history retain the evidence; the six unshipped mnemonics it carried are recorded in `docs/research/target-identity-colors-and-trademark-boundaries.md` |
@@ -29,7 +68,3 @@ is disposable decision evidence, not a parallel implementation.
 | `profile-sheet`, `page-index-chooser`, `page-family-chooser`, `page-pair-chooser` | Settled | The calibrated silhouette instrument and the redraws behind [ADR-0101](decisions/0101-give-each-namespace-its-own-render-profile-set.md) (per-namespace Render Profile sets) and the Data Page V1/V2 separation; `profile-sheet` is also the re-measurement tool the handoff names for the under-floor storage pairs | Archived 2026-09-05 on the owner's instruction to the throwaway branch `archive/icon-prototypes` (at `766a7b7`, the commit that finished the icon line); the route, assets and `prototype:*` script left the tree, while the registry under `design/icon-system/`, the ADRs, `docs/SEMANTIC_MARK_SYSTEM.md`, that branch and git history retain the evidence; the calibrated instrument's method is recorded in ADR-0101, and a redraw of the pairs ADR-0104 names re-measures on that branch |
 | `mark-sheet` | Superseded | The sign-off sheet drew the prototypes' components; `design/icon-system/specimens.html`, generated by the compiler from the catalog the product reads, replaces it as the sheet a change is reviewed on | Archived 2026-09-05 on the owner's instruction to the throwaway branch `archive/icon-prototypes` (at `766a7b7`, the commit that finished the icon line); the route, assets and `prototype:*` script left the tree, while the registry under `design/icon-system/`, the ADRs, `docs/SEMANTIC_MARK_SYSTEM.md`, that branch and git history retain the evidence |
 | `paimon-quick-look` | Graduated | [ADR-0087](decisions/0087-adopt-the-quick-look-account-and-picture-body.md) landed the heat matrix as the Quick Look Account and the `picture` body kind: one standard card (`QuickLookCard`) drawn from a bounded zero-I/O native projection for every format (Parquet, ORC, Avro, CSV as `notApplicable`, Paimon, Iceberg, Delta, Hudi), per-layer subjects that drill through the app's own routes, two states of detail (folded / all) kept per Tab, colour against the even share and both margins horizontal; `docs/QUICK_LOOK_LANDING_PLAN.md` records every phase; the native recheck of smoke step 14 passed on 2026-09-04 and ADR-0087 is Accepted | Archived 2026-09-04 to the throwaway branch `archive/paimon-quick-look` (at `993e108`, the last commit that carries it); the disposable route, assets and the `prototype:paimon-quick-look` script left the tree, while ADR-0087, the landing plan, that branch and git history retain the evidence, including `EVALUATION.md` (closed 2026-09-03) |
-
-New prototype work must add an owner question, decision deadline or triggering
-milestone, and archive condition to its README before growing beyond a minimal
-fixture.
