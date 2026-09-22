@@ -1,32 +1,26 @@
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI } from "../../buildSelection";
-import type {
-  IcebergPageRequest,
-  DeltaInspectorData,
-  DeltaPageRequest,
-  HudiInspectorData,HudiPageRequest,
-  InspectionRoute,
-  InspectionSessionBinding,
-  PaimonAccountPageRequest,
-  PaimonOutlineStructureRequest,
-} from "../../types";
-import {
-  inspectionRouteKey,
-} from "../../workbench/inspectionRoute";
-import { deltaPageKey } from "../../workbench/deltaRevisionState";
-import{hudiPageKey}from"../../workbench/hudiRevisionState";
-import { deltaStableAncestorIds } from "../delta/deltaInformationArchitecture";
-import { hudiStableAncestorIds } from "../hudi/hudiInformationArchitecture";
-import {
-  projectInspectionNavigation,
-  type InspectionNavigationLabels,
-  type InspectionNavigationNode,
-} from "./inspectionNavigationModel";
 import {
   bundledFormatFrontendModule,
   isRequestableCallability,
   type FormatCapabilities,
   type ManagedFormatTargetKind,
 } from "../../formats/frontend";
+import type {
+  DeltaPageRequest,
+  HudiPageRequest,
+  IcebergPageRequest,
+  InspectionRoute,
+  InspectionSessionBinding,
+  PaimonAccountPageRequest,
+  PaimonOutlineStructureRequest
+} from "../../types";
+import {
+  inspectionRouteKey,
+} from "../../workbench/inspectionRoute";
+import {
+  projectInspectionNavigation,
+  type InspectionNavigationLabels,
+  type InspectionNavigationNode,
+} from "./inspectionNavigationModel";
 
 export type InspectionOutlineLoad =
   | {
@@ -152,13 +146,6 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) appendCurrentDeltaNavigationNode(node, 0, expandedIds, append, { ...session, data: session.data });
-    return rows;
-  }
-  if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){for(const node of projectInspectionNavigation(session,labels,formatCapabilities))appendCurrentHudiNode(node,0,expandedIds,append,{...session,data:session.data});return rows}
-
-
   const moduleRows = bundledFormatFrontendModule(
     session.data.targetKind,
   ).projectOutline?.(session, labels, expandedIds);
@@ -169,17 +156,7 @@ export function projectInspectionOutline(
       formatCapabilities,
     );
   }
-  if (
-    session.data.targetKind === "parquetFile"
-    || session.data.targetKind === "orcFile"
-    || session.data.targetKind === "avroFile"
-    || session.data.targetKind === "csvFile"
-    || session.data.targetKind === "icebergTable"
-    || session.data.targetKind === "paimonTable"
-  ) {
-    throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
-  }
-  return rows;
+  throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
 }
 
 interface OutlineRowTreeNode {
@@ -334,29 +311,11 @@ export function inspectionOutlineAncestorIds(
   if (session.tab.kind === "run") {
     return session.route.root === "run" ? ["run"] : [];
   }
-  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
-    if (session.route.root !== "file" || session.route.file.kind !== "deltaTable") return [];
-    return deltaStableAncestorIds(session.route.file.page);
-  }
-  if (BUILD_FORMAT_HUDI && session.data.targetKind === "hudiTable") {
-    if (session.route.root !== "file" || session.route.file.kind !== "hudiTable") return [];
-    return hudiStableAncestorIds(session.route.file.page);
-  }
   const moduleAncestors = bundledFormatFrontendModule(
     session.data.targetKind,
   ).outlineAncestorIds?.(session);
   if (moduleAncestors) return moduleAncestors;
-  if (
-    session.data.targetKind === "parquetFile"
-    || session.data.targetKind === "orcFile"
-    || session.data.targetKind === "avroFile"
-    || session.data.targetKind === "csvFile"
-    || session.data.targetKind === "icebergTable"
-    || session.data.targetKind === "paimonTable"
-  ) {
-    throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);
-  }
-  return [];
+  throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);
 }
 
 function appendNavigationNode(
@@ -378,13 +337,3 @@ function appendNavigationNode(
     appendNavigationNode(child, depth + 1, expandedIds, append);
   }
 }
-
-function appendCurrentDeltaNavigationNode(node: InspectionNavigationNode, depth: number, expandedIds: ReadonlySet<string>, append: (id: string, label: string, route: InspectionRoute | null, depth: number, expandable: boolean, loadOnExpand?: InspectionOutlineLoad) => void, session: InspectionSessionBinding & { data: DeltaInspectorData }) {
-  const request = node.deltaLoadRequest;
-  const retained = request ? session.data.outlinePages[deltaPageKey(request)] !== undefined : true;
-  const expandable = node.children.length > 0 || request !== undefined;
-  append(node.id, node.label, node.route, depth, expandable, request && !retained ? { kind: "deltaAccount", request } : undefined);
-  if (!expandable || !expandedIds.has(node.id)) return;
-  for (const child of node.children) appendCurrentDeltaNavigationNode(child, depth + 1, expandedIds, append, session);
-}
-function appendCurrentHudiNode(node:InspectionNavigationNode,depth:number,expanded:ReadonlySet<string>,append:(id:string,label:string,route:InspectionRoute|null,depth:number,expandable:boolean,load?:InspectionOutlineLoad)=>void,session:InspectionSessionBinding&{data:HudiInspectorData}){const request=node.hudiLoadRequest,retained=request?session.data.outlinePages[hudiPageKey(request)]!==undefined:true,expandable=node.children.length>0||request!==undefined;append(node.id,node.label,node.route,depth,expandable,request&&!retained?{kind:"hudiAccount",request}:undefined);if(expandable&&expanded.has(node.id))for(const child of node.children)appendCurrentHudiNode(child,depth+1,expanded,append,session)}

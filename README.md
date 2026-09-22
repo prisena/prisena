@@ -125,6 +125,13 @@ variants do not expand current product support. Public Query and generation
 can be disabled independently; disabling Query does not guarantee removal of
 internal DataFusion dependencies.
 
+Format contributions are declared under `plugins/formats/`; selected frontend
+modules provide their pages, navigation, Outline and Breadcrumbs. The broader
+plugin migration is still in progress: adding an unknown format without
+editing shared code has not yet passed its acceptance gate. See
+[Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for implemented
+boundaries and remaining work.
+
 ## Demo Parquet file
 
 The tracked demo contains 6,000 rows in 12 Row Groups, 15 physical leaf

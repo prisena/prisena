@@ -63,15 +63,17 @@ source repository.
 - For new format contributions, frontend module ownership or generated
   registration, also read ADR-0150 and `docs/FORMAT_PLUGIN_COMPOSITION.md`.
   This is a partially implemented design: V1 Plugin Source Manifests generate
-  selection, frontend imports and Open presentation, while the current source
-  routes standalone Parquet File rendering, Session data, Preview/Quick Look,
-  structure/Page Detail I/O, initialization, Outline and Breadcrumbs through
-  its module. Parquet action binding, Tool capability, Quick Access labels and
-  Query draft are module-owned too. The independently selected Parquet
-  Generator contribution owns its defaults, fields, copy and cross-field
-  validation. Its bounded full-Outline projection and ancestor/capability
-  policy are module-owned. Paimon private-child and other-format page/state/
-  navigation/I/O/Generator switches remain shared.
+  selection, frontend imports and Open presentation. All eight selected
+  formats own File rendering, typed Session-data projection, navigation,
+  full Outline and Breadcrumbs through their frontend module. Delta/Hudi own
+  retained root/page/raw requests and member read plans, and use the common
+  scoped Parquet hydration service independently of standalone Parquet.
+  Paimon/Iceberg still use temporary typed adapters over host-owned hydration.
+  Parquet, Avro, CSV, Iceberg and Delta have generated Generator option
+  contributions; Paimon's options remain shared. Shared typed state/actions,
+  remaining policy switches, native/Browser Mock adapters and private-child
+  composition still require migration. Thirteen selected-bundle profiles cover
+  default and development variants; they are not native acceptance.
   Do not describe the new extension interface or V4 composition receipts as
   implemented. Preserve the existing native authority/lifetime contracts and
   Parquet default while following its staged migration and acceptance gates.

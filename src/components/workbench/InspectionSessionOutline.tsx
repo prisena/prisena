@@ -6,8 +6,13 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
+import { BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
+import {
+  bundledFormatFrontendModule,
+  useFormatCapabilities,
+} from "../../formats/frontend";
 import { useI18n } from "../../i18n";
+import { cx } from "../../shared/classNames";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
@@ -17,8 +22,14 @@ import {
   addressedParquetPage,
   inspectionRouteKey,
 } from "../../workbench/inspectionRoute";
-import { DELTA_QUICK_LOOK_OUTLINE_IDS } from "../delta/quickLookDelta";
-import { HUDI_QUICK_LOOK_OUTLINE_IDS } from "../hudi/quickLookHudi";
+import {
+  createInspectionOutlineDisclosureState,
+  focusInspectionOutlineItem,
+  retainInspectionOutlineTabState,
+  revealInspectionOutlineRoute,
+  toggleInspectionOutlineDisclosure,
+  type InspectionOutlineDisclosureState,
+} from "../../workbench/outlineDisclosureState";
 import {
   orcQuickLookOutlineIds,
   orcQuickLookSubject,
@@ -36,6 +47,8 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
+import { drawnQuickLookAccount } from "../quicklook/drawnQuickLookAccount";
+import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
   inspectionOutlineAncestorIds,
   projectInspectionOutline,
@@ -43,21 +56,6 @@ import {
   type InspectionOutlineLoad,
   type InspectionOutlineRow,
 } from "./inspectionOutlineModel";
-import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
-import { cx } from "../../shared/classNames";
-import {
-  createInspectionOutlineDisclosureState,
-  focusInspectionOutlineItem,
-  retainInspectionOutlineTabState,
-  revealInspectionOutlineRoute,
-  toggleInspectionOutlineDisclosure,
-  type InspectionOutlineDisclosureState,
-} from "../../workbench/outlineDisclosureState";
-import {
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-} from "../../formats/frontend";
-import { drawnQuickLookAccount } from "../quicklook/drawnQuickLookAccount";
 
 export type InspectionSessionOutlineLabels = InspectionNavigationLabels;
 
@@ -468,18 +466,6 @@ function quickLookOutlineIdByNode(
     const subject = orcQuickLookSubject(route.file.page);
     const account = subject === null ? null : drawnQuickLookAccount(session, subject);
     return account === null ? NO_QUICK_LOOK_RING : orcQuickLookOutlineIds(account);
-  }
-  // Iceberg, Delta and Hudi answer nothing, and answer it here rather than by
-  // falling through: their own pictures carry no identity at all (the contract
-  // has no variant for a partition of any of the three), and a member file's
-  // picture is Parquet's, whose ids these Outlines qualify with the identity
-  // that owns them. Reaching the Parquet branch below would ring ids no Iceberg,
-  // Delta or Hudi Outline ever mints.
-  if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
-    return DELTA_QUICK_LOOK_OUTLINE_IDS;
-  }
-  if (BUILD_FORMAT_HUDI && route.root === "file" && route.file.kind === "hudiTable") {
-    return HUDI_QUICK_LOOK_OUTLINE_IDS;
   }
   const page = addressedParquetPage(route);
   const subject = page === null ? null : parquetQuickLookSubject(page);

@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { useGenerator } from "./generator/useGenerator";
+import { isTauri, nativeWindowLabel } from "./api";
+import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
 import {
   BUILD_FORMAT_PAIMON,
   BUILD_FORMAT_PARQUET,
   BUILD_QUERY,
   type ManagedBuildFormatId,
 } from "./buildSelection";
-import { useI18n } from "./i18n";
+import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
+import {
+  preloadSqlEditor,
+  releaseSqlEditorDocument,
+} from "./components/sql-editor/LazyCodeMirrorEditor";
+import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import { createEditorWindowHost } from "./editorWindows";
-import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
-import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
-import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
-import { inspectorApi, isTauri, nativeWindowLabel } from "./api";
+import {
+  bundledFormatFrontendModule,
+  useFormatCapabilities,
+  useFormatCapabilityStore,
+  type AdmittedCapabilityDirectory,
+} from "./formats/frontend";
+import { useGenerator } from "./generator/useGenerator";
+import { useI18n } from "./i18n";
 import {
   makeMockColumnChunks,
   makeMockParquetPages,
@@ -19,15 +29,18 @@ import {
   mockQueryResult,
   mockRowGroups,
 } from "./mockData";
+import { connectNativeFileMenu } from "./nativeFileMenu";
 import { errorMessage } from "./shared/errors";
 import type {
   AvroBlock,
   AvroFileRoute,
   AvroLevelActions,
   ColumnChunk,
+  DeltaLevelActions,
   GenerationSnapshot,
-  InspectionRoute,
+  HudiLevelActions,
   IcebergLevelActions,
+  InspectionRoute,
   InspectorActions,
   InspectorData,
   InspectorWorkspaceActions,
@@ -36,8 +49,8 @@ import type {
   OrcLevelActions,
   OrcStream,
   OrcStripe,
-  PaimonManifestEntry,
   PaimonLevelActions,
+  PaimonManifestEntry,
   ParquetFileRoute,
   ParquetPage,
   ParquetPreviewScope,
@@ -46,11 +59,10 @@ import type {
   TargetKind,
   WorkbenchProps,
 } from "./types";
-import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
+import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
 import {
-  preloadSqlEditor,
-  releaseSqlEditorDocument,
-} from "./components/sql-editor/LazyCodeMirrorEditor";
+  structureWindowRows
+} from "./workbench/inspectionPaging";
 import {
   addressedFileReference,
   addressedOrcStream,
@@ -58,43 +70,30 @@ import {
   addressedParquetPage,
   avroRoute,
   icebergRoute,
-  deltaRoute,
-  hudiRoute,
   inspectionRouteKey,
   orcRoute,
   paimonRoute,
   parquetRoute,
   routeForPaimonDataFileIdentity,
-  routeToParquetLevel,
+  routeToParquetLevel
 } from "./workbench/inspectionRoute";
+import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
+import { executeSessionQuery } from "./workbench/queryExecution";
+import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
+import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
+import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
+import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
 import {
-  getTabState,
-  sessionTabRoute,
   getSessionState,
+  getTabState,
   projectWorkspaceRootBinding,
+  sessionTabRoute,
 } from "./workbench/workspaceSelectors";
 import type {
   InspectionSessionState,
   InspectorWorkspaceState,
 } from "./workbench/workspaceState";
-import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
-import {
-} from "./workbench/inspectionPaging";
-import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
-import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
-import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
-import { executeSessionQuery } from "./workbench/queryExecution";
-import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
-import { connectNativeFileMenu } from "./nativeFileMenu";
-import { structureWindowRows } from "./workbench/inspectionPaging";
-import { evidenceWindowRows } from "./evidenceWindow";
-import {
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-  useFormatCapabilityStore,
-  type AdmittedCapabilityDirectory,
-} from "./formats/frontend";
 
 const browser = !isTauri();
 const browserParquet = browser && BUILD_FORMAT_PARQUET;
@@ -893,6 +892,18 @@ export function App() {
       },
     };
 
+    const deltaLevelActions: DeltaLevelActions = {
+      loadRevisionRoot: () => loadDeltaRevisionRoot(sessionId),
+      loadRevisionPage: (request, owner = "route") => loadDeltaPage(sessionId, request, owner),
+      loadRetainedRaw: (request) => loadDeltaRetainedRaw(sessionId, request),
+      openMemberAsTarget: (reference) => openDataFileAsTarget(sessionId, reference),
+    };
+    const hudiLevelActions: HudiLevelActions = {
+      loadRevisionRoot: () => loadHudiRevisionRoot(sessionId),
+      loadRevisionPage: (request, owner = "route") => loadHudiPage(sessionId, request, owner),
+      loadRetainedRaw: (request) => loadHudiRaw(sessionId, request),
+      openMemberAsTarget: (reference) => openDataFileAsTarget(sessionId, reference),
+    };
     const formatModule = bundledFormatFrontendModule(targetKind);
     const boundActions = formatModule.bindActions?.({
       targetKind,
@@ -901,39 +912,12 @@ export function App() {
       orcLevelActions,
       avroLevelActions,
       icebergLevelActions,
+      deltaLevelActions,
+      hudiLevelActions,
       paimonLevelActions,
       openTarget: () => openFormat(formatModule.descriptor.formatId),
     });
     if (boundActions) return boundActions;
-    if (targetKind === "parquetFile") {
-      throw new Error("Selected Parquet frontend has no action binding");
-    }
-    if (targetKind === "orcFile") {
-      throw new Error("Selected ORC frontend has no action binding");
-    }
-    if (targetKind === "avroFile") {
-      throw new Error("Selected Avro frontend has no action binding");
-    }
-    if (targetKind === "csvFile") {
-      throw new Error("Selected CSV frontend has no action binding");
-    }
-    if (targetKind === "icebergTable") {
-      throw new Error("Selected Iceberg frontend has no action binding");
-    }
-    if (targetKind === "deltaTable") {
-      return {
-        targetKind,
-        ...shared,
-        loadRevisionRoot: () => loadDeltaRevisionRoot(sessionId),
-        loadRevisionPage: (request, owner = "route") => loadDeltaPage(sessionId, request, owner),
-        loadRetainedRaw: (request) => loadDeltaRetainedRaw(sessionId, request),
-        openMemberAsTarget: (fileReference) => openDataFileAsTarget(sessionId, fileReference),
-      };
-    }
-    if(targetKind==="hudiTable")return{targetKind,...shared,loadRevisionRoot:()=>loadHudiRevisionRoot(sessionId),loadRevisionPage:(request,owner="route")=>loadHudiPage(sessionId,request,owner),loadRetainedRaw:(request)=>loadHudiRaw(sessionId,request),openMemberAsTarget:(fileRef)=>openDataFileAsTarget(sessionId,fileRef)};
-    if (targetKind === "paimonTable") {
-      throw new Error("Selected Paimon frontend has no action binding");
-    }
     throw new Error(`Selected frontend module has no action binding for ${targetKind}`);
   }, [
     introspectAvroBlock,
@@ -1236,14 +1220,6 @@ function routeForSection(
   if (session.overview.targetKind === "paimonTable") {
     return paimonRouteForSection(section);
   }
-  if (session.overview.targetKind === "deltaTable") {
-    const page = section === "schema" ? "metadata" : section === "manifests" ? "log-artifacts" : section === "snapshot" ? "bound-version" : "overview";
-    const root = session.overview;
-    // One window length for every listing (ADR-0078), not a per-site constant.
-    const request = page === "log-artifacts" ? { parentRef: root.sections.logArtifacts, cursor: null, offset: 0, limit: evidenceWindowRows() } : undefined;
-    return { root: "file", file: deltaRoute(page === "log-artifacts" ? { page, request } : { page }) };
-  }
-  if(session.overview.targetKind==="hudiTable"){const page=section==="schema"?"table-contract":section==="snapshot"?"bound-instant":section==="manifests"?"timeline":"overview";return{root:"file",file:hudiRoute(page==="timeline"?{page,request:{kind:"timelineOccurrences",parentRef:null,offset:0,limit:evidenceWindowRows()}}:{page})}}
   if (session.overview.targetKind === "orcFile") {
     if (section === "schema") {
       return { root: "file", file: orcRoute({ page: "schema" }) };

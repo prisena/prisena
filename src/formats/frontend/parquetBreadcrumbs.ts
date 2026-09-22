@@ -1,20 +1,19 @@
-import type {
-  FileRoute,
-  InspectionRoute,
-  InspectionSessionBinding,
-  ParquetFileRoute,
-  ParquetLevels,
-  SchemaField,
-} from "../../types";
-import { parquetRoute } from "../../workbench/inspectionRoute";
-import { parquetPageCollectionKey } from "../../workbench/previewScope";
-import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
-import { findSchemaTrace } from "../../workbench/schemaTrace";
 import { parquetPageKindLabel } from "../../components/parquet/ParquetDetailInspector";
 import type {
   BreadcrumbItem,
   Translate,
 } from "../../components/workbench/PaneNavigation";
+import type {
+  FileRoute,
+  InspectionSessionBinding,
+  ParquetFileRoute,
+  ParquetLevels,
+  SchemaField
+} from "../../types";
+import { parquetRoute } from "../../workbench/inspectionRoute";
+import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
+import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import { findSchemaTrace } from "../../workbench/schemaTrace";
 
 /** Standalone Parquet Breadcrumb projection owned by its frontend module. */
 export function projectParquetBreadcrumbs(
@@ -150,4 +149,24 @@ export function parquetLevelBreadcrumbItems(
     });
   }
   return items;
+}
+
+/** Labels for a Parquet level, including a table-owned private member. */
+export function parquetLevelRouteLabel(page: ParquetFileRoute, t: Translate): string {
+    switch (page.page) {
+      case "overview": return t("nav.overview");
+      case "schema":
+      case "schema-field": return t("nav.schema");
+      case "row-groups": return t("nav.rowGroups");
+      case "row-group": return t("workspace.outlineRowGroup", {
+        rowGroup: page.rowGroup,
+      });
+      case "column-chunk": return t("workspace.outlineColumnChunk", {
+        column: page.column,
+      });
+      case "page": return t("workspace.outlinePage", {
+        ordinal: page.parquetPage,
+      });
+      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
 }

@@ -7,71 +7,23 @@
 > [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
 > [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 > [startup](FORMAT_PLUGIN_STARTUP.md) and
-> [build](APPLICATION_BUILD_PLAN.md) interfaces. The working tree implements
-> the V1 source manifests, strict catalog cross-checks, generated build
-> selection/frontend imports and catalog-driven Welcome/Open dispatch. The
-> standalone Parquet File renderer, Session data, Preview/Quick Look,
-> structure/Page Detail I/O, initialization, Outline and Breadcrumb projection
-> cross it too. Action binding, Tool capability, Quick Access labels and Query
-> draft now cross it as well. A separate generated Parquet Generator entry owns
-> its selected options. The standalone ORC renderer, Session data, Quick
-> Navigation, Breadcrumb and bounded full-Outline projection now use the same
-> module seam. Its Preview/Quick Look adapters and standalone structure-read
-> plan now cross it too. Action binding, Stream Introspect admission/I/O,
-> Physical entries Tool capability, Quick Access labels and the initial SQL
-> draft are also module-owned; the shared private-child Tool renderer remains
-> in migration. The bundle gate now includes an ORC-only inspection profile:
-> it excludes every other standalone format module and generator while
-> recording the exact shared Parquet helper set that Step 5 still has to
-> remove. Paimon's Current Revision and private Parquet/ORC/Avro Session data
-> projection, complete File renderer, dynamic Quick Navigation and the full
-> bounded/lazy Outline and Breadcrumb projection now cross the module seam
-> without flattening those child formats. Quick Look admission, Quick Access
-> labels, logical initial SQL draft and complete typed action binding are also
-> module-owned. The module is now the sole Paimon Session-I/O entry and uses a
-> temporary typed adapter over the existing fenced hydration runtime; moving
-> those internal request implementations behind narrower services remains Step
-> 5 cleanup. CSV, Iceberg, Delta, Hudi and V4 proof remain pending.
-> Standalone Avro has entered Step 5 through the same interface: its File
-> renderer, Session data, Preview/Quick Look and Block Detail admission,
-> Preview reader, Quick Navigation, bounded full-Outline and Breadcrumb are
-> module-owned. The selected-bundle gate now builds an Avro-only inspection
-> profile and checks all split Avro presentation sources, not only `avro.ts`.
-> Its Paimon-only profiles still retain the private Avro structure view while
-> excluding the standalone Avro renderer, navigation, Outline and Breadcrumb
-> modules. Standalone Avro Session I/O now has the same sole module entry and
-> independently gates Header, Schema, Blocks, Quick Look, Preview and Block
-> Detail. Typed action binding, Tool admission, Quick Access labels and the
-> initial SQL draft are module-owned too. A generated Avro Generator entry now
-> owns its defaults, fields, labels, note and validation, and an Avro generate
-> profile proves it is present only when selected. The remaining
-> standalone policies for Section routing, SQL completion and Quick Look to
-> Outline mapping are module-owned too; shared Breadcrumb-root and Physical
-> entries logic no longer enumerate Avro. Remaining Avro conditions are
-> explicit missing-hook failures, generated/static composition, or
-> table-owned private-child adapters. Broader shared/private-child cleanup
-> remains Step 5 work. Standalone CSV now crosses the complete seam as one
-> small module: File rendering, Session data, Preview/Quick Look, navigation,
-> full Outline, Breadcrumb, no-structure initialization, typed actions,
-> Section/Quick Access/SQL policy and Generator options are module-owned.
-> Dedicated CSV inspect and generate bundle profiles prove it stays absent
-> from every other selected build. Iceberg Step 5 has also started: the module
-> owns its complete File renderer and Session-data projection, including its
-> private Parquet/ORC/Avro member presentation. An Iceberg-only profile retains
-> those private readers while excluding every unrelated standalone module.
-> Dynamic Quick Navigation, capability-gated lazy full Outline, ancestor
-> expansion and Breadcrumb paths are module-owned too. Iceberg Session I/O now
-> has one module entry through a temporary typed adapter over the existing
-> revision/member-fenced host runtime; typed actions, table/member Quick Look,
-> private child Preview/Introspect admission, Quick Access, Section and SQL
-> policy are module-owned. A generated Iceberg Generator contribution owns its
-> row limit and private `parquet.*` writer options; a generate-only profile
-> proves that private helper does not register the standalone Parquet writer.
-> Narrowing the temporary host adapter remains pending. Delta now has the
-> corresponding generated writer contribution over the same non-registering
-> helper. Its generate-only profile retains the private Parquet options while
-> excluding the standalone Parquet Generator and every unrelated format
-> module; Delta frontend ownership remains Step 5 work.
+> [build](APPLICATION_BUILD_PLAN.md) interfaces. V1 source manifests generate
+> selection, frontend imports and Welcome/Open dispatch. All eight selected
+> formats now own File rendering, typed Session-data projection, navigation,
+> full Outline and Breadcrumbs through their module; shared Workbench callers
+> require those contributions instead of choosing a second format renderer.
+> Parquet, ORC, Avro and CSV own their standalone read implementations.
+> Delta/Hudi also own retained root/page/raw reads and member read plans, with
+> exact Function admission and Session/Revision fences. They use the common
+> scoped Parquet hydration service independently of standalone Parquet selection.
+> Paimon and Iceberg still enter host hydration through temporary typed adapters.
+> Shared typed state/actions, some legacy policy switches, native/Browser Mock
+> adapters and private-child composition remain migration work.
+> Parquet, Avro, CSV, Iceberg and Delta have independently selected Generator
+> option contributions; Paimon's options remain shared. Thirteen selected-bundle
+> profiles include Delta-only and Hudi-only inspection with private Parquet views.
+> Native acceptance, unknown-format extension proof and V4 composition receipts
+> remain incomplete. The default supported product is still Parquet only.
 
 ## Outcome and scope
 
@@ -446,7 +398,7 @@ selected Avro module for File presentation, Session data, Preview/Quick Look,
 Block Detail admission, Quick Navigation, full Outline and Breadcrumbs; a
 missing hook fails closed instead of falling back to a second Avro path. The
 Avro-only bundle profile and both Paimon-only profiles jointly prove the public
-versus private-child boundary for these presentation sources. The next Avro
+versus private-child boundary for these presentation sources. A subsequent Avro
 checkpoint moves standalone request orchestration and typed action binding
 through the same module. Header, Schema, Blocks, Quick Look, Preview and Block
 Detail each stop before native I/O when their Function is not requestable;
@@ -484,7 +436,22 @@ Parquet contribution. Iceberg-only generation retains that helper and excludes
 the standalone Parquet Generator contribution.
 Delta generation now uses the same composition rule with an independent option
 object and contribution identity; this completes its writer-option ownership
-without implying that Delta's frontend migration is complete.
+without registering standalone Parquet.
+
+The Delta/Hudi frontend checkpoint moves both formats' File renderers,
+typed data, navigation, full Outline, Breadcrumbs, Section/Quick Access/SQL
+policy and action binding into their modules. Those modules own retained
+root/page/raw requests and the route read plan. The common runtime supplies
+lifecycle dispatch, request coordination and private Parquet hydration under
+the table's Function identity. Delta CDF occurrences retain their actual
+`delta.log` transport owner; Hudi keeps Timeline, Layout, Artifacts and Raw
+Values distinct. Disabled actions issue no reads; navigation ends the departed
+route's read chain while valid same-Revision evidence may remain cached.
+Closing a Session rejects pending publications. Delta-only and Hudi-only
+bundles exclude every other standalone frontend entry while keeping private
+Parquet views. This removes the last shared File-render/data/navigation/
+Outline/Breadcrumb fallback implementations, not the remaining shared typed
+state, action composition or native transport adapters.
 
 ## Acceptance matrix
 

@@ -8,8 +8,16 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import {
+  bundledFormatFrontendModule,
+  isRequestableCallability,
+  useFormatCapabilities,
+  type FormatCapabilities,
+} from "../../formats/frontend";
 import { useI18n, type MessageKey } from "../../i18n";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI } from "../../buildSelection";
+import { cx } from "../../shared/classNames";
+import { copyTextToClipboard } from "../../shared/clipboard";
+import { NO_TEXT_SELECTION_ATTRIBUTE } from "../../shared/textSelection";
 import type {
   GenerationTabBinding,
   InspectionRoute,
@@ -18,63 +26,44 @@ import type {
   PaneId,
   WorkspaceTabBinding,
 } from "../../types";
-import { deltaRouteTitle } from "../delta/DeltaStructureViews";
-import { hudiRouteTitle } from "../hudi/HudiStructureViews";
 import {
-  deltaRoute,
-  hudiRoute,
-  overviewFileRoute,
-  paimonRoute,
-  parquetRoute,
+  overviewFileRoute
 } from "../../workbench/inspectionRoute";
-import {
-  parquetLevelBreadcrumbItems,
-  schemaBreadcrumbItems,
-} from "../../formats/frontend/parquetBreadcrumbs";
+import { generationPhaseLabelKey } from "../generator/generationPresentation";
+import { useContextMenu } from "../overlays/ContextMenu";
 import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "../overlays/DropdownMenu";
 import {
-  DraggableWorkspaceGroup,
-  SortableWorkspaceTab,
-} from "./WorkspaceTabDnd";
-import {
-  WorkbenchIcon,
-  type WorkbenchIconName,
-} from "../primitives/WorkbenchIcon";
-import { targetKindIcon } from "../primitives/targetKindIcon";
-import {
-  useWorkbenchActions,
-  useWorkbenchPane,
-} from "./WorkbenchProjectionContext";
-import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
-import { tabStripWheelDelta } from "./tabStripWheel";
-import { workbenchTabTitle } from "./workbenchTabPresentation";
-import { generationPhaseLabelKey } from "../generator/generationPresentation";
-import { Spinner } from "../primitives/Spinner";
-import { cx } from "../../shared/classNames";
-import { copyTextToClipboard } from "../../shared/clipboard";
-import { NO_TEXT_SELECTION_ATTRIBUTE } from "../../shared/textSelection";
-import { useContextMenu } from "../overlays/ContextMenu";
-import {
   elementContextMenuAnchor,
   isContextMenuKey,
   pointerContextMenuAnchor,
   type ContextMenuAnchor,
 } from "../overlays/contextMenuModel";
+import { Spinner } from "../primitives/Spinner";
+import {
+  WorkbenchIcon,
+  type WorkbenchIconName,
+} from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
+import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
+import {
+  useWorkbenchActions,
+  useWorkbenchPane,
+} from "./WorkbenchProjectionContext";
+import {
+  DraggableWorkspaceGroup,
+  SortableWorkspaceTab,
+} from "./WorkspaceTabDnd";
+import { tabStripWheelDelta } from "./tabStripWheel";
 import {
   routeBarContextMenuEntries,
   tabBarContextMenuEntries,
   tabContextMenuEntries,
 } from "./workbenchContextMenus";
-import {
-  bundledFormatFrontendModule,
-  isRequestableCallability,
-  useFormatCapabilities,
-  type FormatCapabilities,
-} from "../../formats/frontend";
+import { workbenchTabTitle } from "./workbenchTabPresentation";
 
 export const PaneNavigation = memo(function PaneNavigation({
   onNavigate,
@@ -977,44 +966,9 @@ function breadcrumbItems(
   ).projectBreadcrumbs?.(session, items, t);
   if (moduleBreadcrumbs) return moduleBreadcrumbs;
 
-  if (session.data.targetKind === "paimonTable") {
-    throw new Error("Selected Paimon frontend has no Breadcrumb projection");
-  }
-  if (session.data.targetKind === "icebergTable") {
-    throw new Error("Selected Iceberg frontend has no Breadcrumb projection");
-  }
-  if (BUILD_FORMAT_DELTA && session.data.targetKind === "deltaTable") {
-    if (route.file.kind !== "deltaTable" || route.file.page.page === "overview") return items;
-    const page = route.file.page;
-    // One label source with the page heading, so a Route cannot read two ways
-    // depending on which band names it.
-    const label = page.page === "active-file" || page.page === "cdf-file"
-      ? page.fileName ?? deltaRouteTitle(page, t)
-      : deltaRouteTitle(page, t);
-    const base = [...items, { key: `delta-${page.page}`, label, tone: page.page.includes("file") ? "data-file" as const : "manifest" as const }];
-    if ((page.page === "active-file" || page.page === "cdf-file") && page.within) return [...base, ...parquetLevelBreadcrumbItems(page.within, session.data.nested ?? { rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 0, rowGroupTotal: 0, columnPaths: {}, columnChunks: {}, pages: {} }, (within) => deltaRoute({ ...page, within }), t)];
-    return base;
-  }
-  if(BUILD_FORMAT_HUDI&&session.data.targetKind==="hudiTable"){if(route.file.kind!=="hudiTable"||route.file.page.page==="overview")return items;const p=route.file.page,label=p.page==="active-base-file"?p.fileName??hudiRouteTitle(p,t):hudiRouteTitle(p,t);const base=[...items,{key:`hudi-${p.page}`,label,tone:p.page.includes("base-file")?"data-file"as const:"manifest"as const}];return p.page==="active-base-file"&&p.within?[...base,...parquetLevelBreadcrumbItems(p.within,session.data.nested??{rowGroups:[],rowGroupOffset:0,rowGroupLimit:0,rowGroupTotal:0,columnPaths:{},columnChunks:{},pages:{}},within=>hudiRoute({...p,within}),t)]:base}
-  if (session.data.targetKind === "orcFile") {
-    throw new Error("Selected ORC frontend has no Breadcrumb projection");
-  }
-  if (session.data.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no Breadcrumb projection");
-  }
-  if (session.data.targetKind === "csvFile") {
-    throw new Error("Selected CSV frontend has no Breadcrumb projection");
-  }
-  return items;
+  throw new Error(`Selected ${session.data.targetKind} frontend has no Breadcrumb projection`);
 }
 
-/**
- * The crumb for one addressed Avro page. Exhaustive over the Route union so a
- * page added later cannot fall through to its own route identifier — which is
- * what an untranslated default label amounts to. Shared by a standalone Avro
- * Route and a Paimon data file's physical Avro Route, which name the same
- * levels.
- */
 export function inspectionTabId(tabId: string): string {
   return `inspection-tab-${tabId}`;
 }

@@ -11,8 +11,10 @@ import {
   deltaSections,
   mockDeltaFileReference,
   mockDeltaOverview,
+  mockDeltaRoot,
+  mockDeltaPage,
 } from "../src/api/deltaBrowserFixtures";
-import { mockHudiFileRef, mockHudiOverview } from "../src/api/hudiBrowserFixtures";
+import { mockHudiFileRef, mockHudiOverview, mockHudiRoot, mockHudiPage } from "../src/api/hudiBrowserFixtures";
 import {
   mockIcebergManifestRef,
   mockIcebergOverview,
@@ -2265,6 +2267,278 @@ describe("the Quick Look account each Route asks its Session for", () => {
       asks.restore();
     }
   });
+});
+
+
+describe("Delta module-owned Session reads", () => {
+  test("rejects disabled route, account, raw, Quick Look, Preview and private Parquet reads before dispatch", async () => {
+    const request = { parentRef: deltaSections.activeFiles, cursor: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: deltaRoute({
+      page: "active-file", fileReference: mockDeltaFileReference, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(deltaSeed(route), createReducedFormatFrontendsForTest({
+      declared: ["delta.recognize", "delta.open"],
+    }));
+    const spies = [
+      spyOn(inspectorApi, "getDeltaRevisionAccount"), spyOn(inspectorApi, "getDeltaAccountPage"),
+      spyOn(inspectorApi, "getDeltaRetainedRaw"), spyOn(inspectorApi, "getQuickLookAccount"),
+      spyOn(inspectorApi, "getRowGroups"), spyOn(inspectorApi, "getColumnChunks"),
+      spyOn(inspectorApi, "getParquetPages"), spyOn(inspectorApi, "getParquetPageDetail"),
+      spyOn(inspectorApi, "previewParquetData"),
+    ];
+    const before = harness.state;
+    try {
+      await harness.io.initializeSession("session-delta-io", route);
+      await harness.io.ensureRouteData("session-delta-io", route);
+      await harness.io.loadDeltaRevisionRoot("session-delta-io");
+      await harness.io.loadDeltaPage("session-delta-io", request, "outline");
+      await harness.io.loadDeltaRetainedRaw("session-delta-io", { artifactRef: "delta-log-0123456789abcdef0123-0", offset: 0, length: 32 });
+      await harness.io.loadQuickLook("session-delta-io", { subject: { kind: "target" }, detail: "all" });
+      await harness.io.loadRowGroupPage("session-delta-io", 0, mockDeltaFileReference);
+      await harness.io.loadColumnChunkPage("session-delta-io", 0, 0, mockDeltaFileReference);
+      await harness.io.loadParquetPagePage("session-delta-io", route, 0, 1, 0);
+      await harness.io.loadParquetPageDetail("session-delta-io", "session-delta-io", 0, 1, 0);
+      await harness.io.loadPreview("session-delta-io", "session-delta-io", { kind: "page", rowGroup: 0, column: 1, page: 0 }, 0);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      expect(harness.state).toBe(before);
+    } finally { for (const spy of spies) spy.mockRestore(); }
+  });
+
+  test("previews a private Parquet Row Group without the standalone Parquet or table Quick Look functions", async () => {
+    const request = { parentRef: deltaSections.activeFiles, cursor: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: deltaRoute({
+      page: "active-file", fileReference: mockDeltaFileReference, within: { page: "row-group", rowGroup: 0 }, request,
+    }) };
+    const harness = createHarness({ ...deltaSeed(route), metadata: loadedMetadata(`file:${mockDeltaFileReference}`) },
+      createReducedFormatFrontendsForTest({ declared: [
+        "delta.recognize", "delta.open", "delta.files", "delta.child.parquet.structure", "delta.child.parquet.preview",
+      ] }));
+    const scope = { kind: "rowGroup" as const, rowGroup: 0 };
+    const preview = spyOn(inspectorApi, "previewParquetData").mockImplementation(async (_session, asked, offset = 0, limit = 50) => makeMockParquetPreview(asked, offset, limit));
+    try {
+      await harness.io.loadPreview("session-delta-io", "session-delta-io", scope, 0);
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(preview.mock.calls[0]).toEqual(["session-delta-io", scope, 0, 50, mockDeltaFileReference]);
+      expect(getSessionTabState(harness.state, "session-delta-io")?.preview).toMatchObject({ loading: false, error: null, data: { kind: "rows" } });
+    } finally { preview.mockRestore(); }
+  });
+
+  test("stops the read chain when navigation leaves while the revision root is pending", async () => {
+    const request = { parentRef: deltaSections.activeFiles, cursor: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: deltaRoute({
+      page: "active-file", fileReference: mockDeltaFileReference, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(deltaSeed(route), createReducedFormatFrontendsForTest({ declared: [
+      "delta.recognize", "delta.open", "delta.revision", "delta.files", "delta.child.parquet.structure",
+    ] }));
+    const pending = Promise.withResolvers<ReturnType<typeof mockDeltaRoot>>();
+    const started = Promise.withResolvers<void>();
+    const root = spyOn(inspectorApi, "getDeltaRevisionAccount").mockImplementation(() => { started.resolve(); return pending.promise; });
+    const account = spyOn(inspectorApi, "getDeltaAccountPage");
+    const rows = spyOn(inspectorApi, "getRowGroups");
+    try {
+      const read = harness.io.ensureRouteData("session-delta-io", route);
+      await started.promise;
+      harness.navigate({ root: "file", file: deltaRoute({ page: "overview" }) });
+      pending.resolve(mockDeltaRoot());
+      await read;
+      expect(account).not.toHaveBeenCalled();
+      expect(rows).not.toHaveBeenCalled();
+    } finally { for (const spy of [root, account, rows]) spy.mockRestore(); }
+  });
+
+  test("retains exact-revision evidence without continuing into a member after navigation", async () => {
+    const request = { parentRef: deltaSections.activeFiles, cursor: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: deltaRoute({
+      page: "active-file", fileReference: mockDeltaFileReference, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(deltaSeed(route), createReducedFormatFrontendsForTest({ declared: [
+      "delta.recognize", "delta.open", "delta.revision", "delta.files", "delta.child.parquet.structure",
+    ] }));
+    const value = mockDeltaPage(request, "activeFiles");
+    const pending = Promise.withResolvers<typeof value>();
+    const started = Promise.withResolvers<void>();
+    const root = spyOn(inspectorApi, "getDeltaRevisionAccount").mockResolvedValue(mockDeltaRoot());
+    const account = spyOn(inspectorApi, "getDeltaAccountPage").mockImplementation(() => { started.resolve(); return pending.promise; });
+    const rows = spyOn(inspectorApi, "getRowGroups");
+    try {
+      const read = harness.io.ensureRouteData("session-delta-io", route);
+      await started.promise;
+      harness.navigate({ root: "file", file: deltaRoute({ page: "overview" }) });
+      pending.resolve(value);
+      await read;
+      // An exact-revision account may be retained for later navigation; it must
+      // never resume the departed member's read chain or change the active Route.
+      expect(getSessionTabState(harness.state, "session-delta-io")?.route).toEqual({ root: "file", file: deltaRoute({ page: "overview" }) });
+      expect(rows).not.toHaveBeenCalled();
+    } finally { for (const spy of [root, account, rows]) spy.mockRestore(); }
+  });
+});
+
+describe("Hudi module-owned Session reads", () => {
+  test("rejects disabled route, account, raw, Quick Look, Preview and private Parquet reads before dispatch", async () => {
+    const request = { kind: "activeBaseFiles" as const, parentRef: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: hudiRoute({
+      page: "active-base-file", fileRef: mockHudiFileRef, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(hudiSeed(route), createReducedFormatFrontendsForTest({
+      declared: ["hudi.recognize", "hudi.open"],
+    }));
+    const spies = [
+      spyOn(inspectorApi, "getHudiRevisionAccount"), spyOn(inspectorApi, "getHudiAccountPage"),
+      spyOn(inspectorApi, "getHudiRetainedRaw"), spyOn(inspectorApi, "getQuickLookAccount"),
+      spyOn(inspectorApi, "getRowGroups"), spyOn(inspectorApi, "getColumnChunks"),
+      spyOn(inspectorApi, "getParquetPages"), spyOn(inspectorApi, "getParquetPageDetail"),
+      spyOn(inspectorApi, "previewParquetData"),
+    ];
+    const before = harness.state;
+    try {
+      await harness.io.initializeSession("session-hudi-io", route);
+      await harness.io.ensureRouteData("session-hudi-io", route);
+      await harness.io.loadHudiRevisionRoot("session-hudi-io");
+      await harness.io.loadHudiPage("session-hudi-io", request, "outline");
+      await harness.io.loadHudiRaw("session-hudi-io", { valueRef: "hudi-raw-test", offset: 0, length: 32 });
+      await harness.io.loadQuickLook("session-hudi-io", { subject: { kind: "target" }, detail: "all" });
+      await harness.io.loadRowGroupPage("session-hudi-io", 0, mockHudiFileRef);
+      await harness.io.loadColumnChunkPage("session-hudi-io", 0, 0, mockHudiFileRef);
+      await harness.io.loadParquetPagePage("session-hudi-io", route, 0, 1, 0);
+      await harness.io.loadParquetPageDetail("session-hudi-io", "session-hudi-io", 0, 1, 0);
+      await harness.io.loadPreview("session-hudi-io", "session-hudi-io", { kind: "page", rowGroup: 0, column: 1, page: 0 }, 0);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+      expect(harness.state).toBe(before);
+    } finally { for (const spy of spies) spy.mockRestore(); }
+  });
+
+  test("previews a private Parquet Row Group without the standalone Parquet or table Quick Look functions", async () => {
+    const request = { kind: "activeBaseFiles" as const, parentRef: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: hudiRoute({
+      page: "active-base-file", fileRef: mockHudiFileRef, within: { page: "row-group", rowGroup: 0 }, request,
+    }) };
+    const harness = createHarness({ ...hudiSeed(route), metadata: loadedMetadata(`file:${mockHudiFileRef}`) },
+      createReducedFormatFrontendsForTest({ declared: [
+        "hudi.recognize", "hudi.open", "hudi.artifacts", "hudi.child.parquet.structure", "hudi.child.parquet.preview",
+      ] }));
+    const scope = { kind: "rowGroup" as const, rowGroup: 0 };
+    const preview = spyOn(inspectorApi, "previewParquetData").mockImplementation(async (_session, asked, offset = 0, limit = 50) => makeMockParquetPreview(asked, offset, limit));
+    try {
+      await harness.io.loadPreview("session-hudi-io", "session-hudi-io", scope, 0);
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(preview.mock.calls[0]).toEqual(["session-hudi-io", scope, 0, 50, mockHudiFileRef]);
+      expect(getSessionTabState(harness.state, "session-hudi-io")?.preview).toMatchObject({ loading: false, error: null, data: { kind: "rows" } });
+    } finally { preview.mockRestore(); }
+  });
+
+  test("stops the read chain when navigation leaves while the revision root is pending", async () => {
+    const request = { kind: "activeBaseFiles" as const, parentRef: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: hudiRoute({
+      page: "active-base-file", fileRef: mockHudiFileRef, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(hudiSeed(route), createReducedFormatFrontendsForTest({ declared: [
+      "hudi.recognize", "hudi.open", "hudi.instant", "hudi.artifacts", "hudi.child.parquet.structure",
+    ] }));
+    const pending = Promise.withResolvers<ReturnType<typeof mockHudiRoot>>();
+    const started = Promise.withResolvers<void>();
+    const root = spyOn(inspectorApi, "getHudiRevisionAccount").mockImplementation(() => { started.resolve(); return pending.promise; });
+    const account = spyOn(inspectorApi, "getHudiAccountPage");
+    const rows = spyOn(inspectorApi, "getRowGroups");
+    try {
+      const read = harness.io.ensureRouteData("session-hudi-io", route);
+      await started.promise;
+      harness.navigate({ root: "file", file: hudiRoute({ page: "overview" }) });
+      pending.resolve(mockHudiRoot());
+      await read;
+      expect(account).not.toHaveBeenCalled();
+      expect(rows).not.toHaveBeenCalled();
+    } finally { for (const spy of [root, account, rows]) spy.mockRestore(); }
+  });
+
+  test("retains exact-revision evidence without continuing into a member after navigation", async () => {
+    const request = { kind: "activeBaseFiles" as const, parentRef: null, offset: 0, limit: 50 };
+    const route: InspectionRoute = { root: "file", file: hudiRoute({
+      page: "active-base-file", fileRef: mockHudiFileRef, within: { page: "page", rowGroup: 0, column: 1, parquetPage: 0 }, request,
+    }) };
+    const harness = createHarness(hudiSeed(route), createReducedFormatFrontendsForTest({ declared: [
+      "hudi.recognize", "hudi.open", "hudi.instant", "hudi.artifacts", "hudi.child.parquet.structure",
+    ] }));
+    const value = mockHudiPage(request);
+    const pending = Promise.withResolvers<typeof value>();
+    const started = Promise.withResolvers<void>();
+    const root = spyOn(inspectorApi, "getHudiRevisionAccount").mockResolvedValue(mockHudiRoot());
+    const account = spyOn(inspectorApi, "getHudiAccountPage").mockImplementation(() => { started.resolve(); return pending.promise; });
+    const rows = spyOn(inspectorApi, "getRowGroups");
+    try {
+      const read = harness.io.ensureRouteData("session-hudi-io", route);
+      await started.promise;
+      harness.navigate({ root: "file", file: hudiRoute({ page: "overview" }) });
+      pending.resolve(value);
+      await read;
+      // An exact-revision account may be retained for later navigation; it must
+      // never resume the departed member's read chain or change the active Route.
+      expect(getSessionTabState(harness.state, "session-hudi-io")?.route).toEqual({ root: "file", file: hudiRoute({ page: "overview" }) });
+      expect(rows).not.toHaveBeenCalled();
+    } finally { for (const spy of [root, account, rows]) spy.mockRestore(); }
+  });
+});
+
+
+test("Delta module ignores a root completion after Session close starts", async () => {
+  const route: InspectionRoute = { root: "file", file: deltaRoute({ page: "overview" }) };
+  const harness = createHarness(deltaSeed(route));
+  const pending = Promise.withResolvers<ReturnType<typeof mockDeltaRoot>>();
+  const started = Promise.withResolvers<void>();
+  const root = spyOn(inspectorApi, "getDeltaRevisionAccount").mockImplementation(() => { started.resolve(); return pending.promise; });
+  try {
+    const read = harness.io.loadDeltaRevisionRoot("session-delta-io");
+    await started.promise;
+    harness.dispatch({ type: "session/close-started", sessionId: "session-delta-io", tabId: "session-delta-io", requestId: "close-table" });
+    const closing = harness.state;
+    pending.resolve(mockDeltaRoot());
+    await read;
+    await harness.io.loadDeltaRevisionRoot("session-delta-io");
+    expect(harness.state).toBe(closing);
+    expect(root).toHaveBeenCalledTimes(1);
+  } finally { root.mockRestore(); }
+});
+
+test("Hudi module ignores a root completion after Session close starts", async () => {
+  const route: InspectionRoute = { root: "file", file: hudiRoute({ page: "overview" }) };
+  const harness = createHarness(hudiSeed(route));
+  const pending = Promise.withResolvers<ReturnType<typeof mockHudiRoot>>();
+  const started = Promise.withResolvers<void>();
+  const root = spyOn(inspectorApi, "getHudiRevisionAccount").mockImplementation(() => { started.resolve(); return pending.promise; });
+  try {
+    const read = harness.io.loadHudiRevisionRoot("session-hudi-io");
+    await started.promise;
+    harness.dispatch({ type: "session/close-started", sessionId: "session-hudi-io", tabId: "session-hudi-io", requestId: "close-table" });
+    const closing = harness.state;
+    pending.resolve(mockHudiRoot());
+    await read;
+    await harness.io.loadHudiRevisionRoot("session-hudi-io");
+    expect(harness.state).toBe(closing);
+    expect(root).toHaveBeenCalledTimes(1);
+  } finally { root.mockRestore(); }
+});
+
+test("Delta coalesces identical windows and retains only the newest outstanding account request", async () => {
+  const harness = createHarness(deltaSeed({ root: "file", file: deltaRoute({ page: "overview" }) }));
+  const first = { parentRef: deltaSections.logArtifacts, cursor: null, offset: 0, limit: 1 };
+  const second = { ...first, offset: 1 };
+  const page0 = mockDeltaPage(first, "logArtifacts");
+  const page1 = mockDeltaPage(second, "logArtifacts");
+  const pending0 = Promise.withResolvers<typeof page0>();
+  const pending1 = Promise.withResolvers<typeof page1>();
+  const page = spyOn(inspectorApi, "getDeltaAccountPage").mockImplementation((_session, request) => request.offset === 0 ? pending0.promise : pending1.promise);
+  try {
+    const oldRead = harness.io.loadDeltaPage("session-delta-io", first);
+    const joined = harness.io.loadDeltaPage("session-delta-io", first);
+    const newRead = harness.io.loadDeltaPage("session-delta-io", second);
+    expect(page).toHaveBeenCalledTimes(2);
+    pending1.resolve(page1);
+    await newRead;
+    pending0.resolve(page0);
+    await Promise.all([oldRead, joined]);
+    expect(harness.state.sessions["session-delta-io"].deltaRevision.routePage).toMatchObject({ committedRequest: second, committed: page1, pending: null });
+  } finally { page.mockRestore(); }
 });
 
 function createHarness(

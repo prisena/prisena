@@ -5,97 +5,49 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { useI18n } from "../../i18n";
 import {
-  BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
-  BUILD_FORMAT_PARQUET, BUILD_QUERY,
+  BUILD_QUERY
 } from "../../buildSelection";
+import {
+  bundledFormatFrontendModule,
+  formatActionIsRequestable,
+  formatFileRouteIsRequestable,
+  isRequestableCallability,
+  useFormatCapabilities,
+  type FormatCapabilities,
+  type ProjectedFormatFunction,
+} from "../../formats/frontend";
+import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
-  InspectionSessionBinding,
-  DeltaInspectorActions,
-  DeltaInspectorData,
-  DeltaTableRoute,
-  HudiInspectorActions,
-  HudiInspectorData,
-  HudiTableRoute,
-  ParquetFileOverview,
-  ParquetFileRoute,
-  ParquetInspectorData,
-  ParquetPage,
-  QueryResult,
-  RunRoutePage,
+  InspectionSessionBinding
 } from "../../types";
 import {
-  addressedParquetSubjectKey,
-  deltaRoute,
-  hudiRoute,
   inspectionRouteKey,
-  overviewFileRoute,
+  overviewFileRoute
 } from "../../workbench/inspectionRoute";
-import {
-  parquetFilePreviewScope,
-} from "../../workbench/previewScope";
-import {
-  ParquetStructureView,
-} from "../parquet/ParquetAccountPages";
-import {
-  pageDetailIsLoading,
-  parquetArenaReads,
-} from "../parquet/ParquetFileRouteView";
-import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
-import { deltaQuickLookSubject } from "../delta/quickLookDelta";
-import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
-import { useQuickLookPicture } from "../quicklook/useQuickLookPicture";
-import type { AccountClaim } from "../primitives/accountEvidence";
+import { PlanPane } from "../plan/PlanPane";
+import { RevisionLinkScope } from "../primitives/AccountGridPage";
+import { QueryLoadingPage } from "../query/QueryLoadingPage";
 import {
   QueryEditor,
 } from "../query/QueryViews";
-import { QueryLoadingPage } from "../query/QueryLoadingPage";
-import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
-import { SqlHighlightedCode, sqlCompletionFields } from "../sql-editor/SqlEditor";
-import {
-  ColumnChunkDetails,
-  matchingParquetPageDetailState,
-  ParquetPageDetailEvidence,
-  ParquetPageDetails,
-  RowGroupDetails,
-} from "../parquet/ParquetDetailInspector";
-import { ParquetPageTable } from "../parquet/ParquetPageViews";
-import { DeltaAccountRoutePage, DeltaActiveFilePage, deltaMemberClaims, DeltaOverviewPage } from "../delta/DeltaStructureViews";
-import { HudiActiveBaseFilePage, hudiMemberClaims, HudiOverviewPage, HudiRoutePage } from "../hudi/HudiStructureViews";
-import type { ViewportHeight } from "../table/VirtualTable";
-import { PlanPane } from "../plan/PlanPane";
 import {
   ArrowAccountPage,
   QueryScanAccountPage,
   RunResultsPage,
   RunSummaryPage,
 } from "../run/RunAccountPages";
+import { sqlCompletionFields } from "../sql-editor/SqlEditor";
 import {
-  WorkbenchIcon,
-  type WorkbenchIconName,
-} from "../primitives/WorkbenchIcon";
-import {
-  useWorkbenchActions,
   useOpenReadersBusy,
+  useWorkbenchActions,
   useWorkbenchPane,
   type WorkbenchScrollMemory,
 } from "./WorkbenchProjectionContext";
-import {
-  formatFileRouteIsRequestable,
-  formatActionIsRequestable,
-  isRequestableCallability,
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-  type FormatCapabilities,
-  type ProjectedFormatFunction,
-} from "../../formats/frontend";
-import { FormatRouteFrame as StructureRoutePage } from "./FormatRouteFrame";
-import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
-import { MemberStructurePendingCard } from "./MemberStructurePendingCard";
+import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
@@ -317,23 +269,7 @@ function SessionRouteView({
   });
   if (modulePresentation !== undefined) return modulePresentation;
 
-  if (data.targetKind === "paimonTable") {
-    throw new Error("Selected Paimon frontend has no File renderer");
-  }
-  if (data.targetKind === "icebergTable") {
-    throw new Error("Selected Iceberg frontend has no File renderer");
-  }
-  if (BUILD_FORMAT_DELTA && data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
-    return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
-  }
-  if(BUILD_FORMAT_HUDI&&data.targetKind==="hudiTable"&&actions.targetKind==="hudiTable"&&route.file.kind==="hudiTable")return <HudiRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate}/>;
-  if (data.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no File renderer");
-  }
-  if (data.targetKind === "csvFile") {
-    throw new Error("Selected CSV frontend has no File renderer");
-  }
-  return null;
+  throw new Error(`Selected ${data.targetKind} frontend has no File renderer`);
 }
 
 /**
@@ -442,105 +378,6 @@ function FormatFunctionUnavailable({
   );
 }
 
-
-function HudiRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: {
-  session: InspectionSessionBinding;
-  data: HudiInspectorData;
-  actions: HudiInspectorActions;
-  route: HudiTableRoute;
-  tableScroll: number;
-  rememberTableScroll(value: number): void;
-  onNavigate(route: InspectionRoute): void;
-}) {
-    const { formats, t } = useI18n();
-  // Above the Route branches, as each table Route view builds its
-  // picture there: the branches below return early, and a member file draws the
-  // Parquet picture `ParquetStructureView` composes rather than a second one.
-  const asked = hudiQuickLookSubject(route);
-  const picture = useQuickLookPicture({
-    subject: asked && asked.fileReference === undefined ? asked.subject : null,
-    quickLook: data.quickLook,
-    actions,
-    expanded: session.ui.quickLookExpanded,
-    hoverKey: session.ui.quickLookHover,
-  });
-  if (route.page === "overview") return <HudiOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
-  if (route.page !== "active-base-file") return <HudiRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
-  if (!route.within || !data.nested) {
-    return (
-      <HudiActiveBaseFilePage
-        data={data}
-        route={route}
-        onNavigate={onNavigate}
-        onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileRef) : undefined}
-      >
-        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
-      </HudiActiveBaseFilePage>
-    );
-  }
-  const page = route.within;
-  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, quickLook: data.quickLook, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
-  const subjectKey = addressedParquetSubjectKey({ root: "file", file: hudiRoute(route) });
-  if (!subjectKey) return null;
-  const member = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: hudiRoute({ ...route, within }) });
-  // The member file's own declared size, which is the denominator of every row
-  // group inside it. The Instant's File Slice count is not.
-  const memberClaims = hudiMemberClaims({
-    item: data.currentPage?.items.find((item) => (
-      item.kind === "activeBaseFile" && item.fileRef === route.fileRef
-    )) ?? null,
-    formats,
-    t,
-  });
-  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileRef} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(member(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(member({ page: "schema" }))} onOpenRowGroups={() => onNavigate(member({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(member({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(member({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
-  const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
-  const wrapped = scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content;
-  return <HudiActiveBaseFilePage data={data} route={route} onNavigate={onNavigate} onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileRef) : undefined}>{wrapped}</HudiActiveBaseFilePage>;
-}
-function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
-    const { formats, t } = useI18n();
-  // Above the Route branches, as each table Route view builds its
-  // picture there: the branches below return early, and a member file draws the
-  // Parquet picture `ParquetStructureView` composes rather than a second one.
-  const asked = deltaQuickLookSubject(route);
-  const picture = useQuickLookPicture({
-    subject: asked && asked.fileReference === undefined ? asked.subject : null,
-    quickLook: data.quickLook,
-    actions,
-    expanded: session.ui.quickLookExpanded,
-    hoverKey: session.ui.quickLookHover,
-  });
-  if (route.page === "overview") return <DeltaOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
-  if (route.page !== "active-file" && route.page !== "cdf-file") return <DeltaAccountRoutePage data={data} actions={actions} route={route} onNavigate={onNavigate} />;
-  if (!route.within || !data.nested) {
-    return (
-      <DeltaActiveFilePage
-        data={data}
-        route={route}
-        onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileReference) : undefined}
-        onNavigate={onNavigate}
-      >
-        {route.within ? <MemberStructurePendingCard ui={session.ui} t={t} /> : undefined}
-      </DeltaActiveFilePage>
-    );
-  }
-  const page = route.within;
-  const nested: ParquetInspectorData = { targetKind: "parquetFile", overview: null, quickLook: data.quickLook, ...data.nested, preview: data.preview, pageDetail: data.pageDetail, query: data.query };
-  const deltaFileRoute = { root: "file" as const, file: deltaRoute(route) };
-  const subjectKey = addressedParquetSubjectKey(deltaFileRoute);
-  if (!subjectKey) return <DeltaActiveFilePage data={data} route={route} onNavigate={onNavigate} />;
-  const memberRoute = (within: ParquetFileRoute): InspectionRoute => ({ root: "file", file: deltaRoute({ ...route, within }) });
-  const memberClaims = deltaMemberClaims({
-    item: data.currentPage?.items.find((item) => (
-      item.kind === "activeFile" && item.value.fileReference === route.fileReference
-    )) ?? null,
-    formats,
-    t,
-  });
-  const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileReference} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(memberRoute(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
-  const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
-  return <DeltaActiveFilePage data={data} route={route} onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileReference) : undefined} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
-}
 
 /** The column paths a target's query surface exposes, for SQL completion. */
 function queryCompletionFields(data: InspectionSessionBinding["data"]): string[] {

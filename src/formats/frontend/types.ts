@@ -1,34 +1,5 @@
 import type { ReactNode } from "react";
-import type {
-  AvroLevelActions,
-  FileOverview,
-  FileRoute,
-  IcebergLevelActions,
-  InspectionDataPreview,
-  InspectionPageDetailState,
-  InspectionPreviewState,
-  InspectionPreviewScope,
-  InspectionRoute,
-  InspectionSessionBinding,
-  InspectorActions,
-  InspectorData,
-  OrcLevelActions,
-  PaimonLevelActions,
-  ParquetLevelActions,
-  QueryResult,
-  QuickLookRequest,
-  QuickLookState,
-  SharedInspectorActions,
-  SectionKey,
-  TargetKind,
-} from "../../types";
-import type {
-  InspectionSessionMetadataState,
-  InspectionSessionState,
-  InspectorWorkspaceState,
-} from "../../workbench/workspaceState";
-import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
-import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
+import type { dispatchFormatOperation } from "../../api/formatOperation";
 import type {
   InspectionNavigationLabels,
   InspectionNavigationNode,
@@ -41,8 +12,38 @@ import type {
   BreadcrumbItem,
   Translate,
 } from "../../components/workbench/PaneNavigation";
-export type { Translate } from "../../components/workbench/PaneNavigation";
-import type { dispatchFormatOperation } from "../../api/formatOperation";
+import type {
+  AvroLevelActions,
+  DeltaLevelActions,
+  FileOverview,
+  FileRoute,
+  HudiLevelActions,
+  IcebergLevelActions,
+  InspectionDataPreview,
+  InspectionPageDetailState,
+  InspectionPreviewScope,
+  InspectionPreviewState,
+  InspectionRoute,
+  InspectionSessionBinding,
+  InspectorActions,
+  InspectorData,
+  OrcLevelActions,
+  PaimonLevelActions,
+  ParquetLevelActions,
+  QueryResult,
+  QuickLookRequest,
+  QuickLookState,
+  SectionKey,
+  SharedInspectorActions,
+  TargetKind,
+} from "../../types";
+import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
+import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
+import type {
+  InspectionSessionMetadataState,
+  InspectionSessionState,
+  InspectorWorkspaceState,
+} from "../../workbench/workspaceState";
 import type {
   FormatFunctionId,
   ManagedFormatId,
@@ -52,6 +53,7 @@ import type {
   FormatCapabilityDirectory,
   QualifiedFunctionImplementation,
 } from "./directory";
+export type { Translate } from "../../components/workbench/PaneNavigation";
 
 export type {
   AvroFunctionId,
@@ -64,7 +66,7 @@ export type {
   ManagedFormatTargetKind,
   OrcFunctionId,
   PaimonFunctionId,
-  ParquetFunctionId,
+  ParquetFunctionId
 } from "./catalog";
 
 /** A Worker state under which activation may create a bounded host request. */
@@ -326,6 +328,8 @@ export interface FormatSessionIORuntime {
   readonly nextDetailRequestId: () => string;
   readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
   readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
+  /** Hydrate a table-owned Parquet member using its opaque File Reference. */
+  readonly ensurePrivateParquetRoute: (sessionId: string, route: InspectionRoute) => Promise<void>;
   readonly admitPrivateFileReference: (
     sessionId: string,
     fileReference: string | undefined,
@@ -348,6 +352,8 @@ export interface FormatSessionActionBindingInput {
   readonly orcLevelActions: OrcLevelActions;
   readonly avroLevelActions: AvroLevelActions;
   readonly icebergLevelActions: IcebergLevelActions;
+  readonly deltaLevelActions: DeltaLevelActions;
+  readonly hudiLevelActions: HudiLevelActions;
   readonly paimonLevelActions: PaimonLevelActions;
   readonly openTarget: () => Promise<void>;
 }

@@ -22,6 +22,7 @@ const nonAvroFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|
 const nonCsvFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|avro|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonIcebergFormatRoot = /^src\/(?:api\/(?:paimon|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|delta|hudi)\/)/;
 const nonDeltaFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|iceberg|hudi)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|iceberg|hudi)\/)/;
+const nonHudiFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|iceberg|delta)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|iceberg|delta)\/)/;
 // Step 4 still composes these Parquet helpers through shared Workbench code.
 // Keep the allowance exact: the ORC profile must not acquire the standalone
 // Parquet module, generator, or any additional Parquet implementation source.
@@ -68,7 +69,7 @@ const standaloneCsvSources = Object.freeze([
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "delta" | "paimon";
+  format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "delta" | "hudi" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -154,7 +155,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
             ? nonIcebergFormatRoot
             : profile.format === "delta"
               ? nonDeltaFormatRoot
-              : unselectedFormatRoot;
+              : profile.format === "hudi"
+                ? nonHudiFormatRoot
+                : unselectedFormatRoot;
   const unwanted = [...rendered]
     .filter(([source, bytes]) => (
       bytes > 0
@@ -210,8 +213,29 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       : profile.format === "delta"
         ? [
             "src/formats/frontend/delta.ts",
+            "src/formats/frontend/deltaData.ts",
+            "src/formats/frontend/deltaNavigation.ts",
+            "src/formats/frontend/deltaOutline.ts",
+            "src/formats/frontend/deltaBreadcrumbs.ts",
+            "src/formats/frontend/deltaSessionIO.ts",
+            "src/formats/frontend/deltaAccess.ts",
+            "src/components/delta/DeltaFileRouteView.tsx",
             "src/api/deltaDecode.ts",
             "src/components/delta/DeltaStructureViews.tsx",
+            "src/components/parquet/ParquetAccountPages.tsx",
+          ]
+      : profile.format === "hudi"
+        ? [
+            "src/formats/frontend/hudi.ts",
+            "src/formats/frontend/hudiData.ts",
+            "src/formats/frontend/hudiNavigation.ts",
+            "src/formats/frontend/hudiOutline.ts",
+            "src/formats/frontend/hudiBreadcrumbs.ts",
+            "src/formats/frontend/hudiSessionIO.ts",
+            "src/formats/frontend/hudiAccess.ts",
+            "src/api/hudiDecode.ts",
+            "src/components/hudi/HudiFileRouteView.tsx",
+            "src/components/hudi/HudiStructureViews.tsx",
             "src/components/parquet/ParquetAccountPages.tsx",
           ]
       : [
@@ -347,6 +371,13 @@ async function main(): Promise<void> {
     const csvGenerateConfig = join(outputRoot, "csv-generate.json");
     const icebergConfig = join(outputRoot, "iceberg-inspect.json");
     const icebergGenerateConfig = join(outputRoot, "iceberg-generate.json");
+    const deltaConfig = join(outputRoot, "delta-inspect.json");
+    const hudiConfig = join(outputRoot, "hudi-inspect.json");
+    for (const [path, format] of [[deltaConfig, "delta"], [hudiConfig, "hudi"]]) {
+      await writeFile(path, JSON.stringify({
+        schemaVersion: "prisena-build-selection-v1", formats: [format], query: true, generate: [],
+      }));
+    }
     const deltaGenerateConfig = join(outputRoot, "delta-generate.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
@@ -403,6 +434,8 @@ async function main(): Promise<void> {
       generate: ["delta"],
     }));
     const profiles: Profile[] = [
+      { name: "delta-inspect", configPath: deltaConfig, format: "delta", query: true, generate: false },
+      { name: "hudi-inspect", configPath: hudiConfig, format: "hudi", query: true, generate: false },
       {
         name: "default-parquet",
         format: "parquet",

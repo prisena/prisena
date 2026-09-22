@@ -5,8 +5,11 @@
 > and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the
 > current descriptor/route interface into complete typed frontend modules and
 > generated build composition. Source manifests now generate selection,
-> bundled module imports and Welcome/Open registration. The source still has shared format switches in
-> views, state, navigation and I/O. The implemented live directory and native
+> bundled module imports and Welcome/Open registration. All eight selected
+> formats own File render/data/navigation/Outline/Breadcrumb projections;
+> Delta/Hudi also own retained reads and member read plans. Shared typed state,
+> action composition, some policy switches and Paimon/Iceberg host hydration
+> remain in migration. The implemented live directory and native
 > operation behavior described below remain the baseline; the extension
 > acceptance gate has not passed.
 
