@@ -92,34 +92,41 @@ describe("Credential protection presentation", () => {
   test("defaults to master-password setup and keeps secret inputs outside the WebView", () => {
     const markup = renderVault({ state: "uninitialized", mode: null, cleanupRequired: false });
     expect(markup).toContain("Set up protection…");
-    expect(markup).toContain("master password protects all saved connections by default");
-    expect(markup).toContain("Browser Mock");
+    expect(markup).toContain("Vault not set up");
+    expect(markup).toContain('aria-label="Protection settings:');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).not.toContain("Browser Mock");
     expect(markup).not.toContain('type="password"');
     expect(markup).not.toContain("Reset credential vault");
+    expect(markup.match(/<button /g)).toHaveLength(2);
   });
 
   test("warns anyone with the database can decrypt the public-key mode", () => {
     const markup = renderVault({ state: "unlocked", mode: "defaultKey", cleanupRequired: false });
     expect(markup).toContain("Default key · weak protection");
-    expect(markup).toContain("Anyone who obtains the credential database can decrypt and steal its credentials");
+    expect(markup).toContain("Anyone with this database can decrypt its credentials using the public default key");
     expect(markup).toContain("Enable master password…");
     expect(markup).not.toContain("Lock new credential use");
     expect(markup).not.toContain("Master password · protected");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup.match(/<button /g)).toHaveLength(2);
   });
 
-  test("shows soft-lock semantics and the appropriate controls", () => {
+  test("keeps lock status visible while collapsing infrequent protection controls", () => {
     const unlocked = renderVault(master);
     expect(unlocked).toContain("Master password · protected");
-    expect(unlocked).toContain("Lock new credential use");
-    expect(unlocked).toContain("Change master password…");
-    expect(unlocked).toContain("Use public default key…");
-    expect(unlocked).toContain("does not interrupt them");
+    expect(unlocked).toContain(">Unlocked</span>");
+    expect(unlocked).not.toContain("Lock new credential use");
+    expect(unlocked).not.toContain("Change master password…");
+    expect(unlocked).not.toContain("Use public default key…");
+    expect(unlocked.match(/<button /g)).toHaveLength(1);
     const locked = renderVault({ state: "locked", mode: "masterPassword", cleanupRequired: false });
-    expect(locked).toContain("Locked for new credential use");
+    expect(locked).toContain(">Locked</span>");
     expect(locked).toContain("Unlock…");
-    expect(locked).toContain("Reset credential vault…");
+    expect(locked).not.toContain("Reset credential vault…");
     expect(locked).not.toContain("Change master password…");
     expect(locked).not.toContain("Use public default key…");
+    expect(locked.match(/<button /g)).toHaveLength(2);
   });
 
   test("never claims completed protection when cleanup or status is uncertain", () => {

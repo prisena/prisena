@@ -27,6 +27,7 @@ import { CredentialVaultControls, credentialProtectionLabel } from "./Credential
 import { useCredentialVault } from "./useCredentialVault";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "../overlays/DropdownMenu";
 
 
 interface ConnectionsSidebarProps {
@@ -86,27 +87,7 @@ export function ConnectionsSidebar({
           <h2>{t("connections.title")}</h2>
         </div>
         <div className="connections-sidebar__header-actions">
-          <button
-            type="button"
-            aria-label={t("connections.refresh")}
-            title={t("connections.refresh")}
-            disabled={busy !== null}
-            onClick={() => void refresh()}
-          >
-            <WorkbenchIcon name="refresh" />
-          </button>
-          {registry && (
-            <button
-              type="button"
-              aria-label={t("connections.portableSettings")}
-              title={t("connections.portableSettings")}
-              disabled={busy !== null}
-              onClick={() => go({ kind: "settings" })}
-            >
-              <WorkbenchIcon name="more" />
-            </button>
-          )}
-          {registry && (
+          {registry && registry.connections.length > 0 && route.kind === "list" && (
             <button
               type="button"
               aria-label={t("connections.new")}
@@ -117,6 +98,17 @@ export function ConnectionsSidebar({
               <WorkbenchIcon name="add" />
             </button>
           )}
+          <ConnectionsActionMenu label={t("connections.pageActions")} disabled={busy !== null}>
+            <DropdownMenuItem className="connections-action-menu__item" onSelect={() => void refresh()}>
+              {t("connections.refresh")}
+            </DropdownMenuItem>
+            {registry && <>
+              <DropdownMenuSeparator className="connections-action-menu__separator" />
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => go({ kind: "settings" })}>
+                {t("connections.portableSettings")}
+              </DropdownMenuItem>
+            </>}
+          </ConnectionsActionMenu>
         </div>
       </header>
 
@@ -544,7 +536,14 @@ function ConnectionDetail({
     : connection.availability;
   return (
     <div className="connections-sidebar__route">
-      <RouteHeader title={connection.displayName} onBack={onBack} />
+      <RouteHeader title={connection.displayName} onBack={onBack} actions={(
+        <ConnectionsActionMenu label={t("connections.connectionActions")} disabled={busy !== null}>
+          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRename}>{t("connections.rename")}</DropdownMenuItem>
+          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRevoke}>{t("connections.revokePrevious")}</DropdownMenuItem>
+          <DropdownMenuSeparator className="connections-action-menu__separator" />
+          <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={onDelete}>{t("connections.delete")}</DropdownMenuItem>
+        </ConnectionsActionMenu>
+      )} />
       {connection.transport === "httpCleartext" && (
         <div className="connections-sidebar__notice is-warning">
           <strong>{t("connections.cleartextTitle")}</strong>
@@ -553,7 +552,6 @@ function ConnectionDetail({
       )}
       <dl className="connections-sidebar__definition">
         <div><dt>{t("connections.endpoint")}</dt><dd>{endpointLabel(connection.endpoint)}</dd></div>
-        <div><dt>{t("connections.revision")}</dt><dd>{connection.connectionRevision}</dd></div>
         <div><dt>{t("connections.credential")}</dt><dd>{connection.credentialSource.kind === "anonymous"
           ? t("connections.anonymous") : credentialProtectionLabel(vault, t)}</dd></div>
         <div><dt>{t("connections.availability")}</dt><dd>{availability}</dd></div>
@@ -562,11 +560,15 @@ function ConnectionDetail({
         <button type="button" disabled={busy !== null} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
-        <button type="button" disabled={busy !== null} onClick={onRename}>{t("connections.rename")}</button>
         <button type="button" disabled={busy !== null} onClick={onEditAccess}>{t("connections.editAccess")}</button>
-        <button type="button" disabled={busy !== null} onClick={onRevoke}>{t("connections.revokePrevious")}</button>
-        <button type="button" className="is-danger" disabled={busy !== null} onClick={onDelete}>{t("connections.delete")}</button>
       </div>
+
+      <details className="connections-sidebar__technical">
+        <summary>{t("connections.technicalDetails")}</summary>
+        <dl className="connections-sidebar__definition">
+          <div><dt>{t("connections.revision")}</dt><dd>{connection.connectionRevision}</dd></div>
+        </dl>
+      </details>
 
       <div className="connections-sidebar__section-heading">
         <div>
@@ -587,19 +589,21 @@ function ConnectionDetail({
             {connection.transport === "httpCleartext" && <span>HTTP</span>}
           </header>
           {rootChecks[root.mountId] && <p>{rootChecks[root.mountId]}</p>}
-          <div className="connections-sidebar__actions">
+          <div className="connections-sidebar__actions connections-sidebar__mount-actions">
             <button
               type="button"
+              className="is-primary"
               disabled={busy !== null || rootSelectionInFlight}
               onClick={() => onOpenRoot(root.mountId)}
             >
               {canBindRootHere ? t("connections.openHere") : t("connections.openNewWindow")}
             </button>
-            <button type="button" disabled={busy !== null} onClick={() => onCheckRoot(root)}>
-              {busy === `root-check:${root.mountId}` ? t("connections.checking") : t("connections.checkRoot")}
-            </button>
-            <button type="button" disabled={busy !== null} onClick={() => onEditMount(root.mountId)}>{t("connections.edit")}</button>
-            <button type="button" disabled={busy !== null} onClick={() => onForgetMount(root.mountId)}>{t("connections.forget")}</button>
+            <ConnectionsActionMenu label={`${t("connections.pathActions")} · ${root.displayName}`} disabled={busy !== null}>
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
+              <DropdownMenuSeparator className="connections-action-menu__separator" />
+              <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
+            </ConnectionsActionMenu>
           </div>
         </article>
       ))}
@@ -1060,15 +1064,32 @@ function InlineConfirmation({
   );
 }
 
-function RouteHeader({ title, onBack }: { title: string; onBack(): void }) {
+function RouteHeader({ title, onBack, actions }: { title: string; onBack(): void; actions?: React.ReactNode }) {
   const { t } = useI18n();
   return (
-    <header className="connections-sidebar__route-header">
+    <header className={`connections-sidebar__route-header${actions ? " has-actions" : ""}`}>
       <button type="button" aria-label={t("connections.back")} onClick={onBack}>
         <WorkbenchIcon name="arrowLeft" />
       </button>
       <h3>{title}</h3>
+      {actions}
     </header>
+  );
+}
+
+function ConnectionsActionMenu({ label, disabled, children }: {
+  label: string;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu label={label} contentClassName="connections-action-menu" trigger={(
+      <button type="button" className="connections-sidebar__more" aria-label={label} title={label} disabled={disabled}>
+        <WorkbenchIcon name="more" />
+      </button>
+    )}>
+      {children}
+    </DropdownMenu>
   );
 }
 
