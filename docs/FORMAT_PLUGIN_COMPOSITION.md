@@ -1,5 +1,17 @@
 # Format Plugin composition
 
+> **Accepted follow-up, 2026-09-22:**
+> [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+> replaces this document's destination assumptions of one Default Format Worker,
+> one frontend owner per format, shared Run presentation and hidden omitted
+> capability entries. The new destination is complete plugins with distinct
+> plugin/format identities, one process per plugin, explicit unavailable
+> capability entries and frozen bindings across default changes. The
+> [Parquet plugin refactor](PARQUET_PLUGIN_REFACTOR.md) is the current scoped
+> implementation plan. It has not completed its runtime or acceptance gates;
+> the implementation checkpoint and ADR-0150 history below remain evidence of
+> the existing code, not proof of ADR-0151 behavior.
+
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > records the 2026-09-21 decision. This document specifies the destination and
