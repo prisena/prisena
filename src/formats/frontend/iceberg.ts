@@ -1,5 +1,20 @@
-import type { AvroFileRoute, IcebergTableRoute, OrcFileRoute, ParquetFileRoute } from "../../types";
+import { createElement } from "react";
+import type {
+  AvroFileRoute,
+  IcebergInspectorActions,
+  IcebergInspectorData,
+  IcebergTableRoute,
+  InspectionSessionBinding,
+  OrcFileRoute,
+  ParquetFileRoute,
+  ParquetLevels,
+} from "../../types";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { IcebergFileRouteView } from "../../components/iceberg/IcebergFileRouteView";
+import {
+  addressedFileReference,
+  addressedParquetSubjectKey,
+} from "../../workbench/inspectionRoute";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -7,10 +22,22 @@ import {
   projectFormatNativeAction,
   projectedFunction,
   type FormatCapabilities,
+  type FormatFilePresentationInput,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
+  type FormatSessionDataProjectionInput,
   type IcebergFunctionId,
 } from "./types";
+
+const EMPTY_PARQUET_LEVELS: ParquetLevels = {
+  rowGroups: [],
+  rowGroupOffset: 0,
+  rowGroupLimit: 0,
+  rowGroupTotal: 0,
+  columnPaths: {},
+  columnChunks: {},
+  pages: {},
+};
 
 export const ICEBERG_FUNCTION_IDS = Object.freeze([
   "iceberg.recognize",
@@ -137,5 +164,104 @@ export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
       "icebergTable",
       projectedFunction(capabilities, icebergRouteFunction(route.page)),
     );
+  },
+  renderFile(input: FormatFilePresentationInput) {
+    if (
+      input.route.kind !== "icebergTable"
+      || input.session.data.targetKind !== "icebergTable"
+      || input.session.actions.targetKind !== "icebergTable"
+    ) {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg presentation cannot render another format's File Route",
+      );
+    }
+    return createElement(IcebergFileRouteView, {
+      session: input.session as InspectionSessionBinding & {
+        data: IcebergInspectorData;
+        actions: IcebergInspectorActions;
+      },
+      route: input.route.page,
+      tableScroll: input.tableScroll,
+      rememberTableScroll: input.rememberTableScroll,
+      onNavigate: input.onNavigate,
+    });
+  },
+  projectData(input: FormatSessionDataProjectionInput): IcebergInspectorData {
+    if (input.overview.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg data projection cannot own another target kind",
+      );
+    }
+    const page = input.route.root === "file" && input.route.file.kind === "icebergTable"
+      ? input.route.file.page
+      : null;
+    const fileReference = addressedFileReference(input.route);
+    const physical = page?.page === "file-identity" ? page.physical : null;
+    const rawReference = input.session.icebergRevision.activeRawValueRef;
+    return {
+      targetKind: "icebergTable",
+      overview: input.overview,
+      quickLook: input.quickLook,
+      revisionRoot: input.session.icebergRevision.root,
+      revisionRootPending: input.session.icebergRevision.rootPending !== null,
+      revisionRootError: input.session.icebergRevision.rootError,
+      currentPage: input.session.icebergRevision.routePage.committed,
+      currentPagePending: input.session.icebergRevision.routePage.pending,
+      currentPageError: input.session.icebergRevision.routePage.error,
+      outlinePages: input.session.icebergRevision.outlinePages,
+      retainedValue: rawReference
+        ? input.session.icebergRevision.rawValueWindows[rawReference] ?? null
+        : null,
+      retainedValuePending: rawReference !== null
+        && input.session.icebergRevision.rawValuePending?.valueRef === rawReference,
+      retainedValueError: input.session.icebergRevision.rawValueError,
+      nested: fileReference && !physical
+        ? input.metadata.parquetSubjectKey === addressedParquetSubjectKey(input.route)
+          ? {
+              rowGroups: input.metadata.rowGroups,
+              rowGroupOffset: input.metadata.rowGroupOffset,
+              rowGroupLimit: input.metadata.rowGroupLimit,
+              rowGroupTotal: input.metadata.rowGroupTotal,
+              columnPaths: input.metadata.columnPaths,
+              columnChunks: input.metadata.columnChunks,
+              pages: input.metadata.pages,
+            }
+          : EMPTY_PARQUET_LEVELS
+        : null,
+      nestedOrc: fileReference
+        && (physical?.kind === "orcFile" || physical === null)
+        && input.metadata.formatSubjectKey === `file:${fileReference}`
+        ? {
+            fileEvidence: input.metadata.orcFileEvidence,
+            schema: input.metadata.orcSchema,
+            stripes: input.metadata.orcStripes,
+            columns: input.metadata.orcColumns,
+            streams: input.metadata.orcStreams,
+            streamDetails: input.metadata.orcStreamDetails,
+            streamDetail: input.metadata.orcStreamDetail,
+            preview: input.preview,
+            pageDetail: null,
+          }
+        : null,
+      nestedAvro: fileReference
+        && (physical?.kind === "avroFile" || physical === null)
+        && input.metadata.formatSubjectKey === `file:${fileReference}`
+        ? {
+            fileEvidence: input.metadata.avroFileEvidence,
+            header: input.metadata.avroHeader,
+            schema: input.metadata.avroSchema,
+            blocks: input.metadata.avroBlocks,
+            blockDetails: input.metadata.avroBlockDetails,
+            blockDetail: input.metadata.avroBlockDetail,
+            preview: input.preview,
+            pageDetail: null,
+          }
+        : null,
+      preview: input.preview,
+      pageDetail: input.pageDetail,
+      query: input.query,
+    };
   },
 });

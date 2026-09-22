@@ -20,6 +20,7 @@ const nonParquetFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Deco
 const nonOrcFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|avro|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:avro|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonAvroFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|csv|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|csv|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
 const nonCsvFormatRoot = /^src\/(?:api\/(?:paimon|iceberg|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:parquet|orc|avro|paimon|iceberg|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:orc|avro|paimon|iceberg|delta|hudi)\/|components\/parquet\/(?!ByteSampleView\.tsx))/;
+const nonIcebergFormatRoot = /^src\/(?:api\/(?:paimon|delta|hudi)(?:Decode|BrowserFixtures)\.ts|formats\/frontend\/(?:csv|paimon|delta|hudi)[A-Za-z0-9]*\.ts|components\/(?:csv|paimon|delta|hudi)\/)/;
 // Step 4 still composes these Parquet helpers through shared Workbench code.
 // Keep the allowance exact: the ORC profile must not acquire the standalone
 // Parquet module, generator, or any additional Parquet implementation source.
@@ -51,6 +52,9 @@ const standaloneAvroSources = Object.freeze([
   "src/formats/frontend/avroSessionIO.ts",
   "src/components/avro/AvroFileRouteView.tsx",
 ]);
+const icebergPrivateAvroFrontendSources = new Set([
+  "src/formats/frontend/avroBreadcrumbs.ts",
+]);
 const standaloneCsvSources = Object.freeze([
   "src/formats/frontend/csv.ts",
   "src/formats/frontend/csvNavigation.ts",
@@ -63,7 +67,7 @@ const standaloneCsvSources = Object.freeze([
 interface Profile {
   name: string;
   configPath?: string;
-  format: "parquet" | "orc" | "avro" | "csv" | "paimon";
+  format: "parquet" | "orc" | "avro" | "csv" | "iceberg" | "paimon";
   query: boolean;
   generate: boolean;
 }
@@ -145,7 +149,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
         ? nonAvroFormatRoot
         : profile.format === "csv"
           ? nonCsvFormatRoot
-          : unselectedFormatRoot;
+          : profile.format === "iceberg"
+            ? nonIcebergFormatRoot
+            : unselectedFormatRoot;
   const unwanted = [...rendered]
     .filter(([source, bytes]) => (
       bytes > 0
@@ -184,6 +190,16 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
             "src/components/csv/CsvStructureViews.tsx",
             "src/components/csv/quickLookCsv.ts",
           ]
+      : profile.format === "iceberg"
+        ? [
+            "src/formats/frontend/iceberg.ts",
+            "src/api/icebergDecode.ts",
+            "src/components/iceberg/IcebergFileRouteView.tsx",
+            "src/components/iceberg/IcebergStructureViews.tsx",
+            "src/components/parquet/ParquetAccountPages.tsx",
+            "src/components/orc/OrcStructureViews.tsx",
+            "src/components/avro/AvroStructureViews.tsx",
+          ]
       : [
           "src/formats/frontend/paimon.ts",
           "src/formats/frontend/paimonNavigation.ts",
@@ -207,6 +223,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   }
   if (profile.format !== "avro") {
     for (const source of standaloneAvroSources) {
+      if (profile.format === "iceberg" && icebergPrivateAvroFrontendSources.has(source)) {
+        continue;
+      }
       assert.equal(
         rendered.get(source) ?? 0,
         0,
@@ -277,6 +296,7 @@ async function main(): Promise<void> {
     const avroGenerateConfig = join(outputRoot, "avro-generate.json");
     const csvConfig = join(outputRoot, "csv-inspect.json");
     const csvGenerateConfig = join(outputRoot, "csv-generate.json");
+    const icebergConfig = join(outputRoot, "iceberg-inspect.json");
     await writeFile(generateConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v1",
       formats: ["paimon"],
@@ -312,6 +332,12 @@ async function main(): Promise<void> {
       formats: ["csv"],
       query: false,
       generate: ["csv"],
+    }));
+    await writeFile(icebergConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v1",
+      formats: ["iceberg"],
+      query: true,
+      generate: [],
     }));
     const profiles: Profile[] = [
       {
@@ -354,6 +380,13 @@ async function main(): Promise<void> {
         format: "csv",
         query: false,
         generate: true,
+      },
+      {
+        name: "iceberg-inspect",
+        configPath: icebergConfig,
+        format: "iceberg",
+        query: true,
+        generate: false,
       },
       {
         name: "paimon-inspect-only",
