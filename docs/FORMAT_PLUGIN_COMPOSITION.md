@@ -55,7 +55,11 @@
 > full Outline, Breadcrumb, no-structure initialization, typed actions,
 > Section/Quick Access/SQL policy and Generator options are module-owned.
 > Dedicated CSV inspect and generate bundle profiles prove it stays absent
-> from every other selected build.
+> from every other selected build. Iceberg Step 5 has also started: the module
+> owns its complete File renderer and Session-data projection, including its
+> private Parquet/ORC/Avro member presentation. An Iceberg-only profile retains
+> those private readers while excluding every unrelated standalone module.
+> Iceberg navigation, request/action and Generator ownership remain pending.
 
 ## Outcome and scope
 
@@ -449,6 +453,12 @@ generated Generator contribution owns line-ending and quote-style options.
 The CSV-only inspect and generate profiles exclude every other standalone
 format module and writer. This is development-variant evidence only; the
 default application still selects Parquet.
+
+Iceberg's first Step 5 checkpoint moves the whole File presentation and typed
+Session-data projection behind its module without delegating member semantics
+to standalone child modules. The selected Iceberg bundle keeps private
+Parquet/ORC/Avro views and only the shared Avro Breadcrumb vocabulary it uses;
+standalone child frontend entries and unrelated table formats remain absent.
 
 ## Acceptance matrix
 

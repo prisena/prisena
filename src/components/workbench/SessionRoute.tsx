@@ -8,28 +8,17 @@ import {
 import { useI18n } from "../../i18n";
 import {
   BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
-  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PARQUET,
-  BUILD_QUERY, isBuiltInspectionFormat,
+  BUILD_FORMAT_PARQUET, BUILD_QUERY,
 } from "../../buildSelection";
-import { AccountCard } from "../primitives/AccountCard";
 import type {
-  IcebergFileIdentityItem,
   InspectionRoute,
   InspectionSessionBinding,
-  IcebergInspectorActions,
-  IcebergInspectorData,
-  IcebergTableRoute,
   DeltaInspectorActions,
   DeltaInspectorData,
   DeltaTableRoute,
   HudiInspectorActions,
   HudiInspectorData,
   HudiTableRoute,
-  AvroFileEvidence,
-  AvroInspectorData,
-  OrcFileEvidence,
-  OrcFileRoute,
-  OrcInspectorData,
   ParquetFileOverview,
   ParquetFileRoute,
   ParquetInspectorData,
@@ -39,12 +28,10 @@ import type {
 } from "../../types";
 import {
   addressedParquetSubjectKey,
-  icebergRoute,
   deltaRoute,
   hudiRoute,
   inspectionRouteKey,
   overviewFileRoute,
-  routeToParquetLevel,
 } from "../../workbench/inspectionRoute";
 import {
   parquetFilePreviewScope,
@@ -59,13 +46,8 @@ import {
 import { parquetQuickLookRoute } from "../parquet/quickLookParquet";
 import { deltaQuickLookSubject } from "../delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../hudi/quickLookHudi";
-import { icebergQuickLookSubject } from "../iceberg/quickLookIceberg";
 import { useQuickLookPicture } from "../quicklook/useQuickLookPicture";
-import {
-  readCoverage,
-  type AccountClaim,
-  type AccountRead,
-} from "../primitives/accountEvidence";
+import type { AccountClaim } from "../primitives/accountEvidence";
 import {
   QueryEditor,
 } from "../query/QueryViews";
@@ -81,20 +63,6 @@ import {
   RowGroupDetails,
 } from "../parquet/ParquetDetailInspector";
 import { ParquetPageTable } from "../parquet/ParquetPageViews";
-import {
-  OrcStoredPayloadView,
-  OrcStructureView,
-} from "../orc/OrcStructureViews";
-import {
-  AvroStoredPayloadView,
-  AvroStructureView,
-} from "../avro/AvroStructureViews";
-import {
-  IcebergAccountRoutePage,
-  IcebergFileIdentityPage,
-  icebergMemberClaims,
-  IcebergOverviewPage,
-} from "../iceberg/IcebergStructureViews";
 import { DeltaAccountRoutePage, DeltaActiveFilePage, deltaMemberClaims, DeltaOverviewPage } from "../delta/DeltaStructureViews";
 import { HudiActiveBaseFilePage, hudiMemberClaims, HudiOverviewPage, HudiRoutePage } from "../hudi/HudiStructureViews";
 import type { ViewportHeight } from "../table/VirtualTable";
@@ -124,12 +92,10 @@ import {
   type FormatCapabilities,
   type ProjectedFormatFunction,
 } from "../../formats/frontend";
-import {
-  FormatRouteFrame as StructureRoutePage,
-  formatActionIsPresented,
-} from "./FormatRouteFrame";
+import { FormatRouteFrame as StructureRoutePage } from "./FormatRouteFrame";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
+import { MemberStructurePendingCard } from "./MemberStructurePendingCard";
 
 export const SessionRoute = memo(function SessionRoute({
   session,
@@ -261,35 +227,6 @@ function routeHeightMode(route: InspectionRoute): RouteHeightMode {
   return "flow";
 }
 
-/**
- * Which busy tokens are a structure read, so the accounts waiting on one can
- * declare `pending` instead of a bound they never reached.
- *
- * This used to answer a different question — which reads replace the route
- * body — and the answer was every one of them: an in-flight read took the
- * whole page away, identity band and all. That was defensible while a waiting
- * arena could only render an empty table, and wrong from the moment cards
- * began declaring their own coverage, which is why ADR-0075 states that the
- * identity bar and boundary never vanish during hydration. Preview and Query
- * never qualified either way: both own surfaces that report their own
- * progress. `opening` is absent because it is a Workspace state that no
- * Session projection reports — before a Session exists there is no page to put
- * a pending card on, and the Workbench shows its own open-attempt status.
- */
-function structureReadInFlight(
-  busy: InspectionSessionBinding["ui"]["busy"],
-): boolean {
-  switch (busy) {
-    case "row-groups":
-    case "columns":
-    case "pages":
-    case "manifests":
-      return true;
-    default:
-      return false;
-  }
-}
-
 function SessionRouteView({
   session,
   formatCapabilities,
@@ -383,23 +320,8 @@ function SessionRouteView({
   if (data.targetKind === "paimonTable") {
     throw new Error("Selected Paimon frontend has no File renderer");
   }
-  if (
-    BUILD_FORMAT_ICEBERG
-    && data.targetKind === "icebergTable"
-    && actions.targetKind === "icebergTable"
-    && route.file.kind === "icebergTable"
-  ) {
-    return (
-      <IcebergRouteView
-        session={session}
-        data={data}
-        actions={actions}
-        route={route.file.page}
-        tableScroll={tableScroll}
-        rememberTableScroll={rememberTableScroll}
-        onNavigate={onNavigate}
-      />
-    );
+  if (data.targetKind === "icebergTable") {
+    throw new Error("Selected Iceberg frontend has no File renderer");
   }
   if (BUILD_FORMAT_DELTA && data.targetKind === "deltaTable" && actions.targetKind === "deltaTable" && route.file.kind === "deltaTable") {
     return <DeltaRouteView session={session} data={data} actions={actions} route={route.file.page} tableScroll={tableScroll} rememberTableScroll={rememberTableScroll} onNavigate={onNavigate} />;
@@ -531,7 +453,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
   onNavigate(route: InspectionRoute): void;
 }) {
     const { formats, t } = useI18n();
-  // Above the Route branches, for the reason `IcebergRouteView` builds its
+  // Above the Route branches, as each table Route view builds its
   // picture there: the branches below return early, and a member file draws the
   // Parquet picture `ParquetStructureView` composes rather than a second one.
   const asked = hudiQuickLookSubject(route);
@@ -577,7 +499,7 @@ function HudiRouteView({ session, data, actions, route, tableScroll, rememberTab
 }
 function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTableScroll, onNavigate }: { session: InspectionSessionBinding; data: DeltaInspectorData; actions: DeltaInspectorActions; route: DeltaTableRoute; tableScroll: number; rememberTableScroll(value: number): void; onNavigate(route: InspectionRoute): void }) {
     const { formats, t } = useI18n();
-  // Above the Route branches, for the reason `IcebergRouteView` builds its
+  // Above the Route branches, as each table Route view builds its
   // picture there: the branches below return early, and a member file draws the
   // Parquet picture `ParquetStructureView` composes rather than a second one.
   const asked = deltaQuickLookSubject(route);
@@ -618,349 +540,6 @@ function DeltaRouteView({ session, data, actions, route, tableScroll, rememberTa
   const content = <ParquetStructureView hostClaims={memberClaims} data={nested} route={page} actions={actions} ownerKey={session.tab.tabId} subjectKey={subjectKey} fileReference={route.fileReference} quickLookExpanded={session.ui.quickLookExpanded} quickLookHover={session.ui.quickLookHover} onOpenQuickLookIdentity={(identity) => { const level = parquetQuickLookRoute(identity); if (level) onNavigate(memberRoute(level)); }} reads={parquetArenaReads(session.ui, actions, page)} scrollTop={tableScroll} onScrollTopChange={rememberTableScroll} onOpenSchema={() => onNavigate(memberRoute({ page: "schema" }))} onOpenRowGroups={() => onNavigate(memberRoute({ page: "row-groups" }))} onOpenSchemaField={(fieldId) => onNavigate(memberRoute({ page: "schema-field", fieldId }))} onOpenStoredPayload={page.page === "page" ? () => onNavigate(memberRoute({ page: "page-stored-payload", rowGroup: page.rowGroup, column: page.column, parquetPage: page.parquetPage })) : undefined} />;
   const scope = page.page === "page-stored-payload" ? null : parquetFilePreviewScope(page);
   return <DeltaActiveFilePage data={data} route={route} onOpenMember={BUILD_FORMAT_PARQUET ? () => void actions.openMemberAsTarget(route.fileReference) : undefined} onNavigate={onNavigate}>{scope ? <StructureRoutePage scope={scope} ui={session.ui} actions={actions} introspect={page.page === "page" ? { busy: pageDetailIsLoading(data.pageDetail, subjectKey, page.rowGroup, page.column, page.parquetPage), onInvoke: () => void actions.loadParquetPageDetail(page.rowGroup, page.column, page.parquetPage) } : undefined}>{content}</StructureRoutePage> : content}</DeltaActiveFilePage>;
-}
-
-function IcebergRouteView({
-  session,
-  data,
-  actions,
-  route,
-  tableScroll,
-  rememberTableScroll,
-  onNavigate,
-}: {
-  session: InspectionSessionBinding;
-  data: IcebergInspectorData;
-  actions: IcebergInspectorActions;
-  route: IcebergTableRoute;
-  tableScroll: number;
-  rememberTableScroll(value: number): void;
-  onNavigate(route: InspectionRoute): void;
-}) {
-  const { formats, t } = useI18n();
-  // Above the Route branches, because several of them return early and a
-  // picture composed after one would be a hook called conditionally. Only the
-  // table's own subject is built here: a member file draws the Parquet picture
-  // `ParquetStructureView` composes below, and a second host for it would put
-  // two matrices on one page.
-  const asked = icebergQuickLookSubject(route);
-  const picture = useQuickLookPicture({
-    subject: asked && asked.fileReference === undefined ? asked.subject : null,
-    quickLook: data.quickLook,
-    actions,
-    expanded: session.ui.quickLookExpanded,
-    hoverKey: session.ui.quickLookHover,
-    // No drill and no identity label: the contract carries no Iceberg identity,
-    // so no head and no cell of this picture opens an address (ADR-0087).
-  });
-  if (route.page === "overview") {
-    return <IcebergOverviewPage data={data} picture={picture} onNavigate={onNavigate} />;
-  }
-  if (route.page !== "file-identity") {
-    return (
-      <IcebergAccountRoutePage
-        data={data}
-        actions={actions}
-        route={route}
-        onNavigate={onNavigate}
-      />
-    );
-  }
-  const memberRoute = (next: Partial<Extract<IcebergTableRoute, { page: "file-identity" }>>): InspectionRoute => ({
-    root: "file",
-    file: icebergRoute({ ...route, ...next, page: "file-identity" }),
-  });
-  // The member file's own declared totals, which are the denominators of every
-  // physical listing below it. Absent when the identity is outside the retained
-  // window, because a claims band is the wrong place to report an absence.
-  const addressedIdentity = data.currentPage?.kind === "fileIdentities"
-    ? data.currentPage.items.find((item): item is IcebergFileIdentityItem => (
-        item.kind === "fileIdentity" && item.fileIdentityRef === route.identityRef
-      )) ?? null
-    : null;
-  const memberClaims = icebergMemberClaims({ identity: addressedIdentity, formats, t });
-  const inspectMember = route.fileFormat === "orc"
-    ? () => onNavigate(memberRoute({
-        within: null,
-        physical: { kind: "orcFile", page: { page: "overview" } },
-      }))
-    : route.fileFormat === "avro"
-      ? () => onNavigate(memberRoute({
-          within: null,
-          physical: { kind: "avroFile", page: { page: "overview" } },
-        }))
-      : route.fileFormat === "parquet"
-        ? () => onNavigate(memberRoute({
-            within: { page: "row-groups" },
-            physical: null,
-          }))
-        : undefined;
-  if (!route.within && !route.physical) {
-    return (
-      <IcebergFileIdentityPage
-        data={data}
-        route={route}
-        onInspectMember={inspectMember}
-        onOpenMember={route.fileRef && isBuiltInspectionFormat(route.fileFormat ?? "unknown")
-          ? () => void actions.openMemberAsTarget(route.fileRef!)
-          : undefined}
-      />
-    );
-  }
-  if (route.physical?.kind === "orcFile") {
-    const page = route.physical.page;
-    const nested = data.nestedOrc;
-    if (!nested) {
-      return (
-        <IcebergFileIdentityPage data={data} route={route}>
-          <MemberStructurePendingCard ui={session.ui} t={t} />
-        </IcebergFileIdentityPage>
-      );
-    }
-    const orcData: OrcInspectorData & { fileEvidence: OrcFileEvidence | null } = {
-      targetKind: "orcFile",
-      overview: null,
-      quickLook: data.quickLook,
-      ...nested,
-      query: data.query,
-    };
-    if (page.page === "stream-stored-payload") {
-      return <OrcStoredPayloadView data={orcData} stripe={page.stripe} stream={page.stream} />;
-    }
-    // No `read` on the member view below, on purpose. `sessionStructureRead`
-    // answers for the Session's one busy token, which no Iceberg member loader
-    // ever sets — handing it over would make this member claim to be loading
-    // whenever some unrelated read held the token.
-    return (
-      <StructureRoutePage
-        scope={{ kind: "file" }}
-        ui={session.ui}
-        actions={actions}
-        introspect={page.page === "stream"
-          ? {
-              busy: orcData.streamDetail?.loading === true,
-              onInvoke: () => void actions.introspectOrcStream(page.stripe, page.stream),
-            }
-          : undefined}
-      >
-        <OrcStructureView
-          hostClaims={memberClaims}
-          data={orcData}
-          actions={actions}
-          route={page}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-          onOpenSchema={() => onNavigate(memberRoute({
-            within: null,
-            physical: { kind: "orcFile", page: { page: "schema" } },
-          }))}
-          onOpenStripes={() => onNavigate(memberRoute({
-            within: null,
-            physical: { kind: "orcFile", page: { page: "stripes" } },
-          }))}
-          onOpenStoredPayload={page.page === "stream"
-            ? () => onNavigate(memberRoute({
-                within: null,
-                physical: {
-                  kind: "orcFile",
-                  page: {
-                    page: "stream-stored-payload",
-                    stripe: page.stripe,
-                    stream: page.stream,
-                  },
-                },
-              }))
-            : undefined}
-        />
-      </StructureRoutePage>
-    );
-  }
-  if (route.physical?.kind === "avroFile") {
-    const page = route.physical.page;
-    const nested = data.nestedAvro;
-    if (!nested) {
-      return (
-        <IcebergFileIdentityPage data={data} route={route}>
-          <MemberStructurePendingCard ui={session.ui} t={t} />
-        </IcebergFileIdentityPage>
-      );
-    }
-    const avroData: AvroInspectorData & { fileEvidence: AvroFileEvidence | null } = {
-      targetKind: "avroFile",
-      overview: null,
-      quickLook: data.quickLook,
-      ...nested,
-      query: data.query,
-    };
-    if (page.page === "block-stored-payload") {
-      return <AvroStoredPayloadView data={avroData} block={page.block} />;
-    }
-    return (
-      <StructureRoutePage scope={{ kind: "file" }} ui={session.ui} actions={actions}>
-        <AvroStructureView
-          hostClaims={memberClaims}
-          data={avroData}
-          actions={actions}
-          route={page}
-          scrollTop={tableScroll}
-          onScrollTopChange={rememberTableScroll}
-          onOpenSchema={() => onNavigate(memberRoute({
-            within: null,
-            physical: { kind: "avroFile", page: { page: "schema" } },
-          }))}
-          onOpenBlocks={() => onNavigate(memberRoute({
-            within: null,
-            physical: { kind: "avroFile", page: { page: "blocks" } },
-          }))}
-          onOpenStoredPayload={page.page === "block"
-            ? () => onNavigate(memberRoute({
-                within: null,
-                physical: {
-                  kind: "avroFile",
-                  page: { page: "block-stored-payload", block: page.block },
-                },
-              }))
-            : undefined}
-          onSchemaPageChange={actions.loadAvroSchemaPage}
-          onBlockPageChange={actions.loadAvroBlockPage}
-        />
-      </StructureRoutePage>
-    );
-  }
-  const page = route.within;
-  if (!page || !data.nested) {
-    return <IcebergFileIdentityPage data={data} route={route} />;
-  }
-  const nested: ParquetInspectorData = {
-    targetKind: "parquetFile",
-    overview: null,
-    quickLook: data.quickLook,
-    ...data.nested,
-    preview: data.preview,
-    pageDetail: data.pageDetail,
-    query: data.query,
-  };
-  const subjectKey = addressedParquetSubjectKey({
-    root: "file",
-    file: icebergRoute(route),
-  });
-  if (!subjectKey) {
-    return (
-      <IcebergFileIdentityPage data={data} route={route}>
-        <MemberStructurePendingCard ui={session.ui} t={t} />
-      </IcebergFileIdentityPage>
-    );
-  }
-  const previewScope = page.page === "page-stored-payload"
-    ? null
-    : parquetFilePreviewScope(page);
-  const content = (
-    <ParquetStructureView
-      hostClaims={memberClaims}
-      data={nested}
-      route={page}
-      actions={actions}
-      ownerKey={session.tab.tabId}
-      subjectKey={subjectKey}
-      fileReference={route.fileRef ?? undefined}
-      quickLookExpanded={session.ui.quickLookExpanded}
-      quickLookHover={session.ui.quickLookHover}
-      onOpenQuickLookIdentity={(identity) => {
-        const level = parquetQuickLookRoute(identity);
-        if (level) onNavigate(memberRoute({ within: level, physical: null }));
-      }}
-      reads={parquetArenaReads(session.ui, actions, page)}
-      scrollTop={tableScroll}
-      onScrollTopChange={rememberTableScroll}
-      onOpenSchema={() => onNavigate(memberRoute({ within: { page: "schema" }, physical: null }))}
-      onOpenRowGroups={() => onNavigate(memberRoute({ within: { page: "row-groups" }, physical: null }))}
-      onOpenSchemaField={(fieldId) => onNavigate(memberRoute({
-        within: { page: "schema-field", fieldId },
-        physical: null,
-      }))}
-      onOpenStoredPayload={page.page === "page"
-        ? () => onNavigate(routeToParquetLevel({
-            root: "file",
-            file: icebergRoute(route),
-          }, {
-            page: "page-stored-payload",
-            rowGroup: page.rowGroup,
-            column: page.column,
-            parquetPage: page.parquetPage,
-          }))
-        : undefined}
-    />
-  );
-  return previewScope ? (
-    <StructureRoutePage
-      scope={previewScope}
-      ui={session.ui}
-      actions={actions}
-      introspect={page.page === "page"
-        ? {
-            busy: pageDetailIsLoading(
-              data.pageDetail,
-              subjectKey,
-              page.rowGroup,
-              page.column,
-              page.parquetPage,
-            ),
-            onInvoke: () => void actions.loadParquetPageDetail(
-              page.rowGroup,
-              page.column,
-              page.parquetPage,
-            ),
-          }
-        : undefined}
-    >
-      {content}
-    </StructureRoutePage>
-  ) : content;
-}
-
-/**
- * The member file's structure, while the read that would fill it is in flight.
- *
- * A card rather than a bare div, because "still reading" is a coverage state
- * and a page that simply re-rendered its host without one told the reader the
- * member had nothing to show (ADR-0075). Rendered as a child of the format's
- * own file page, so the identity band above it still names the member.
- */
-function MemberStructurePendingCard({
-  ui,
-  t,
-}: {
-  ui: InspectionSessionBinding["ui"];
-  t: ReturnType<typeof useI18n>["t"];
-}) {
-  return (
-    <AccountCard
-      id="member-structure-pending"
-      wide
-      icon="dataFile"
-      tone="data"
-      title={t("route.memberStructureTitle")}
-      bodyKind="none"
-      question={t("route.readingFile")}
-      coverage={readCoverage(sessionStructureRead(ui), { kind: "pending" })}
-    />
-  );
-}
-
-/**
- * What the Session's structure read is doing, for the views whose absences
- * would otherwise all read the same.
- *
- * The Session carries one busy token and one error at a time, so this is one
- * answer per route rather than per arena — which is all ORC and Avro need,
- * since each of their routes reads one window.
- */
-function sessionStructureRead(ui: InspectionSessionBinding["ui"]): AccountRead {
-  if (structureReadInFlight(ui.busy)) return { kind: "reading" };
-  if (ui.error && ui.errorCategory === "metadata") {
-    return { kind: "failed", error: ui.error };
-  }
-  return { kind: "settled" };
 }
 
 /** The column paths a target's query surface exposes, for SQL completion. */

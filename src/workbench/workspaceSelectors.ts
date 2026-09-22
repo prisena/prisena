@@ -299,76 +299,7 @@ export function projectSessionState(
   } else if (session.overview.targetKind === "csvFile") {
     throw new Error("Selected CSV frontend has no Session data projector");
   } else if (session.overview.targetKind === "icebergTable") {
-    const icebergPage = tab.route.root === "file"
-      && tab.route.file.kind === "icebergTable"
-      ? tab.route.file.page
-      : null;
-    const fileReference = addressedFileReference(tab.route);
-    const physical = icebergPage?.page === "file-identity" ? icebergPage.physical : null;
-    const rawReference = session.icebergRevision.activeRawValueRef;
-    data = {
-      targetKind: "icebergTable",
-      overview: session.overview,
-      quickLook,
-      revisionRoot: session.icebergRevision.root,
-      revisionRootPending: session.icebergRevision.rootPending !== null,
-      revisionRootError: session.icebergRevision.rootError,
-      currentPage: session.icebergRevision.routePage.committed,
-      currentPagePending: session.icebergRevision.routePage.pending,
-      currentPageError: session.icebergRevision.routePage.error,
-      outlinePages: session.icebergRevision.outlinePages,
-      retainedValue: rawReference
-        ? session.icebergRevision.rawValueWindows[rawReference] ?? null
-        : null,
-      retainedValuePending: rawReference !== null
-        && session.icebergRevision.rawValuePending?.valueRef === rawReference,
-      retainedValueError: session.icebergRevision.rawValueError,
-      nested: fileReference && !physical
-        ? session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
-          ? {
-              rowGroups: session.metadata.rowGroups,
-              rowGroupOffset: session.metadata.rowGroupOffset,
-              rowGroupLimit: session.metadata.rowGroupLimit,
-              rowGroupTotal: session.metadata.rowGroupTotal,
-              columnPaths: session.metadata.columnPaths,
-              columnChunks: session.metadata.columnChunks,
-              pages: session.metadata.pages,
-            }
-          : EMPTY_PARQUET_LEVELS
-        : null,
-      nestedOrc: fileReference
-        && (physical?.kind === "orcFile" || physical === null)
-        && session.metadata.formatSubjectKey === `file:${fileReference}`
-        ? {
-            fileEvidence: session.metadata.orcFileEvidence,
-            schema: session.metadata.orcSchema,
-            stripes: session.metadata.orcStripes,
-            columns: session.metadata.orcColumns,
-            streams: session.metadata.orcStreams,
-            streamDetails: session.metadata.orcStreamDetails,
-            streamDetail: session.metadata.orcStreamDetail,
-            preview,
-            pageDetail: null,
-          }
-        : null,
-      nestedAvro: fileReference
-        && (physical?.kind === "avroFile" || physical === null)
-        && session.metadata.formatSubjectKey === `file:${fileReference}`
-        ? {
-            fileEvidence: session.metadata.avroFileEvidence,
-            header: session.metadata.avroHeader,
-            schema: session.metadata.avroSchema,
-            blocks: session.metadata.avroBlocks,
-            blockDetails: session.metadata.avroBlockDetails,
-            blockDetail: session.metadata.avroBlockDetail,
-            preview,
-            pageDetail: null,
-          }
-        : null,
-      preview,
-      pageDetail,
-      query,
-    };
+    throw new Error("Selected Iceberg frontend has no Session data projector");
   } else if (session.overview.targetKind === "deltaTable") {
     const fileReference = addressedFileReference(tab.route);
     const rawArtifactRef = tab.route.root === "file"
