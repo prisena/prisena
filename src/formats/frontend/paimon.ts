@@ -23,6 +23,10 @@ import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView
 import { projectPaimonNavigation } from "./paimonNavigation";
 import { projectPaimonBreadcrumbs } from "./paimonBreadcrumbs";
 import {
+  createPaimonSessionIO,
+  type PaimonSessionIORuntime,
+} from "./paimonSessionIO";
+import {
   paimonOutlineAncestorIds,
   paimonOutlineLoadIsAvailable,
   paimonOutlineRouteAllowsExpansion,
@@ -41,6 +45,7 @@ import {
   type FormatNativeActionProjection,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
+  type FormatSessionIORuntime,
   type PaimonFunctionId,
   type Translate,
 } from "./types";
@@ -718,6 +723,9 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
       targetKind: "paimonTable" as const,
     });
   },
+  createSessionIO: (runtime: FormatSessionIORuntime) => createPaimonSessionIO(
+    runtime as PaimonSessionIORuntime,
+  ),
   projectNavigation: projectPaimonNavigation,
   projectOutline: projectPaimonOutline,
   outlineAncestorIds: paimonOutlineAncestorIds,
