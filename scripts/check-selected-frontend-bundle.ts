@@ -140,6 +140,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       : [
           "src/formats/frontend/paimon.ts",
           "src/formats/frontend/paimonNavigation.ts",
+          "src/formats/frontend/paimonOutline.ts",
           "src/api/paimonDecode.ts",
           "src/components/paimon/PaimonFileRouteView.tsx",
           "src/components/paimon/PaimonStructureViews.tsx",
