@@ -1226,6 +1226,13 @@ function routeForSection(
   section: SectionKey,
 ): InspectionRoute {
   if (section === "query") return { root: "query" };
+  const moduleRoute = bundledFormatFrontendModule(
+    session.overview.targetKind,
+  ).projectSectionRoute?.(session, route, section);
+  if (moduleRoute) return moduleRoute;
+  if (session.overview.targetKind === "avroFile") {
+    throw new Error("Selected Avro frontend has no Section navigation projection");
+  }
   // A section is a destination inside the target that is open. Building a
   // Parquet Route here for a Paimon Session would navigate it out of its own
   // target, which is the failure this whole seam exists to prevent.
@@ -1248,13 +1255,6 @@ function routeForSection(
       return { root: "file", file: orcRoute({ page: "stripes" }) };
     }
     return { root: "file", file: orcRoute({ page: "overview" }) };
-  }
-  if (session.overview.targetKind === "avroFile") {
-    if (section === "schema") return { root: "file", file: avroRoute({ page: "schema" }) };
-    if (section === "row-groups" || section === "columns") {
-      return { root: "file", file: avroRoute({ page: "blocks" }) };
-    }
-    return { root: "file", file: avroRoute({ page: "overview" }) };
   }
   if (session.overview.targetKind === "csvFile") {
     return {

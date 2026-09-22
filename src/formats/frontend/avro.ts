@@ -4,11 +4,21 @@ import type {
   AvroInspectorData,
   FileOverview,
   FileRoute,
+  InspectionRoute,
+  InspectionSessionBinding,
+  InspectorData,
+  SectionKey,
 } from "../../types";
 import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { AvroFileRouteView } from "../../components/avro/AvroFileRouteView";
-import { avroQuickLookSubject } from "../../components/avro/quickLookAvro";
+import {
+  avroQuickLookOutlineIds,
+  avroQuickLookSubject,
+} from "../../components/avro/quickLookAvro";
+import { drawnQuickLookAccount } from "../../components/quicklook/drawnQuickLookAccount";
+import { avroRoute } from "../../workbench/inspectionRoute";
+import type { InspectionSessionState } from "../../workbench/workspaceState";
 import { projectAvroNavigation } from "./avroNavigation";
 import { projectAvroBreadcrumbs } from "./avroBreadcrumbs";
 import {
@@ -47,6 +57,8 @@ export const AVRO_FUNCTION_IDS = Object.freeze([
   "avro.query",
   "avro.generate",
 ] satisfies readonly AvroFunctionId[]);
+
+const NO_AVRO_QUICK_LOOK_OUTLINE_IDS: ReadonlyMap<string, string> = new Map();
 
 /** The one Function that owns each standalone Avro Route. */
 export function avroRouteFunction(route: AvroFileRoute): AvroFunctionId {
@@ -237,6 +249,53 @@ export const avroFrontendModule: FormatFrontendModule = Object.freeze({
       );
     }
     return "SELECT\n  *\nFROM data";
+  },
+  projectSectionRoute(
+    session: InspectionSessionState,
+    _route: InspectionRoute,
+    section: SectionKey,
+  ): InspectionRoute {
+    if (session.overview.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro Section navigation cannot use another target kind",
+      );
+    }
+    const page = section === "schema"
+      ? { page: "schema" as const }
+      : section === "row-groups" || section === "columns"
+        ? { page: "blocks" as const }
+        : { page: "overview" as const };
+    return { root: "file", file: avroRoute(page) };
+  },
+  queryCompletionFields(data: InspectorData): readonly string[] {
+    if (data.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro SQL completion cannot use another target kind",
+      );
+    }
+    return [];
+  },
+  projectQuickLookOutlineIds(
+    session: InspectionSessionBinding,
+  ): ReadonlyMap<string, string> {
+    if (session.data.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro Quick Look Outline cannot use another target kind",
+      );
+    }
+    if (session.route.root !== "file" || session.route.file.kind !== "avroFile") {
+      return NO_AVRO_QUICK_LOOK_OUTLINE_IDS;
+    }
+    const subject = avroQuickLookSubject(session.route.file.page);
+    const account = subject === null
+      ? null
+      : drawnQuickLookAccount(session, subject);
+    return account === null
+      ? NO_AVRO_QUICK_LOOK_OUTLINE_IDS
+      : avroQuickLookOutlineIds(account);
   },
   projectNavigation: projectAvroNavigation,
   projectOutline: projectAvroOutline,

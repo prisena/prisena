@@ -102,6 +102,12 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.bindActions !== undefined && typeof moduleValue.bindActions !== "function")
       || (moduleValue.routeLabel !== undefined && typeof moduleValue.routeLabel !== "function")
       || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
+      || (moduleValue.projectSectionRoute !== undefined
+        && typeof moduleValue.projectSectionRoute !== "function")
+      || (moduleValue.queryCompletionFields !== undefined
+        && typeof moduleValue.queryCompletionFields !== "function")
+      || (moduleValue.projectQuickLookOutlineIds !== undefined
+        && typeof moduleValue.projectQuickLookOutlineIds !== "function")
       || (moduleValue.projectNavigation !== undefined
         && typeof moduleValue.projectNavigation !== "function")
       || (moduleValue.projectOutline !== undefined && typeof moduleValue.projectOutline !== "function")
@@ -196,6 +202,9 @@ export function validateFormatFrontendRegistry(
       bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
       defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],
+      projectSectionRoute: moduleValue.projectSectionRoute as FormatFrontendModule["projectSectionRoute"],
+      queryCompletionFields: moduleValue.queryCompletionFields as FormatFrontendModule["queryCompletionFields"],
+      projectQuickLookOutlineIds: moduleValue.projectQuickLookOutlineIds as FormatFrontendModule["projectQuickLookOutlineIds"],
       projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
       projectOutline: moduleValue.projectOutline as FormatFrontendModule["projectOutline"],
       outlineAncestorIds: moduleValue.outlineAncestorIds as FormatFrontendModule["outlineAncestorIds"],

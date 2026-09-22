@@ -6,25 +6,17 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { quickLookKey } from "../../api/quickLookDecode";
-import { BUILD_FORMAT_AVRO, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
-import { quickLookFilteredSubject } from "../quicklook/quickLookModel";
+import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import { useI18n } from "../../i18n";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
-  QuickLookAccount,
-  QuickLookSubject,
 } from "../../types";
 import {
   addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
 } from "../../workbench/inspectionRoute";
-import {
-  avroQuickLookOutlineIds,
-  avroQuickLookSubject,
-} from "../avro/quickLookAvro";
 import { DELTA_QUICK_LOOK_OUTLINE_IDS } from "../delta/quickLookDelta";
 import { HUDI_QUICK_LOOK_OUTLINE_IDS } from "../hudi/quickLookHudi";
 import { ICEBERG_QUICK_LOOK_OUTLINE_IDS } from "../iceberg/quickLookIceberg";
@@ -62,7 +54,11 @@ import {
   toggleInspectionOutlineDisclosure,
   type InspectionOutlineDisclosureState,
 } from "../../workbench/outlineDisclosureState";
-import { useFormatCapabilities } from "../../formats/frontend";
+import {
+  bundledFormatFrontendModule,
+  useFormatCapabilities,
+} from "../../formats/frontend";
+import { drawnQuickLookAccount } from "../quicklook/drawnQuickLookAccount";
 
 export type InspectionSessionOutlineLabels = InspectionNavigationLabels;
 
@@ -345,10 +341,6 @@ export function loadInspectionOutlineRow(
     }
     return;
   }
-  if (
-    session.actions.targetKind === "avroFile"
-    || session.actions.targetKind === "csvFile"
-  ) return;
   if (session.actions.targetKind === "icebergTable") {
     if (load.kind === "icebergAccount") {
       return session.actions.loadRevisionPage(load.request, "outline");
@@ -374,6 +366,7 @@ export function loadInspectionOutlineRow(
   }
   if(session.actions.targetKind==="hudiTable"){if(load.kind==="hudiAccount")return session.actions.loadRevisionPage(load.request,"outline");if(load.kind==="parquetColumnChunks")return session.actions.loadColumnChunkPage(load.rowGroup,load.offset,"outline");if(load.kind==="parquetPages")return session.actions.loadParquetPagePage(load.rowGroup,load.column,load.offset,"outline");return}
   if (load.kind === "parquetColumnChunks") {
+    if (!("loadColumnChunkPage" in session.actions)) return;
     return session.actions.loadColumnChunkPage(
       load.rowGroup,
       load.offset,
@@ -381,6 +374,7 @@ export function loadInspectionOutlineRow(
     );
   }
   if (load.kind === "parquetPages") {
+    if (!("loadParquetPagePage" in session.actions)) return;
     return session.actions.loadParquetPagePage(
       load.rowGroup,
       load.column,
@@ -432,44 +426,6 @@ export function projectQuickLookOutlineRing(
 const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
 
 /**
- * The account a page is actually drawing, of the two a subject has.
- *
- * The ring maps the picture's own node keys to Outline ids, and a folded head
- * and the members it stands for do not share a key — so an Outline that read
- * the folded account while the reader is looking at the un-elided one would
- * ring nothing at all. The Tab's remembered choice decides, exactly as the card
- * decides (ADR-0087, Phase 7), and a refused `all` leaves the folded picture
- * standing here too.
- */
-function drawnQuickLookAccount(
-  session: InspectionSessionBinding,
-  routeSubject: QuickLookSubject,
-  fileReference?: string,
-): QuickLookAccount | null {
-  const accounts = session.data.quickLook;
-  // A narrowed picture is a picture of a different SUBJECT (Phase 13, V4), and
-  // the ring maps the nodes of the account a page is actually drawing: an
-  // Outline that read the whole target's account while the reader is looking at
-  // three partitions of it would ring rows that are not on screen.
-  const subject = quickLookFilteredSubject(
-    routeSubject,
-    session.ui.quickLookRowFilter[
-      quickLookKey({ subject: routeSubject, detail: "folded" }, fileReference)
-    ],
-  );
-  const foldedKey = quickLookKey({ subject, detail: "folded" }, fileReference);
-  const all = accounts[quickLookKey({ subject, detail: "all" }, fileReference)]?.data ?? null;
-  if (
-    session.ui.quickLookExpanded.includes(foldedKey)
-    && all !== null
-    && all.coverage.kind !== "notRetained"
-  ) {
-    return all;
-  }
-  return accounts[foldedKey]?.data ?? null;
-}
-
-/**
  * The account this Route's page drew, walked by its own format's adapter.
  *
  * Dispatched on the Route rather than on the Session's target kind, because a
@@ -483,6 +439,13 @@ function quickLookOutlineIdByNode(
   session: InspectionSessionBinding,
 ): ReadonlyMap<string, string> {
   const route = session.route;
+  const moduleIds = bundledFormatFrontendModule(
+    session.data.targetKind,
+  ).projectQuickLookOutlineIds?.(session);
+  if (moduleIds !== undefined) return moduleIds;
+  if (session.data.targetKind === "avroFile") {
+    throw new Error("Selected Avro frontend has no Quick Look Outline projection");
+  }
   if (BUILD_FORMAT_PAIMON && route.root === "file" && route.file.kind === "paimonTable") {
     const asked = paimonQuickLookSubject(route.file.page);
     // A member's picture is Parquet's, and its ids are qualified elsewhere.
@@ -498,7 +461,7 @@ function quickLookOutlineIdByNode(
       ? NO_QUICK_LOOK_RING
       : paimonQuickLookOutlineIds(account, route, filePage, retainedPages);
   }
-  // A standalone ORC or Avro Session, whose Outline ids are unqualified. A
+  // A standalone ORC Session, whose Outline ids are unqualified. A
   // member file's Outline prefixes the same coordinates with the identity that
   // owns them, so the branches below deliberately do not answer for one: the
   // ring would name ids that Outline never mints.
@@ -506,11 +469,6 @@ function quickLookOutlineIdByNode(
     const subject = orcQuickLookSubject(route.file.page);
     const account = subject === null ? null : drawnQuickLookAccount(session, subject);
     return account === null ? NO_QUICK_LOOK_RING : orcQuickLookOutlineIds(account);
-  }
-  if (BUILD_FORMAT_AVRO && route.root === "file" && route.file.kind === "avroFile") {
-    const subject = avroQuickLookSubject(route.file.page);
-    const account = subject === null ? null : drawnQuickLookAccount(session, subject);
-    return account === null ? NO_QUICK_LOOK_RING : avroQuickLookOutlineIds(account);
   }
   // Iceberg, Delta and Hudi answer nothing, and answer it here rather than by
   // falling through: their own pictures carry no identity at all (the contract

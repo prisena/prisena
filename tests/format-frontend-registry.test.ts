@@ -38,7 +38,15 @@ import {
   type FormatFunctionId,
   type PaimonFunctionId,
 } from "../src/formats/frontend";
-import type { FileRoute, PaimonDataFileFormat, PaimonTableRoute, ParquetFileRoute } from "../src/types";
+import type {
+  FileRoute,
+  InspectorData,
+  PaimonDataFileFormat,
+  PaimonTableRoute,
+  ParquetFileRoute,
+} from "../src/types";
+import type { InspectionSessionState } from "../src/workbench/workspaceState";
+import { mockAvroOverview } from "../src/api/formatBrowserFixtures";
 import { directoryWire, workerWire } from "./formatCapabilityFixtures";
 
 const complete = createCompleteFormatFrontendsForTest();
@@ -165,6 +173,9 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("avroFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").defaultQuery).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectSectionRoute).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").queryCompletionFields).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectQuickLookOutlineIds).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectOutline).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").outlineAncestorIds).toBeFunction();
@@ -237,6 +248,9 @@ describe("format frontend registry", () => {
       "bindActions",
       "routeLabel",
       "defaultQuery",
+      "projectSectionRoute",
+      "queryCompletionFields",
+      "projectQuickLookOutlineIds",
       "projectNavigation",
       "projectOutline",
       "outlineAncestorIds",
@@ -340,6 +354,25 @@ describe("format frontend registry", () => {
       .toBe("unsupportedTargetKind");
     expect(errorCode(() => parquetFrontendModule.projectRoute({ kind: "orcFile", page: { page: "overview" } }, complete)))
       .toBe("routeTargetMismatch");
+  });
+
+  test("keeps standalone Avro Section and SQL completion policy inside its module", () => {
+    const module = bundledFormatFrontendModule("avroFile");
+    const route = {
+      root: "file" as const,
+      file: { kind: "avroFile" as const, page: { page: "overview" as const } },
+    };
+    const session = { overview: mockAvroOverview } as InspectionSessionState;
+    expect(module.projectSectionRoute?.(session, route, "schema")).toEqual({
+      root: "file",
+      file: { kind: "avroFile", page: { page: "schema" } },
+    });
+    expect(module.projectSectionRoute?.(session, route, "columns")).toEqual({
+      root: "file",
+      file: { kind: "avroFile", page: { page: "blocks" } },
+    });
+    expect(module.queryCompletionFields?.({ targetKind: "avroFile" } as InspectorData))
+      .toEqual([]);
   });
 
   test("owns Paimon account and child-request capability mappings in one module", () => {

@@ -45,7 +45,12 @@
 > initial SQL draft are module-owned too. A generated Avro Generator entry now
 > owns its defaults, fields, labels, note and validation, and an Avro generate
 > profile proves it is present only when selected. The remaining
-> shared/private-child cleanup remains Step 5 work.
+> standalone policies for Section routing, SQL completion and Quick Look to
+> Outline mapping are module-owned too; shared Breadcrumb-root and Physical
+> entries logic no longer enumerate Avro. Remaining Avro conditions are
+> explicit missing-hook failures, generated/static composition, or
+> table-owned private-child adapters. Broader shared/private-child cleanup
+> remains Step 5 work.
 
 ## Outcome and scope
 
@@ -427,8 +432,11 @@ Detail each stop before native I/O when their Function is not requestable;
 Quick Access labels, Tool admission and the default Query draft also come from
 the module. Paimon and Iceberg retain their separately admitted private Avro
 child paths. Avro's generated Generator contribution now owns its complete
-option surface and is checked in a separate selected build; remaining shared
-child and presentation switches have not moved yet.
+option surface and is checked in a separate selected build. Its module now
+also maps legacy Sections, SQL completion and Quick Look nodes to Outline ids.
+The generic Breadcrumb root and Physical entries checks no longer name Avro;
+the remaining occurrences either fail closed when a required hook is absent,
+compose the selected module, or belong to a table's private child adapter.
 
 ## Acceptance matrix
 
