@@ -56,7 +56,6 @@ import {
   addressedOrcSubjectKey,
   addressedParquetPage,
   avroRoute,
-  csvRoute,
   icebergRoute,
   deltaRoute,
   hudiRoute,
@@ -816,10 +815,7 @@ export function App() {
       throw new Error("Selected Avro frontend has no action binding");
     }
     if (targetKind === "csvFile") {
-      return {
-        targetKind,
-        ...shared,
-      };
+      throw new Error("Selected CSV frontend has no action binding");
     }
     if (targetKind === "icebergTable") {
       const navigatePhysical = (
@@ -1255,12 +1251,6 @@ function routeForSection(
       return { root: "file", file: orcRoute({ page: "stripes" }) };
     }
     return { root: "file", file: orcRoute({ page: "overview" }) };
-  }
-  if (session.overview.targetKind === "csvFile") {
-    return {
-      root: "file",
-      file: csvRoute({ page: section === "overview" ? "overview" : "contract" }),
-    };
   }
   switch (section) {
     case "overview":

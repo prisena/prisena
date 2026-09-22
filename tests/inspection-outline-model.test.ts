@@ -16,6 +16,7 @@ import {
   mockAvroHeader,
   mockAvroOverview,
   mockAvroSchema,
+  mockCsvOverview,
 } from "../src/api/formatBrowserFixtures";
 import type {
   InspectionRoute,
@@ -155,6 +156,7 @@ const labels: InspectionNavigationLabels = {
   avroHeader: "Header",
   avroBlocks: "Data Blocks",
   avroBlock: (block) => `Data Block ${block}`,
+  csvContract: "CSV read contract",
   iceberg: {
     boundSnapshot: "Bound Snapshot",
     schema: "Selected Schema",
@@ -314,6 +316,28 @@ function avroSession(page: unknown): InspectionSessionBinding {
       query: null,
     },
     actions: { ...base.actions, targetKind: "avroFile" } as InspectionSessionBinding["actions"],
+  };
+}
+
+function csvSession(page: "overview" | "contract"): InspectionSessionBinding {
+  const route: InspectionRoute = {
+    root: "file",
+    file: { kind: "csvFile", page: { page } },
+  };
+  const base = session();
+  return {
+    ...base,
+    tab: { ...base.tab, targetKind: "csvFile", route } as InspectionSessionBinding["tab"],
+    route,
+    data: {
+      targetKind: "csvFile",
+      overview: mockCsvOverview,
+      quickLook: {},
+      preview: null,
+      pageDetail: null,
+      query: null,
+    },
+    actions: { ...base.actions, targetKind: "csvFile" } as InspectionSessionBinding["actions"],
   };
 }
 
@@ -1483,5 +1507,37 @@ describe("Outline disclosure ownership and accessibility", () => {
     expect(inspectionOutlineAncestorIds(
       avroSession({ page: "block-stored-payload", block: 3 }),
     )).toEqual(["file", "avro-blocks", "avro-block:3"]);
+  });
+
+  test("projects and capability-filters the complete standalone CSV tree", () => {
+    const complete = projectInspectionOutline(
+      csvSession("contract"),
+      labels,
+      new Set(["file"]),
+    );
+    expect(complete.map((row) => row.id)).toEqual([
+      "file",
+      "csv-contract",
+      "revision",
+      "query",
+    ]);
+    expect(complete.find((row) => row.id === "csv-contract")).toMatchObject({
+      label: "CSV read contract",
+      current: true,
+    });
+    expect(inspectionOutlineAncestorIds(csvSession("contract"))).toEqual(["file"]);
+
+    const reduced = createReducedFormatFrontendsForTest({
+      declared: ["csv.recognize", "csv.open"],
+    });
+    const navigation = projectInspectionNavigation(csvSession("overview"), labels, reduced);
+    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
+    expect(navigation[0]?.children).toEqual([]);
+    expect(projectInspectionOutline(
+      csvSession("overview"),
+      labels,
+      new Set(["file"]),
+      reduced,
+    ).map((row) => row.id)).toEqual(["file", "revision"]);
   });
 });

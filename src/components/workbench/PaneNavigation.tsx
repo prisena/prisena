@@ -1007,8 +1007,7 @@ function breadcrumbItems(
     throw new Error("Selected Avro frontend has no Breadcrumb projection");
   }
   if (session.data.targetKind === "csvFile") {
-    if (route.file.kind !== "csvFile" || route.file.page.page === "overview") return items;
-    return [...items, { key: "csv-contract", label: t("csv.readContract"), tone: "schema" }];
+    throw new Error("Selected CSV frontend has no Breadcrumb projection");
   }
   return items;
 }

@@ -731,7 +731,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     throw new Error("Selected Avro frontend has no Quick Access route labels");
   }
   if (route.file.kind === "csvFile") {
-    return route.file.page.page === "overview" ? t("nav.overview") : "Read Contract";
+    throw new Error("Selected CSV frontend has no Quick Access route labels");
   }
   if (BUILD_FORMAT_ICEBERG && route.file.kind === "icebergTable") {
     const page = route.file.page;

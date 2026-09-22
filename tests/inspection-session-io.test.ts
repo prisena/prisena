@@ -1980,6 +1980,36 @@ describe("Inspection Session Avro structure and Block Detail", () => {
   });
 });
 
+describe("Inspection Session CSV module I/O", () => {
+  test("stops standalone Quick Look and Preview before unselected native I/O", async () => {
+    const route: InspectionRoute = {
+      root: "file",
+      file: csvRoute({ page: "overview" }),
+    };
+    const formatFunctions = createReducedFormatFrontendsForTest({
+      declared: ["csv.recognize", "csv.open"],
+    });
+    const harness = createHarness(csvSeed(route), formatFunctions);
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount");
+    const previewSpy = spyOn(inspectorApi, "previewCsvData");
+    try {
+      await harness.io.initializeSession("session-csv-io", route);
+      await harness.io.loadPreview(
+        "session-csv-io",
+        "session-csv-io",
+        { kind: "file" },
+        0,
+      );
+      expect(quickLookSpy).not.toHaveBeenCalled();
+      expect(previewSpy).not.toHaveBeenCalled();
+      expect(getSessionTabState(harness.state, "session-csv-io")?.preview).toBeNull();
+    } finally {
+      quickLookSpy.mockRestore();
+      previewSpy.mockRestore();
+    }
+  });
+});
+
 /**
  * The picture the Route asks for, before the page ever mounts (ADR-0087).
  *

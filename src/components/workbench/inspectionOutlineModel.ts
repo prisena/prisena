@@ -155,13 +155,6 @@ export function projectInspectionOutline(
     return rows;
   }
 
-  if (session.data.targetKind === "csvFile") {
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
-      appendNavigationNode(node, 0, expandedIds, append);
-    }
-    return rows;
-  }
-
   if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
     for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
       appendCurrentIcebergNavigationNode(
@@ -195,6 +188,7 @@ export function projectInspectionOutline(
     session.data.targetKind === "parquetFile"
     || session.data.targetKind === "orcFile"
     || session.data.targetKind === "avroFile"
+    || session.data.targetKind === "csvFile"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
@@ -354,10 +348,6 @@ export function inspectionOutlineAncestorIds(
   if (session.tab.kind === "run") {
     return session.route.root === "run" ? ["run"] : [];
   }
-  if (session.data.targetKind === "csvFile") {
-    if (session.route.root !== "file" || session.route.file.kind !== "csvFile") return [];
-    return session.route.file.page.page === "overview" ? [] : ["file"];
-  }
   if (BUILD_FORMAT_ICEBERG && session.data.targetKind === "icebergTable") {
     if (session.route.root !== "file" || session.route.file.kind !== "icebergTable") return [];
     return icebergStableAncestorIds(session.route.file.page);
@@ -378,6 +368,7 @@ export function inspectionOutlineAncestorIds(
     session.data.targetKind === "parquetFile"
     || session.data.targetKind === "orcFile"
     || session.data.targetKind === "avroFile"
+    || session.data.targetKind === "csvFile"
     || session.data.targetKind === "paimonTable"
   ) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);

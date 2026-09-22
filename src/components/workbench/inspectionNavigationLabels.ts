@@ -109,6 +109,7 @@ export function inspectionNavigationLabels(
     avroHeader: t("avro.header"),
     avroBlocks: t("avro.dataBlocks"),
     avroBlock: (block) => t("avro.blockLabel", { block }),
+    csvContract: t("csv.readContract"),
     iceberg: {
       boundSnapshot: t("iceberg.boundSnapshotTitle"),
       schema: t("iceberg.schemaTitle"),

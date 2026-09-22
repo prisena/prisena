@@ -50,7 +50,12 @@
 > entries logic no longer enumerate Avro. Remaining Avro conditions are
 > explicit missing-hook failures, generated/static composition, or
 > table-owned private-child adapters. Broader shared/private-child cleanup
-> remains Step 5 work.
+> remains Step 5 work. Standalone CSV now crosses the complete seam as one
+> small module: File rendering, Session data, Preview/Quick Look, navigation,
+> full Outline, Breadcrumb, no-structure initialization, typed actions,
+> Section/Quick Access/SQL policy and Generator options are module-owned.
+> Dedicated CSV inspect and generate bundle profiles prove it stays absent
+> from every other selected build.
 
 ## Outcome and scope
 
@@ -437,6 +442,13 @@ also maps legacy Sections, SQL completion and Quick Look nodes to Outline ids.
 The generic Breadcrumb root and Physical entries checks no longer name Avro;
 the remaining occurrences either fail closed when a required hook is absent,
 compose the selected module, or belong to a table's private child adapter.
+
+CSV then completes the same Step 5 ownership set without a table-child seam.
+Its module owns both File pages and every standalone policy surface, while its
+generated Generator contribution owns line-ending and quote-style options.
+The CSV-only inspect and generate profiles exclude every other standalone
+format module and writer. This is development-variant evidence only; the
+default application still selects Parquet.
 
 ## Acceptance matrix
 
