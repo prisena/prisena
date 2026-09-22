@@ -415,10 +415,25 @@ impl FormatWorkerRegistry {
             ));
         }
         let binding = WorkerPresentationBinding {
-            worker_group_id: worker_group_id.clone(),
+            worker_group_id,
             entry_reference,
             epoch_reference,
         };
+        let handshake_connection = Arc::clone(&connection);
+        self.register_with_policy_acknowledgement(binding, connection, |revision, settings| {
+            handshake_connection
+                .apply_worker_job_settings(revision, settings)
+                .map(|_| ())
+        })
+    }
+
+    fn register_with_policy_acknowledgement(
+        &self,
+        binding: WorkerPresentationBinding,
+        connection: Arc<WorkerConnection>,
+        acknowledge: impl Fn(u64, WorkerJobSettingsV1) -> Result<(), WorkerConnectionError>,
+    ) -> Result<(), SelectedHostError> {
+        let worker_group_id = binding.worker_group_id.clone();
         let declarations = connection
             .operation_declarations()
             .cloned()
@@ -456,13 +471,25 @@ impl FormatWorkerRegistry {
             let revision = state.policy_revision;
             let settings = state.policy_settings;
             drop(state);
-            connection
-                .apply_worker_job_settings(revision, settings)
-                .map_err(SelectedHostError::from)?;
+            let acknowledgement = acknowledge(revision, settings);
             let state = lock(&self.state)?;
-            if state.policy_revision == revision && state.policy_settings == settings {
-                break state;
+            // A concurrent registration can already have acknowledged a newer
+            // revision. Do not report that obsolete RPC's rejection as failure
+            // of this accepted operation; recheck the current binding instead.
+            if state.policy_revision != revision || state.policy_settings != settings {
+                if connection.is_live() {
+                    continue;
+                }
+                return Err(acknowledgement
+                    .err()
+                    .unwrap_or(WorkerConnectionError::WorkerLost)
+                    .into());
             }
+            acknowledgement.map_err(SelectedHostError::from)?;
+            if !connection.is_live() {
+                return Err(WorkerConnectionError::WorkerLost.into());
+            }
+            break state;
         };
         if let Some(existing) = state.workers.get(&worker_group_id) {
             if Arc::ptr_eq(&existing.connection, &connection) {
@@ -5821,6 +5848,51 @@ mod tests {
             registry.worker_policy_status().unwrap().committed_revision,
             7
         );
+    }
+
+    #[test]
+    fn concurrent_registration_adopts_a_newer_ack_instead_of_failing_the_old_request() {
+        let registry = FormatWorkerRegistry::default();
+        registry
+            .apply_worker_job_settings(6, WorkerJobSettingsV1::default())
+            .unwrap();
+        let (worker, runtime) = connected_worker("worker-policy-interleave", 1);
+        let binding = WorkerPresentationBinding {
+            worker_group_id: "test.parquet.worker".into(),
+            entry_reference: "entry-policy-interleave".into(),
+            epoch_reference: "epoch-policy-interleave".into(),
+        };
+        let first = AtomicBool::new(true);
+        registry
+            .register_with_policy_acknowledgement(
+                binding.clone(),
+                Arc::clone(&worker),
+                |revision, settings| {
+                    assert!(first.swap(false, Ordering::SeqCst));
+                    assert_eq!(revision, 6);
+                    // R1 pauses after reading revision 6. A commit and R2 then finish
+                    // revision 7 on the exact same cold-start connection.
+                    registry.apply_worker_job_settings(7, settings).unwrap();
+                    registry
+                        .register_connection(
+                            binding.worker_group_id.clone(),
+                            binding.entry_reference.clone(),
+                            binding.epoch_reference.clone(),
+                            Arc::clone(&worker),
+                        )
+                        .unwrap();
+                    worker
+                        .apply_worker_job_settings(revision, settings)
+                        .map(|_| ())
+                },
+            )
+            .unwrap();
+        let status = registry.worker_policy_status().unwrap();
+        assert_eq!(status.applied_revision, Some(7));
+        assert_eq!(status.constraint, None);
+        assert!(registry.route("lifecycle.open").is_ok());
+        worker.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
     }
 
     #[test]
