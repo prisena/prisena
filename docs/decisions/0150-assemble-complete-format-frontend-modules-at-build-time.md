@@ -1,69 +1,22 @@
 # ADR-0150: Assemble complete format frontend modules at build time
 
-- **Status:** Accepted design on 2026-09-21. Implementation has started in the
-  working tree: the eight source manifests now generate build selection and
-  frontend registration, shared Open discovery consumes that catalog, and the
-  standalone Parquet File renderer, Session data, Preview/Quick Look,
-  structure/Page Detail I/O, initialization, Outline and Breadcrumb are
-  invoked through the module interface. Action binding, fixed Tool capability,
-  Quick Access route labels and Query draft are module-owned too. A separate
-  generated Parquet Generator entry owns its selected options. Other formats,
-  private table-child migration and the extension gate remain; the standalone
-  Parquet bounded full-Outline is module-owned. The standalone ORC renderer,
-  Session data, Quick Navigation, Breadcrumb, bounded full-Outline,
-  Preview/Quick Look and standalone structure-read plan have begun Step 4
-  through the same seam. Its action binding, Stream Introspect admission/I/O,
-  Physical entries Tool capability, Quick Access labels and initial SQL draft
-  are module-owned too. Paimon's Current Revision and private Parquet/ORC/Avro
-  Session data projection, complete File renderer, dynamic Quick Navigation
-  full bounded/lazy Outline and Breadcrumb projection have also crossed the
-  seam without a universal child evidence DTO. Quick Look admission, Quick
-  Access labels, the logical initial SQL draft and complete typed action
-  binding are module-owned too. Paimon Session I/O now enters only through the
-  module, using a temporary typed adapter over the existing fenced hydration
-  runtime while the internal request implementation remains host-owned. Step 5
-  has started for standalone Avro: its File renderer, Session data,
-  Preview/Quick Look and Block Detail admission, Preview reading, Quick
-  Navigation, bounded full-Outline and Breadcrumb projection are module-owned.
-  An Avro-only bundle profile proves those public presentation sources are
-  selected together, while Paimon-only retains the private Avro structure view
-  without rendering any standalone Avro presentation module. Standalone Avro
-  Session I/O now enters only through the module and gates Header, Schema,
-  Blocks, Quick Look, Preview and Block Detail independently from one live
-  capability snapshot. Typed action binding, Tool admission, Quick Access
-  labels and the initial SQL draft are module-owned too. A generated Avro
-  Generator entry now owns its defaults, fields, labels, note and validation;
-  an Avro generate profile proves it is included only when selected. The
-  module also owns legacy Section routing, SQL completion policy and Quick Look
-  to Outline node mapping. Shared Breadcrumb roots and Physical entries
-  admission no longer enumerate Avro. Remaining Avro conditions are explicit
-  missing-contribution failures, generated/static composition, or table-owned
-  private-child adapters; broader shared/private-child cleanup remains in
-  migration. Standalone CSV has now crossed the same complete frontend seam in
-  one pass: File rendering, Session data, Preview/Quick Look, navigation,
-  Outline, Breadcrumb, no-structure Session initialization, typed actions,
-  Section/Quick Access/SQL policy and its Generator contribution are
-  module-owned. Separate CSV inspect and generate profiles prove exclusion from
-  every other selected build. CSV remains a development format and is not in
-  the default product selection. Iceberg Step 5 has started: its complete File
-  renderer and Session-data projection, including private Parquet/ORC/Avro
-  members, are module-owned. An Iceberg-only inspection profile proves the
-  standalone module is selected with the three private readers while every
-  unrelated standalone format remains absent. Its dynamic Quick Navigation,
-  capability-gated lazy full Outline, ancestor expansion and Breadcrumb paths
-  now cross the module seam too. Session I/O has one module entry through a
-  temporary typed adapter over the existing revision/member-fenced host
-  runtime; typed actions, table/member Quick Look, private child Preview and
-  Introspect admission, Quick Access, Section and SQL policy are module-owned.
-  A generated Iceberg Generator contribution owns `dataFileRows` and its
-  private `parquet.*` writer options through a non-registering shared helper;
-  an Iceberg generate profile proves the private writer is present while the
-  standalone Parquet Generator contribution is absent. Narrowing the temporary
-  host adapter remains in migration. Delta now has the matching generated
-  writer contribution over the same non-registering helper; a Delta
-  generate-only profile likewise proves its private writer options are present
-  while the standalone Parquet Generator contribution and unrelated format
-  modules are absent. Delta frontend ownership remains in migration.
+- **Status:** Accepted design on 2026-09-21; partially implemented. V1 source
+  manifests generate selection, frontend registration and Open presentation.
+  All eight selected formats own File rendering, typed Session data,
+  navigation, full Outline and Breadcrumbs through the module seam. Parquet,
+  ORC, Avro and CSV own standalone read execution. Delta/Hudi own retained
+  root/page/raw requests and route read plans, with the common runtime supplying
+  scoped private Parquet hydration and lifecycle services. Their Preview,
+  Quick Look, Introspect, action binding, Section, Quick Access and SQL policy
+  are module-owned. Paimon and Iceberg still use typed adapters over host-owned
+  hydration. Parquet, Avro, CSV, Iceberg and Delta have generated Generator
+  contributions; table writers reuse private Parquet options without
+  registering the standalone writer. Thirteen selected-bundle profiles include
+  Delta/Hudi-only inspection, private child retention and unrelated standalone
+  exclusion. Shared typed state/action composition, remaining policy switches,
+  Paimon Generator options, native/Browser Mock adapters, native acceptance,
+  unknown-format extension proof and V4 receipts remain incomplete. The
+  Parquet-only default and native authority/lifetime contracts are unchanged.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

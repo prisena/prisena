@@ -1,4 +1,4 @@
-import { workspacePaneIds } from "./editorWindowState";
+import { bundledFormatFrontendModule } from "../formats/frontend";
 import type {
   ColumnChunk,
   GenerationTabBinding,
@@ -10,22 +10,21 @@ import type {
   InspectorData,
   InspectorUiState,
   PaneId,
-  ParquetLevels,
   SectionKey,
   TargetKind,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
-  WorkspaceTabBinding,
+  WorkspaceTabBinding
 } from "../types";
+import { workspacePaneIds } from "./editorWindowState";
 import {
-  addressedFileReference,
   addressedParquetPage,
   addressedParquetSubjectKey,
   icebergRoutePage,
   inspectionRouteKey,
-  paimonRoutePage,
+  paimonRoutePage
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
@@ -35,8 +34,8 @@ import {
   workspaceCollectionKey,
   type GenerationTabState,
   type InspectionMetadataRequest,
-  type InspectionSessionState,
   type InspectionSessionBusy,
+  type InspectionSessionState,
   type InspectionSessionTabState,
   type InspectionTabState,
   type InspectorPaneState,
@@ -44,7 +43,6 @@ import {
   type SessionOpenPlacement,
   type WorkspaceRootState,
 } from "./workspaceState";
-import { bundledFormatFrontendModule } from "../formats/frontend";
 
 export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
@@ -62,16 +60,6 @@ export interface ProjectedWorkspacePane {
   activeSession: ProjectedInspectionSession | null;
   activeGeneration: GenerationTabBinding | null;
 }
-
-const EMPTY_PARQUET_LEVELS: ParquetLevels = {
-  rowGroups: [],
-  rowGroupOffset: 0,
-  rowGroupLimit: 100,
-  rowGroupTotal: 0,
-  columnPaths: {},
-  columnChunks: {},
-  pages: {},
-};
 
 export function resolveWorkspaceEntryPlacement(
   state: InspectorWorkspaceState,
@@ -288,92 +276,10 @@ export function projectSessionState(
     pageDetail,
     query,
   });
-  if (moduleData) {
-    data = moduleData;
-  } else if (session.overview.targetKind === "parquetFile") {
-    throw new Error("Selected Parquet frontend has no Session data projector");
-  } else if (session.overview.targetKind === "orcFile") {
-    throw new Error("Selected ORC frontend has no Session data projector");
-  } else if (session.overview.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no Session data projector");
-  } else if (session.overview.targetKind === "csvFile") {
-    throw new Error("Selected CSV frontend has no Session data projector");
-  } else if (session.overview.targetKind === "icebergTable") {
-    throw new Error("Selected Iceberg frontend has no Session data projector");
-  } else if (session.overview.targetKind === "deltaTable") {
-    const fileReference = addressedFileReference(tab.route);
-    const rawArtifactRef = tab.route.root === "file"
-      && tab.route.file.kind === "deltaTable"
-      && tab.route.file.page.page === "retained-raw"
-      ? tab.route.file.page.artifactRef
-      : null;
-    data = {
-      targetKind: "deltaTable",
-      overview: session.overview,
-      quickLook,
-      revisionRoot: session.deltaRevision.root,
-      revisionRootPending: session.deltaRevision.rootPending !== null,
-      revisionRootError: session.deltaRevision.rootError,
-      currentPage: session.deltaRevision.routePage.committed,
-      currentPageRequest: session.deltaRevision.routePage.committedRequest,
-      currentPagePending: session.deltaRevision.routePage.pending,
-      currentPageError: session.deltaRevision.routePage.error,
-      outlinePages: session.deltaRevision.outlinePages,
-      retainedRaw: rawArtifactRef !== null
-        && session.deltaRevision.retainedRaw?.artifactReference === rawArtifactRef
-        ? session.deltaRevision.retainedRaw
-        : null,
-      retainedRawPending: rawArtifactRef !== null
-        && session.deltaRevision.retainedRawPending?.request.artifactRef === rawArtifactRef,
-      retainedRawError: rawArtifactRef !== null
-        && session.deltaRevision.retainedRawError?.request.artifactRef === rawArtifactRef
-        ? session.deltaRevision.retainedRawError.message
-        : null,
-      nested: fileReference && session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
-        ? { rowGroups: session.metadata.rowGroups, rowGroupOffset: session.metadata.rowGroupOffset, rowGroupLimit: session.metadata.rowGroupLimit, rowGroupTotal: session.metadata.rowGroupTotal, columnPaths: session.metadata.columnPaths, columnChunks: session.metadata.columnChunks, pages: session.metadata.pages }
-        : fileReference ? EMPTY_PARQUET_LEVELS : null,
-      preview,
-      pageDetail,
-      query,
-    };
-  } else if (session.overview.targetKind === "hudiTable") {
-    const fileReference = addressedFileReference(tab.route);
-    const rawValueRef = tab.route.root === "file"
-      && tab.route.file.kind === "hudiTable"
-      && tab.route.file.page.page === "raw-value"
-      ? tab.route.file.page.valueRef
-      : null;
-    data = {
-      targetKind: "hudiTable",
-      overview: session.overview,
-      quickLook,
-      revisionRoot: session.hudiRevision.root,
-      revisionRootPending: session.hudiRevision.rootPending !== null,
-      revisionRootError: session.hudiRevision.rootError,
-      currentPage: session.hudiRevision.routePage.committed,
-      currentPageRequest: session.hudiRevision.routePage.committedRequest,
-      currentPagePending: session.hudiRevision.routePage.pending,
-      currentPageError: session.hudiRevision.routePage.error,
-      outlinePages: session.hudiRevision.outlinePages,
-      retainedRaw: rawValueRef !== null && session.hudiRevision.raw?.valueRef === rawValueRef
-        ? session.hudiRevision.raw
-        : null,
-      retainedRawPending: rawValueRef !== null
-        && session.hudiRevision.rawPending?.request.valueRef === rawValueRef,
-      retainedRawError: rawValueRef !== null
-        && session.hudiRevision.rawError?.request.valueRef === rawValueRef
-        ? session.hudiRevision.rawError.message
-        : null,
-      nested: fileReference && session.metadata.parquetSubjectKey === addressedParquetSubjectKey(tab.route)
-        ? { rowGroups: session.metadata.rowGroups, rowGroupOffset: session.metadata.rowGroupOffset, rowGroupLimit: session.metadata.rowGroupLimit, rowGroupTotal: session.metadata.rowGroupTotal, columnPaths: session.metadata.columnPaths, columnChunks: session.metadata.columnChunks, pages: session.metadata.pages }
-        : fileReference ? EMPTY_PARQUET_LEVELS : null,
-      preview,
-      pageDetail,
-      query,
-    };
-  } else {
-    throw new Error("Selected Paimon frontend has no Session data projector");
+  if (!moduleData) {
+    throw new Error(`Selected ${session.overview.targetKind} frontend has no Session data projector`);
   }
+  data = moduleData;
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,

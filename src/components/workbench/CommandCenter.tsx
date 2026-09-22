@@ -10,16 +10,24 @@ import {
   inspectorApi,
   type ConnectionRegistryRuntime,
 } from "../../api";
+import { isBuiltInspectionFormat } from "../../buildSelection";
+import {
+  bundledFormatFrontendModule,
+  useFormatCapabilities,
+} from "../../formats/frontend";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
-import { Popover } from "../overlays/Popover";
 import type {
   InspectionRoute,
-  InspectionTabBinding,
   WorkspaceRootBinding,
-  WorkspaceSplitNode,
+  WorkspaceSplitNode
 } from "../../types";
+import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
+import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
+import { generationPhaseLabelKey } from "../generator/generationPresentation";
+import { Popover } from "../overlays/Popover";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
+import { targetKindIcon } from "../primitives/targetKindIcon";
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
@@ -31,17 +39,6 @@ import {
 import { matchRange } from "./quickInputMatch";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import type { WorkbenchWindowCapabilities } from "./workbenchWindowRole";
-import { targetKindIcon } from "../primitives/targetKindIcon";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, isBuiltInspectionFormat } from "../../buildSelection";
-import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
-import { generationPhaseLabelKey } from "../generator/generationPresentation";
-import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
-import { deltaRouteTitle } from "../delta/DeltaStructureViews";
-import { hudiRouteTitle } from "../hudi/HudiStructureViews";
-import {
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-} from "../../formats/frontend";
 
 type CommandGroup = "connections" | "tabs" | "routes" | "actions";
 type QuickAccessMode = "all" | "connections";
@@ -723,32 +720,5 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     route.file.kind,
   ).routeLabel?.(route.file, t);
   if (moduleLabel) return moduleLabel;
-  if (route.file.kind === "orcFile") {
-    throw new Error("Selected ORC frontend has no Quick Access route labels");
-  }
-  if (route.file.kind === "avroFile") {
-    throw new Error("Selected Avro frontend has no Quick Access route labels");
-  }
-  if (route.file.kind === "csvFile") {
-    throw new Error("Selected CSV frontend has no Quick Access route labels");
-  }
-  if (route.file.kind === "icebergTable") {
-    throw new Error("Selected Iceberg frontend has no Quick Access route labels");
-  }
-  if (BUILD_FORMAT_DELTA && route.file.kind === "deltaTable") {
-    const page = route.file.page;
-    return (page.page === "active-file" || page.page === "cdf-file") && page.within
-      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
-      : deltaRouteTitle(page, t);
-  }
-  if (BUILD_FORMAT_HUDI && route.file.kind === "hudiTable") {
-    const page = route.file.page;
-    return page.page === "active-base-file" && page.within
-      ? commandRouteLabel({ root: "file", file: { kind: "parquetFile", page: page.within } }, t)
-      : hudiRouteTitle(page, t);
-  }
-  if (route.file.kind === "paimonTable") {
-    throw new Error("Selected Paimon frontend has no Quick Access route labels");
-  }
-  return t("nav.overview");
+  throw new Error(`Selected ${route.file.kind} frontend has no Quick Access route labels`);
 }

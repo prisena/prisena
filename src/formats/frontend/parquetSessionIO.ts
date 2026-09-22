@@ -2,13 +2,13 @@ import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import { windowOffsetFor } from "../../shared/paging";
 import type { InspectionRoute } from "../../types";
+import { structureWindowRows } from "../../workbench/inspectionPaging";
 import {
   addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
-import { structureWindowRows } from "../../workbench/inspectionPaging";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import {
   getSessionState,
@@ -103,6 +103,15 @@ export function createParquetSessionIO(
         runtime.formatFunctions,
         "paimon.child.parquet.structure",
       );
+    }
+    if (session.overview.targetKind === "deltaTable") {
+      return requireSelectedFormatFunction(runtime.formatFunctions, "delta.child.parquet.structure");
+    }
+    if (session.overview.targetKind === "hudiTable") {
+      return requireSelectedFormatFunction(runtime.formatFunctions, "hudi.child.parquet.structure");
+    }
+    if (session.overview.targetKind === "icebergTable") {
+      return requireSelectedFormatFunction(runtime.formatFunctions, "iceberg.child.parquet.structure");
     }
     return true;
   };

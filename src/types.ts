@@ -1,5 +1,5 @@
-import type { GeneratorController } from "./generator/useGenerator";
 import type { ManagedBuildFormatId } from "./buildSelection";
+import type { GeneratorController } from "./generator/useGenerator";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 
 export type SectionKey =
@@ -3208,14 +3208,24 @@ export interface IcebergInspectorActions
   extends SharedInspectorActions, ParquetLevelActions, IcebergLevelActions {
   targetKind: "icebergTable";
 }
-export interface DeltaInspectorActions extends SharedInspectorActions, ParquetLevelActions {
-  targetKind: "deltaTable";
+export interface DeltaLevelActions {
   loadRevisionRoot(): Promise<void>;
   loadRevisionPage(request: DeltaPageRequest, owner?: "route" | "outline"): Promise<void>;
   loadRetainedRaw(request: DeltaRetainedRawRequest): Promise<void>;
   openMemberAsTarget(fileReference: string): Promise<void>;
 }
-export interface HudiInspectorActions extends SharedInspectorActions,ParquetLevelActions{targetKind:"hudiTable";loadRevisionRoot():Promise<void>;loadRevisionPage(request:HudiPageRequest,owner?:"route"|"outline"):Promise<void>;loadRetainedRaw(request:HudiRawRequest):Promise<void>;openMemberAsTarget(fileRef:string):Promise<void>}
+export interface DeltaInspectorActions extends SharedInspectorActions, ParquetLevelActions, DeltaLevelActions {
+  targetKind: "deltaTable";
+}
+export interface HudiLevelActions {
+  loadRevisionRoot(): Promise<void>;
+  loadRevisionPage(request: HudiPageRequest, owner?: "route" | "outline"): Promise<void>;
+  loadRetainedRaw(request: HudiRawRequest): Promise<void>;
+  openMemberAsTarget(fileRef: string): Promise<void>;
+}
+export interface HudiInspectorActions extends SharedInspectorActions, ParquetLevelActions, HudiLevelActions {
+  targetKind: "hudiTable";
+}
 
 /**
  * Where one retained Current Revision reading leads.

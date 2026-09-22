@@ -1,36 +1,36 @@
 import { createElement } from "react";
+import { inspectorApi } from "../../api";
+import { dispatchFormatOperation } from "../../api/formatOperation";
+import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
+import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
+import { defaultQueryForSchema } from "../../queryDraftBase";
 import type {
   FileOverview,
   FileRoute,
   ParquetFileRoute,
   ParquetInspectorData,
 } from "../../types";
-import { inspectorApi } from "../../api";
-import { dispatchFormatOperation } from "../../api/formatOperation";
-import { defaultQueryForSchema } from "../../queryDraftBase";
-import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
+import {
+  projectParquetPageIntrospect,
+  projectParquetPreview,
+  projectParquetQuickLook,
+} from "./parquetActions";
+import { parquetLevelRouteLabel, projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
 import { projectParquetNavigation } from "./parquetNavigation";
-import { projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
 import {
   parquetOutlineAncestorIds,
   parquetOutlineLoadIsAvailable,
   parquetOutlineRouteAllowsExpansion,
   projectParquetOutline,
 } from "./parquetOutline";
-import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
-import {
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook,
-} from "./parquetActions";
 import { createParquetSessionIO } from "./parquetSessionIO";
 import {
   FormatFrontendError,
   freezeRouteProjection,
   projectedFunction,
   type FormatCapabilities,
-  type FormatFrontendModule,
   type FormatFilePresentationInput,
+  type FormatFrontendModule,
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
@@ -41,7 +41,7 @@ import {
 export {
   projectParquetPageIntrospect,
   projectParquetPreview,
-  projectParquetQuickLook,
+  projectParquetQuickLook
 } from "./parquetActions";
 
 export const PARQUET_FUNCTION_IDS = Object.freeze([
@@ -221,22 +221,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet route label cannot name another format's File Route",
       );
     }
-    switch (route.page.page) {
-      case "overview": return t("nav.overview");
-      case "schema":
-      case "schema-field": return t("nav.schema");
-      case "row-groups": return t("nav.rowGroups");
-      case "row-group": return t("workspace.outlineRowGroup", {
-        rowGroup: route.page.rowGroup,
-      });
-      case "column-chunk": return t("workspace.outlineColumnChunk", {
-        column: route.page.column,
-      });
-      case "page": return t("workspace.outlinePage", {
-        ordinal: route.page.parquetPage,
-      });
-      case "page-stored-payload": return t("pages.byteViewerStoredLayer");
-    }
+    return parquetLevelRouteLabel(route.page, t);
   },
   defaultQuery(overview: FileOverview) {
     if (overview.targetKind !== "parquetFile") {

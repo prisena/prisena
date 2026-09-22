@@ -1,27 +1,4 @@
 import { BUILD_FORMAT_PAIMON } from "../../buildSelection";
-import type {
-  InspectionOrcStreamDetailState,
-  InspectionPageDetailState,
-  InspectionPreviewState,
-  InspectionSessionBinding,
-  OrcStream,
-  ParquetPage,
-  PaimonPreviewScopeDisplay,
-} from "../../types";
-import {
-  addressedOrcStream,
-  addressedOrcSubjectKey,
-  addressedParquetPage,
-  addressedPhysicalPage,
-  addressedParquetSubjectKey,
-  overviewFileRoute,
-} from "../../workbench/inspectionRoute";
-import { parquetPageCollectionKey } from "../../workbench/previewScope";
-import type { WorkbenchViewId } from "../../workbenchLayout";
-import {
-  projectActiveRunContext,
-  type ActiveRunContext,
-} from "./activeRunContext";
 import {
   bundledFormatFrontendModule,
   formatFunctionIsRequestable,
@@ -31,6 +8,29 @@ import {
   type FormatCapabilities,
   type FormatNativeActionProjection,
 } from "../../formats/frontend";
+import type {
+  InspectionOrcStreamDetailState,
+  InspectionPageDetailState,
+  InspectionPreviewState,
+  InspectionSessionBinding,
+  OrcStream,
+  PaimonPreviewScopeDisplay,
+  ParquetPage,
+} from "../../types";
+import {
+  addressedOrcStream,
+  addressedOrcSubjectKey,
+  addressedParquetPage,
+  addressedParquetSubjectKey,
+  addressedPhysicalPage,
+  overviewFileRoute,
+} from "../../workbench/inspectionRoute";
+import { parquetPageCollectionKey } from "../../workbench/previewScope";
+import type { WorkbenchViewId } from "../../workbenchLayout";
+import {
+  projectActiveRunContext,
+  type ActiveRunContext,
+} from "./activeRunContext";
 
 export interface ActivePreviewContext {
   readonly kind: "filePreview";
@@ -194,33 +194,13 @@ export function projectActivePageDetailContext(
     session.data.targetKind !== "parquetFile"
     && !("nested" in session.data)
   ) return null;
-  if (
-    session.data.targetKind === "parquetFile"
-  ) {
+  if (session.data.targetKind !== "paimonTable") {
     const action = session.route.root === "file"
-      && session.route.file.kind === "parquetFile"
-      ? bundledFormatFrontendModule("parquetFile").projectPageIntrospect?.(
-          session.route.file,
-          formatCapabilities,
-        )
-      : undefined;
-    if (
-      action?.kind !== "function"
-      || !isRequestableCallability(action.callability)
-    ) return null;
-  }
-  if (session.data.targetKind === "icebergTable") {
-    const action = session.route.root === "file"
-      && session.route.file.kind === "icebergTable"
-      ? bundledFormatFrontendModule("icebergTable").projectPageIntrospect?.(
-          session.route.file,
-          formatCapabilities,
-        )
-      : undefined;
-    if (
-      action?.kind !== "function"
-      || !isRequestableCallability(action.callability)
-    ) return null;
+      && session.route.file.kind === session.data.targetKind
+      ? bundledFormatFrontendModule(session.data.targetKind).projectPageIntrospect?.(
+          session.route.file, formatCapabilities,
+        ) : undefined;
+    if (action?.kind !== "function" || !isRequestableCallability(action.callability)) return null;
   }
   if (
     session.data.targetKind === "paimonTable"

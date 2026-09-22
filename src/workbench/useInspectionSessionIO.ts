@@ -1,4 +1,6 @@
 import { useMemo, useRef, type RefObject } from "react";
+import { inspectorApi } from "../api";
+import { quickLookKey } from "../api/quickLookDecode";
 import {
   BUILD_FORMAT_AVRO,
   BUILD_FORMAT_CSV,
@@ -9,27 +11,15 @@ import {
   BUILD_FORMAT_PAIMON,
   BUILD_FORMAT_PARQUET,
 } from "../buildSelection";
-import { inspectorApi } from "../api";
-import { deltaPageKindFromParentReference } from "../api/deltaDecode";
-import { quickLookKey } from "../api/quickLookDecode";
-// The one exception to this module's rule of importing no presentation: the
-// Route-to-subject mapping is each format adapter's, and a second copy of it
-// here would let the key this module requests drift from the key the page
-// looks up — which reads as a picture that never arrives (ADR-0087).
-import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
-import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
-import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet";
-import { errorMessage } from "../shared/errors";
-import { windowOffsetFor } from "../shared/paging";
 import {
   bundledFormatFrontendModule,
   FormatFrontendError,
+  paimonAccountFunctionId,
+  paimonChildStructureAdmission,
   projectPaimonAvroBlockDetail,
   projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
   projectPaimonPreview,
-  paimonAccountFunctionId,
-  paimonChildStructureAdmission,
   resolveRetainedPaimonChildFormat,
   type FormatCapabilities,
   type FormatNativeActionProjection,
@@ -37,57 +27,64 @@ import {
   type PaimonChildStructureFunctionId,
   type PaimonTableAccountFunctionId,
 } from "../formats/frontend";
-import {
-  createParquetSessionIO,
-  type ParquetSessionIO,
-} from "../formats/frontend/parquetSessionIO";
-import type { OrcSessionIO } from "../formats/frontend/orcSessionIO";
 import type { AvroSessionIO } from "../formats/frontend/avroSessionIO";
+import type { DeltaSessionIO } from "../formats/frontend/deltaSessionIO";
+import type { HudiSessionIO } from "../formats/frontend/hudiSessionIO";
+import type { IcebergSessionIORuntime } from "../formats/frontend/icebergSessionIO";
+import type { OrcSessionIO } from "../formats/frontend/orcSessionIO";
 import type {
   PaimonSessionIO,
   PaimonSessionIORuntime,
 } from "../formats/frontend/paimonSessionIO";
-import type { IcebergSessionIORuntime } from "../formats/frontend/icebergSessionIO";
+import {
+  createParquetSessionIO,
+  type ParquetSessionIO,
+} from "../formats/frontend/parquetSessionIO";
+import { errorMessage } from "../shared/errors";
+import { windowOffsetFor } from "../shared/paging";
 import type {
-  InspectionRoute,
-  IcebergPageRequest,
-  IcebergRetainedValueRequest,
   DeltaPageRequest,
   DeltaRetainedRawRequest,
   HudiPageRequest,
   HudiRawRequest,
-  PaimonAccountPageRequest,
-  PaimonAccountPage,
-  PaimonOutlineStructureRequest,
-  PaimonMetadataNavigationTarget,
-  PaimonDataFileFormat,
-  PaimonTableRoute,
+  IcebergPageRequest,
+  IcebergRetainedValueRequest,
   InspectionPreviewScope,
+  InspectionRoute,
+  PaimonAccountPage,
+  PaimonAccountPageRequest,
+  PaimonDataFileFormat,
+  PaimonMetadataNavigationTarget,
+  PaimonOutlineStructureRequest,
+  PaimonTableRoute,
   QuickLookRequest,
 } from "../types";
+import { sameIcebergPageRequest } from "./icebergRevisionState";
+import {
+  INLINE_PREVIEW_PAGE_SIZE,
+  structureWindowRows,
+} from "./inspectionPaging";
 import {
   addressedFileReference,
   addressedParquetPage,
   icebergPageRequestForRoute,
-  deltaPageRequestForRoute,
-  hudiPageRequestForRoute,
   inspectionRouteKey,
-  paimonAccountRequestForRoute,
+  paimonAccountRequestForRoute
 } from "./inspectionRoute";
+import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
 import {
   PAIMON_ACCOUNT_PAGE_MAX_LIMIT,
   samePaimonAccountPageRequest,
 } from "./paimonCurrentRevisionState";
-import { sameIcebergPageRequest } from "./icebergRevisionState";
-import { sameDeltaPageRequest } from "./deltaRevisionState";
-import { sameHudiPageRequest } from "./hudiRevisionState";
-import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
+import { resolvePaimonMetadataDestination } from "./paimonMetadataNavigation";
+import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
 import {
-  parquetPageCollectionKey,
+  inspectionPreviewScopeDisplayForRoute,
   inspectionPreviewScopeKey,
   inspectionPreviewScopeKeyForRoute,
-  inspectionPreviewScopeDisplayForRoute,
+  parquetPageCollectionKey,
 } from "./previewScope";
+import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import {
   getSessionState,
   getTabState,
@@ -95,13 +92,6 @@ import {
   sessionTabRoute,
 } from "./workspaceSelectors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
-import type { WorkspaceDispatch } from "./useWorkspaceReducer";
-import {
-  INLINE_PREVIEW_PAGE_SIZE,
-} from "./inspectionPaging";
-import { paimonOutlineStructureRequestKey } from "./paimonOutlineStructureState";
-import { structureWindowRows } from "./inspectionPaging";
-import { resolvePaimonMetadataDestination } from "./paimonMetadataNavigation";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
@@ -307,6 +297,10 @@ function createInspectionSessionIOCallbacks({
       ? "parquet.quick-look"
       : session.overview.targetKind === "paimonTable"
         ? "paimon.quick-look"
+      : session.overview.targetKind === "deltaTable"
+        ? fileReference === undefined ? "delta.quick-look" : "delta.child.parquet.structure"
+      : session.overview.targetKind === "hudiTable"
+        ? fileReference === undefined ? "hudi.quick-look" : "hudi.child.parquet.structure"
         : null;
     if (
       quickLookFunctionId
@@ -411,40 +405,6 @@ function createInspectionSessionIOCallbacks({
           : Promise.resolve();
       }
     }
-    // The three table formats whose own pictures carry no identity, and whose
-    // member pages delegate to Parquet exactly as Paimon's do. Each adapter
-    // carries the member's File Reference back, so the key this module requests
-    // is the key the member page mints.
-    if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
-      const asked = deltaQuickLookSubject(route.file.page);
-      if (!asked) return Promise.resolve();
-      return loadQuickLook(
-        sessionId,
-        { subject: asked.subject, detail: "folded" },
-        asked.fileReference,
-      );
-    }
-    if (BUILD_FORMAT_HUDI && route.root === "file" && route.file.kind === "hudiTable") {
-      const asked = hudiQuickLookSubject(route.file.page);
-      if (!asked) return Promise.resolve();
-      return loadQuickLook(
-        sessionId,
-        { subject: asked.subject, detail: "folded" },
-        asked.fileReference,
-      );
-    }
-    // Standalone ORC and Avro are handled by their module hooks above. A
-    // member file is addressed by the table's Route, so it never lands in a
-    // standalone adapter and keeps its owning table's private Function boundary.
-    const page = addressedParquetPage(route);
-    if (!page) return Promise.resolve();
-    const subject = parquetQuickLookSubject(page);
-    if (!subject) return Promise.resolve();
-    return loadQuickLook(
-      sessionId,
-      { subject, detail: "folded" },
-      addressedFileReference(route),
-    );
   };
 
   const loadIcebergRevisionRoot = (sessionId: string) => {
@@ -547,78 +507,6 @@ function createInspectionSessionIOCallbacks({
         }
       },
     );
-  };
-
-  const loadDeltaRevisionRoot = (sessionId: string) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "deltaTable") return Promise.resolve();
-    const targetRevision = session.overview.sourceRevision;
-    return metadataRequests.run(`${sessionId}:delta-root`, metadataRequestKey("deltaRoot", sessionId, targetRevision), () => getSessionState(workspaceRef.current, sessionId)?.deltaRevision.rootPending !== null, async () => {
-      sequences.metadata += 1; const requestId = `delta-root-${sequences.metadata}`;
-      if (!dispatch({ type: "delta/root-started", sessionId, targetRevision, requestId })) return;
-      try { dispatch({ type: "delta/root-loaded", sessionId, targetRevision, requestId, root: await inspectorApi.getDeltaRevisionAccount(sessionId) }); }
-      catch (error) { dispatch({ type: "delta/root-failed", sessionId, targetRevision, requestId, error: errorMessage(error) }); }
-    });
-  };
-
-  const loadDeltaPage = (sessionId: string, request: DeltaPageRequest, owner: "route" | "outline" = "route") => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "deltaTable") return Promise.resolve();
-    const targetRevision = session.overview.sourceRevision;
-    return metadataRequests.run(`${sessionId}:delta-page:${owner}`, metadataRequestKey("deltaPage", sessionId, targetRevision, owner, request.parentRef, request.cursor ?? undefined, request.limit), () => {
-      const current = getSessionState(workspaceRef.current, sessionId)?.deltaRevision;
-      const pending = owner === "route" ? current?.routePage.pending : current?.outlinePending;
-      return pending != null && sameDeltaPageRequest(pending.request, request);
-    }, async () => {
-      sequences.metadata += 1; const requestId = `delta-page-${owner}-${sequences.metadata}`;
-      if (!dispatch({ type: "delta/page-started", sessionId, targetRevision, owner, requestId, request })) return;
-      try { dispatch({ type: "delta/page-loaded", sessionId, targetRevision, owner, requestId, request, page: await inspectorApi.getDeltaAccountPage(sessionId, request) }); }
-      catch (error) { dispatch({ type: "delta/page-failed", sessionId, targetRevision, owner, requestId, request, error: errorMessage(error) }); }
-    });
-  };
-  const loadDeltaRetainedRaw = async (sessionId: string, request: DeltaRetainedRawRequest) => { const session = getSessionState(workspaceRef.current, sessionId); if (session?.overview.targetKind !== "deltaTable" || !sessionIsLive(session)) return; const targetRevision = session.overview.sourceRevision; sequences.metadata += 1; const requestId = `delta-raw-${sequences.metadata}`; if (!dispatch({ type: "delta/raw-started", sessionId, targetRevision, requestId, request })) return; try { dispatch({ type: "delta/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getDeltaRetainedRaw(sessionId, request) }); } catch (error) { dispatch({ type: "delta/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) }); } };
-  const loadHudiRevisionRoot = async (sessionId: string) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "hudiTable") return;
-    const targetRevision = session.overview.sourceRevision;
-    sequences.metadata += 1;
-    const requestId = `hudi-root-${sequences.metadata}`;
-    if (!dispatch({ type: "hudi/root-started", sessionId, targetRevision, requestId })) return;
-    try {
-      dispatch({ type: "hudi/root-loaded", sessionId, targetRevision, requestId, root: await inspectorApi.getHudiRevisionAccount(sessionId) });
-    } catch (error) {
-      dispatch({ type: "hudi/root-failed", sessionId, targetRevision, requestId, error: errorMessage(error) });
-    }
-  };
-  const loadHudiPage = async (
-    sessionId: string,
-    request: HudiPageRequest,
-    owner: "route" | "outline" = "route",
-  ) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "hudiTable") return;
-    const targetRevision = session.overview.sourceRevision;
-    sequences.metadata += 1;
-    const requestId = `hudi-page-${sequences.metadata}`;
-    if (!dispatch({ type: "hudi/page-started", sessionId, targetRevision, owner, requestId, request })) return;
-    try {
-      dispatch({ type: "hudi/page-loaded", sessionId, targetRevision, owner, requestId, request, page: await inspectorApi.getHudiAccountPage(sessionId, request) });
-    } catch (error) {
-      dispatch({ type: "hudi/page-failed", sessionId, targetRevision, owner, requestId, request, error: errorMessage(error) });
-    }
-  };
-  const loadHudiRaw = async (sessionId: string, request: HudiRawRequest) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (session?.overview.targetKind !== "hudiTable") return;
-    const targetRevision = session.overview.sourceRevision;
-    sequences.metadata += 1;
-    const requestId = `hudi-raw-${sequences.metadata}`;
-    if (!dispatch({ type: "hudi/raw-started", sessionId, targetRevision, requestId, request })) return;
-    try {
-      dispatch({ type: "hudi/raw-loaded", sessionId, targetRevision, requestId, request, window: await inspectorApi.getHudiRetainedRaw(sessionId, request) });
-    } catch (error) {
-      dispatch({ type: "hudi/raw-failed", sessionId, targetRevision, requestId, request, error: errorMessage(error) });
-    }
   };
 
   const loadIcebergRetainedValue = async (
@@ -1148,6 +1036,7 @@ function createInspectionSessionIOCallbacks({
       route,
     ),
     ensureQuickLook,
+    ensurePrivateParquetRoute,
     admitPrivateFileReference: (sessionId, fileReference) => admitPaimonChildReference(
       sessionId,
       fileReference,
@@ -1156,10 +1045,10 @@ function createInspectionSessionIOCallbacks({
     admitNestedDetail: (sessionId, route) => {
       if (
         route.root === "file"
-        && route.file.kind === "icebergTable"
+        && route.file.kind !== "paimonTable"
       ) {
         const action = bundledFormatFrontendModule(
-          "icebergTable",
+          route.file.kind,
         ).projectPageIntrospect?.(route.file, formatFunctions);
         return Promise.resolve(Boolean(
           action && requireProjectedFormatAction(formatFunctions, action),
@@ -2316,56 +2205,6 @@ function createInspectionSessionIOCallbacks({
     // Quick Look read from stale Route shape before retained-format validation.
     await ensureQuickLook(sessionId, route);
     if (!inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
-    const deltaPage = BUILD_FORMAT_DELTA && route.file.kind === "deltaTable" ? route.file.page : null;
-    const hudiPage=BUILD_FORMAT_HUDI&&route.file.kind==="hudiTable"?route.file.page:null;if(hudiPage){const s=getSessionState(workspaceRef.current,sessionId);if(!s?.hudiRevision.root)await loadHudiRevisionRoot(sessionId);const request=hudiPageRequestForRoute(route),current=getSessionState(workspaceRef.current,sessionId)?.hudiRevision.routePage;if(request&&(!current?.committedRequest||!sameHudiPageRequest(current.committedRequest,request)))await loadHudiPage(sessionId,request);if(hudiPage.page==="raw-value")await loadHudiRaw(sessionId,{valueRef:hudiPage.valueRef,offset:0,length:65536});if(hudiPage.page!=="active-base-file")return;
-      if (
-        !hudiPage.within
-        || hudiPage.within.page === "schema"
-        || hudiPage.within.page === "schema-field"
-        || hudiPage.within.page === "row-groups"
-      ) {
-        const held = getSessionState(workspaceRef.current, sessionId);
-        if (
-          held?.metadata.parquetSubjectKey !== parquetSubjectKey(hudiPage.fileRef)
-          || held.metadata.rowGroups.length === 0
-        ) await loadRowGroupPage(sessionId, 0, hudiPage.fileRef);
-        return;
-      }
-    }
-    if (deltaPage) {
-      const session = getSessionState(workspaceRef.current, sessionId);
-      if (!session?.deltaRevision.root) await loadDeltaRevisionRoot(sessionId);
-      const deltaSections = getSessionState(workspaceRef.current, sessionId)
-        ?.deltaRevision.root?.sections;
-      // The arena's own section references, which only the Session holds. A
-      // Route with no window of its own resolves against them rather than
-      // silently loading nothing.
-      const request = deltaPageRequestForRoute(route, deltaSections);
-      const deltaRevision = getSessionState(workspaceRef.current, sessionId)?.deltaRevision;
-      const current = deltaRevision?.routePage.committed;
-      if (request && (current?.kind !== deltaPageKindFromParentReference(request.parentRef) || !deltaRevision?.routePage.committedRequest || !sameDeltaPageRequest(deltaRevision.routePage.committedRequest, request))) {
-        await loadDeltaPage(sessionId, request);
-      }
-      if (deltaPage.page === "retained-raw") await loadDeltaRetainedRaw(sessionId, { artifactRef: deltaPage.artifactRef, offset: 0, length: 65_536 });
-      if (deltaPage.page !== "active-file" && deltaPage.page !== "cdf-file") return;
-      // The member file's own Parquet metadata. Without this the shared nested
-      // tail below bails for a Schema or Row Groups Route and the member page
-      // states zero row groups — which reads as an empty file rather than as a
-      // file nothing has read.
-      if (
-        !deltaPage.within
-        || deltaPage.within.page === "schema"
-        || deltaPage.within.page === "schema-field"
-        || deltaPage.within.page === "row-groups"
-      ) {
-        const held = getSessionState(workspaceRef.current, sessionId);
-        if (
-          held?.metadata.parquetSubjectKey !== parquetSubjectKey(deltaPage.fileReference)
-          || held.metadata.rowGroups.length === 0
-        ) await loadRowGroupPage(sessionId, 0, deltaPage.fileReference);
-        return;
-      }
-    }
     const icebergPage = BUILD_FORMAT_ICEBERG && route.file.kind === "icebergTable" ? route.file.page : null;
     if (icebergPage) {
       const session = getSessionState(workspaceRef.current, sessionId);
@@ -2690,10 +2529,22 @@ function createInspectionSessionIOCallbacks({
         return;
       }
     }
-    // The levels a Paimon Route addresses inside a data file need the same
-    // windows filled as a standalone file's do; only the reference differs.
+    await ensurePrivateParquetRoute(sessionId, route);
+  };
+
+  async function ensurePrivateParquetRoute(sessionId: string, route: InspectionRoute): Promise<void> {
     const fileRoute = addressedParquetPage(route);
     const fileReference = addressedFileReference(route);
+    if (!fileReference || !inspectionRouteIsOpen(workspaceRef.current, sessionId, route)) return;
+    if (!fileRoute || fileRoute.page === "overview" || fileRoute.page === "schema"
+      || fileRoute.page === "schema-field" || fileRoute.page === "row-groups") {
+      const held = getSessionState(workspaceRef.current, sessionId);
+      if (held?.metadata.parquetSubjectKey !== parquetSubjectKey(fileReference)
+        || held.metadata.rowGroups.length === 0) {
+        await loadRowGroupPage(sessionId, 0, fileReference);
+      }
+      return;
+    }
     if (
       !fileRoute
       || (
@@ -2788,7 +2639,20 @@ function createInspectionSessionIOCallbacks({
         );
       }
     }
-  };
+  }
+
+  const deltaIO = (BUILD_FORMAT_DELTA
+    ? bundledFormatFrontendModule("deltaTable").createSessionIO?.(formatIORuntime)
+    : undefined) as DeltaSessionIO | undefined;
+  const hudiIO = (BUILD_FORMAT_HUDI
+    ? bundledFormatFrontendModule("hudiTable").createSessionIO?.(formatIORuntime)
+    : undefined) as HudiSessionIO | undefined;
+  const loadDeltaRevisionRoot = (sessionId: string) => deltaIO?.loadRevisionRoot(sessionId) ?? Promise.resolve();
+  const loadDeltaPage = (sessionId: string, request: DeltaPageRequest, owner: "route" | "outline" = "route") => deltaIO?.loadRevisionPage(sessionId, request, owner) ?? Promise.resolve();
+  const loadDeltaRetainedRaw = (sessionId: string, request: DeltaRetainedRawRequest) => deltaIO?.loadRetainedRaw(sessionId, request) ?? Promise.resolve();
+  const loadHudiRevisionRoot = (sessionId: string) => hudiIO?.loadRevisionRoot(sessionId) ?? Promise.resolve();
+  const loadHudiPage = (sessionId: string, request: HudiPageRequest, owner: "route" | "outline" = "route") => hudiIO?.loadRevisionPage(sessionId, request, owner) ?? Promise.resolve();
+  const loadHudiRaw = (sessionId: string, request: HudiRawRequest) => hudiIO?.loadRetainedRaw(sessionId, request) ?? Promise.resolve();
 
   const icebergIORuntime: IcebergSessionIORuntime = {
     ...formatIORuntime,
@@ -2830,6 +2694,12 @@ function createInspectionSessionIOCallbacks({
     sessionId: string,
     route: InspectionRoute,
   ) => {
+    const target = getSessionState(workspaceRef.current, sessionId)?.overview.targetKind;
+    if (target === "deltaTable" || target === "hudiTable") {
+      const io = target === "deltaTable" ? deltaIO : hudiIO;
+      if (!io) throw new FormatFrontendError("incompleteModuleOwnership", `Selected ${target} frontend has no Session I/O contribution`);
+      return io.ensureRouteData(sessionId, route);
+    }
     const iceberg = icebergIOFor(sessionId);
     if (iceberg) return iceberg.ensureRouteData(sessionId, route);
     const paimon = paimonIOFor(sessionId);
@@ -2866,12 +2736,10 @@ function createInspectionSessionIOCallbacks({
       if (iceberg) await iceberg.initializeSession(sessionId, route);
       return;
     }
-    if (BUILD_FORMAT_DELTA && targetKind === "deltaTable") {
-      await loadDeltaRevisionRoot(sessionId);
+    if (targetKind === "deltaTable" || targetKind === "hudiTable") {
       await ensureRouteData(sessionId, route);
       return;
     }
-    if(BUILD_FORMAT_HUDI&&targetKind==="hudiTable"){await loadHudiRevisionRoot(sessionId);await ensureRouteData(sessionId,route);return}
     if (targetKind === "orcFile") {
       const standalone = standaloneOrcIOFor(sessionId);
       if (standalone) await standalone.initializeSession(sessionId, route);
