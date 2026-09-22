@@ -154,7 +154,7 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
     )?;
     writeln!(
         output,
-        "import {{ defineParquetPlugin, type CompiledParquetPlugin }} from \"./pluginCapabilities\";"
+        "import {{ defineParquetPlugin, type CompiledParquetPlugin, type ParquetPluginDeclaration }} from \"./pluginCapabilities\";"
     )?;
     let capabilities = [
         PluginCapability::Open,
@@ -219,7 +219,7 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         });
         writeln!(
             output,
-            "const declaration{index} = {} as const;",
+            "const declaration{index}: ParquetPluginDeclaration = {};",
             serde_json::to_string_pretty(&declaration)?
         )?;
     }
@@ -476,9 +476,16 @@ fn render_frontend_constants(
 
 fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
     let mut output = String::new();
+    let catalog = managed_function_catalog_v1();
+    // Stable build constants describe the compiled vocabulary. A source that
+    // omits its writer still exports the constant with a false value.
     let mut generation_manifests = manifests
         .iter()
-        .filter(|manifest| manifest.native.generate_feature.is_some())
+        .filter(|manifest| {
+            catalog.functions.iter().any(|function| {
+                function.function_id == format!("{}.generate", manifest.format_id())
+            })
+        })
         .collect::<Vec<_>>();
     generation_manifests.sort_by_key(|manifest| manifest.open.order);
     writeln!(
@@ -521,7 +528,8 @@ fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, 
         let suffix = typescript_constant_suffix(&manifest.id);
         writeln!(
             output,
-            "export const BUILD_GENERATE_{suffix} = typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__;"
+            "export const BUILD_GENERATE_{suffix} = {} && (typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__);",
+            manifest.native.generate_feature.is_some()
         )?;
     }
     writeln!(output)?;
@@ -944,6 +952,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_only_source_generates_typed_capabilities_and_a_false_writer_constant() {
+        let mut manifests = load_plugin_source_manifests(&repository_root()).unwrap();
+        let parquet = manifests
+            .iter_mut()
+            .find(|manifest| manifest.id == "parquet")
+            .unwrap();
+        parquet.capabilities = Some(vec![PluginCapability::Open]);
+        parquet.functions = parquet_capability_functions(PluginCapability::Open)
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
+        parquet.native.query_feature = None;
+        parquet.native.generate_feature = None;
+        parquet.generator = None;
+        let selection = render_build_selection(&manifests).unwrap();
+        assert!(selection.contains("export const BUILD_GENERATE_PARQUET = false &&"));
+        let frontend = render_plugin_frontends(&manifests).unwrap();
+        assert!(frontend.contains("const declaration0: ParquetPluginDeclaration ="));
+        assert!(frontend.contains("\"parquet.open\""));
+        // Contribution filtering receives the declared union type, rather than
+        // comparing an Open-only string literal to impossible optional names.
+        assert!(!frontend.contains("const declaration0 ="));
+        assert!(
+            !render_bundled_generators(&manifests)
+                .unwrap()
+                .contains("parquetGeneratorContribution")
+        );
+    }
+
+    #[test]
     fn checked_generated_assets_are_current_and_exhaustive() {
         let generated = render_generated_files(&repository_root()).unwrap();
         check_generated_files(&repository_root(), &generated).unwrap();
@@ -961,7 +999,9 @@ mod tests {
         assert!(selection.contains("MANAGED_INSPECTION_FORMATS"));
         assert!(selection.contains("BUILT_GENERATION_FORMATS"));
         let bundled = String::from_utf8(generated[2].bytes.clone()).unwrap();
-        assert!(bundled.contains("parquetFrontendModule"));
+        assert!(bundled.contains("BUNDLED_PARQUET_PLUGINS"));
+        let plugins = String::from_utf8(generated[4].bytes.clone()).unwrap();
+        assert!(plugins.contains("parquetFrontendModule"));
         assert!(bundled.contains("hudiFrontendModule"));
         let generators = String::from_utf8(generated[3].bytes.clone()).unwrap();
         assert!(generators.contains("BUILD_GENERATE_AVRO"));

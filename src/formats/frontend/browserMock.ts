@@ -1,5 +1,6 @@
 import {
   FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
+  COMPLETE_PLUGIN_SOURCE_CATALOG,
 } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import {
   ALL_FORMAT_FUNCTION_IDS,
@@ -14,6 +15,14 @@ import {
   type WorkerRecoveryState,
 } from "./directory";
 import type { FormatCapabilityStoreDependencies } from "./store";
+
+// Browser Mock uses the selected contribution's routing identity while its
+// package, epoch and displayed origin remain explicitly mocked.
+const mockProviderId = (() => {
+  const plugin = COMPLETE_PLUGIN_SOURCE_CATALOG.find(plugin => plugin.legacyDefault);
+  if (!plugin) throw new Error("Browser Mock has no compiled default plugin");
+  return plugin.providerId;
+})();
 
 /**
  * The Browser Mock's stand-in for the native registry. It publishes the same
@@ -143,7 +152,7 @@ export function createBrowserMockCapabilityDirectory(
         ...(worker.verified
           ? {
               verifiedPackageId: "prisena.default-worker.browser-mock",
-              verifiedWorkerGroupId: "default-format-worker",
+              verifiedWorkerGroupId: mockProviderId,
             }
           : {}),
         verifiedFormatIds: worker.verified ? MANAGED_FORMAT_CATALOG.map((format) => format.formatId) : [],
@@ -371,7 +380,7 @@ export function browserMockWorkerPresentationBinding(): {
   const entry = directory.workers[0];
   if (entry?.epochReference === undefined) return null;
   return {
-    workerGroupId: "default-format-worker",
+    workerGroupId: mockProviderId,
     entryReference: entry.entryReference,
     epochReference: entry.epochReference,
   };

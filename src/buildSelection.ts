@@ -26,12 +26,12 @@ export const BUILD_FORMAT_ORC = typeof __PRISENA_FORMAT_ORC__ === "undefined" ? 
 export const BUILD_FORMAT_PAIMON = typeof __PRISENA_FORMAT_PAIMON__ === "undefined" ? true : __PRISENA_FORMAT_PAIMON__;
 export const BUILD_FORMAT_PARQUET = typeof __PRISENA_FORMAT_PARQUET__ === "undefined" ? true : __PRISENA_FORMAT_PARQUET__;
 export const BUILD_QUERY = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
-export const BUILD_GENERATE_PARQUET = typeof __PRISENA_GENERATE_PARQUET__ === "undefined" ? true : __PRISENA_GENERATE_PARQUET__;
-export const BUILD_GENERATE_AVRO = typeof __PRISENA_GENERATE_AVRO__ === "undefined" ? true : __PRISENA_GENERATE_AVRO__;
-export const BUILD_GENERATE_CSV = typeof __PRISENA_GENERATE_CSV__ === "undefined" ? true : __PRISENA_GENERATE_CSV__;
-export const BUILD_GENERATE_PAIMON = typeof __PRISENA_GENERATE_PAIMON__ === "undefined" ? true : __PRISENA_GENERATE_PAIMON__;
-export const BUILD_GENERATE_ICEBERG = typeof __PRISENA_GENERATE_ICEBERG__ === "undefined" ? true : __PRISENA_GENERATE_ICEBERG__;
-export const BUILD_GENERATE_DELTA = typeof __PRISENA_GENERATE_DELTA__ === "undefined" ? true : __PRISENA_GENERATE_DELTA__;
+export const BUILD_GENERATE_PARQUET = true && (typeof __PRISENA_GENERATE_PARQUET__ === "undefined" ? true : __PRISENA_GENERATE_PARQUET__);
+export const BUILD_GENERATE_AVRO = true && (typeof __PRISENA_GENERATE_AVRO__ === "undefined" ? true : __PRISENA_GENERATE_AVRO__);
+export const BUILD_GENERATE_CSV = true && (typeof __PRISENA_GENERATE_CSV__ === "undefined" ? true : __PRISENA_GENERATE_CSV__);
+export const BUILD_GENERATE_PAIMON = true && (typeof __PRISENA_GENERATE_PAIMON__ === "undefined" ? true : __PRISENA_GENERATE_PAIMON__);
+export const BUILD_GENERATE_ICEBERG = true && (typeof __PRISENA_GENERATE_ICEBERG__ === "undefined" ? true : __PRISENA_GENERATE_ICEBERG__);
+export const BUILD_GENERATE_DELTA = true && (typeof __PRISENA_GENERATE_DELTA__ === "undefined" ? true : __PRISENA_GENERATE_DELTA__);
 
 export const BUILD_GENERATOR = BUILD_GENERATE_PARQUET || BUILD_GENERATE_AVRO || BUILD_GENERATE_CSV || BUILD_GENERATE_PAIMON || BUILD_GENERATE_ICEBERG || BUILD_GENERATE_DELTA;
 

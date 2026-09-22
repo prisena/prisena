@@ -1026,10 +1026,10 @@ fn validate_production_closure(
         // Every selected format owns Inspection; Query is an independent
         // public capability. Internal providers needed by Open remain private.
         let mut required = vec!["recognize", "open"];
-        if compiled.query {
+        if compiled.expected_function(&format!("{}.query", format.as_str())) {
             required.push("query");
         }
-        if compiled.generators.contains(&format) {
+        if compiled.expected_function(&format!("{}.generate", format.as_str())) {
             required.push("generate");
         }
         for suffix in required {
@@ -1295,6 +1295,23 @@ mod selected_feature_tests {
         ] {
             assert!(!selected.expected_function(function), "{function}");
         }
+        let assembly = crate::adapter::assemble_worker(
+            &crate::native_platform(),
+            CatalogMode::Production,
+            &selected,
+            vec![
+                crate::plugin_factories::create(
+                    "parquet",
+                    std::sync::Arc::new(crate::session_admission::SessionAdmission::default()),
+                )
+                .unwrap(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            assembly.catalog().function_ids(),
+            ["parquet.open", "parquet.recognize"]
+        );
     }
 
     #[test]
