@@ -156,6 +156,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("paimonTable").projectData).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectNavigation).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").projectOutline).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").outlineAncestorIds).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").outlineLoadIsAvailable).toBeFunction();
+    expect(bundledFormatFrontendModule("paimonTable").outlineRouteAllowsExpansion).toBeFunction();
     for (const module of modules.values()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());

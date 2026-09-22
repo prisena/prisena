@@ -251,6 +251,7 @@ export interface FormatFrontendModule {
   outlineRouteAllowsExpansion?(
     route: InspectionRoute | null,
     capabilities: FormatCapabilities,
+    session: InspectionSessionBinding,
   ): boolean;
   projectBreadcrumbs?(
     session: InspectionSessionBinding,

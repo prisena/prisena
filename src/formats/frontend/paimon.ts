@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import type {
   AvroFileRoute,
+  InspectionRoute,
   InspectionSessionBinding,
   OrcFileRoute,
   PaimonAccountPageKind,
@@ -11,10 +12,17 @@ import type {
   ParquetFileRoute,
   ParquetLevels,
 } from "../../types";
+import type { InspectionOutlineLoad } from "../../components/workbench/inspectionOutlineModel";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
 import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView";
 import { projectPaimonNavigation } from "./paimonNavigation";
+import {
+  paimonOutlineAncestorIds,
+  paimonOutlineLoadIsAvailable,
+  paimonOutlineRouteAllowsExpansion,
+  projectPaimonOutline,
+} from "./paimonOutline";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -583,6 +591,14 @@ function projectPaimonData(
   };
 }
 
+const paimonOutlineCapabilities = Object.freeze({
+  accountFunctionId: paimonAccountFunctionId,
+  childStructureFunctionId: (
+    kind: PaimonOutlineStructureRequest["kind"],
+  ) => paimonChildStructureAdmission(kind).functionId,
+  resolveChildFormat: resolvePaimonChildFormat,
+});
+
 export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "paimonTable",
@@ -608,6 +624,28 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
   },
   projectData: projectPaimonData,
   projectNavigation: projectPaimonNavigation,
+  projectOutline: projectPaimonOutline,
+  outlineAncestorIds: paimonOutlineAncestorIds,
+  outlineLoadIsAvailable: (
+    load: InspectionOutlineLoad,
+    capabilities: FormatCapabilities,
+  ) => paimonOutlineLoadIsAvailable(
+    load,
+    capabilities,
+    paimonOutlineCapabilities,
+  ),
+  outlineRouteAllowsExpansion: (
+    route: InspectionRoute | null,
+    capabilities: FormatCapabilities,
+    session: InspectionSessionBinding,
+  ) => (
+    paimonOutlineRouteAllowsExpansion(
+      route,
+      capabilities,
+      session,
+      paimonOutlineCapabilities,
+    )
+  ),
   renderFile(input: FormatFilePresentationInput) {
     if (
       input.route.kind !== "paimonTable"
