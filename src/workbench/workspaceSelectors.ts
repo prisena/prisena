@@ -295,19 +295,7 @@ export function projectSessionState(
   } else if (session.overview.targetKind === "orcFile") {
     throw new Error("Selected ORC frontend has no Session data projector");
   } else if (session.overview.targetKind === "avroFile") {
-    data = {
-      targetKind: "avroFile",
-      overview: session.overview,
-      quickLook,
-      header: session.metadata.avroHeader,
-      schema: session.metadata.avroSchema,
-      blocks: session.metadata.avroBlocks,
-      blockDetails: session.metadata.avroBlockDetails,
-      blockDetail: session.metadata.avroBlockDetail,
-      preview,
-      pageDetail: null,
-      query,
-    };
+    throw new Error("Selected Avro frontend has no Session data projector");
   } else if (session.overview.targetKind === "csvFile") {
     data = {
       targetKind: "csvFile",

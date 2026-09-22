@@ -153,6 +153,20 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").outlineLoadIsAvailable).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").renderFile).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectData).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").readPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectQuickLook).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectPageIntrospect).toBeUndefined();
+    expect(bundledFormatFrontendModule("avroFile").projectStreamIntrospect).toBeUndefined();
+    expect(bundledFormatFrontendModule("avroFile").projectBlockDetail).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectNavigation).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectOutline).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").outlineAncestorIds).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").outlineLoadIsAvailable).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").outlineRouteAllowsExpansion).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectData).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectNavigation).toBeFunction();
@@ -214,6 +228,7 @@ describe("format frontend registry", () => {
       "projectQuickLook",
       "projectPageIntrospect",
       "projectStreamIntrospect",
+      "projectBlockDetail",
       "createSessionIO",
       "bindActions",
       "routeLabel",

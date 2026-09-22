@@ -1,5 +1,21 @@
-import type { AvroFileRoute } from "../../types";
+import { createElement } from "react";
+import type {
+  AvroFileRoute,
+  AvroInspectorData,
+  FileRoute,
+} from "../../types";
+import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { AvroFileRouteView } from "../../components/avro/AvroFileRouteView";
+import { avroQuickLookSubject } from "../../components/avro/quickLookAvro";
+import { projectAvroNavigation } from "./avroNavigation";
+import { projectAvroBreadcrumbs } from "./avroBreadcrumbs";
+import {
+  avroOutlineAncestorIds,
+  avroOutlineLoadIsAvailable,
+  avroOutlineRouteAllowsExpansion,
+  projectAvroOutline,
+} from "./avroOutline";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -8,8 +24,11 @@ import {
   projectedFunction,
   type AvroFunctionId,
   type FormatCapabilities,
+  type FormatFilePresentationInput,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
+  type FormatPreviewReadInput,
+  type FormatSessionDataProjectionInput,
 } from "./types";
 
 export const AVRO_FUNCTION_IDS = Object.freeze([
@@ -85,4 +104,101 @@ export const avroFrontendModule: FormatFrontendModule = Object.freeze({
       projectedFunction(capabilities, avroRouteFunction(route.page)),
     );
   },
+  renderFile(input: FormatFilePresentationInput) {
+    if (
+      input.route.kind !== "avroFile"
+      || input.session.data.targetKind !== "avroFile"
+      || input.session.actions.targetKind !== "avroFile"
+    ) {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Avro presentation cannot render another format's File Route",
+      );
+    }
+    return createElement(AvroFileRouteView, {
+      ui: input.session.ui,
+      data: input.session.data,
+      actions: input.session.actions,
+      page: input.route.page,
+      formatCapabilities: input.capabilities,
+      tableScroll: input.tableScroll,
+      rememberTableScroll: input.rememberTableScroll,
+      onNavigate: input.onNavigate,
+      projectPreview: projectAvroPreview,
+      projectQuickLook: projectAvroQuickLook,
+      projectBlockDetail: projectAvroBlockDetail,
+    });
+  },
+  projectData(input: FormatSessionDataProjectionInput): AvroInspectorData {
+    if (input.overview.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro data projection cannot own another target kind",
+      );
+    }
+    return {
+      targetKind: "avroFile",
+      overview: input.overview,
+      quickLook: input.quickLook,
+      header: input.metadata.avroHeader,
+      schema: input.metadata.avroSchema,
+      blocks: input.metadata.avroBlocks,
+      blockDetails: input.metadata.avroBlockDetails,
+      blockDetail: input.metadata.avroBlockDetail,
+      preview: input.preview,
+      pageDetail: null,
+      query: input.query,
+    };
+  },
+  projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "avroFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Avro Preview cannot project another format's File Route",
+      );
+    }
+    return projectAvroPreview(capabilities, route.page);
+  },
+  readPreview(input: FormatPreviewReadInput) {
+    if (input.route.kind !== "avroFile" || input.scope.kind !== "file") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro Preview can read only its standalone file scope",
+      );
+    }
+    return inspectorApi.previewAvroData(input.sessionId, input.offset, input.limit);
+  },
+  projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "avroFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Avro Quick Look cannot project another format's File Route",
+      );
+    }
+    const subject = avroQuickLookSubject(route.page);
+    return Object.freeze({
+      action: projectAvroQuickLook(capabilities, route.page),
+      request: subject === null
+        ? null
+        : Object.freeze({ subject, detail: "folded" as const }),
+    });
+  },
+  projectBlockDetail(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "avroFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Avro Block Detail cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "block-stored-payload"
+      ? { page: "block" as const, block: route.page.block }
+      : route.page;
+    return projectAvroBlockDetail(capabilities, page);
+  },
+  projectNavigation: projectAvroNavigation,
+  projectOutline: projectAvroOutline,
+  outlineAncestorIds: avroOutlineAncestorIds,
+  outlineLoadIsAvailable: avroOutlineLoadIsAvailable,
+  outlineRouteAllowsExpansion: avroOutlineRouteAllowsExpansion,
+  projectBreadcrumbs: projectAvroBreadcrumbs,
 });

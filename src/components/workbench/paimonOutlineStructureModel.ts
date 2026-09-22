@@ -573,7 +573,7 @@ function appendAvroOutline(options: {
   const headerRoute = level({ page: "header" });
   rows.push({
     id: ids.header,
-    label: "Header",
+    label: labels.avroHeader,
     depth,
     route: headerRoute,
     current: inspectionRouteKey(headerRoute) === currentKey,
@@ -622,7 +622,7 @@ function appendAvroOutline(options: {
   const blocksRoute = level({ page: "blocks" });
   rows.push({
     id: blocksId,
-    label: "Data Blocks",
+    label: labels.avroBlocks,
     depth,
     route: blocksRoute,
     current: inspectionRouteKey(blocksRoute) === currentKey,
@@ -650,7 +650,7 @@ function appendAvroOutline(options: {
       const route = level({ page: "block", block: ordinal });
       rows.push({
         id,
-        label: `Block ${ordinal}`,
+        label: labels.avroBlock(ordinal),
         depth: itemDepth,
         route,
         current: inspectionRouteKey(route) === currentKey,
@@ -828,4 +828,3 @@ function appendOrdinalCollection(options: {
     options.appendItem(ordinal, options.depth);
   }
 }
-

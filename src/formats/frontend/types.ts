@@ -224,6 +224,10 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"streamIntrospect">;
+  projectBlockDetail?(
+    route: FileRoute,
+    capabilities: FormatCapabilities,
+  ): FormatNativeActionProjection<"blockDetail">;
   /** Optional during migration; complete modules own their Session read plan. */
   createSessionIO?(
     runtime: FormatSessionIORuntime,

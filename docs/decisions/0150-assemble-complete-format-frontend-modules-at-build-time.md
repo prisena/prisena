@@ -21,7 +21,15 @@
   Access labels, the logical initial SQL draft and complete typed action
   binding are module-owned too. Paimon Session I/O now enters only through the
   module, using a temporary typed adapter over the existing fenced hydration
-  runtime while the internal request implementation remains host-owned.
+  runtime while the internal request implementation remains host-owned. Step 5
+  has started for standalone Avro: its File renderer, Session data,
+  Preview/Quick Look and Block Detail admission, Preview reading, Quick
+  Navigation, bounded full-Outline and Breadcrumb projection are module-owned.
+  An Avro-only bundle profile proves those public presentation sources are
+  selected together, while Paimon-only retains the private Avro structure view
+  without rendering any standalone Avro presentation module. Avro Session I/O,
+  typed action binding, Tool capability, Quick Access labels, initial SQL and
+  Generator ownership remain in migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

@@ -6,9 +6,17 @@ import {
 } from "../src/components/avro/AvroStructureViews";
 import { I18nProvider } from "../src/i18n";
 import type {
+  AvroFileRoute,
   AvroInspectorActions,
   AvroInspectorData,
+  InspectionSessionBinding,
 } from "../src/types";
+import {
+  avroFrontendModule,
+  createCompleteFormatFrontendsForTest,
+  createReducedFormatFrontendsForTest,
+  type FormatCapabilities,
+} from "../src/formats/frontend";
 
 const block = {
   blockReference: "avro-block-0",
@@ -136,7 +144,76 @@ function countOf(markup: string, pattern: RegExp) {
   return markup.match(pattern)?.length ?? 0;
 }
 
+function renderModule(page: AvroFileRoute, capabilities: FormatCapabilities): string {
+  const route = { root: "file" as const, file: { kind: "avroFile" as const, page } };
+  const session = {
+    tab: {
+      tabId: "tab-avro",
+      kind: "file",
+      route,
+      sessionId: "session-avro",
+      targetKind: "avroFile",
+      sourceName: "sample.avro",
+      sourcePath: "/tmp/sample.avro",
+      sourceRevision: "file:287:1",
+      fileSize: 287,
+      modifiedAt: "2026-08-24T00:00:00.000Z",
+      openedAt: "2026-08-24T00:00:00.000Z",
+      duplicateOrdinal: 1,
+      presentation: { state: "live" },
+      resourceReport: "notReported",
+      hasError: false,
+      closing: false,
+    },
+    route,
+    data: unadmitted,
+    latestRun: null,
+    ui: {
+      quickLookExpanded: [],
+      quickLookHover: null,
+      quickLookRowFilter: {},
+      activeSection: "overview",
+      selectedRowGroup: null,
+      selectedColumn: null,
+      busy: null,
+      error: null,
+      errorCategory: null,
+      queryDraft: "SELECT * FROM data",
+    },
+    actions,
+  } as InspectionSessionBinding;
+  const presentation = avroFrontendModule.renderFile?.({
+    session,
+    route: route.file,
+    capabilities,
+    tableScroll: 0,
+    rememberTableScroll: () => undefined,
+    onNavigate: () => undefined,
+  });
+  if (presentation === undefined) throw new Error("Avro module renderer missing");
+  return renderToStaticMarkup(<I18nProvider>{presentation}</I18nProvider>);
+}
+
 describe("Avro structure presentation", () => {
+  test("the module gates standalone Preview and Block Detail from one capability snapshot", () => {
+    const complete = renderModule(
+      { page: "block", block: 0 },
+      createCompleteFormatFrontendsForTest(),
+    );
+    expect(complete).toContain('data-data-action="preview"');
+    expect(complete).toContain('data-data-action="introspect"');
+
+    const reduced = renderModule(
+      { page: "block", block: 0 },
+      createReducedFormatFrontendsForTest({
+        declared: ["avro.recognize", "avro.open", "avro.blocks"],
+      }),
+    );
+    expect(reduced).not.toContain('data-data-action="preview"');
+    expect(reduced).not.toContain('data-data-action="introspect"');
+    expect(reduced).not.toContain("Bounded decoded sample");
+  });
+
   test("composes the Overview as one Account Grid page over the Open Attempt", () => {
     const markup = render({ page: "overview" });
 

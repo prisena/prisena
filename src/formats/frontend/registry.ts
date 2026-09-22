@@ -96,6 +96,8 @@ export function validateFormatFrontendRegistry(
         && typeof moduleValue.projectPageIntrospect !== "function")
       || (moduleValue.projectStreamIntrospect !== undefined
         && typeof moduleValue.projectStreamIntrospect !== "function")
+      || (moduleValue.projectBlockDetail !== undefined
+        && typeof moduleValue.projectBlockDetail !== "function")
       || (moduleValue.createSessionIO !== undefined && typeof moduleValue.createSessionIO !== "function")
       || (moduleValue.bindActions !== undefined && typeof moduleValue.bindActions !== "function")
       || (moduleValue.routeLabel !== undefined && typeof moduleValue.routeLabel !== "function")
@@ -189,6 +191,7 @@ export function validateFormatFrontendRegistry(
       projectQuickLook: moduleValue.projectQuickLook as FormatFrontendModule["projectQuickLook"],
       projectPageIntrospect: moduleValue.projectPageIntrospect as FormatFrontendModule["projectPageIntrospect"],
       projectStreamIntrospect: moduleValue.projectStreamIntrospect as FormatFrontendModule["projectStreamIntrospect"],
+      projectBlockDetail: moduleValue.projectBlockDetail as FormatFrontendModule["projectBlockDetail"],
       createSessionIO: moduleValue.createSessionIO as FormatFrontendModule["createSessionIO"],
       bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
