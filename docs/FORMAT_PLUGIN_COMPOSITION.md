@@ -25,9 +25,9 @@
 > recording the exact shared Parquet helper set that Step 5 still has to
 > remove. Paimon's Current Revision and private Parquet/ORC/Avro Session data
 > projection, complete File renderer, dynamic Quick Navigation and the full
-> bounded/lazy Outline now cross the module seam without flattening those child
-> formats. Breadcrumb and I/O remain in migration. Other formats and V4 proof
-> remain pending.
+> bounded/lazy Outline and Breadcrumb projection now cross the module seam
+> without flattening those child formats. I/O remains in migration. Other
+> formats and V4 proof remain pending.
 
 ## Outcome and scope
 

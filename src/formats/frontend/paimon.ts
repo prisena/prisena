@@ -13,10 +13,12 @@ import type {
   ParquetLevels,
 } from "../../types";
 import type { InspectionOutlineLoad } from "../../components/workbench/inspectionOutlineModel";
+import type { BreadcrumbItem } from "../../components/workbench/PaneNavigation";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
 import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView";
 import { projectPaimonNavigation } from "./paimonNavigation";
+import { projectPaimonBreadcrumbs } from "./paimonBreadcrumbs";
 import {
   paimonOutlineAncestorIds,
   paimonOutlineLoadIsAvailable,
@@ -36,6 +38,7 @@ import {
   type FormatNativeActionProjection,
   type FormatSessionDataProjectionInput,
   type PaimonFunctionId,
+  type Translate,
 } from "./types";
 
 const EMPTY_PARQUET_LEVELS: ParquetLevels = {
@@ -646,6 +649,14 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
       paimonOutlineCapabilities,
     )
   ),
+  projectBreadcrumbs(
+    session: InspectionSessionBinding,
+    items: readonly BreadcrumbItem[],
+    t: Translate,
+  ) {
+    if (session.route.root !== "file") return [...items];
+    return projectPaimonBreadcrumbs(session, session.route, [...items], t);
+  },
   renderFile(input: FormatFilePresentationInput) {
     if (
       input.route.kind !== "paimonTable"
