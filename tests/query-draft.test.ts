@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mockOrcOverview } from "../src/api/formatBrowserFixtures";
+import { mockPaimonOverview } from "../src/mockData";
 import {
   defaultQueryForOverview,
   defaultQueryForSchema,
@@ -29,6 +30,11 @@ describe("default Parquet query draft", () => {
     expect(defaultQueryForOverview(mockOrcOverview)).toBe(
       "SELECT\n  *\nFROM data",
     );
+  });
+
+  test("asks the Paimon module for its logical table draft", () => {
+    expect(defaultQueryForOverview(mockPaimonOverview)).toContain('"vendor_id"');
+    expect(defaultQueryForOverview(mockPaimonOverview)).not.toContain("_FILE");
   });
 });
 

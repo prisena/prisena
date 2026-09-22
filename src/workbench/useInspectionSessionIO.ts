@@ -21,7 +21,6 @@ import { csvQuickLookSubject } from "../components/csv/quickLookCsv";
 import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
 import { icebergQuickLookSubject } from "../components/iceberg/quickLookIceberg";
-import { paimonQuickLookSubject } from "../components/paimon/quickLookPaimon";
 import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet";
 import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
@@ -32,7 +31,6 @@ import {
   projectPaimonOrcStreamIntrospect,
   projectPaimonParquetPageIntrospect,
   projectPaimonPreview,
-  projectPaimonQuickLook,
   paimonAccountFunctionId,
   paimonChildStructureAdmission,
   resolveRetainedPaimonChildFormat,
@@ -394,31 +392,21 @@ function createInspectionSessionIOCallbacks({
         if (!requireProjectedFormatAction(formatFunctions, projected.action)) {
           return Promise.resolve();
         }
+        if (projected.privateFileFormat !== undefined) {
+          if (
+            route.file.kind !== "paimonTable"
+            || route.file.page.page !== "data-file"
+            || !await admitPaimonChildSource(
+              sessionId,
+              route.file.page,
+              projected.privateFileFormat,
+            )
+          ) return Promise.resolve();
+        }
         return projected.request
           ? loadQuickLook(sessionId, projected.request, projected.fileReference)
           : Promise.resolve();
       }
-    }
-    if (BUILD_FORMAT_PAIMON && route.root === "file" && route.file.kind === "paimonTable") {
-      if (!requireProjectedFormatAction(
-        formatFunctions,
-        projectPaimonQuickLook(formatFunctions, route.file.page),
-      )) return Promise.resolve();
-      if (
-        route.file.page.page === "data-file"
-        && !await admitPaimonChildSource(
-          sessionId,
-          route.file.page,
-          "parquet",
-        )
-      ) return;
-      const asked = paimonQuickLookSubject(route.file.page);
-      if (!asked) return Promise.resolve();
-      return loadQuickLook(
-        sessionId,
-        { subject: asked.subject, detail: "folded" },
-        asked.fileReference,
-      );
     }
     // The three table formats whose own pictures carry no identity, and whose
     // member pages delegate to Parquet exactly as Paimon's do. Each adapter

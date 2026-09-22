@@ -1,6 +1,8 @@
 import { createElement } from "react";
 import type {
   AvroFileRoute,
+  FileOverview,
+  FileRoute,
   InspectionRoute,
   InspectionSessionBinding,
   OrcFileRoute,
@@ -15,6 +17,7 @@ import type {
 import type { InspectionOutlineLoad } from "../../components/workbench/inspectionOutlineModel";
 import type { BreadcrumbItem } from "../../components/workbench/PaneNavigation";
 import { dispatchFormatOperation } from "../../api/formatOperation";
+import { defaultQueryForColumns } from "../../queryDraftBase";
 import { paimonQuickLookSubject } from "../../components/paimon/quickLookPaimon";
 import { PaimonFileRouteView } from "../../components/paimon/PaimonFileRouteView";
 import { projectPaimonNavigation } from "./paimonNavigation";
@@ -602,6 +605,23 @@ const paimonOutlineCapabilities = Object.freeze({
   resolveChildFormat: resolvePaimonChildFormat,
 });
 
+function parquetChildRouteLabel(route: ParquetFileRoute, t: Translate): string {
+  switch (route.page) {
+    case "overview": return t("nav.overview");
+    case "schema":
+    case "schema-field": return t("nav.schema");
+    case "row-groups": return t("nav.rowGroups");
+    case "row-group": return t("workspace.outlineRowGroup", {
+      rowGroup: route.rowGroup,
+    });
+    case "column-chunk": return t("workspace.outlineColumnChunk", {
+      column: route.column,
+    });
+    case "page": return t("workspace.outlinePage", { ordinal: route.parquetPage });
+    case "page-stored-payload": return t("pages.byteViewerStoredLayer");
+  }
+}
+
 export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "paimonTable",
@@ -626,6 +646,63 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
     );
   },
   projectData: projectPaimonData,
+  projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "paimonTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Paimon Quick Look cannot project another format's File Route",
+      );
+    }
+    const asked = paimonQuickLookSubject(route.page);
+    return Object.freeze({
+      action: projectPaimonQuickLook(capabilities, route.page),
+      request: asked === null
+        ? null
+        : Object.freeze({ subject: asked.subject, detail: "folded" as const }),
+      ...(asked?.fileReference === undefined
+        ? {}
+        : {
+            fileReference: asked.fileReference,
+            privateFileFormat: "parquet" as const,
+          }),
+    });
+  },
+  routeLabel(route: FileRoute, t: Translate) {
+    if (route.kind !== "paimonTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Paimon route label cannot name another format's File Route",
+      );
+    }
+    const page = route.page;
+    switch (page.page) {
+      case "overview": return t("nav.overview");
+      case "snapshot": return t("paimon.snapshot");
+      case "schema": return t("nav.schema");
+      case "current-revision": return t("paimon.boundRevisionTitle");
+      case "capabilities": return t("paimon.readerSupportTitle");
+      case "data-files": return t("paimon.dataFileMembershipTitle");
+      case "manifests": return t("paimon.manifestOccurrencesTitle");
+      case "manifest": return t("paimon.manifestFile");
+      case "manifest-entry": return t("paimon.entriesTitle");
+      case "data-file": return page.within
+        ? parquetChildRouteLabel(page.within, t)
+        : t("paimon.dataFileTitle");
+      case "layout": return t("paimon.physicalLayoutTitle");
+      case "changelog": return t("paimon.changelogArtifactsTitle");
+      case "index": return t("paimon.tableIndexesTitle");
+      case "deletion-vector": return t("paimon.deletionVectorsTitle");
+    }
+  },
+  defaultQuery(overview: FileOverview) {
+    if (overview.targetKind !== "paimonTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Paimon Query draft cannot use another target's overview",
+      );
+    }
+    return defaultQueryForColumns(overview.fields.map((field) => field.name));
+  },
   projectNavigation: projectPaimonNavigation,
   projectOutline: projectPaimonOutline,
   outlineAncestorIds: paimonOutlineAncestorIds,

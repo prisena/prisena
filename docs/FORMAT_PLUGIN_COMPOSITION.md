@@ -26,8 +26,10 @@
 > remove. Paimon's Current Revision and private Parquet/ORC/Avro Session data
 > projection, complete File renderer, dynamic Quick Navigation and the full
 > bounded/lazy Outline and Breadcrumb projection now cross the module seam
-> without flattening those child formats. I/O remains in migration. Other
-> formats and V4 proof remain pending.
+> without flattening those child formats. Quick Look admission, Quick Access
+> labels and the logical initial SQL draft are also module-owned. Session I/O
+> and action binding remain in migration. Other formats and V4 proof remain
+> pending.
 
 ## Outcome and scope
 

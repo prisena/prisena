@@ -292,6 +292,8 @@ export interface FormatQuickLookProjection {
   readonly action: FormatNativeActionProjection<"quickLook">;
   readonly request: QuickLookRequest | null;
   readonly fileReference?: string;
+  /** Private member format whose retained identity must be admitted first. */
+  readonly privateFileFormat?: "parquet" | "orc" | "avro";
 }
 
 /** Common lifecycle services available to one statically linked format module. */
