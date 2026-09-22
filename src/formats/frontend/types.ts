@@ -3,6 +3,7 @@ import type {
   AvroLevelActions,
   FileOverview,
   FileRoute,
+  IcebergLevelActions,
   InspectionDataPreview,
   InspectionPageDetailState,
   InspectionPreviewState,
@@ -346,6 +347,7 @@ export interface FormatSessionActionBindingInput {
   readonly parquetLevelActions: ParquetLevelActions;
   readonly orcLevelActions: OrcLevelActions;
   readonly avroLevelActions: AvroLevelActions;
+  readonly icebergLevelActions: IcebergLevelActions;
   readonly paimonLevelActions: PaimonLevelActions;
   readonly openTarget: () => Promise<void>;
 }

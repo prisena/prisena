@@ -554,18 +554,14 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   if (data.targetKind === "csvFile") {
     throw new Error("Selected CSV frontend has no SQL completion projection");
   }
+  if (data.targetKind === "icebergTable") {
+    throw new Error("Selected Iceberg frontend has no SQL completion projection");
+  }
   if (data.targetKind === "parquetFile") {
     return sqlCompletionFields(data.overview?.schema ?? []);
   }
   if (data.targetKind === "paimonTable") {
     return data.overview?.fields.map((field) => field.name) ?? [];
-  }
-  if (data.targetKind === "icebergTable") {
-    return data.currentPage?.kind === "schemaFields"
-      ? data.currentPage.items
-        .filter((item) => item.kind === "schemaField")
-        .map((field) => field.name)
-      : [];
   }
   return data.targetKind === "orcFile" ? data.schema?.items
     .map((field) => field.fieldName)

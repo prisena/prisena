@@ -24,7 +24,7 @@ export function FormatRouteFrame({
   actions: InspectionSessionBinding["actions"];
   previewAdmission?: FormatNativeActionProjection<"preview">;
   introspect?: {
-    admission?: FormatNativeActionProjection<"pageIntrospect">;
+    admission?: FormatNativeActionProjection;
     busy: boolean;
     onInvoke(): void;
   };

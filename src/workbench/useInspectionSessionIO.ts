@@ -18,7 +18,6 @@ import { quickLookKey } from "../api/quickLookDecode";
 // looks up — which reads as a picture that never arrives (ADR-0087).
 import { deltaQuickLookSubject } from "../components/delta/quickLookDelta";
 import { hudiQuickLookSubject } from "../components/hudi/quickLookHudi";
-import { icebergQuickLookSubject } from "../components/iceberg/quickLookIceberg";
 import { parquetQuickLookSubject } from "../components/parquet/quickLookParquet";
 import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
@@ -48,6 +47,7 @@ import type {
   PaimonSessionIO,
   PaimonSessionIORuntime,
 } from "../formats/frontend/paimonSessionIO";
+import type { IcebergSessionIORuntime } from "../formats/frontend/icebergSessionIO";
 import type {
   InspectionRoute,
   IcebergPageRequest,
@@ -415,15 +415,6 @@ function createInspectionSessionIOCallbacks({
     // member pages delegate to Parquet exactly as Paimon's do. Each adapter
     // carries the member's File Reference back, so the key this module requests
     // is the key the member page mints.
-    if (BUILD_FORMAT_ICEBERG && route.root === "file" && route.file.kind === "icebergTable") {
-      const asked = icebergQuickLookSubject(route.file.page);
-      if (!asked) return Promise.resolve();
-      return loadQuickLook(
-        sessionId,
-        { subject: asked.subject, detail: "folded" },
-        asked.fileReference,
-      );
-    }
     if (BUILD_FORMAT_DELTA && route.root === "file" && route.file.kind === "deltaTable") {
       const asked = deltaQuickLookSubject(route.file.page);
       if (!asked) return Promise.resolve();
@@ -1163,6 +1154,17 @@ function createInspectionSessionIOCallbacks({
       "parquet",
     ),
     admitNestedDetail: (sessionId, route) => {
+      if (
+        route.root === "file"
+        && route.file.kind === "icebergTable"
+      ) {
+        const action = bundledFormatFrontendModule(
+          "icebergTable",
+        ).projectPageIntrospect?.(route.file, formatFunctions);
+        return Promise.resolve(Boolean(
+          action && requireProjectedFormatAction(formatFunctions, action),
+        ));
+      }
       if (
         !BUILD_FORMAT_PAIMON
         || route.root !== "file"
@@ -2788,6 +2790,24 @@ function createInspectionSessionIOCallbacks({
     }
   };
 
+  const icebergIORuntime: IcebergSessionIORuntime = {
+    ...formatIORuntime,
+    delegateIcebergRouteData: ensureLegacyRouteData,
+  };
+  const selectedIcebergIO = BUILD_FORMAT_ICEBERG
+    ? bundledFormatFrontendModule("icebergTable").createSessionIO?.(icebergIORuntime)
+    : undefined;
+  const icebergIOFor = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (session?.overview.targetKind !== "icebergTable") return null;
+    if (!selectedIcebergIO) {
+      throw new FormatFrontendError(
+        "incompleteModuleOwnership",
+        "Selected Iceberg frontend has no Session I/O contribution",
+      );
+    }
+    return selectedIcebergIO;
+  };
   const paimonIORuntime: PaimonSessionIORuntime = {
     ...formatIORuntime,
     delegatePaimonRouteData: ensureLegacyRouteData,
@@ -2810,6 +2830,8 @@ function createInspectionSessionIOCallbacks({
     sessionId: string,
     route: InspectionRoute,
   ) => {
+    const iceberg = icebergIOFor(sessionId);
+    if (iceberg) return iceberg.ensureRouteData(sessionId, route);
     const paimon = paimonIOFor(sessionId);
     if (paimon) return paimon.ensureRouteData(sessionId, route);
     return ensureLegacyRouteData(sessionId, route);
@@ -2840,8 +2862,8 @@ function createInspectionSessionIOCallbacks({
       return;
     }
     if (BUILD_FORMAT_ICEBERG && targetKind === "icebergTable") {
-      await loadIcebergRevisionRoot(sessionId);
-      await ensureRouteData(sessionId, route);
+      const iceberg = icebergIOFor(sessionId);
+      if (iceberg) await iceberg.initializeSession(sessionId, route);
       return;
     }
     if (BUILD_FORMAT_DELTA && targetKind === "deltaTable") {
@@ -2892,6 +2914,19 @@ function createInspectionSessionIOCallbacks({
         stream,
         offset,
       );
+    }
+    if (session.overview.targetKind === "icebergTable") {
+      const tab = getTabState(workspaceRef.current, tabId);
+      if (
+        tab?.kind !== "file"
+        || tab.sessionId !== sessionId
+        || tab.route.root !== "file"
+        || tab.route.file.kind !== "icebergTable"
+      ) return;
+      const action = bundledFormatFrontendModule(
+        "icebergTable",
+      ).projectStreamIntrospect?.(tab.route.file, formatFunctions);
+      if (!action || !requireProjectedFormatAction(formatFunctions, action)) return;
     }
     if (BUILD_FORMAT_PAIMON && session.overview.targetKind === "paimonTable") {
       const tab = getTabState(workspaceRef.current, tabId);
@@ -2999,6 +3034,19 @@ function createInspectionSessionIOCallbacks({
     }
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session || !sessionIsLive(session)) return;
+    if (session.overview.targetKind === "icebergTable") {
+      const tab = getTabState(workspaceRef.current, tabId);
+      if (
+        tab?.kind !== "file"
+        || tab.sessionId !== sessionId
+        || tab.route.root !== "file"
+        || tab.route.file.kind !== "icebergTable"
+      ) return;
+      const action = bundledFormatFrontendModule(
+        "icebergTable",
+      ).projectBlockDetail?.(tab.route.file, formatFunctions);
+      if (!action || !requireProjectedFormatAction(formatFunctions, action)) return;
+    }
     if (BUILD_FORMAT_PAIMON && session.overview.targetKind === "paimonTable") {
       const tab = getTabState(workspaceRef.current, tabId);
       if (

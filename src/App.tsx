@@ -27,6 +27,7 @@ import type {
   ColumnChunk,
   GenerationSnapshot,
   InspectionRoute,
+  IcebergLevelActions,
   InspectorActions,
   InspectorData,
   InspectorWorkspaceActions,
@@ -548,6 +549,104 @@ export function App() {
         return introspectAvroBlock(sessionId, tabId, block);
       },
     };
+    const navigateIcebergPhysical = (
+      physical:
+        | { kind: "orcFile"; page: OrcFileRoute }
+        | { kind: "avroFile"; page: AvroFileRoute },
+    ) => {
+      const route = routeOf();
+      if (
+        route?.root !== "file"
+        || route.file.kind !== "icebergTable"
+        || route.file.page.page !== "file-identity"
+      ) return;
+      navigate(tabId, {
+        root: "file",
+        file: icebergRoute({ ...route.file.page, within: null, physical }),
+      });
+    };
+    const icebergLevelActions: IcebergLevelActions = {
+      loadRevisionRoot: () => loadIcebergRevisionRoot(sessionId),
+      loadRevisionPage: (request, owner = "route") => (
+        loadIcebergPage(sessionId, request, owner)
+      ),
+      loadRetainedValue: (request) => loadIcebergRetainedValue(sessionId, request),
+      loadSchemaPage(offset) {
+        const fileReference = reference();
+        return fileReference
+          ? loadOrcSchemaPage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      loadStripePage(offset) {
+        const fileReference = reference();
+        return fileReference
+          ? loadOrcStripePage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      selectStripe(stripe) {
+        navigateIcebergPhysical({
+          kind: "orcFile",
+          page: { page: "stripe", stripe: stripe.ordinal },
+        });
+        return Promise.resolve();
+      },
+      selectOrcColumn(column) {
+        navigateIcebergPhysical({
+          kind: "orcFile",
+          page: {
+            page: "column",
+            stripe: column.stripeOrdinal,
+            column: column.columnId,
+          },
+        });
+        return Promise.resolve();
+      },
+      selectOrcStream(stream) {
+        navigateIcebergPhysical({
+          kind: "orcFile",
+          page: {
+            page: "stream",
+            stripe: stream.stripeOrdinal,
+            stream: stream.streamOrdinal,
+          },
+        });
+      },
+      introspectOrcStream(stripe, stream, offset = 0) {
+        return introspectOrcStream(
+          sessionId,
+          tabId,
+          stripe,
+          stream,
+          reference(),
+          offset,
+        );
+      },
+      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
+      selectAvroBlock(block) {
+        navigateIcebergPhysical({
+          kind: "avroFile",
+          page: { page: "block", block: block.ordinal },
+        });
+      },
+      loadAvroSchemaPage(offset) {
+        const fileReference = reference();
+        return fileReference
+          ? loadAvroSchemaPage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      loadAvroBlockPage(offset) {
+        const fileReference = reference();
+        return fileReference
+          ? loadAvroBlockPage(sessionId, offset, fileReference)
+          : Promise.resolve();
+      },
+      introspectAvroBlock(block) {
+        return introspectAvroBlock(sessionId, tabId, block, reference());
+      },
+      openMemberAsTarget(fileReference) {
+        return openDataFileAsTarget(sessionId, fileReference);
+      },
+    };
 
     const navigatePaimonPhysical = (
       physical:
@@ -801,6 +900,7 @@ export function App() {
       parquetLevelActions: shared,
       orcLevelActions,
       avroLevelActions,
+      icebergLevelActions,
       paimonLevelActions,
       openTarget: () => openFormat(formatModule.descriptor.formatId),
     });
@@ -818,106 +918,7 @@ export function App() {
       throw new Error("Selected CSV frontend has no action binding");
     }
     if (targetKind === "icebergTable") {
-      const navigatePhysical = (
-        physical:
-          | { kind: "orcFile"; page: OrcFileRoute }
-          | { kind: "avroFile"; page: AvroFileRoute },
-      ) => {
-        const route = routeOf();
-        if (
-          route?.root !== "file"
-          || route.file.kind !== "icebergTable"
-          || route.file.page.page !== "file-identity"
-        ) return;
-        navigate(tabId, {
-          root: "file",
-          file: icebergRoute({ ...route.file.page, within: null, physical }),
-        });
-      };
-      return {
-        targetKind,
-        ...shared,
-        loadRevisionRoot: () => loadIcebergRevisionRoot(sessionId),
-        loadRevisionPage: (request, owner = "route") => (
-          loadIcebergPage(sessionId, request, owner)
-        ),
-        loadRetainedValue: (request) => loadIcebergRetainedValue(sessionId, request),
-        loadSchemaPage(offset) {
-          const fileReference = reference();
-          return fileReference
-            ? loadOrcSchemaPage(sessionId, offset, fileReference)
-            : Promise.resolve();
-        },
-        loadStripePage(offset) {
-          const fileReference = reference();
-          return fileReference
-            ? loadOrcStripePage(sessionId, offset, fileReference)
-            : Promise.resolve();
-        },
-        selectStripe(stripe) {
-          navigatePhysical({
-            kind: "orcFile",
-            page: { page: "stripe", stripe: stripe.ordinal },
-          });
-          return Promise.resolve();
-        },
-        selectOrcColumn(column) {
-          navigatePhysical({
-            kind: "orcFile",
-            page: {
-              page: "column",
-              stripe: column.stripeOrdinal,
-              column: column.columnId,
-            },
-          });
-          return Promise.resolve();
-        },
-        selectOrcStream(stream) {
-          navigatePhysical({
-            kind: "orcFile",
-            page: {
-              page: "stream",
-              stripe: stream.stripeOrdinal,
-              stream: stream.streamOrdinal,
-            },
-          });
-        },
-        introspectOrcStream(stripe, stream, offset = 0) {
-          return introspectOrcStream(
-            sessionId,
-            tabId,
-            stripe,
-            stream,
-            reference(),
-            offset,
-          );
-        },
-        dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
-        selectAvroBlock(block) {
-          navigatePhysical({
-            kind: "avroFile",
-            page: { page: "block", block: block.ordinal },
-          });
-        },
-        loadAvroSchemaPage(offset) {
-          const fileReference = reference();
-          return fileReference
-            ? loadAvroSchemaPage(sessionId, offset, fileReference)
-            : Promise.resolve();
-        },
-        loadAvroBlockPage(offset) {
-          const fileReference = reference();
-          return fileReference
-            ? loadAvroBlockPage(sessionId, offset, fileReference)
-            : Promise.resolve();
-        },
-        introspectAvroBlock(block) {
-          return introspectAvroBlock(sessionId, tabId, block, reference());
-        },
-        openMemberAsTarget(fileReference) {
-          return openDataFileAsTarget(sessionId, fileReference);
-        },
-      };
+      throw new Error("Selected Iceberg frontend has no action binding");
     }
     if (targetKind === "deltaTable") {
       return {

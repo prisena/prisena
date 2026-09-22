@@ -209,6 +209,19 @@ export function projectActivePageDetailContext(
       || !isRequestableCallability(action.callability)
     ) return null;
   }
+  if (session.data.targetKind === "icebergTable") {
+    const action = session.route.root === "file"
+      && session.route.file.kind === "icebergTable"
+      ? bundledFormatFrontendModule("icebergTable").projectPageIntrospect?.(
+          session.route.file,
+          formatCapabilities,
+        )
+      : undefined;
+    if (
+      action?.kind !== "function"
+      || !isRequestableCallability(action.callability)
+    ) return null;
+  }
   if (
     session.data.targetKind === "paimonTable"
     && !formatFunctionIsRequestable(formatCapabilities, "paimon.child.parquet.page-introspect")
@@ -256,6 +269,19 @@ export function projectActiveOrcStreamDetailContext(
     const action = session.route.root === "file"
       && session.route.file.kind === "orcFile"
       ? bundledFormatFrontendModule("orcFile").projectStreamIntrospect?.(
+          session.route.file,
+          formatCapabilities,
+        )
+      : undefined;
+    if (
+      action?.kind !== "function"
+      || !isRequestableCallability(action.callability)
+    ) return null;
+  }
+  if (session.data.targetKind === "icebergTable") {
+    const action = session.route.root === "file"
+      && session.route.file.kind === "icebergTable"
+      ? bundledFormatFrontendModule("icebergTable").projectStreamIntrospect?.(
           session.route.file,
           formatCapabilities,
         )

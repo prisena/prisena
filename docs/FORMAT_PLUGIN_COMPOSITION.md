@@ -60,8 +60,12 @@
 > private Parquet/ORC/Avro member presentation. An Iceberg-only profile retains
 > those private readers while excluding every unrelated standalone module.
 > Dynamic Quick Navigation, capability-gated lazy full Outline, ancestor
-> expansion and Breadcrumb paths are module-owned too. Iceberg request/action,
-> Quick Access/SQL and Generator ownership remain pending.
+> expansion and Breadcrumb paths are module-owned too. Iceberg Session I/O now
+> has one module entry through a temporary typed adapter over the existing
+> revision/member-fenced host runtime; typed actions, table/member Quick Look,
+> private child Preview/Introspect admission, Quick Access, Section and SQL
+> policy are module-owned. Generator ownership and narrowing that adapter
+> remain pending.
 
 ## Outcome and scope
 
@@ -464,6 +468,10 @@ standalone child frontend entries and unrelated table formats remain absent.
 The second checkpoint moves Iceberg's retained-account navigation tree, lazy
 Outline request mapping, stable ancestors and complete member Breadcrumbs into
 the same module without flattening any child hierarchy.
+The third checkpoint makes that module the sole Iceberg Session-I/O and action
+entry and gives it every table/member capability projection. The host still
+executes the established revision and member-fenced requests behind a temporary
+typed adapter; this is an explicit migration boundary rather than a fallback.
 
 ## Acceptance matrix
 

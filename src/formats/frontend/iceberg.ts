@@ -4,19 +4,37 @@ import type {
   IcebergInspectorActions,
   IcebergInspectorData,
   IcebergTableRoute,
+  FileOverview,
+  FileRoute,
+  InspectionRoute,
   InspectionSessionBinding,
+  InspectorData,
   OrcFileRoute,
   ParquetFileRoute,
   ParquetLevels,
+  SectionKey,
 } from "../../types";
+import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { IcebergFileRouteView } from "../../components/iceberg/IcebergFileRouteView";
+import {
+  icebergRouteTitle,
+} from "../../components/iceberg/IcebergStructureViews";
+import {
+  ICEBERG_QUICK_LOOK_OUTLINE_IDS,
+  icebergQuickLookSubject,
+} from "../../components/iceberg/quickLookIceberg";
 import {
   addressedFileReference,
   addressedParquetSubjectKey,
 } from "../../workbench/inspectionRoute";
+import type { InspectionSessionState } from "../../workbench/workspaceState";
 import { projectIcebergNavigation } from "./icebergNavigation";
 import { projectIcebergBreadcrumbs } from "./icebergBreadcrumbs";
+import {
+  createIcebergSessionIO,
+  type IcebergSessionIORuntime,
+} from "./icebergSessionIO";
 import {
   icebergOutlineAncestorIds,
   icebergOutlineLoadIsAvailable,
@@ -33,7 +51,11 @@ import {
   type FormatFilePresentationInput,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
+  type FormatPreviewReadInput,
+  type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
+  type FormatSessionIORuntime,
+  type Translate,
   type IcebergFunctionId,
 } from "./types";
 
@@ -134,6 +156,35 @@ export function projectIcebergQuickLook(
   return projectFormatNativeAction(capabilities, "icebergTable", "quickLook", "iceberg.quick-look");
 }
 
+export function projectIcebergPreview(
+  capabilities: FormatCapabilities,
+  route: IcebergTableRoute,
+): FormatNativeActionProjection<"preview"> {
+  if (route.page !== "file-identity") {
+    return notApplicableFormatNativeAction("icebergTable", "preview");
+  }
+  const format = route.within !== null
+    ? "parquet"
+    : route.physical?.kind === "orcFile"
+      ? "orc"
+      : route.physical?.kind === "avroFile"
+        ? "avro"
+        : route.fileFormat;
+  const functionId = format === "parquet"
+    ? "iceberg.child.parquet.preview"
+    : format === "orc"
+      ? "iceberg.child.orc.preview"
+      : format === "avro"
+        ? "iceberg.child.avro.preview"
+        : null;
+  return projectFormatNativeAction(
+    capabilities,
+    "icebergTable",
+    "preview",
+    functionId,
+  );
+}
+
 /** Explicit Parquet Page Introspect owned by an Iceberg member-file route. */
 export function projectIcebergParquetPageIntrospect(
   capabilities: FormatCapabilities,
@@ -147,6 +198,44 @@ export function projectIcebergParquetPageIntrospect(
     "icebergTable",
     "pageIntrospect",
     "iceberg.child.parquet.page-introspect",
+  );
+}
+
+export function projectIcebergOrcStreamIntrospect(
+  capabilities: FormatCapabilities,
+  route: IcebergTableRoute,
+): FormatNativeActionProjection<"streamIntrospect"> {
+  if (
+    route.page !== "file-identity"
+    || route.physical?.kind !== "orcFile"
+    || route.physical.page.page !== "stream"
+  ) {
+    return notApplicableFormatNativeAction("icebergTable", "streamIntrospect");
+  }
+  return projectFormatNativeAction(
+    capabilities,
+    "icebergTable",
+    "streamIntrospect",
+    "iceberg.child.orc.stream-introspect",
+  );
+}
+
+export function projectIcebergAvroBlockDetail(
+  capabilities: FormatCapabilities,
+  route: IcebergTableRoute,
+): FormatNativeActionProjection<"blockDetail"> {
+  if (
+    route.page !== "file-identity"
+    || route.physical?.kind !== "avroFile"
+    || route.physical.page.page !== "block"
+  ) {
+    return notApplicableFormatNativeAction("icebergTable", "blockDetail");
+  }
+  return projectFormatNativeAction(
+    capabilities,
+    "icebergTable",
+    "blockDetail",
+    "iceberg.child.avro.block-detail",
   );
 }
 
@@ -193,6 +282,11 @@ export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
       tableScroll: input.tableScroll,
       rememberTableScroll: input.rememberTableScroll,
       onNavigate: input.onNavigate,
+      formatCapabilities: input.capabilities,
+      projectPreview: projectIcebergPreview,
+      projectPageIntrospect: projectIcebergParquetPageIntrospect,
+      projectStreamIntrospect: projectIcebergOrcStreamIntrospect,
+      projectBlockDetail: projectIcebergAvroBlockDetail,
     });
   },
   projectData(input: FormatSessionDataProjectionInput): IcebergInspectorData {
@@ -271,6 +365,261 @@ export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
       pageDetail: input.pageDetail,
       query: input.query,
     };
+  },
+  projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg Preview cannot project another format's File Route",
+      );
+    }
+    return projectIcebergPreview(capabilities, route.page);
+  },
+  readPreview(input: FormatPreviewReadInput) {
+    if (
+      input.route.kind !== "icebergTable"
+      || input.route.page.page !== "file-identity"
+      || input.route.page.fileRef === null
+      || input.scope.kind !== "file"
+    ) {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg Preview requires one admitted member-file scope",
+      );
+    }
+    const page = input.route.page;
+    const format = page.within !== null
+      ? "parquet"
+      : page.physical?.kind === "orcFile"
+        ? "orc"
+        : page.physical?.kind === "avroFile"
+          ? "avro"
+          : page.fileFormat;
+    if (format === "parquet") {
+      return inspectorApi.previewParquetData(
+        input.sessionId,
+        input.scope,
+        input.offset,
+        input.limit,
+        page.fileRef ?? undefined,
+      );
+    }
+    if (format === "orc") {
+      return inspectorApi.previewOrcData(
+        input.sessionId,
+        input.offset,
+        input.limit,
+        page.fileRef ?? undefined,
+      );
+    }
+    if (format === "avro") {
+      return inspectorApi.previewAvroData(
+        input.sessionId,
+        input.offset,
+        input.limit,
+        page.fileRef ?? undefined,
+      );
+    }
+    throw new FormatFrontendError(
+      "projectionTargetMismatch",
+      "Iceberg member format is unavailable for Preview",
+    );
+  },
+  projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg Quick Look cannot project another format's File Route",
+      );
+    }
+    const asked = icebergQuickLookSubject(route.page);
+    if (asked === null) {
+      return Object.freeze({
+        action: notApplicableFormatNativeAction("icebergTable", "quickLook"),
+        request: null,
+      });
+    }
+    return Object.freeze({
+      action: projectFormatNativeAction(
+        capabilities,
+        "icebergTable",
+        "quickLook",
+        asked.fileReference === undefined
+          ? "iceberg.quick-look"
+          : "iceberg.child.parquet.structure",
+      ),
+      request: Object.freeze({ subject: asked.subject, detail: "folded" as const }),
+      ...(asked.fileReference === undefined ? {} : { fileReference: asked.fileReference }),
+    });
+  },
+  projectPageIntrospect(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg Page Introspect cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "file-identity"
+      && route.page.within?.page === "page-stored-payload"
+      ? {
+          ...route.page,
+          within: {
+            page: "page" as const,
+            rowGroup: route.page.within.rowGroup,
+            column: route.page.within.column,
+            parquetPage: route.page.within.parquetPage,
+          },
+        }
+      : route.page;
+    return projectIcebergParquetPageIntrospect(capabilities, page);
+  },
+  projectStreamIntrospect(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg Stream Introspect cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "file-identity"
+      && route.page.physical?.kind === "orcFile"
+      && (route.page.physical.page.page === "stream-entries"
+        || route.page.physical.page.page === "stream-stored-payload")
+      ? {
+          ...route.page,
+          physical: {
+            kind: "orcFile" as const,
+            page: {
+              page: "stream" as const,
+              stripe: route.page.physical.page.stripe,
+              stream: route.page.physical.page.stream,
+            },
+          },
+        }
+      : route.page;
+    return projectIcebergOrcStreamIntrospect(capabilities, page);
+  },
+  projectBlockDetail(route: FileRoute, capabilities: FormatCapabilities) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg Block Detail cannot project another format's File Route",
+      );
+    }
+    const page = route.page.page === "file-identity"
+      && route.page.physical?.kind === "avroFile"
+      && route.page.physical.page.page === "block-stored-payload"
+      ? {
+          ...route.page,
+          physical: {
+            kind: "avroFile" as const,
+            page: {
+              page: "block" as const,
+              block: route.page.physical.page.block,
+            },
+          },
+        }
+      : route.page;
+    return projectIcebergAvroBlockDetail(capabilities, page);
+  },
+  createSessionIO(runtime: FormatSessionIORuntime) {
+    return createIcebergSessionIO(runtime as IcebergSessionIORuntime);
+  },
+  bindActions(input: FormatSessionActionBindingInput) {
+    if (input.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg actions cannot bind another target kind",
+      );
+    }
+    return Object.freeze({
+      ...input.sharedActions,
+      ...input.parquetLevelActions,
+      ...input.icebergLevelActions,
+      targetKind: "icebergTable" as const,
+    });
+  },
+  routeLabel(route: FileRoute, t: Translate) {
+    if (route.kind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Iceberg route label cannot name another format's File Route",
+      );
+    }
+    const page = route.page;
+    if (page.page === "file-identity" && page.within) {
+      switch (page.within.page) {
+        case "overview": return t("nav.overview");
+        case "schema":
+        case "schema-field": return t("nav.schema");
+        case "row-groups": return t("nav.rowGroups");
+        case "row-group": return t("workspace.outlineRowGroup", {
+          rowGroup: page.within.rowGroup,
+        });
+        case "column-chunk": return t("workspace.outlineColumnChunk", {
+          column: page.within.column,
+        });
+        case "page": return t("workspace.outlinePage", {
+          ordinal: page.within.parquetPage,
+        });
+        case "page-stored-payload": return t("pages.byteViewerStoredLayer");
+      }
+    }
+    return icebergRouteTitle(page, t);
+  },
+  defaultQuery(overview: FileOverview) {
+    if (overview.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg Query draft cannot use another target's overview",
+      );
+    }
+    return "SELECT\n  *\nFROM data";
+  },
+  projectSectionRoute(
+    session: InspectionSessionState,
+    _route: InspectionRoute,
+    section: SectionKey,
+  ): InspectionRoute {
+    if (session.overview.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg Section navigation cannot use another target kind",
+      );
+    }
+    const page = section === "snapshot"
+      ? "bound-snapshot"
+      : section === "schema"
+        ? "schema"
+        : section === "manifests"
+          ? "manifest-occurrences"
+          : section === "row-groups" || section === "columns" || section === "stripes"
+            ? "file-identities"
+            : "overview";
+    return { root: "file", file: { kind: "icebergTable", page: { page } } };
+  },
+  queryCompletionFields(data: InspectorData): readonly string[] {
+    if (data.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg SQL completion cannot use another target kind",
+      );
+    }
+    return data.currentPage?.kind === "schemaFields"
+      ? data.currentPage.items
+        .filter((item) => item.kind === "schemaField")
+        .map((field) => field.name)
+      : [];
+  },
+  projectQuickLookOutlineIds(
+    session: InspectionSessionBinding,
+  ): ReadonlyMap<string, string> {
+    if (session.data.targetKind !== "icebergTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Iceberg Quick Look Outline cannot use another target kind",
+      );
+    }
+    return ICEBERG_QUICK_LOOK_OUTLINE_IDS;
   },
   projectNavigation: projectIcebergNavigation,
   projectOutline: projectIcebergOutline,

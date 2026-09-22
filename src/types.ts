@@ -3186,9 +3186,7 @@ export interface PaimonInspectorActions
   targetKind: "paimonTable";
 }
 
-export interface IcebergInspectorActions
-  extends SharedInspectorActions, ParquetLevelActions {
-  targetKind: "icebergTable";
+export interface IcebergLevelActions {
   loadRevisionRoot(): Promise<void>;
   loadRevisionPage(request: IcebergPageRequest, owner?: "route" | "outline"): Promise<void>;
   loadRetainedValue(request: IcebergRetainedValueRequest): Promise<void>;
@@ -3204,6 +3202,11 @@ export interface IcebergInspectorActions
   loadAvroBlockPage(offset: number): Promise<void>;
   introspectAvroBlock(block: number): Promise<void>;
   openMemberAsTarget(fileReference: string): Promise<void>;
+}
+
+export interface IcebergInspectorActions
+  extends SharedInspectorActions, ParquetLevelActions, IcebergLevelActions {
+  targetKind: "icebergTable";
 }
 export interface DeltaInspectorActions extends SharedInspectorActions, ParquetLevelActions {
   targetKind: "deltaTable";
