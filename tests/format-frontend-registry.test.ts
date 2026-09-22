@@ -161,6 +161,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("avroFile").projectPageIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("avroFile").projectStreamIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("avroFile").projectBlockDetail).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").createSessionIO).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").bindActions).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").routeLabel).toBeFunction();
+    expect(bundledFormatFrontendModule("avroFile").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectOutline).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").outlineAncestorIds).toBeFunction();

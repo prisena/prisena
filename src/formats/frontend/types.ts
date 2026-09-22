@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type {
+  AvroLevelActions,
   FileOverview,
   FileRoute,
   InspectionDataPreview,
@@ -331,6 +332,7 @@ export interface FormatSessionActionBindingInput {
   readonly sharedActions: SharedInspectorActions;
   readonly parquetLevelActions: ParquetLevelActions;
   readonly orcLevelActions: OrcLevelActions;
+  readonly avroLevelActions: AvroLevelActions;
   readonly paimonLevelActions: PaimonLevelActions;
   readonly openTarget: () => Promise<void>;
 }

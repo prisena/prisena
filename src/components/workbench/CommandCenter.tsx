@@ -728,14 +728,7 @@ function commandRouteLabel(route: InspectionRoute, t: Translate): string {
     throw new Error("Selected ORC frontend has no Quick Access route labels");
   }
   if (route.file.kind === "avroFile") {
-    switch (route.file.page.page) {
-      case "overview": return t("nav.overview");
-      case "header": return "Header";
-      case "schema": return t("nav.schema");
-      case "blocks": return "Data Blocks";
-      case "block": return `Block ${route.file.page.block}`;
-      case "block-stored-payload": return t("pages.byteViewerStoredLayer");
-    }
+    throw new Error("Selected Avro frontend has no Quick Access route labels");
   }
   if (route.file.kind === "csvFile") {
     return route.file.page.page === "overview" ? t("nav.overview") : "Read Contract";

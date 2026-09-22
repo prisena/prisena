@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type {
   AvroFileRoute,
   AvroInspectorData,
+  FileOverview,
   FileRoute,
 } from "../../types";
 import { inspectorApi } from "../../api";
@@ -16,6 +17,7 @@ import {
   avroOutlineRouteAllowsExpansion,
   projectAvroOutline,
 } from "./avroOutline";
+import { createAvroSessionIO } from "./avroSessionIO";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -28,7 +30,9 @@ import {
   type FormatFrontendModule,
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
+  type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
+  type Translate,
 } from "./types";
 
 export const AVRO_FUNCTION_IDS = Object.freeze([
@@ -194,6 +198,45 @@ export const avroFrontendModule: FormatFrontendModule = Object.freeze({
       ? { page: "block" as const, block: route.page.block }
       : route.page;
     return projectAvroBlockDetail(capabilities, page);
+  },
+  createSessionIO: createAvroSessionIO,
+  bindActions(input: FormatSessionActionBindingInput) {
+    if (input.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro actions cannot bind another target kind",
+      );
+    }
+    return Object.freeze({
+      ...input.sharedActions,
+      ...input.avroLevelActions,
+      targetKind: "avroFile" as const,
+    });
+  },
+  routeLabel(route: FileRoute, t: Translate) {
+    if (route.kind !== "avroFile") {
+      throw new FormatFrontendError(
+        "routeTargetMismatch",
+        "Avro route label cannot name another format's File Route",
+      );
+    }
+    switch (route.page.page) {
+      case "overview": return t("nav.overview");
+      case "header": return t("avro.header");
+      case "schema": return t("nav.schema");
+      case "blocks": return t("avro.dataBlocks");
+      case "block": return t("avro.blockLabel", { block: route.page.block });
+      case "block-stored-payload": return t("pages.byteViewerStoredLayer");
+    }
+  },
+  defaultQuery(overview: FileOverview) {
+    if (overview.targetKind !== "avroFile") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Avro Query draft cannot use another target's overview",
+      );
+    }
+    return "SELECT\n  *\nFROM data";
   },
   projectNavigation: projectAvroNavigation,
   projectOutline: projectAvroOutline,

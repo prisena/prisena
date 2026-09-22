@@ -25,7 +25,9 @@ export function defaultQueryForOverview(overview: FileOverview): string {
   if (overview.targetKind === "paimonTable") {
     throw new Error("Selected Paimon frontend has no initial Query draft");
   }
-  if (overview.targetKind === "avroFile") return "SELECT\n  *\nFROM data";
+  if (overview.targetKind === "avroFile") {
+    throw new Error("Selected Avro frontend has no initial Query draft");
+  }
   if (overview.targetKind === "csvFile") return defaultQueryForColumns(overview.fields);
   return "SELECT\n  *\nFROM data";
 }

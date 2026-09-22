@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mockOrcOverview } from "../src/api/formatBrowserFixtures";
+import {
+  mockAvroOverview,
+  mockOrcOverview,
+} from "../src/api/formatBrowserFixtures";
 import { mockPaimonOverview } from "../src/mockData";
 import {
   defaultQueryForOverview,
@@ -28,6 +31,12 @@ describe("default Parquet query draft", () => {
 
   test("asks the ORC module for its format-native initial draft", () => {
     expect(defaultQueryForOverview(mockOrcOverview)).toBe(
+      "SELECT\n  *\nFROM data",
+    );
+  });
+
+  test("asks the Avro module for its format-native initial draft", () => {
+    expect(defaultQueryForOverview(mockAvroOverview)).toBe(
       "SELECT\n  *\nFROM data",
     );
   });
