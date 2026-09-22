@@ -11,6 +11,7 @@ import type {
   InspectorActions,
   InspectorData,
   OrcLevelActions,
+  PaimonLevelActions,
   ParquetLevelActions,
   QueryResult,
   QuickLookRequest,
@@ -326,6 +327,7 @@ export interface FormatSessionActionBindingInput {
   readonly sharedActions: SharedInspectorActions;
   readonly parquetLevelActions: ParquetLevelActions;
   readonly orcLevelActions: OrcLevelActions;
+  readonly paimonLevelActions: PaimonLevelActions;
   readonly openTarget: () => Promise<void>;
 }
 

@@ -39,6 +39,7 @@ import {
   type FormatFilePresentationInput,
   type FormatFrontendModule,
   type FormatNativeActionProjection,
+  type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
   type PaimonFunctionId,
   type Translate,
@@ -702,6 +703,20 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
       );
     }
     return defaultQueryForColumns(overview.fields.map((field) => field.name));
+  },
+  bindActions(input: FormatSessionActionBindingInput) {
+    if (input.targetKind !== "paimonTable") {
+      throw new FormatFrontendError(
+        "projectionTargetMismatch",
+        "Paimon actions cannot bind another target kind",
+      );
+    }
+    return Object.freeze({
+      ...input.sharedActions,
+      ...input.parquetLevelActions,
+      ...input.paimonLevelActions,
+      targetKind: "paimonTable" as const,
+    });
   },
   projectNavigation: projectPaimonNavigation,
   projectOutline: projectPaimonOutline,

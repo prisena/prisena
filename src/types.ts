@@ -3142,9 +3142,7 @@ export interface CsvInspectorActions extends SharedInspectorActions {
   targetKind: "csvFile";
 }
 
-export interface PaimonInspectorActions
-  extends SharedInspectorActions, ParquetLevelActions {
-  targetKind: "paimonTable";
+export interface PaimonLevelActions {
   loadCurrentRevisionRoot(): Promise<void>;
   loadCurrentRevisionPage(
     request: PaimonAccountPageRequest,
@@ -3178,6 +3176,11 @@ export interface PaimonInspectorActions
   openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
   /** Open one Current Revision identity through its walk-minted reference. */
   openDataFileReferenceAsTarget(fileReference: string): Promise<void>;
+}
+
+export interface PaimonInspectorActions
+  extends SharedInspectorActions, ParquetLevelActions, PaimonLevelActions {
+  targetKind: "paimonTable";
 }
 
 export interface IcebergInspectorActions
