@@ -39,6 +39,39 @@
 
 ## Outcome and scope
 
+### Parquet capability checkpoint (2026-09-22, #403)
+
+Parquet now uses `prisena-format-plugin-source-v2`: separate `id` and
+`formatId`, an exact compiled frontend profile, a native adapter factory and
+provider identity, and the five independently declared capability groups.
+Open is required. Metadata Preview, Data Preview, Query and Generate are
+optional. The source validator binds their exact Function sets; the frontend
+registry requires each declared group's decoder and renderer, plus Generate
+options. Validation does not invoke plugin code. Source/profile contradictions,
+duplicate identities and incomplete contributions fail before activation.
+
+`plugins.generated.ts` and `plugin_factories.generated.rs` are generated from
+those declarations. The native catalog and build plan filter Functions by the
+same source declaration, so compiling an engine feature cannot invent an
+optional capability. The frontend also refuses native dispatch for an absent
+capability. File, Preview and Run presentation and native response decoding
+select the Session producer's contributions. The current Parquet private
+evidence contract remains typed and shared; new private schemas and complete
+state/adapter ownership are still #406 work.
+
+The V1 build configuration temporarily maps a same-named source plugin to its
+format selection. Other seven formats retain V1 declarations and composition.
+Additional V2 Parquet declarations can coexist and generate their entry points;
+packaging/selecting their independent processes is #404. The current product
+still packages one full Parquet plugin. Persisted default selection and visible
+disabled capability entries are #405. These explicit migration adapters do not
+establish the final insert/remove or dual-plugin acceptance claim.
+
+Normal `format-plugins:check` compares all six generated artifacts and fails on
+drift; only the explicit `write` command updates tracked output. It never edits
+Cargo manifests or lockfiles. Rustfmt from the pinned toolchain formats the
+generated native factory table.
+
 Prisena remains a macOS data engineering application whose default product
 supports Parquet inspection, read-only SQL and Parquet generation. Other
 formats remain under development. Completing this interface does not enable

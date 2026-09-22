@@ -7,9 +7,9 @@ import {
   BUILD_FORMAT_ICEBERG,
   BUILD_FORMAT_ORC,
   BUILD_FORMAT_PAIMON,
-  BUILD_FORMAT_PARQUET,
 } from "../../buildSelection";
 import type { FormatFrontendModule } from "./types";
+import { BUNDLED_PARQUET_PLUGINS } from "./plugins.generated";
 import { avroFrontendModule } from "./avro";
 import { csvFrontendModule } from "./csv";
 import { deltaFrontendModule } from "./delta";
@@ -17,7 +17,6 @@ import { hudiFrontendModule } from "./hudi";
 import { icebergFrontendModule } from "./iceberg";
 import { orcFrontendModule } from "./orc";
 import { paimonFrontendModule } from "./paimon";
-import { parquetFrontendModule } from "./parquet";
 
 /** The exact build-selected frontend module composition. */
 export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze([
@@ -28,5 +27,5 @@ export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = 
   ...(BUILD_FORMAT_ICEBERG ? [icebergFrontendModule] : []),
   ...(BUILD_FORMAT_ORC ? [orcFrontendModule] : []),
   ...(BUILD_FORMAT_PAIMON ? [paimonFrontendModule] : []),
-  ...(BUILD_FORMAT_PARQUET ? [parquetFrontendModule] : []),
+  ...BUNDLED_PARQUET_PLUGINS.map(plugin => plugin.frontend),
 ]);

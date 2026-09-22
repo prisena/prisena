@@ -13,6 +13,7 @@ mod availability;
 mod catalog;
 mod diagnostic;
 mod operation;
+pub mod plugin_source;
 mod recognition;
 mod secure_fs;
 mod supervision;

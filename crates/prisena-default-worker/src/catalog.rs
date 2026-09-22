@@ -82,6 +82,7 @@ pub struct CompiledFormatSet {
     generators: BTreeSet<FormatId>,
     all_formats_feature: bool,
     lifecycle_test_adapter: bool,
+    plugin_functions: BTreeMap<FormatId, BTreeSet<String>>,
 }
 
 impl CompiledFormatSet {
@@ -117,6 +118,7 @@ impl CompiledFormatSet {
             .collect(),
             all_formats_feature: cfg!(feature = "all-formats"),
             lifecycle_test_adapter: cfg!(feature = "lifecycle-test-adapter"),
+            plugin_functions: BTreeMap::new(),
         }
     }
 
@@ -151,7 +153,22 @@ impl CompiledFormatSet {
             .retain(|operation| self.expected_function(&operation.operation.function_id));
     }
 
+    #[cfg(feature = "format-parquet")]
+    pub(crate) fn select_plugin_functions(&mut self, format: FormatId, functions: &[&str]) {
+        self.plugin_functions.insert(
+            format,
+            functions.iter().map(|id| (*id).to_owned()).collect(),
+        );
+    }
+
     fn expected_function(&self, function_id: &str) -> bool {
+        if self.plugin_functions.iter().any(|(format, functions)| {
+            function_id.starts_with(&format!("{}.", format.as_str()))
+                && !functions.contains(function_id)
+        }) {
+            return false;
+        }
+
         (!function_id.ends_with(".query") || self.query)
             && (!function_id.ends_with(".generate")
                 || self
@@ -1239,6 +1256,7 @@ mod selected_feature_tests {
             generators: generators.iter().copied().collect(),
             all_formats_feature: false,
             lifecycle_test_adapter: false,
+            plugin_functions: BTreeMap::new(),
         }
     }
 
@@ -1258,6 +1276,24 @@ mod selected_feature_tests {
                     .code,
                 CatalogErrorCode::InvalidFeatureTopology
             );
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "format-parquet")]
+    fn source_functions_bound_the_compiled_adapter_even_with_optional_engine_features() {
+        let mut selected = selection(&[FormatId::Parquet], &[FormatId::Parquet]);
+        selected.query = true;
+        selected.select_plugin_functions(FormatId::Parquet, &["parquet.recognize", "parquet.open"]);
+        assert!(selected.expected_function("parquet.open"));
+        assert!(selected.expected_function("parquet.recognize"));
+        for function in [
+            "parquet.schema",
+            "parquet.preview",
+            "parquet.query",
+            "parquet.generate",
+        ] {
+            assert!(!selected.expected_function(function), "{function}");
         }
     }
 
@@ -1294,6 +1330,7 @@ mod tests {
             generators: BTreeSet::new(),
             all_formats_feature: false,
             lifecycle_test_adapter: true,
+            plugin_functions: BTreeMap::new(),
         }
     }
 
@@ -1313,6 +1350,7 @@ mod tests {
             .collect(),
             all_formats_feature: true,
             lifecycle_test_adapter: false,
+            plugin_functions: BTreeMap::new(),
         }
     }
 
@@ -1573,6 +1611,7 @@ mod tests {
             generators: BTreeSet::new(),
             all_formats_feature: false,
             lifecycle_test_adapter: false,
+            plugin_functions: BTreeMap::new(),
         };
         let isolated = validate_adapter_catalog(
             &platform(),

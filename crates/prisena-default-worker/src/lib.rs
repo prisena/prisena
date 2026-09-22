@@ -65,7 +65,10 @@ mod paimon_adapter;
 #[cfg(feature = "format-paimon")]
 mod paimon_source;
 #[cfg(feature = "format-parquet")]
-mod parquet_adapter;
+#[path = "plugin_factories.generated.rs"]
+mod plugin_factories;
+#[cfg(feature = "format-parquet")]
+use plugin_factories::primary_parquet as parquet_adapter;
 #[cfg(feature = "format-parquet")]
 mod parquet_source;
 
@@ -211,6 +214,18 @@ fn assemble_compiled_worker(
     platform: &PlatformIdentity,
 ) -> Result<WorkerAssembly, NativeWorkerError> {
     let compiled = CompiledFormatSet::current();
+    #[cfg(feature = "format-parquet")]
+    let compiled = {
+        let mut compiled = compiled;
+        compiled.select_plugin_functions(
+            catalog::FormatId::Parquet,
+            plugin_factories::functions("parquet").ok_or_else(|| CatalogError {
+                code: CatalogErrorCode::InvalidFeatureTopology,
+                subject: "parquet-plugin-functions".into(),
+            })?,
+        );
+        compiled
+    };
     if compiled.has_lifecycle_test_adapter() && compiled.formats().len() == 0 {
         #[cfg(feature = "lifecycle-test-adapter")]
         {
@@ -247,7 +262,12 @@ fn assemble_compiled_worker(
             #[cfg(feature = "format-hudi")]
             Arc::new(HudiAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-parquet")]
-            Arc::new(ParquetAdapter::new(Arc::clone(&admission))),
+            plugin_factories::create("parquet", Arc::clone(&admission)).ok_or_else(|| {
+                CatalogError {
+                    code: CatalogErrorCode::InvalidFeatureTopology,
+                    subject: "parquet-plugin".into(),
+                }
+            })?,
             #[cfg(feature = "format-orc")]
             Arc::new(OrcAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-paimon")]

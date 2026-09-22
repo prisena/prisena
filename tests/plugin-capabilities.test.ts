@@ -1,0 +1,83 @@
+import { describe, expect, test } from "bun:test";
+import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
+import { defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
+import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
+import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+
+const full = BUNDLED_PARQUET_PLUGINS[0]!;
+const basicProvider = "prisena.parquet.basic";
+
+function openOnly() {
+  return defineParquetPlugin({ ...full.declaration,
+    pluginId: "parquet-basic", providerId: basicProvider, legacyDefault: false,
+    capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
+  }, full.frontend, { open: full.contributions.open });
+}
+
+describe("complete plugin capability contracts", () => {
+  test("full and Open-only plugins coexist without inventing optional capabilities", () => {
+    const basic = openOnly();
+    validatePluginCapabilities(full.declaration.capabilities, full.contributions);
+    validatePluginCapabilities(basic.declaration.capabilities, basic.contributions);
+    const registry = validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
+    expect(registry.get("parquetFile")).toHaveLength(2);
+    expect(basic.frontend.descriptor.queryFunctionId).toBeUndefined();
+    expect(basic.contributions.query).toBeUndefined();
+    expect(basic.contributions.generate).toBeUndefined();
+    expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, full.frontend])).toThrow();
+    expect(() => validateFormatFrontendRegistry([{
+      ...basic.frontend, descriptor: { ...basic.frontend.descriptor, functionIds: full.declaration.functionIds },
+    }])).toThrow("must declare exactly");
+  });
+
+  test("missing Open, decoder, renderer and generator options fail before activation", () => {
+    expect(() => validatePluginCapabilities([], { open: full.contributions.open })).toThrow("include Open");
+    for (const name of full.declaration.capabilities) {
+      const source = full.contributions[name]!;
+      for (const missing of ["decode", "render"] as const) {
+        const invalid = { ...full.contributions, [name]: { ...source, [missing]: undefined } } as unknown as ParquetPluginCapabilities;
+        expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid)).toThrow();
+      }
+    }
+    expect(() => validatePluginCapabilities(["open"], { open: null } as unknown as ParquetPluginCapabilities)).toThrow();
+    expect(() => validatePluginCapabilities(full.declaration.capabilities,
+      { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
+  });
+
+  test("registration never invokes contributions and undeclared operations issue zero transport calls", async () => {
+    let renderCalls = 0;
+    const basic = openOnly();
+    const counted = defineParquetPlugin(basic.declaration, basic.frontend, {
+      open: { ...basic.contributions.open, render: () => { renderCalls++; return null; } },
+    });
+    const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, counted.frontend];
+    const functions = full.declaration.functionIds;
+    // Even an over-declared native fixture cannot manufacture missing frontend
+    // capabilities. A normal package additionally enforces its selected set.
+    const wire = directoryWire({ implementations: functions.map(functionId => implementationWire({
+      workerGroupId: basicProvider, functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
+    })) }, [formatWorkerWire("parquet", { verifiedWorkerGroupId: basicProvider })]);
+    const capabilities = createFormatCapabilitiesFromDirectory(wire, modules).forProvider({ workerGroupId: basicProvider });
+    expect(capabilities.projectQuery("parquetFile").kind).toBe("notProvided");
+    expect(renderCalls).toBe(0);
+    const host = createFakeHost({
+      workerBindings: { [basicProvider]: { workerGroupId: basicProvider, entryReference: ENTRY, epochReference: EPOCH } },
+      command: (command) => {
+        if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "basic.parquet" };
+        throw new Error(`Unexpected command ${command}`);
+      },
+      job: () => ({ privatePayload: parquetOpenResult() }),
+    });
+    const api = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, wait: async () => {} });
+    const result = await api.pickSource("open-basic", "file", ["parquet"], undefined, basicProvider);
+    const sessionId = result.file!.sessionId;
+    const commands = host.commands();
+    await expect(api.runQuery(sessionId, "SELECT 1")).rejects.toThrow("unavailable");
+    await expect(api.previewParquetData(sessionId, { kind: "file" }, 0, 50)).rejects.toThrow("unavailable");
+    await expect(api.getRowGroups(sessionId, 0, 50)).rejects.toThrow("unavailable");
+    expect(host.commands()).toEqual(commands);
+    expect(renderCalls).toBe(0);
+  });
+});

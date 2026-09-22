@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { FORMAT_PLUGIN_SOURCE_CATALOG } from "./src-tauri/resources/format-plugins/formatPluginStartup.generated";
+import { COMPLETE_PLUGIN_SOURCE_CATALOG, FORMAT_PLUGIN_SOURCE_CATALOG } from "./src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
 const repositoryRoot = realpathSync(".");
 const dependencyRoot = realpathSync("node_modules");
@@ -50,6 +50,12 @@ for (const format of formatIds) {
 }
 for (const format of generateIds) {
   buildConstants[`__PRISENA_GENERATE_${format.toUpperCase()}__`] = JSON.stringify(selectedGenerate.has(format));
+}
+// The V1 format selection has one explicit same-named plugin mapping. Other
+// generated contributions stay compiled out until plugin selection admits them.
+for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
+  const suffix = plugin.pluginId.toUpperCase().replaceAll("-", "_");
+  buildConstants[`__PRISENA_PLUGIN_${suffix}__`] = JSON.stringify(plugin.legacyDefault && selectedFormats.has(plugin.formatId));
 }
 
 export default defineConfig({

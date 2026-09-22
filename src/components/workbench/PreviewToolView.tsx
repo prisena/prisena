@@ -68,6 +68,9 @@ export function PreviewToolView() {
       </div>
     );
   }
+  const plugin = formatCapabilities.frontendModule(session.data.targetKind).pluginContributions;
+  const Preview = plugin ? plugin.dataPreview?.render : DataInlinePreview;
+  if (!Preview) throw new Error("The Session plugin has no data Preview contribution");
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
       <FileDataToolFrame
@@ -85,7 +88,7 @@ export function PreviewToolView() {
         )}
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
-          <DataInlinePreview
+          <Preview
             state={context.preview}
             actions={session.actions}
             targetKind={session.data.targetKind}

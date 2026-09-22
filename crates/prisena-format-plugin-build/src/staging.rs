@@ -2322,6 +2322,26 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, bytes).unwrap();
         }
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let sources =
+            prisena_format_plugin_host::plugin_source::read_plugin_source_catalog(repository)
+                .unwrap();
+        for source in sources {
+            let manifest = format!("plugins/formats/{}/plugin.json", source.id);
+            let mut paths = vec![manifest, source.frontend.entry];
+            paths.extend(source.frontend_capabilities.map(|entry| entry.entry));
+            paths.extend(source.generator.map(|entry| entry.entry));
+            paths.extend(source.native.adapter.map(|entry| entry.entry));
+            for relative in paths {
+                let destination = root.path().join(&relative);
+                fs::create_dir_all(destination.parent().unwrap()).unwrap();
+                fs::copy(repository.join(&relative), destination).unwrap();
+            }
+        }
         let status = Command::new("git")
             .arg("-C")
             .arg(root.path())

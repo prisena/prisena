@@ -74,6 +74,12 @@ source repository.
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
 - For new format contributions, frontend module ownership or generated
   registration, also read ADR-0150 and `docs/FORMAT_PLUGIN_COMPOSITION.md`.
+  Parquet's V2 source declaration and typed capability contributions now permit
+  multiple Plugin Identities and mandatory Open with optional metadata/data
+  Preview, Query and Generate. Generated factories, frontend registration and
+  build-plan Function selection share those facts. Additional plugin process
+  packaging, defaults and complete private state/adapter migration remain the
+  staged ADR-0151 work in `docs/PARQUET_PLUGIN_REFACTOR.md`.
   This is a partially implemented design: V1 Plugin Source Manifests generate
   selection, frontend imports and Open presentation. All eight selected
   formats own File rendering, typed Session-data projection, navigation,
@@ -1179,6 +1185,9 @@ minimum `1080 x 700` window in both light and dark modes.
   `src/formats/frontend/bundled.generated.ts`, and
   `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts` are
   generated from the Rust contract plus `plugins/formats/*/plugin.json`.
+  The same generator owns `src/formats/generator/bundled.generated.ts`,
+  `src/formats/frontend/plugins.generated.ts` and
+  `crates/prisena-default-worker/src/plugin_factories.generated.rs`.
   Change the declarations/contract, run `bun run format-plugins:write`, and
   commit all generated outputs together; `bun run format-plugins:check` fails
   on drift. The complete page/state/I/O module migration remains pending under

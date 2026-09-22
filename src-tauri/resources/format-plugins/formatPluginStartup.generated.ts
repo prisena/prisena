@@ -7,12 +7,12 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
     "functionCatalogSha256": "66423a58c15ef84beb0a08fe96791b703ca58825b517ad0ccc212358d9d29659",
-    "startupContractDigestSha256": "9fd2e6d47393d72b73299ed544026028dc388a83d66b64e57e3393cf68b28cda",
+    "startupContractDigestSha256": "d6e6b7b0de5d5e9be6bb7bfa4726b79089eca1f5cc0127754544050f3a39a757",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
     "functionCatalogSha256": "66423a58c15ef84beb0a08fe96791b703ca58825b517ad0ccc212358d9d29659",
-    "startupContractDigestSha256": "4badc6be73ebc95d2cac2d602eb373d017d5c5b7647ade55f7278c8140c9714f",
+    "startupContractDigestSha256": "4a38e7ea291ca57e738f2f8bd255ed3391f06d060b41b87a30cac3e996fdcd10",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -210,6 +210,21 @@ export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze([
     },
     "queryFeature": "query",
     "targetKind": "hudiTable"
+  }
+] as const);
+export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
+  {
+    "capabilities": [
+      "open",
+      "metadataPreview",
+      "dataPreview",
+      "query",
+      "generate"
+    ],
+    "formatId": "parquet",
+    "legacyDefault": true,
+    "pluginId": "parquet",
+    "providerId": "prisena.default-worker.v1"
   }
 ] as const);
 

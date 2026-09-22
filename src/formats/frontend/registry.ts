@@ -25,7 +25,9 @@ import {
   type FormatCapabilityDirectory,
   type WorkerAvailabilityStatus,
 } from "./directory";
+import { PLUGIN_CAPABILITY_NAMES, validatePluginCapabilities, type PluginCapabilityName } from "./pluginCapabilities";
 import { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
+import { PARQUET_CAPABILITY_FUNCTIONS } from "./plugins.generated";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -43,7 +45,7 @@ import {
 
 export { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
 
-export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, FormatFrontendModule>;
+export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, readonly FormatFrontendModule[]>;
 
 function objectRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return typeof value === "object" && value !== null
@@ -58,10 +60,9 @@ function sameSet(left: readonly string[], right: readonly string[]): boolean {
 }
 
 /**
- * Cross-check the compiled modules against the generated catalog. One module
- * owns each target kind, declares exactly its format's Functions, names its
- * own Query Function and uses the bounded transport. A failure here is an
- * application build defect, not a Worker state.
+ * Cross-check the compiled modules against the generated catalog. Each V2
+ * plugin owns its declared capability Functions; legacy modules still own a
+ * complete format. A failure is a build defect, not a Worker state.
  */
 export function validateFormatFrontendRegistry(
   modules: readonly FormatFrontendModule[] = BUNDLED_FORMAT_FRONTEND_MODULES,
@@ -77,8 +78,10 @@ export function validateFormatFrontendRegistry(
   if (!Array.isArray(modules)) {
     throw new FormatFrontendError("invalidModule", "Frontend modules must be an array");
   }
-  const byTarget = new Map<ManagedFormatTargetKind, FormatFrontendModule>();
-  const owners = new Set<FormatFunctionId>();
+  const byTarget = new Map<ManagedFormatTargetKind, FormatFrontendModule[]>();
+  const owners = new Set<string>();
+  const pluginIds = new Set<string>();
+  const providerIds = new Set<string>();
   for (const rawModule of modules as readonly unknown[]) {
     const moduleValue = objectRecord(rawModule);
     const descriptorValue = objectRecord(moduleValue?.descriptor);
@@ -124,11 +127,28 @@ export function validateFormatFrontendRegistry(
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
     }
     const targetKind = descriptorValue.targetKind;
-    if (byTarget.has(targetKind)) {
-      throw new FormatFrontendError(
-        "duplicateTargetKind",
-        `Duplicate frontend module for ${targetKind}`,
-      );
+    const pluginId = descriptorValue.pluginId;
+    const providerId = descriptorValue.providerId;
+    const complete = typeof pluginId === "string";
+    if (complete && (targetKind !== "parquetFile" || !/^[a-z][a-z0-9-]{0,63}$/.test(pluginId)
+      || typeof providerId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(providerId)
+      || pluginIds.has(pluginId) || providerIds.has(providerId))) {
+      throw new FormatFrontendError("invalidModule", "Invalid or duplicate compiled plugin identity");
+    }
+    if (byTarget.has(targetKind) && (!complete
+      || byTarget.get(targetKind)!.some(module => !module.descriptor.pluginId))) {
+      throw new FormatFrontendError("duplicateTargetKind", `Duplicate frontend module for ${targetKind}`);
+    }
+    if (complete) {
+      pluginIds.add(pluginId);
+      providerIds.add(providerId as string);
+      if (!Array.isArray(descriptorValue.capabilities)
+        || descriptorValue.capabilities.some(name => !PLUGIN_CAPABILITY_NAMES.includes(name))
+        || !moduleValue.pluginContributions) {
+        throw new FormatFrontendError("invalidModule", "Plugin capability implementation is missing");
+      }
+      validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
+        moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
     }
     const formatId = formatIdForTargetKind(targetKind);
     if (descriptorValue.formatId !== formatId) {
@@ -145,7 +165,7 @@ export function validateFormatFrontendRegistry(
           `Frontend module owns unknown function ${String(candidate)}`,
         );
       }
-      if (owners.has(candidate) || functionIds.includes(candidate)) {
+      if (owners.has(`${complete ? pluginId : "legacy"}:${candidate}`) || functionIds.includes(candidate)) {
         throw new FormatFrontendError(
           "duplicateFunctionOwner",
           `Function ${candidate} has more than one frontend owner`,
@@ -159,14 +179,19 @@ export function validateFormatFrontendRegistry(
       }
       functionIds.push(candidate);
     }
-    if (!sameSet(functionIds, catalogFunctionIdsForFormat(formatId))) {
+    if ((!complete && !sameSet(functionIds, catalogFunctionIdsForFormat(formatId)))
+      || (complete && (!sameSet(functionIds,
+        (descriptorValue.capabilities as PluginCapabilityName[]).flatMap(name => PARQUET_CAPABILITY_FUNCTIONS[name]))
+        || functionIds.some(id =>
+        FORMAT_FUNCTION_REQUIRES[id].some(required => !functionIds.includes(required)))))) {
       throw new FormatFrontendError(
         "incompleteModuleOwnership",
         `${targetKind} module must declare exactly the catalog functions of ${formatId}`,
       );
     }
-    for (const id of functionIds) owners.add(id);
-    const queryFunctionId = `${formatId}.query` as FormatFunctionId;
+    for (const id of functionIds) owners.add(`${complete ? pluginId : "legacy"}:${id}`);
+    const queryFunctionId = complete && !functionIds.includes(`${formatId}.query` as FormatFunctionId)
+      ? undefined : `${formatId}.query` as FormatFunctionId;
     if (descriptorValue.queryFunctionId !== queryFunctionId) {
       throw new FormatFrontendError(
         "invalidModule",
@@ -180,13 +205,15 @@ export function validateFormatFrontendRegistry(
       );
     }
     const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
-    byTarget.set(targetKind, Object.freeze({
+    const validated = Object.freeze({
       descriptor: Object.freeze({
         targetKind,
         formatId,
+        ...(complete ? { pluginId: pluginId as string, providerId: providerId as string, legacyDefault: descriptorValue.legacyDefault === true, capabilities: descriptorValue.capabilities as readonly PluginCapabilityName[] } : {}),
         functionIds: Object.freeze([...functionIds]),
         queryFunctionId,
       }),
+      pluginContributions: moduleValue.pluginContributions as FormatFrontendModule["pluginContributions"],
       dispatchOperation: dispatchFormatOperation,
       projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
         projectRoute(route, capabilities)
@@ -212,7 +239,8 @@ export function validateFormatFrontendRegistry(
       outlineLoadIsAvailable: moduleValue.outlineLoadIsAvailable as FormatFrontendModule["outlineLoadIsAvailable"],
       outlineRouteAllowsExpansion: moduleValue.outlineRouteAllowsExpansion as FormatFrontendModule["outlineRouteAllowsExpansion"],
       projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
-    }));
+    });
+    byTarget.set(targetKind, [...(byTarget.get(targetKind) ?? []), validated]);
   }
   for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (
     isBuiltInspectionFormat(formatIdForTargetKind(kind))
@@ -230,8 +258,9 @@ export function validateFormatFrontendRegistry(
 /** The selected presentation owner for one target; no runtime discovery occurs. */
 export function bundledFormatFrontendModule(
   targetKind: ManagedFormatTargetKind,
+  provider?: FormatProviderSelection,
 ): FormatFrontendModule {
-  const module = moduleMap().get(targetKind);
+  const module = selectFrontendModule(moduleMap(), targetKind, provider);
   if (!module) {
     throw new FormatFrontendError(
       "incompleteModuleOwnership",
@@ -239,6 +268,18 @@ export function bundledFormatFrontendModule(
     );
   }
   return module;
+}
+
+function selectFrontendModule(
+  modules: FormatFrontendModuleMap,
+  targetKind: ManagedFormatTargetKind,
+  provider?: FormatProviderSelection | null,
+): FormatFrontendModule | undefined {
+  const candidates = modules.get(targetKind) ?? [];
+  const matched = provider
+    ? candidates.filter(module => !module.descriptor.providerId || module.descriptor.providerId === provider.workerGroupId)
+    : candidates.length === 1 ? candidates : candidates.filter(module => module.descriptor.legacyDefault);
+  return matched.length === 1 ? matched[0] : undefined;
 }
 
 let bundledModuleMap: FormatFrontendModuleMap | null = null;
@@ -407,6 +448,12 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return facade;
   }
 
+  frontendModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule {
+    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
+    if (!module) throw new FormatFrontendError("incompleteModuleOwnership", `No compiled plugin presents ${targetKind} for this provider`);
+    return module;
+  }
+
   capability(functionId: FormatFunctionId): FormatCapabilityProjection {
     const cached = this.#cache.get(functionId);
     if (cached !== undefined) return cached;
@@ -417,7 +464,11 @@ class LiveFormatCapabilities implements FormatCapabilities {
         `Unknown format function ${String(functionId)}`,
       );
     }
-    const { callability, worker } = deriveCallability(this.#inputs, functionId, this.#provider);
+    const module = selectFrontendModule(this.#modules, entry.owner, this.#provider);
+    const declared = module?.descriptor.functionIds.includes(functionId);
+    const { callability, worker } = declared
+      ? deriveCallability(this.#inputs, functionId, this.#provider)
+      : { callability: unavailable("notDeclared", null, "pluginCapabilityNotProvided"), worker: null };
     const projection: FormatCapabilityProjection = Object.freeze({
       functionId,
       owner: entry.owner,
@@ -448,7 +499,7 @@ class LiveFormatCapabilities implements FormatCapabilities {
         `No frontend module for ${String(targetKind)}`,
       );
     }
-    const module = this.#modules.get(targetKind);
+    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
@@ -476,14 +527,14 @@ class LiveFormatCapabilities implements FormatCapabilities {
   }
 
   projectQuery(targetKind: ManagedFormatTargetKind) {
-    const module = this.#modules.get(targetKind);
+    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
         `No frontend module for ${String(targetKind)}`,
       );
     }
-    return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId);
+    return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId ?? null);
   }
 }
 
