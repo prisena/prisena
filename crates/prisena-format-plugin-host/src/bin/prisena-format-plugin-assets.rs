@@ -1032,6 +1032,8 @@ mod tests {
         assert!(generators.contains("csvGeneratorContribution"));
         assert!(generators.contains("BUILD_GENERATE_ICEBERG"));
         assert!(generators.contains("icebergGeneratorContribution"));
+        assert!(generators.contains("BUILD_GENERATE_DELTA"));
+        assert!(generators.contains("deltaGeneratorContribution"));
         assert!(generators.contains("BUILD_GENERATE_PARQUET"));
         assert!(generators.contains("parquetGeneratorContribution"));
     }
@@ -1186,7 +1188,7 @@ mod tests {
                 .filter(|manifest| manifest.generator.is_some())
                 .map(|manifest| manifest.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["avro", "csv", "iceberg", "parquet"])
+            BTreeSet::from(["avro", "csv", "delta", "iceberg", "parquet"])
         );
     }
 

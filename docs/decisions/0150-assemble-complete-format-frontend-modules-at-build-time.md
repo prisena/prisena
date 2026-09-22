@@ -59,7 +59,11 @@
   private `parquet.*` writer options through a non-registering shared helper;
   an Iceberg generate profile proves the private writer is present while the
   standalone Parquet Generator contribution is absent. Narrowing the temporary
-  host adapter remains in migration.
+  host adapter remains in migration. Delta now has the matching generated
+  writer contribution over the same non-registering helper; a Delta
+  generate-only profile likewise proves its private writer options are present
+  while the standalone Parquet Generator contribution and unrelated format
+  modules are absent. Delta frontend ownership remains in migration.
 - **Refines:** ADR-0135's frontend ownership and ADR-0148's build selection.
   Supersedes the descriptor/route-only frontend interface as the destination
   and the hand-maintained format rosters as composition inputs. For newly

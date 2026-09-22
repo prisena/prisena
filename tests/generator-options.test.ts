@@ -76,6 +76,23 @@ describe("format-specific Generator options", () => {
     }]);
   });
 
+  test("uses the build-selected Delta Generator and its private Parquet writer", () => {
+    const contribution = bundledFormatGeneratorContribution("delta");
+    expect(contribution?.format).toBe("delta");
+    expect(contribution?.fields).toBe(GENERATION_OPTION_FIELDS.delta);
+    expect(contribution?.label).toBe(GENERATION_FORMAT_LABELS.delta);
+    expect(contribution?.note).toBe(GENERATION_OPTION_NOTES.delta);
+    expect(contribution?.createDefaultOptions()).toEqual(
+      createDefaultGenerationFormatOptions().delta,
+    );
+    const invalid = createDefaultGenerationFormatOptions().delta;
+    invalid.parquet.offsetIndex = false;
+    expect(contribution?.validate(invalid)).toEqual([{
+      key: "parquet.offsetIndex",
+      message: "generator.options.pageRequiresOffsets",
+    }]);
+  });
+
   test("standalone, Iceberg and Delta Parquet options are independent objects", () => {
     const options = createDefaultGenerationFormatOptions();
     options.iceberg.parquet.rowGroupRows = 128;
