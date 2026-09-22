@@ -2410,8 +2410,8 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|result| result.job != snapshot.job)
             {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::OwnerMismatch,
+                return Err(worker_identity_failure(
+                    &record.route,
                     "worker-job-snapshot",
                 ));
             }
@@ -2921,7 +2921,8 @@ impl Workbench {
             .connection
             .fetch_result(reference)
             .map_err(SelectedHostError::from)?;
-        validate_worker_result_reference(&record, &result.reference)?;
+        validate_worker_result_reference(&record, &result.reference)
+            .map_err(|_| worker_identity_failure(&record.route, "worker-result-reference"))?;
         let mut state = lock(&self.state)?;
         let source_revoked = record
             .source
@@ -4082,30 +4083,21 @@ impl Workbench {
         let job_id = worker_job_id.as_ref().map(|_| record.host_job_id.clone());
         if let Some(worker_job_id) = worker_job_id {
             if !valid_id(&worker_job_id) || submitted.submission != *record.prepared.submission() {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::OwnerMismatch,
-                    "submission-job",
-                ));
+                return Err(worker_identity_failure(&record.route, "submission-job"));
             }
             if let Some(existing) = state.jobs.get(&record.host_job_id) {
                 if existing.worker_job_id != worker_job_id
                     || existing.submission != submitted.submission
                     || !same_worker_epoch(&existing.route, &record.route)
                 {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::OwnerMismatch,
-                        "submission-job",
-                    ));
+                    return Err(worker_identity_failure(&record.route, "submission-job"));
                 }
             } else {
                 if state.jobs.values().any(|existing| {
                     existing.worker_job_id == worker_job_id
                         && same_worker_epoch(&existing.route, &record.route)
                 }) {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::OwnerMismatch,
-                        "worker-job-reused",
-                    ));
+                    return Err(worker_identity_failure(&record.route, "worker-job-reused"));
                 }
                 state.jobs.insert(
                     record.host_job_id.clone(),
@@ -4189,6 +4181,11 @@ fn snapshot_is_retirable(snapshot: &SubmissionSnapshot) -> bool {
             .is_none_or(|disposition| disposition != ResultDisposition::Available)
 }
 
+fn worker_identity_failure(route: &RoutedOperation, subject: &str) -> SelectedHostError {
+    route.connection.abort();
+    SelectedHostError::new(SelectedHostErrorCode::WorkerEpochFailed, subject)
+}
+
 fn validate_worker_snapshot(
     record: &JobRecord,
     snapshot: &SubmissionSnapshot,
@@ -4201,8 +4198,8 @@ fn validate_worker_snapshot(
                 != Some(record.worker_job_id.as_str())
         })
     {
-        return Err(SelectedHostError::new(
-            SelectedHostErrorCode::OwnerMismatch,
+        return Err(worker_identity_failure(
+            &record.route,
             "worker-job-snapshot",
         ));
     }
@@ -6668,6 +6665,59 @@ mod tests {
         let _ = new_worker.shutdown();
         let _ = old_runtime.join();
         let _ = new_runtime.join();
+    }
+
+    #[test]
+    fn mismatched_worker_snapshot_fences_only_its_connection() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let (worker, runtime) = connected_worker("worker-invalid-snapshot", 1);
+        let (peer, peer_runtime) = connected_worker("worker-snapshot-peer", 2);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "entry-invalid-snapshot".into(),
+                "epoch-invalid-snapshot".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let process = Arc::new(ProcessWorkbenchRuntime::new(registry));
+        let workbench = process.create_workbench("window-invalid-snapshot").unwrap();
+        let (job_id, _, _) = completed_open(&workbench, &worker, "open-invalid-snapshot");
+        let record = lock(&workbench.state).unwrap().jobs[&job_id].clone();
+        let mut snapshot = record.last_snapshot.clone().unwrap();
+        validate_worker_snapshot(&record, &snapshot).unwrap();
+        assert!(worker.is_live());
+
+        // A caller supplying the wrong receipt has no authority to fence a
+        // healthy Worker. A mismatched response from that Worker does.
+        let mut wrong_receipt = snapshot.result.clone().unwrap();
+        wrong_receipt.job.as_mut().unwrap().job_id = Some("peer-job".into());
+        assert_eq!(
+            validate_worker_result_reference(&record, &wrong_receipt)
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::OwnerMismatch
+        );
+        assert!(worker.is_live());
+
+        snapshot.submission.as_mut().unwrap().sequence += 1;
+        assert_eq!(
+            validate_worker_snapshot(&record, &snapshot)
+                .unwrap_err()
+                .code,
+            SelectedHostErrorCode::WorkerEpochFailed
+        );
+        assert!(!worker.is_live());
+        assert!(peer.is_live());
+        assert_eq!(
+            workbench.poll_job(&job_id).unwrap_err().code,
+            SelectedHostErrorCode::WorkerEpochFailed
+        );
+        workbench.fence();
+        let _ = workbench.shutdown();
+        let _ = peer.shutdown();
+        let _ = runtime.join();
+        let _ = peer_runtime.join();
     }
 
     #[test]
