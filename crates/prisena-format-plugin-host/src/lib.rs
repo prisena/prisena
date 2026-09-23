@@ -34,6 +34,7 @@ pub use catalog::{
 pub use operation::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostResultStream, HostSubmission,
     PreparedHostJob, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
+    WorkerWireCounts,
 };
 pub use recognition::{
     RecognitionCatalog, RecognitionOutcome, RecognitionRejection, RecognitionRejectionCode,

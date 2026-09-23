@@ -45,6 +45,18 @@ records the admitted private result's byte count; this is payload size, not
 HTTP/2 wire bytes. Native records include a validated public Job handle when
 one is available.
 
+The Host additionally wraps both inherited Unix streams at the tonic/HTTP2
+transport seam. It counts successfully read and written bytes on the control
+and bulk lanes, including vectored writes, only while the explicit native
+trace mode is enabled; ordinary connections skip the byte atomics. The
+terminal Job observation logs
+`controlReadTotal`, `controlWrittenTotal`, `bulkReadTotal` and
+`bulkWrittenTotal` once with the owning plugin process identity. These are
+cumulative user-space socket byte counters, including handshake and traffic
+from every Job sharing that plugin process. A delta between two samples is a
+lane/process interval, not an exact per-Job allocation when jobs overlap.
+The counters exclude kernel bookkeeping outside the inherited socket stream.
+
 The Worker reports `workerExecute` for the adapter call, including its own
 reading/execution and preparation of the private result, and `workerFinalize`
 for the runtime's result validation/publication bookkeeping. Its optional
@@ -98,8 +110,7 @@ was generated with the repository's [reference protoc 33.4](https://github.com/p
 and replaces the earlier pinned descriptor digest. All selected native
 packages must rebuild together under the existing exact startup identity.
 
-The next P02 work must obtain actual RPC wire-byte accounting and repeated
-native samples with
-exact build/fixture identity. It must separately identify the associated
+The next P02 work must obtain repeated native samples with exact build/fixture
+identity. It must separately identify the associated
 WebContent process, frame/interaction measurements and instrumentation
 overhead. The current record does not claim any of those missing measurements.

@@ -364,6 +364,10 @@ publication evidence or a frontend result field. The descriptor identity and
 all selected packages change together; no compatibility fallback accepts an
 older Worker. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
 for stage meanings and outstanding native measurements.
+The Host's inherited control and bulk Unix streams additionally count actual
+HTTP2 transport bytes by direction. Their cumulative totals belong to one
+plugin process, even when concurrent Jobs share its lanes; no Job-level byte
+attribution or application-wide resource permit follows from the counters.
 
 DataFusion lives only in the Default Format Worker. The executing Worker owns
 read-only SQL admission, registers the exact Session provider as `data`, fully

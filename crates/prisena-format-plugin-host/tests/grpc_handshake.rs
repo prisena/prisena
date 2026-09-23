@@ -115,6 +115,16 @@ fn dropping_the_host_connection_closes_both_required_lanes() {
     });
     let connection =
         WorkerConnection::connect(host_control, host_bulk, host_config(artifact('a'))).unwrap();
+    let wire = connection.wire_counts();
+    if std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some() {
+        assert!(wire.control_read_bytes > 0 && wire.control_written_bytes > 0);
+        assert!(wire.bulk_read_bytes > 0 && wire.bulk_written_bytes > 0);
+    } else {
+        assert_eq!(
+            wire,
+            prisena_format_plugin_host::WorkerWireCounts::default()
+        );
+    }
     drop(connection);
     assert_eq!(
         completion.recv_timeout(Duration::from_secs(3)).unwrap(),

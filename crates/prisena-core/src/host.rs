@@ -28,7 +28,7 @@ use prisena_format_plugin_contract::{
 };
 use prisena_format_plugin_host::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
-    ValidatedOperationSelection, WorkerConnection, WorkerConnectionError,
+    ValidatedOperationSelection, WorkerConnection, WorkerConnectionError, WorkerWireCounts,
 };
 use serde::{Deserialize, Serialize};
 
@@ -2715,6 +2715,22 @@ impl Workbench {
             });
         }
         Ok(snapshot)
+    }
+
+    /// Cumulative two-lane socket bytes of the owning plugin process. A
+    /// running plugin may have several Jobs, so these totals are never
+    /// attributed to one Job merely because it supplied the lookup handle.
+    pub fn wire_counts_for_job(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<(String, WorkerWireCounts)>, SelectedHostError> {
+        self.ensure_open()?;
+        Ok(lock(&self.state)?.jobs.get(job_id).map(|job| {
+            (
+                job.route.worker.worker_group_id.clone(),
+                job.route.connection.wire_counts(),
+            )
+        }))
     }
 
     pub fn begin_credential_resolution(
