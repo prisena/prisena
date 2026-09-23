@@ -161,3 +161,31 @@ test("Preview publication retains its one request correlation through the visibl
   expect(f.log.snapshot().records.every(record => record.operation === "dataPreview"
     && record.attemptId === "preview-42" && record.jobId === undefined)).toBe(true);
 });
+
+test("pending Query feedback uses its own commit and frame stages before the Run result", () => {
+  const f = fixture();
+  f.probe.arm(f.context,
+    { key: "feedback:query-attempt-1", kind: "feedback" }, 0);
+  const cleanup = f.probe.committed("feedback:query-attempt-1");
+  f.nextFrame();
+  f.nextFrame();
+  cleanup?.();
+  expect(f.log.snapshot().records.map(record => record.stage))
+    .toEqual(["feedbackCommit", "firstFeedbackFrame"]);
+  expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
+    && record.jobId === undefined)).toBe(true);
+});
+
+test("a fast result may supersede feedback without inventing a visible loading frame", () => {
+  const f = fixture();
+  f.probe.arm(f.context,
+    { key: "feedback:query-attempt-1", kind: "feedback" }, 0);
+  f.probe.committed("feedback:query-attempt-1");
+  f.probe.expire("feedback:query-attempt-1", "feedbackSuperseded", "canceled");
+  expect(f.log.snapshot().records.map(record => record.stage))
+    .toEqual(["feedbackCommit", "renderProbeExpired"]);
+  expect(f.log.snapshot().records.at(-1)).toMatchObject({
+    safeCode: "feedbackSuperseded", outcome: "canceled",
+  });
+  expect(f.frames.size).toBe(0);
+});

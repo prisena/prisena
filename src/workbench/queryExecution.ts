@@ -58,9 +58,15 @@ export async function executeSessionQuery(
     "query", overview.worker?.workerGroupId, attemptId,
   );
   const queryStartedAt = pluginPerformanceNow(performanceContext);
+  const feedbackKey = `feedback:${attemptId}`;
+  pluginRenderPerformance.arm(performanceContext,
+    { key: feedbackKey, kind: "feedback" }, queryStartedAt);
   if (!dispatch({ type: "run/started", sessionId, tabId,
     execution: { sql, startedAtMillis: performance.now(), attemptId },
-  })) return "busy";
+  })) {
+    pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
+    return "busy";
+  }
   try {
     const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, {
       attemptId,
@@ -68,6 +74,7 @@ export async function executeSessionQuery(
         dispatch({ type: "run/progress", sessionId, tabId, attemptId, reading });
       },
     });
+    pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
     const publishStartedAt = pluginPerformanceNow(performanceContext);
     pluginRenderPerformance.arm(performanceContext,
       { key: query.runId, jobId: query.runId }, queryStartedAt);
@@ -77,6 +84,7 @@ export async function executeSessionQuery(
     if (!published) pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed");
     return "succeeded";
   } catch (error) {
+    pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
     if (error instanceof QueryCanceledError) {
       dispatch({ type: "run/canceled", sessionId, tabId, attemptId });
       return "canceled";

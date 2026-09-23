@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useState, type ComponentType } from "react";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n } from "../../i18n";
 import type { InspectionTabBinding, QueryExecutionProgress } from "../../types";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
@@ -14,6 +15,9 @@ export function QueryLoadingPage({ tab, progress, StatusContent, onCancel }: {
   onCancel?: () => void;
 }) {
   const { t } = useI18n();
+  const feedbackKey = progress.attemptId ? `feedback:${progress.attemptId}` : undefined;
+  useLayoutEffect(() => feedbackKey
+    ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
   return (
     <div className="opening-page query-loading-page session-page-scroll is-flow" aria-busy="true">
       <div className="session-page-content is-flow">

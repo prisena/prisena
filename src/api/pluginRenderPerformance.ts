@@ -20,11 +20,15 @@ export interface RenderCorrelation {
   /** Diagnostic lookup only; never serialized as a Job or source authority. */
   readonly key: string;
   readonly jobId?: string;
+  /** Pending feedback and settled content use distinct fixed stage pairs. */
+  readonly kind?: "feedback" | "result";
 }
 
 interface PendingSurface {
   readonly context: PluginPerformanceContext;
   readonly jobId?: string;
+  readonly commitStage: "feedbackCommit" | "renderCommit";
+  readonly frameStage: "firstFeedbackFrame" | "firstFrameOpportunity";
   readonly startedAt: number;
   readonly timer: number;
   mounts: number;
@@ -60,6 +64,8 @@ export class PluginRenderPerformance {
       );
       this.#pending.set(key, {
         context, jobId, startedAt, timer, mounts: 0, committed: false,
+        commitStage: correlation.kind === "feedback" ? "feedbackCommit" : "renderCommit",
+        frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame" : "firstFrameOpportunity",
       });
     } catch {
       // A broken diagnostic scheduler must not affect File or Run publication.
@@ -73,7 +79,7 @@ export class PluginRenderPerformance {
     pending.mounts += 1;
     if (!pending.committed) {
       pending.committed = true;
-      observePluginPerformance(pending.context, "renderCommit", pending.startedAt,
+      observePluginPerformance(pending.context, pending.commitStage, pending.startedAt,
         pending.jobId ? { jobId: pending.jobId } : {});
       try {
         pending.firstFrame = this.#ports.requestFrame(() => {
@@ -88,7 +94,7 @@ export class PluginRenderPerformance {
               } else if (!this.#ports.visible()) {
                 this.expire(key, "notVisible", "failed");
               } else {
-                observePluginPerformance(pending.context, "firstFrameOpportunity", pending.startedAt,
+                observePluginPerformance(pending.context, pending.frameStage, pending.startedAt,
                   pending.jobId ? { jobId: pending.jobId } : {});
                 this.finish(key, pending);
               }
