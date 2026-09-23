@@ -13,6 +13,9 @@ re-entry. No actual legacy Keychain items or external AWS files are touched.
 The Keychain/signing statements and test history below are historical and are
 superseded for credential storage by ADR-0152; remote/distribution acceptance
 remains separate. See docs/CREDENTIAL_VAULT.md for current behavior and gates.
+The native adapter is sourced from the public `prisena/rusqlite` fork through
+an immutable root Cargo patch; preserve its pinned source/build policy and run
+the credential-vault/native integration gates when changing the pin (ADR-0152).
 
 
 This file applies to the standalone repository rooted at this directory and is

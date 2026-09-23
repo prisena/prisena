@@ -4,8 +4,8 @@ Prisena stores saved connection credentials in one local SQLCipher vault shared
 by all application windows. The default is a user-chosen master password. Saving
 credentials no longer depends on an Apple developer identity or Keychain
 entitlements. Application signing, notarization and operating-system installation
-trust remain separate concerns. The integrated application still targets macOS;
-this change does not establish Windows support.
+trust remain separate concerns. The credential interface and current delivery
+scope are macOS only.
 
 ADR-0152 supersedes the earlier Keychain, environment-variable and AWS Profile
 credential-storage choices. Historical Keychain acceptance failures do not
@@ -26,8 +26,20 @@ confirmation. Use a long, unique passphrase. Prisena does not provide server-sid
 password recovery. Ordinary local-file inspection does not require vault setup
 or unlock.
 
-Connections displays the global protection state and provides the relevant
-controls:
+Connections keeps a compact protection summary visible on every page. Expand
+**Protection settings** in place for locking, password changes, switching modes
+and reset. Setup/unlock or the next required recovery action stays directly
+available. Weak protection and unfinished-cleanup warnings remain visible even
+when the settings are collapsed; secret entry still uses the native secure sheet.
+
+Connection details keep Check and Edit Access visible; Rename, Revoke Previous
+Revisions and Delete live in **Connection actions**. Each saved path keeps its
+Open action visible, with Check/Edit/Forget in **Mounted path actions**. Refresh
+and portable settings share **Connections actions**. Technical Revision details
+are collapsed by default. These are presentation changes, not new windows or
+changes to credential/task lifetime.
+
+The protection states provide the following operations:
 
 | State | Meaning and available actions |
 | --- | --- |
@@ -37,6 +49,14 @@ controls:
 | Default key · weak protection | Enable a master password or reset the vault. No security lock is offered. |
 | Protection change · cleanup required | An old copy remains; complete cleanup before claiming the protection change is complete. Unlock first if necessary. |
 | Protection status unavailable | Preserve the existing files and investigate the failure; do not silently create another vault over them. |
+
+The compact macOS presentation was rechecked on 2026-09-22: 36 focused
+Connections/vault/event tests and the production build pass. Light/dark
+1280 × 720 Browser Mock checks cover persistent weak-mode warnings, menus,
+inline path edit/forget confirmation, Escape focus return and sidebar overflow.
+A rebuilt isolated macOS application additionally verifies the collapsed status,
+inline protection disclosure, connection menu keyboard navigation and focus on
+the destination heading. Credential storage and task semantics are unchanged.
 
 ## Skipping the master password
 
@@ -117,6 +137,16 @@ remain the pinned SQLCipher defaults, verified by the isolated proof. Passwords
 are passed through the native key API, not interpolated SQL. Temporary storage
 is memory-only; rollback journal mode is `DELETE` with `synchronous=FULL`, and
 WAL/SHM sidecars are outside the admitted format.
+
+The native `libsqlite3-sys` adapter is maintained in the public
+[prisena/rusqlite fork](https://github.com/prisena/rusqlite/tree/c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a).
+The root Cargo patch and lockfile pin that exact commit; rusqlite remains the
+published 0.40.2 crate. Cargo fetches the source and builds it locally, without
+a system SQLite or Homebrew fallback. The fork owns source provenance, license
+notices, reproducible amalgamation generation and an independent native test
+consumer. Updating the pin requires the application's credential-vault and
+native integration gates. This replaces the in-tree source copy without
+changing the vault format or encryption policy.
 
 The vault bounds credential records to 4,096, each payload to 64 KiB and metadata
 to 2 KiB. macOS filesystem checks require private owner permissions, reject

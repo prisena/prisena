@@ -1,7 +1,8 @@
 # Prisena credential vault
 
 Shell-free storage for one application-wide credential vault, backed by the
-repository-pinned SQLCipher Community 4.19.0 / OpenSSL 3.6.3 source build. The
+SQLCipher Community 4.19.0 / OpenSSL 3.6.3 source build pinned to an immutable
+commit in the public [prisena/rusqlite](https://github.com/prisena/rusqlite) fork. The
 native shell owns password entry and confirmation. It serializes this synchronous
 owner through a mutex on a blocking executor; the WebView receives status only.
 

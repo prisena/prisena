@@ -298,7 +298,7 @@ fn candidate(entry: &WorkspaceEntry) -> &str {
 fn silo_remote_discovery_round_trip() {
     let target = test_target();
     let runtime = runtime();
-    let (_settings, mut mount) = register_mount(&target, "Silo signed").await;
+    let (_settings, mut mount) = runtime.block_on(register_mount(&target, "Silo signed"));
 
     // Account-level Bucket Discovery through the exact-Revision discovery
     // lease. Silo answers one bounded legacy ListBuckets snapshot.
@@ -449,7 +449,7 @@ fn silo_remote_discovery_round_trip() {
 fn silo_discovery_endpoint_unavailable_is_typed() {
     let target = test_target();
     let runtime = runtime();
-    let (_settings, mut mount) = register_mount(&target, "Silo unavailable").await;
+    let (_settings, mut mount) = runtime.block_on(register_mount(&target, "Silo unavailable"));
     let lease = acquire_lease(&runtime, &mut mount);
     let client = S3DiscoveryClient::from_access_lease(lease)
         .expect("construct lease-bound Silo Mounted Root client");

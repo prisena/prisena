@@ -521,7 +521,7 @@ export const en = {
   "connections.deleteConfirmTitle": "Delete Connection?",
   "connections.deleteConfirmMessage": "This removes its mounted path specifications and revokes remote access. Open tabs and retained evidence stay visible.",
   "connections.mountedRoots": "Mounted paths",
-  "connections.mountedRootsHelp": "Application-wide specifications; each open Window still owns at most one path.",
+  "connections.mountedRootsHelp": "Saved paths for this connection.",
   "connections.addMount": "Add Path",
   "connections.noMounts": "No mounted paths use this Connection.",
   "connections.openHere": "Open in This Window",

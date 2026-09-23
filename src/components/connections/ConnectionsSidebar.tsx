@@ -1066,12 +1066,16 @@ function InlineConfirmation({
 
 function RouteHeader({ title, onBack, actions }: { title: string; onBack(): void; actions?: React.ReactNode }) {
   const { t } = useI18n();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // A menu-triggered route change removes the trigger. Give keyboard and
+  // screen-reader users an explicit destination in the new inline page.
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [title]);
   return (
     <header className={`connections-sidebar__route-header${actions ? " has-actions" : ""}`}>
       <button type="button" aria-label={t("connections.back")} onClick={onBack}>
         <WorkbenchIcon name="arrowLeft" />
       </button>
-      <h3>{title}</h3>
+      <h3 ref={headingRef} tabIndex={-1}>{title}</h3>
       {actions}
     </header>
   );

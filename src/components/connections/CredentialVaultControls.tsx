@@ -84,7 +84,7 @@ export function CredentialVaultControls({
         </div>
       )}
       {failure && <div ref={failureRef} className="connections-sidebar__notice is-error" role="alert" tabIndex={-1}>{failure}</div>}
-      {notice && <div className="connections-sidebar__notice" role="status">{notice}</div>}
+      {notice && <p className={expanded ? "connections-vault__feedback" : "visually-hidden"} role="status">{notice}</p>}
       {primaryAction && <div className="connections-sidebar__actions">{primaryAction}</div>}
       {expanded && (
         <div

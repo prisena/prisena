@@ -24,7 +24,7 @@ members = [
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
 # application's dependency graph.
-exclude = ["spikes", "third_party/hudi-rs", "third_party/arrow-avro", "third_party/libsqlite3-sys"]
+exclude = ["spikes", "third_party/hudi-rs", "third_party/arrow-avro"]
 
 [profile.dev]
 # Keep source locations with less debug information in local builds. Restore
@@ -85,6 +85,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 buoyant_kernel = { version = "=0.22.2" }
 
 # Credential storage must never silently build against the older bundled or
-# ambient system SQLite. This reduced adapter owns the pinned SQLCipher source.
+# ambient system SQLite. The maintained fork owns the exact reviewed adapter;
+# pin its immutable commit rather than a branch or an in-tree source copy.
 [patch.crates-io]
-libsqlite3-sys = { path = "third_party/libsqlite3-sys" }
+libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }

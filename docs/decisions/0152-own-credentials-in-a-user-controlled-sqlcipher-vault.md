@@ -63,4 +63,16 @@ Native self-built bundle checks, mode switching/restart/recovery, multi-window
 status and no-secret WebView/log checks are required for the integrated claim.
 macOS/Windows application signing remains separate from vault encryption.
 
+## Dependency source (2026-09-22)
+
+The owner selected a public organization fork to remove the native source copy
+from the application repository. Maintain the reduced `libsqlite3-sys` adapter
+in `prisena/rusqlite`, based on upstream rusqlite v0.40.2, and consume only that
+package through an immutable Git commit in the root Cargo patch and lockfile.
+Keep the published rusqlite package, exact native source, build restrictions and
+runtime policy unchanged. The fork owns provenance, notices, source regeneration
+and native consumer checks; the application retains vault and authority tests.
+Removing the current source copy does not rewrite existing Git history. Return
+to an official dependency only after it passes the same behavior and build gates.
+
 See [the SQLCipher proof](../../spikes/sqlcipher-credential-vault/README.md).
