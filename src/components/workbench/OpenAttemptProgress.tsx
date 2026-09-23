@@ -1,5 +1,6 @@
 import { useI18n } from "../../i18n";
-import type { ComponentType } from "react";
+import { useLayoutEffect, type ComponentType } from "react";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
 import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
 import {
@@ -26,6 +27,10 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusCon
 }) {
   const { t, formats } = useI18n();
   const failed = tab.failure !== null;
+  const feedbackKey = !failed && tab.target.targetKind === "parquetFile"
+    ? `feedback:${tab.openRequestId}` : undefined;
+  useLayoutEffect(() => feedbackKey
+    ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
   const snapshot = tab.attempt?.snapshot;
   const progress = snapshot?.progress ?? undefined;
   const queued = snapshot?.status === "queued";

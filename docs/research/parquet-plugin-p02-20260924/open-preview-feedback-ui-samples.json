@@ -1,0 +1,52 @@
+{
+  "receiptId": "f5c5cd4c2c33e10506dd736612e37b2c7e1c5e555dafc1eae47ec15fe15b193f",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "measurement": "Computer Use click through first AX-confirmed usable new File or loaded Preview window; includes automation delivery and AX traversal",
+  "warmOpenLatestMs": [
+    3358,
+    2869,
+    3332,
+    3336,
+    3334,
+    3320,
+    3329,
+    3357,
+    3333,
+    3350,
+    3330,
+    3318,
+    3316,
+    3284,
+    3349,
+    3316,
+    3369,
+    3337,
+    3350,
+    3337
+  ],
+  "firstPreviewMs": [
+    2300
+  ],
+  "warmPreviewPagingMs": [
+    2310,
+    2317,
+    2304,
+    2230,
+    2324,
+    2294,
+    2314,
+    2307,
+    2317,
+    2326,
+    2295,
+    2203,
+    2304,
+    2310,
+    2336,
+    2333,
+    2332,
+    2297,
+    2217,
+    2222
+  ]
+}

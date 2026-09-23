@@ -2080,6 +2080,12 @@ function createInspectionSessionIOCallbacks({
 
     sequences.preview += 1;
     const requestId = `preview-${sequences.preview}`;
+    const feedbackContext = targetKind === "parquetFile"
+      ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId, requestId)
+      : undefined;
+    const feedbackKey = `feedback:${requestId}`;
+    pluginRenderPerformance.arm(feedbackContext,
+      { key: feedbackKey, kind: "feedback" }, pluginPerformanceNow(feedbackContext));
     if (!dispatch({
       type: "preview/started",
       sessionId,
@@ -2090,7 +2096,10 @@ function createInspectionSessionIOCallbacks({
       scopeDisplay: inspectionPreviewScopeDisplayForRoute(route),
       offset,
       limit: INLINE_PREVIEW_PAGE_SIZE,
-    })) return;
+    })) {
+      pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
+      return;
+    }
     try {
       if (childResolutionError) throw childResolutionError;
       if (
@@ -2161,6 +2170,7 @@ function createInspectionSessionIOCallbacks({
                   fileReference,
                   requestId,
                 );
+      pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
       const performanceContext = targetKind === "parquetFile"
         ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId, requestId)
         : undefined;
@@ -2184,6 +2194,7 @@ function createInspectionSessionIOCallbacks({
         { outcome: published ? "observed" : "failed" });
       if (!published) pluginRenderPerformance.expire(requestId, "publicationRejected", "failed");
     } catch (error) {
+      pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
       dispatch({
         type: "preview/failed",
         sessionId,

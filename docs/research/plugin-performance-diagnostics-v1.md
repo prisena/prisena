@@ -39,8 +39,8 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
 | `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
 | `renderProbeExpired` | Bounded probe ended before a visible frame opportunity; a fixed safe code distinguishes timeout, route change, unavailable frame API, rejected publication and capacity eviction |
-| `feedbackCommit` | Accepted Query start through its actual File-Tab-owned loading page's React layout effect |
-| `firstFeedbackFrame` | Accepted Query start through a second visible animation-frame callback while that loading page remains mounted |
+| `feedbackCommit` | Accepted Query, Open Latest or Preview start through its actual loading content's React layout effect |
+| `firstFeedbackFrame` | Accepted request start through a second visible animation-frame callback while that loading content remains mounted |
 | `frameApiSupport` | At one opt-in Job start, records whether this WebView advertises animation frames and the Long Task entry type; it does not claim any Long Task was observed |
 | `frameGapMax` | Largest local animation-frame callback interval from Job dispatch through the terminal reading, with callback count; hidden, unsupported and no-frame cases are failed observations, not zero delay |
 
@@ -135,6 +135,16 @@ An accepted Query separately arms a `feedback:<attemptId>` probe before
 render probe. If an admission is refused or a fast result replaces the loading
 page before a frame, the feedback probe expires with a fixed reason instead
 of inventing visible feedback. Neither probe retains SQL or result values.
+
+An `Open Latest` on a Parquet File similarly arms its producer-qualified
+feedback probe before the Workbench admits the Opening Tab. The actual Open
+progress page commits it; a native picker Open is excluded from this timing
+because its system sheet can cover the WebView. A standalone Parquet Preview
+arms its request-keyed probe before `preview/started`; the shared Preview Tool
+commits only the plugin's real loading state. A fast result may supersede that
+state before any loading frame, which is recorded as canceled evidence rather
+than a displayed animation. Completed File and Preview content keep their
+separate result probes.
 
 ## Native opt-in and export
 
@@ -412,3 +422,43 @@ automation delivery and traversal, and neither animation-frame callback is
 an exact compositor presentation timestamp. Open and Preview first-feedback
 timing, cancellation control-to-drain, associated WebContent and resource
 peaks, and a controlled trace-overhead comparison remain P02 work.
+
+## Native Open Latest and Preview loading feedback, 2026-09-24
+
+The default Parquet-only development app passed `prisena:verify` with receipt
+`f5c5cd4c2c33e10506dd736612e37b2c7e1c5e555dafc1eae47ec15fe15b193f`.
+On the same wide fixture and M4 Pro/macOS 27.0 machine, a picker Open set up
+one File Session, followed by 20 independent `Open Latest` operations and 21
+Preview reads (the first 50-row window plus 20 page turns). Every extra File
+Tab was closed before the next Open; the Preview reached rows 1,000–1,049.
+The [raw UI timings](parquet-plugin-p02-20260924/open-preview-feedback-ui-samples.json)
+and [1,472 sanitized phase records](parquet-plugin-p02-20260924/open-preview-feedback-stages.csv)
+contain no source path, SQL, data value or opaque Job ID. No trace was
+truncated. The native picker setup is excluded from the loading-feedback
+statistics because its system sheet can cover the WebView.
+
+| Local phase or AX endpoint | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Open Latest → loading page commit | 20 | 12 | 15 |
+| Open Latest → loading page frame opportunity | 20 | 43.5 | 54 |
+| Open Latest → terminal Job reading | 20 | 1,684 | 1,688 |
+| Open Latest publication → final File frame opportunity | 20 | 71.5 | 74 |
+| Open Latest click → AX-confirmed File | 20 | 3,333.5 | 3,358 |
+| Preview → loading content commit | 21 | 20 | 23 |
+| Preview → loading content superseded before frame | 21 | 40 | 42 |
+| Preview → terminal Job reading | 21 | 30 | 33 |
+| Preview publication → loaded Tool frame opportunity | 21 | 44 | 52 |
+| Preview page-turn click → AX-confirmed data | 20 | 2,308.5 | 2,333 |
+
+All 20 `Open Latest` attempts produced both loading feedback stages before
+their Job completed and then reached a final File frame. The 21 Preview
+attempts committed the plugin loading content, but **none** had a loading
+frame before the result replaced it; all emitted the fixed
+`feedbackSuperseded` disposition and then reached the loaded Preview frame.
+This correctly describes a fast read, not a broken loading animation or a
+claim that users saw a spinner. It also suggests a later UI optimization:
+avoid spending render work on a loading state that cannot paint before a
+quick Preview result. These are callback opportunities, not pixel timestamps;
+the separate AX endpoint still includes automation and wide-grid traversal.
+Cancellation feedback/drain, associated WebContent and resource peaks, and
+controlled diagnostic overhead remain open P02 gates.
