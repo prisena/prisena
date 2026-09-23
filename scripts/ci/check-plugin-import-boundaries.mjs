@@ -189,6 +189,9 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       const target = resolveLocalSource(root, file, specifier);
       if (target === null) continue;
       const targetPath = repositoryPath(root, target);
+      // Styles and bitmap/vector resources are owned by the bundle audit, not
+      // by this TypeScript dependency rule.
+      if (!sourceExtensions.some(extension => targetPath.endsWith(extension))) continue;
       if (forbiddenWorkspaceModules.has(targetPath)) {
         if (!temporaryWorkspaceImports.get(sourcePath)?.has(targetPath)) {
           issues.push(`${pluginId}: ${sourcePath} imports global ${targetPath}`);

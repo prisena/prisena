@@ -97,6 +97,10 @@ test('plugin-owned components are checked and foreign components are refused', (
   try {
     f.write('src/formats/frontend/second.ts',
       'export { Widget } from "../../components/second/Widget";\n');
+    f.write('src/components/second/style.css', '.widget { display: block; }\n');
+    f.write('src/components/second/Widget.tsx',
+      'import "./style.css"; export const Widget = 1;\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
     f.write('src/components/second/Widget.tsx',
       'import type { Existing } from "../../workbench/workspaceState"; export const Widget = 1;\n');
     assert(inspectPluginImportBoundaries(f.root).some(issue =>
