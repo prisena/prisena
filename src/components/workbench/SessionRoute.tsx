@@ -8,6 +8,7 @@ import {
 import {
   BUILD_QUERY
 } from "../../buildSelection";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import {
   formatActionIsRequestable,
   formatFileRouteIsRequestable,
@@ -67,6 +68,10 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const workspaceActions = useWorkbenchActions();
   const formatCapabilities = useFormatCapabilities();
   const lost = session.tab.presentation.state === "lost";
+  const fileRenderKey = session.tab.kind === "file" && session.data.targetKind === "parquetFile"
+    ? session.tab.sessionId : undefined;
+  useLayoutEffect(() => fileRenderKey
+    ? pluginRenderPerformance.committed(fileRenderKey) : undefined, [fileRenderKey]);
   const onNavigate = useCallback((route: InspectionRoute) => {
     // A lost Session keeps its last delivered evidence but no route action:
     // Reopen is the only way forward (ADR-0145).

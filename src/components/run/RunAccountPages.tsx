@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { queryRenderPerformance } from "../../api/queryRenderPerformance";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   ArrowBatchSummary,
@@ -111,7 +111,7 @@ export function RunSummaryPage({
 }) {
   const { formats, t } = useI18n();
   const runId = query?.runId;
-  useLayoutEffect(() => runId ? queryRenderPerformance.committed(runId) : undefined, [runId]);
+  useLayoutEffect(() => runId ? pluginRenderPerformance.committed(runId) : undefined, [runId]);
 
   if (!query) {
     return (

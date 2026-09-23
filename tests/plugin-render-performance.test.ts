@@ -5,7 +5,7 @@ import {
   observePluginPerformance,
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
-import { QueryRenderPerformance } from "../src/api/queryRenderPerformance";
+import { PluginRenderPerformance } from "../src/api/pluginRenderPerformance";
 
 function fixture(visible = true) {
   const log = new PluginPerformanceLog();
@@ -22,7 +22,7 @@ function fixture(visible = true) {
     providerId: "prisena.plugin.parquet.v1",
     now: () => ++clock,
   };
-  const probe = new QueryRenderPerformance({
+  const probe = new PluginRenderPerformance({
     requestFrame(callback) {
       const id = ++nextHandle;
       frames.set(id, callback);
@@ -56,7 +56,7 @@ function fixture(visible = true) {
 
 test("published Run commit and first frame opportunity are correlated without double-counting StrictMode", () => {
   const f = fixture();
-  f.probe.arm(f.context, "job-1", 0);
+  f.probe.arm(f.context, { key: "job-1", jobId: "job-1" }, 0);
   observePluginPerformance(f.context, "statePublish", 0, { jobId: "job-1" });
   const strictCleanup = f.probe.committed("job-1");
   strictCleanup?.();
@@ -78,7 +78,7 @@ test("published Run commit and first frame opportunity are correlated without do
 
 test("closed or never presented Run expires without inventing a first frame", () => {
   const f = fixture();
-  f.probe.arm(f.context, "job-closed", 0);
+  f.probe.arm(f.context, { key: "job-closed", jobId: "job-closed" }, 0);
   const cleanup = f.probe.committed("job-closed");
   cleanup?.();
   f.nextFrame();
@@ -88,7 +88,7 @@ test("closed or never presented Run expires without inventing a first frame", ()
   expect(f.log.snapshot().records.at(-1)).toMatchObject({
     safeCode: "routeChanged", outcome: "canceled",
   });
-  f.probe.arm(f.context, "job-never-mounted", 0);
+  f.probe.arm(f.context, { key: "job-never-mounted", jobId: "job-never-mounted" }, 0);
   f.nextTimeout();
   expect(f.log.snapshot().records.at(-1)).toMatchObject({
     stage: "renderProbeExpired", safeCode: "notObserved", outcome: "failed",
@@ -99,8 +99,8 @@ test("closed or never presented Run expires without inventing a first frame", ()
 
 test("disabled context and unsafe Job identities never allocate a render probe", () => {
   const f = fixture();
-  f.probe.arm(undefined, "job-1", 0);
-  f.probe.arm(f.context, "/private/secret.parquet", 0);
+  f.probe.arm(undefined, { key: "job-1", jobId: "job-1" }, 0);
+  f.probe.arm(f.context, { key: "/private/secret.parquet", jobId: "job-2" }, 0);
   expect(f.timers.size).toBe(0);
   expect(f.frames.size).toBe(0);
   expect(f.log.snapshot().records).toEqual([]);
@@ -109,7 +109,7 @@ test("disabled context and unsafe Job identities never allocate a render probe",
 test("capacity and hidden pages expire without publishing invented paint evidence", () => {
   const f = fixture(false);
   for (let index = 0; index < 9; index += 1) {
-    f.probe.arm(f.context, `job-${index}`, 0);
+    f.probe.arm(f.context, { key: `job-${index}`, jobId: `job-${index}` }, 0);
   }
   expect(f.timers.size).toBe(8);
   expect(f.log.snapshot().records[0]).toMatchObject({
@@ -122,4 +122,24 @@ test("capacity and hidden pages expire without publishing invented paint evidenc
     stage: "renderProbeExpired", jobId: "job-8", safeCode: "notVisible",
   });
   expect(f.log.snapshot().records.some(record => record.stage === "firstFrameOpportunity")).toBe(false);
+});
+
+test("File publication correlates through the Open attempt without mislabelling a Session as a Job", () => {
+  const f = fixture();
+  const open: PluginPerformanceContext = {
+    ...f.context,
+    operation: "open",
+    attemptId: "open-attempt-1",
+  };
+  f.probe.arm(open, { key: "session-1" }, 0);
+  observePluginPerformance(open, "statePublish", 0);
+  const cleanup = f.probe.committed("session-1");
+  f.nextFrame();
+  f.nextFrame();
+  cleanup?.();
+  expect(f.log.snapshot().records.map(record => record.stage))
+    .toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
+  expect(f.log.snapshot().records.every(record => record.operation === "open"
+    && record.attemptId === "open-attempt-1" && record.jobId === undefined)).toBe(true);
+  expect(f.flushes).toBe(1);
 });
