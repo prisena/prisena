@@ -446,8 +446,11 @@ impl ParquetAdapter {
             .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
         validate_query_settings_v1(declaration, engine_settings)
             .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-        let settings = DataFusionSettings::decode(engine_settings)
+        let mut settings = DataFusionSettings::decode(engine_settings)
             .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+        // A Cartesian join may otherwise emit one enormous intermediate batch,
+        // keeping the executor from observing this Job's cancellation token.
+        settings.enforce_batch_size_in_joins = true;
         let retention = ExecutionRetentionLimits {
             rows: usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX),
             batch_summaries: usize::try_from(job.result_policy.batch_summaries)
@@ -458,12 +461,19 @@ impl ParquetAdapter {
         context.report_progress("execute", 0, Some(2));
         let runtime = current_thread_runtime("query")?;
         let output = runtime.block_on(async {
-            let output =
-                execute_query_async(provider, &request.sql, &job.job_id, settings, retention).await;
-            if output.is_ok() {
-                reader.validate_final().await?;
+            tokio::select! {
+                biased;
+                _ = context.cancelled() => Err(AdapterFailure::canceled()),
+                output = async {
+                    let output = execute_query_async(
+                        provider, &request.sql, &job.job_id, settings, retention,
+                    ).await;
+                    if output.is_ok() {
+                        reader.validate_final().await?;
+                    }
+                    output.map_err(|_| reader.failure_or("queryExecutionFailed", "datafusion"))
+                } => output,
             }
-            output.map_err(|_| reader.failure_or("queryExecutionFailed", "datafusion"))
         })?;
         context.check_cancelled()?;
         context.report_progress("validate", 1, Some(2));

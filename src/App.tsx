@@ -78,7 +78,7 @@ import {
 } from "./workbench/inspectionRoute";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { parquetPageCollectionKey } from "./workbench/previewScope";
-import { executeSessionQuery } from "./workbench/queryExecution";
+import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
@@ -468,6 +468,9 @@ export function App() {
     },
     runQuery(sql: string) {
       return runQuery(sessionId, tabId, sql);
+    },
+    cancelQuery() {
+      return cancelSessionQuery(workspaceRef, dispatch, sessionId, tabId);
     },
     // The picture's three intents (ADR-0087). The account is Session state and
     // the two readings are the Tab's, which is why only the first is I/O.

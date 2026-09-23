@@ -10,7 +10,8 @@ use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use prisena_format_plugin_contract::{QuerySettingValueV1, QuerySettingsSnapshotV1};
 use prisena_query::{
-    ExecutionRetentionLimits, ExecutionRunOutput, execute_datafusion_run_with_limits,
+    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
+    execute_datafusion_run_with_limits_and_cooperation,
 };
 use serde::Serialize;
 
@@ -23,6 +24,8 @@ pub(crate) struct DataFusionSettings {
     pub target_partitions: u64,
     pub batch_size: u64,
     pub parquet_pushdown_filters: bool,
+    /// Internal execution bound; the public settings snapshot remains unchanged.
+    pub enforce_batch_size_in_joins: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -79,6 +82,7 @@ impl DataFusionSettings {
             target_partitions: target_partitions.ok_or("missing-target-partitions")?,
             batch_size: batch_size.ok_or("missing-batch-size")?,
             parquet_pushdown_filters: parquet_pushdown_filters.ok_or("missing-parquet-pushdown")?,
+            enforce_batch_size_in_joins: false,
         })
     }
 }
@@ -120,8 +124,19 @@ pub(crate) async fn execute_query_async(
         .await
         .map_err(|error| format!("Read-only Query planning failed: {error}"))?;
     let observed_engine_options = observe_engine_options(&context);
-    let execution =
-        execute_datafusion_run_with_limits(&context, dataframe, run_id, retention).await?;
+    let cooperation = if settings.enforce_batch_size_in_joins {
+        ExecutionCooperation::CrossJoins
+    } else {
+        ExecutionCooperation::EngineDefault
+    };
+    let execution = execute_datafusion_run_with_limits_and_cooperation(
+        &context,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+    )
+    .await?;
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,
@@ -131,6 +146,7 @@ pub(crate) async fn execute_query_async(
 fn build_context(settings: DataFusionSettings) -> datafusion::error::Result<SessionContext> {
     let mut config = SessionConfig::new()
         .with_batch_size(settings.batch_size as usize)
+        .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins)
         .with_information_schema(true);
     if settings.target_partitions > 0 {
         config = config.with_target_partitions(settings.target_partitions as usize);

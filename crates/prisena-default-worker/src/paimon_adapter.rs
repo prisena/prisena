@@ -2975,6 +2975,7 @@ impl prisena_format_worker_runtime::GenerationExecutor for PaimonGenerationExecu
             target_partitions: 1,
             batch_size: 8_192,
             parquet_pushdown_filters: false,
+            enforce_batch_size_in_joins: false,
         };
         let mut outputs = Vec::with_capacity(written.len());
         let mut readbacks = Vec::with_capacity(written.len());

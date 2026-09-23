@@ -91,6 +91,9 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
   const heightMode = routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
+  const LoadingStatus = pendingQuery
+    ? formatCapabilities.frontendModule(session.data.targetKind).pluginContributions?.query?.renderLoading
+    : undefined;
   const openRevision = useCallback(
     () => onNavigate({ root: "revision" }),
     [onNavigate],
@@ -132,7 +135,10 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
       </div>
     </ScrollablePage>
     {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (
-      <QueryLoadingPage tab={session.tab} progress={pendingQuery} />
+      <QueryLoadingPage tab={session.tab} progress={pendingQuery}
+        StatusContent={LoadingStatus}
+        onCancel={session.actions.cancelQuery
+          ? () => void session.actions.cancelQuery?.() : undefined} />
     )}
     </>
   );

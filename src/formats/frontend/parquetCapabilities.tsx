@@ -3,6 +3,10 @@ import { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import { validateGenerationRequest } from "../../api/generatorDecode";
 import { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
+import { ParquetQueryLoadingStatus } from "../../components/parquet/ParquetQueryLoadingStatus";
+import { ParquetOpenLoadingStatus } from "../../components/parquet/ParquetOpenLoadingStatus";
+import { ParquetPreviewLoadingStatus } from "../../components/parquet/ParquetPreviewLoadingStatus";
+import { ParquetGenerationLoadingStatus } from "../../components/parquet/ParquetGenerationLoadingStatus";
 import { ResultGrid } from "../../components/query/QueryViews";
 import { PlanPane } from "../../components/plan/PlanPane";
 import { ArrowAccountPage, QueryScanAccountPage, RunResultsPage, RunSummaryPage } from "../../components/run/RunAccountPages";
@@ -29,11 +33,14 @@ function renderRun({ page, query, tabId, onNavigate }: PluginRunPresentation) {
 }
 
 export const parquetPluginCapabilities = Object.freeze({
-  open: { decode: normalizeOverview, render: renderFile },
+  open: { decode: normalizeOverview, render: renderFile, renderLoading: ParquetOpenLoadingStatus },
   metadataPreview: { decode: parquetMetadataDecoders, render: renderFile },
-  dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview },
-  ...(BUILD_QUERY ? { query: { decode: decodeParquetQueryResult, render: renderRun, renderResult: ResultGrid } } : {}),
+  dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
+    renderLoading: ParquetPreviewLoadingStatus },
+  ...(BUILD_QUERY ? { query: { decode: decodeParquetQueryResult, render: renderRun,
+    renderResult: ResultGrid, renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
-    decode: validateGenerationRequest, render: GenerationTabPage, options: parquetGeneratorContribution,
+    decode: validateGenerationRequest, render: GenerationTabPage,
+    renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,
   } } : {}),
 } satisfies ParquetPluginCapabilities);

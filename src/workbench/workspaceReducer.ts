@@ -2154,8 +2154,23 @@ function reduceInspectorWorkspace(
           : { sql: null, startedAtMillis: null },
       } : tab);
     }
+    case "run/progress":
+      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
+      return updateTab(state, action.tabId, (tab) => tab.kind === "file" && tab.queryProgress
+        ? { ...tab, queryProgress: { ...tab.queryProgress, reading: action.reading } }
+        : tab);
+    case "run/cancel-requested":
+    case "run/cancel-refused":
+      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
+      return updateTab(state, action.tabId, (tab) => tab.kind === "file" && tab.queryProgress
+        ? { ...tab, queryProgress: {
+            ...tab.queryProgress,
+            cancelRequested: action.type === "run/cancel-requested",
+          } }
+        : tab);
     case "run/succeeded": {
-      if (state.runningSessionId !== action.sessionId) return state;
+      if (state.runningSessionId !== action.sessionId
+        || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
       const updated = updateSession(
         { ...state, runningSessionId: null },
         action.sessionId,
@@ -2169,7 +2184,8 @@ function reduceInspectorWorkspace(
       return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query, true, action.tabId);
     }
     case "run/failed":
-      if (state.runningSessionId !== action.sessionId) return state;
+      if (state.runningSessionId !== action.sessionId
+        || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
       return clearQueryProgress(updateTab(updateSession(
         { ...state, runningSessionId: null },
         action.sessionId,
@@ -2178,6 +2194,15 @@ function reduceInspectorWorkspace(
           error: action.error,
           errorCategory: "query",
         }),
+      ), action.tabId, (tab) => tab.kind === "file"
+        ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
+        : tab), action.tabId);
+    case "run/canceled":
+      if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
+      return clearQueryProgress(updateTab(updateSession(
+        { ...state, runningSessionId: null },
+        action.sessionId,
+        (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
       ), action.tabId, (tab) => tab.kind === "file"
         ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
         : tab), action.tabId);
@@ -2239,6 +2264,19 @@ function clearQueryProgress(state: InspectorWorkspaceState, tabId: string): Insp
     const { queryProgress: _queryProgress, ...rest } = tab;
     return rest;
   });
+}
+
+function queryAttemptMatches(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  tabId: string,
+  attemptId: string,
+): boolean {
+  const tab = state.tabs[tabId];
+  return state.runningSessionId === sessionId
+    && tab?.kind === "file"
+    && tab.sessionId === sessionId
+    && tab.queryProgress?.attemptId === attemptId;
 }
 
 function openSession(

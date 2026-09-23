@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ComponentType } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { GeneratedOutput, GenerationFormat, GenerationSnapshot, GenerationTabBinding } from "../../types";
 import type { GeneratorController } from "../../generator/useGenerator";
@@ -40,11 +40,13 @@ export function GenerationTabPage({
   tab,
   controller,
   rootSelectionInFlight,
+  LoadingContent,
 }: {
   tab: GenerationTabBinding;
   controller: GeneratorController;
   /** A Workspace Root is being picked, which replaces the discovery tree. */
   rootSelectionInFlight: boolean;
+  LoadingContent?: ComponentType<{ snapshot: GenerationSnapshot }>;
 }) {
   const { t, formats } = useI18n();
   const snapshot = tab.snapshot;
@@ -177,7 +179,7 @@ export function GenerationTabPage({
         />
       }
     >
-      {active && <ProgressCard snapshot={snapshot} />}
+      {active && <ProgressCard snapshot={snapshot} LoadingContent={LoadingContent} />}
       {(snapshot.phase === "failed" || snapshot.phase === "canceled") && (
         <OutcomeCard snapshot={snapshot} />
       )}
@@ -270,7 +272,10 @@ ProgressCard.accountBody = "facts" as const;
 OutcomeCard.accountBody = "facts" as const;
 OutputsCard.accountBody = "collection" as const;
 
-function ProgressCard({ snapshot }: { snapshot: GenerationSnapshot }) {
+function ProgressCard({ snapshot, LoadingContent }: {
+  snapshot: GenerationSnapshot;
+  LoadingContent?: ComponentType<{ snapshot: GenerationSnapshot }>;
+}) {
   const { t, formats } = useI18n();
   const current = snapshot.currentTable && snapshot.currentFormat
     ? t("generator.currentOutputValue", {
@@ -305,7 +310,8 @@ function ProgressCard({ snapshot }: { snapshot: GenerationSnapshot }) {
       coverage={{ kind: "pending" }}
       provenance="observedRead"
     >
-      <AccountFacts rows={rows} label={t("generator.progressTitle")} />
+      {LoadingContent ? <LoadingContent snapshot={snapshot} />
+        : <AccountFacts rows={rows} label={t("generator.progressTitle")} />}
     </AccountCard>
   );
 }

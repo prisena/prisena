@@ -39,6 +39,27 @@
 
 ## Outcome and scope
 
+### Parquet loading checkpoint (#407)
+
+The plugin contract requires Open loading content and, when declared, data
+Preview, Query and Generate loading content. The shared Workbench retains
+request correlation, cancel controls, theme and local error boundaries. A
+selected Open and accepted Generation Request mount their producer's content;
+the producer of a File Tab supplies its data Preview and Query loading content.
+Parquet metadata routes own their bounded pending sections inside the File
+contribution. Native Query Job readings are scoped to one attempt and show
+only observed state, phase and counters. The Worker cancellation token also
+interrupts compute after file reads. #410 still owns the full extension and
+performance matrix.
+
+For Parquet Query only, the Worker enables DataFusion's bounded Join output
+batches and inserts DataFusion's `CooperativeExec` around CrossJoin operators.
+This gives an in-memory build-side consumer yield points without creating a
+new partial Run or a separately rebuilt physical plan. Other development-format
+Query configurations are unchanged. The cancel-drain Worker-loss fallback
+remains the safe boundary if another operator still fails to cooperate; it is
+not a successful Session recovery.
+
 ### Parquet frontend ownership checkpoint (#406)
 
 The selected Parquet plugin now supplies File, Preview, Run Result and Generate
@@ -67,8 +88,9 @@ same source declaration, so compiling an engine feature cannot invent an
 optional capability. The frontend also refuses native dispatch for an absent
 capability. File, Preview and Run presentation and native response decoding
 select the Session producer's contributions. The current Parquet private
-evidence contract remains typed and shared; new private schemas and complete
-state/adapter ownership are still #406 work.
+evidence contract remains typed and shared; the later #406 checkpoint supplies
+producer-bound state/actions and adapters while retaining bounded shared
+lifecycle state.
 
 The V1 build configuration temporarily maps a same-named source plugin to its
 format selection. Other seven formats retain V1 declarations and composition.

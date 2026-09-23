@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { useI18n } from "../../i18n";
 import type { InspectionTabBinding, QueryExecutionProgress } from "../../types";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
@@ -7,9 +7,11 @@ import { Spinner } from "../primitives/Spinner";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
 
 /** One File Tab's pending query. Successful Run evidence remains separate. */
-export function QueryLoadingPage({ tab, progress }: {
+export function QueryLoadingPage({ tab, progress, StatusContent, onCancel }: {
   tab: Extract<InspectionTabBinding, { kind: "file" }>;
   progress: QueryExecutionProgress;
+  StatusContent?: ComponentType<{ progress: QueryExecutionProgress }>;
+  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -25,7 +27,8 @@ export function QueryLoadingPage({ tab, progress }: {
             address={tab.sourcePath}
           />}
         >
-          <QueryStatusCard progress={progress} sourceRevision={tab.sourceRevision} />
+          <QueryStatusCard progress={progress} sourceRevision={tab.sourceRevision}
+            StatusContent={StatusContent} onCancel={onCancel} />
           <AccountCard
             id="pending-query-statement"
             icon="query"
@@ -47,21 +50,25 @@ export function QueryLoadingPage({ tab, progress }: {
   );
 }
 
-function QueryStatusCard({ progress, sourceRevision }: {
+function QueryStatusCard({ progress, sourceRevision, StatusContent, onCancel }: {
   progress: QueryExecutionProgress;
   sourceRevision: string;
+  StatusContent?: ComponentType<{ progress: QueryExecutionProgress }>;
+  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   return (
     <section className="opening-page__status" aria-label={t("query.executionStatus")}>
       <div role="status" aria-live="polite" aria-atomic="true">
-        <div className="opening-page__status-heading">
-          <span className="opening-page__indicator" aria-hidden="true"><Spinner /></span>
-          <strong>{t("query.executing")}</strong>
-          <span className="opening-page__live" aria-hidden="true">{t("workspace.openInProgress")}</span>
-        </div>
-        <div className="opening-page__activity" aria-hidden="true"><span /></div>
-        <p>{t("query.executingHelp")}</p>
+        {StatusContent ? <StatusContent progress={progress} /> : <>
+          <div className="opening-page__status-heading">
+            <span className="opening-page__indicator" aria-hidden="true"><Spinner /></span>
+            <strong>{t("query.executing")}</strong>
+            <span className="opening-page__live" aria-hidden="true">{t("workspace.openInProgress")}</span>
+          </div>
+          <div className="opening-page__activity" aria-hidden="true"><span /></div>
+          <p>{t("query.executingHelp")}</p>
+        </>}
       </div>
       {/* Clock updates never re-announce the status or redraw the SQL. */}
       <dl className="opening-page__details">
@@ -74,6 +81,9 @@ function QueryStatusCard({ progress, sourceRevision }: {
           <dd>{sourceRevision}</dd>
         </div>
       </dl>
+      {onCancel && <button type="button" className="opening-page__cancel"
+        disabled={progress.cancelRequested === true}
+        onClick={onCancel}>{t(progress.cancelRequested ? "query.cancelRequested" : "query.cancel")}</button>}
     </section>
   );
 }

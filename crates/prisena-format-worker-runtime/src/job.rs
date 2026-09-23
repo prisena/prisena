@@ -353,6 +353,11 @@ impl JobExecutionContext {
         self.cancellation.is_cancelled()
     }
 
+    /// Wake an in-flight engine computation when this exact Job is canceled.
+    pub async fn cancelled(&self) {
+        self.cancellation.cancelled().await;
+    }
+
     pub fn check_cancelled(&self) -> Result<(), AdapterFailure> {
         if self.is_cancelled() {
             Err(AdapterFailure::canceled())

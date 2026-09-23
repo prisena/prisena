@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
 import type { ResultGrid } from "../../components/query/QueryViews";
-import type { InspectionRoute, QueryResult, RunRoutePage, RunTargetBinding } from "../../types";
+import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, QueryExecutionProgress, QueryResult, RunRoutePage, RunTargetBinding } from "../../types";
 import type { FormatGeneratorContribution } from "../generator/types";
 import type { FormatFilePresentationInput } from "./types";
 import type { FormatFrontendModule, FormatFunctionId } from "./types";
@@ -30,11 +30,18 @@ export interface PluginQueryDecodeContext {
   readonly targetBinding: RunTargetBinding;
 }
 
+export interface PluginOpenLoadingPresentation {
+  phase: string;
+  message: string;
+  state: "queued" | "running" | "canceling" | "failed";
+}
+
 /** Typed Parquet contributions; the other formats keep their existing adapter. */
 export interface ParquetPluginCapabilities {
   open: {
     decode: typeof normalizeOverview;
     render(input: FormatFilePresentationInput): ReactNode;
+    renderLoading: ComponentType<PluginOpenLoadingPresentation>;
   };
   metadataPreview?: {
     decode: typeof parquetMetadataDecoders;
@@ -43,15 +50,18 @@ export interface ParquetPluginCapabilities {
   dataPreview?: {
     decode: typeof normalizeParquetPreview;
     render: typeof DataInlinePreview;
+    renderLoading: ComponentType<{ scope: InspectionPreviewScope }>;
   };
   query?: {
     decode(payload: unknown, context: PluginQueryDecodeContext): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
     renderResult: typeof ResultGrid;
+    renderLoading: ComponentType<{ progress: QueryExecutionProgress }>;
   };
   generate?: {
     decode: typeof validateGenerationRequest;
     render: typeof GenerationTabPage;
+    renderLoading: ComponentType<{ snapshot: GenerationSnapshot }>;
     options: FormatGeneratorContribution<"parquet">;
   };
 }
@@ -122,8 +132,18 @@ export function validatePluginCapabilities(
     if (typeof contribution.render !== "function") {
       throw new Error(`Plugin ${name} renderer is missing`);
     }
-    if (name === "query" && typeof implementation.query?.renderResult !== "function") {
-      throw new Error("Plugin Query Result Tool renderer is missing");
+    if (name === "open" && typeof implementation.open.renderLoading !== "function") {
+      throw new Error("Plugin Open loading renderer is missing");
+    }
+    if (name === "dataPreview" && typeof implementation.dataPreview?.renderLoading !== "function") {
+      throw new Error("Plugin data Preview loading renderer is missing");
+    }
+    if (name === "generate" && typeof implementation.generate?.renderLoading !== "function") {
+      throw new Error("Plugin Generate loading renderer is missing");
+    }
+    if (name === "query" && (typeof implementation.query?.renderResult !== "function"
+      || typeof implementation.query?.renderLoading !== "function")) {
+      throw new Error("Plugin Query Tool or loading renderer is missing");
     }
     if (name === "metadataPreview") {
       const decoders = implementation.metadataPreview?.decode;

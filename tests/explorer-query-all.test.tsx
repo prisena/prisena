@@ -69,7 +69,9 @@ test("queries the exact resolved file after an active-Tab change, retaining draf
     h.dispatch({ type: "tab/activate", paneId: "pane-1", tabId: "other" });
     gate.resolve(existing);
     await pending;
-    expect(query.mock.calls).toEqual([["source", SELECT_ALL_SQL, undefined, undefined, undefined]]);
+    expect(query.mock.calls).toHaveLength(1);
+    expect(query.mock.calls[0]!.slice(0, 5)).toEqual(["source", SELECT_ALL_SQL, undefined, undefined, undefined]);
+    expect(query.mock.calls[0]![5]).toMatchObject({ attemptId: expect.any(String), onProgress: expect.any(Function) });
     expect(runs(h.state())).toHaveLength(2);
     expect(h.state().tabs[olderRun.id]).toBe(olderRun);
     const active = h.state().tabs[h.state().panes[h.state().activePaneId].activeTabId!];

@@ -1,4 +1,6 @@
 import { useI18n } from "../../i18n";
+import type { ComponentType } from "react";
+import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
 import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
 import {
   averageOpenDownloadSpeed,
@@ -15,11 +17,12 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 
 /** One source Open, inside its own Tab. Unknown readings stay unknown. */
-export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
+export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusContent }: {
   tab: OpeningTabBinding;
   onCancel(): void;
   onClose(): void;
   onRetry(): void;
+  StatusContent?: ComponentType<PluginOpenLoadingPresentation>;
 }) {
   const { t, formats } = useI18n();
   const failed = tab.failure !== null;
@@ -171,9 +174,14 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
               * here: the page only exists while its Tab is the active one, and
               * the shell's own alert is what reaches a reader who took the
               * page's advice and switched Tabs while it opened. */}
-            {failed ? report : (
-              <div role="status" aria-live="polite" aria-atomic="true">{report}</div>
-            )}
+            {failed ? StatusContent
+              ? <StatusContent phase={phase} message={message} state="failed" /> : report
+              : <div role="status" aria-live="polite" aria-atomic="true">
+                {StatusContent
+                  ? <StatusContent phase={phase} message={message}
+                    state={canceling ? "canceling" : queued ? "queued" : "running"} />
+                  : report}
+              </div>}
             {isRemote && !queued && <dl className="opening-page__details">
               <div>
                 <dt>{t("workspace.openRequests")}</dt>

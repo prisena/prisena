@@ -584,7 +584,9 @@ export function projectInspectionTab(
       }
     : {
         ...reference,
-        hasError,
+        // A Run Tab is immutable delivered evidence. A later Query failure or
+        // cancellation belongs to the Session's File Tab, not this Run.
+        hasError: false,
         closing,
         tabId: tab.id,
         kind: "run",

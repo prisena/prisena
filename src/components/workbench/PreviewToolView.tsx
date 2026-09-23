@@ -44,6 +44,8 @@ export function PreviewToolView() {
 
   const previewBusy = session.ui.busy === "preview";
   const frontend = formatCapabilities.frontendModule(session.data.targetKind);
+  const plugin = frontend.pluginContributions;
+  const PreviewLoading = plugin?.dataPreview?.renderLoading;
   const admission = session.route.root === "file"
     && session.route.file.kind === session.data.targetKind
     ? frontend.projectPreview?.(session.route.file, formatCapabilities) : undefined;
@@ -60,6 +62,11 @@ export function PreviewToolView() {
     : null;
 
   if (!context) {
+    if (previewBusy && previewScope && PreviewLoading) {
+      return <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
+        <PreviewLoading scope={previewScope} />
+      </div>;
+    }
     return (
       <div className="data-tool-view is-empty" aria-label={t("preview.toolAriaLabel")}>
         <strong>{t(previewAction
@@ -80,7 +87,6 @@ export function PreviewToolView() {
       </div>
     );
   }
-  const plugin = frontend.pluginContributions;
   const Preview = plugin ? plugin.dataPreview?.render : DataInlinePreview;
   if (!Preview) throw new Error("The Session plugin has no data Preview contribution");
   return (
@@ -100,7 +106,9 @@ export function PreviewToolView() {
         )}
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
-          <Preview
+          {context.preview.loading && PreviewLoading
+            ? <PreviewLoading scope={context.preview.scope} />
+            : <Preview
             state={context.preview}
             actions={session.actions}
             targetKind={session.data.targetKind}
@@ -119,7 +127,7 @@ export function PreviewToolView() {
                   context.preview.scope,
                   offset,
                 )}
-          />
+            />}
         </div>
       </FileDataToolFrame>
     </div>

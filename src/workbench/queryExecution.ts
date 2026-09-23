@@ -9,9 +9,11 @@ import {
   FormatFrontendError,
   type FormatCapabilities,
 } from "../formats/frontend";
+import { QueryCanceledError } from "../api/queryOperation";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
-export type QueryExecutionOutcome = "succeeded" | "failed" | "busy" | "unavailable" | "closed";
+export type QueryExecutionOutcome = "succeeded" | "failed" | "canceled" | "busy" | "unavailable" | "closed";
+let nextQueryAttempt = 0;
 
 /** Shared by the SQL editor and Explorer; the reducer owns Run admission/publication. */
 export async function executeSessionQuery(
@@ -45,15 +47,44 @@ export async function executeSessionQuery(
   const hudiQuery = overview.targetKind === "hudiTable" ? overview.query : undefined;
   if (icebergQuery?.status === "disabled" || (deltaQuery !== undefined && deltaQuery !== "available")
     || (hudiQuery !== undefined && hudiQuery.status !== "available")) return "unavailable";
+  const attemptId = `query-attempt-${++nextQueryAttempt}`;
   if (!dispatch({ type: "run/started", sessionId, tabId,
-    execution: { sql, startedAtMillis: performance.now() },
+    execution: { sql, startedAtMillis: performance.now(), attemptId },
   })) return "busy";
   try {
-    const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery);
-    dispatch({ type: "run/succeeded", sessionId, tabId, query });
+    const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, {
+      attemptId,
+      onProgress(reading) {
+        dispatch({ type: "run/progress", sessionId, tabId, attemptId, reading });
+      },
+    });
+    dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
     return "succeeded";
   } catch (error) {
-    dispatch({ type: "run/failed", sessionId, tabId, error: errorMessage(error) });
+    if (error instanceof QueryCanceledError) {
+      dispatch({ type: "run/canceled", sessionId, tabId, attemptId });
+      return "canceled";
+    }
+    dispatch({ type: "run/failed", sessionId, tabId, attemptId, error: errorMessage(error) });
     return "failed";
   }
+}
+
+/** The exact running File Tab owns cancellation; another Tab cannot borrow it. */
+export async function cancelSessionQuery(
+  workspaceRef: RefObject<InspectorWorkspaceState>,
+  dispatch: WorkspaceDispatch,
+  sessionId: string,
+  tabId: string,
+): Promise<void> {
+  const tab = getTabState(workspaceRef.current, tabId);
+  const attemptId = tab?.kind === "file" && tab.sessionId === sessionId
+    ? tab.queryProgress?.attemptId : undefined;
+  if (!attemptId || !dispatch({ type: "run/cancel-requested", sessionId, tabId, attemptId })) return;
+  try {
+    if (await inspectorApi.cancelQuery(sessionId, attemptId) === "accepted") return;
+  } catch {
+    // A failed control call never manufactures a canceled Query.
+  }
+  dispatch({ type: "run/cancel-refused", sessionId, tabId, attemptId });
 }

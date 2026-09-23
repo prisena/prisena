@@ -10,6 +10,8 @@ import {
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { mockOverview, makeMockPaimonResourceVector } from "../src/mockData";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
+import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
+import { ParquetPreviewLoadingStatus } from "../src/components/parquet/ParquetPreviewLoadingStatus";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
 import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
 import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";
@@ -75,6 +77,30 @@ function binding(state: InspectorWorkspaceState): OpeningTabBinding {
   if (tab?.kind !== "opening") throw new Error("Missing opening Tab");
   return tab;
 }
+
+test("a selected Parquet Open mounts its own loading content while the host keeps Cancel", () => {
+  const state = progress(start(createInspectorWorkspaceState()));
+  const tab = binding(state);
+  const withProducer: OpeningTabBinding = { ...tab, attempt: {
+    ...tab.attempt!, snapshot: { ...tab.attempt!.snapshot!,
+      plugin: { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" } },
+  } };
+  const html = renderToStaticMarkup(<I18nProvider>
+    <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
+      <OpenPluginProgress tab={withProducer} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+    </FormatFrontendProvider>
+  </I18nProvider>);
+  expect(html).toContain("parquet-open-loading");
+  expect(html).toContain("Reading this source’s structure");
+  expect(html).toContain("Cancel Open");
+  expect(html).not.toContain('role="progressbar"');
+  const preview = renderToStaticMarkup(<I18nProvider>
+    <ParquetPreviewLoadingStatus scope={{ kind: "rowGroup", rowGroup: 2 }} />
+  </I18nProvider>);
+  expect(preview).toContain('data-preview-scope="rowGroup"');
+  expect(preview).toContain('role="status"');
+  expect(preview).not.toContain('role="progressbar"');
+});
 
 /**
  * Drives the real Open controller over the real reducer.
