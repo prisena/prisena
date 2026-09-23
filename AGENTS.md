@@ -46,6 +46,13 @@ source repository.
   `docs/PARQUET_PLUGIN_REFACTOR.md`; native GUI and performance acceptance remain
   outstanding.
 
+- **Parquet frontend ownership checkpoint (#406):** complete Parquet plugins
+  select File, Preview, Run Result and Generate presentation, private Query
+  decoding, Session data/actions/reads and navigation through the producing
+  Plugin Identity. Workbench-owned Window/Tab/Job lifecycles and bounded shared
+  Parquet child-evidence state remain. Read `docs/FORMAT_PLUGIN_COMPOSITION.md`
+  for the exact implemented seam and later #410 acceptance gaps.
+
 - **Accepted next Parquet plugin design:** read
   `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
   and `docs/PARQUET_PLUGIN_REFACTOR.md` before changing plugin composition,

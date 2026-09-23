@@ -39,6 +39,17 @@
 
 ## Outcome and scope
 
+### Parquet frontend ownership checkpoint (#406)
+
+The selected Parquet plugin now supplies File, Preview, Run Result and Generate
+presentation plus its private Query-result decoder. Shared callers look up the
+Session or accepted generation producer for typed data projection, actions,
+read plans, Section/Breadcrumb/Outline navigation and Tool rendering. The
+complete-plugin validator requires these methods before activation. Existing
+Parquet-backed table children still reuse bounded shared evidence state, and
+the Workbench retains generic Tab/Job ownership. The final insert/remove and
+native performance gates remain in #410.
+
 ### Parquet capability checkpoint (2026-09-22, #403)
 
 Parquet now uses `prisena-format-plugin-source-v2`: separate `id` and

@@ -43,6 +43,7 @@ import {
 import { errorMessage } from "../shared/errors";
 import { windowOffsetFor } from "../shared/paging";
 import type {
+  FileOverview,
   DeltaPageRequest,
   DeltaRetainedRawRequest,
   HudiPageRequest,
@@ -154,6 +155,7 @@ interface InspectionSessionIOCallbackDependencies {
   readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences: InspectionSessionIOSequences;
+  readonly targetKind?: FileOverview["targetKind"];
 }
 
 function requireSelectedFormatFunction(
@@ -239,7 +241,8 @@ export function createInspectionSessionIO({
   const byProducer = new Map<string, { binding: string; callbacks: Callbacks }>();
 
   function forSession(sessionId: string): Callbacks {
-    const producer = getSessionState(workspaceRef.current, sessionId)?.overview.worker;
+    const owner = getSessionState(workspaceRef.current, sessionId);
+    const producer = owner?.overview.worker;
     if (!producer) return callbacks;
     const binding = JSON.stringify([producer.entryReference, producer.epochReference]);
     let scoped = byProducer.get(producer.workerGroupId);
@@ -247,7 +250,9 @@ export function createInspectionSessionIO({
       scoped = {
         binding,
         callbacks: createInspectionSessionIOCallbacks({
-          ...dependencies, formatFunctions: formatFunctions.forProvider(producer),
+          ...dependencies,
+          formatFunctions: formatFunctions.forProvider(producer),
+          targetKind: owner!.overview.targetKind,
         }),
       };
       // Keep one cached closure per admitted provider, not one for every retry
@@ -333,6 +338,7 @@ function createInspectionSessionIOCallbacks({
   formatFunctions,
   metadataRequests,
   sequences,
+  targetKind,
 }: InspectionSessionIOCallbackDependencies) {
   let nextPreviewAdmissionToken = 0;
   const previewAdmissionTokenByTab = new WeakMap<object, number>();
@@ -442,9 +448,8 @@ function createInspectionSessionIOCallbacks({
    */
   const ensureQuickLook = async (sessionId: string, route: InspectionRoute) => {
     if (route.root === "file") {
-      const projected = bundledFormatFrontendModule(
-        route.file.kind,
-      ).projectQuickLook?.(route.file, formatFunctions);
+      const projected = formatFunctions.frontendModule(route.file.kind)
+        .projectQuickLook?.(route.file, formatFunctions);
       if (projected) {
         if (!requireProjectedFormatAction(formatFunctions, projected.action)) {
           return Promise.resolve();
@@ -977,7 +982,7 @@ function createInspectionSessionIOCallbacks({
       (tab.kind === "file" || tab.kind === "run")
       && tab.sessionId === sessionId
     ))?.[0];
-    return tabId ? projectSessionState(state, tabId) : null;
+    return tabId ? projectSessionState(state, tabId, formatFunctions) : null;
   };
 
   const paimonDataFileRouteForReference = (
@@ -1107,9 +1112,8 @@ function createInspectionSessionIOCallbacks({
         route.root === "file"
         && route.file.kind !== "paimonTable"
       ) {
-        const action = bundledFormatFrontendModule(
-          route.file.kind,
-        ).projectPageIntrospect?.(route.file, formatFunctions);
+        const action = formatFunctions.frontendModule(route.file.kind)
+          .projectPageIntrospect?.(route.file, formatFunctions);
         return Promise.resolve(Boolean(
           action && requireProjectedFormatAction(formatFunctions, action),
         ));
@@ -1131,9 +1135,11 @@ function createInspectionSessionIOCallbacks({
       );
     },
   };
-  const selectedParquetIO = BUILD_FORMAT_PARQUET
-    ? bundledFormatFrontendModule("parquetFile").createSessionIO?.(formatIORuntime)
-    : undefined;
+  const selectedParquetModule = BUILD_FORMAT_PARQUET && targetKind === "parquetFile"
+    ? formatFunctions.frontendModule("parquetFile")
+    : BUILD_FORMAT_PARQUET && targetKind === undefined
+      ? bundledFormatFrontendModule("parquetFile") : null;
+  const selectedParquetIO = selectedParquetModule?.createSessionIO?.(formatIORuntime);
   const privateParquetIO = !selectedParquetIO && (
     BUILD_FORMAT_PAIMON
     || BUILD_FORMAT_ICEBERG
@@ -1944,7 +1950,7 @@ function createInspectionSessionIOCallbacks({
     ) return;
     const targetKind = session.overview.targetKind;
     const previewModule = route.root === "file"
-      ? bundledFormatFrontendModule(route.file.kind)
+      ? formatFunctions.frontendModule(route.file.kind)
       : null;
     const fileReference = addressedFileReference(route);
     const scopeKey = inspectionPreviewScopeKey(scope, fileReference);
@@ -1981,7 +1987,7 @@ function createInspectionSessionIOCallbacks({
       // falling back to one membership read only when needed. Passing that
       // format into the Paimon projector makes a stale Parquet/ORC/Avro route a
       // contract failure before any Preview state or reader call.
-      const projectedSession = projectSessionState(workspace, tabId);
+      const projectedSession = projectSessionState(workspace, tabId, formatFunctions);
       if (projectedSession) {
         resolvedPaimonChildFormat = resolveRetainedPaimonChildFormat(
           projectedSession,

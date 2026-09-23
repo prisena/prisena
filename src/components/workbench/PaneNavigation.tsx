@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  bundledFormatFrontendModule,
   isRequestableCallability,
   useFormatCapabilities,
   type FormatCapabilities,
@@ -782,7 +781,7 @@ function Breadcrumbs({
 }) {
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
-  const items = breadcrumbItems(session, t);
+  const items = breadcrumbItems(session, t, formatCapabilities);
   const currentRouteAvailable = breadcrumbRouteAvailable(
     session,
     session.route,
@@ -874,7 +873,7 @@ function breadcrumbRouteAvailable(
 ): boolean {
   if (route.root !== "file") return true;
   if (
-    session.data.targetKind !== "parquetFile"
+    formatCapabilities.frontendModule(session.data.targetKind).descriptor.pluginId === undefined
     && session.data.targetKind !== "paimonTable"
   ) return true;
   return isRequestableCallability(formatCapabilities.projectRoute(route.file).required.callability);
@@ -914,6 +913,7 @@ function breadcrumbIcon(
 function breadcrumbItems(
   session: InspectionSessionBinding,
   t: Translate,
+  formatCapabilities: FormatCapabilities,
 ): BreadcrumbItem[] {
   const route = session.route;
   if (session.tab.kind === "run" && route.root === "run") {
@@ -961,9 +961,8 @@ function breadcrumbItems(
   }
   if (route.root === "run") return items;
 
-  const moduleBreadcrumbs = bundledFormatFrontendModule(
-    session.data.targetKind,
-  ).projectBreadcrumbs?.(session, items, t);
+  const moduleBreadcrumbs = formatCapabilities.frontendModule(session.data.targetKind)
+    .projectBreadcrumbs?.(session, items, t);
   if (moduleBreadcrumbs) return moduleBreadcrumbs;
 
   throw new Error(`Selected ${session.data.targetKind} frontend has no Breadcrumb projection`);

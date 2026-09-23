@@ -149,6 +149,21 @@ export function validateFormatFrontendRegistry(
       }
       validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
         moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
+      const required = [
+        "renderFile", "projectData", "projectPreview", "createSessionIO", "bindActions",
+        "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
+        "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
+        "projectBreadcrumbs",
+      ] as const;
+      const groups = descriptorValue.capabilities as PluginCapabilityName[];
+      const missingDataRead = groups.includes("dataPreview") && typeof moduleValue.readPreview !== "function";
+      const missingQueryPolicy = groups.includes("query")
+        && (typeof moduleValue.defaultQuery !== "function"
+          || typeof moduleValue.queryCompletionFields !== "function");
+      if (required.some(name => typeof moduleValue[name] !== "function")
+        || missingDataRead || missingQueryPolicy) {
+        throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
+      }
     }
     const formatId = formatIdForTargetKind(targetKind);
     if (descriptorValue.formatId !== formatId) {
@@ -560,6 +575,21 @@ class LiveFormatCapabilities implements FormatCapabilities {
       );
     }
     return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId ?? null);
+  }
+
+  projectGeneration(targetKind: ManagedFormatTargetKind) {
+    const module = this.selectedModule(targetKind);
+    if (!module) {
+      if (targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined) {
+        const candidate = [...FORMAT_FUNCTION_CATALOG.values()].find(entry =>
+          entry.owner === targetKind && entry.buildGroup === "generate");
+        return projectFormatNativeAction(this, targetKind, "generate", candidate?.functionId ?? null);
+      }
+      throw new FormatFrontendError("unsupportedTargetKind", `No frontend module for ${targetKind}`);
+    }
+    const writers = module.descriptor.functionIds.filter(id => FORMAT_FUNCTION_CATALOG.get(id)?.buildGroup === "generate");
+    if (writers.length > 1) throw new FormatFrontendError("invalidModule", `Multiple Generate Functions for ${targetKind}`);
+    return projectFormatNativeAction(this, targetKind, "generate", writers[0] ?? null);
   }
 }
 

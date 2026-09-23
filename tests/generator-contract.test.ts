@@ -96,6 +96,20 @@ describe("Generation snapshot decoding", () => {
     expect(() => decodeGenerationSnapshot({ ...completed, outputs: [{ ...completed.outputs[0], targetKind: "orcFile" }] })).toThrow();
     expect(() => decodeGenerationSnapshot({ ...completed, tables: ["region", "nation"], totalOutputs: 2, completedOutputs: 2, outputs: [completed.outputs[0], { ...completed.outputs[0], outputId: "other" }] })).toThrow();
   });
+
+  test("a plugin producer is strict and frozen across every generation reading", () => {
+    const producer = { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" };
+    const bound = { ...snapshot(), plugin: producer };
+    expect(decodeGenerationSnapshot(bound)).toEqual(bound);
+    expect(acceptGenerationSnapshot(bound, { ...bound, plugin: producer })).toBe(true);
+    expect(acceptGenerationSnapshot(bound, { ...bound, plugin: { ...producer, pluginId: "parquet-basic" } })).toBe(false);
+    expect(acceptGenerationSnapshot(bound, snapshot())).toBe(false);
+    for (const invalid of [
+      { pluginId: "../unsafe", workerGroupId: producer.workerGroupId },
+      { pluginId: producer.pluginId, workerGroupId: "bad/path" },
+      { ...producer, extra: true },
+    ]) expect(() => decodeGenerationSnapshot({ ...snapshot(), plugin: invalid })).toThrow();
+  });
 });
 
 describe("Generation monitor", () => {

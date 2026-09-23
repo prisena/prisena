@@ -10,6 +10,7 @@ import { BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import {
   bundledFormatFrontendModule,
   useFormatCapabilities,
+  type FormatCapabilities,
 } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
@@ -411,8 +412,9 @@ export function loadInspectionOutlineRow(
  */
 export function projectQuickLookOutlineRing(
   session: InspectionSessionBinding,
+  formatCapabilities?: FormatCapabilities,
 ): { outlineIdByNode: ReadonlyMap<string, string>; nodeByOutlineId: ReadonlyMap<string, string> } {
-  const outlineIdByNode = quickLookOutlineIdByNode(session);
+  const outlineIdByNode = quickLookOutlineIdByNode(session, formatCapabilities);
   const nodeByOutlineId = new Map<string, string>();
   for (const [node, id] of outlineIdByNode) {
     if (!nodeByOutlineId.has(id)) nodeByOutlineId.set(id, node);
@@ -434,11 +436,12 @@ const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
  */
 function quickLookOutlineIdByNode(
   session: InspectionSessionBinding,
+  formatCapabilities?: FormatCapabilities,
 ): ReadonlyMap<string, string> {
   const route = session.route;
-  const moduleIds = bundledFormatFrontendModule(
-    session.data.targetKind,
-  ).projectQuickLookOutlineIds?.(session);
+  const module = formatCapabilities?.frontendModule(session.data.targetKind)
+    ?? bundledFormatFrontendModule(session.data.targetKind);
+  const moduleIds = module.projectQuickLookOutlineIds?.(session);
   if (moduleIds !== undefined) return moduleIds;
   if (session.data.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no Quick Look Outline projection");
@@ -565,8 +568,8 @@ export function InspectionSessionOutline({
     ? session.data.sessionProjection.outlineAccountPages
     : null;
   const quickLookRing = useMemo(
-    () => projectQuickLookOutlineRing(session),
-    [routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage, paimonOutlinePages],
+    () => projectQuickLookOutlineRing(session, formatCapabilities),
+    [formatCapabilities, routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage, paimonOutlinePages],
   );
   const hoveredNode = session.ui.quickLookHover;
   const quickLookHoverId = hoveredNode === null

@@ -9,7 +9,6 @@ import {
   BUILD_QUERY
 } from "../../buildSelection";
 import {
-  bundledFormatFrontendModule,
   formatActionIsRequestable,
   formatFileRouteIsRequestable,
   isRequestableCallability,
@@ -39,7 +38,6 @@ import {
   RunResultsPage,
   RunSummaryPage,
 } from "../run/RunAccountPages";
-import { sqlCompletionFields } from "../sql-editor/SqlEditor";
 import {
   useOpenReadersBusy,
   useWorkbenchActions,
@@ -201,6 +199,7 @@ function SessionRouteView({
   queryBlockedReason?: string | null;
   onNavigate(route: InspectionRoute): void;
 }) {
+  const { t } = useI18n();
   const { route, data, ui, actions, tab: sessionReference } = session;
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
@@ -215,6 +214,9 @@ function SessionRouteView({
   if (route.root === "query") {
     if (!BUILD_QUERY) return null;
     const query = formatCapabilities.projectQuery(data.targetKind);
+    if (query.kind === "notProvided") {
+      return <div className="empty-table format-function-unavailable" role="status"><p>{t("plugins.capabilityMissing")}</p></div>;
+    }
     if (!lost && query.kind === "function" && !isRequestableCallability(query.callability)) {
       return <FormatFunctionUnavailable projection={query} />;
     }
@@ -227,7 +229,7 @@ function SessionRouteView({
         disabled={Boolean(queryBlockedReason) || (ui.busy !== null && ui.busy !== "query")}
         blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
-        completionFields={queryCompletionFields(data)}
+        completionFields={queryCompletionFields(data, formatCapabilities)}
         error={ui.error}
         errorCategory={ui.errorCategory}
         unavailableReason={(
@@ -273,11 +275,7 @@ function SessionRouteView({
   }
 
   const frontendModule = formatCapabilities.frontendModule(route.file.kind);
-  const plugin = frontendModule.pluginContributions;
-  const renderFile = plugin && route.file.kind === "parquetFile"
-    ? route.file.page.page === "overview" ? plugin.open.render : plugin.metadataPreview?.render
-    : frontendModule.renderFile;
-  const modulePresentation = renderFile?.({
+  const modulePresentation = frontendModule.renderFile?.({
     session,
     route: route.file,
     capabilities: formatCapabilities,
@@ -403,11 +401,11 @@ function FormatFunctionUnavailable({
 
 
 /** The column paths a target's query surface exposes, for SQL completion. */
-function queryCompletionFields(data: InspectionSessionBinding["data"]): string[] {
-  const moduleFields = bundledFormatFrontendModule(
-    data.targetKind,
-  ).queryCompletionFields?.(data);
+function queryCompletionFields(data: InspectionSessionBinding["data"], capabilities: FormatCapabilities): string[] {
+  const module = capabilities.frontendModule(data.targetKind);
+  const moduleFields = module.queryCompletionFields?.(data);
   if (moduleFields !== undefined) return [...moduleFields];
+  if (module.descriptor.pluginId) throw new Error("The Session plugin has no SQL completion projection");
   if (data.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no SQL completion projection");
   }
@@ -416,9 +414,6 @@ function queryCompletionFields(data: InspectionSessionBinding["data"]): string[]
   }
   if (data.targetKind === "icebergTable") {
     throw new Error("Selected Iceberg frontend has no SQL completion projection");
-  }
-  if (data.targetKind === "parquetFile") {
-    return sqlCompletionFields(data.overview?.schema ?? []);
   }
   if (data.targetKind === "paimonTable") {
     return data.overview?.fields.map((field) => field.name) ?? [];

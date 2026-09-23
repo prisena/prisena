@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
+import { GenerationPluginPage } from "../src/components/workbench/GenerationPluginPage";
 import {
+  BUNDLED_FORMAT_FRONTEND_MODULES,
   FormatFrontendProvider,
   createCompleteFormatFrontendsForTest,
+  createFormatCapabilities,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { I18nProvider } from "../src/i18n";
@@ -42,6 +47,37 @@ function generationTab(): GenerationTabBinding {
 }
 
 describe("generation Tab in the Workbench shell", () => {
+  test("keeps the accepted plugin's page after the default changes", () => {
+    const full = BUNDLED_PARQUET_PLUGINS[0]!;
+    const make = (pluginId: string, label: string) => defineParquetPlugin({
+      ...full.declaration,
+      pluginId,
+      providerId: `prisena.plugin.${pluginId}.v1`,
+      legacyDefault: false,
+    }, full.frontend, {
+      ...full.contributions,
+      generate: { ...full.contributions.generate!, render: () => <span>{label}</span> },
+    });
+    const a = make("parquet-a", "A writer page");
+    const b = make("parquet-b", "B writer page");
+    const capabilities = createFormatCapabilities({
+      phase: "synced", admitted: null, fault: null, defaultPlugins: { parquet: "parquet-b" },
+    }, [a.frontend, b.frontend,
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module.descriptor.targetKind !== "parquetFile")]);
+    const original = generationTab();
+    const tab = { ...original, snapshot: { ...original.snapshot,
+      plugin: { pluginId: "parquet-a", workerGroupId: a.declaration.providerId } } };
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <FormatFrontendProvider store={createFixedFormatCapabilityStore(capabilities)}>
+          <GenerationPluginPage tab={tab} controller={idleGeneratorController()} rootSelectionInFlight={false} />
+        </FormatFrontendProvider>
+      </I18nProvider>,
+    );
+    expect(markup).toContain("A writer page");
+    expect(markup).not.toContain("B writer page");
+  });
+
   test("an Editor Window keeps the owning generation's live actions without creating another job", () => {
     const tab = generationTab();
     const controller: GeneratorController = {

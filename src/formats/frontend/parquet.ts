@@ -3,13 +3,19 @@ import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
+import { sqlCompletionFields } from "../../components/sql-editor/SqlEditor";
 import { defaultQueryForSchema } from "../../queryDraftBase";
 import type {
   FileOverview,
   FileRoute,
+  InspectorData,
+  InspectionRoute,
   ParquetFileRoute,
   ParquetInspectorData,
+  SectionKey,
 } from "../../types";
+import type { InspectionSessionState } from "../../workbench/workspaceState";
+import { addressedParquetPage, parquetRoute } from "../../workbench/inspectionRoute";
 import {
   projectParquetPageIntrospect,
   projectParquetPreview,
@@ -231,6 +237,38 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       );
     }
     return defaultQueryForSchema(overview.schema);
+  },
+  queryCompletionFields(data: InspectorData) {
+    if (data.targetKind !== "parquetFile") {
+      throw new FormatFrontendError("projectionTargetMismatch", "Parquet Query completion cannot use another target");
+    }
+    return sqlCompletionFields(data.overview?.schema ?? []);
+  },
+  projectSectionRoute(session: InspectionSessionState, route: InspectionRoute, section: SectionKey): InspectionRoute {
+    if (session.overview.targetKind !== "parquetFile") {
+      throw new FormatFrontendError("projectionTargetMismatch", "Parquet Section navigation cannot use another target");
+    }
+    switch (section) {
+      case "overview":
+      case "snapshot":
+      case "manifests":
+      case "stripes":
+        return { root: "file", file: parquetRoute({ page: "overview" }) };
+      case "schema":
+        return { root: "file", file: parquetRoute({ page: "schema" }) };
+      case "row-groups":
+        return { root: "file", file: parquetRoute({ page: "row-groups" }) };
+      case "columns": {
+        const filePage = addressedParquetPage(route);
+        const rowGroup = filePage && "rowGroup" in filePage
+          ? filePage.rowGroup : session.metadata.rowGroups[0]?.ordinal ?? 0;
+        return { root: "file", file: parquetRoute({ page: "row-group", rowGroup }) };
+      }
+      case "query": return { root: "query" };
+      case "plan": return { root: "run", page: "plans" };
+      case "results": return { root: "run", page: "results" };
+      case "arrow": return { root: "run", page: "arrow" };
+    }
   },
   projectNavigation: projectParquetNavigation,
   projectOutline: projectParquetOutline,

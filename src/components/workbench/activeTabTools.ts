@@ -144,7 +144,7 @@ export function projectActiveTabTools(
     );
     return {
       activeTabKind: "file",
-      availableViews: (previewAvailable || session.data.targetKind === "parquetFile")
+      availableViews: (previewAvailable || formatCapabilities.frontendModule(session.data.targetKind).descriptor.pluginId !== undefined)
         ? physicalEntries
           ? [...FILE_VIEWS, "physicalEntries"]
           : FILE_VIEWS

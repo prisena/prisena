@@ -205,6 +205,10 @@ export interface FormatCapabilities {
   projectQuery(
     targetKind: ManagedFormatTargetKind,
   ): FormatNativeActionProjection<"query">;
+  /** Project a selected writer without guessing from a mutable format default. */
+  projectGeneration(
+    targetKind: ManagedFormatTargetKind,
+  ): FormatNativeActionProjection<"generate">;
 }
 
 export interface FormatFrontendModule {

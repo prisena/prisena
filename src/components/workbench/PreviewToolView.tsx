@@ -43,10 +43,14 @@ export function PreviewToolView() {
   }
 
   const previewBusy = session.ui.busy === "preview";
-  const previewCallability = session.data.targetKind === "parquetFile"
-    ? formatCapabilities.capability("parquet.preview").callability : null;
-  const unavailableReason = previewCallability !== null && previewCallability.state !== "requestable"
-    ? t(formatCallabilityMessageKey(previewCallability)) : undefined;
+  const frontend = formatCapabilities.frontendModule(session.data.targetKind);
+  const admission = session.route.root === "file"
+    && session.route.file.kind === session.data.targetKind
+    ? frontend.projectPreview?.(session.route.file, formatCapabilities) : undefined;
+  const unavailableReason = admission?.kind === "function" && admission.callability.state !== "requestable"
+    ? t(formatCallabilityMessageKey(admission.callability))
+    : admission?.kind === "notProvided" && frontend.descriptor.pluginId
+      ? t("plugins.capabilityMissing") : undefined;
   const previewAction = previewScope
     ? {
         busy: previewBusy,
@@ -76,7 +80,7 @@ export function PreviewToolView() {
       </div>
     );
   }
-  const plugin = formatCapabilities.frontendModule(session.data.targetKind).pluginContributions;
+  const plugin = frontend.pluginContributions;
   const Preview = plugin ? plugin.dataPreview?.render : DataInlinePreview;
   if (!Preview) throw new Error("The Session plugin has no data Preview contribution");
   return (

@@ -302,6 +302,7 @@ describe("Format function operation admission", () => {
       },
       projectRoute: (fileRoute) => admitted.projectRoute(fileRoute),
       projectQuery: (targetKind) => admitted.projectQuery(targetKind),
+      projectGeneration: (targetKind) => admitted.projectGeneration(targetKind),
     };
     const harness = createHarness(parquetSeed(route), malformed);
     const previewSpy = spyOn(inspectorApi, "previewParquetData");

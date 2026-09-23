@@ -41,14 +41,23 @@ describe("whole-plugin defaults", () => {
     const store = await fixture();
     const a = store.getSnapshot().capabilities.forProvider(bindings[full.declaration.providerId]!);
     expect(a.projectQuery("parquetFile").kind).toBe("function");
+    expect(a.projectGeneration("parquetFile").kind).toBe("function");
     store.setDefaultPlugins({ parquet: "parquet-basic" });
     const current = store.getSnapshot().capabilities;
     expect(current.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-basic");
     expect(current.projectQuery("parquetFile").kind).toBe("notProvided");
+    expect(current.projectGeneration("parquetFile").kind).toBe("notProvided");
     expect(current.forProvider(bindings[full.declaration.providerId]!).frontendModule("parquetFile").pluginContributions?.query?.render)
       .toBe(full.contributions.query!.render);
+    store.setDefaultPlugins({ parquet: null });
+    expect(store.getSnapshot().capabilities.projectGeneration("parquetFile")).toMatchObject({
+      kind: "function", callability: { state: "unavailable", code: "pluginDefaultsUnresolved" },
+    });
     store.setDefaultPlugins({ parquet: "missing" });
     expect(store.getSnapshot().capabilities.capability("parquet.open").callability).toMatchObject({ state: "unavailable", code: "pluginDefaultNotSelected" });
+    expect(store.getSnapshot().capabilities.projectGeneration("parquetFile")).toMatchObject({
+      kind: "function", callability: { state: "unavailable", code: "pluginDefaultNotSelected" },
+    });
     expect(a.projectQuery("parquetFile").kind).toBe("function");
     store.stop();
   });
@@ -115,6 +124,7 @@ describe("whole-plugin defaults", () => {
     if (!request) throw new Error("draft did not form a request");
     const first = await api.generator.startGeneration(request);
     expect(first.phase).toBe("preparing");
+    expect(first.plugin).toEqual({ pluginId: "parquet", workerGroupId: full.declaration.providerId });
     expect(host.calls.find(call => call.command === "dispatch_format_generation")?.args).toMatchObject({
       request: { workerGroupId: full.declaration.providerId, operationKey: "parquet.generate.v1" },
     });
@@ -123,6 +133,7 @@ describe("whole-plugin defaults", () => {
       await new Promise(resolve => setTimeout(resolve, 1));
     }
     expect((await api.generator.getGenerationState())?.phase).toBe("completed");
+    expect((await api.generator.getGenerationState())?.plugin?.pluginId).toBe("parquet");
     const before = host.calls.filter(call => call.command === "dispatch_format_generation").length;
     await expect(api.generator.startGeneration(request)).rejects.toThrow();
     expect(host.calls.filter(call => call.command === "dispatch_format_generation")).toHaveLength(before);

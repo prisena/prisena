@@ -1,6 +1,6 @@
 import { getSessionState, getTabState } from "./workspaceState";
 export { getSessionState, getTabState } from "./workspaceState";
-import { bundledFormatFrontendModule } from "../formats/frontend";
+import { bundledFormatFrontendModule, type FormatCapabilities } from "../formats/frontend";
 import type {
   ColumnChunk,
   GenerationTabBinding,
@@ -213,6 +213,7 @@ export function getActiveSessionState(
 export function projectSessionState(
   state: InspectorWorkspaceState,
   tabId: string,
+  formatCapabilities?: FormatCapabilities,
 ): ProjectedInspectionSession | null {
   const tab = state.tabs[tabId];
   if (!tab || !isSessionTab(tab)) return null;
@@ -254,7 +255,11 @@ export function projectSessionState(
   // and defeat the memo for every surface downstream of it.
   const quickLook = session.quickLook;
   let data: InspectorData;
-  const moduleData = bundledFormatFrontendModule(session.overview.targetKind).projectData?.({
+  const scoped = session.overview.worker && formatCapabilities
+    ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
+  const module = scoped?.frontendModule(session.overview.targetKind)
+    ?? bundledFormatFrontendModule(session.overview.targetKind);
+  const moduleData = module.projectData?.({
     session,
     route: tab.route,
     overview: session.overview,
@@ -292,6 +297,7 @@ export function projectSessionState(
 export function projectPaneState(
   state: InspectorWorkspaceState,
   paneId: PaneId,
+  formatCapabilities?: FormatCapabilities,
 ): ProjectedWorkspacePane | null {
   const pane = state.panes[paneId];
   if (!pane) return null;
@@ -331,7 +337,7 @@ export function projectPaneState(
     }),
     activeTabId: pane.activeTabId,
     activeSession: pane.activeTabId
-      ? projectSessionState(state, pane.activeTabId)
+      ? projectSessionState(state, pane.activeTabId, formatCapabilities)
       : null,
     activeGeneration: activeTab?.kind === "generation"
       ? projectGenerationTab(activeTab)
@@ -341,9 +347,10 @@ export function projectPaneState(
 
 export function projectWorkspacePanes(
   state: InspectorWorkspaceState,
+  formatCapabilities?: FormatCapabilities,
 ): ProjectedWorkspacePane[] {
   return getLeafPaneIds(state.layout)
-    .map((paneId) => projectPaneState(state, paneId))
+    .map((paneId) => projectPaneState(state, paneId, formatCapabilities))
     .filter((pane): pane is ProjectedWorkspacePane => Boolean(pane));
 }
 
@@ -354,8 +361,9 @@ export function projectWorkspacePaneBindings(
     tabId: string,
     targetKind: TargetKind,
   ) => InspectorActions,
+  formatCapabilities?: FormatCapabilities,
 ): WorkspacePaneBinding[] {
-  return projectWorkspacePanes(state).map((pane) => ({
+  return projectWorkspacePanes(state, formatCapabilities).map((pane) => ({
     ...pane,
     activeSession: pane.activeSession
       ? {

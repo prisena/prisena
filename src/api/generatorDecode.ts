@@ -60,10 +60,22 @@ export function validateGenerationRequest(value: unknown): GenerationRequest {
 
 export function decodeGenerationSnapshot(value: unknown): GenerationSnapshot | null {
   if (value === null) return null;
-  const raw = object(value, ["jobId", "phase", "scaleFactor", "tables", "formats", "formatOptions", "directoryName", "destinationDisplayPath", "currentTable", "currentFormat", "rowsWritten", "completedOutputs", "totalOutputs", "outputs", "error"], "generation snapshot");
+  const fields = ["jobId", "phase", "scaleFactor", "tables", "formats", "formatOptions", "directoryName", "destinationDisplayPath", "currentTable", "currentFormat", "rowsWritten", "completedOutputs", "totalOutputs", "outputs", "error"];
+  const hasPlugin = typeof value === "object" && value !== null && Object.hasOwn(value, "plugin");
+  const raw = object(value, hasPlugin ? [...fields, "plugin"] : fields, "generation snapshot");
   const phase = member(raw.phase, phases, "generation phase");
   const tables = selection(raw.tables, GENERATION_TABLES, "tables");
   const formats = selection(raw.formats, GENERATION_FORMATS, "formats");
+  let plugin: GenerationSnapshot["plugin"];
+  if (hasPlugin) {
+    const binding = object(raw.plugin, ["pluginId", "workerGroupId"], "generation plugin");
+    const pluginId = text(binding.pluginId, "generation plugin ID", 64);
+    const workerGroupId = text(binding.workerGroupId, "generation worker group", 96);
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(pluginId)
+      || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(workerGroupId)
+      || formats.length !== 1) throw new Error("Invalid generation plugin binding");
+    plugin = { pluginId, workerGroupId };
+  }
   const totalOutputs = integer(raw.totalOutputs, "total outputs", 64);
   const completedOutputs = integer(raw.completedOutputs, "completed outputs", totalOutputs);
   if (totalOutputs !== tables.length * formats.length) throw new Error("Generation output total disagrees with selections");
@@ -86,6 +98,7 @@ export function decodeGenerationSnapshot(value: unknown): GenerationSnapshot | n
   if (error !== null && phase !== "failed" && phase !== "canceled") throw new Error("Unexpected generation failure");
   return {
     jobId: text(raw.jobId, "generation job ID", 256), phase, tables, formats,
+    ...(plugin ? { plugin } : {}),
     formatOptions: decodeGenerationFormatOptions(raw.formatOptions),
     scaleFactor: member(raw.scaleFactor, GENERATION_SCALES, "scale factor"),
     directoryName: text(raw.directoryName, "directory name", 80), destinationDisplayPath: text(raw.destinationDisplayPath, "destination path"),
