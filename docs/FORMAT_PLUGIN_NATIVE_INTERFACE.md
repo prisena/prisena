@@ -356,6 +356,15 @@ deletes a filesystem output.
 
 ## Query contract
 
+The P02 diagnostic extension adds an optional Worker execution/finalization
+duration and retained private-result byte count to the exact gRPC
+`SubmissionSnapshot`. The Host may print those bounded values under an
+explicit local trace mode, but they are not Job status, source authority,
+publication evidence or a frontend result field. The descriptor identity and
+all selected packages change together; no compatibility fallback accepts an
+older Worker. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
+for stage meanings and outstanding native measurements.
+
 DataFusion lives only in the Default Format Worker. The executing Worker owns
 read-only SQL admission, registers the exact Session provider as `data`, fully
 drains execution, performs final format-native Revision validation and captures
