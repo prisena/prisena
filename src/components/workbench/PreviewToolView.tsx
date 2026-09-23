@@ -36,6 +36,11 @@ export function PreviewToolView() {
     ? context.preview.requestId : undefined;
   useLayoutEffect(() => previewRenderKey
     ? pluginRenderPerformance.committed(previewRenderKey) : undefined, [previewRenderKey]);
+  const previewFeedbackKey = session?.tab.kind === "file"
+    && session.data.targetKind === "parquetFile" && session.data.preview?.loading
+    ? `feedback:${session.data.preview.requestId}` : undefined;
+  useLayoutEffect(() => previewFeedbackKey
+    ? pluginRenderPerformance.committed(previewFeedbackKey) : undefined, [previewFeedbackKey]);
   const previewScope = session?.tab.kind === "file"
     ? inspectionPreviewScopeForRoute(session.route)
     : null;

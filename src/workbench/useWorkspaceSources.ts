@@ -179,14 +179,23 @@ export function useWorkspaceSources({
   const startTrackedOpen = useCallback((
     target: OpeningTarget = EMPTY_OPENING_TARGET,
     placement: SessionOpenPlacement = "current",
+    feedbackProviderId?: string,
   ) => {
     const openRequestId = createOpenRequestId();
+    const feedbackContext = target.targetKind === "parquetFile"
+      && target.replay?.kind === "latestRevision"
+      ? enabledPluginPerformanceContext("open", feedbackProviderId, openRequestId)
+      : undefined;
+    const feedbackKey = `feedback:${openRequestId}`;
+    pluginRenderPerformance.arm(feedbackContext,
+      { key: feedbackKey, kind: "feedback" }, pluginPerformanceNow(feedbackContext));
     const replaceTabId = retryTabRef.current;
     retryTabRef.current = undefined;
     // The reducer is the admission authority; a refused dispatch is the pending
     // bound, since the id is freshly minted and cannot already be registered.
     // The click is never silently discarded — see MULTI_SOURCE_OPEN_PLAN.md.
     if (!dispatch({ type: "workspace/open-started", openRequestId, target, placement, replaceTabId })) {
+      pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
       dispatch({
         type: "workspace/set-error",
         error: t("workspace.openTooManyPending", { limit: formats.number(MAX_WINDOW_PENDING_OPENS) }),
@@ -202,6 +211,8 @@ export function useWorkspaceSources({
     const attempt = workspaceRef.current.openAttempts[openRequestId];
     if (!attempt) return;
     const canceled = accepted || attempt.cancelRequest === "accepted" || attempt.snapshot?.status === "canceled";
+    pluginRenderPerformance.expire(`feedback:${openRequestId}`,
+      canceled ? "requestCanceled" : "requestFailed", canceled ? "canceled" : "failed");
     dispatch(canceled ? { type: "workspace/open-cancelled", openRequestId }
       : { type: "workspace/open-failed", openRequestId, error: errorMessage(error) });
     pendingOpenCancellationRef.current.delete(openRequestId);
@@ -217,6 +228,7 @@ export function useWorkspaceSources({
   const publishOpened = useCallback(async (action: Extract<import("./workspaceActions").InspectorWorkspaceAction, { type: "session/opened" }>) => {
     const id = action.openRequestId;
     const publish = () => {
+      if (id) pluginRenderPerformance.expire(`feedback:${id}`, "feedbackSuperseded", "canceled");
       const overview = action.session.overview;
       const context = id && overview.targetKind === "parquetFile"
         ? enabledPluginPerformanceContext("open", overview.worker?.workerGroupId, id)
@@ -233,6 +245,7 @@ export function useWorkspaceSources({
     await pendingOpenCancellationRef.current.get(id);
     const request = workspaceRef.current.openAttempts[id];
     if (!request || request.closeRequested) {
+      pluginRenderPerformance.expire(`feedback:${id}`, "requestCanceled", "canceled");
       // Publication may have won cancellation. Release this new, unattached Session.
       try {
         await inspectorApi.closeInspectionSession(action.session.overview.sessionId);
@@ -741,7 +754,7 @@ export function useWorkspaceSources({
       targetKind: source.overview.targetKind,
       remote: source.overview.sourceAccess?.kind === "remote",
       replay: { kind: "latestRevision", sourceTabId, placement },
-    }, fixedPlacement);
+    }, fixedPlacement, source.overview.worker?.workerGroupId);
     if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openLatestRevision(
