@@ -1,0 +1,139 @@
+{
+  "schemaVersion": "prisena-plugin-resource-baseline-v1",
+  "receiptId": "f6944c21bdd5674e69053cf30aeab5da64a85dea65f31066f7e1e07604691d6c",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "hardware": "Mac16,8 Apple M4 Pro 24 GiB",
+  "macOS": "27.0 26A428",
+  "processAttribution": {
+    "hostPid": 78659,
+    "webContentPid": 78669,
+    "parquetWorkerPid": 79499,
+    "webContentBeforeCount": 21,
+    "newWebContentDuringApp": 1,
+    "newWebContentAfterQuit": 0,
+    "workerDirectChildOfHost": true,
+    "allThreeExitedOnQuit": true
+  },
+  "stages": [
+    {
+      "stage": "welcome",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 42222792,
+          "physFootprintPeakBytes": 49759384
+        },
+        "webContent": {
+          "physFootprintBytes": 100631392,
+          "physFootprintPeakBytes": 199017288
+        }
+      }
+    },
+    {
+      "stage": "firstOpen",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 49874144,
+          "physFootprintPeakBytes": 52249872
+        },
+        "webContent": {
+          "physFootprintBytes": 229721072,
+          "physFootprintPeakBytes": 287360008
+        },
+        "parquetWorker": {
+          "physFootprintBytes": 60768928,
+          "physFootprintPeakBytes": 60883616
+        }
+      }
+    },
+    {
+      "stage": "firstPreview",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 50939128,
+          "physFootprintPeakBytes": 52249872
+        },
+        "webContent": {
+          "physFootprintBytes": 284591112,
+          "physFootprintPeakBytes": 391939056
+        },
+        "parquetWorker": {
+          "physFootprintBytes": 62276256,
+          "physFootprintPeakBytes": 62407328
+        }
+      }
+    },
+    {
+      "stage": "sevenFileTabs",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 51315960,
+          "physFootprintPeakBytes": 52692216
+        },
+        "webContent": {
+          "physFootprintBytes": 321242216,
+          "physFootprintPeakBytes": 391939056
+        },
+        "parquetWorker": {
+          "physFootprintBytes": 312132424,
+          "physFootprintPeakBytes": 312296264
+        }
+      }
+    },
+    {
+      "stage": "twelveFileTabs",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 51725560,
+          "physFootprintPeakBytes": 53150968
+        },
+        "webContent": {
+          "physFootprintBytes": 303203480,
+          "physFootprintPeakBytes": 434209944
+        },
+        "parquetWorker": {
+          "physFootprintBytes": 521143256,
+          "physFootprintPeakBytes": 521290712
+        }
+      }
+    },
+    {
+      "stage": "wideRunAndSwitches",
+      "processes": {
+        "host": {
+          "physFootprintBytes": 57050408,
+          "physFootprintPeakBytes": 58672424
+        },
+        "webContent": {
+          "physFootprintBytes": 231195944,
+          "physFootprintPeakBytes": 434209944
+        },
+        "parquetWorker": {
+          "physFootprintBytes": 540001480,
+          "physFootprintPeakBytes": 682607816
+        }
+      }
+    }
+  ],
+  "querySampler": {
+    "count": 150,
+    "durationMs": 17112.6,
+    "targetIntervalMs": 100,
+    "processes": {
+      "host": {
+        "rssKiBMinimum": 126768,
+        "rssKiBMaximum": 132496,
+        "cpuPercentMaximum": 13.6
+      },
+      "webContent": {
+        "rssKiBMinimum": 320736,
+        "rssKiBMaximum": 355120,
+        "cpuPercentMaximum": 65.2
+      },
+      "parquetWorker": {
+        "rssKiBMinimum": 362608,
+        "rssKiBMaximum": 552464,
+        "cpuPercentMaximum": 97.9
+      }
+    }
+  }
+}
