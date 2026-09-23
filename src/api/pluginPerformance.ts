@@ -22,6 +22,7 @@ export type PluginPerformanceStage =
   | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
   | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
   | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired"
+  | "frameApiSupport" | "frameGapMax"
   | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
   | "workerExecute" | "workerFinalize" | "truncated"
   | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal";
@@ -56,6 +57,7 @@ const stages: ReadonlySet<string> = new Set([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
+  "frameApiSupport", "frameGapMax",
   "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",
@@ -196,7 +198,19 @@ export function observePluginPerformance(
     readonly outcome?: PluginPerformanceOutcome; readonly safeCode?: string } = {},
 ): void {
   if (!context) return;
-  const durationMs = pluginPerformanceNow(context) - startedAt;
+  recordPluginPerformanceDuration(context, stage,
+    pluginPerformanceNow(context) - startedAt, values);
+}
+
+/** Accepts only the same bounded allowlist as ordinary elapsed-time records. */
+export function recordPluginPerformanceDuration(
+  context: PluginPerformanceContext | undefined,
+  stage: PluginPerformanceStage,
+  durationMs: number,
+  values: { readonly jobId?: string; readonly bytes?: number; readonly calls?: number;
+    readonly outcome?: PluginPerformanceOutcome; readonly safeCode?: string } = {},
+): void {
+  if (!context) return;
   try {
     context.log.record({
       schemaVersion: PLUGIN_PERFORMANCE_SCHEMA,

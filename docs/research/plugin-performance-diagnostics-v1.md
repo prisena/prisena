@@ -39,6 +39,8 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
 | `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
 | `renderProbeExpired` | Bounded probe ended before a visible frame opportunity; a fixed safe code distinguishes timeout, route change, unavailable frame API, rejected publication and capacity eviction |
+| `frameApiSupport` | At one opt-in Job start, records whether this WebView advertises animation frames and the Long Task entry type; it does not claim any Long Task was observed |
+| `frameGapMax` | Largest local animation-frame callback interval from Job dispatch through the terminal reading, with callback count; hidden, unsupported and no-frame cases are failed observations, not zero delay |
 
 The native Host additionally emits `nativeDispatch` for Query admission,
 `nativePoll` for the final poll path after credential resolution,
@@ -96,6 +98,18 @@ These durations are Host-local and include queueing/startup when they occur;
 they are not pure RPC transport times. Existing Worker timings and cumulative
 lane byte counters correlate by the accepted Job handle.
 
+The scoped frame sampler runs only in an explicitly traced native WebView
+while `runFormatJob` dispatches and follows an Open, Preview or Query Job. It
+samples `requestAnimationFrame` callbacks on that WebView's main thread and
+emits one maximum observed interval plus the callback count when the Job
+settles. It does not sample the later result Fetch, decoder or React commit;
+those retain their separate stage and frame-opportunity readings below. A
+backgrounded document, unavailable API or Job shorter than one frame yields
+a fixed failed reason, never a smoothness claim. `PerformanceObserver` support
+is detected from `supportedEntryTypes`; Long Task entries are not collected
+by this sampler. Frame intervals can include scheduler/compositor effects as
+well as JavaScript work, so they are not pure React execution time.
+
 The shared frontend publication probe is armed before the `run/succeeded`,
 Parquet `session/opened` or Parquet `preview/loaded` reducer transition so an
 immediate React commit cannot be missed. A Query looks up its actual Job ID.
@@ -152,8 +166,8 @@ packages must rebuild together under the existing exact startup identity.
 
 The [dated native checkpoint](parquet-plugin-p02-native-baseline-20260924.md)
 contains pre-probe samples with exact build/fixture identity. P02 must still
-identify the associated WebContent process, measure scoped frame intervals
-and meaningful resource peaks, distinguish first feedback and actual pixel
+identify the associated WebContent process, measure meaningful resource peaks,
+distinguish first feedback and actual pixel
 presentation from frame opportunities, separate cancel feedback/drain, and quantify
 instrumentation overhead. The pre-probe record does not claim those missing
 measurements.
@@ -313,3 +327,42 @@ cannot be assigned to AX or rendering by subtraction. P02 still needs scoped
 frame-gap/interaction evidence, associated WebContent and sampled resource
 peaks, cancellation feedback/drain, and a controlled diagnostic-overhead
 comparison before it becomes a complete native performance baseline.
+
+## Scoped WKWebView frame intervals, 2026-09-24
+
+The default Parquet-only development app passed `prisena:verify` with receipt
+`abd6155410ec8853e191a77ba5c95fda5910da619eec37b71a68f26e3eb15c98`.
+The same wide fixture and M4 Pro/macOS 27.0 machine served two sequential
+native processes of that exact binary: one performed a cold Open, 21 Preview
+reads and 21 aggregate Queries; the other performed a cold Open and 20 warm
+`Open Latest` operations. Splitting processes kept each bounded native trace
+below its 2,048-record cap. Both exited normally. The
+[raw UI timings](parquet-plugin-p02-20260924/frame-intervals-ui-samples.json)
+and [1,934 sanitized stage records](parquet-plugin-p02-20260924/frame-intervals-stages.csv)
+preserve the separate process ordinals without paths, SQL, data values or
+opaque Job IDs.
+
+All 64 Jobs advertised `requestAnimationFrame` and did **not** advertise the
+`longtask` PerformanceObserver entry type in this WKWebView. All 64 produced a
+valid `frameGapMax` observation; none reported `noFrames`, a hidden document
+or trace truncation. Long Task absence is an API-support finding, not a claim
+that no long JavaScript task ran.
+
+| Warm operation | Valid Jobs | Median of each Job's largest frame gap | Nearest-rank p95 | Median callbacks per Job | Click → AX median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open Latest | 20 | 23.5 ms | 35 ms | 100 | 3,334 ms |
+| Preview next 50 rows | 20 | 25 ms | 30 ms | 1 | 2,293.5 ms |
+| Aggregate Query | 20 | 22.5 ms | 30 ms | 10 | 1,398.5 ms |
+
+The two cold Opens had maximum callback intervals of 20 and 18 ms. Across
+all 64 measured Jobs, the largest observed interval was 35 ms on this
+fixture. A Preview Job often finished within one animation callback, so its
+per-Job maximum has especially limited sampling resolution. The sampler ends
+when a Job reaches terminal reading: it excludes result Fetch/decode, React
+publication, subsequent frames, UI Tab switches and the AX traversal that
+dominates the separate click-to-AX endpoint. These samples therefore support
+only the narrow conclusion that no greater-than-35 ms callback gap was
+observed *during these Jobs*. They do not prove smooth input feedback or
+first painted pixels. P02 still needs associated WebContent and reliable
+resource peaks, first-feedback/interaction timing, cancellation feedback and
+drain, and a controlled opt-in instrumentation overhead comparison.
