@@ -101,6 +101,8 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "renderCommit"
                 | "firstFrameOpportunity"
                 | "renderProbeExpired"
+                | "frameApiSupport"
+                | "frameGapMax"
                 | "nativeDispatch"
                 | "nativePoll"
                 | "nativeFetch"
@@ -376,6 +378,8 @@ mod tests {
             "renderCommit",
             "firstFrameOpportunity",
             "renderProbeExpired",
+            "frameApiSupport",
+            "frameGapMax",
         ] {
             let mut record = baseline.clone();
             record["records"][0]["stage"] = serde_json::json!(stage);

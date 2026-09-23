@@ -5,6 +5,7 @@ import {
   safePluginPerformanceCode,
   type PluginPerformanceContext,
 } from "./pluginPerformance";
+import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
 
 /**
  * The Worker Job protocol of the single default host (ADR-0140..0146).
@@ -500,6 +501,19 @@ export function waitForFormatJobPoll(milliseconds: number): Promise<void> {
 export async function runFormatJob(
   dispatch: () => Promise<FormatDispatchResponse>,
   ports: FormatJobRunPorts = {},
+): Promise<FormatJobOutcome> {
+  const frameSample = beginNativePluginFramePerformance(ports.performance);
+  if (!frameSample) return followFormatJob(dispatch, ports);
+  try {
+    return await followFormatJob(dispatch, ports);
+  } finally {
+    frameSample.finish();
+  }
+}
+
+async function followFormatJob(
+  dispatch: () => Promise<FormatDispatchResponse>,
+  ports: FormatJobRunPorts,
 ): Promise<FormatJobOutcome> {
   const transport = ports.transport ?? invoke;
   const wait = ports.wait ?? waitForFormatJobPoll;
