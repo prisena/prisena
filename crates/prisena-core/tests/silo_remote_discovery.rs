@@ -8,8 +8,8 @@
 //! marker-probe recognition. No object body is read here; the default Worker's
 //! own Silo lanes cover every read.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, NativeSettings, RegionBinding, SettingsStartup,
@@ -18,6 +18,8 @@ use prisena_core::application_settings::{
 use prisena_core::connection_registry::{
     AccessIntent, AccessLease, ConnectionAuthority, ConnectionChangeIntent,
     ConnectionMutationOutcome, ConnectionMutationTarget, CredentialSourceIntent,
+    NativeCredentialPayload, NativeCredentialStore, NativeCredentialStoreError,
+    NativeStaticCredential, NativeStaticCredentialPresenter, NativeStaticCredentialPromptOutcome,
     RegistryDerivedTarget,
 };
 use prisena_core::remote_discovery::{
@@ -70,34 +72,83 @@ fn test_target() -> SiloTestTarget {
 
 fn first_run_authority(path: &std::path::Path) -> ConnectionAuthority {
     match NativeSettings::open(path).expect("open isolated Silo integration settings") {
-        SettingsStartup::FirstRun(settings) => ConnectionAuthority::new(settings),
+        SettingsStartup::FirstRun(settings) => {
+            let items = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
+            let add_items = Arc::clone(&items);
+            let read_items = Arc::clone(&items);
+            let store = NativeCredentialStore::new(
+                move |binding, value| {
+                    let items = Arc::clone(&add_items);
+                    async move {
+                        items
+                            .lock()
+                            .unwrap()
+                            .insert(binding, value.as_bytes().to_vec());
+                        Ok(())
+                    }
+                },
+                move |binding| {
+                    let items = Arc::clone(&read_items);
+                    async move {
+                        let bytes = items
+                            .lock()
+                            .unwrap()
+                            .get(&binding)
+                            .cloned()
+                            .ok_or(NativeCredentialStoreError::Missing)?;
+                        NativeCredentialPayload::new(bytes)
+                            .map_err(|_| NativeCredentialStoreError::Misconfigured)
+                    }
+                },
+                move |binding| {
+                    let items = Arc::clone(&items);
+                    async move {
+                        items.lock().unwrap().remove(&binding);
+                        Ok(())
+                    }
+                },
+            );
+            ConnectionAuthority::new_with_native_credential_store(settings, store)
+        }
         _ => panic!("isolated Silo integration settings must begin at first run"),
     }
 }
 
-fn register_mount(
+async fn register_mount(
     target: &SiloTestTarget,
     display_name: &str,
 ) -> (tempfile::TempDir, RegisteredMount) {
     let settings_directory = tempfile::tempdir().expect("create isolated settings directory");
     let mut authority = first_run_authority(settings_directory.path());
     let connection = authority
-        .apply(ConnectionChangeIntent::CreateConnection {
-            expected_document_revision: 0,
-            display_name: display_name.to_owned(),
-            presentation_order: 0,
-            endpoint: ConnectionEndpoint::Custom {
-                base_url: target.endpoint.clone(),
-                signing_region: "us-east-1".to_owned(),
-                default_bucket_region: "us-east-1".to_owned(),
+        .apply_with_native_static_handoff(
+            ConnectionChangeIntent::CreateConnection {
+                expected_document_revision: 0,
+                display_name: display_name.to_owned(),
+                presentation_order: 0,
+                endpoint: ConnectionEndpoint::Custom {
+                    base_url: target.endpoint.clone(),
+                    signing_region: "us-east-1".to_owned(),
+                    default_bucket_region: "us-east-1".to_owned(),
+                },
+                addressing: Addressing::PathStyle,
+                transport: TransportSecurity::HttpCleartext,
+                credential_source: CredentialSourceIntent::VaultStatic,
             },
-            addressing: Addressing::PathStyle,
-            transport: TransportSecurity::HttpCleartext,
-            credential_source: CredentialSourceIntent::EnvironmentOnly,
-        })
+            NativeStaticCredentialPresenter::new(|| async {
+                let credential = NativeStaticCredential::new(
+                    required_environment("AWS_ACCESS_KEY_ID"),
+                    required_environment("AWS_SECRET_ACCESS_KEY"),
+                    std::env::var("AWS_SESSION_TOKEN").ok(),
+                )
+                .expect("controller-owned test credential");
+                Ok(NativeStaticCredentialPromptOutcome::Submitted(credential))
+            }),
+        )
+        .await
         .expect("create Silo integration Connection");
     let ConnectionMutationOutcome::Applied(connection) = connection else {
-        panic!("an environment-only Silo Connection must not request native handoff")
+        panic!("the controller-supplied Silo credential must complete native handoff")
     };
     let ConnectionMutationTarget::Connection {
         connection_id,
@@ -247,7 +298,7 @@ fn candidate(entry: &WorkspaceEntry) -> &str {
 fn silo_remote_discovery_round_trip() {
     let target = test_target();
     let runtime = runtime();
-    let (_settings, mut mount) = register_mount(&target, "Silo signed");
+    let (_settings, mut mount) = runtime.block_on(register_mount(&target, "Silo signed"));
 
     // Account-level Bucket Discovery through the exact-Revision discovery
     // lease. Silo answers one bounded legacy ListBuckets snapshot.
@@ -398,7 +449,7 @@ fn silo_remote_discovery_round_trip() {
 fn silo_discovery_endpoint_unavailable_is_typed() {
     let target = test_target();
     let runtime = runtime();
-    let (_settings, mut mount) = register_mount(&target, "Silo unavailable");
+    let (_settings, mut mount) = runtime.block_on(register_mount(&target, "Silo unavailable"));
     let lease = acquire_lease(&runtime, &mut mount);
     let client = S3DiscoveryClient::from_access_lease(lease)
         .expect("construct lease-bound Silo Mounted Root client");

@@ -686,6 +686,15 @@ async fn dispatch_format_operation<R: Runtime>(
     let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
+    if workbench
+        .target_requires_vault(&target)
+        .map_err(command_error)?
+    {
+        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+        if !vault.ensure_ready(&window).await? {
+            return Err("vaultCanceled".to_owned());
+        }
+    }
     let availability = format_plugins.inner().clone();
     let selection = match workbench
         .accepted_operation_selection(&operation_key, &target)
@@ -817,6 +826,17 @@ async fn dispatch_format_query<R: Runtime>(
     let declaration = workbench
         .session_query_declaration(&request.function_id, &request.session_handle)
         .map_err(command_error)?;
+    if workbench
+        .target_requires_vault(&FormatJobTarget::Session {
+            session_handle: request.session_handle.clone(),
+        })
+        .map_err(command_error)?
+    {
+        let vault = window.state::<crate::credential_vault::CredentialVaultState>();
+        if !vault.ensure_ready(&window).await? {
+            return Err("vaultCanceled".to_owned());
+        }
+    }
     let (effective_settings, policy) = settings.frozen_query_configuration().await?;
     let query_settings = freeze_query_settings(&declaration, effective_settings)?;
     let response = tauri::async_runtime::spawn_blocking(move || {
@@ -2177,6 +2197,8 @@ pub fn run() {
                     connection_runtime::read_engine_options,
                     connection_runtime::apply_application_settings_mutation,
                     connection_runtime::get_connection_registry,
+                    crate::credential_vault::get_credential_vault,
+                    crate::credential_vault::manage_credential_vault,
                     connection_runtime::recover_connection_registry,
                     connection_runtime::apply_connection_mutation,
                     connection_runtime::check_connection,

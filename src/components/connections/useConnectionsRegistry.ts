@@ -8,6 +8,8 @@ import {
   type ConnectionRegistrySnapshot,
   type MountedRootProjection,
 } from "../../api";
+import { connectionCheckNoticeKey } from "./connectionCheckNotice";
+import { connectCredentialVaultChanges } from "../../credentialVaultEvents";
 import { connectConnectionRegistryChanges } from "../../connectionRegistryEvents";
 import { useI18n } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
@@ -130,21 +132,31 @@ export function useConnectionsRegistry({
 
   useEffect(() => {
     void refresh();
-    let disconnect: (() => void) | null = null;
+    let disposed = false;
+    const disconnectors: Array<() => void> = [];
+    const registered = (disconnect: () => void) => {
+      if (disposed) disconnect();
+      else disconnectors.push(disconnect);
+    };
     if (isTauri()) {
       void connectConnectionRegistryChanges((change) => {
         void refresh(change.documentRevision);
-      }).then((registered) => {
-        disconnect = registered;
-      }).catch((error) => {
+      }).then(registered).catch((error) => {
         dispatch({ type: "operation/failed", message: errorMessage(error) });
+      });
+      void connectCredentialVaultChanges((change) => {
+        dispatch({ type: "credentials/changed", invalidateChecks: change.invalidateChecks });
+        void refresh();
+      }).then(registered).catch((error) => {
+        if (!disposed) dispatch({ type: "operation/failed", message: errorMessage(error) });
       });
     }
     return () => {
+      disposed = true;
       // Nothing in flight may land after unmount.
       activeTask.current = null;
       refreshSequence.current += 1;
-      disconnect?.();
+      disconnectors.forEach((disconnect) => disconnect());
     };
   }, [refresh]);
 
@@ -223,7 +235,6 @@ export function useConnectionsRegistry({
     dispatch({
       type: "operation/started",
       operation: `check:${subject.connectionId}`,
-      keepNotice: true,
     });
     try {
       const response = await inspectorApi.checkConnection({
@@ -240,7 +251,10 @@ export function useConnectionsRegistry({
           availability: response.outcome.availability,
         },
       });
-      dispatch({ type: "notice/shown", message: t("connections.checkLocalOnly") });
+      dispatch({
+        type: "notice/shown",
+        message: t(connectionCheckNoticeKey(response.outcome.availability)),
+      });
     } catch (error) {
       if (activeTask.current === requestId) {
         dispatch({ type: "operation/failed", message: errorMessage(error) });

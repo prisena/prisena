@@ -1,5 +1,12 @@
 # Connection-based S3-compatible remote reading
 
+> **Credential update:** [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
+> replaces Keychain/environment/profile resolution with native-entry SQLCipher
+> vault credentials. Existing non-secret connections survive, credentials require
+> re-entry. Historical Keychain signing failures below are not current vault
+> requirements. See [current behavior and acceptance](CREDENTIAL_VAULT.md).
+
+
 > **Product boundary:** Current support is local Parquet. Other formats are
 > under development and disabled by default under
 > [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md). The remote

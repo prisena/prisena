@@ -240,10 +240,10 @@ export function browserConnectionMutation(
     throw new Error("Settings Document Revision is stale");
   }
   const staticHandoff = mutation.kind === "createConnection"
-    ? mutation.credentialSource.kind === "keychainStatic"
+    ? mutation.credentialSource.kind === "vaultStatic"
     : mutation.kind === "replaceConnectionAccess"
       && mutation.credential.kind === "replace"
-      && mutation.credential.source.kind === "keychainStatic";
+      && mutation.credential.source.kind === "vaultStatic";
   if (staticHandoff) return { kind: "nativeStaticCredentialHandoffRequired" };
 
   const next = cloneBrowserConnectionRegistry();
@@ -453,4 +453,57 @@ export function validateMockPreviewScope(
       throw new Error(`Mock physical Page ${scope.page} does not exist`);
     }
   }
+}
+
+// Browser Mock presentation only: no credentials, passwords, or disk persistence.
+let browserCredentialVault: import("./types").CredentialVaultProjection = {
+  state: "uninitialized", mode: null, cleanupRequired: false,
+};
+
+export function getBrowserCredentialVault(): import("./types").CredentialVaultProjection {
+  return { ...browserCredentialVault };
+}
+
+export function manageBrowserCredentialVault(
+  action: import("./types").CredentialVaultAction,
+): import("./types").CredentialVaultOutcome {
+  switch (action) {
+    case "initialize":
+      if (browserCredentialVault.state !== "uninitialized") throw new Error("Vault is already initialized");
+      browserCredentialVault = { state: "unlocked", mode: "masterPassword", cleanupRequired: false };
+      break;
+    case "unlock":
+      if (browserCredentialVault.state !== "locked") throw new Error("Vault is not locked");
+      browserCredentialVault = { state: "unlocked", mode: "masterPassword", cleanupRequired: false };
+      break;
+    case "lock":
+      if (browserCredentialVault.state !== "unlocked" || browserCredentialVault.mode !== "masterPassword") {
+        throw new Error("Only a master-password vault can be locked");
+      }
+      browserCredentialVault = { state: "locked", mode: "masterPassword", cleanupRequired: false };
+      break;
+    case "changePassword":
+    case "useDefaultKey":
+      if (browserCredentialVault.state !== "unlocked" || browserCredentialVault.mode !== "masterPassword") {
+        throw new Error("Unlock the master-password vault first");
+      }
+      if (action === "useDefaultKey") browserCredentialVault = { state: "unlocked", mode: "defaultKey", cleanupRequired: false };
+      break;
+    case "enableMasterPassword":
+      if (browserCredentialVault.state !== "unlocked" || browserCredentialVault.mode !== "defaultKey") {
+        throw new Error("Vault is not using the default key");
+      }
+      browserCredentialVault = { state: "unlocked", mode: "masterPassword", cleanupRequired: false };
+      break;
+    case "retryCleanup":
+      if (browserCredentialVault.state !== "unlocked") throw new Error("Unlock the vault before cleanup");
+      browserCredentialVault = { ...browserCredentialVault, cleanupRequired: false };
+      break;
+    case "reset":
+      // Native reset immediately offers setup for the fresh vault; the mock
+      // takes its default master-password choice without collecting a secret.
+      browserCredentialVault = { state: "unlocked", mode: "masterPassword", cleanupRequired: false };
+      break;
+  }
+  return { canceled: false, vault: getBrowserCredentialVault() };
 }

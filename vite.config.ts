@@ -61,6 +61,11 @@ for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
 export default defineConfig({
   plugins: [react()],
   define: buildConstants,
+  optimizeDeps: {
+    // The application has one HTML entry. Experiments may retain upstream
+    // template HTML under spikes/; those are not runnable frontend entries.
+    entries: ["index.html"],
+  },
   resolve: {
     dedupe: [
       "@codemirror/language",

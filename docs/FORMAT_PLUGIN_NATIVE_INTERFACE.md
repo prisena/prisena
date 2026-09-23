@@ -76,7 +76,7 @@ configurable Job policy.
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
-| Tauri shell | Window-derived commands and native picker/Keychain/Finder adapters | Own Windows, native presentation and OS integrations; contain no format, engine, writer or helper implementation. |
+| Tauri shell | Window-derived commands and native picker/credential-vault/Finder adapters | Own Windows, native presentation and OS integrations; contain no format, engine, writer or helper implementation. |
 | `prisena-core` host | Window/Workspace registries and generic Worker dispatch | Own Connections, Settings, discovery, opaque Session/Job/output bindings and bounded display records. |
 | Format Plugin contract | Protobuf descriptors, catalog schemas and exact identities | Own common native messages, fixed safety bounds and semantic revisions. |
 | Format Plugin host | Package admission, supervision and the two gRPC connections | Own Worker Availability, epochs, process groups, request routing and failure fencing. |
@@ -194,9 +194,18 @@ environment/profile fallback. Late, duplicate, expired, revoked or reordered
 credentials cannot authorize work.
 
 The native registry first reserves the exact retained binding, then releases
-its application mutex before awaiting Keychain, environment or profile I/O.
+its application mutex before awaiting native credential-vault I/O.
 That reservation delays credential cleanup without delaying Connection
 revocation; a resolver completion after revocation is rejected.
+
+Vault lock is a separate, reversible admission decision (ADR-0152). It prevents
+subsequent vault reads; a Job or host operation that already acquired a Generation
+continues. Password/mode changes and reset likewise do not cancel running Jobs.
+Queued work without a Generation can receive credential-unavailable/locked.
+Never implement soft lock by revoking a Connection Revision, and never send the
+master password or vault encryption key to a Worker. Explicit native operations
+may present the owner-Window unlock sheet before submission; Worker polling never
+opens a password prompt. Local and anonymous operations do not need vault unlock.
 
 Connection revocation immediately fences host dispatch and late reading-job
 results. The Worker acknowledges only after installing the exact revision's

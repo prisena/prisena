@@ -1,5 +1,12 @@
 # Architecture
 
+> **Credential storage update (ADR-0152):** The host now owns a user-controlled
+> SQLCipher vault shared across Windows, with master-password protection or an
+> explicitly warned public default key. Current sources are vault-static and
+> anonymous; historical Keychain/environment/profile descriptions below retain
+> prior design evidence only. See [Credential Vault](CREDENTIAL_VAULT.md).
+
+
 > **Current product scope:** Prisena is a macOS data engineering application
 > supporting Parquet. The default build includes Parquet inspection, Query and
 > generation; other formats are under development and disabled by default
@@ -43,7 +50,7 @@ the host resolves fresh credentials for every remote reading job. Workers
 enforce scope, expiry and exact-revision/object-closure checks. Host closure
 does not wait for Worker drain; Connection revocation requires confirmation of
 the read fence and fails the Worker if confirmation is absent. Connections,
-Keychain and Workspace discovery stay in the host. Copied paths/credentials
+Credential vault and Workspace discovery stay in the host. Copied paths/credentials
 are not retractable capabilities or an OS sandbox.
 
 The exact Protobuf contract, inherited dual-lane gRPC transport, bounded Job
@@ -581,10 +588,10 @@ the Primary Sidebar Activity and creates no Editor Tab.
 The Tauri-composed `connection_registry` owner mints native identities, exposes
 safe sorted projections, admits document/Connection revisions, and performs
 non-secret Connection/Mount mutations over `application_settings`. Its native
-AppKit/Keychain adapter stages, reads, updates, and cleans exact device-local
-static bindings without sending credentials through the WebView. Anonymous,
-environment-only, exact named shared-static-profile, and Keychain-static
-resolution run only their declared provider components. Non-serializable
+AppKit/vault adapter stages, reads and cleans exact static bindings without
+sending credentials through the WebView. Vault-static and anonymous resolution
+run only their selected source. Settings v4 retires old source kinds and mints
+missing vault Bindings while preserving non-secret configuration. Non-serializable
 Access Leases bind the exact Connection Revision and credential generation to
 a registry-derived target; process-local gates reject revoked requests and
 late completions. The caller-derived Window directory now owns an isolated
@@ -2421,7 +2428,7 @@ collection; hover starts no search or source reads.
 | `export_connection_settings` | None | Tagged `canceled` or `exported { documentRevision }` | Uses an owner-Window native save picker and exports only the bounded portable non-secret settings representation; the WebView supplies no path and receives no document bytes |
 | `import_connection_settings` | `expectedDocumentRevision` | `null` on picker cancellation or `{ changed, registry }` | Uses an owner-Window native open picker, validates the bounded portable representation and optimistic revision, then atomically replaces non-secret settings and invalidates affected Roots/cursors; the WebView supplies no path or bytes |
 | `reset_application_settings` | `expectedDocumentRevision` | `{ changed, registry }` | Optimistically and atomically replaces the settings document with the empty V1 registry while preserving cleanup/revocation obligations and invalidating affected Roots/cursors |
-| `apply_connection_mutation` | One discriminated non-secret Connection/Mount mutation with expected document and, where needed, Connection Revision | Safe applied/canceled outcome with native identities | Unknown fields are rejected. Keychain-static intent opens an owner-Window native sheet, then lets `ConnectionAuthority` own staging, atomic settings commit, compensation, and deferred cleanup; no secret is an IPC field or result |
+| `apply_connection_mutation` | One discriminated non-secret Connection/Mount mutation with expected document and, where needed, Connection Revision | Safe applied/canceled outcome with native identities | Unknown fields are rejected. Vault-static intent opens an owner-Window native sheet, then lets `ConnectionAuthority` own staging, atomic settings commit, compensation, and deferred cleanup; no secret is an IPC field or result |
 | `check_connection` | Exact Connection ID/Revision plus bounded correlation request ID | `{ requestId, outcome: { availability, proof: localConstructionOnly } }` | Constructs one fresh Credential Generation from only the selected explicit source; it makes no network request and is not authentication proof |
 | `discover_buckets` | Exact Connection ID/Revision, task/request identity, bounded optional filters/page size, optional opaque cursor | Safe capability/page plus opaque next cursor | Performs optional account-level signed discovery. Service continuation stays native and owner-Window/task bound; permission failure never disables manual Mount |
 | `resolve_aws_bucket_region` | Exact Connection ID/Revision, bounded bucket, request ID, and owner-Window task ID | Typed resolved/unavailable outcome plus safe Remote Read Summary | Uses only an AWS Regional Connection's exact native authority and HEAD-bucket region proof; the renderer supplies no endpoint or credential, and resolution by itself does not mutate settings |

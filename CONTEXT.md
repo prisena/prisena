@@ -107,16 +107,28 @@ A durable, non-secret transitional record containing only a deleted Connection I
 _Avoid_: deleted Connection, recoverable Connection, credential secret
 
 **Credential Cleanup Tombstone**:
-A durable, non-secret obligation identifying one owning Connection and one superseded Keychain-static Binding to remove after no live Session authority, job or host access needs that Binding. It grants no access and may refer only to a current Connection or that Connection's Deletion Tombstone.
+A durable, non-secret obligation identifying one owning Connection and one superseded vault Binding to remove after no live Session authority, job or host access needs that Binding. It grants no access and may refer only to a current Connection or that Connection's Deletion Tombstone.
 _Avoid_: Credential Binding, Connection Revision, retained credential, authorization grant
 
 **Credential Source**:
-The one explicitly selected origin from which a Connection obtains authorization for a remote service: a Keychain-held static secret, environment-only AWS key fields, one named Shared Static Profile, or anonymous access. The environment source reads only the access-key identifier, secret key, and optional session token variables. A Shared Static Profile reads only static key and optional token fields for its exact name from the standard AWS shared files, with no environment-selected file location. No Source silently falls back to SSO, role assumption, an external credential process, web identity, ECS, IMDS, or another Source. Secret material is not Connection metadata.
+The explicitly selected origin of a Connection's authorization: a saved static credential in the application Credential Vault, or anonymous access. A source never silently falls back to another source. Secret material is not Connection metadata.
 _Avoid_: Connection, Credential Binding, access context
 
 **Credential Binding**:
-The opaque, uniformly identified association from one Connection to its explicitly selected Credential Source, including anonymous access, exposing its identity and availability without exposing secret material. For a static source, the Application Settings Document retains only the Binding identity and source kind while the native layer resolves the complete credential envelope from a non-synchronizing, device-local, when-unlocked macOS Data Protection Keychain item in the application's default access group. Re-entering or replacing static authorization always stages a fresh Binding and Connection Revision rather than mutating a committed Binding in place.
+The opaque association from a Connection Revision to its exact Credential Source. Replacing saved authorization creates a fresh Binding and Revision; existing Sessions retain their original Binding. A missing Binding requires explicit credential entry.
 _Avoid_: credential, secret, access key
+
+**Credential Vault**:
+The application-wide owner of saved Credential Secrets, shared across Windows and governed by one Protection Mode. It is separate from non-secret Connection configuration and from credentials already issued to a task.
+_Avoid_: Workspace Root, Connection, settings document
+
+**Protection Mode**:
+The vault's selected protection: a user master password, or an explicitly acknowledged public default key. Default-key mode is weak protection because anyone with the stored vault can decrypt it. Ciphertext alone does not imply master-password protection.
+_Avoid_: credential source, anonymous access, plaintext
+
+**Vault Lock**:
+The process-local stop on new vault credential acquisition. It leaves already acquired task credentials and permanent Connection revocation unchanged. Unlock permits later acquisition against the original Binding; it does not restore a revoked Revision.
+_Avoid_: Connection Revocation, task cancellation, credential deletion
 
 **Credential Generation**:
 One resolution of authorization material from an exact Credential Binding, with observed availability and explicit known or unknown expiry, frozen for one consuming job or host access operation. Each new reading job resolves a fresh Generation without changing its Session's source binding; a Generation is never persisted or exposed to the WebView.

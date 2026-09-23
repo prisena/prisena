@@ -104,6 +104,8 @@ import type {
   ConnectionRegistryRuntime,
   ConnectionRegistrySnapshot,
   CredentialSource,
+  CredentialVaultProjection,
+  CredentialVaultOutcome,
   MountedRootCheckRequest,
   MountedRootCheckResponse,
   MountedRootProjection,
@@ -3780,19 +3782,43 @@ function normalizeConnectionEndpoint(value: unknown): ConnectionEndpoint {
 
 function normalizeCredentialSource(value: unknown): CredentialSource {
   const raw = record(value);
-  switch (raw.kind) {
-    case "keychainStatic":
-    case "environmentOnly":
-    case "anonymous":
-      return { kind: raw.kind };
-    case "sharedStaticProfile":
-      return {
-        kind: "sharedStaticProfile",
-        profileName: requiredText(raw.profileName, "profileName"),
-      };
-    default:
-      throw new Error("Native Credential Source is invalid");
+  if ((raw.kind === "vaultStatic" || raw.kind === "anonymous")
+    && Object.keys(raw).length === 1) return { kind: raw.kind };
+  throw new Error("Native Credential Source is invalid");
+}
+
+export function normalizeCredentialVault(value: unknown): CredentialVaultProjection {
+  const raw = record(value);
+  if (Object.keys(raw).length !== 3 || !("state" in raw) || !("mode" in raw)
+    || typeof raw.cleanupRequired !== "boolean") {
+    throw new Error("Native credential vault projection is invalid");
   }
+  switch (raw.state) {
+    case "uninitialized":
+      if (raw.mode === null) return { state: raw.state, mode: null, cleanupRequired: raw.cleanupRequired };
+      break;
+    case "locked":
+      if (raw.mode === "masterPassword") return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
+      break;
+    case "unlocked":
+      if (raw.mode === "masterPassword" || raw.mode === "defaultKey") {
+        return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
+      }
+      break;
+    case "unavailable":
+      if (raw.mode === null || raw.mode === "masterPassword" || raw.mode === "defaultKey") {
+        return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
+      }
+  }
+  throw new Error("Native credential vault projection is invalid");
+}
+
+export function normalizeCredentialVaultOutcome(value: unknown): CredentialVaultOutcome {
+  const raw = record(value);
+  if (Object.keys(raw).length !== 2 || typeof raw.canceled !== "boolean") {
+    throw new Error("Native credential vault outcome is invalid");
+  }
+  return { canceled: raw.canceled, vault: normalizeCredentialVault(raw.vault) };
 }
 
 function normalizeRegionBinding(value: unknown): MountedRootRegionBinding {

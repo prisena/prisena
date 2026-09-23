@@ -25,6 +25,12 @@ ADR-0019 correctly rejected casual Workspace persistence. It anticipated one
 versioned native settings document, but did not decide which configuration was
 safe to persist or how authorization survives edits and crashes.
 
+> Storage/source policy superseded on 2026-09-22 by
+> [ADR-0152](0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md):
+> user-controlled SQLCipher vault and explicit public-default-key mode replace
+> Keychain/environment/profile credentials. Original decision history follows;
+> its native input and Binding/Revision lifecycle contracts remain applicable.
+
 ## Decision
 
 Persist only application-wide, non-secret Connection configuration, Mounted

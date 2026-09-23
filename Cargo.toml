@@ -2,6 +2,7 @@
 members = [
     "crates/prisena-capture",
     "crates/prisena-core",
+    "crates/prisena-credential-vault",
     "crates/prisena-format-plugin-build",
     "crates/prisena-format-plugin-contract",
     "crates/prisena-format-plugin-host",
@@ -82,3 +83,9 @@ tower = { version = "=0.5.3", features = ["util"] }
 
 [patch."https://github.com/buoyant-data/delta-kernel-rs"]
 buoyant_kernel = { version = "=0.22.2" }
+
+# Credential storage must never silently build against the older bundled or
+# ambient system SQLite. The maintained fork owns the exact reviewed adapter;
+# pin its immutable commit rather than a branch or an in-tree source copy.
+[patch.crates-io]
+libsqlite3-sys = { git = "https://github.com/prisena/rusqlite.git", rev = "c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a" }

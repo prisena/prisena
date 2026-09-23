@@ -28,7 +28,7 @@ function connection(
     addressing: "virtualHostedStyle",
     transport: "httpsSystemTrust",
     credentialBindingId: `${connectionId}-binding`,
-    credentialSource: { kind: "environmentOnly" },
+    credentialSource: { kind: "vaultStatic" },
     availability: "unchecked",
   };
 }

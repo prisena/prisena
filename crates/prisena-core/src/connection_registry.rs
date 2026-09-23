@@ -3,9 +3,9 @@
 //! This module is the registry workflow that turns non-secret user intent into
 //! durable Connection and Mounted Root records. It owns native
 //! identity allocation and projects restored records as unchecked without
-//! resolving credentials or performing remote I/O. Keychain-static intent
-//! stops at an explicit native handoff boundary until the concrete macOS
-//! AppKit/Security.framework dependency bundle is composed.
+//! resolving credentials or performing remote I/O. Vault-static intent
+//! stops at an explicit native handoff until the native input presenter and
+//! credential-vault operation bundle are composed.
 
 use crate::application_preferences::{
     AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
@@ -17,17 +17,14 @@ use crate::application_settings::{
     MountedRootRecord, NativeSettings, PortablePreferenceSections, PortableSettingsError,
     RegionBinding, SettingsApplyError, SettingsMutation, TransportSecurity,
 };
-use reqsign_aws_core::{Credential, EnvCredentialProvider, ProfileCredentialProvider};
-use reqsign_core::{Context, Error as ReqsignError, FileRead, ProvideCredential, StaticEnv};
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
-use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
@@ -41,7 +38,6 @@ type CredentialNow = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 pub struct ConnectionAuthority {
     settings: NativeSettings,
     revision_gates: HashMap<RevisionKey, Weak<RevocationGate>>,
-    credential_runtime: CredentialRuntime,
     credential_now: CredentialNow,
     native_credential_store: Option<NativeCredentialStore>,
     pending_worker_revision_fences: BTreeSet<String>,
@@ -316,8 +312,8 @@ struct CredentialSecret {
     expires_at: Option<SystemTime>,
 }
 
-/// One bounded, zeroizing Keychain value. It has no serializable or revealing
-/// debug representation and carries no searchable Keychain attributes.
+/// One bounded, zeroizing vault value. It has no serializable or revealing
+/// debug representation and is addressed only by the separate opaque Binding ID.
 pub struct NativeCredentialPayload(Zeroizing<Vec<u8>>);
 
 /// A static credential submitted by the owner-Window native AppKit sheet.
@@ -345,19 +341,18 @@ pub enum NativeCredentialPresentationError {
     PlatformUnavailable,
 }
 
-/// Sanitized exact-binding Keychain failure. No OSStatus text or query is
-/// retained because either can accidentally widen a future logging surface.
+/// Sanitized exact-binding vault failure. Database diagnostics, statements and
+/// credential values never cross this error boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeCredentialStoreError {
     Missing,
     Locked,
     Duplicate,
-    MissingEntitlement,
     Misconfigured,
     Unavailable,
 }
 
-/// A native secret or bounded Keychain payload rejected before use.
+/// A native secret or bounded vault payload rejected before use.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeStaticCredentialError {
     Invalid,
@@ -402,8 +397,8 @@ type NativeStaticCredentialPresent = Box<
         > + Send,
 >;
 
-/// The exact macOS Keychain operation bundle. This concrete, platform-specific
-/// seam is deliberately not a generic credential-vault abstraction.
+/// Exact-binding credential-vault operations. Locking the store blocks future
+/// reads while previously issued credential Generations remain independent.
 #[derive(Clone)]
 pub struct NativeCredentialStore {
     add: Arc<NativeCredentialAdd>,
@@ -424,31 +419,9 @@ const ABSENT_SESSION_TOKEN_LENGTH: u32 = u32::MAX;
 const ABSENT_EXPIRY_SECONDS: u64 = u64::MAX;
 
 #[derive(Clone)]
-enum CredentialRuntime {
-    System,
-    #[cfg(test)]
-    Scripted {
-        home_dir: Option<PathBuf>,
-        environment: HashMap<String, String>,
-    },
-}
-
-#[derive(Clone)]
 struct CredentialResolver {
-    runtime: CredentialRuntime,
     credential_now: CredentialNow,
     native_credential_store: Option<NativeCredentialStore>,
-}
-
-const MAX_SHARED_PROFILE_FILE_BYTES: u64 = 1024 * 1024;
-const PROFILE_READ_UNAVAILABLE: u8 = 1;
-const PROFILE_READ_MISCONFIGURED: u8 = 2;
-
-#[derive(Clone)]
-struct BoundedProfileFileRead {
-    credentials_file: PathBuf,
-    config_file: PathBuf,
-    terminal_status: Arc<AtomicU8>,
 }
 
 /// A non-secret semantic registry change.
@@ -509,9 +482,7 @@ pub enum ConnectionChangeIntent {
 /// An explicit source selection; none of these variants falls through.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CredentialSourceIntent {
-    KeychainStatic,
-    EnvironmentOnly,
-    SharedStaticProfile { profile_name: String },
+    VaultStatic,
     Anonymous,
 }
 
@@ -520,6 +491,17 @@ pub enum CredentialSourceIntent {
 pub enum CredentialChangeIntent {
     KeepCurrent,
     Replace(CredentialSourceIntent),
+}
+
+/// One validated, non-secret native credential change. The shell may retain
+/// this opaque, one-shot intent while collecting owner-Window input without
+/// holding the registry mutex. Applying it always revalidates the settings
+/// revision and complete candidate before any credential is staged.
+pub struct PreparedNativeStaticChange {
+    expected_document_revision: u64,
+    credential_binding_id: String,
+    mutation: SettingsMutation,
+    target: ConnectionMutationTarget,
 }
 
 /// Safe result of the deep registry mutation entry point.
@@ -604,15 +586,14 @@ impl ConnectionAuthority {
         Self {
             settings,
             revision_gates: HashMap::new(),
-            credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: None,
             pending_worker_revision_fences: BTreeSet::new(),
         }
     }
 
-    /// Takes ownership of settings plus the one concrete platform Keychain
-    /// bundle. Constructing the authority performs no Keychain operation.
+    /// Takes ownership of settings plus the one concrete platform vault
+    /// bundle. Constructing the authority performs no vault operation.
     pub fn new_with_native_credential_store(
         settings: NativeSettings,
         native_credential_store: NativeCredentialStore,
@@ -620,34 +601,14 @@ impl ConnectionAuthority {
         Self {
             settings,
             revision_gates: HashMap::new(),
-            credential_runtime: CredentialRuntime::System,
             credential_now: Arc::new(SystemTime::now),
             native_credential_store: Some(native_credential_store),
             pending_worker_revision_fences: BTreeSet::new(),
         }
     }
 
-    #[cfg(test)]
-    fn new_for_test(
-        settings: NativeSettings,
-        home_dir: Option<PathBuf>,
-        environment: HashMap<String, String>,
-    ) -> Self {
-        Self {
-            settings,
-            revision_gates: HashMap::new(),
-            credential_runtime: CredentialRuntime::Scripted {
-                home_dir,
-                environment,
-            },
-            credential_now: Arc::new(SystemTime::now),
-            native_credential_store: None,
-            pending_worker_revision_fences: BTreeSet::new(),
-        }
-    }
-
     /// Projects only committed non-secret configuration. This performs no
-    /// credential resolution, prompt, profile read, or remote operation.
+    /// credential resolution, prompt, vault read, or remote operation.
     pub fn snapshot(&self) -> ConnectionRegistrySnapshot {
         let settings = self.settings.snapshot();
         let mut connections = settings
@@ -750,7 +711,7 @@ impl ConnectionAuthority {
 
     /// Replaces desired configuration from one strict credential-free
     /// portable document. Every local identity is minted here, and imported
-    /// Connections receive a fresh missing Keychain-static binding that must
+    /// Connections receive a fresh missing vault-static binding that must
     /// be explicitly rebound before it can authorize remote I/O.
     pub fn import_portable_settings(
         &mut self,
@@ -792,7 +753,7 @@ impl ConnectionAuthority {
                 transport: desired.transport,
                 credential_binding: CredentialBinding {
                     binding_id,
-                    source: CredentialSource::KeychainStatic {},
+                    source: CredentialSource::VaultStatic {},
                 },
             });
         }
@@ -864,9 +825,9 @@ impl ConnectionAuthority {
         Ok(self.snapshot())
     }
 
-    /// Applies one non-secret semantic intent. A Keychain-static source never
+    /// Applies one non-secret semantic intent. A vault-static source never
     /// mutates settings here: it explicitly requests the later owner-Window
-    /// native Sheet/Keychain workflow.
+    /// native Sheet/vault workflow.
     pub fn apply(
         &mut self,
         intent: ConnectionChangeIntent,
@@ -1084,18 +1045,15 @@ impl ConnectionAuthority {
         }
     }
 
-    /// Runs the complete native-static branch: validate the non-secret draft,
-    /// present the owner-Window sheet, stage a fresh exact Keychain binding,
-    /// then commit settings. A known pre-commit failure compensates by deleting
-    /// only that staged binding; an indeterminate commit keeps it because disk
-    /// may already reference it.
-    pub async fn apply_with_native_static_handoff(
-        &mut self,
+    /// Validates the non-secret draft and freezes native identities before
+    /// any vault initialization, unlock, or secret-entry sheet. No credential
+    /// storage, settings write, or presentation occurs here.
+    pub fn prepare_native_static_change(
+        &self,
         intent: ConnectionChangeIntent,
-        presenter: NativeStaticCredentialPresenter,
-    ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
+    ) -> Result<PreparedNativeStaticChange, ConnectionAuthorityError> {
         self.ensure_document_revision(intent.expected_document_revision())?;
-        match intent {
+        let prepared = match intent {
             ConnectionChangeIntent::CreateConnection {
                 expected_document_revision,
                 display_name,
@@ -1103,7 +1061,7 @@ impl ConnectionAuthority {
                 endpoint,
                 addressing,
                 transport,
-                credential_source: CredentialSourceIntent::KeychainStatic,
+                credential_source: CredentialSourceIntent::VaultStatic,
             } => {
                 let connection_id = native_identity("connection")?;
                 let connection_revision = native_identity("revision")?;
@@ -1119,22 +1077,20 @@ impl ConnectionAuthority {
                         transport,
                         credential_binding: CredentialBinding {
                             binding_id: credential_binding_id.clone(),
-                            source: CredentialSource::KeychainStatic {},
+                            source: CredentialSource::VaultStatic {},
                         },
                     },
                 };
-                self.stage_and_commit_native_static(
+                Ok(PreparedNativeStaticChange {
                     expected_document_revision,
-                    credential_binding_id.clone(),
+                    credential_binding_id: credential_binding_id.clone(),
                     mutation,
-                    ConnectionMutationTarget::Connection {
+                    target: ConnectionMutationTarget::Connection {
                         connection_id,
                         connection_revision,
                         credential_binding_id,
                     },
-                    presenter,
-                )
-                .await
+                })
             }
             ConnectionChangeIntent::ReplaceConnectionAccess {
                 expected_document_revision,
@@ -1143,7 +1099,7 @@ impl ConnectionAuthority {
                 endpoint,
                 addressing,
                 transport,
-                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::KeychainStatic),
+                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::VaultStatic),
             } => {
                 let current = self.require_connection(&connection_id)?;
                 ensure_connection_revision(current, &expected_connection_revision)?;
@@ -1158,23 +1114,69 @@ impl ConnectionAuthority {
                     transport,
                     credential_binding: CredentialBinding {
                         binding_id: credential_binding_id.clone(),
-                        source: CredentialSource::KeychainStatic {},
+                        source: CredentialSource::VaultStatic {},
                     },
                 };
-                self.stage_and_commit_native_static(
+                Ok(PreparedNativeStaticChange {
                     expected_document_revision,
-                    credential_binding_id.clone(),
+                    credential_binding_id: credential_binding_id.clone(),
                     mutation,
-                    ConnectionMutationTarget::Connection {
+                    target: ConnectionMutationTarget::Connection {
                         connection_id,
                         connection_revision,
                         credential_binding_id,
                     },
-                    presenter,
-                )
-                .await
+                })
             }
-            non_static_intent => self.apply(non_static_intent),
+            _ => Err(ConnectionAuthorityError::Settings(
+                SettingsApplyError::InvalidMutation,
+            )),
+        }?;
+        self.settings
+            .validate_mutation(prepared.expected_document_revision, &prepared.mutation)?;
+        Ok(prepared)
+    }
+
+    /// Revalidates a prepared change after native input has been collected,
+    /// then stages its exact binding and commits settings. Caller-owned vault
+    /// management serialization must span collection through this call so a
+    /// reset cannot archive a newly staged credential before settings commit.
+    pub async fn apply_prepared_native_static(
+        &mut self,
+        prepared: PreparedNativeStaticChange,
+        presenter: NativeStaticCredentialPresenter,
+    ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
+        self.stage_and_commit_native_static(
+            prepared.expected_document_revision,
+            prepared.credential_binding_id,
+            prepared.mutation,
+            prepared.target,
+            presenter,
+        )
+        .await
+    }
+
+    /// Runs the complete native-static branch through the same preparation
+    /// and revalidation boundary. Non-static intents keep the ordinary path.
+    pub async fn apply_with_native_static_handoff(
+        &mut self,
+        intent: ConnectionChangeIntent,
+        presenter: NativeStaticCredentialPresenter,
+    ) -> Result<ConnectionMutationOutcome, ConnectionAuthorityError> {
+        if matches!(
+            &intent,
+            ConnectionChangeIntent::CreateConnection {
+                credential_source: CredentialSourceIntent::VaultStatic,
+                ..
+            } | ConnectionChangeIntent::ReplaceConnectionAccess {
+                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::VaultStatic),
+                ..
+            }
+        ) {
+            let prepared = self.prepare_native_static_change(intent)?;
+            self.apply_prepared_native_static(prepared, presenter).await
+        } else {
+            self.apply(intent)
         }
     }
 
@@ -1493,7 +1495,7 @@ impl ConnectionAuthority {
             .collect()
     }
 
-    /// Deletes only tombstoned Keychain bindings that no live Access Lease
+    /// Deletes only tombstoned vault bindings that no live Access Lease
     /// still owns. A failed exact delete leaves its durable obligation intact;
     /// an already-missing item is idempotent success.
     pub async fn reconcile_credential_cleanup(
@@ -1527,7 +1529,7 @@ impl ConnectionAuthority {
                     expected_document_revision,
                     SettingsMutation::CompleteCredentialCleanup {
                         connection_id,
-                        keychain_binding_id: binding_id,
+                        vault_binding_id: binding_id,
                     },
                 )?;
                 deleted_binding_count += 1;
@@ -1658,7 +1660,6 @@ impl ConnectionAuthority {
 
     fn credential_resolver(&self) -> CredentialResolver {
         CredentialResolver {
-            runtime: self.credential_runtime.clone(),
             credential_now: Arc::clone(&self.credential_now),
             native_credential_store: self.native_credential_store.clone(),
         }
@@ -1673,11 +1674,7 @@ impl CredentialResolver {
     ) -> Result<CredentialGeneration, ConnectionAvailability> {
         let generation = match source {
             CredentialSource::Anonymous {} => Ok(CredentialGeneration::Anonymous),
-            CredentialSource::EnvironmentOnly {} => self.resolve_environment_generation().await,
-            CredentialSource::SharedStaticProfile { profile_name } => {
-                self.resolve_profile_generation(profile_name).await
-            }
-            CredentialSource::KeychainStatic {} => {
+            CredentialSource::VaultStatic {} => {
                 let store = self
                     .native_credential_store
                     .as_ref()
@@ -1697,111 +1694,12 @@ impl CredentialResolver {
             Ok(generation)
         }
     }
-
-    async fn resolve_environment_generation(
-        &self,
-    ) -> Result<CredentialGeneration, ConnectionAvailability> {
-        const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
-        const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
-        const SESSION_TOKEN: &str = "AWS_SESSION_TOKEN";
-
-        let environment =
-            self.selected_environment(&[ACCESS_KEY_ID, SECRET_ACCESS_KEY, SESSION_TOKEN]);
-        let has_access_key = environment.contains_key(ACCESS_KEY_ID);
-        let has_secret_key = environment.contains_key(SECRET_ACCESS_KEY);
-        if !has_access_key && !has_secret_key {
-            return Err(ConnectionAvailability::Missing);
-        }
-        if !has_access_key || !has_secret_key {
-            return Err(ConnectionAvailability::Misconfigured);
-        }
-        let context = Context::new().with_env(StaticEnv {
-            home_dir: None,
-            envs: environment,
-        });
-        let credential = EnvCredentialProvider::new()
-            .provide_credential(&context)
-            .await
-            .map_err(|_| ConnectionAvailability::Unavailable)?
-            .ok_or(ConnectionAvailability::Missing)?;
-        CredentialSecret::from_reqsign(credential).map(CredentialGeneration::AwsStatic)
-    }
-
-    async fn resolve_profile_generation(
-        &self,
-        profile_name: &str,
-    ) -> Result<CredentialGeneration, ConnectionAvailability> {
-        let home_directory = self
-            .home_directory()
-            .ok_or(ConnectionAvailability::Unavailable)?;
-        let credentials_file = home_directory.join(".aws/credentials");
-        let config_file = home_directory.join(".aws/config");
-        let credentials_path = credentials_file
-            .to_str()
-            .ok_or(ConnectionAvailability::Unavailable)?
-            .to_owned();
-        let config_path = config_file
-            .to_str()
-            .ok_or(ConnectionAvailability::Unavailable)?
-            .to_owned();
-        let reader = BoundedProfileFileRead::new(credentials_file, config_file);
-        let context = Context::new()
-            .with_file_read(reader.clone())
-            .with_env(StaticEnv::default());
-        let provided = ProfileCredentialProvider::new()
-            .with_profile(profile_name)
-            .with_credentials_file(credentials_path)
-            .with_config_file(config_path)
-            .provide_credential(&context)
-            .await;
-        match reader.terminal_status() {
-            PROFILE_READ_MISCONFIGURED => {
-                return Err(ConnectionAvailability::Misconfigured);
-            }
-            PROFILE_READ_UNAVAILABLE => return Err(ConnectionAvailability::Unavailable),
-            _ => {}
-        }
-        let credential = provided
-            .map_err(|_| ConnectionAvailability::Misconfigured)?
-            .ok_or(ConnectionAvailability::Missing)?;
-        CredentialSecret::from_reqsign(credential).map(CredentialGeneration::AwsStatic)
-    }
-
-    fn selected_environment(&self, names: &[&str]) -> HashMap<String, String> {
-        names
-            .iter()
-            .filter_map(|name| {
-                self.environment_value(name)
-                    .map(|value| ((*name).to_owned(), value))
-            })
-            .collect()
-    }
-
-    fn environment_value(&self, name: &str) -> Option<String> {
-        match &self.runtime {
-            CredentialRuntime::System => std::env::var_os(name)?.into_string().ok(),
-            #[cfg(test)]
-            CredentialRuntime::Scripted { environment, .. } => environment.get(name).cloned(),
-        }
-    }
-
-    fn home_directory(&self) -> Option<PathBuf> {
-        match &self.runtime {
-            CredentialRuntime::System =>
-            {
-                #[allow(deprecated)]
-                std::env::home_dir()
-            }
-            #[cfg(test)]
-            CredentialRuntime::Scripted { home_dir, .. } => home_dir.clone(),
-        }
-    }
 }
 
 impl NativeCredentialStore {
     /// Builds the exact three-operation platform bundle. Closures receive only
     /// an opaque Binding ID and a zeroizing value; they must implement exact
-    /// data-protection Keychain add/read/delete semantics.
+    /// credential-vault add/read/delete semantics.
     pub fn new<Add, AddFuture, ReadFn, ReadFuture, Delete, DeleteFuture>(
         add: Add,
         read: ReadFn,
@@ -1869,7 +1767,10 @@ impl NativeStaticCredentialPresenter {
         }
     }
 
-    async fn present(
+    /// Collects native input before taking the application registry mutex.
+    /// The caller must still apply the original intent through the authority,
+    /// which revalidates its document and Connection revisions before staging.
+    pub async fn present(
         mut self,
     ) -> Result<NativeStaticCredentialPromptOutcome, NativeCredentialPresentationError> {
         let present = self
@@ -1887,7 +1788,7 @@ impl fmt::Debug for NativeStaticCredentialPresenter {
 }
 
 impl NativeCredentialPayload {
-    /// Wraps one bounded value returned by the concrete Keychain adapter.
+    /// Wraps one bounded value returned by the concrete vault adapter.
     pub fn new(bytes: Vec<u8>) -> Result<Self, NativeStaticCredentialError> {
         if bytes.is_empty() || bytes.len() > MAX_NATIVE_CREDENTIAL_PAYLOAD_BYTES {
             return Err(NativeStaticCredentialError::Invalid);
@@ -2131,8 +2032,7 @@ fn native_store_availability(error: NativeCredentialStoreError) -> ConnectionAva
         NativeCredentialStoreError::Misconfigured | NativeCredentialStoreError::Duplicate => {
             ConnectionAvailability::Misconfigured
         }
-        NativeCredentialStoreError::MissingEntitlement
-        | NativeCredentialStoreError::Unavailable => ConnectionAvailability::Unavailable,
+        NativeCredentialStoreError::Unavailable => ConnectionAvailability::Unavailable,
     }
 }
 
@@ -2223,7 +2123,26 @@ impl SessionCredentialResolution {
     }
 }
 
+impl SessionAccessIntent {
+    /// Safe source-kind hint for explicit dispatch; no credential read occurs.
+    pub fn uses_vault_credentials(&self) -> bool {
+        matches!(
+            self.connection._credential_source,
+            CredentialSource::VaultStatic {}
+        )
+    }
+}
+
 impl SessionSourceAuthority {
+    /// Safe presentation hint for the explicit dispatch preflight. This reads
+    /// only the retained binding's source kind and never resolves credentials.
+    pub fn uses_vault_credentials(&self) -> bool {
+        matches!(
+            self.connection._credential_source,
+            CredentialSource::VaultStatic {}
+        )
+    }
+
     pub fn authorize_binding(&self) -> Result<(), AccessLeaseError> {
         if self.gate.revoked.load(Ordering::Acquire) {
             Err(AccessLeaseError::Revoked)
@@ -2356,27 +2275,6 @@ impl fmt::Debug for ConnectionAuthority {
 }
 
 impl CredentialSecret {
-    fn from_reqsign(credential: Credential) -> Result<Self, ConnectionAvailability> {
-        if !is_valid_credential_component(&credential.access_key_id, MAX_ACCESS_KEY_ID_BYTES)
-            || !is_valid_credential_component(
-                &credential.secret_access_key,
-                MAX_SECRET_ACCESS_KEY_BYTES,
-            )
-            || credential
-                .session_token
-                .as_ref()
-                .is_some_and(|token| !is_valid_credential_component(token, MAX_SESSION_TOKEN_BYTES))
-        {
-            return Err(ConnectionAvailability::Misconfigured);
-        }
-        Ok(Self {
-            _access_key_id: Zeroizing::new(credential.access_key_id),
-            _secret_access_key: Zeroizing::new(credential.secret_access_key),
-            _session_token: credential.session_token.map(Zeroizing::new),
-            expires_at: credential.expires_in.map(|expiry| expiry.as_system_time()),
-        })
-    }
-
     fn is_usable(&self) -> bool {
         !self._access_key_id.is_empty() && !self._secret_access_key.is_empty()
     }
@@ -2421,100 +2319,6 @@ impl CredentialGeneration {
             Self::AwsStatic(secret) => secret.expires_at,
         }
     }
-}
-
-impl BoundedProfileFileRead {
-    fn new(credentials_file: PathBuf, config_file: PathBuf) -> Self {
-        Self {
-            credentials_file,
-            config_file,
-            terminal_status: Arc::new(AtomicU8::new(0)),
-        }
-    }
-
-    fn terminal_status(&self) -> u8 {
-        self.terminal_status.load(Ordering::Acquire)
-    }
-
-    fn record_status(&self, status: u8) {
-        self.terminal_status.fetch_max(status, Ordering::AcqRel);
-    }
-}
-
-impl fmt::Debug for BoundedProfileFileRead {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("BoundedProfileFileRead { paths: [REDACTED] }")
-    }
-}
-
-impl FileRead for BoundedProfileFileRead {
-    async fn file_read(&self, path: &str) -> reqsign_core::Result<Vec<u8>> {
-        let requested = PathBuf::from(path);
-        if requested != self.credentials_file && requested != self.config_file {
-            self.record_status(PROFILE_READ_MISCONFIGURED);
-            return Err(ReqsignError::config_invalid(
-                "shared profile attempted an unapproved file read",
-            ));
-        }
-        let status = self.terminal_status.clone();
-        tokio::task::spawn_blocking(move || read_bounded_profile_file(&requested, &status))
-            .await
-            .map_err(|_| ReqsignError::unexpected("shared profile reader worker failed"))?
-    }
-}
-
-fn read_bounded_profile_file(
-    path: &Path,
-    terminal_status: &AtomicU8,
-) -> reqsign_core::Result<Vec<u8>> {
-    let mut file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(ReqsignError::config_invalid(
-                "standard shared profile file is absent",
-            ));
-        }
-        Err(_) => {
-            terminal_status.fetch_max(PROFILE_READ_UNAVAILABLE, Ordering::AcqRel);
-            return Err(ReqsignError::unexpected(
-                "standard shared profile file is unavailable",
-            ));
-        }
-    };
-    let length = match file.metadata() {
-        Ok(metadata) => metadata.len(),
-        Err(_) => {
-            terminal_status.fetch_max(PROFILE_READ_UNAVAILABLE, Ordering::AcqRel);
-            return Err(ReqsignError::unexpected(
-                "standard shared profile file metadata is unavailable",
-            ));
-        }
-    };
-    if length > MAX_SHARED_PROFILE_FILE_BYTES {
-        terminal_status.fetch_max(PROFILE_READ_MISCONFIGURED, Ordering::AcqRel);
-        return Err(ReqsignError::config_invalid(
-            "standard shared profile file exceeds the byte limit",
-        ));
-    }
-    let mut bytes = Vec::with_capacity(length as usize);
-    if file
-        .by_ref()
-        .take(MAX_SHARED_PROFILE_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .is_err()
-    {
-        terminal_status.fetch_max(PROFILE_READ_UNAVAILABLE, Ordering::AcqRel);
-        return Err(ReqsignError::unexpected(
-            "standard shared profile file read failed",
-        ));
-    }
-    if bytes.len() as u64 > MAX_SHARED_PROFILE_FILE_BYTES {
-        terminal_status.fetch_max(PROFILE_READ_MISCONFIGURED, Ordering::AcqRel);
-        return Err(ReqsignError::config_invalid(
-            "standard shared profile file grew beyond the byte limit",
-        ));
-    }
-    Ok(bytes)
 }
 
 impl ConnectionChangeIntent {
@@ -2669,11 +2473,7 @@ fn native_identity(kind: &str) -> Result<String, ConnectionAuthorityError> {
 
 fn persisted_source(intent: CredentialSourceIntent) -> Option<CredentialSource> {
     match intent {
-        CredentialSourceIntent::KeychainStatic => None,
-        CredentialSourceIntent::EnvironmentOnly => Some(CredentialSource::EnvironmentOnly {}),
-        CredentialSourceIntent::SharedStaticProfile { profile_name } => {
-            Some(CredentialSource::SharedStaticProfile { profile_name })
-        }
+        CredentialSourceIntent::VaultStatic => None,
         CredentialSourceIntent::Anonymous => Some(CredentialSource::Anonymous {}),
     }
 }
@@ -2760,6 +2560,16 @@ mod tests {
         (store, items)
     }
 
+    fn put_test_credential(items: &InMemoryNativeItems, access: &str, secret: &str) {
+        let payload = NativeStaticCredential::new(access.to_owned(), secret.to_owned(), None)
+            .unwrap()
+            .into_payload();
+        items
+            .lock()
+            .unwrap()
+            .insert("binding.source.1".to_owned(), payload.as_bytes().to_vec());
+    }
+
     fn test_presenter() -> NativeStaticCredentialPresenter {
         NativeStaticCredentialPresenter::new(|| async {
             Ok(NativeStaticCredentialPromptOutcome::Submitted(
@@ -2802,7 +2612,7 @@ mod tests {
         let payload = credential.into_payload();
         assert_eq!(payload.as_bytes()[4], NATIVE_CREDENTIAL_VERSION);
         let restored = NativeStaticCredential::from_payload(&payload)
-            .expect("restore the version-two Keychain envelope");
+            .expect("restore the version-two vault envelope");
         assert_eq!(restored.secret.expires_at, Some(expires_at));
 
         let mut legacy = payload.as_bytes()[..NATIVE_CREDENTIAL_LEGACY_HEADER_BYTES].to_vec();
@@ -2810,24 +2620,8 @@ mod tests {
         legacy.extend_from_slice(&payload.as_bytes()[NATIVE_CREDENTIAL_HEADER_BYTES..]);
         let legacy = NativeCredentialPayload::new(legacy).expect("wrap the legacy envelope");
         let restored = NativeStaticCredential::from_payload(&legacy)
-            .expect("restore a version-one Keychain envelope without expiry");
+            .expect("restore a version-one vault envelope without expiry");
         assert_eq!(restored.secret.expires_at, None);
-    }
-
-    #[test]
-    fn reqsign_generation_preserves_the_provider_expiry() {
-        let expires_at = reqsign_core::time::Timestamp::from_millisecond(2_000_000_000_123)
-            .expect("construct one provider expiry");
-        let secret = CredentialSecret::from_reqsign(Credential {
-            access_key_id: "provider-access".to_owned(),
-            secret_access_key: "provider-secret".to_owned(),
-            session_token: Some("provider-token".to_owned()),
-            expires_in: Some(expires_at),
-        })
-        .expect("retain one valid provider Generation");
-        assert_eq!(secret.expires_at, Some(expires_at.as_system_time()));
-        assert!(!secret.is_expired_at(expires_at.as_system_time() - Duration::from_nanos(1)));
-        assert!(secret.is_expired_at(expires_at.as_system_time()));
     }
 
     fn settings_with_connection(
@@ -2875,7 +2669,7 @@ mod tests {
     async fn portable_settings_round_trip_without_reusing_any_local_identity() {
         let source_directory = tempfile::tempdir().expect("create source settings directory");
         let source_settings =
-            settings_with_connection(source_directory.path(), CredentialSource::KeychainStatic {});
+            settings_with_connection(source_directory.path(), CredentialSource::VaultStatic {});
         let mut source = ConnectionAuthority::new(source_settings);
         source
             .apply(ConnectionChangeIntent::CreateMountedRoot {
@@ -2961,7 +2755,7 @@ mod tests {
         assert_ne!(connection.credential_binding_id, "binding.source.1");
         assert_eq!(
             connection.credential_source,
-            CredentialSource::KeychainStatic {}
+            CredentialSource::VaultStatic {}
         );
         assert_eq!(mounted_root.connection_id, connection.connection_id);
         assert_ne!(mounted_root.mount_id, "mount.source");
@@ -3064,7 +2858,7 @@ mod tests {
             tempfile::tempdir().expect("create isolated app config directory");
         let settings = settings_with_connection(
             app_config_directory.path(),
-            CredentialSource::KeychainStatic {},
+            CredentialSource::VaultStatic {},
         );
         let (store, items) = in_memory_native_store();
         let expiry = UNIX_EPOCH + Duration::from_secs(2_000_000_000);
@@ -3148,124 +2942,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn environment_only_never_falls_back_when_one_required_field_is_missing() {
-        let app_config_directory =
-            tempfile::tempdir().expect("create isolated app config directory");
-        let home = tempfile::tempdir().expect("create isolated home directory");
-        std::fs::create_dir(home.path().join(".aws")).expect("create standard AWS directory");
-        std::fs::write(
-            home.path().join(".aws/credentials"),
-            "[default]\naws_access_key_id = PROFILE_ACCESS\naws_secret_access_key = PROFILE_SECRET\n",
-        )
-        .expect("write fallback bait profile");
-        let settings = settings_with_connection(
-            app_config_directory.path(),
-            CredentialSource::EnvironmentOnly {},
-        );
-        let mut environment = HashMap::new();
-        environment.insert("AWS_ACCESS_KEY_ID".to_owned(), "ONLY_ACCESS".to_owned());
-        let authority = ConnectionAuthority::new_for_test(
-            settings,
-            Some(home.path().to_path_buf()),
-            environment,
-        );
-
-        let outcome = authority
-            .check_current("connection.source", "revision.source.1")
-            .await
-            .expect("environment-only check returns one sanitized outcome");
-
-        assert_eq!(outcome.availability, ConnectionAvailability::Misconfigured);
-        assert_eq!(outcome.proof, ConnectionCheckProof::LocalConstructionOnly);
-    }
-
-    #[tokio::test]
-    async fn shared_static_profile_uses_exact_name_and_standard_files_on_every_check() {
-        let app_config_directory =
-            tempfile::tempdir().expect("create isolated app config directory");
-        let home = tempfile::tempdir().expect("create isolated home directory");
-        let alternate = tempfile::tempdir().expect("create override bait directory");
-        std::fs::create_dir(home.path().join(".aws")).expect("create standard AWS directory");
-        std::fs::write(
-            home.path().join(".aws/credentials"),
-            "[other]\naws_access_key_id = OTHER_ACCESS\naws_secret_access_key = OTHER_SECRET\n",
-        )
-        .expect("write standard credentials without the selected profile");
-        std::fs::write(
-            home.path().join(".aws/config"),
-            "[default]\nregion = us-east-1\n",
-        )
-        .expect("write standard config without static credentials");
-        let alternate_credentials = alternate.path().join("credentials");
-        std::fs::write(
-            &alternate_credentials,
-            "[selected]\naws_access_key_id = BAIT_ACCESS\naws_secret_access_key = BAIT_SECRET\n",
-        )
-        .expect("write environment-selected override bait");
-        let settings = settings_with_connection(
-            app_config_directory.path(),
-            CredentialSource::SharedStaticProfile {
-                profile_name: "selected".to_owned(),
-            },
-        );
-        let environment = HashMap::from([
-            ("AWS_PROFILE".to_owned(), "other".to_owned()),
-            (
-                "AWS_SHARED_CREDENTIALS_FILE".to_owned(),
-                alternate_credentials.to_string_lossy().into_owned(),
-            ),
-            ("AWS_ACCESS_KEY_ID".to_owned(), "ENV_ACCESS".to_owned()),
-            ("AWS_SECRET_ACCESS_KEY".to_owned(), "ENV_SECRET".to_owned()),
-        ]);
-        let authority = ConnectionAuthority::new_for_test(
-            settings,
-            Some(home.path().to_path_buf()),
-            environment,
-        );
-
-        let missing = authority
-            .check_current("connection.source", "revision.source.1")
-            .await
-            .expect("missing exact profile is a sanitized outcome");
-        assert_eq!(missing.availability, ConnectionAvailability::Missing);
-
-        std::fs::write(
-            home.path().join(".aws/credentials"),
-            "[selected]\naws_access_key_id = STANDARD_ACCESS\naws_secret_access_key = STANDARD_SECRET\n",
-        )
-        .expect("publish selected profile in the standard file");
-        let ready = authority
-            .check_current("connection.source", "revision.source.1")
-            .await
-            .expect("each Check resolves a fresh exact profile Generation");
-        assert_eq!(ready.availability, ConnectionAvailability::Ready);
-        assert_eq!(ready.proof, ConnectionCheckProof::LocalConstructionOnly);
-    }
-
-    #[tokio::test]
     async fn session_source_freezes_without_credentials_and_survives_edit_and_forget_until_revoke()
     {
         let app_config_directory =
             tempfile::tempdir().expect("create isolated app config directory");
-        let home = tempfile::tempdir().expect("create isolated home directory");
-        std::fs::create_dir(home.path().join(".aws")).expect("create standard AWS directory");
-        std::fs::write(
-            home.path().join(".aws/config"),
-            "[profile selected]\nregion = us-east-1\n",
-        )
-        .expect("write selected profile config");
-        let credentials_path = home.path().join(".aws/credentials");
         let settings = settings_with_connection(
             app_config_directory.path(),
-            CredentialSource::SharedStaticProfile {
-                profile_name: "selected".to_owned(),
-            },
+            CredentialSource::VaultStatic {},
         );
-        let mut authority = ConnectionAuthority::new_for_test(
-            settings,
-            Some(home.path().to_path_buf()),
-            HashMap::new(),
-        );
+        let (store, items) = in_memory_native_store();
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
         let mounted = authority
             .apply(ConnectionChangeIntent::CreateMountedRoot {
                 expected_document_revision: 1,
@@ -3277,7 +2963,7 @@ mod tests {
             })
             .expect("create one registry-derived target");
         let ConnectionMutationOutcome::Applied(mounted) = mounted else {
-            panic!("profile source needs no native handoff")
+            panic!("vault source needs no native handoff")
         };
         let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
             panic!("mount creation returns its identity")
@@ -3291,7 +2977,9 @@ mod tests {
                     mount_id: mount_id.clone(),
                 },
             })
-            .expect("binding succeeds before the profile credential exists");
+            .expect("binding succeeds before the vault credential exists");
+        assert!(source.uses_vault_credentials());
+        assert!(source.session_reacquire_intent().uses_vault_credentials());
         let frozen = source.remote_binding();
         assert_eq!(frozen.connection_revision, "revision.source.1");
         assert_eq!(frozen.credential_binding_id, "binding.source.1");
@@ -3321,7 +3009,7 @@ mod tests {
             })
             .expect("publish a fresh mutable registry Revision");
         let ConnectionMutationOutcome::Applied(revised) = revised else {
-            panic!("retained profile binding needs no native handoff")
+            panic!("retained vault binding needs no native handoff")
         };
         let ConnectionMutationTarget::Connection {
             connection_revision: current_revision,
@@ -3337,20 +3025,12 @@ mod tests {
             })
             .expect("forget the mutable registry Mount");
 
-        std::fs::write(
-            &credentials_path,
-            "[selected]\naws_access_key_id = FIRST_ACCESS\naws_secret_access_key = FIRST_SECRET\n",
-        )
-        .expect("publish the first Job credential Generation");
+        put_test_credential(&items, "FIRST_ACCESS", "FIRST_SECRET");
         let first = authority
             .reacquire_session(source.session_reacquire_intent())
             .await
             .expect("reacquire from the frozen Session source after edit and forget");
-        std::fs::write(
-            &credentials_path,
-            "[selected]\naws_access_key_id = SECOND_ACCESS\naws_secret_access_key = SECOND_SECRET\n",
-        )
-        .expect("publish the second Job credential Generation");
+        put_test_credential(&items, "SECOND_ACCESS", "SECOND_SECRET");
         let second = authority
             .reacquire_session(source.session_reacquire_intent())
             .await
@@ -3359,7 +3039,7 @@ mod tests {
             RemoteCredentialMaterial::AwsStatic { access_key_id, .. } => {
                 access_key_id.as_str().to_owned()
             }
-            RemoteCredentialMaterial::Anonymous => panic!("profile resolves static material"),
+            RemoteCredentialMaterial::Anonymous => panic!("vault resolves static material"),
         };
         assert_eq!(access_key(&first), "FIRST_ACCESS");
         assert_eq!(access_key(&second), "SECOND_ACCESS");
@@ -3397,7 +3077,7 @@ mod tests {
     async fn pending_session_credential_resolution_retains_binding_and_rejects_late_result() {
         let directory = tempfile::tempdir().expect("create isolated settings directory");
         let mut settings =
-            settings_with_connection(directory.path(), CredentialSource::KeychainStatic {});
+            settings_with_connection(directory.path(), CredentialSource::VaultStatic {});
         settings
             .apply(
                 1,
@@ -3480,30 +3160,13 @@ mod tests {
     async fn session_reacquisition_resolves_a_fresh_generation_for_the_exact_old_revision() {
         let app_config_directory =
             tempfile::tempdir().expect("create isolated app config directory");
-        let home = tempfile::tempdir().expect("create isolated home directory");
-        std::fs::create_dir(home.path().join(".aws")).expect("create standard AWS directory");
-        let credentials_path = home.path().join(".aws/credentials");
-        std::fs::write(
-            &credentials_path,
-            "[selected]\naws_access_key_id = OLD_ACCESS\naws_secret_access_key = OLD_SECRET\n",
-        )
-        .expect("write the first profile Generation");
-        std::fs::write(
-            home.path().join(".aws/config"),
-            "[profile selected]\nregion = us-east-1\n",
-        )
-        .expect("write the selected profile config");
         let settings = settings_with_connection(
             app_config_directory.path(),
-            CredentialSource::SharedStaticProfile {
-                profile_name: "selected".to_owned(),
-            },
+            CredentialSource::VaultStatic {},
         );
-        let mut authority = ConnectionAuthority::new_for_test(
-            settings,
-            Some(home.path().to_path_buf()),
-            HashMap::new(),
-        );
+        let (store, items) = in_memory_native_store();
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
+        put_test_credential(&items, "OLD_ACCESS", "OLD_SECRET");
         let mounted = authority
             .apply(ConnectionChangeIntent::CreateMountedRoot {
                 expected_document_revision: 1,
@@ -3515,7 +3178,7 @@ mod tests {
             })
             .expect("create one registry-derived target");
         let ConnectionMutationOutcome::Applied(mounted) = mounted else {
-            panic!("profile source needs no native handoff")
+            panic!("vault source needs no native handoff")
         };
         let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
             panic!("mount creation returns its identity")
@@ -3527,14 +3190,10 @@ mod tests {
                 target: RegistryDerivedTarget::MountedRoot { mount_id },
             })
             .await
-            .expect("acquire the original profile Generation");
+            .expect("acquire the original vault Generation");
         let intent = original.session_reacquire_intent();
 
-        std::fs::write(
-            &credentials_path,
-            "[selected]\naws_access_key_id = FRESH_ACCESS\naws_secret_access_key = FRESH_SECRET\n",
-        )
-        .expect("publish the next profile Generation");
+        put_test_credential(&items, "FRESH_ACCESS", "FRESH_SECRET");
         let fresh = authority
             .reacquire_session(intent)
             .await
@@ -3544,7 +3203,7 @@ mod tests {
             RemoteCredentialMaterial::AwsStatic { access_key_id, .. } => {
                 access_key_id.as_str().to_owned()
             }
-            RemoteCredentialMaterial::Anonymous => panic!("profile must resolve static material"),
+            RemoteCredentialMaterial::Anonymous => panic!("vault must resolve static material"),
         };
         assert_eq!(access_key(&original), "OLD_ACCESS");
         assert_eq!(access_key(&fresh), "FRESH_ACCESS");
@@ -3556,27 +3215,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolved_environment_secret_stays_out_of_every_safe_authority_surface() {
+    async fn resolved_vault_secret_stays_out_of_every_safe_authority_surface() {
         const SECRET_SENTINEL: &str = "PRISENA_SECRET_SENTINEL_8c3d1f";
 
         let app_config_directory =
             tempfile::tempdir().expect("create isolated app config directory");
         let settings = settings_with_connection(
             app_config_directory.path(),
-            CredentialSource::EnvironmentOnly {},
+            CredentialSource::VaultStatic {},
         );
-        let environment = HashMap::from([
-            ("AWS_ACCESS_KEY_ID".to_owned(), "SENTINEL_ACCESS".to_owned()),
-            (
-                "AWS_SECRET_ACCESS_KEY".to_owned(),
-                SECRET_SENTINEL.to_owned(),
-            ),
-            (
-                "AWS_SESSION_TOKEN".to_owned(),
-                "SENTINEL_SESSION".to_owned(),
-            ),
-        ]);
-        let mut authority = ConnectionAuthority::new_for_test(settings, None, environment);
+        let (store, items) = in_memory_native_store();
+        let payload = NativeStaticCredential::new(
+            "SENTINEL_ACCESS".to_owned(),
+            SECRET_SENTINEL.to_owned(),
+            Some("SENTINEL_SESSION".to_owned()),
+        )
+        .unwrap()
+        .into_payload();
+        items
+            .lock()
+            .unwrap()
+            .insert("binding.source.1".to_owned(), payload.as_bytes().to_vec());
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
         let mounted = authority
             .apply(ConnectionChangeIntent::CreateMountedRoot {
                 expected_document_revision: 1,
@@ -3588,7 +3248,7 @@ mod tests {
             })
             .expect("create one registry-derived target");
         let ConnectionMutationOutcome::Applied(mounted) = mounted else {
-            panic!("environment source needs no native handoff")
+            panic!("vault source needs no native handoff")
         };
         let ConnectionMutationTarget::MountedRoot { mount_id, .. } = mounted.target else {
             panic!("mount creation returns its identity")
@@ -3597,7 +3257,7 @@ mod tests {
         let check = authority
             .check_current("connection.source", "revision.source.1")
             .await
-            .expect("resolve one fresh environment Generation for Check");
+            .expect("resolve one fresh vault Generation for Check");
         assert_eq!(check.availability, ConnectionAvailability::Ready);
         let lease = authority
             .acquire(AccessIntent {
@@ -3606,7 +3266,7 @@ mod tests {
                 target: RegistryDerivedTarget::MountedRoot { mount_id },
             })
             .await
-            .expect("resolve an independent environment Generation for Lease");
+            .expect("resolve an independent vault Generation for Lease");
         let safe_surfaces = format!(
             "{:?}\n{:?}\n{}",
             authority,
@@ -3616,6 +3276,193 @@ mod tests {
         assert!(!safe_surfaces.contains(SECRET_SENTINEL));
         assert!(!safe_surfaces.contains("SENTINEL_ACCESS"));
         assert!(!safe_surfaces.contains("SENTINEL_SESSION"));
+    }
+
+    #[tokio::test]
+    async fn locking_vault_blocks_new_generations_but_preserves_running_lease() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = settings_with_connection(directory.path(), CredentialSource::VaultStatic {});
+        let locked = Arc::new(AtomicBool::new(false));
+        let read_locked = Arc::clone(&locked);
+        let store = NativeCredentialStore::new(
+            |_, _| async { Ok(()) },
+            move |_| {
+                let locked = Arc::clone(&read_locked);
+                async move {
+                    if locked.load(Ordering::Acquire) {
+                        return Err(NativeCredentialStoreError::Locked);
+                    }
+                    Ok(NativeStaticCredential::new(
+                        "RUN_ACCESS".to_owned(),
+                        "RUN_SECRET".to_owned(),
+                        None,
+                    )
+                    .unwrap()
+                    .into_payload())
+                }
+            },
+            |_| async { Ok(()) },
+        );
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
+        let outcome = authority
+            .apply(ConnectionChangeIntent::CreateMountedRoot {
+                expected_document_revision: 1,
+                connection_id: "connection.source".to_owned(),
+                display_name: "Warehouse".to_owned(),
+                bucket: "warehouse".to_owned(),
+                prefix: String::new(),
+                region_binding: RegionBinding::ConnectionDefault,
+            })
+            .unwrap();
+        let ConnectionMutationOutcome::Applied(receipt) = outcome else {
+            panic!("mount applied")
+        };
+        let ConnectionMutationTarget::MountedRoot { mount_id, .. } = receipt.target else {
+            panic!("mount identity")
+        };
+        let running = authority
+            .acquire(AccessIntent {
+                connection_id: "connection.source".to_owned(),
+                connection_revision: "revision.source.1".to_owned(),
+                target: RegistryDerivedTarget::MountedRoot { mount_id },
+            })
+            .await
+            .unwrap();
+        locked.store(true, Ordering::Release);
+        assert_eq!(
+            authority
+                .check_current("connection.source", "revision.source.1")
+                .await
+                .unwrap()
+                .availability,
+            ConnectionAvailability::Locked
+        );
+        assert!(matches!(
+            authority
+                .reacquire_session(running.session_reacquire_intent())
+                .await,
+            Err(ConnectionAuthorityError::CredentialResolutionUnavailable {
+                availability: ConnectionAvailability::Locked
+            })
+        ));
+        assert!(running.authorize_request().is_ok());
+        match running.remote_material().credential {
+            RemoteCredentialMaterial::AwsStatic { access_key_id, .. } => {
+                assert_eq!(access_key_id.as_str(), "RUN_ACCESS")
+            }
+            RemoteCredentialMaterial::Anonymous => panic!("running task retains its secret"),
+        }
+    }
+
+    #[tokio::test]
+    async fn native_preflight_rejects_malformed_and_stale_intents_before_input_or_staging() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = settings_with_connection(directory.path(), CredentialSource::Anonymous {});
+        let (store, items) = in_memory_native_store();
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
+        let malformed = ConnectionChangeIntent::CreateConnection {
+            expected_document_revision: 1,
+            display_name: "Invalid".to_owned(),
+            presentation_order: 0,
+            endpoint: ConnectionEndpoint::Custom {
+                base_url: "http://127.0.0.1:8333/private-path".to_owned(),
+                signing_region: "us-east-1".to_owned(),
+                default_bucket_region: "us-east-1".to_owned(),
+            },
+            addressing: Addressing::PathStyle,
+            transport: TransportSecurity::HttpCleartext,
+            credential_source: CredentialSourceIntent::VaultStatic,
+        };
+        let stale_connection = ConnectionChangeIntent::ReplaceConnectionAccess {
+            expected_document_revision: 1,
+            connection_id: "connection.source".to_owned(),
+            expected_connection_revision: "revision.stale".to_owned(),
+            endpoint: test_custom_endpoint(),
+            addressing: Addressing::PathStyle,
+            transport: TransportSecurity::HttpCleartext,
+            credential: CredentialChangeIntent::Replace(CredentialSourceIntent::VaultStatic),
+        };
+        let stale_document = ConnectionChangeIntent::CreateConnection {
+            expected_document_revision: 0,
+            display_name: "Stale".to_owned(),
+            presentation_order: 0,
+            endpoint: test_custom_endpoint(),
+            addressing: Addressing::PathStyle,
+            transport: TransportSecurity::HttpCleartext,
+            credential_source: CredentialSourceIntent::VaultStatic,
+        };
+        for intent in [malformed, stale_connection, stale_document] {
+            assert!(
+                authority
+                    .prepare_native_static_change(intent.clone())
+                    .is_err()
+            );
+            let presented = Arc::new(AtomicBool::new(false));
+            let observed = Arc::clone(&presented);
+            let presenter = NativeStaticCredentialPresenter::new(move || async move {
+                observed.store(true, Ordering::Release);
+                Ok(NativeStaticCredentialPromptOutcome::Canceled)
+            });
+            assert!(
+                authority
+                    .apply_with_native_static_handoff(intent, presenter)
+                    .await
+                    .is_err()
+            );
+            assert!(!presented.load(Ordering::Acquire));
+            assert!(items.lock().unwrap().is_empty());
+            assert_eq!(authority.snapshot().document_revision, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn prepared_native_change_revalidates_revision_before_input_and_store() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = settings_with_connection(directory.path(), CredentialSource::Anonymous {});
+        let (store, items) = in_memory_native_store();
+        let mut authority = ConnectionAuthority::new_with_native_credential_store(settings, store);
+        let prepared = authority
+            .prepare_native_static_change(ConnectionChangeIntent::ReplaceConnectionAccess {
+                expected_document_revision: 1,
+                connection_id: "connection.source".to_owned(),
+                expected_connection_revision: "revision.source.1".to_owned(),
+                endpoint: test_custom_endpoint(),
+                addressing: Addressing::PathStyle,
+                transport: TransportSecurity::HttpCleartext,
+                credential: CredentialChangeIntent::Replace(CredentialSourceIntent::VaultStatic),
+            })
+            .unwrap();
+        authority
+            .apply_preference_mutation(
+                1,
+                PreferenceMutation::SetAppearanceMode {
+                    mode: Some(AppearanceMode::Dark),
+                },
+            )
+            .unwrap();
+        let presented = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&presented);
+        let presenter = NativeStaticCredentialPresenter::new(move || async move {
+            observed.store(true, Ordering::Release);
+            Ok(NativeStaticCredentialPromptOutcome::Submitted(
+                NativeStaticCredential::new("ACCESS".to_owned(), "SECRET".to_owned(), None)
+                    .unwrap(),
+            ))
+        });
+        assert!(matches!(
+            authority
+                .apply_prepared_native_static(prepared, presenter)
+                .await,
+            Err(ConnectionAuthorityError::StaleDocumentRevision {
+                expected: 1,
+                actual: 2
+            })
+        ));
+        assert!(!presented.load(Ordering::Acquire));
+        assert!(items.lock().unwrap().is_empty());
+        let current = &authority.snapshot().connections[0];
+        assert_eq!(current.credential_source, CredentialSource::Anonymous {});
+        assert_eq!(current.connection_revision, "revision.source.1");
     }
 
     #[tokio::test]
@@ -3642,7 +3489,7 @@ mod tests {
                     addressing: Addressing::PathStyle,
                     transport: TransportSecurity::HttpCleartext,
                     credential: CredentialChangeIntent::Replace(
-                        CredentialSourceIntent::KeychainStatic,
+                        CredentialSourceIntent::VaultStatic,
                     ),
                 },
                 test_presenter(),
@@ -3684,7 +3531,7 @@ mod tests {
                     addressing: Addressing::PathStyle,
                     transport: TransportSecurity::HttpCleartext,
                     credential: CredentialChangeIntent::Replace(
-                        CredentialSourceIntent::KeychainStatic,
+                        CredentialSourceIntent::VaultStatic,
                     ),
                 },
                 test_presenter(),
@@ -3708,7 +3555,7 @@ mod tests {
         let committed = &reopened.snapshot().connections()[0];
         assert_eq!(
             committed.credential_binding.source,
-            CredentialSource::KeychainStatic {}
+            CredentialSource::VaultStatic {}
         );
         assert!(
             items

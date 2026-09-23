@@ -15,6 +15,7 @@ import {
   type ConnectionRegistrySnapshot,
   type ConnectionTransport,
   type CredentialSource,
+  type CredentialVaultProjection,
   type MountedRootProjection,
   type MountedRootRegionBinding,
 } from "../../api";
@@ -22,8 +23,11 @@ import { useI18n } from "../../i18n";
 import { errorMessage } from "../../shared/errors";
 import type { DiscoveryState } from "./connectionsState";
 import { useConnectionsRegistry } from "./useConnectionsRegistry";
+import { CredentialVaultControls, credentialProtectionLabel } from "./CredentialVaultControls";
+import { useCredentialVault } from "./useCredentialVault";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "../overlays/DropdownMenu";
 
 
 interface ConnectionsSidebarProps {
@@ -38,7 +42,7 @@ interface ConnectionsSidebarProps {
 
 /**
  * Application-wide access management projected into one Window's Primary
- * Sidebar. Secrets never enter this module: Keychain-static selection only
+ * Sidebar. Secrets never enter this module: vault-static selection only
  * asks the native authority to begin its owner-Window secure handoff.
  */
 export function ConnectionsSidebar({
@@ -68,6 +72,7 @@ export function ConnectionsSidebar({
     resetSettings,
   } = actions;
   const runtime = state.runtime;
+  const vault = useCredentialVault();
   // A failure is announced by moving focus to it, which is a view concern:
   // the state layer records that something failed, not where the eye goes.
   useEffect(() => {
@@ -82,27 +87,7 @@ export function ConnectionsSidebar({
           <h2>{t("connections.title")}</h2>
         </div>
         <div className="connections-sidebar__header-actions">
-          <button
-            type="button"
-            aria-label={t("connections.refresh")}
-            title={t("connections.refresh")}
-            disabled={busy !== null}
-            onClick={() => void refresh()}
-          >
-            <WorkbenchIcon name="refresh" />
-          </button>
-          {registry && (
-            <button
-              type="button"
-              aria-label={t("connections.portableSettings")}
-              title={t("connections.portableSettings")}
-              disabled={busy !== null}
-              onClick={() => go({ kind: "settings" })}
-            >
-              <WorkbenchIcon name="more" />
-            </button>
-          )}
-          {registry && (
+          {registry && registry.connections.length > 0 && route.kind === "list" && (
             <button
               type="button"
               aria-label={t("connections.new")}
@@ -113,10 +98,29 @@ export function ConnectionsSidebar({
               <WorkbenchIcon name="add" />
             </button>
           )}
+          <ConnectionsActionMenu label={t("connections.pageActions")} disabled={busy !== null}>
+            <DropdownMenuItem className="connections-action-menu__item" onSelect={() => void refresh()}>
+              {t("connections.refresh")}
+            </DropdownMenuItem>
+            {registry && <>
+              <DropdownMenuSeparator className="connections-action-menu__separator" />
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => go({ kind: "settings" })}>
+                {t("connections.portableSettings")}
+              </DropdownMenuItem>
+            </>}
+          </ConnectionsActionMenu>
         </div>
       </header>
 
       <div className="connections-sidebar__body">
+        <CredentialVaultControls
+          vault={vault.vault}
+          busy={busy !== null || vault.busy}
+          failure={vault.failure}
+          notice={vault.notice}
+          onManage={vault.manage}
+          onRefresh={vault.refresh}
+        />
         {failure && (
           <div
             ref={failureRef}
@@ -201,6 +205,7 @@ export function ConnectionsSidebar({
             registry={registry}
             connection={connection}
             checks={checks}
+            vault={vault.vault}
             rootChecks={rootChecks}
             busy={busy}
             canBindRootHere={canBindRootHere}
@@ -484,6 +489,7 @@ function ConnectionDetail({
   registry,
   connection,
   checks,
+  vault,
   rootChecks,
   busy,
   canBindRootHere,
@@ -503,6 +509,7 @@ function ConnectionDetail({
   registry: ConnectionRegistrySnapshot;
   connection: ConnectionProjection;
   checks: Record<string, { revision: string; availability: ConnectionAvailability }>;
+  vault: CredentialVaultProjection | null;
   rootChecks: Record<string, string>;
   busy: string | null;
   canBindRootHere: boolean;
@@ -529,7 +536,14 @@ function ConnectionDetail({
     : connection.availability;
   return (
     <div className="connections-sidebar__route">
-      <RouteHeader title={connection.displayName} onBack={onBack} />
+      <RouteHeader title={connection.displayName} onBack={onBack} actions={(
+        <ConnectionsActionMenu label={t("connections.connectionActions")} disabled={busy !== null}>
+          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRename}>{t("connections.rename")}</DropdownMenuItem>
+          <DropdownMenuItem className="connections-action-menu__item" onSelect={onRevoke}>{t("connections.revokePrevious")}</DropdownMenuItem>
+          <DropdownMenuSeparator className="connections-action-menu__separator" />
+          <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={onDelete}>{t("connections.delete")}</DropdownMenuItem>
+        </ConnectionsActionMenu>
+      )} />
       {connection.transport === "httpCleartext" && (
         <div className="connections-sidebar__notice is-warning">
           <strong>{t("connections.cleartextTitle")}</strong>
@@ -538,19 +552,23 @@ function ConnectionDetail({
       )}
       <dl className="connections-sidebar__definition">
         <div><dt>{t("connections.endpoint")}</dt><dd>{endpointLabel(connection.endpoint)}</dd></div>
-        <div><dt>{t("connections.revision")}</dt><dd>{connection.connectionRevision}</dd></div>
-        <div><dt>{t("connections.credential")}</dt><dd>{credentialLabel(connection.credentialSource)}</dd></div>
+        <div><dt>{t("connections.credential")}</dt><dd>{connection.credentialSource.kind === "anonymous"
+          ? t("connections.anonymous") : credentialProtectionLabel(vault, t)}</dd></div>
         <div><dt>{t("connections.availability")}</dt><dd>{availability}</dd></div>
       </dl>
       <div className="connections-sidebar__actions">
         <button type="button" disabled={busy !== null} onClick={onCheck}>
           {busy === `check:${connection.connectionId}` ? t("connections.checking") : t("connections.check")}
         </button>
-        <button type="button" disabled={busy !== null} onClick={onRename}>{t("connections.rename")}</button>
         <button type="button" disabled={busy !== null} onClick={onEditAccess}>{t("connections.editAccess")}</button>
-        <button type="button" disabled={busy !== null} onClick={onRevoke}>{t("connections.revokePrevious")}</button>
-        <button type="button" className="is-danger" disabled={busy !== null} onClick={onDelete}>{t("connections.delete")}</button>
       </div>
+
+      <details className="connections-sidebar__technical">
+        <summary>{t("connections.technicalDetails")}</summary>
+        <dl className="connections-sidebar__definition">
+          <div><dt>{t("connections.revision")}</dt><dd>{connection.connectionRevision}</dd></div>
+        </dl>
+      </details>
 
       <div className="connections-sidebar__section-heading">
         <div>
@@ -571,19 +589,21 @@ function ConnectionDetail({
             {connection.transport === "httpCleartext" && <span>HTTP</span>}
           </header>
           {rootChecks[root.mountId] && <p>{rootChecks[root.mountId]}</p>}
-          <div className="connections-sidebar__actions">
+          <div className="connections-sidebar__actions connections-sidebar__mount-actions">
             <button
               type="button"
+              className="is-primary"
               disabled={busy !== null || rootSelectionInFlight}
               onClick={() => onOpenRoot(root.mountId)}
             >
               {canBindRootHere ? t("connections.openHere") : t("connections.openNewWindow")}
             </button>
-            <button type="button" disabled={busy !== null} onClick={() => onCheckRoot(root)}>
-              {busy === `root-check:${root.mountId}` ? t("connections.checking") : t("connections.checkRoot")}
-            </button>
-            <button type="button" disabled={busy !== null} onClick={() => onEditMount(root.mountId)}>{t("connections.edit")}</button>
-            <button type="button" disabled={busy !== null} onClick={() => onForgetMount(root.mountId)}>{t("connections.forget")}</button>
+            <ConnectionsActionMenu label={`${t("connections.pathActions")} · ${root.displayName}`} disabled={busy !== null}>
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onCheckRoot(root)}>{t("connections.checkRoot")}</DropdownMenuItem>
+              <DropdownMenuItem className="connections-action-menu__item" onSelect={() => onEditMount(root.mountId)}>{t("connections.edit")}</DropdownMenuItem>
+              <DropdownMenuSeparator className="connections-action-menu__separator" />
+              <DropdownMenuItem className="connections-action-menu__item is-danger" onSelect={() => onForgetMount(root.mountId)}>{t("connections.forget")}</DropdownMenuItem>
+            </ConnectionsActionMenu>
           </div>
         </article>
       ))}
@@ -642,21 +662,19 @@ export function ConnectionAccessForm({
   const [transport, setTransport] = useState<ConnectionTransport>(
     connection?.transport ?? "httpsSystemTrust",
   );
-  const [replaceCredential, setReplaceCredential] = useState(mode === "create");
-  const originalSource = connection?.credentialSource ?? { kind: "environmentOnly" as const };
-  const [sourceKind, setSourceKind] = useState<CredentialSource["kind"]>(originalSource.kind);
-  const [profileName, setProfileName] = useState(
-    originalSource.kind === "sharedStaticProfile" ? originalSource.profileName : "default",
+  const [replaceCredential, setReplaceCredential] = useState(
+    mode === "create" || connection?.availability === "missing",
   );
+  const originalSource = connection?.credentialSource ?? { kind: "vaultStatic" as const };
+  const [sourceKind, setSourceKind] = useState<CredentialSource["kind"]>(originalSource.kind);
+
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const endpoint: ConnectionEndpoint = endpointKind === "awsRegional"
       ? { kind: "awsRegional", region }
       : { kind: "custom", baseUrl, signingRegion, defaultBucketRegion };
-    const credentialSource: CredentialSource = sourceKind === "sharedStaticProfile"
-      ? { kind: "sharedStaticProfile", profileName }
-      : { kind: sourceKind };
+    const credentialSource: CredentialSource = { kind: sourceKind };
     onSubmit({
       displayName,
       endpoint,
@@ -729,17 +747,10 @@ export function ConnectionAccessForm({
         <>
           <Field label={t("connections.credentialSource")}>
             <select value={sourceKind} onChange={(event) => setSourceKind(event.target.value as CredentialSource["kind"])}>
-              <option value="environmentOnly">{t("connections.environmentOnly")}</option>
-              <option value="sharedStaticProfile">{t("connections.sharedStaticProfile")}</option>
-              <option value="keychainStatic">{t("connections.keychainStatic")}</option>
+              <option value="vaultStatic">{t("connections.vaultStatic")}</option>
               <option value="anonymous">{t("connections.anonymous")}</option>
             </select>
           </Field>
-          {sourceKind === "sharedStaticProfile" && (
-            <Field label={t("connections.profileName")}>
-              <input required maxLength={128} value={profileName} onChange={(event) => setProfileName(event.target.value)} />
-            </Field>
-          )}
           <CredentialSourceGuidance sourceKind={sourceKind} />
         </>
       )}
@@ -754,25 +765,15 @@ export function CredentialSourceGuidance({
   sourceKind: CredentialSource["kind"];
 }) {
   const { t } = useI18n();
-  const content = sourceKind === "environmentOnly"
+  const content = sourceKind === "vaultStatic"
     ? {
-        title: t("connections.environmentGuidanceTitle"),
-        message: t("connections.environmentGuidanceMessage"),
+        title: t("connections.nativeHandoffTitle"),
+        message: t("connections.vaultGuidanceMessage"),
       }
-    : sourceKind === "sharedStaticProfile"
-      ? {
-          title: t("connections.profileGuidanceTitle"),
-          message: t("connections.profileGuidanceMessage"),
-        }
-      : sourceKind === "keychainStatic"
-        ? {
-            title: t("connections.nativeHandoffTitle"),
-            message: t("connections.keychainGuidanceMessage"),
-          }
-        : {
-            title: t("connections.anonymousGuidanceTitle"),
-            message: t("connections.anonymousGuidanceMessage"),
-          };
+    : {
+        title: t("connections.anonymousGuidanceTitle"),
+        message: t("connections.anonymousGuidanceMessage"),
+      };
   return (
     <div className="connections-sidebar__notice" data-credential-source={sourceKind}>
       <strong>{content.title}</strong>
@@ -1063,15 +1064,36 @@ function InlineConfirmation({
   );
 }
 
-function RouteHeader({ title, onBack }: { title: string; onBack(): void }) {
+function RouteHeader({ title, onBack, actions }: { title: string; onBack(): void; actions?: React.ReactNode }) {
   const { t } = useI18n();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // A menu-triggered route change removes the trigger. Give keyboard and
+  // screen-reader users an explicit destination in the new inline page.
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, [title]);
   return (
-    <header className="connections-sidebar__route-header">
+    <header className={`connections-sidebar__route-header${actions ? " has-actions" : ""}`}>
       <button type="button" aria-label={t("connections.back")} onClick={onBack}>
         <WorkbenchIcon name="arrowLeft" />
       </button>
-      <h3>{title}</h3>
+      <h3 ref={headingRef} tabIndex={-1}>{title}</h3>
+      {actions}
     </header>
+  );
+}
+
+function ConnectionsActionMenu({ label, disabled, children }: {
+  label: string;
+  disabled: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu label={label} contentClassName="connections-action-menu" trigger={(
+      <button type="button" className="connections-sidebar__more" aria-label={label} title={label} disabled={disabled}>
+        <WorkbenchIcon name="more" />
+      </button>
+    )}>
+      {children}
+    </DropdownMenu>
   );
 }
 
@@ -1116,13 +1138,4 @@ function endpointDefaultRegion(endpoint: ConnectionEndpoint): string {
   return endpoint.kind === "awsRegional"
     ? endpoint.region
     : endpoint.defaultBucketRegion;
-}
-
-function credentialLabel(source: CredentialSource): string {
-  switch (source.kind) {
-    case "keychainStatic": return "macOS Keychain";
-    case "environmentOnly": return "Environment fields";
-    case "sharedStaticProfile": return `Shared profile · ${source.profileName}`;
-    case "anonymous": return "Anonymous";
-  }
 }

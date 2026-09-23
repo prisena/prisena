@@ -26,3 +26,9 @@ describe("Vite development boundary", () => {
     expect(viteConfig.server?.fs?.allow).toHaveLength(2);
   });
 });
+
+// SQLCipher's upstream spike contains WASM HTML templates with intentionally
+// unresolved demo imports. Only the real application entry may seed scanning.
+test("limits development dependency discovery to the application entry", () => {
+  expect(viteConfig.optimizeDeps?.entries).toEqual(["index.html"]);
+});

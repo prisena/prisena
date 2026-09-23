@@ -307,7 +307,7 @@ fn future_settings_schema_is_explicit_and_keeps_the_lifetime_lock() {
             .join("application-settings.json"),
         br#"{
           "format": "prisena.application-settings",
-          "schemaVersion": 4,
+          "schemaVersion": 5,
           "futureField": true
         }"#,
     )
@@ -320,7 +320,7 @@ fn future_settings_schema_is_explicit_and_keeps_the_lifetime_lock() {
         _ => panic!("a future settings schema must not be treated as damaged or first run"),
     };
 
-    assert_eq!(unsupported.schema_version(), 4);
+    assert_eq!(unsupported.schema_version(), 5);
     assert!(matches!(
         NativeSettings::open(app_config_directory.path())
             .expect("the unsupported owner still serializes access"),
@@ -699,8 +699,8 @@ fn v1_deletion_and_keychain_cleanup_tombstones_restore_as_ready() {
     assert_eq!(snapshot.document_revision(), 18);
     assert_eq!(snapshot.connection_count(), 0);
     assert_eq!(snapshot.mounted_root_count(), 0);
-    assert_eq!(snapshot.connection_deletion_tombstone_count(), 1);
-    assert_eq!(snapshot.credential_cleanup_tombstone_count(), 1);
+    assert_eq!(snapshot.connection_deletion_tombstone_count(), 0);
+    assert_eq!(snapshot.credential_cleanup_tombstone_count(), 0);
 }
 
 #[test]
@@ -1127,7 +1127,7 @@ fn cleanup_tombstone_may_refer_to_a_current_connection_but_not_its_current_bindi
         _ => panic!("a valid current-Connection cleanup obligation must restore"),
     };
 
-    assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 1);
+    assert_eq!(settings.snapshot().credential_cleanup_tombstone_count(), 0);
 }
 
 #[test]
@@ -1312,11 +1312,12 @@ fn v1_field_byte_limits_are_enforced_before_snapshot_publication() {
 fn completing_final_credential_cleanup_commits_both_mirrors_at_the_next_revision() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut document = settings_document(vec![], vec![]);
+    document["schemaVersion"] = json!(4);
     document["documentRevision"] = json!(18);
     document["connectionDeletionTombstones"] = json!([{"connectionId": "connection-deleted-1"}]);
     document["credentialCleanupTombstones"] = json!([{
         "connectionId": "connection-deleted-1",
-        "keychainBindingId": "binding-static-7"
+        "vaultBindingId": "binding-static-7"
     }]);
     write_settings_document(app_config_directory.path(), &document);
 
@@ -1332,7 +1333,7 @@ fn completing_final_credential_cleanup_commits_both_mirrors_at_the_next_revision
             18,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection-deleted-1".to_owned(),
-                keychain_binding_id: "binding-static-7".to_owned(),
+                vault_binding_id: "binding-static-7".to_owned(),
             },
         )
         .expect("durably commit completed credential cleanup");
@@ -1396,11 +1397,12 @@ fn completing_final_credential_cleanup_commits_both_mirrors_at_the_next_revision
 fn stale_settings_revision_is_rejected_without_changing_or_freezing_the_owner() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut document = settings_document(vec![], vec![]);
+    document["schemaVersion"] = json!(4);
     document["documentRevision"] = json!(18);
     document["connectionDeletionTombstones"] = json!([{"connectionId": "connection-deleted-1"}]);
     document["credentialCleanupTombstones"] = json!([{
         "connectionId": "connection-deleted-1",
-        "keychainBindingId": "binding-static-7"
+        "vaultBindingId": "binding-static-7"
     }]);
     write_settings_document(app_config_directory.path(), &document);
     let mut settings = match NativeSettings::open(app_config_directory.path())
@@ -1415,7 +1417,7 @@ fn stale_settings_revision_is_rejected_without_changing_or_freezing_the_owner() 
             17,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection-deleted-1".to_owned(),
-                keychain_binding_id: "binding-static-7".to_owned(),
+                vault_binding_id: "binding-static-7".to_owned(),
             },
         )
         .expect_err("a stale caller must not overwrite the committed document");
@@ -1435,7 +1437,7 @@ fn stale_settings_revision_is_rejected_without_changing_or_freezing_the_owner() 
             18,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection-deleted-1".to_owned(),
-                keychain_binding_id: "binding-static-7".to_owned(),
+                vault_binding_id: "binding-static-7".to_owned(),
             },
         )
         .expect("the exact current revision remains writable");
@@ -1457,7 +1459,7 @@ fn no_op_settings_mutation_neither_writes_nor_advances_the_revision() {
             0,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection-absent".to_owned(),
-                keychain_binding_id: "binding-absent".to_owned(),
+                vault_binding_id: "binding-absent".to_owned(),
             },
         )
         .expect("completing an absent obligation is a no-op");
@@ -1489,7 +1491,7 @@ fn invalid_settings_mutation_is_not_downgraded_to_a_no_op() {
             0,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: String::new(),
-                keychain_binding_id: "binding-absent".to_owned(),
+                vault_binding_id: "binding-absent".to_owned(),
             },
         )
         .expect_err("an invalid durable identity must fail closed");
@@ -1508,11 +1510,12 @@ fn invalid_settings_mutation_is_not_downgraded_to_a_no_op() {
 fn exhausted_settings_revision_fails_without_rewriting_the_document() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let mut document = settings_document(vec![], vec![]);
+    document["schemaVersion"] = json!(4);
     document["documentRevision"] = json!(u64::MAX);
     document["connectionDeletionTombstones"] = json!([{"connectionId": "connection-deleted-1"}]);
     document["credentialCleanupTombstones"] = json!([{
         "connectionId": "connection-deleted-1",
-        "keychainBindingId": "binding-static-7"
+        "vaultBindingId": "binding-static-7"
     }]);
     write_settings_document(app_config_directory.path(), &document);
     let mut settings = match NativeSettings::open(app_config_directory.path())
@@ -1527,7 +1530,7 @@ fn exhausted_settings_revision_fails_without_rewriting_the_document() {
             u64::MAX,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection-deleted-1".to_owned(),
-                keychain_binding_id: "binding-static-7".to_owned(),
+                vault_binding_id: "binding-static-7".to_owned(),
             },
         )
         .expect_err("the monotonic revision must never wrap");
@@ -1615,7 +1618,7 @@ fn typed_access_replacement_creates_a_new_revision_and_static_cleanup_obligation
         .apply(
             0,
             SettingsMutation::CreateConnection {
-                connection: typed_connection(CredentialSource::KeychainStatic {}),
+                connection: typed_connection(CredentialSource::VaultStatic {}),
             },
         )
         .expect("create a Keychain-backed Connection");
@@ -1743,7 +1746,7 @@ fn typed_connection_delete_removes_mounts_and_retains_cleanup_until_completion()
         .apply(
             0,
             SettingsMutation::CreateConnection {
-                connection: typed_connection(CredentialSource::KeychainStatic {}),
+                connection: typed_connection(CredentialSource::VaultStatic {}),
             },
         )
         .expect("create a Keychain-backed Connection");
@@ -1775,7 +1778,7 @@ fn typed_connection_delete_removes_mounts_and_retains_cleanup_until_completion()
             3,
             SettingsMutation::CompleteCredentialCleanup {
                 connection_id: "connection.analytics".to_owned(),
-                keychain_binding_id: "binding.analytics.1".to_owned(),
+                vault_binding_id: "binding.analytics.1".to_owned(),
             },
         )
         .expect("complete the exact deferred Keychain cleanup");

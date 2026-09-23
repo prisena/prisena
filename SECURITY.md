@@ -7,12 +7,37 @@ Other formats are under development and disabled by default
 controls and known risks below also cover explicit development configurations
 and remote-access work; the narrower default does not close their release gates.
 
+## User-controlled credential vault (ADR-0152)
+
+The application host now owns one SQLCipher 4.19.0 credential vault shared across
+Windows. Master-password protection is the default. An explicitly confirmed
+fixed public default key is available: anyone obtaining that database can decrypt
+it with the key published in the source. This is weak protection, despite the
+ciphertext file format. No per-install key file or OS Keychain authorization is
+required. The protection mode remains visible; cleanup of old weak copies must
+finish before the interface reports full master-password protection.
+
+Native AppKit sheets collect both master passwords and service credentials;
+WebView commands and events contain intents and safe status only. Manual lock
+prevents later vault reads but does not revoke already issued Generations or
+cancel running tasks. Forgotten-password reset archives the old ciphertext and
+requires re-entry; it cannot recover secrets. Old backups retain their original
+protection. Mode changes use a verified staged database and durable manifest
+publication. File ownership, bounds, no-follow checks and the process lock are
+implemented for macOS/Unix; do not infer Windows filesystem acceptance.
+
+Settings v4 retires Keychain/environment/profile sources, preserving non-secret
+connection settings and minting missing vault Bindings. Existing Keychain items
+and external AWS files are untouched. Historical Keychain/signing discussions
+below refer to the retired backend. Application distribution and signed-artifact
+acceptance remain separate. See [current behavior and validation](docs/CREDENTIAL_VAULT.md).
+
 ## Implemented Worker delegation seam and Application Worker Cutover
 
 [ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
 defines the implemented source interface for trusted first-party Workers receiving
 explicit local paths or resolved remote scope and job-bound credentials. The
-host keeps Connection/Keychain authority and resolves each job through the
+host keeps Connection/vault authority and resolves each job through the
 Session's original binding; the Worker enforces read-only scope, expiry,
 revocation and format-native object/Revision checks.
 
@@ -208,7 +233,7 @@ Window owns zero or one user-authorized local-directory or S3 Mount discovery
 Root and several revision-bound Inspection Sessions. The native Window
 directory derives ownership from the trusted WebviewWindow label and isolates
 Root, opaque handle and Open-attempt state between Windows. The Host owns
-Window/Connection/Keychain authority, engine-free discovery and bounded
+Window/Connection/vault authority, engine-free discovery and bounded
 presentation records; one first-party Rust Worker owns selected format
 Sessions, source-body reads and Jobs. The default build selects eight
 Inspection formats, public Query and six Rust Generate writers; a strict
@@ -307,21 +332,14 @@ those job-bound credentials and performs the object-body network reads:
   projections. It cannot receive or submit a Credential Secret, provider,
   signed request, raw object URL/key, service continuation token, Version ID,
   ETag, native capability, byte offset, or range.
-- Static credentials enter through an owner-Window AppKit secure Sheet and are
-  stored as one non-synchronizing, device-local, when-unlocked Keychain item.
-  The native settings document stores only an opaque Binding identity and
-  non-secret Source/configuration. Environment-only, one named Shared Static
-  Profile, and anonymous are explicit non-fallback Sources; no default AWS
-  provider chain, SSO, credential process, ECS, or IMDS path is admitted.
-- During development bring-up, environment-only and the named standard shared
-  static profile are the actionable default Sources because the ad-hoc-signed,
-  unentitled build cannot write the Data Protection Keychain. Environment
-  values and standard
-  `~/.aws/credentials` / `~/.aws/config` files remain plaintext user-managed
-  inputs; Prisena never copies them into settings, never follows ambient profile
-  or path overrides, and never silently falls back between Sources. This is an
-  explicit interim tradeoff, not a claim that those Sources provide secure
-  storage.
+- Static credentials enter through owner-Window AppKit secure sheets and are
+  stored in the selected master-password or explicitly warned public-default-key
+  vault. Settings retain only opaque Binding IDs and non-secret configuration.
+  Current sources are vault-static or anonymous. No environment/profile/Keychain
+  fallback or default credential chain is admitted.
+- A vault lock prevents subsequent acquisition but leaves already issued
+  credential copies usable by their accepted operations. It does not assert
+  erasure from arbitrary memory, swap, crash dumps or remote service requests.
 - Host discovery and Root operations require an opaque Access Lease bound to
   one exact Connection Revision, independently resolved Credential Generation,
   target scope, transport policy and revocation gate. Worker reading Jobs
@@ -587,11 +605,10 @@ a sandbox for hostile files or hostile SQL.
   network requests for discovery and Worker reads; no arbitrary network
   destination is granted through a WebView command.
 - The selected application identifier is `app.prisena.desktop`, and the
-  Connection credential service is
-  `app.prisena.connection-credential.v1`. Control of `prisena.app` and a signing
-  identity are not yet verified, so distribution and real persistent Keychain
-  items remain blocked. A later identity change requires explicit settings,
-  Keychain, signing, and application-container migration.
+  retired Keychain service was `app.prisena.connection-credential.v1`. The new
+  vault does not require a developer signing identity. Distribution identity
+  and notarization remain separate gates; changing the application identifier
+  still requires an explicit settings/container migration.
 
 ## Safe use
 

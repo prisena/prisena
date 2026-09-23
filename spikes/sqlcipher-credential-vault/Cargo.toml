@@ -1,0 +1,19 @@
+[package]
+name = "prisena-sqlcipher-credential-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Isolated from the application workspace and its dependency policy.
+[workspace]
+
+[dependencies]
+rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
+zeroize = { version = "1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+getrandom = "=0.3.4"
+
+[profile.release]
+strip = "debuginfo"

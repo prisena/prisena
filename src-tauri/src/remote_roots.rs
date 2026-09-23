@@ -260,6 +260,18 @@ pub(crate) async fn discover_buckets<R: Runtime>(
             (client, Some(token))
         }
         None => {
+            registry
+                .ensure_connection_credentials(&window, &connection_id)
+                .await
+                .map_err(|_| {
+                    remote_command_error(
+                        &request_id,
+                        &task_id,
+                        RemoteDiscoveryErrorCode::CredentialUnavailable,
+                        false,
+                        None,
+                    )
+                })?;
             let lease = registry
                 .acquire_bucket_discovery(&connection_id, &connection_revision)
                 .await
@@ -312,7 +324,7 @@ pub(crate) struct BucketRegionResolutionResponse {
 
 #[tauri::command]
 pub(crate) async fn resolve_aws_bucket_region<R: Runtime>(
-    _window: WebviewWindow<R>,
+    window: WebviewWindow<R>,
     registry: State<'_, ApplicationRegistryState>,
     connection_id: String,
     connection_revision: String,
@@ -337,6 +349,18 @@ pub(crate) async fn resolve_aws_bucket_region<R: Runtime>(
             None,
         ));
     }
+    registry
+        .ensure_connection_credentials(&window, &connection_id)
+        .await
+        .map_err(|_| {
+            remote_command_error(
+                &request_id,
+                &task_id,
+                RemoteDiscoveryErrorCode::CredentialUnavailable,
+                false,
+                None,
+            )
+        })?;
     let lease = registry
         .acquire_bucket_discovery(&connection_id, &connection_revision)
         .await
@@ -379,7 +403,7 @@ pub(crate) struct MountedRootCheckResponse {
 /// permission proof for the mounted prefix or later object reads.
 #[tauri::command]
 pub(crate) async fn check_mounted_root<R: Runtime>(
-    _window: WebviewWindow<R>,
+    window: WebviewWindow<R>,
     registry: State<'_, ApplicationRegistryState>,
     mount_id: String,
     connection_revision: String,
@@ -421,6 +445,18 @@ pub(crate) async fn check_mounted_root<R: Runtime>(
             None,
         ));
     }
+    registry
+        .ensure_connection_credentials(&window, &connection.connection_id)
+        .await
+        .map_err(|_| {
+            remote_command_error(
+                &request_id,
+                &task_id,
+                RemoteDiscoveryErrorCode::CredentialUnavailable,
+                false,
+                None,
+            )
+        })?;
     let lease = registry
         .acquire_access_lease(AccessIntent {
             connection_id: mounted.connection_id.clone(),
@@ -468,6 +504,9 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
         .mounted_root_binding(&mount_id)
         .await
         .map_err(|code| format!(r#"{{"code":"referenceNotFound","subject":"{code}"}}"#))?;
+    registry
+        .ensure_connection_credentials(&window, &connection.connection_id)
+        .await?;
     let lease = registry
         .acquire_access_lease(AccessIntent {
             connection_id: connection.connection_id.clone(),

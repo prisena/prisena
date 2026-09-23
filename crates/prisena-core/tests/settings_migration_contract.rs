@@ -65,7 +65,7 @@ fn a_shipped_v1_document_migrates_without_losing_any_record() {
 }
 
 #[test]
-fn the_first_preference_commit_writes_v3_and_preserves_the_connection() {
+fn the_first_preference_commit_writes_v4_and_preserves_the_connection() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -84,13 +84,29 @@ fn the_first_preference_commit_writes_v3_and_preserves_the_connection() {
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 3);
+    assert_eq!(committed["schemaVersion"], 4);
     assert_eq!(committed["documentRevision"], 17);
     assert_eq!(committed["appearance"]["mode"], "dark");
     assert_eq!(
         committed["connections"],
-        serde_json::from_str::<serde_json::Value>(REAL_V1_DOCUMENT).expect("fixture parses")["connections"],
-        "a preference commit must not disturb Connection records"
+        serde_json::to_value(&before).unwrap(),
+        "commit preserves the migrated binding"
+    );
+    let mut expected = serde_json::from_str::<serde_json::Value>(REAL_V1_DOCUMENT)
+        .expect("fixture parses")["connections"]
+        .clone();
+    assert_ne!(
+        committed["connections"][0]["credentialBinding"]["bindingId"],
+        expected[0]["credentialBinding"]["bindingId"]
+    );
+    assert_eq!(
+        committed["connections"][0]["credentialBinding"]["source"]["kind"],
+        "vaultStatic"
+    );
+    expected[0]["credentialBinding"] = committed["connections"][0]["credentialBinding"].clone();
+    assert_eq!(
+        committed["connections"], expected,
+        "all non-credential Connection fields survive"
     );
     assert!(
         committed.get("queryEngine").is_none() && committed.get("openBudget").is_none(),
@@ -100,7 +116,7 @@ fn the_first_preference_commit_writes_v3_and_preserves_the_connection() {
 }
 
 #[test]
-fn a_migrated_document_reopens_as_v3_with_its_preferences_intact() {
+fn a_migrated_document_reopens_as_v4_with_its_preferences_intact() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -124,7 +140,7 @@ fn a_migrated_document_reopens_as_v3_with_its_preferences_intact() {
 }
 
 #[test]
-fn resetting_appearance_returns_the_document_to_a_v3_shape_without_the_section() {
+fn resetting_appearance_returns_the_document_to_a_v4_shape_without_the_section() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -149,7 +165,7 @@ fn resetting_appearance_returns_the_document_to_a_v3_shape_without_the_section()
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 3);
+    assert_eq!(committed["schemaVersion"], 4);
     assert!(committed.get("appearance").is_none());
     assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
 }

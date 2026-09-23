@@ -84,6 +84,7 @@ export const initialConnectionsState: ConnectionsState = {
 };
 
 export type ConnectionsAction =
+  | { type: "credentials/changed"; invalidateChecks?: boolean }
   /** A route change. Abandons any reading that belonged to the old route. */
   | { type: "route/go"; route: ConnectionsRoute }
   | { type: "operation/started"; operation: string; keepNotice?: boolean }
@@ -133,6 +134,13 @@ export function connectionsReducer(
 
     case "notice/shown":
       return { ...state, notice: action.message };
+
+    case "credentials/changed":
+      // An automatic unlock event can arrive after its own Check completes.
+      if (action.invalidateChecks === false) return state;
+      // An earlier successful check must not outlive a protection change.
+      // Keep in-flight tasks and failures; only their old presentation expires.
+      return { ...state, checks: {}, rootChecks: {}, notice: null };
 
     case "registry/loaded":
       return { ...state, runtime: reconcile(state, action.runtime), failure: null };

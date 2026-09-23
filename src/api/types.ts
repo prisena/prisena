@@ -117,10 +117,31 @@ export type ConnectionAvailability =
   | "misconfigured"
   | "revoked";
 export type CredentialSource =
-  | { kind: "keychainStatic" }
-  | { kind: "environmentOnly" }
-  | { kind: "sharedStaticProfile"; profileName: string }
+  | { kind: "vaultStatic" }
   | { kind: "anonymous" };
+/** A non-secret projection only; passwords and credentials stay in the native UI. */
+export type CredentialVaultProjection = { cleanupRequired: boolean } & (
+  | { state: "uninitialized"; mode: null }
+  | { state: "locked"; mode: "masterPassword" }
+  | { state: "unlocked"; mode: "masterPassword" | "defaultKey" }
+  | { state: "unavailable"; mode: "masterPassword" | "defaultKey" | null }
+);
+
+export type CredentialVaultAction =
+  | "initialize"
+  | "unlock"
+  | "lock"
+  | "changePassword"
+  | "enableMasterPassword"
+  | "useDefaultKey"
+  | "retryCleanup"
+  | "reset";
+
+export interface CredentialVaultOutcome {
+  canceled: boolean;
+  vault: CredentialVaultProjection;
+}
+
 export type MountedRootRegionBinding =
   | { kind: "fixed"; region: string }
   | { kind: "connectionDefault" };

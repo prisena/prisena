@@ -1,0 +1,239 @@
+# Credential vault
+
+Prisena stores saved connection credentials in one local SQLCipher vault shared
+by all application windows. The default is a user-chosen master password. Saving
+credentials no longer depends on an Apple developer identity or Keychain
+entitlements. Application signing, notarization and operating-system installation
+trust remain separate concerns. The credential interface and current delivery
+scope are macOS only.
+
+ADR-0152 supersedes the earlier Keychain, environment-variable and AWS Profile
+credential-storage choices. Historical Keychain acceptance failures do not
+describe the new vault backend.
+
+## Using saved credentials
+
+Create or edit a Connection and select **Saved credential · local vault**. Save
+opens an owner-window native secure sheet for the access key, secret key and
+optional session token and expiry. Master-password setup and unlock also use
+native secure sheets. Secret values never become WebView form state, command
+arguments or event payloads. Anonymous connections remain available and need no
+stored credentials.
+
+The first saved-credential operation offers master-password setup. A new password
+must contain at least 12 characters, fit within 1,024 UTF-8 bytes and match its
+confirmation. Use a long, unique passphrase. Prisena does not provide server-side
+password recovery. Ordinary local-file inspection does not require vault setup
+or unlock.
+
+Connections keeps a compact protection summary visible on every page. Expand
+**Protection settings** in place for locking, password changes, switching modes
+and reset. Setup/unlock or the next required recovery action stays directly
+available. Weak protection and unfinished-cleanup warnings remain visible even
+when the settings are collapsed; secret entry still uses the native secure sheet.
+
+Connection details keep Check and Edit Access visible; Rename, Revoke Previous
+Revisions and Delete live in **Connection actions**. Each saved path keeps its
+Open action visible, with Check/Edit/Forget in **Mounted path actions**. Refresh
+and portable settings share **Connections actions**. Technical Revision details
+are collapsed by default. These are presentation changes, not new windows or
+changes to credential/task lifetime.
+
+The protection states provide the following operations:
+
+| State | Meaning and available actions |
+| --- | --- |
+| Vault not set up | Set up protection; master password is the default. |
+| Master password · protected, unlocked | Change password, use the public default key, or lock new credential use. |
+| Master password · protected, locked | Unlock or explicitly reset the vault. |
+| Default key · weak protection | Enable a master password or reset the vault. No security lock is offered. |
+| Protection change · cleanup required | An old copy remains; complete cleanup before claiming the protection change is complete. Unlock first if necessary. |
+| Protection status unavailable | Preserve the existing files and investigate the failure; do not silently create another vault over them. |
+
+The compact macOS presentation was rechecked on 2026-09-22: 36 focused
+Connections/vault/event tests and the production build pass. Light/dark
+1280 × 720 Browser Mock checks cover persistent weak-mode warnings, menus,
+inline path edit/forget confirmation, Escape focus return and sidebar overflow.
+A rebuilt isolated macOS application additionally verifies the collapsed status,
+inline protection disclosure, connection menu keyboard navigation and focus on
+the destination heading. Credential storage and task semantics are unchanged.
+
+## Skipping the master password
+
+The native setup sheet offers **Skip: use default key**, followed by a separate
+risk confirmation. This selects a fixed key published with the source code, the
+same across installations. No machine-specific key file needs to survive a
+reinstall. The credential database and its selection metadata still need to be
+preserved; reinstalling cannot recover deleted database files.
+
+This mode is SQLCipher ciphertext, **not plaintext**, but it does not protect
+against theft of the database. Anyone who obtains the credential database can
+use the public key to decrypt and steal its credentials. Connections continuously
+labels the mode **Default key · weak protection** and displays that warning.
+The application never falls back to this mode after a wrong password, damaged
+file or failed unlock.
+
+## Locking and changing protection
+
+An unlocked master-password vault remains available for the current process
+until manual lock or exit. There is no inactivity timer. Restart requires the
+master password again when a new operation needs saved credentials. Public-key
+mode opens automatically.
+
+Locking stops subsequent credential acquisition. It does not interrupt already
+running tasks, revoke their Connection Revisions, recall credentials already
+issued to a Worker or promise that all existing credential bytes are erased.
+Password changes, mode changes and reset follow the same non-disruptive rule.
+Tasks that have not acquired credentials yet must obey the current vault state.
+
+Changing the master password requires the current password. Switching from a
+master password to the public key requires the current password and explicit
+risk confirmation. Enabling a master password from public-key mode asks for a
+new password and confirmation. Changes create and verify a replacement encrypted
+database before publishing it; they do not use in-place `PRAGMA rekey`.
+
+The old database is cleaned up only after the new selection is committed. A
+cleanup failure is visible as `cleanupRequired`; the UI withholds its completed
+protection label and provides **Retry old-copy cleanup** when unlocked. Removing
+an old working copy does not erase user backups, snapshots or previously stolen
+copies. Those retain their original password or public-key protection.
+
+## Forgotten password and reset
+
+**Reset credential vault…** presents a native confirmation. It archives the old
+ciphertext and then creates a fresh vault using the selected protection mode.
+The old password is not recovered. Connection names, endpoints and mounted paths
+remain, but saved credentials must be entered again. Canceling before the reset
+commits retains the current vault.
+
+Archived public-key databases remain decryptable with the public key. Archived
+master-password databases still require their original password. Preserve files
+when an error reports unavailable storage, uncertain commit or invalid data;
+reset is not an automatic corruption-recovery fallback.
+
+## Storage and runtime contract
+
+The `prisena-credential-vault` crate owns encrypted records, exclusive filesystem
+ownership and publication. The Tauri adapter owns native prompts, application-wide
+serialization and the safe status projection. ConnectionAuthority continues to
+own exact Credential Bindings, credential staging, settings commit compensation
+and deferred Binding cleanup. Already-issued credential Generations remain
+independent of the vault connection.
+
+The vault lives in the application's configuration directory under
+`credential-vault/`:
+
+| File | Purpose |
+| --- | --- |
+| `owner.lock` | One process owns the vault for its lifetime. |
+| `current.json` | Bounded non-secret selection metadata: format version, mode and random database identity. |
+| `database-<identity>.sqlite3` | SQLCipher-encrypted credential records and authenticated metadata. |
+| `archive-…` | Ciphertext retained by an explicit reset. |
+
+The current implementation pins SQLCipher Community **4.19.0**, OpenSSL **3.6.3**
+and rusqlite **0.40.2**. Runtime validation rejects a different engine/provider,
+inactive encryption, unexpected schema and failed integrity checks. Parameters
+remain the pinned SQLCipher defaults, verified by the isolated proof. Passwords
+are passed through the native key API, not interpolated SQL. Temporary storage
+is memory-only; rollback journal mode is `DELETE` with `synchronous=FULL`, and
+WAL/SHM sidecars are outside the admitted format.
+
+The native `libsqlite3-sys` adapter is maintained in the public
+[prisena/rusqlite fork](https://github.com/prisena/rusqlite/tree/c78cf9e63d8a0d53fd97c79446fcc4923a2f4f4a).
+The root Cargo patch and lockfile pin that exact commit; rusqlite remains the
+published 0.40.2 crate. Cargo fetches the source and builds it locally, without
+a system SQLite or Homebrew fallback. The fork owns source provenance, license
+notices, reproducible amalgamation generation and an independent native test
+consumer. Updating the pin requires the application's credential-vault and
+native integration gates. This replaces the in-tree source copy without
+changing the vault format or encryption policy.
+
+The vault bounds credential records to 4,096, each payload to 64 KiB and metadata
+to 2 KiB. macOS filesystem checks require private owner permissions, reject
+symlinks and validate held-file identity. Publication stages a new private file,
+verifies it, synchronizes it and atomically replaces the selector. An uncertain
+post-publication durability failure freezes the owner pending reopen. The
+selector is checked against metadata inside the authenticated database before
+it authorizes old-copy cleanup.
+
+Commands `get_credential_vault` and `manage_credential_vault` expose only action
+names and `{ state, mode, cleanupRequired }`. The application-wide
+`prisena://credential-vault/changed` event carries the non-secret projection and an `invalidateChecks` flag;
+each window rereads native state. Browser Mock simulates these controls without
+collecting passwords, creating credentials or proving cryptographic behavior.
+
+## Existing installations
+
+Settings schema v4 admits only `vaultStatic` and `anonymous`. Older supported
+settings retain their non-secret Connections, Mounts and preferences. Previous
+Keychain, environment-only and named Profile connections become vault-backed
+connections with fresh Credential Binding identities but no saved vault records,
+and require credential re-entry.
+Anonymous connections stay anonymous. No legacy credential resolver is used.
+
+This migration does not read, import or delete existing Keychain secrets, modify
+external AWS configuration or consume environment credentials. Old-backend
+cleanup obligations are retired; new cleanup obligations name vault Bindings.
+Portable settings exports contain no credential bytes, and imported saved
+connections require credentials to be explicitly rebound.
+
+## Acceptance evidence
+
+Verified on 2026-09-22:
+
+- The credential crate passes 23 tests and all-target Clippy with warnings denied.
+  Cases include authenticated manifest/cleanup policy, interrupted publication,
+  wrong-password preservation, both protection transitions, reset archives and
+  soft lock preserving already issued bytes.
+- The exact core modules and authority/settings contracts pass 107 tests through
+  `spikes/credential-authority-gate`, including v1-v3 retirement and prepared
+  native handoff/OCC revalidation before secret staging.
+- The Tauri host passes 31 native unit/contract tests, including the actual
+  SQLCipher adapter behind ConnectionAuthority and the lifecycle presentation
+  lock. Host Clippy, rustfmt and the production frontend build pass.
+- The full frontend suite passes 1,914 tests. Later native-smoke discoveries
+  received 35 focused tests: missing credentials no longer report successful
+  construction, and a late automatic-unlock event cannot erase the triggering
+  Check result. Managed lock/reset still invalidate previous check presentation.
+- The host dependency graph passes for arm64 and x86_64 macOS, with the credential
+  engine kept out of format/Worker composition. This is graph validation, not an
+  x86_64 execution test.
+
+A separately identified ad-hoc debug application, `app.prisena.vault-check-final.52e9`,
+was built from the application host and production frontend for native AppKit /
+WKWebView testing on macOS arm64. It used only synthetic credentials in its own
+configuration directory; it did not read production credentials or contact an S3
+service. The native pass exercised:
+
+- first-use setup, the default master-password choice and explicit skip warning;
+- native secure S3 input, durable save, and a local configuration/credential read;
+- default-key to master-password and master-password to default-key transitions,
+  including current-password input and the separate public-key risk confirmation;
+- master mode surviving process exit/restart in the locked state, incorrect
+  password rejection, then successful unlock;
+- soft lock and the explicit-use unlock prompt, including cancellation;
+- reset confirmation, old ciphertext archive, retained connection configuration
+  and the missing-credential state requiring re-entry.
+
+Filesystem inspection of the isolated native fixture found one current database
+and one reset archive, owner-only vault directory permissions and no synthetic
+credential/master-password plaintext in any of its seven files. The ordinary
+mode switch removed its obsolete weak database before reporting protection.
+The executable was ad-hoc signed with no TeamIdentifier. This demonstrates the
+native credential path without an Apple developer identity; it is not a signed
+or notarized distribution claim.
+The safe [native acceptance receipt](research/credential-vault-native-acceptance-20260922.json)
+records the executable identity and tested scope. Synthetic application state was
+moved out of the user's Application Support directory into the ignored worktree
+scratch area after the run.
+
+The 1280 × 720 light/dark Browser Mock smoke also exercised the controls and
+native-entry guidance with no horizontal sidebar overflow or console errors.
+Browser Mock remains presentation evidence. In-flight task continuity is covered
+by the native/core ownership tests, not a real remote-service long-running Job in
+this smoke. No Windows runtime, full cross-platform build matrix, power-loss
+hardware test, complete security audit or distribution acceptance is claimed.
+
+See [ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md),
+the [vault module](../crates/prisena-credential-vault/README.md) and the
+[SQLCipher proof](../spikes/sqlcipher-credential-vault/README.md).

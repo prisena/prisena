@@ -55,6 +55,8 @@ import {
   normalizeConnectionAvailability,
   normalizeConnectionMutationOutcome,
   normalizeConnectionRegistryRuntime,
+  normalizeCredentialVault,
+  normalizeCredentialVaultOutcome,
   normalizeEntryAvailability,
   normalizeFormatPreview,
   normalizePaimonRowsPreview,
@@ -147,6 +149,8 @@ import {
   browserBucketCursors,
   browserConnectionMutation,
   browserConnectionRegistry,
+  getBrowserCredentialVault,
+  manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
   browserIcebergSession,
   browserPaimonSession,
@@ -250,6 +254,9 @@ import type {
   ConnectionMutation,
   ConnectionMutationOutcome,
   ConnectionRegistryRuntime,
+  CredentialVaultProjection,
+  CredentialVaultAction,
+  CredentialVaultOutcome,
   ConnectionRevocationRequest,
   ConnectionRevocationResponse,
   MountedRootCheckRequest,
@@ -452,6 +459,18 @@ export const inspectorApi = {
     return native.getWindowWorkspaceRoot();
   },
 
+  async getCredentialVault(): Promise<CredentialVaultProjection> {
+    if (!isTauri()) return mockDelay(getBrowserCredentialVault(), 100);
+    return normalizeCredentialVault(await invoke<unknown>("get_credential_vault"));
+  },
+
+  async manageCredentialVault(action: CredentialVaultAction): Promise<CredentialVaultOutcome> {
+    if (!isTauri()) return mockDelay(manageBrowserCredentialVault(action), 120);
+    return normalizeCredentialVaultOutcome(
+      await invoke<unknown>("manage_credential_vault", { action }),
+    );
+  },
+
   async getConnectionRegistry(): Promise<ConnectionRegistryRuntime> {
     if (!isTauri()) {
       return mockDelay({
@@ -520,7 +539,7 @@ export const inspectorApi = {
             current.connectionDeletionTombstoneCount + current.connections.length,
           credentialCleanupTombstoneCount:
             current.credentialCleanupTombstoneCount + current.connections.filter(
-              (connection) => connection.credentialSource.kind === "keychainStatic",
+              (connection) => connection.credentialSource.kind === "vaultStatic",
             ).length,
         });
       }
