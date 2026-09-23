@@ -945,6 +945,7 @@ describe("Format function operation admission", () => {
         0,
         50,
         undefined,
+        "preview-1",
       ]]);
       expect(getSessionTabState(harness.state, "session-io")?.preview)
         .toMatchObject({ loading: false, error: null, data: preview });

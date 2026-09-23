@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import { useI18n } from "../../i18n";
 import { inspectionPreviewScopeForRoute } from "../../workbench/previewScope";
 import { DataInlinePreview, openPreviewRowGroup } from "../parquet/ParquetPageViews";
@@ -29,6 +31,11 @@ export function PreviewToolView() {
   const formatCapabilities = session?.data.overview?.worker
     ? globalCapabilities.forProvider(session.data.overview.worker) : globalCapabilities;
   const context = projectActivePreviewContext(session, formatCapabilities);
+  const previewRenderKey = session?.data.targetKind === "parquetFile"
+    && context && !context.preview.loading && context.preview.data !== null
+    ? context.preview.requestId : undefined;
+  useLayoutEffect(() => previewRenderKey
+    ? pluginRenderPerformance.committed(previewRenderKey) : undefined, [previewRenderKey]);
   const previewScope = session?.tab.kind === "file"
     ? inspectionPreviewScopeForRoute(session.route)
     : null;

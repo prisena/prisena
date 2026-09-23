@@ -171,6 +171,8 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       input.scope,
       input.offset,
       input.limit,
+      undefined,
+      input.diagnosticAttemptId,
     );
   },
   projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
