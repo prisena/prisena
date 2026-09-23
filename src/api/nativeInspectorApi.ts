@@ -365,6 +365,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   const openings = new Map<string, OpeningRecord>();
   const queries = new Map<string, QueryRecord>();
   let querySequence = 0;
+  let previewPerformanceSequence = 0;
   const sessions = new Map<string, SessionRecord>();
   const workspaces = new Map<string, WorkspaceCache>();
   const pickedDirectories = new Map<string, GenerationDirectory>();
@@ -446,19 +447,24 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     functionId: string,
     payload: unknown,
     decode: (value: unknown) => T,
+    performanceContext?: PluginPerformanceContext,
   ): Promise<T> {
-    const impl = implementation(functionId, owner.worker);
-    if (impl.class === "retainedProjection") {
-      return decode(await projectRetainedFormatEvidence(impl.operationKey, owner.handle, payload, transport));
+    try {
+      const impl = implementation(functionId, owner.worker);
+      if (impl.class === "retainedProjection") {
+        return decode(await projectRetainedFormatEvidence(impl.operationKey, owner.handle, payload, transport));
+      }
+      if (impl.class !== "liveRead") {
+        throw new Error(`${functionId} is not a Session read`);
+      }
+      const outcome = await runFormatJob(
+        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle }, payload, transport),
+        { transport, wait, performance: performanceContext },
+      );
+      return (await claimFormatJobResult(outcome.jobId, (value) => decode(value), transport, performanceContext)).value;
+    } finally {
+      if (performanceContext) void flushNativePluginPerformance(transport);
     }
-    if (impl.class !== "liveRead") {
-      throw new Error(`${functionId} is not a Session read`);
-    }
-    const outcome = await runFormatJob(
-      () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle }, payload, transport),
-      { transport, wait },
-    );
-    return (await claimFormatJobResult(outcome.jobId, (value) => decode(value), transport)).value;
   }
 
   /** The Function that reads one physical subject: the Session's own format, or a member's. */
@@ -489,10 +495,12 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     standalonePayload: unknown,
     memberPayload: unknown,
     decode: (value: unknown) => T,
+    performanceContext?: PluginPerformanceContext,
   ): Promise<T> {
     const owner = session(sessionId);
     const subject = subjectFunction(owner, child, fileReference === undefined ? standaloneOperation : operation, fileReference);
-    return read(owner, subject.functionId, subject.member ? memberPayload : standalonePayload, decode);
+    return read(owner, subject.functionId, subject.member ? memberPayload : standalonePayload,
+      decode, performanceContext);
   }
 
   function parquetDecoders(sessionId: string, fileReference?: string) {
@@ -564,8 +572,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     origin: SourceOrigin = { kind: "local" },
     openedFrom: { rootId: string; entryId: string } | null = null,
   ): Promise<FileOverview> {
+    let performanceContext: PluginPerformanceContext | undefined;
     try {
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
+      if (formatId === "parquet") {
+        performanceContext = enabledPluginPerformanceContext(
+          "open", impl.workerGroupId, opening.openRequestId,
+        );
+      }
       const frontend = dependencies.capabilities().forProvider(impl)
         .frontendModule(TARGET_KIND_BY_FORMAT[formatId]);
       const pluginOpen = frontend.pluginContributions?.open.decode;
@@ -589,6 +603,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         {
           transport,
           wait,
+          performance: performanceContext,
           onJob: (jobId, submissionSequence) => {
             opening.jobId = jobId;
             opening.submissionSequence = submissionSequence;
@@ -609,6 +624,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         outcome.jobId,
         (payload) => decodeOpenResult(formatId, payload, origin, decodeOverview),
         transport,
+        performanceContext,
       );
       const attachment = claimed.receipt.attachment;
       if (attachment === undefined) {
@@ -638,7 +654,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       opening.status = "succeeded";
       return overview;
     } catch (error) {
-      settleOpening(opening, error);
+      return settleOpening(opening, error);
+    } finally {
+      if (performanceContext) void flushNativePluginPerformance(transport);
     }
   }
 
@@ -1295,6 +1313,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       validateParquetPreviewScope(scope);
       requiredNonNegativeInteger(offset, "requested preview offset");
       const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "requested preview limit");
+      const owner = session(sessionId);
+      const performanceContext = fileReference === undefined
+        ? enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
+          `preview-read-${++previewPerformanceSequence}`)
+        : undefined;
       return readSubject(sessionId, "parquet", "preview", "preview", fileReference,
         { scope, offset, limit: effectiveLimit },
         { fileReference, scope, offset, limit: effectiveLimit },
@@ -1304,7 +1327,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             .frontendModule("parquetFile").pluginContributions?.dataPreview;
           if (!contribution) throw new Error("This plugin does not provide data Preview");
           return contribution.decode(value, offset, effectiveLimit, scope, false);
-        });
+        }, performanceContext);
     },
 
     // ----- ORC ---------------------------------------------------------------
