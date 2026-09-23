@@ -39,6 +39,8 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
 | `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
 | `renderProbeExpired` | Bounded probe ended before a visible frame opportunity; a fixed safe code distinguishes timeout, route change, unavailable frame API, rejected publication and capacity eviction |
+| `feedbackCommit` | Accepted Query start through its actual File-Tab-owned loading page's React layout effect |
+| `firstFeedbackFrame` | Accepted Query start through a second visible animation-frame callback while that loading page remains mounted |
 | `frameApiSupport` | At one opt-in Job start, records whether this WebView advertises animation frames and the Long Task entry type; it does not claim any Long Task was observed |
 | `frameGapMax` | Largest local animation-frame callback interval from Job dispatch through the terminal reading, with callback count; hidden, unsupported and no-frame cases are failed observations, not zero delay |
 
@@ -126,6 +128,13 @@ waiting ten seconds expires the probe rather than inventing a paint time. A
 best-effort native flush follows the frame or expiry and cannot alter File,
 Preview or Run publication. These observations use only WebView monotonic durations and
 do not imply a direct screen-pixel or compositor timestamp.
+
+An accepted Query separately arms a `feedback:<attemptId>` probe before
+`run/started`. Its actual loading page records `feedbackCommit` and
+`firstFeedbackFrame`; the immutable Run result keeps its distinct Job-keyed
+render probe. If an admission is refused or a fast result replaces the loading
+page before a frame, the feedback probe expires with a fixed reason instead
+of inventing visible feedback. Neither probe retains SQL or result values.
 
 ## Native opt-in and export
 
@@ -366,3 +375,40 @@ observed *during these Jobs*. They do not prove smooth input feedback or
 first painted pixels. P02 still needs associated WebContent and reliable
 resource peaks, first-feedback/interaction timing, cancellation feedback and
 drain, and a controlled opt-in instrumentation overhead comparison.
+
+## Native Query loading feedback, 2026-09-24
+
+The default Parquet-only development app passed `prisena:verify` with receipt
+`e71768c03aa9d7c0894a464a03596f9273ea109604f6d708aae7c4e95d1fd4c4`.
+On the same wide fixture and M4 Pro/macOS 27.0 machine, one File Session ran
+21 sequential `COUNT(*)`/`SUM(c000)` Queries. Each new immutable Run was
+confirmed and closed before the next Query. The
+[raw UI timings](parquet-plugin-p02-20260924/query-feedback-ui-samples.json)
+and [594 sanitized phase records](parquet-plugin-p02-20260924/query-feedback-stages.csv)
+contain no source path, SQL text, data value or opaque Job identity.
+
+All 21 attempts committed the real File-Tab loading page and reached a
+visible second frame callback before their terminal Job reading, then
+committed the final Run and reached its separate frame callback. No feedback
+or result probe expired. The first loading status remains an actual
+plugin-owned pending view with Host-owned cancellation; the probe measures
+its React commit and frame opportunity, not a pixel capture.
+
+| WebView-local phase or AX endpoint | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| First Query → loading page commit | 1 | 7 | 7 |
+| First Query → loading page frame opportunity | 1 | 41 | 41 |
+| Warm Query → loading page commit | 20 | 3 | 4 |
+| Warm Query → loading page frame opportunity | 20 | 34 | 38 |
+| Warm Query → terminal Job reading | 20 | 164 | 166 |
+| Warm Query → committed final Run | 20 | 179 | 183 |
+| Warm Query → final Run frame opportunity | 20 | 202 | 207 |
+| Warm Query click → AX-confirmed Run | 20 | 1,433 | 1,438 |
+
+The loading frame preceded the final Run frame in every observed attempt;
+this establishes a real opportunity for interim feedback on this fixture.
+One cold/first Query has no meaningful tail estimate. AX time includes
+automation delivery and traversal, and neither animation-frame callback is
+an exact compositor presentation timestamp. Open and Preview first-feedback
+timing, cancellation control-to-drain, associated WebContent and resource
+peaks, and a controlled trace-overhead comparison remain P02 work.
