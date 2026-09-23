@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  inspectPluginImportBoundaries,
+  staticModuleSpecifiers,
+} from './check-plugin-import-boundaries.mjs';
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'prisena-plugin-imports-'));
+  function write(path, content) {
+    const target = join(root, path);
+    mkdirSync(join(target, '..'), { recursive: true });
+    writeFileSync(target, content);
+  }
+  function plugin(id, entry, capabilities) {
+    write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
+      schemaVersion: 'prisena-format-plugin-source-v2', id,
+      frontend: { entry }, frontendCapabilities: { entry: capabilities },
+    }));
+  }
+  write('src/formats/frontend/types.ts', 'export type Context = string;\n');
+  for (const name of ['workspaceState', 'workspaceReducer', 'useWorkspaceReducer']) {
+    write(`src/workbench/${name}.ts`, 'export type Existing = string;\n');
+  }
+  plugin('parquet', 'src/formats/frontend/parquet.ts', 'src/formats/frontend/parquetCapabilities.ts');
+  write('src/formats/frontend/parquet.ts', 'export const frontend = {};\n');
+  write('src/formats/frontend/parquetCapabilities.ts', 'export const capabilities = {};\n');
+  plugin('second', 'src/formats/frontend/second.ts', 'src/formats/frontend/secondCapabilities.ts');
+  write('src/formats/frontend/second.ts', 'export const frontend = {};\n');
+  write('src/formats/frontend/secondCapabilities.ts', 'export const capabilities = {};\n');
+  return { root, write, plugin, close: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('finds type-only aliases, re-exports and literal dynamic imports', () => {
+  assert.deepEqual(staticModuleSpecifiers(`
+    import type { Existing as Alias } from '../../workbench/useWorkspaceReducer.js';
+    export { Existing as Other } from '@/workbench/workspaceState';
+    const helper = import('./secondHelper');
+  `), [
+    '../../workbench/useWorkspaceReducer.js',
+    '@/workbench/workspaceState',
+    './secondHelper',
+  ]);
+});
+
+test('a new complete plugin cannot import global state through aliases or a local helper', () => {
+  const f = fixture();
+  try {
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+    f.write('src/formats/frontend/second.ts', `
+      import type { Existing as Alias } from '../../workbench/useWorkspaceReducer.js';
+      export { Existing as Other } from '@/workbench/workspaceState';
+      const helper = import('./secondHelper');
+    `);
+    f.write('src/formats/frontend/secondHelper.ts',
+      'export { Existing } from "src/workbench/workspaceReducer";\n');
+    const issues = inspectPluginImportBoundaries(f.root);
+    assert.equal(issues.length, 3);
+    assert(issues.some(issue => issue.includes('second.ts imports global src/workbench/useWorkspaceReducer.ts')));
+    assert(issues.some(issue => issue.includes('second.ts imports global src/workbench/workspaceState.ts')));
+    assert(issues.some(issue => issue.includes('secondHelper.ts imports global src/workbench/workspaceReducer.ts')));
+  } finally {
+    f.close();
+  }
+});
+
+test('another plugin cannot take the default plugin private frontend', () => {
+  const f = fixture();
+  try {
+    f.write('src/formats/frontend/second.ts',
+      'export { frontend } from "./parquet";\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes("second.ts imports parquet's private src/formats/frontend/parquet.ts")));
+  } finally {
+    f.close();
+  }
+});
+
+test('a complete plugin cannot import a legacy format implementation', () => {
+  const f = fixture();
+  try {
+    f.write('src/formats/frontend/avro.ts', 'export const frontend = {};\n');
+    f.write('src/formats/frontend/second.ts',
+      'export { frontend } from "./avro";\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes("second.ts imports another format's private src/formats/frontend/avro.ts")));
+  } finally {
+    f.close();
+  }
+});
+
+test('plugin-owned components are checked and foreign components are refused', () => {
+  const f = fixture();
+  try {
+    f.write('src/formats/frontend/second.ts',
+      'export { Widget } from "../../components/second/Widget";\n');
+    f.write('src/components/second/style.css', '.widget { display: block; }\n');
+    f.write('src/components/second/Widget.tsx',
+      'import "./style.css"; export const Widget = 1;\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+    f.write('src/components/second/Widget.tsx',
+      'import type { Existing } from "../../workbench/workspaceState"; export const Widget = 1;\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes('src/components/second/Widget.tsx imports global src/workbench/workspaceState.ts')));
+
+    f.write('src/formats/frontend/second.ts',
+      'export { Widget } from "../../components/foreign/Widget";\n');
+    f.write('src/components/foreign/Widget.tsx', 'export const Widget = 1;\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes('second.ts imports unowned component src/components/foreign/Widget.tsx')));
+  } finally {
+    f.close();
+  }
+});
+
+test('a new plugin cannot sidestep its scoped context through raw APIs or Workbench modules', () => {
+  const f = fixture();
+  try {
+    f.write('src/api/index.ts', 'export const inspectorApi = {};\n');
+    f.write('src/workbench/internalReader.ts', 'export const read = () => null;\n');
+    f.write('src/formats/frontend/second.ts', `
+      import { inspectorApi } from '../../api';
+      import { read } from '../../workbench/internalReader';
+      export const frontend = { inspectorApi, read };
+    `);
+    const issues = inspectPluginImportBoundaries(f.root);
+    assert(issues.some(issue => issue.includes('second.ts imports raw native API src/api/index.ts')));
+    assert(issues.some(issue => issue.includes('second.ts imports unscoped Workbench src/workbench/internalReader.ts')));
+  } finally {
+    f.close();
+  }
+});
+
+test('the named Open-only legacy alias does not permit a new global state import', () => {
+  const f = fixture();
+  try {
+    f.plugin('parquet-basic', 'src/formats/frontend/parquetBasic.ts',
+      'src/formats/frontend/parquetBasicCapabilities.ts');
+    f.write('src/formats/frontend/parquetBasic.ts',
+      'export { frontend } from "./parquet";\n');
+    f.write('src/formats/frontend/parquetBasicCapabilities.ts',
+      'export const capabilities = {};\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+    f.write('src/formats/frontend/parquetBasic.ts', `
+      export { frontend } from './parquet';
+      import type { Existing } from '../../workbench/workspaceState';
+    `);
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes('parquetBasic.ts imports global src/workbench/workspaceState.ts')));
+  } finally {
+    f.close();
+  }
+});

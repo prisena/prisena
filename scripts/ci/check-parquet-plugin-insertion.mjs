@@ -118,6 +118,7 @@ try {
   addProbe();
   run('bun', ['run', 'format-plugins:write']);
   run('bun', ['run', 'format-plugins:check']);
+  run('bun', ['run', 'plugin-imports:check']);
   run('bun', ['run', 'typecheck']);
   const changed = run('git', ['status', '--porcelain', '-uall']).trimEnd().split('\n')
     .filter(Boolean).map(line => line.slice(3));
@@ -155,6 +156,7 @@ try {
   for (const path of probeFiles) rmSync(join(checkout, path), { recursive: true, force: true });
   run('bun', ['run', 'format-plugins:write']);
   run('bun', ['run', 'format-plugins:check']);
+  run('bun', ['run', 'plugin-imports:check']);
   assert.equal(run('git', ['status', '--porcelain', '-uall']).trim(), '',
     'removing the plugin did not restore all generated and hand-written source');
   run(vite, ['build', '--outDir', '.scratch/extension-removed']);
