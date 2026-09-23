@@ -818,6 +818,7 @@ async fn dispatch_format_query<R: Runtime>(
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatQueryCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
+    let diagnostic_started = crate::plugin_performance::started();
     let workbench = state.workbench(window.label())?;
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
@@ -866,6 +867,14 @@ async fn dispatch_format_query<R: Runtime>(
     .await
     .map_err(|_| "formatPluginQueryDispatchFailed".to_owned())?
     .map_err(command_error)?;
+    crate::plugin_performance::observe(
+        diagnostic_started,
+        "query",
+        "nativeDispatch",
+        response.job_id.as_deref(),
+        None,
+        "observed",
+    );
     Ok(response)
 }
 
@@ -952,7 +961,9 @@ async fn poll_format_job<R: Runtime>(
         .map_err(|_| "formatPluginCredentialSupplyFailed".to_owned())?
         .map_err(command_error)?;
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let diagnostic_started = crate::plugin_performance::started();
+    let diagnostic_job_id = request.job_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         workbench
             .poll_job(&request.job_id)
             .map_err(command_error)?
@@ -960,7 +971,16 @@ async fn poll_format_job<R: Runtime>(
             .transpose()
     })
     .await
-    .map_err(|_| "formatPluginPollFailed".to_owned())?
+    .map_err(|_| "formatPluginPollFailed".to_owned())?;
+    crate::plugin_performance::observe(
+        diagnostic_started,
+        "job",
+        "nativePoll",
+        Some(&diagnostic_job_id),
+        None,
+        if result.is_ok() { "observed" } else { "failed" },
+    );
+    result
 }
 
 #[tauri::command]
@@ -970,11 +990,21 @@ async fn cancel_format_job<R: Runtime>(
     request: FormatJobIdRequest,
 ) -> Result<FormatJobAckResponse, String> {
     let workbench = state.workbench(window.label())?;
+    let diagnostic_started = crate::plugin_performance::started();
+    let diagnostic_job_id = request.job_id.clone();
     let disposition =
         tauri::async_runtime::spawn_blocking(move || workbench.cancel_job(&request.job_id))
             .await
             .map_err(|_| "formatPluginCancelFailed".to_owned())?
             .map_err(command_error)?;
+    crate::plugin_performance::observe(
+        diagnostic_started,
+        "job",
+        "nativeCancel",
+        Some(&diagnostic_job_id),
+        None,
+        "observed",
+    );
     Ok(FormatJobAckResponse {
         disposition: ack_disposition_name(disposition),
         attachment: None,
@@ -989,7 +1019,9 @@ async fn fetch_format_job_result<R: Runtime>(
     request: FormatJobIdRequest,
 ) -> Result<Option<FormatJobResultResponse>, String> {
     let workbench = state.workbench(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let diagnostic_started = crate::plugin_performance::started();
+    let diagnostic_job_id = request.job_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let Some(result) = workbench
             .fetch_result(&request.job_id)
             .map_err(command_error)?
@@ -1022,7 +1054,24 @@ async fn fetch_format_job_result<R: Runtime>(
         }))
     })
     .await
-    .map_err(|_| "formatPluginFetchFailed".to_owned())?
+    .map_err(|_| "formatPluginFetchFailed".to_owned())?;
+    let bytes = result
+        .as_ref()
+        .ok()
+        .and_then(|value: &Option<FormatJobResultResponse>| {
+            value
+                .as_ref()
+                .map(|response| response.private_payload_json.len() as u64)
+        });
+    crate::plugin_performance::observe(
+        diagnostic_started,
+        "job",
+        "nativeFetch",
+        Some(&diagnostic_job_id),
+        bytes,
+        if result.is_ok() { "observed" } else { "failed" },
+    );
+    result
 }
 
 #[tauri::command]
@@ -2196,6 +2245,8 @@ pub fn run() {
             let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
                 Box::new(tauri::generate_handler![
                     format_plugin_runtime::get_format_plugin_startup,
+                    crate::plugin_performance::plugin_performance_mode,
+                    crate::plugin_performance::submit_plugin_performance_snapshot,
                     format_plugin_runtime::read_format_capability_directory,
                     format_plugin_runtime::retry_format_capability_entry,
                     dispatch_format_operation,

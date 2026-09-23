@@ -16,6 +16,7 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
+import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
   normalizeIcebergPage,
@@ -435,6 +436,7 @@ function browserQuickLookAccount(
  * bound by the realm's bootstrap; the Browser Mock never reaches it.
  */
 const native = createNativeInspectorApi({ capabilities: boundNativeFormatCapabilities });
+if (isTauri()) void startNativePluginPerformance();
 const browserQueries = new Map<string, { attemptId: string; cancel(): void }>();
 
 const disabledGeneratorApi: GeneratorApi = {

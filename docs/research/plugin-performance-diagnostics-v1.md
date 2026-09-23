@@ -1,8 +1,8 @@
-# Plugin performance diagnostics V1: WebView Query slice
+# Plugin performance diagnostics V1: WebView and native Host slices
 
-**Status:** P02 implementation slice, 2026-09-23. This is a safe, opt-in
-WebView timing contract and Query-path probe. It is not the P02 native baseline
-or a release performance acceptance report. Track the complete task in
+**Status:** P02 implementation slices, 2026-09-24. This is a safe, opt-in
+WebView Query and native Host timing contract. It is not the P02 native
+baseline or a release performance acceptance report. Track the complete task in
 [#425](https://github.com/prisena/prisena/issues/425) and the
 [execution plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
 
@@ -18,7 +18,8 @@ accepted fields so its caller cannot rewrite an earlier observation. A dropped
 counter exposes ring-buffer truncation.
 
 The V1 source contract permits `webview`, `nativeHost` and `worker` realm
-labels. Only the WebView produces events in this slice. All `durationMs`
+labels. The WebView and native Host now produce events; Worker-internal timing
+is not yet recorded. All `durationMs`
 values are measured within one realm from its monotonic clock; absolute
 timestamps from different processes must not be subtracted. The callback
 interface can be injected into an operation or omitted without changing its
@@ -36,10 +37,40 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `ack` | Acknowledgement round trip after successful decode |
 | `cancel` | The active Query's cancellation control round trip, separately from Job drain |
 
+The native Host additionally emits `nativeDispatch` for Query admission,
+`nativePoll` for the final poll path after credential resolution,
+`nativeFetch` for the complete Host fetch/reassembly/validation path, and
+`nativeCancel` for cancellation. These are local Host command durations and
+are not pure Worker compute or pure gRPC transfer durations. `nativeFetch`
+records the admitted private result's byte count; this is payload size, not
+HTTP/2 wire bytes. Native records include a validated public Job handle when
+one is available.
+
 The actual `runQuery` path passes a context only when the local log was
 explicitly enabled. Without a context, the stage helper neither samples the
 clock nor retains a record. Existing `QueryResult.durationMs` still stops
 before Fetch/decode/ack; it has not been redefined as end-to-end latency.
+
+## Native opt-in and export
+
+The native process enables tracing only when it starts with
+`PRISENA_TRACE_PLUGIN_PERF` in its environment. It prints prefixed JSON lines
+to inherited stderr, so a local developer can redirect that process's stderr
+into a protected task-owned report. No diagnostic file path or authority is
+accepted from the WebView. The native producer and WebView snapshot share a
+2,048-line process cap; reaching it emits one `truncated` marker. The WebView
+snapshot command accepts at most 2 MiB and rejects unknown fields, wrong
+realm, invalid identifiers, excessive counts and source/SQL/payload text
+before reserializing any line. A rejected batch prints none of the caller's
+text.
+
+The ordinary native frontend reads the mode once during bootstrap. After a
+Query settles, it sends the local bounded snapshot in a best-effort, separate
+command and clears its buffer. A failed upload does not change a Query result.
+The bootstrap mode read can race an unusually early Query, and an application
+exit before a best-effort upload finishes can omit WebView events; the eventual
+native baseline must detect incomplete samples instead of counting them as
+successful measurements.
 
 ## Verification and next slice
 
@@ -51,8 +82,8 @@ Bun tests, frontend typecheck and the production build. The main JS asset
 increased from approximately 1,764.64 kB to 1,769.16 kB before gzip; this
 is an artifact observation, not a measured latency or memory change.
 
-The next P02 PR connects an explicit native developer opt-in and safe export,
-records Host/Worker timings and actual RPC bytes, then obtains repeated native
-samples with exact build/fixture identity. It must separately identify the
-associated WebContent process, frame/interaction measurements and instrumentation
+The next P02 work must add Worker-internal execution/serialization timing and
+actual RPC wire-byte accounting, then obtain repeated native samples with
+exact build/fixture identity. It must separately identify the associated
+WebContent process, frame/interaction measurements and instrumentation
 overhead. The current record does not claim any of those missing measurements.

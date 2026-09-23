@@ -17,10 +17,11 @@ const allowedFields = new Set([
 
 export type PluginPerformanceRealm = "webview" | "nativeHost" | "worker";
 export type PluginPerformanceOperation =
-  | "open" | "metadataPreview" | "dataPreview" | "query" | "generate";
+  | "job" | "open" | "metadataPreview" | "dataPreview" | "query" | "generate";
 export type PluginPerformanceStage =
   | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
-  | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel";
+  | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
+  | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel" | "truncated";
 export type PluginPerformanceOutcome = "observed" | "failed" | "canceled";
 
 export interface PluginPerformanceRecord {
@@ -46,11 +47,12 @@ export interface PluginPerformanceSnapshot {
 
 const realms: ReadonlySet<string> = new Set(["webview", "nativeHost", "worker"]);
 const operations: ReadonlySet<string> = new Set([
-  "open", "metadataPreview", "dataPreview", "query", "generate",
+  "job", "open", "metadataPreview", "dataPreview", "query", "generate",
 ]);
 const stages: ReadonlySet<string> = new Set([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
+  "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
 ]);
 const outcomes: ReadonlySet<string> = new Set(["observed", "failed", "canceled"]);
 

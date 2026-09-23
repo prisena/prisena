@@ -152,6 +152,7 @@ import {
 } from "./formatOperation";
 import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import { enabledPluginPerformanceContext, type PluginPerformanceContext } from "./pluginPerformance";
+import { flushNativePluginPerformance } from "./pluginPerformanceNative";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import {
@@ -1754,6 +1755,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         if (error instanceof FormatJobFailure && error.state === "canceled") throw new QueryCanceledError();
         throw error;
       } finally {
+        void flushNativePluginPerformance(transport);
         active.resolveJobReady(null);
         if (queries.get(sessionId) === active) queries.delete(sessionId);
       }
