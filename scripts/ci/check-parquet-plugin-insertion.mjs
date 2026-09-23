@@ -16,8 +16,10 @@ const checkout = mkdtempSync(join(tmpdir(), 'prisena-parquet-plugin-insertion-')
 const cargoTarget = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
 
 function run(command, args, cwd = checkout, extraEnv = {}) {
+  const env = { ...process.env, CARGO_TARGET_DIR: cargoTarget, ...extraEnv };
+  if (extraEnv.CARGO_TARGET_DIR === null) delete env.CARGO_TARGET_DIR;
   const result = spawnSync(command, args, { cwd, encoding: 'utf8',
-    env: { ...process.env, CARGO_TARGET_DIR: cargoTarget, ...extraEnv },
+    env,
     maxBuffer: 32 * 1024 * 1024 });
   if (result.error || result.status !== 0) {
     throw new Error(`${command} ${args.join(' ')} failed in ${cwd}:\n${(result.stderr || result.stdout || String(result.error)).slice(-6000)}`);
@@ -117,7 +119,7 @@ try {
   run('bun', ['run', 'format-plugins:write']);
   run('bun', ['run', 'format-plugins:check']);
   run('bun', ['run', 'typecheck']);
-  const changed = run('git', ['status', '--porcelain', '-uall']).trim().split('\n')
+  const changed = run('git', ['status', '--porcelain', '-uall']).trimEnd().split('\n')
     .filter(Boolean).map(line => line.slice(3));
   assert(changed.every(path => generatedFiles.has(path) || probeFiles.some(file => path === file || path.startsWith(`${file}/`))),
     `adding a plugin edited hand-written host code: ${changed.join(', ')}`);
@@ -141,11 +143,11 @@ try {
   run('node', ['.scratch/extension-audit.mjs'], checkout,
     { PRISENA_EXTENSION_PROBE_CONFIG: join(checkout, 'build-configs/parquet-extension-probe.json') });
   const plan = run('bun', ['run', 'prisena:plan', '--', '--profile', 'dev', '--config',
-    'build-configs/parquet-extension-probe.json']);
+    'build-configs/parquet-extension-probe.json'], checkout, { CARGO_TARGET_DIR: null });
   assert(plan.includes('prisena.plugin.parquet-probe.v1'), 'native plan omitted probe process');
   if (prepare) {
     run('bun', ['run', 'prisena:prepare', '--', '--profile', 'dev', '--config',
-      'build-configs/parquet-extension-probe.json']);
+      'build-configs/parquet-extension-probe.json'], checkout, { CARGO_TARGET_DIR: null });
     assert(existsSync(join(checkout, '.scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-probe')),
       'staged native probe package is absent');
   }
@@ -162,7 +164,7 @@ try {
     'unselected and removed frontend artifacts differ');
   if (prepare) {
     run('bun', ['run', 'prisena:prepare', '--', '--profile', 'dev', '--config',
-      'build-configs/default.json']);
+      'build-configs/default.json'], checkout, { CARGO_TARGET_DIR: null });
     assert(!existsSync(join(checkout, '.scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-probe')),
       'removed native probe package remained staged');
   }
