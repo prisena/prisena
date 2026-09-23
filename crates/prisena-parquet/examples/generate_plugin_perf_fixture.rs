@@ -8,20 +8,22 @@ use std::fs::{File, hard_link, remove_file};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use datafusion::arrow::array::{ArrayRef, Int32Array};
+use datafusion::arrow::array::{ArrayRef, Int32Array, Int64Array};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::parquet::arrow::ArrowWriter;
 use datafusion::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use datafusion::parquet::basic::Compression;
 use datafusion::parquet::file::properties::{EnabledStatistics, WriterProperties};
+use datafusion::prelude::{ParquetReadOptions, SessionContext};
 
 const ROW_GROUPS: usize = 96;
 const COLUMNS: usize = 128;
 const ROWS_PER_GROUP: usize = 1_000;
 const PAGE_ROWS: usize = 128;
 
-fn main() -> Result<(), Box<dyn Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
     let output = PathBuf::from(
         std::env::args_os()
             .nth(1)
@@ -35,8 +37,37 @@ fn main() -> Result<(), Box<dyn Error>> {
     if output.exists() {
         return Err("output already exists".into());
     }
-    let temporary = output.with_extension(format!("parquet.tmp-{}", std::process::id()));
-    let result = create_fixture(&temporary);
+    let temporary = output.with_extension(format!("tmp-{}.parquet", std::process::id()));
+    let result = async {
+        create_fixture(&temporary)?;
+        let context = SessionContext::new();
+        context
+            .register_parquet(
+                "data",
+                temporary.to_str().ok_or("temporary path is not UTF-8")?,
+                ParquetReadOptions::default(),
+            )
+            .await?;
+        let direct = context
+            .sql("SELECT COUNT(*) AS n, SUM(c000) AS total FROM data")
+            .await?
+            .collect()
+            .await?;
+        if direct.first().is_none_or(|batch| batch.num_rows() != 1) {
+            return Err("DataFusion did not read one aggregate row".into());
+        }
+        let count = direct[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .ok_or("DataFusion returned a non-integer row count")?
+            .value(0);
+        if count != (ROW_GROUPS * ROWS_PER_GROUP) as i64 {
+            return Err("DataFusion read an incomplete fixture".into());
+        }
+        Ok::<_, Box<dyn Error>>(())
+    }
+    .await;
     if result.is_err() {
         let _ = remove_file(&temporary);
     }
@@ -66,7 +97,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "rowGroups": metadata.num_row_groups(),
             "leafColumns": metadata.file_metadata().schema_descr().num_columns(),
             "columnChunks": ROW_GROUPS * COLUMNS,
-            "pageRows": PAGE_ROWS,
+        "pageRows": PAGE_ROWS,
+        "directQueryRows": ROW_GROUPS * ROWS_PER_GROUP,
         })
     );
     Ok(())
