@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { createOpenRequestId, inspectorApi, isTauri } from "../api";
 import {
+  enabledPluginPerformanceContext,
+  observePluginPerformance,
+  pluginPerformanceNow,
+} from "../api/pluginPerformance";
+import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
+import {
   isBuiltInspectionFormat,
   type ManagedBuildFormatId,
 } from "../buildSelection";
@@ -210,7 +216,20 @@ export function useWorkspaceSources({
 
   const publishOpened = useCallback(async (action: Extract<import("./workspaceActions").InspectorWorkspaceAction, { type: "session/opened" }>) => {
     const id = action.openRequestId;
-    if (!id) return dispatch(action);
+    const publish = () => {
+      const overview = action.session.overview;
+      const context = id && overview.targetKind === "parquetFile"
+        ? enabledPluginPerformanceContext("open", overview.worker?.workerGroupId, id)
+        : undefined;
+      const startedAt = pluginPerformanceNow(context);
+      pluginRenderPerformance.arm(context, { key: overview.sessionId }, startedAt);
+      const published = dispatch(action);
+      observePluginPerformance(context, "statePublish", startedAt,
+        { outcome: published ? "observed" : "failed" });
+      if (!published) pluginRenderPerformance.expire(overview.sessionId, "publicationRejected", "failed");
+      return published;
+    };
+    if (!id) return publish();
     await pendingOpenCancellationRef.current.get(id);
     const request = workspaceRef.current.openAttempts[id];
     if (!request || request.closeRequested) {
@@ -221,14 +240,14 @@ export function useWorkspaceSources({
         return false;
       } catch (error) {
         // Retain a handle the user can close if native release failed.
-        if (request) dispatch(action);
+        if (request) publish();
         dispatch({ type: "workspace/set-error", error: errorMessage(error), category: "sessionLifecycle" });
         return false;
       }
     }
     pendingOpenCancellationRef.current.delete(id);
     unregisteredOpenCancellationRef.current.delete(id);
-    return dispatch(action);
+    return publish();
   }, [dispatch, workspaceRef]);
 
   const loadWorkspaceEntries = useCallback(async (

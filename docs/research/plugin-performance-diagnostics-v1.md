@@ -92,17 +92,20 @@ These durations are Host-local and include queueing/startup when they occur;
 they are not pure RPC transport times. Existing Worker timings and cumulative
 lane byte counters correlate by the accepted Job handle.
 
-The frontend publication probe is armed before the `run/succeeded` reducer
-transition so an immediate React commit cannot be missed. Its diagnostic-only
-map holds at most eight opaque Job identities and no Run payload or source
-authority. A Run Summary layout effect records the commit; two animation-frame
-callbacks record the first subsequent frame opportunity. It tolerates React
-StrictMode's development setup/cleanup/setup sequence without counting the
-same commit twice. Leaving the route, losing visibility or waiting ten seconds
-expires the probe rather than inventing a paint time. A best-effort native
-flush follows the frame or expiry and cannot alter Run publication. These
-observations use only WebView monotonic durations and do not imply a direct
-screen-pixel or compositor timestamp.
+The shared frontend publication probe is armed before the `run/succeeded` or
+Parquet `session/opened` reducer transition so an immediate React commit cannot
+be missed. A Query looks up its actual Job ID. An Open looks up the new Session
+ID locally but emits only its existing `openRequestId` attempt correlation;
+the Session ID is never mislabeled as a Job ID. The diagnostic-only map holds
+at most eight opaque keys and no Run payload or source authority. The actual
+Run Summary or File content layout effect records the commit; two
+animation-frame callbacks record the first subsequent frame opportunity. It
+tolerates React StrictMode's development setup/cleanup/setup sequence without
+counting the same commit twice. Leaving the route, losing visibility or
+waiting ten seconds expires the probe rather than inventing a paint time. A
+best-effort native flush follows the frame or expiry and cannot alter File or
+Run publication. These observations use only WebView monotonic durations and
+do not imply a direct screen-pixel or compositor timestamp.
 
 ## Native opt-in and export
 
@@ -144,8 +147,8 @@ packages must rebuild together under the existing exact startup identity.
 The [dated native checkpoint](parquet-plugin-p02-native-baseline-20260924.md)
 contains pre-probe samples with exact build/fixture identity. P02 must still
 identify the associated WebContent process, measure scoped frame intervals
-and meaningful resource peaks, measure Open/Preview state publication and
-first usable frames, separate cancel feedback/drain, and quantify
+and meaningful resource peaks, measure Preview state publication and first
+usable frames, separate cancel feedback/drain, and quantify
 instrumentation overhead. The pre-probe record does not claim those missing
 measurements.
 
@@ -225,3 +228,40 @@ time includes automation delivery and traversal of the wide Overview/Preview
 accessibility trees. It cannot be assigned to React render or Worker work by
 subtraction. Open/Preview state publication, first frame, associated
 WebContent resources and cancellation feedback/drain remain P02 work.
+
+## Native Parquet File publication and frame probe, 2026-09-24
+
+The default development application passed `prisena:verify` with receipt
+`68da2a529619ada2321e748fdad427b19c7ae574149f26984f8d277327279e38`.
+One cold picker Open and 20 sequential warm `Open Latest` operations used the
+same 96,000-row × 128-column fixture on the same M4 Pro/macOS 27.0 machine.
+Each extra File Tab was closed before the next Open; the original File Session
+remained live. The [raw UI timings](parquet-plugin-p02-20260924/open-render-ui-samples.json)
+and [884 sanitized phase records](parquet-plugin-p02-20260924/open-render-stages.csv)
+retain the observations without paths, SQL, data values or opaque identities.
+
+| Phase or AX endpoint | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Cold Host dispatch, including plugin startup | 1 | 546.573 | 546.573 |
+| Cold Worker adapter execution | 1 | 1,690.122 | 1,690.122 |
+| Cold WebView dispatch → terminal Job reading | 1 | 2,387 | 2,387 |
+| Cold File state publication → committed content | 1 | 25 | 25 |
+| Cold File state publication → second visible frame callback | 1 | 49 | 49 |
+| Cold picker Open → AX-confirmed File | 1 | 3,635 | 3,635 |
+| Warm Worker adapter execution | 20 | 1,571.576 | 1,626.121 |
+| Warm WebView dispatch → terminal Job reading | 20 | 1,685 | 1,689 |
+| Warm File state publication → committed content | 20 | 7 | 8 |
+| Warm File state publication → second visible frame callback | 20 | 73 | 79 |
+| Warm Open Latest → AX-confirmed File | 20 | 3,274 | 3,353 |
+
+All 21 Opens emitted `statePublish`, `renderCommit` and
+`firstFrameOpportunity` under their existing Open attempt ID, with no
+`renderProbeExpired` record. The Session ID was only a local lookup key and
+was never labelled or exported as a Job ID. The File content commit is a real
+React layout-effect observation; the second animation-frame callback marks a
+visible frame opportunity, not a compositor pixel timestamp. The much longer
+AX endpoint includes automation delivery and traversal of the wide Overview
+tree, so subtracting these numbers does not establish pure accessibility or
+paint cost. One cold sample provides no tail estimate. Preview publication
+and frame timing, WebContent/resource peaks, scoped frame gaps and cancel
+feedback/drain still need P02 evidence.

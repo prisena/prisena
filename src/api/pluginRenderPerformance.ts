@@ -16,8 +16,15 @@ interface ProbePorts {
   flush(): void;
 }
 
-interface PendingRun {
+export interface RenderCorrelation {
+  /** Diagnostic lookup only; never serialized as a Job or source authority. */
+  readonly key: string;
+  readonly jobId?: string;
+}
+
+interface PendingSurface {
   readonly context: PluginPerformanceContext;
+  readonly jobId?: string;
   readonly startedAt: number;
   readonly timer: number;
   mounts: number;
@@ -26,68 +33,72 @@ interface PendingRun {
   secondFrame?: number;
 }
 
-const MAX_PENDING_RUNS = 8;
+const MAX_PENDING_SURFACES = 8;
 const RENDER_TIMEOUT_MS = 10_000;
 
 /** Only diagnostic identities live here; no Session, Run payload or source authority. */
-export class QueryRenderPerformance {
+export class PluginRenderPerformance {
   readonly #ports: ProbePorts;
-  readonly #pending = new Map<string, PendingRun>();
+  readonly #pending = new Map<string, PendingSurface>();
 
   constructor(ports: ProbePorts) {
     this.#ports = ports;
   }
 
-  arm(context: PluginPerformanceContext | undefined, jobId: string, startedAt: number): void {
-    if (!context || !safePluginPerformanceId(jobId)) return;
-    this.expire(jobId, "replaced", "canceled");
-    if (this.#pending.size === MAX_PENDING_RUNS) {
+  arm(context: PluginPerformanceContext | undefined, correlation: RenderCorrelation, startedAt: number): void {
+    const { key, jobId } = correlation;
+    if (!context || !safePluginPerformanceId(key)
+      || (jobId !== undefined && !safePluginPerformanceId(jobId))) return;
+    this.expire(key, "replaced", "canceled");
+    if (this.#pending.size === MAX_PENDING_SURFACES) {
       const oldest = this.#pending.keys().next().value;
       if (oldest) this.expire(oldest, "capacity", "failed");
     }
     try {
       const timer = this.#ports.setTimer(
-        () => this.expire(jobId, "notObserved", "failed"), RENDER_TIMEOUT_MS,
+        () => this.expire(key, "notObserved", "failed"), RENDER_TIMEOUT_MS,
       );
-      this.#pending.set(jobId, {
-        context, startedAt, timer, mounts: 0, committed: false,
+      this.#pending.set(key, {
+        context, jobId, startedAt, timer, mounts: 0, committed: false,
       });
     } catch {
-      // A broken diagnostic scheduler must not affect Run publication.
+      // A broken diagnostic scheduler must not affect File or Run publication.
     }
   }
 
-  /** Called from the actual Run Summary layout effect, after React commits it. */
-  committed(jobId: string): (() => void) | undefined {
-    const pending = this.#pending.get(jobId);
+  /** Called from the actual File or Run content after React commits it. */
+  committed(key: string): (() => void) | undefined {
+    const pending = this.#pending.get(key);
     if (!pending) return undefined;
     pending.mounts += 1;
     if (!pending.committed) {
       pending.committed = true;
-      observePluginPerformance(pending.context, "renderCommit", pending.startedAt, { jobId });
+      observePluginPerformance(pending.context, "renderCommit", pending.startedAt,
+        pending.jobId ? { jobId: pending.jobId } : {});
       try {
         pending.firstFrame = this.#ports.requestFrame(() => {
           pending.firstFrame = undefined;
-          if (this.#pending.get(jobId) !== pending) return;
+          if (this.#pending.get(key) !== pending) return;
           try {
             pending.secondFrame = this.#ports.requestFrame(() => {
               pending.secondFrame = undefined;
-              if (this.#pending.get(jobId) !== pending) return;
+              if (this.#pending.get(key) !== pending) return;
               if (pending.mounts === 0) {
-                this.expire(jobId, "routeChanged", "canceled");
+                this.expire(key, "routeChanged", "canceled");
               } else if (!this.#ports.visible()) {
-                this.expire(jobId, "notVisible", "failed");
+                this.expire(key, "notVisible", "failed");
               } else {
-                observePluginPerformance(pending.context, "firstFrameOpportunity", pending.startedAt, { jobId });
-                this.finish(jobId, pending);
+                observePluginPerformance(pending.context, "firstFrameOpportunity", pending.startedAt,
+                  pending.jobId ? { jobId: pending.jobId } : {});
+                this.finish(key, pending);
               }
             });
           } catch {
-            this.expire(jobId, "frameUnavailable", "failed");
+            this.expire(key, "frameUnavailable", "failed");
           }
         });
       } catch {
-        this.expire(jobId, "frameUnavailable", "failed");
+        this.expire(key, "frameUnavailable", "failed");
       }
     }
     // React StrictMode may immediately run a setup/cleanup/setup pair. The
@@ -95,17 +106,17 @@ export class QueryRenderPerformance {
     return () => { pending.mounts = Math.max(0, pending.mounts - 1); };
   }
 
-  expire(jobId: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
-    const pending = this.#pending.get(jobId);
+  expire(key: string, safeCode: string, outcome: PluginPerformanceOutcome): void {
+    const pending = this.#pending.get(key);
     if (!pending) return;
     observePluginPerformance(pending.context, "renderProbeExpired", pending.startedAt,
-      { jobId, safeCode, outcome });
-    this.finish(jobId, pending);
+      { ...(pending.jobId ? { jobId: pending.jobId } : {}), safeCode, outcome });
+    this.finish(key, pending);
   }
 
-  private finish(jobId: string, pending: PendingRun): void {
-    if (this.#pending.get(jobId) !== pending) return;
-    this.#pending.delete(jobId);
+  private finish(key: string, pending: PendingSurface): void {
+    if (this.#pending.get(key) !== pending) return;
+    this.#pending.delete(key);
     try { this.#ports.clearTimer(pending.timer); } catch { /* diagnostics only */ }
     if (pending.firstFrame !== undefined) {
       try { this.#ports.cancelFrame(pending.firstFrame); } catch { /* diagnostics only */ }
@@ -117,7 +128,7 @@ export class QueryRenderPerformance {
   }
 }
 
-export const queryRenderPerformance = new QueryRenderPerformance({
+export const pluginRenderPerformance = new PluginRenderPerformance({
   requestFrame: (callback) => window.requestAnimationFrame(callback),
   cancelFrame: (handle) => window.cancelAnimationFrame(handle),
   setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),

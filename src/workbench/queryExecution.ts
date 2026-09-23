@@ -15,7 +15,7 @@ import {
   observePluginPerformance,
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
-import { queryRenderPerformance } from "../api/queryRenderPerformance";
+import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
 export type QueryExecutionOutcome = "succeeded" | "failed" | "canceled" | "busy" | "unavailable" | "closed";
@@ -69,11 +69,12 @@ export async function executeSessionQuery(
       },
     });
     const publishStartedAt = pluginPerformanceNow(performanceContext);
-    queryRenderPerformance.arm(performanceContext, query.runId, queryStartedAt);
+    pluginRenderPerformance.arm(performanceContext,
+      { key: query.runId, jobId: query.runId }, queryStartedAt);
     const published = dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
     observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
       { jobId: query.runId, outcome: published ? "observed" : "failed" });
-    if (!published) queryRenderPerformance.expire(query.runId, "publicationRejected", "failed");
+    if (!published) pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed");
     return "succeeded";
   } catch (error) {
     if (error instanceof QueryCanceledError) {
