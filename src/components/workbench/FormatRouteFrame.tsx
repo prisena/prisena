@@ -9,6 +9,8 @@ import {
 } from "../../formats/frontend/types";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { RouteActionScope } from "../primitives/AccountGridPage";
+import { useI18n } from "../../i18n";
+import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 
 /** Shared File-route chrome; format modules own the content and action meaning. */
 export function FormatRouteFrame({
@@ -17,6 +19,8 @@ export function FormatRouteFrame({
   actions,
   previewAdmission,
   introspect,
+  showUnavailableActions = false,
+  leadingActions,
   children,
 }: {
   scope: InspectionPreviewScope;
@@ -29,19 +33,31 @@ export function FormatRouteFrame({
     onInvoke(): void;
   };
   children: ReactNode;
+  showUnavailableActions?: boolean;
+  leadingActions?: ReactNode;
 }) {
+  const { t } = useI18n();
+  const allowed = (action: FormatNativeActionProjection | undefined) => action === undefined
+    || (action.kind === "function" && isRequestableCallability(action.callability));
+  const reason = (action: FormatNativeActionProjection | undefined) => {
+    if (allowed(action)) return undefined;
+    return t(action?.kind === "function" ? formatCallabilityMessageKey(action.callability)
+      : action?.kind === "notApplicable" ? "plugins.notApplicable" : "plugins.capabilityMissing");
+  };
   const loading = ui.busy === "preview";
-  const previewVisible = formatActionIsPresented(previewAdmission);
+  const previewVisible = showUnavailableActions || formatActionIsPresented(previewAdmission);
   const introspectVisible = introspect !== undefined
-    && formatActionIsPresented(introspect.admission);
-  const routeActions = previewVisible || introspectVisible
+    && (showUnavailableActions || formatActionIsPresented(introspect.admission));
+  const routeActions = previewVisible || introspectVisible || leadingActions
     ? (
         <>
+          {leadingActions}
           {previewVisible && (
             <DataActionButton
               kind="preview"
               busy={loading}
-              disabled={ui.busy !== null && !loading}
+              disabled={(ui.busy !== null && !loading) || (showUnavailableActions && !allowed(previewAdmission))}
+              unavailableReason={showUnavailableActions ? reason(previewAdmission) : undefined}
               onInvoke={() => void actions.loadPreview(scope, 0)}
             />
           )}
@@ -49,7 +65,8 @@ export function FormatRouteFrame({
             <DataActionButton
               kind="introspect"
               busy={introspect.busy}
-              disabled={ui.busy === "opening" || ui.busy === "query"}
+              disabled={ui.busy === "opening" || ui.busy === "query" || (showUnavailableActions && !allowed(introspect.admission))}
+              unavailableReason={showUnavailableActions ? reason(introspect.admission) : undefined}
               onInvoke={introspect.onInvoke}
             />
           )}

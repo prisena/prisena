@@ -6,6 +6,7 @@ import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { ActivePreviewContextRail } from "./ActiveDataContextRail";
 import { projectActivePreviewContext } from "./activeTabTools";
 import { useFormatCapabilities } from "../../formats/frontend";
+import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 import {
   FileDataToolFrame,
   useFileDataToolPresentation,
@@ -24,7 +25,9 @@ export function PreviewToolView() {
   } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
-  const formatCapabilities = useFormatCapabilities();
+  const globalCapabilities = useFormatCapabilities();
+  const formatCapabilities = session?.data.overview?.worker
+    ? globalCapabilities.forProvider(session.data.overview.worker) : globalCapabilities;
   const context = projectActivePreviewContext(session, formatCapabilities);
   const previewScope = session?.tab.kind === "file"
     ? inspectionPreviewScopeForRoute(session.route)
@@ -40,10 +43,14 @@ export function PreviewToolView() {
   }
 
   const previewBusy = session.ui.busy === "preview";
+  const previewCallability = session.data.targetKind === "parquetFile"
+    ? formatCapabilities.capability("parquet.preview").callability : null;
+  const unavailableReason = previewCallability !== null && previewCallability.state !== "requestable"
+    ? t(formatCallabilityMessageKey(previewCallability)) : undefined;
   const previewAction = previewScope
     ? {
         busy: previewBusy,
-        disabled: session.ui.busy !== null && !previewBusy,
+        disabled: (session.ui.busy !== null && !previewBusy) || unavailableReason !== undefined,
         onInvoke: () => void session.actions.loadPreview(previewScope, 0),
       }
     : null;
@@ -54,7 +61,7 @@ export function PreviewToolView() {
         <strong>{t(previewAction
           ? "preview.toolReadyTitle"
           : "preview.toolEmptyTitle")}</strong>
-        <p>{t(previewAction
+        <p>{unavailableReason ?? t(previewAction
           ? "preview.toolReadyMessage"
           : "preview.toolEmptyMessage")}</p>
         {previewAction && (
@@ -62,6 +69,7 @@ export function PreviewToolView() {
             kind="preview"
             busy={previewAction.busy}
             disabled={previewAction.disabled}
+            unavailableReason={unavailableReason}
             onInvoke={previewAction.onInvoke}
           />
         )}

@@ -5,6 +5,11 @@ import type { FormatFunctionCallability } from "../../formats/frontend";
 export function formatCallabilityMessageKey(
   callability: FormatFunctionCallability,
 ): MessageKey {
+  if (callability.state === "unavailable") {
+    if (callability.code === "pluginDefaultNotSelected") return "plugins.defaultMissing";
+    if (callability.code === "pluginDefaultsUnresolved") return "plugins.defaultLoading";
+    if (callability.code === "pluginCapabilityNotProvided") return "plugins.capabilityMissing";
+  }
   switch (callability.state) {
     case "syncing": return "workerAvailability.checkingFormatSupport";
     case "requestable": return "workerAvailability.functionRequestable";

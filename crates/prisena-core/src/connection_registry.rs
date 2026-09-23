@@ -56,7 +56,7 @@ pub struct ConnectionRegistrySnapshot {
 
 /// One typed application-preference intent the settings surface may submit.
 /// There is deliberately no generic key-value passthrough.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PreferenceMutation {
     SetAppearanceMode { mode: Option<AppearanceMode> },
@@ -65,6 +65,7 @@ pub enum PreferenceMutation {
     SetOpenBudgetSetting { setting: OpenBudgetSetting },
     SetEvidenceSetting { setting: EvidenceSetting },
     SetWorkerJobSetting { setting: WorkerJobSetting },
+    SetParquetPlugin { plugin_id: Option<String> },
     ResetSettingsDomain { domain: SettingsDomain },
 }
 
@@ -664,6 +665,13 @@ impl ConnectionAuthority {
         self.settings.snapshot().worker_jobs().effective()
     }
 
+    pub fn default_parquet_plugin(&self) -> &str {
+        self.settings
+            .snapshot()
+            .plugin_defaults()
+            .effective_parquet()
+    }
+
     /// Applies one typed preference mutation against the exact current Settings
     /// Document Revision. An out-of-range value is refused rather than clamped,
     /// and a value equal to its registered default unsets the stored field.
@@ -689,6 +697,9 @@ impl ConnectionAuthority {
             }
             PreferenceMutation::SetWorkerJobSetting { setting } => {
                 SettingsMutation::SetWorkerJobSetting { setting }
+            }
+            PreferenceMutation::SetParquetPlugin { plugin_id } => {
+                SettingsMutation::SetParquetPlugin { plugin_id }
             }
             PreferenceMutation::ResetSettingsDomain { domain } => {
                 SettingsMutation::ResetSettingsDomain { domain }
@@ -726,6 +737,7 @@ impl ConnectionAuthority {
         let open_budget = document.open_budget.unwrap_or_default();
         let evidence = document.evidence.unwrap_or_default();
         let worker_jobs = document.worker_jobs.unwrap_or_default();
+        let plugin_defaults = document.plugin_defaults.unwrap_or_default();
         let mut connections = Vec::with_capacity(document.connections.len());
         let mut mounted_roots = Vec::new();
         for desired in document.connections {
@@ -767,6 +779,7 @@ impl ConnectionAuthority {
                 open_budget,
                 evidence,
                 worker_jobs,
+                plugin_defaults,
             },
         )
     }

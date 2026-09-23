@@ -1,5 +1,6 @@
 import type { MessageKey } from "../../i18n";
-import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_GENERATOR, BUILD_QUERY, BUILT_PLUGIN_IDS } from "../../buildSelection";
+import { COMPLETE_PLUGIN_SOURCE_CATALOG } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import {
   SETTING_RANGES,
   WORKER_JOB_SETTINGS_CATALOG,
@@ -19,10 +20,9 @@ import {
  * maps to one already-admitted typed mutation.
  */
 
-export interface EnumOption<T extends string> {
-  value: T;
-  label: MessageKey;
-}
+export type EnumOption<T extends string> = { value: T } & (
+  { label: MessageKey } | { literalLabel: string }
+);
 
 export type ControlSpec =
   | { kind: "enum"; options: ReadonlyArray<EnumOption<string>> }
@@ -73,6 +73,7 @@ const ALL_SETTINGS_DOMAINS: ReadonlyArray<DomainDescriptor> = [
   { id: "queryEngine", label: "settings.domain.queryEngine", guarded: false },
   { id: "openBudget", label: "settings.domain.openBudget", guarded: true },
   { id: "evidence", label: "settings.domain.evidence", guarded: false },
+  { id: "pluginDefaults", label: "settings.domain.pluginDefaults", guarded: false },
 ];
 
 export function settingsDomainsForBuild(querySelected: boolean): ReadonlyArray<DomainDescriptor> {
@@ -306,6 +307,16 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
       value: value === null ? null : Number(value),
     }),
   },
+  {
+    id: "pluginDefaults.parquet", domain: "pluginDefaults",
+    label: "settings.plugins.parquet", description: "settings.plugins.description",
+    timing: "nextOpenOrGenerate",
+    control: { kind: "enum", options: COMPLETE_PLUGIN_SOURCE_CATALOG
+      .filter(plugin => plugin.formatId === "parquet" && BUILT_PLUGIN_IDS.includes(plugin.pluginId))
+      .map(plugin => ({ value: plugin.pluginId, literalLabel: plugin.pluginId })) },
+    read: view => project(view.pluginDefaults.parquet),
+    mutate: value => ({ kind: "setParquetPlugin", value: value === null ? null : String(value) }),
+  },
 ];
 
 const WORKER_MUTATIONS = {
@@ -403,7 +414,7 @@ export function formatSettingValue(
   }
   if (control.kind === "enum") {
     const option = control.options.find((entry) => entry.value === value);
-    return option ? t(option.label) : String(value);
+    return option ? "label" in option ? t(option.label) : option.literalLabel : String(value);
   }
   if (value === null || value === undefined) {
     return control.emptyLabel ? t(control.emptyLabel) : "";
@@ -419,6 +430,9 @@ export const TIMING_BADGE: Record<
   { label: MessageKey; title: MessageKey } | null
 > = {
   immediate: null,
+  nextOpenOrGenerate: {
+    label: "settings.timing.nextOpenOrGenerate", title: "settings.plugins.description",
+  },
   nextRun: {
     label: "settings.timing.nextRun",
     title: "settings.timing.nextRunTitle",

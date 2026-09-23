@@ -1477,6 +1477,46 @@ enum LocalSourceSelectionKind {
     TableRootWithMetadata,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum NewParquetOperationKind {
+    Open,
+    Generate,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NewPluginOperationSelection {
+    plugin_id: String,
+    worker_group_id: String,
+    function_id: String,
+    operation_key: String,
+}
+
+/// Resolve the current default once, before any picker, startup or queue wait.
+/// The frontend retains this immutable request choice and all later source /
+/// Job commands independently validate its qualified provider. This conveys
+/// no source authority and never launches a process.
+#[tauri::command]
+async fn resolve_new_parquet_operation(
+    registry: State<'_, connection_runtime::ApplicationRegistryState>,
+    format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
+    kind: NewParquetOperationKind,
+) -> Result<NewPluginOperationSelection, String> {
+    let plugin_id = registry.default_parquet_plugin().await?;
+    let function_id = match kind {
+        NewParquetOperationKind::Open => "parquet.open",
+        NewParquetOperationKind::Generate => "parquet.generate",
+    };
+    let selected = format_plugins.select_plugin_function(&plugin_id, function_id)?;
+    Ok(NewPluginOperationSelection {
+        plugin_id,
+        worker_group_id: selected.worker_group_id().into(),
+        function_id: selected.function_id().into(),
+        operation_key: selected.operation_key().into(),
+    })
+}
+
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -2175,6 +2215,7 @@ pub fn run() {
                     close_inspection_session,
                     accept_workspace_entry_source,
                     pick_local_open_source,
+                    resolve_new_parquet_operation,
                     read_session_presentation,
                     update_session_presentation,
                     retain_session_reference,

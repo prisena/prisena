@@ -1612,7 +1612,7 @@ describe("Inspector Workbench shell", () => {
     expect(introspectButton).not.toContain(" disabled");
   });
 
-  test("replaces an unselected Parquet Route and removes its native actions", () => {
+  test("replaces an unselected Parquet Route while explaining unavailable actions", () => {
     const route: InspectionRoute = {
       root: "file",
       file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
@@ -1640,11 +1640,11 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("No installed Worker declares this format function.");
     expect(markup).toContain('data-callability="notDeclared"');
     expect(markup).not.toContain('class="account-page');
-    expect(markup).not.toContain('data-data-action="preview"');
+    expect(markup).toMatch(/data-data-action="preview"[^>]*disabled=""/);
     expect(markup).not.toContain('data-data-action="introspect"');
   });
 
-  test("keeps an admitted Parquet Page while precisely omitting Preview and Introspect", () => {
+  test("keeps an admitted Parquet Page while disabling unavailable Preview and Introspect", () => {
     const route: InspectionRoute = {
       root: "file",
       file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 1 }),
@@ -1695,8 +1695,8 @@ describe("Inspector Workbench shell", () => {
 
     expect(markup).not.toContain("format-function-unavailable");
     expect(markup).toContain('class="account-page');
-    expect(markup).not.toContain('data-data-action="preview"');
-    expect(markup).not.toContain('data-data-action="introspect"');
+    expect(markup).toMatch(/data-data-action="preview"[^>]*disabled=""/);
+    expect(markup).toMatch(/data-data-action="introspect"[^>]*disabled=""/);
     expect(markup).not.toContain("Inspect bytes");
   });
 

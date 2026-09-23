@@ -1,3 +1,5 @@
+import { FormatFrontendProvider, createFixedFormatCapabilityStore } from "../src/formats/frontend";
+import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GeneratorSidebar } from "../src/components/generator/GeneratorSidebar";
@@ -15,7 +17,7 @@ function controller(snapshot: GenerationSnapshot | null = null): GeneratorContro
   };
 }
 function render(state: GeneratorController) {
-  return renderToStaticMarkup(<I18nProvider><GeneratorSidebar controller={state} root={null} visible browserPreview /></I18nProvider>);
+  return renderToStaticMarkup(<I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}><GeneratorSidebar controller={state} root={null} visible browserPreview /></FormatFrontendProvider></I18nProvider>);
 }
 
 describe("Generator Activity", () => {

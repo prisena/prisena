@@ -66,6 +66,7 @@ export interface FormatCapabilityStoreDependencies {
 }
 
 export interface FormatCapabilityStore {
+  setDefaultPlugins(defaults: { readonly parquet: string | null }): void;
   getSnapshot(): FormatCapabilityRealmState;
   subscribe(listener: () => void): () => void;
   /** Subscribe before the first authoritative read; resolves after that read settles. */
@@ -119,6 +120,7 @@ export function createFormatCapabilityStore(
   const maxConsecutiveRereads = dependencies.maxConsecutiveRereads ?? DEFAULT_MAX_CONSECUTIVE_REREADS;
   const listeners = new Set<() => void>();
 
+  let defaultPlugins: FormatCapabilityInputs["defaultPlugins"];
   let admitted: AdmittedCapabilityDirectory | null = null;
   let fault: FormatCapabilitySyncFault | null = null;
   // A realm without its revision listener cannot trust any later snapshot:
@@ -143,7 +145,7 @@ export function createFormatCapabilityStore(
 
   function freezeState(phase: FormatCapabilityPhase): FormatCapabilityRealmState {
     const current = effectiveFault();
-    const inputs: FormatCapabilityInputs = { phase, admitted, fault: current };
+    const inputs: FormatCapabilityInputs = { phase, admitted, fault: current, defaultPlugins };
     return Object.freeze({
       phase,
       admitted,
@@ -303,6 +305,11 @@ export function createFormatCapabilityStore(
   }
 
   return {
+    setDefaultPlugins(defaults) {
+      if (defaultPlugins?.parquet === defaults.parquet) return;
+      defaultPlugins = Object.freeze({ ...defaults });
+      publish();
+    },
     getSnapshot: () => state,
     subscribe(listener) {
       listeners.add(listener);
@@ -391,6 +398,7 @@ export function createFixedFormatCapabilityStore(
   });
   return {
     getSnapshot: () => state,
+    setDefaultPlugins: () => {},
     subscribe: () => () => {},
     start: async () => {},
     stop: () => {},

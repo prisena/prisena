@@ -9,6 +9,8 @@ import { GeneratorFormatOptions } from "./GeneratorFormatOptions";
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "../../generator/formatOptions";
 import { cx } from "../../shared/classNames";
 import { GENERATION_SCALE_LABELS, generationFormatLabelKey, generationPhaseLabelKey } from "./generationPresentation";
+import { useFormatCapabilities } from "../../formats/frontend";
+import { formatCallabilityMessageKey } from "../workbench/workerAvailabilityCopy";
 
 /**
  * The generation flow (ADR-0092): four steps in the Primary Sidebar, one
@@ -30,6 +32,12 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
 }) {
   const { t, formats } = useI18n();
   const { draft, snapshot, busy, active, failure, edit } = controller;
+  const formatCapabilities = useFormatCapabilities();
+  const generationCallability = draft.format === "parquet"
+    ? formatCapabilities.capability("parquet.generate").callability : null;
+  const generationAvailable = generationCallability === null || generationCallability.state === "requestable";
+  const unavailableReason = generationCallability !== null && !generationAvailable
+    ? t(formatCallabilityMessageKey(generationCallability)) : undefined;
   const failureRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const jobHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -65,7 +73,7 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
   const customized = !sameGenerationFormatOptions({ ...defaults, [draft.format]: draft.formatOptions[draft.format] }, defaults)
     || Object.keys(draft.optionNumberInputs).some((key) => key.startsWith(`${draft.format}.`));
   const showForm = !snapshot || (!active && snapshot.phase !== "completed");
-  const submit = (event: FormEvent) => { event.preventDefault(); void controller.start(); };
+  const submit = (event: FormEvent) => { event.preventDefault(); if (generationAvailable) void controller.start(); };
   const stepState = (step: FlowStep): "ready" | "attention" => {
     switch (step) {
       case "dataset": return "ready";
@@ -174,7 +182,9 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
               <p className="generator-flow__ready" aria-live="polite">
                 {t("generator.readyLine", { tables: formats.number(draft.tables.length), format: formatLabel, outputs: formats.number(outputCount) })}
               </p>
-              <button className="generator-sidebar__primary" type="submit" disabled={disabled || !request}>
+              {unavailableReason && <p role="status" id="generator-capability-unavailable">{unavailableReason}</p>}
+              <button className="generator-sidebar__primary" type="submit" disabled={disabled || !request || !generationAvailable}
+                title={unavailableReason} aria-describedby={unavailableReason ? "generator-capability-unavailable" : undefined}>
                 {busy === "starting" || busy === "loading" ? <Spinner /> : <WorkbenchIcon name="generator" />}
                 {t(busy === "starting" ? "generator.starting" : "generator.generate", { count: formats.number(outputCount) })}
               </button>

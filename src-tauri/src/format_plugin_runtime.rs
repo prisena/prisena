@@ -243,6 +243,33 @@ impl FormatPluginRuntime {
         .map_err(availability_error)
     }
 
+    pub(crate) fn validate_parquet_plugin_choice(&self, plugin_id: &str) -> Result<(), String> {
+        let plugin = prisena_format_plugin_host::plugin_source::compiled_plugin_identity(plugin_id)
+            .filter(|plugin| plugin.format_id == "parquet")
+            .ok_or_else(|| "formatPluginDefaultUnknown".to_owned())?;
+        if self.supervisor().is_some_and(|supervisor| {
+            supervisor.declares_function_for_provider(&plugin.provider_id, "parquet.open")
+        }) {
+            Ok(())
+        } else {
+            Err("formatPluginDefaultNotSelected".to_owned())
+        }
+    }
+
+    pub(crate) fn select_plugin_function(
+        &self,
+        plugin_id: &str,
+        function_id: &str,
+    ) -> Result<ValidatedOperationSelection, String> {
+        self.validate_parquet_plugin_choice(plugin_id)?;
+        let plugin = prisena_format_plugin_host::plugin_source::compiled_plugin_identity(plugin_id)
+            .ok_or_else(|| "formatPluginDefaultUnknown".to_owned())?;
+        self.supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
+            .resolve_function_for_provider(&plugin.provider_id, function_id)
+            .map_err(availability_error)
+    }
+
     pub(crate) fn acquire_operation(
         &self,
         selection: &ValidatedOperationSelection,

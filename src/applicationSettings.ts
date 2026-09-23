@@ -16,7 +16,8 @@ export type SettingsDomain =
   | "appearance"
   | "queryEngine"
   | "openBudget"
-  | "evidence";
+  | "evidence"
+  | "pluginDefaults";
 
 /**
  * When a committed change becomes observable. `immediate` lands in every
@@ -25,6 +26,7 @@ export type SettingsDomain =
  */
 export type EffectTimingClass =
   | "immediate"
+  | "nextOpenOrGenerate"
   | "nextRun"
   | "nextOpen"
   | "nextJob"
@@ -84,6 +86,7 @@ export interface SettingProjection<T> {
 
 export interface ApplicationSettingsView {
   documentRevision: number;
+  pluginDefaults: { parquet: SettingProjection<string> };
   appearance: {
     mode: SettingProjection<AppearanceMode>;
     codeTheme: SettingProjection<CodeTheme>;
@@ -155,6 +158,7 @@ export interface ApplicationSettingsView {
  * variant, so no unvalidated configuration key can reach the native document.
  */
 export type SettingsMutation =
+  | { kind: "setParquetPlugin"; value: string | null }
   | { kind: "setAppearanceMode"; value: AppearanceMode | null }
   | { kind: "setCodeTheme"; value: CodeTheme | null }
   | { kind: "setMemoryLimitMib"; value: number | null }
@@ -278,6 +282,7 @@ function validateDecodedWorkerJobs(workerJobs: ApplicationSettingsView["workerJo
 }
 
 export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
+  pluginDefaults: { parquet: { value: "parquet", modified: false, default: "parquet" } },
   documentRevision: 0,
   appearance: {
     mode: { value: "system", modified: false, default: "system" },
@@ -440,8 +445,10 @@ export function decodeApplicationSettingsView(value: unknown): ApplicationSettin
     "openBudget",
     "evidence",
     "workerJobs",
+    "pluginDefaults",
   ]);
   const documentRevision = nonNegativeInteger(root.documentRevision);
+  const pluginDefaults = exactRecord(root.pluginDefaults, ["parquet"]);
   const appearance = exactRecord(root.appearance, ["mode", "codeTheme"]);
   const queryEngine = exactRecord(root.queryEngine, [
     "memoryLimitMib",
@@ -491,6 +498,7 @@ export function decodeApplicationSettingsView(value: unknown): ApplicationSettin
 
   const decoded: ApplicationSettingsView = {
     documentRevision,
+    pluginDefaults: { parquet: decodeProjection(pluginDefaults.parquet, decodePluginId) },
     appearance: {
       mode: decodeProjection(appearance.mode, (candidate) =>
         oneOf(candidate, ["system", "light", "dark"] as const)),
@@ -843,10 +851,11 @@ const MOCK_MUTATION_TARGETS: Record<
   Exclude<SettingsMutation["kind"], "resetDomain">,
   {
     domain: SettingsDomain;
-    section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs";
+    section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs" | "pluginDefaults";
     field: string;
   }
 > = {
+  setParquetPlugin: { domain: "pluginDefaults", section: "pluginDefaults", field: "parquet" },
   setAppearanceMode: { domain: "appearance", section: "appearance", field: "mode" },
   setCodeTheme: { domain: "appearance", section: "appearance", field: "codeTheme" },
   setMemoryLimitMib: { domain: "queryEngine", section: "queryEngine", field: "memoryLimitMib" },
@@ -920,6 +929,9 @@ function validateMockValue(
   mutation: Exclude<SettingsMutation, { kind: "resetDomain" }>,
   next: ApplicationSettingsView,
 ): string | null {
+  if (mutation.kind === "setParquetPlugin" && mutation.value !== null) {
+    try { decodePluginId(mutation.value); } catch { return "outOfRange:pluginDefaults.parquet"; }
+  }
   if (typeof mutation.value !== "number") return null;
   const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
   const range = Reflect.get(SETTING_RANGES, field) as
@@ -960,4 +972,9 @@ function validateMockValue(
     return "incoherent:unclaimedResultMib";
   }
   return null;
+}
+
+function decodePluginId(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(value)) throw invalidSettings("pluginDefaultInvalid");
+  return value;
 }

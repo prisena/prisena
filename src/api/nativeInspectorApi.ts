@@ -377,8 +377,30 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return projection.implementation;
   }
 
-  function selectOpenImplementation(opening: OpeningRecord, format: ManagedFormatId, workerGroupId?: string) {
-    const selected = implementation(`${format}.open`, workerGroupId === undefined ? undefined : { workerGroupId });
+  async function newImplementation(format: ManagedFormatId, kind: "open" | "generate", workerGroupId?: string): Promise<QualifiedFunctionImplementation> {
+    const functionId = `${format}.${kind}` as FormatFunctionId;
+    if (format !== "parquet" || workerGroupId !== undefined) {
+      return implementation(functionId, workerGroupId === undefined ? undefined : { workerGroupId });
+    }
+    // This native snapshot is taken once for the new request. Session-derived
+    // operations supply their producer above and never consult mutable defaults.
+    const selected = record(await host<unknown>("resolve_new_parquet_operation", { kind }));
+    const group = requiredText(selected.workerGroupId, "selected plugin provider");
+    const nativeFunction = requiredText(selected.functionId, "selected plugin function");
+    const pluginId = requiredText(selected.pluginId, "selected plugin identity");
+    const scoped = dependencies.capabilities().forProvider({ workerGroupId: group });
+    if (nativeFunction !== functionId || scoped.frontendModule("parquetFile").descriptor.pluginId !== pluginId) {
+      throw new Error("The native plugin choice does not match its compiled frontend");
+    }
+    const impl = implementation(functionId, { workerGroupId: group });
+    if (impl.operationKey !== requiredText(selected.operationKey, "selected plugin operation")) {
+      throw new Error("The native plugin operation does not match its admitted declaration");
+    }
+    return impl;
+  }
+
+  async function selectOpenImplementation(opening: OpeningRecord, format: ManagedFormatId, workerGroupId?: string) {
+    const selected = await newImplementation(format, "open", workerGroupId);
     opening.implementation = selected;
     return selected;
   }
@@ -514,7 +536,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     openedFrom: { rootId: string; entryId: string } | null = null,
   ): Promise<FileOverview> {
     try {
-      const impl = opening.implementation ?? selectOpenImplementation(opening, formatId);
+      const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
       const decodeOverview = formatId === "parquet"
         ? dependencies.capabilities().forProvider(impl).frontendModule("parquetFile").pluginContributions!.open.decode
         : normalizeOverview;
@@ -724,7 +746,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     if (!isBuiltInspectionFormat(member.format)) throw new Error("That member format has no standalone Open in this application build");
     const opening = trackOpening(openRequestId, member.relativePath.split("/").pop() ?? null);
     try {
-      const impl = selectOpenImplementation(opening, member.format);
+      const impl = await selectOpenImplementation(opening, member.format);
       await host("reopen_session_source", {
         request: { sessionHandle: owner.handle, openRequestId, operationKey: impl.operationKey, workerGroupId: impl.workerGroupId },
       });
@@ -883,7 +905,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (format === undefined || request.formats.length !== 1) {
         throw new Error("A generation writes exactly one format");
       }
-      const impl = implementation(`${format}.generate`);
+      const impl = await newImplementation(format, "generate");
       if (impl.class !== "generation") throw new Error(`${format}.generate is not a Generation operation`);
       const destinationRoot = request.destination.kind === "workspace"
         ? workspaces.get(request.destination.rootId)?.root.displayPath
@@ -940,7 +962,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const formatId = managedFormat(output.format, "Generated output");
       const opening = trackOpening(openRequestId, output.relativeDisplayPath.split("/").pop() ?? null);
       try {
-        const impl = selectOpenImplementation(opening, formatId);
+        const impl = await selectOpenImplementation(opening, formatId);
         await host("accept_published_generation_output", {
           request: { operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, outputReference: outputId, openRequestId },
         });
@@ -1037,18 +1059,25 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const origin: SourceOrigin = cache.root.remote === undefined
         ? { kind: "local" }
         : { kind: "remote", facts: cache.root.remote };
+      const opening = trackOpening(openRequestId, entry.name);
+      let chosen: QualifiedFunctionImplementation;
+      try {
+        chosen = await newImplementation(formatId, "open", workerGroupId);
+        if (opening.cancelRequested) throw new FormatJobFailure("", "canceled", null);
+      } catch (error) { settleOpening(opening, error); }
       if (mode === "focusOrOpen") {
         const matching = [...sessions.values()].filter((candidate) => (
           candidate.openedFrom?.rootId === rootId && candidate.openedFrom.entryId === entryId
-          && (workerGroupId === undefined || candidate.worker.workerGroupId === workerGroupId)
+          && candidate.worker.workerGroupId === chosen.workerGroupId
         ));
         const live: SessionRecord[] = [];
         for (const candidate of matching) if (await sessionIsLive(candidate.handle)) live.push(candidate);
+        if (opening.cancelRequested) settleOpening(opening, new FormatJobFailure("", "canceled", null));
         if (live.length > 0) {
+          openings.delete(openRequestId);
           return { kind: "existing", sessionIds: live.map((candidate) => candidate.handle), sourceRevision: live[0]!.overview.sourceRevision };
         }
       }
-      const opening = trackOpening(openRequestId, entry.name);
       let openRequest: Record<string, unknown> = {};
       try {
         const selection = workspaceSelection(rootId, cache, entry, formatId);
@@ -1060,7 +1089,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           const tablePrefix = tableRoot === undefined ? "" : `${tableRoot.relativeDisplayPath}/`;
           openRequest = { metadataRelativePath: relativeTo(entry.relativeDisplayPath, tablePrefix.replace(/\/$/, "")) ?? entry.relativeDisplayPath };
         }
-        const impl = selectOpenImplementation(opening, formatId, workerGroupId);
+        const impl = chosen;
+        opening.implementation = chosen;
         await host("accept_workspace_entry_source", {
           request: { operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, openRequestId, selection },
         });
@@ -1082,7 +1112,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       let accepted: Record<string, unknown>;
       const selections = new Map<ManagedFormatId, QualifiedFunctionImplementation>();
       try {
-        for (const format of formats) selections.set(format, implementation(`${format}.open`, workerGroupId === undefined ? undefined : { workerGroupId }));
+        for (const format of formats) selections.set(format, await newImplementation(format, "open", workerGroupId));
+        if (opening.cancelRequested) {
+          opening.status = "canceled";
+          return { canceled: true, file: null };
+        }
         const raw = record(await host<unknown>("pick_local_open_source", {
           request: {
             openRequestId,
@@ -1129,7 +1163,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const owner = session(sessionId);
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
-        selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
+        await selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
         await host("reopen_session_source", { request: { sessionHandle: owner.handle, openRequestId } });
       } catch (error) {
         settleOpening(opening, error);

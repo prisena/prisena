@@ -19,7 +19,7 @@ import {
   type ContextMenuEntry,
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
-import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_FORMAT_PARQUET, BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
 
 /**
  * What the Shell's context menus offer.
@@ -290,7 +290,7 @@ export interface ActivityBarContextMenuInput {
 const ACTIVITIES: ReadonlyArray<{ readonly id: WorkbenchActivity; readonly label: MessageKey }> = [
   { id: "explorer", label: "shell.explorerActivity" },
   { id: "connections", label: "shell.connectionsActivity" },
-  ...(BUILD_GENERATOR ? [{ id: "generator" as const, label: "shell.generatorActivity" as const }] : []),
+  ...(BUILD_GENERATOR || BUILD_FORMAT_PARQUET ? [{ id: "generator" as const, label: "shell.generatorActivity" as const }] : []),
 ];
 
 /**
@@ -310,14 +310,14 @@ export function activityBarContextMenuEntries({
   onTogglePrimarySidebar,
   t,
 }: ActivityBarContextMenuInput): ContextMenuEntry[] {
-  const activities: ContextMenuEntry[] = ACTIVITIES.map(({ id, label }) => toggle(
+  const activities: ContextMenuEntry[] = ACTIVITIES.map(({ id, label }) => ({ ...toggle(
     `activityBar.${id}`,
-    t(label),
+    id === "generator" && !BUILD_GENERATOR ? `${t(label)} — ${t("plugins.capabilityMissing")}` : t(label),
     // The rail's own selected state: the Explorer counts only while its view
     // is showing, since selecting it again is what hides that view.
     id === "explorer" ? activeActivity === "explorer" && explorerVisible : activeActivity === id,
-    () => onSelectActivity(id),
-  ));
+    () => { if (id !== "generator" || BUILD_GENERATOR) onSelectActivity(id); },
+  ), enabled: id !== "generator" || BUILD_GENERATOR }));
   const layout: ContextMenuEntry[] = [
     toggle(
       "activityBar.primarySidebar",

@@ -17,6 +17,7 @@ import {
 } from "./formats/frontend";
 import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
+import { followPluginDefaults } from "./formats/frontend/pluginDefaults";
 
 export interface PrisenaBootstrapDependencies {
   /** Test seam. Production validates the eight bundled modules against the generated catalog. */
@@ -51,6 +52,7 @@ export async function bootstrapPrisena(
     return;
   }
   const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
+  const stopDefaults = followPluginDefaults(store);
   bindNativeFormatCapabilities(() => store.getSnapshot().capabilities);
   const currentEditorWindowId = dependencies.currentEditorWindowId ?? editorWindowId;
   mount(
@@ -65,7 +67,7 @@ export async function bootstrapPrisena(
     </StrictMode>,
   );
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("beforeunload", () => store.stop());
+    window.addEventListener("beforeunload", () => { stopDefaults(); store.stop(); });
   }
   await store.start();
 }

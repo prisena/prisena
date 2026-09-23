@@ -72,6 +72,63 @@ pub enum SettingsDomain {
     QueryEngine,
     OpenBudget,
     Evidence,
+    PluginDefaults,
+}
+
+pub const DEFAULT_PARQUET_PLUGIN_ID: &str = "parquet";
+
+/// One whole-plugin choice for new operations; no per-capability mixing.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginDefaultsSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parquet: Option<String>,
+}
+
+impl PluginDefaultsSection {
+    pub fn effective_parquet(&self) -> &str {
+        self.parquet.as_deref().unwrap_or(DEFAULT_PARQUET_PLUGIN_ID)
+    }
+
+    pub fn validate(&self) -> Result<(), PreferenceValidationError> {
+        if self
+            .parquet
+            .as_deref()
+            .is_some_and(|id| !prisena_format_plugin_host::plugin_source::valid_plugin_id(id))
+        {
+            return Err(PreferenceValidationError::OutOfRange {
+                field: "pluginDefaults.parquet",
+            });
+        }
+        Ok(())
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.parquet.is_none()
+    }
+
+    pub fn set_parquet(&mut self, id: Option<String>) -> bool {
+        let stored = id.filter(|id| id != DEFAULT_PARQUET_PLUGIN_ID);
+        let changed = self.parquet != stored;
+        self.parquet = stored;
+        changed
+    }
+
+    pub fn project(&self) -> PluginDefaultsProjection {
+        PluginDefaultsProjection {
+            parquet: SettingProjection {
+                value: self.effective_parquet().into(),
+                modified: self.parquet.is_some(),
+                default: DEFAULT_PARQUET_PLUGIN_ID.into(),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginDefaultsProjection {
+    pub parquet: SettingProjection<String>,
 }
 
 /// The appearance the shell follows.
@@ -447,6 +504,7 @@ pub struct ApplicationSettingsView {
     pub open_budget: OpenBudgetProjection,
     pub evidence: EvidenceProjection,
     pub worker_jobs: WorkerJobsProjection,
+    pub plugin_defaults: PluginDefaultsProjection,
 }
 
 impl AppearanceSection {

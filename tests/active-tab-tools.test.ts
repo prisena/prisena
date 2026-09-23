@@ -193,7 +193,7 @@ describe("active Tab Tool availability", () => {
     });
   });
 
-  test("removes standalone Parquet Preview when that function is not selected", () => {
+  test("keeps the Parquet Preview Tool visible when that function is not selected", () => {
     const active = session({
       ...reference,
       kind: "file",
@@ -208,7 +208,7 @@ describe("active Tab Tool availability", () => {
     });
 
     expect(projectActiveTabTools(active, admitted)).toMatchObject({
-      availableViews: ["workspaceExplorer", "activeTabOutline", "evidence"],
+      availableViews: ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
       preview: null,
     });
   });

@@ -294,6 +294,7 @@ function moduleMap(modules?: readonly FormatFrontendModule[] | FormatFrontendMod
 }
 
 export interface FormatCapabilityInputs {
+  readonly defaultPlugins?: { readonly parquet: string | null };
   readonly phase: FormatCapabilityPhase;
   readonly admitted: AdmittedCapabilityDirectory | null;
   readonly fault: { readonly code: string } | null;
@@ -456,8 +457,23 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return facade;
   }
 
+  private selectedModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule | undefined {
+    if (this.#provider === null && targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined) {
+      return this.#modules.get(targetKind)?.find(module => module.descriptor.pluginId === this.#inputs.defaultPlugins?.parquet);
+    }
+    return selectFrontendModule(this.#modules, targetKind, this.#provider);
+  }
+
+  private selectedProvider(targetKind: ManagedFormatTargetKind, module: FormatFrontendModule | undefined): FormatProviderSelection | null {
+    if (this.#provider !== null) return this.#provider;
+    if (targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined && module?.descriptor.providerId) {
+      return { workerGroupId: module.descriptor.providerId };
+    }
+    return null;
+  }
+
   frontendModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule {
-    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
+    const module = this.selectedModule(targetKind);
     if (!module) throw new FormatFrontendError("incompleteModuleOwnership", `No compiled plugin presents ${targetKind} for this provider`);
     return module;
   }
@@ -472,11 +488,12 @@ class LiveFormatCapabilities implements FormatCapabilities {
         `Unknown format function ${String(functionId)}`,
       );
     }
-    const module = selectFrontendModule(this.#modules, entry.owner, this.#provider);
+    const module = this.selectedModule(entry.owner);
     const declared = module?.descriptor.functionIds.includes(functionId);
     const { callability, worker } = declared
-      ? deriveCallability(this.#inputs, functionId, this.#provider)
-      : { callability: unavailable("notDeclared", null, "pluginCapabilityNotProvided"), worker: null };
+      ? deriveCallability(this.#inputs, functionId, this.selectedProvider(entry.owner, module))
+      : { callability: unavailable("notDeclared", null, module ? "pluginCapabilityNotProvided"
+          : this.#inputs.defaultPlugins?.parquet === null ? "pluginDefaultsUnresolved" : "pluginDefaultNotSelected"), worker: null };
     const projection: FormatCapabilityProjection = Object.freeze({
       functionId,
       owner: entry.owner,
@@ -507,7 +524,7 @@ class LiveFormatCapabilities implements FormatCapabilities {
         `No frontend module for ${String(targetKind)}`,
       );
     }
-    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
+    const module = this.selectedModule(targetKind);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
@@ -535,7 +552,7 @@ class LiveFormatCapabilities implements FormatCapabilities {
   }
 
   projectQuery(targetKind: ManagedFormatTargetKind) {
-    const module = selectFrontendModule(this.#modules, targetKind, this.#provider);
+    const module = this.selectedModule(targetKind);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",

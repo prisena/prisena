@@ -37,6 +37,163 @@ fn describe(snapshot: &SettingsSnapshot) -> (usize, usize, u64) {
 }
 
 #[test]
+fn plugin_defaults_survive_restart_and_optimistic_conflicts_without_rewriting_connections() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut original: serde_json::Value = serde_json::from_str(REAL_V1_DOCUMENT).unwrap();
+    original["schemaVersion"] = 3.into();
+    std::fs::write(
+        directory.path().join(PRIMARY),
+        serde_json::to_vec(&original).unwrap(),
+    )
+    .unwrap();
+    let mut settings = open_ready(directory.path());
+    let before_connections = settings.snapshot().connections().to_vec();
+    let before_mounts = settings.snapshot().mounted_roots().to_vec();
+    assert_eq!(
+        settings.snapshot().plugin_defaults().effective_parquet(),
+        "parquet"
+    );
+    settings
+        .apply(
+            16,
+            SettingsMutation::SetParquetPlugin {
+                plugin_id: Some("parquet-basic".into()),
+            },
+        )
+        .unwrap();
+    assert!(
+        settings
+            .apply(16, SettingsMutation::SetParquetPlugin { plugin_id: None })
+            .is_err()
+    );
+    let committed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).unwrap()).unwrap();
+    assert_eq!(committed["schemaVersion"], 5);
+    assert_eq!(committed["pluginDefaults"]["parquet"], "parquet-basic");
+    assert_eq!(
+        committed["connections"],
+        serde_json::to_value(&before_connections).unwrap()
+    );
+    assert_eq!(
+        committed["mountedRoots"],
+        serde_json::to_value(&before_mounts).unwrap()
+    );
+    drop(settings);
+    let mut settings = open_ready(directory.path());
+    assert_eq!(
+        settings.snapshot().plugin_defaults().effective_parquet(),
+        "parquet-basic"
+    );
+    assert!(
+        settings
+            .apply(
+                17,
+                SettingsMutation::SetParquetPlugin {
+                    plugin_id: Some("../unsafe".into())
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(settings.snapshot().document_revision(), 17);
+    settings
+        .apply(17, SettingsMutation::SetParquetPlugin { plugin_id: None })
+        .unwrap();
+    assert_eq!(
+        settings.snapshot().plugin_defaults().effective_parquet(),
+        "parquet"
+    );
+}
+
+#[test]
+fn a_legacy_v4_default_missing_from_a_later_build_is_preserved_for_explicit_repair() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut document: serde_json::Value = serde_json::from_str(REAL_V1_DOCUMENT).unwrap();
+    document["schemaVersion"] = 4.into();
+    document["pluginDefaults"] = serde_json::json!({"parquet":"retired-parquet-plugin"});
+    std::fs::write(
+        directory.path().join(PRIMARY),
+        serde_json::to_vec(&document).unwrap(),
+    )
+    .unwrap();
+    let settings = open_ready(directory.path());
+    assert_eq!(
+        settings.snapshot().plugin_defaults().effective_parquet(),
+        "retired-parquet-plugin"
+    );
+    assert_eq!(
+        settings
+            .snapshot()
+            .application_settings_view()
+            .plugin_defaults
+            .parquet
+            .value,
+        "retired-parquet-plugin"
+    );
+}
+
+#[test]
+fn a_vault_v4_document_migrates_to_v5_without_rekeying_or_losing_connections() {
+    let directory = tempfile::tempdir().unwrap();
+    commit_v1_document(directory.path());
+    let mut settings = open_ready(directory.path());
+    settings
+        .apply(
+            16,
+            SettingsMutation::SetAppearanceMode {
+                mode: Some(AppearanceMode::Dark),
+            },
+        )
+        .unwrap();
+    let before_connections = settings.snapshot().connections().to_vec();
+    let before_mounts = settings.snapshot().mounted_roots().to_vec();
+    drop(settings);
+
+    // The merged vault release wrote V4 with the same safe Connection shape.
+    let mut prior: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).unwrap()).unwrap();
+    prior["schemaVersion"] = 4.into();
+    std::fs::write(
+        directory.path().join(PRIMARY),
+        serde_json::to_vec(&prior).unwrap(),
+    )
+    .unwrap();
+
+    let mut settings = open_ready(directory.path());
+    assert_eq!(
+        settings.snapshot().connections(),
+        before_connections.as_slice()
+    );
+    assert_eq!(
+        settings.snapshot().mounted_roots(),
+        before_mounts.as_slice()
+    );
+    assert_eq!(
+        settings.snapshot().plugin_defaults().effective_parquet(),
+        "parquet"
+    );
+    settings
+        .apply(
+            17,
+            SettingsMutation::SetParquetPlugin {
+                plugin_id: Some("parquet-basic".into()),
+            },
+        )
+        .unwrap();
+    let committed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).unwrap()).unwrap();
+    assert_eq!(committed["schemaVersion"], 5);
+    assert_eq!(
+        committed["connections"],
+        serde_json::to_value(&before_connections).unwrap()
+    );
+    assert_eq!(
+        committed["mountedRoots"],
+        serde_json::to_value(&before_mounts).unwrap()
+    );
+    assert_eq!(committed["pluginDefaults"]["parquet"], "parquet-basic");
+}
+
+#[test]
 fn a_shipped_v1_document_migrates_without_losing_any_record() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
@@ -65,7 +222,7 @@ fn a_shipped_v1_document_migrates_without_losing_any_record() {
 }
 
 #[test]
-fn the_first_preference_commit_writes_v4_and_preserves_the_connection() {
+fn the_first_preference_commit_writes_v5_and_preserves_the_connection() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -84,7 +241,7 @@ fn the_first_preference_commit_writes_v4_and_preserves_the_connection() {
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 4);
+    assert_eq!(committed["schemaVersion"], 5);
     assert_eq!(committed["documentRevision"], 17);
     assert_eq!(committed["appearance"]["mode"], "dark");
     assert_eq!(
@@ -116,7 +273,7 @@ fn the_first_preference_commit_writes_v4_and_preserves_the_connection() {
 }
 
 #[test]
-fn a_migrated_document_reopens_as_v4_with_its_preferences_intact() {
+fn a_migrated_document_reopens_as_v5_with_its_preferences_intact() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -140,7 +297,7 @@ fn a_migrated_document_reopens_as_v4_with_its_preferences_intact() {
 }
 
 #[test]
-fn resetting_appearance_returns_the_document_to_a_v4_shape_without_the_section() {
+fn resetting_appearance_returns_the_document_to_a_v5_shape_without_the_section() {
     let directory = tempfile::tempdir().expect("create isolated app config directory");
     commit_v1_document(directory.path());
     let mut settings = open_ready(directory.path());
@@ -165,7 +322,7 @@ fn resetting_appearance_returns_the_document_to_a_v4_shape_without_the_section()
     let committed: serde_json::Value =
         serde_json::from_slice(&std::fs::read(directory.path().join(PRIMARY)).expect("read"))
             .expect("the primary parses");
-    assert_eq!(committed["schemaVersion"], 4);
+    assert_eq!(committed["schemaVersion"], 5);
     assert!(committed.get("appearance").is_none());
     assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
 }

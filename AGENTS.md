@@ -34,8 +34,17 @@ source repository.
   Parquet to the same-named plugin. Other formats keep their existing aggregate
   development Worker. Read `docs/APPLICATION_BUILD_PLAN.md` for current commands
   and real package acceptance; older single-Worker cutover statements below
-  remain baseline history. Defaults, complete private frontend ownership and
+  remain baseline history. Complete private frontend ownership and
   final GUI/performance acceptance remain staged work.
+
+- **Parquet default-selection checkpoint (#405):** the schema-V5 application
+  settings document stores one whole-plugin default for new independent
+  Parquet Open/Generate. The host resolves that choice before picker/startup
+  work; existing Session, Run and accepted-Job bindings stay producer-scoped.
+  Settings presents selected plugins and their five capability groups, with
+  unavailable actions disabled and explained. Automated gates are recorded in
+  `docs/PARQUET_PLUGIN_REFACTOR.md`; native GUI and performance acceptance remain
+  outstanding.
 
 - **Accepted next Parquet plugin design:** read
   `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`

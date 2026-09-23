@@ -43,6 +43,7 @@ export interface FakeSnapshot {
 }
 
 export interface FakeHostScript {
+  defaultPlugin?(): { pluginId: string; workerGroupId: string };
   workerBindings?: Record<string, { workerGroupId: string; entryReference: string; epochReference: string }>;
   /** The outcome of one dispatched Job, by the request the frontend sent. */
   job(request: {
@@ -161,6 +162,11 @@ export function createFakeHost(script: FakeHostScript) {
 
   function handle(command: string, args: Record<string, unknown> | undefined): unknown {
     switch (command) {
+      case "resolve_new_parquet_operation": {
+        const choice = script.defaultPlugin?.() ?? { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" };
+        const functionId = `parquet.${String(args?.kind)}`;
+        return { ...choice, functionId, operationKey: `${functionId}.v1` };
+      }
       case "accept_workspace_entry_source": {
         const r = request(args);
         return acceptSource(String(r.openRequestId), String(r.operationKey), typeof r.workerGroupId === "string" ? r.workerGroupId : undefined);

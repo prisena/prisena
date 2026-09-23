@@ -5,6 +5,7 @@ import { WorkbenchIcon } from "./WorkbenchIcon";
 interface DataActionButtonBaseProps {
   readonly busy: boolean;
   readonly disabled?: boolean;
+  readonly unavailableReason?: string;
   readonly onInvoke: () => void;
 }
 
@@ -71,8 +72,9 @@ export function DataActionButton(props: DataActionButtonProps) {
       // the busy state rather than the idle name so the tooltip never
       // contradicts the button under it. A Run that cannot run overrides both
       // with the reason, which is the more useful answer either way.
-      title={props.title ?? label}
-      onClick={props.onInvoke}
+      title={props.unavailableReason ?? props.title ?? label}
+      aria-description={props.disabled ? props.unavailableReason : undefined}
+      onClick={() => { if (!props.busy && !props.disabled) props.onInvoke(); }}
     >
       {props.busy
         ? <Spinner />

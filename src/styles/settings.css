@@ -726,3 +726,10 @@
     width: calc(100% - 16px);
   }
 }
+
+/* Bounded capability inventory in the shared Settings surface. */
+.plugin-capability-matrix { max-width: 100%; overflow: auto; margin: 12px 0; }
+.plugin-capability-matrix table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.plugin-capability-matrix caption { text-align: left; font-weight: 600; padding: 8px 0; }
+.plugin-capability-matrix th, .plugin-capability-matrix td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+.plugin-capability-matrix .is-unavailable { color: var(--text-muted); }

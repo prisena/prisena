@@ -173,6 +173,16 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #405 implementation adds a schema-V5 application setting for the whole
+Parquet default. A native read of the committed setting resolves and freezes
+new independent Open/Generate provider selection before picker or lazy-start
+waiting; Session-derived Open Latest and existing File/Run presentation stay
+producer-scoped. The Settings window lists selected plugins and all five
+capability groups, and absent operations remain visible with disabled reasons.
+Migration, concurrency, stale-frontend selection, no-call and restart tests
+pass. Native two-plugin GUI selection and the final performance matrix remain
+the #410 acceptance gate; this checkpoint does not claim them complete.
+
 The #404 implementation resolves one package/cache/executable identity for
 each selected Parquet plugin and preserves the other formats' development
 Worker. Build configuration V2 names Plugin Identities; V1 maps Parquet to its

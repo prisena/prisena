@@ -31,6 +31,8 @@ const BUNDLED_FRONTENDS_PATH: &str = "src/formats/frontend/bundled.generated.ts"
 const BUNDLED_GENERATORS_PATH: &str = "src/formats/generator/bundled.generated.ts";
 const BUNDLED_PLUGINS_PATH: &str = "src/formats/frontend/plugins.generated.ts";
 const NATIVE_PLUGINS_PATH: &str = "crates/prisena-default-worker/src/plugin_factories.generated.rs";
+const COMPILED_PLUGINS_PATH: &str =
+    "crates/prisena-format-plugin-host/src/compiled_plugins.generated.json";
 #[derive(Clone, Copy)]
 struct SupportedPlatform {
     operating_system: &'static str,
@@ -132,6 +134,12 @@ fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, 
         GeneratedFile {
             relative_path: NATIVE_PLUGINS_PATH.into(),
             bytes: render_native_plugins(&manifests)?.into_bytes(),
+        },
+        GeneratedFile {
+            relative_path: COMPILED_PLUGINS_PATH.into(),
+            bytes: serde_json::to_vec_pretty(&manifests.iter().filter(|plugin| plugin.is_complete_plugin()).map(|plugin| json!({
+                "pluginId": plugin.id, "formatId": plugin.format_id(), "providerId": plugin.native.worker_group_id,
+            })).collect::<Vec<_>>())?,
         },
     ])
 }
@@ -1119,7 +1127,7 @@ mod tests {
     fn checked_generated_assets_are_current_and_exhaustive() {
         let generated = render_generated_files(&repository_root()).unwrap();
         check_generated_files(&repository_root(), &generated).unwrap();
-        assert_eq!(generated.len(), 6);
+        assert_eq!(generated.len(), 7);
         assert_eq!(
             generated[0].relative_path,
             Path::new(FRONTEND_CONSTANTS_PATH)

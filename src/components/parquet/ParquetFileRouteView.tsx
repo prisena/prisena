@@ -14,6 +14,7 @@ import {
 import { parquetFilePreviewScope } from "../../workbench/previewScope";
 import {
   formatFileRouteIsRequestable,
+  isRequestableCallability,
   type FormatCapabilities,
   type FormatNativeActionProjection,
 } from "../../formats/frontend/types";
@@ -26,6 +27,8 @@ import {
   FormatRouteFrame,
   formatActionIsPresented,
 } from "../workbench/FormatRouteFrame";
+import { useI18n } from "../../i18n";
+import { formatCallabilityMessageKey } from "../workbench/workerAvailabilityCopy";
 
 export interface ParquetFileRouteViewProps {
   tabId: string;
@@ -68,6 +71,7 @@ export function ParquetFileRouteView({
   projectQuickLook,
   projectPageIntrospect,
 }: ParquetFileRouteViewProps) {
+  const { t } = useI18n();
   const subjectKey = addressedParquetSubjectKey(route);
   if (!subjectKey) return null;
   const previewScope = page.page === "page-stored-payload"
@@ -79,6 +83,21 @@ export function ParquetFileRouteView({
   );
   const schemaAvailable = canOpenRoute({ page: "schema" });
   const rowGroupsAvailable = canOpenRoute({ page: "row-groups" });
+  const metadata = formatCapabilities.capability("parquet.schema").callability;
+  const query = formatCapabilities.projectQuery("parquetFile");
+  const queryAvailable = query.kind === "function" && isRequestableCallability(query.callability);
+  const leadingActions = page.page === "overview" ? <>
+    <button type="button" className="data-action-button" disabled={!schemaAvailable}
+      title={schemaAvailable ? t("plugins.metadataPreview") : t(formatCallabilityMessageKey(metadata))}
+      aria-description={!schemaAvailable ? t(formatCallabilityMessageKey(metadata)) : undefined}
+      onClick={() => { if (schemaAvailable) onNavigate({ root: "file", file: parquetRoute({ page: "schema" }) }); }}>
+      {t("plugins.metadataPreview")}
+    </button>
+    <button type="button" className="data-action-button" disabled={!queryAvailable}
+      title={queryAvailable ? t("plugins.query") : t(query.kind === "function" ? formatCallabilityMessageKey(query.callability) : "plugins.capabilityMissing")}
+      aria-description={!queryAvailable ? t(query.kind === "function" ? formatCallabilityMessageKey(query.callability) : "plugins.capabilityMissing") : undefined}
+      onClick={() => { if (queryAvailable) onNavigate({ root: "query" }); }}>{t("plugins.query")}</button>
+  </> : undefined;
   const routeContent = (
     <ParquetStructureView
       data={data}
@@ -126,6 +145,8 @@ export function ParquetFileRouteView({
   if (!previewScope) return routeContent;
   return (
     <FormatRouteFrame
+      showUnavailableActions
+      leadingActions={leadingActions}
       scope={previewScope}
       ui={ui}
       actions={actions}

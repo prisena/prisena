@@ -99,7 +99,8 @@ describe("Settings catalog", () => {
       "openBudget.openDeadlineSeconds",
       "evidence.windowRows",
     ]);
-    expect(ids.slice(12)).toEqual(
+    expect(ids[12]).toBe("pluginDefaults.parquet");
+    expect(ids.slice(13)).toEqual(
       WORKER_JOB_SETTINGS_CATALOG.settings.map(
         (setting) => `workerJobs.${setting.key}`,
       ),
@@ -132,6 +133,8 @@ describe("Settings catalog", () => {
         expect(TIMING_BADGE[descriptor.timing]).toBeNull();
       } else if (descriptor.domain === "queryEngine") {
         expect(descriptor.timing).toBe("nextRun");
+      } else if (descriptor.domain === "pluginDefaults") {
+        expect(descriptor.timing).toBe("nextOpenOrGenerate");
       } else if (descriptor.id.startsWith("workerJobs.")) {
         expect(["nextJob", "nextAdmission", "nextCall"]).toContain(
           descriptor.timing,
