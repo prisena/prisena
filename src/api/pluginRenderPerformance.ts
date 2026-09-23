@@ -21,14 +21,14 @@ export interface RenderCorrelation {
   readonly key: string;
   readonly jobId?: string;
   /** Pending feedback and settled content use distinct fixed stage pairs. */
-  readonly kind?: "feedback" | "result";
+  readonly kind?: "feedback" | "cancelFeedback" | "result";
 }
 
 interface PendingSurface {
   readonly context: PluginPerformanceContext;
   readonly jobId?: string;
-  readonly commitStage: "feedbackCommit" | "renderCommit";
-  readonly frameStage: "firstFeedbackFrame" | "firstFrameOpportunity";
+  readonly commitStage: "feedbackCommit" | "cancelFeedbackCommit" | "renderCommit";
+  readonly frameStage: "firstFeedbackFrame" | "firstCancelFeedbackFrame" | "firstFrameOpportunity";
   readonly startedAt: number;
   readonly timer: number;
   mounts: number;
@@ -64,8 +64,10 @@ export class PluginRenderPerformance {
       );
       this.#pending.set(key, {
         context, jobId, startedAt, timer, mounts: 0, committed: false,
-        commitStage: correlation.kind === "feedback" ? "feedbackCommit" : "renderCommit",
-        frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame" : "firstFrameOpportunity",
+        commitStage: correlation.kind === "feedback" ? "feedbackCommit"
+          : correlation.kind === "cancelFeedback" ? "cancelFeedbackCommit" : "renderCommit",
+        frameStage: correlation.kind === "feedback" ? "firstFeedbackFrame"
+          : correlation.kind === "cancelFeedback" ? "firstCancelFeedbackFrame" : "firstFrameOpportunity",
       });
     } catch {
       // A broken diagnostic scheduler must not affect File or Run publication.

@@ -18,6 +18,10 @@ export function QueryLoadingPage({ tab, progress, StatusContent, onCancel }: {
   const feedbackKey = progress.attemptId ? `feedback:${progress.attemptId}` : undefined;
   useLayoutEffect(() => feedbackKey
     ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
+  const cancelFeedbackKey = progress.cancelRequested && progress.attemptId
+    ? `cancel-feedback:${progress.attemptId}` : undefined;
+  useLayoutEffect(() => cancelFeedbackKey
+    ? pluginRenderPerformance.committed(cancelFeedbackKey) : undefined, [cancelFeedbackKey]);
   return (
     <div className="opening-page query-loading-page session-page-scroll is-flow" aria-busy="true">
       <div className="session-page-content is-flow">
