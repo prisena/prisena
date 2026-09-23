@@ -580,6 +580,11 @@ class LiveFormatCapabilities implements FormatCapabilities {
   projectGeneration(targetKind: ManagedFormatTargetKind) {
     const module = this.selectedModule(targetKind);
     if (!module) {
+      if (targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined) {
+        const candidate = [...FORMAT_FUNCTION_CATALOG.values()].find(entry =>
+          entry.owner === targetKind && entry.buildGroup === "generate");
+        return projectFormatNativeAction(this, targetKind, "generate", candidate?.functionId ?? null);
+      }
       throw new FormatFrontendError("unsupportedTargetKind", `No frontend module for ${targetKind}`);
     }
     const writers = module.descriptor.functionIds.filter(id => FORMAT_FUNCTION_CATALOG.get(id)?.buildGroup === "generate");

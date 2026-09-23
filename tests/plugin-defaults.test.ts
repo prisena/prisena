@@ -49,8 +49,15 @@ describe("whole-plugin defaults", () => {
     expect(current.projectGeneration("parquetFile").kind).toBe("notProvided");
     expect(current.forProvider(bindings[full.declaration.providerId]!).frontendModule("parquetFile").pluginContributions?.query?.render)
       .toBe(full.contributions.query!.render);
+    store.setDefaultPlugins({ parquet: null });
+    expect(store.getSnapshot().capabilities.projectGeneration("parquetFile")).toMatchObject({
+      kind: "function", callability: { state: "unavailable", code: "pluginDefaultsUnresolved" },
+    });
     store.setDefaultPlugins({ parquet: "missing" });
     expect(store.getSnapshot().capabilities.capability("parquet.open").callability).toMatchObject({ state: "unavailable", code: "pluginDefaultNotSelected" });
+    expect(store.getSnapshot().capabilities.projectGeneration("parquetFile")).toMatchObject({
+      kind: "function", callability: { state: "unavailable", code: "pluginDefaultNotSelected" },
+    });
     expect(a.projectQuery("parquetFile").kind).toBe("function");
     store.stop();
   });

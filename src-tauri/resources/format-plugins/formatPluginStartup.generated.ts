@@ -7,12 +7,12 @@ export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
     "functionCatalogSha256": "4da2108b5be54086e379a14249784639bce6a992e6cb169636b40754958792c9",
-    "startupContractDigestSha256": "3f29b5f43b9d7d68142c50323b56ebcde196f181894bec3709e91a3004d2c8b6",
+    "startupContractDigestSha256": "7971d00419718c00b7fc2925a87a0a7db924c1dd8f236f9331999a59199b94f2",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
     "functionCatalogSha256": "4da2108b5be54086e379a14249784639bce6a992e6cb169636b40754958792c9",
-    "startupContractDigestSha256": "cf62c29e8d7ae26d3e9005f565e82285e0b92d35c24f1c50ac0db029421c43ad",
+    "startupContractDigestSha256": "f735a98c84eea58fa6594d85cf2994e59c08f0828fdcbb3700b73ff727d410e3",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);

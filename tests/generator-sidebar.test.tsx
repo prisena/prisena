@@ -1,4 +1,4 @@
-import { FormatFrontendProvider, createFixedFormatCapabilityStore } from "../src/formats/frontend";
+import { FormatFrontendProvider, createFixedFormatCapabilityStore, createFormatCapabilities } from "../src/formats/frontend";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,6 +21,19 @@ function render(state: GeneratorController) {
 }
 
 describe("Generator Activity", () => {
+  test("renders a disabled explanation while the default plugin selection is loading", () => {
+    const unresolved = createFormatCapabilities({
+      phase: "syncing", admitted: null, fault: null, defaultPlugins: { parquet: null },
+    });
+    const markup = renderToStaticMarkup(
+      <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(unresolved)}>
+        <GeneratorSidebar controller={controller()} root={null} visible browserPreview />
+      </FormatFrontendProvider></I18nProvider>,
+    );
+    expect(markup).toContain("Reading the default plugin selection");
+    expect(markup).toMatch(/class="generator-sidebar__primary"[^>]*disabled=""/);
+  });
+
   test("adds an accessible third Activity with one roving selected tab", () => {
     const markup = renderToStaticMarkup(<I18nProvider><ActivityBar activeActivity="generator" explorerVisible primarySidebarVisible onSelectActivity={() => {}} onToggleExplorer={() => {}} onTogglePrimarySidebar={() => {}} onOpenSettings={() => {}} /></I18nProvider>);
     expect(markup).toContain('id="activity-generator" type="button" role="tab" aria-selected="true" tabindex="0"');
