@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{
     Arc, Mutex, MutexGuard,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,7 +16,7 @@ use prisena_format_plugin_contract::grpc_wire::{
     PollJobsRequest, ProjectRetainedRequest, ResourceReport, ResourceUsage, ResultDisposition,
     ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest, SessionReference,
     SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
-    SubmitJobRequest, SupplyCredentialsRequest, TransferReference,
+    SubmitJobRequest, SupplyCredentialsRequest, TransferReference, WorkerJobTiming,
 };
 use prisena_format_plugin_contract::{
     GenerationOutputDispositionV1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
@@ -568,6 +568,8 @@ struct JobRecord {
     owner_released: bool,
     submission_retired: bool,
     terminal_at: Option<Instant>,
+    execution_micros: Option<u64>,
+    finalization_micros: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -638,6 +640,12 @@ impl JobRecord {
                     GenerationOutputDispositionV1::Unknown => GenerationOutputDisposition::Unknown,
                 },
             ) as i32,
+            worker_timing: (self.execution_micros.is_some() || self.finalization_micros.is_some())
+                .then(|| WorkerJobTiming {
+                    execution_micros: self.execution_micros,
+                    finalization_micros: self.finalization_micros,
+                    private_result_bytes: self.result.as_ref().map(|result| result.encoded_bytes),
+                }),
         }
     }
 }
@@ -1326,6 +1334,8 @@ impl JobRuntime {
                     owner_released: false,
                     submission_retired: false,
                     terminal_at: None,
+                    execution_micros: None,
+                    finalization_micros: None,
                 },
             );
             state.queue.push_back(job_id.clone());
@@ -2436,9 +2446,18 @@ impl JobRuntime {
         let cancel_drain = launch.cancel_drain;
         let cancellation = launch.cancellation.clone();
         let publication = launch.publication.clone();
+        let execution_duration = Arc::new(AtomicU64::new(0));
+        let reported_duration = Arc::clone(&execution_duration);
         tokio::spawn(async move {
-            let mut task =
-                tokio::task::spawn_blocking(move || adapter.execute(launch.job, context));
+            let mut task = tokio::task::spawn_blocking(move || {
+                let started = Instant::now();
+                let outcome = adapter.execute(launch.job, context);
+                reported_duration.store(
+                    started.elapsed().as_micros().min(u64::MAX as u128) as u64,
+                    Ordering::Release,
+                );
+                outcome
+            });
             let outcome = match execution_timeout {
                 Some(timeout) => match tokio::time::timeout(timeout, &mut task).await {
                     Ok(Ok(outcome)) => outcome,
@@ -2481,7 +2500,7 @@ impl JobRuntime {
                     Err(_) => Err(AdapterFailure::new("adapterPanic", "operation")),
                 },
             };
-            runtime.finish_execution(&job_id, outcome);
+            runtime.finish_execution(&job_id, outcome, execution_duration.load(Ordering::Acquire));
         });
     }
 
@@ -2489,12 +2508,17 @@ impl JobRuntime {
         self: &Arc<Self>,
         job_id: &str,
         outcome: Result<AdapterResult, AdapterFailure>,
+        execution_micros: u64,
     ) {
+        let finalization_started = Instant::now();
         let launches = {
             let Ok(mut state) = self.state.lock() else {
                 self.worker_shutdown.cancel();
                 return;
             };
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.execution_micros = (execution_micros > 0).then_some(execution_micros);
+            }
             let canceled = state
                 .jobs
                 .get(job_id)
@@ -2561,6 +2585,14 @@ impl JobRuntime {
                     Ok(result) => self.finish_success_locked(&mut state, job_id, result),
                     Err(failure) => self.finish_failure_locked(&mut state, job_id, failure),
                 }
+            }
+            if let Some(job) = state.jobs.get_mut(job_id) {
+                job.finalization_micros = Some(
+                    finalization_started
+                        .elapsed()
+                        .as_micros()
+                        .min(u64::MAX as u128) as u64,
+                );
             }
             self.select_launches_locked(&mut state).unwrap_or_else(|_| {
                 self.worker_shutdown.cancel();
@@ -3898,6 +3930,7 @@ fn unseen_snapshot(submission: SubmissionReference, reason: &str) -> SubmissionS
         job_policy_revision: None,
         admission_policy_revision: None,
         generation_output_disposition: GenerationOutputDisposition::Unspecified as i32,
+        worker_timing: None,
     }
 }
 

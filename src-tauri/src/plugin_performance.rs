@@ -2,8 +2,9 @@
 //! The application writes only validated records to its inherited stderr when
 //! PRISENA_TRACE_PLUGIN_PERF is present at process startup.
 
-use std::sync::OnceLock;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ const MAX_CALLS: u64 = 1_000_000;
 const PREFIX: &str = "prisena-plugin-performance ";
 static ENABLED: OnceLock<bool> = OnceLock::new();
 static EMITTED: AtomicUsize = AtomicUsize::new(0);
+static REPORTED_WORKER_STAGES: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -99,6 +101,8 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "nativePoll"
                 | "nativeFetch"
                 | "nativeCancel"
+                | "workerExecute"
+                | "workerFinalize"
                 | "truncated"
         )
         && record.duration_ms.is_finite()
@@ -171,6 +175,52 @@ pub(crate) fn observe(
         safe_code: None,
     };
     emit(&record);
+}
+
+/// Diagnostic-only Worker durations arrive with a terminal snapshot. The
+/// public Host Job handle correlates them to the WebView without interpreting
+/// them as admission, publication or cancellation facts.
+pub(crate) fn observe_worker_timing(
+    snapshot: &prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot,
+    host_job_id: &str,
+) {
+    if !enabled() || !safe_id(host_job_id) {
+        return;
+    }
+    let Some(timing) = &snapshot.worker_timing else {
+        return;
+    };
+    let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
+    for (stage, micros) in [
+        ("workerExecute", timing.execution_micros),
+        ("workerFinalize", timing.finalization_micros),
+    ] {
+        let Some(micros) = micros else { continue };
+        let key = format!("{host_job_id}:{stage}");
+        let Ok(mut records) = seen.lock() else { return };
+        if records.len() >= MAX_RECORDS * 2 || !records.insert(key) {
+            continue;
+        }
+        drop(records);
+        emit(&Record {
+            schema_version: SCHEMA.into(),
+            realm: "worker".into(),
+            operation: "job".into(),
+            stage: stage.into(),
+            duration_ms: micros as f64 / 1000.0,
+            provider_id: None,
+            attempt_id: None,
+            job_id: Some(host_job_id.into()),
+            bytes: if stage == "workerFinalize" {
+                timing.private_result_bytes
+            } else {
+                None
+            },
+            calls: Some(1),
+            outcome: Some("observed".into()),
+            safe_code: None,
+        });
+    }
 }
 
 #[tauri::command]
@@ -330,5 +380,27 @@ mod tests {
             "observed",
         );
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 1);
+    }
+
+    #[test]
+    fn one_terminal_worker_timing_is_reported_once_per_stage() {
+        if !enabled() {
+            return;
+        }
+        let snapshot = prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot {
+            worker_timing: Some(
+                prisena_format_plugin_host::contract::grpc_wire::WorkerJobTiming {
+                    execution_micros: Some(2_500),
+                    finalization_micros: Some(200),
+                    private_result_bytes: Some(64),
+                },
+            ),
+            ..Default::default()
+        };
+        let before = EMITTED.load(Ordering::Relaxed);
+        observe_worker_timing(&snapshot, "job-timing-test-1");
+        observe_worker_timing(&snapshot, "job-timing-test-1");
+        observe_worker_timing(&snapshot, "/private/secret.parquet");
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before + 2);
     }
 }

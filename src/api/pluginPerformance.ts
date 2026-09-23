@@ -21,7 +21,8 @@ export type PluginPerformanceOperation =
 export type PluginPerformanceStage =
   | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
   | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
-  | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel" | "truncated";
+  | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
+  | "workerExecute" | "workerFinalize" | "truncated";
 export type PluginPerformanceOutcome = "observed" | "failed" | "canceled";
 
 export interface PluginPerformanceRecord {
@@ -53,6 +54,7 @@ const stages: ReadonlySet<string> = new Set([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
   "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
+  "workerExecute", "workerFinalize",
 ]);
 const outcomes: ReadonlySet<string> = new Set(["observed", "failed", "canceled"]);
 

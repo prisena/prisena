@@ -343,6 +343,15 @@ message SubmissionSnapshot {
   optional string job_policy_revision = 9;
   optional string admission_policy_revision = 10;
   GenerationOutputDisposition generation_output_disposition = 11;
+  // Timing is transport-only diagnostic evidence. It never changes Job state,
+  // publication, admission or cancellation and is not a frontend status field.
+  optional WorkerJobTiming worker_timing = 12;
+}
+
+message WorkerJobTiming {
+  optional uint64 execution_micros = 1;
+  optional uint64 finalization_micros = 2;
+  optional uint64 private_result_bytes = 3;
 }
 
 message PollJobsRequest {

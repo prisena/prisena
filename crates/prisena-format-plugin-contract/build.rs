@@ -4,7 +4,7 @@ use std::{env, path::PathBuf, process::Command};
 // The descriptor is part of the Host/Worker contract identity. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "1ea10bc20c1adf9e259b08e9038f8a6eb34e9493d4424d89cca350a399ab0ff6";
+    "6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");

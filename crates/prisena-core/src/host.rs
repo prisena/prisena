@@ -4413,6 +4413,7 @@ fn generation_worker_loss_snapshot(
             job_policy_revision: None,
             admission_policy_revision: None,
             generation_output_disposition: WireGenerationOutputDisposition::Unknown as i32,
+            worker_timing: None,
         });
     snapshot.submission = Some(submission.clone());
     snapshot.job = Some(JobReference {
@@ -5100,6 +5101,7 @@ mod tests {
             job_policy_revision: Some("policy-1".into()),
             admission_policy_revision: Some("admission-1".into()),
             generation_output_disposition: GenerationOutputDisposition::NotPublished as i32,
+            worker_timing: None,
         };
 
         let lost = generation_worker_loss_snapshot(

@@ -1,7 +1,7 @@
 # Plugin performance diagnostics V1: WebView and native Host slices
 
 **Status:** P02 implementation slices, 2026-09-24. This is a safe, opt-in
-WebView Query and native Host timing contract. It is not the P02 native
+WebView Query, native Host and Worker timing contract. It is not the P02 native
 baseline or a release performance acceptance report. Track the complete task in
 [#425](https://github.com/prisena/prisena/issues/425) and the
 [execution plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
@@ -18,8 +18,7 @@ accepted fields so its caller cannot rewrite an earlier observation. A dropped
 counter exposes ring-buffer truncation.
 
 The V1 source contract permits `webview`, `nativeHost` and `worker` realm
-labels. The WebView and native Host now produce events; Worker-internal timing
-is not yet recorded. All `durationMs`
+labels. All three now produce bounded observations. All `durationMs`
 values are measured within one realm from its monotonic clock; absolute
 timestamps from different processes must not be subtracted. The callback
 interface can be injected into an operation or omitted without changing its
@@ -45,6 +44,17 @@ are not pure Worker compute or pure gRPC transfer durations. `nativeFetch`
 records the admitted private result's byte count; this is payload size, not
 HTTP/2 wire bytes. Native records include a validated public Job handle when
 one is available.
+
+The Worker reports `workerExecute` for the adapter call, including its own
+reading/execution and preparation of the private result, and `workerFinalize`
+for the runtime's result validation/publication bookkeeping. Its optional
+diagnostic fields ride in `SubmissionSnapshot` but do not change Job state,
+publication, authority or the frontend's public Job reading. The Host logs
+each terminal Worker stage once under the same explicit trace mode, after
+validating its public Job correlation. `workerFinalize` also reports the
+private result payload byte count. Neither stage is a pure DataFusion engine
+time or a count of protobuf/HTTP2 wire bytes. Adapter panic or lost process
+may leave Worker timing unavailable; it is not reported as zero.
 
 The actual `runQuery` path passes a context only when the local log was
 explicitly enabled. Without a context, the stage helper neither samples the
@@ -82,8 +92,14 @@ Bun tests, frontend typecheck and the production build. The main JS asset
 increased from approximately 1,764.64 kB to 1,769.16 kB before gzip; this
 is an artifact observation, not a measured latency or memory change.
 
-The next P02 work must add Worker-internal execution/serialization timing and
-actual RPC wire-byte accounting, then obtain repeated native samples with
+The new optional Worker field changes the exact private protocol descriptor.
+Its SHA-256 `6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092`
+was generated with the repository's [reference protoc 33.4](https://github.com/protocolbuffers/protobuf/releases/tag/v33.4)
+and replaces the earlier pinned descriptor digest. All selected native
+packages must rebuild together under the existing exact startup identity.
+
+The next P02 work must obtain actual RPC wire-byte accounting and repeated
+native samples with
 exact build/fixture identity. It must separately identify the associated
 WebContent process, frame/interaction measurements and instrumentation
 overhead. The current record does not claim any of those missing measurements.

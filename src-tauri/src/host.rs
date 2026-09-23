@@ -964,11 +964,11 @@ async fn poll_format_job<R: Runtime>(
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_job_id = request.job_id.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        workbench
-            .poll_job(&request.job_id)
-            .map_err(command_error)?
-            .map(project_job_snapshot)
-            .transpose()
+        let snapshot = workbench.poll_job(&request.job_id).map_err(command_error)?;
+        if let Some(snapshot) = &snapshot {
+            crate::plugin_performance::observe_worker_timing(snapshot, &request.job_id);
+        }
+        snapshot.map(project_job_snapshot).transpose()
     })
     .await
     .map_err(|_| "formatPluginPollFailed".to_owned())?;

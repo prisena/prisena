@@ -192,6 +192,16 @@ fn public_worker_runs_the_complete_local_parquet_session() {
         policy,
     );
     assert_succeeded(&query);
+    let timing = query
+        .worker_timing
+        .as_ref()
+        .expect("Query timing observation");
+    assert!(timing.execution_micros.is_some());
+    assert!(timing.finalization_micros.is_some());
+    assert_eq!(
+        timing.private_result_bytes,
+        query.result.as_ref().map(|result| result.encoded_bytes)
+    );
     let query_reference = query.result.unwrap();
     let common: QueryRunEnvelopeV1 =
         serde_json::from_slice(query_reference.query_run_envelope_json.as_deref().unwrap())
