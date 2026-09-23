@@ -35,6 +35,8 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `pluginDecode` | Producing plugin's private payload decoder; a decoder failure still discards the result |
 | `ack` | Acknowledgement round trip after successful decode |
 | `cancel` | The active Query's cancellation control round trip, separately from Job drain |
+| `cancelControl` | Query cancellation intent through native control acknowledgement, including a wait for its Job handle if necessary |
+| `cancelDrain` | Query cancellation intent through terminal Job observation and result discard or final settlement; records canceled versus too-late/failed without claiming an accepted control is a drained Job |
 | `statePublish` | Synchronous reducer admission of the decoded immutable Run; does not include React commit |
 | `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
 | `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
@@ -52,6 +54,15 @@ are not pure Worker compute or pure gRPC transfer durations. `nativeFetch`
 records the admitted private result's byte count; this is payload size, not
 HTTP/2 wire bytes. Native records include a validated public Job handle when
 one is available.
+
+Query cancellation now retains one WebView-local monotonic intent timestamp.
+The existing `cancel` stage measures only the native control round trip;
+`cancelControl` includes any wait to learn the exact Job ID and ends at the
+control disposition. `cancelDrain` ends only when `runQuery` has settled and
+released or refused publication. A too-late control is a fixed failed
+disposition, never a successful cancellation. Repeated Cancel calls do not
+duplicate the control observation. Best-effort export can split these stages
+across batches while their safe attempt and Job IDs keep correlation intact.
 
 The Host additionally wraps both inherited Unix streams at the tonic/HTTP2
 transport seam. It counts successfully read and written bytes on the control
@@ -462,3 +473,34 @@ quick Preview result. These are callback opportunities, not pixel timestamps;
 the separate AX endpoint still includes automation and wide-grid traversal.
 Cancellation feedback/drain, associated WebContent and resource peaks, and
 controlled diagnostic overhead remain open P02 gates.
+
+## Native Query cancellation control and drain, 2026-09-24
+
+The default Parquet-only development app passed `prisena:verify` with receipt
+`ce27f0583e9175a873c409f5d7bb2e92cf31f4aa8bf35dbd2437fbfb34de9633`.
+On the same wide fixture and M4 Pro/macOS 27.0 machine, five read-only
+three-table aggregate Queries reached the real Worker-running loading state
+before the Host Cancel control was activated. Each control request was
+accepted; each Job subsequently reached an actual canceled terminal state.
+No canceled attempt published a Run. A later ordinary one-table count on the
+same Session returned 96,000 in one captured result row while the Parquet
+Worker remained ready. The [raw UI timings](parquet-plugin-p02-20260924/cancel-drain-ui-samples.json)
+and [758 sanitized phase records](parquet-plugin-p02-20260924/cancel-drain-stages.csv)
+exclude SQL, source paths, data values and opaque Job identities.
+
+| Cancellation observation | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Native cancel transport round trip | 5 | 2 | 5 |
+| Intent → accepted control disposition | 5 | 3 | 7 |
+| Intent → terminal Query settlement/drain | 5 | 702 | 1,805 |
+| Cancel click → AX-confirmed canceled state | 5 | 1,933 | 3,004 |
+
+Control acknowledgement is deliberately not called completion. The drain
+reading includes native polling cadence and safe result disposition as well
+as Worker cancellation; it is not pure Worker teardown time. The five
+queries had different time in compute before Cancel, so their p95 is an
+investigation value with one-sample tail resolution, not a release target.
+AX timing separately includes automation delivery and accessibility traversal.
+The canceled UI state's own first visible frame, Open/Generate cancellation,
+associated WebContent/resource peaks and controlled tracing overhead remain
+P02 follow-ups.
