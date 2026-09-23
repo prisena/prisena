@@ -173,6 +173,20 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #410 local macOS acceptance record is in
+[Parquet complete-plugin acceptance, 2026-09-23](research/parquet-plugin-native-acceptance-20260923.md).
+A disposable third-plugin insertion/removal gate proved generated native and
+frontend composition plus emitted JS/CSS/SVG removal. The staged A+B native
+package exercised distinct PIDs, frozen default/Session/Run bindings, B's
+Open-only explanation, multi-Window reuse, A failure/retry/Reopen and A Generate
+publication/readback while B stayed live. A 96,000-row × 128-column fixture
+exposed and fixed DataFusion's legitimate same-file range splits being rejected
+by the guarded Parquet source; the real Worker and native wide Query now pass.
+The report records same-fixture baseline/candidate wall observations and
+provisional local regression triggers. Frontend long-task/frame telemetry,
+exact RPC byte accounting and peak process memory remain unmeasured, so no
+numerical release threshold or distribution acceptance is claimed.
+
 The #407 working slice adds plugin-owned Open, data Preview, Query and Generate
 loading content within shared lifecycle controls. Parquet metadata routes keep
 their plugin-owned pending sections. A Query File Tab observes the exact native

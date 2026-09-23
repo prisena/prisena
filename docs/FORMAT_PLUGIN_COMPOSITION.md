@@ -7,10 +7,12 @@
 > capability entries. The new destination is complete plugins with distinct
 > plugin/format identities, one process per plugin, explicit unavailable
 > capability entries and frozen bindings across default changes. The
-> [Parquet plugin refactor](PARQUET_PLUGIN_REFACTOR.md) is the current scoped
-> implementation plan. It has not completed its runtime or acceptance gates;
-> the implementation checkpoint and ADR-0150 history below remain evidence of
-> the existing code, not proof of ADR-0151 behavior.
+> [Parquet plugin refactor](PARQUET_PLUGIN_REFACTOR.md) is the scoped
+> implementation record. Its statically compiled two-plugin runtime and a
+> focused local macOS acceptance are implemented and recorded in
+> [the #410 report](research/parquet-plugin-native-acceptance-20260923.md).
+> Quantitative release performance, distribution signing/notarization and
+> migration of the other formats remain separate gates.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
@@ -39,6 +41,20 @@
 
 ## Outcome and scope
 
+### Parquet extension and native checkpoint (#410)
+
+Adding and then removing a previously absent, Open-only Parquet plugin in a
+disposable checkout now requires only its declared frontend/backend source,
+ordinary build inputs and generated registration. The exact default emitted
+JS/CSS/SVG asset inventory returns after removal. The staged A+B app passed
+independent process, default switch, unavailable-capability, Window ownership,
+failure/retry and Generator readback checks. A wide-file native Query first
+exposed DataFusion's legitimate same-file scan splits being refused by the
+guarded Parquet reader; strict in-bounds split admission fixes that regression.
+The [native acceptance report](research/parquet-plugin-native-acceptance-20260923.md)
+separates application wall observations from engine timings and records the
+still-unmeasured frontend frames, RPC bytes and peak resources.
+
 ### Parquet loading checkpoint (#407)
 
 The plugin contract requires Open loading content and, when declared, data
@@ -49,8 +65,8 @@ the producer of a File Tab supplies its data Preview and Query loading content.
 Parquet metadata routes own their bounded pending sections inside the File
 contribution. Native Query Job readings are scoped to one attempt and show
 only observed state, phase and counters. The Worker cancellation token also
-interrupts compute after file reads. #410 still owns the full extension and
-performance matrix.
+interrupts compute after file reads. #410 records the subsequent extension
+and focused native performance checks.
 
 For Parquet Query only, the Worker enables DataFusion's bounded Join output
 batches and inserts DataFusion's `CooperativeExec` around CrossJoin operators.

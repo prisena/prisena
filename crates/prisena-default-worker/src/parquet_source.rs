@@ -637,11 +637,7 @@ impl ParquetFileReaderFactory for GuardedParquetFileReaderFactory {
         _metadata_size_hint: Option<usize>,
         _metrics: &ExecutionPlanMetricsSet,
     ) -> DataFusionResult<Box<dyn AsyncFileReader + Send>> {
-        let meta = &partitioned_file.object_meta;
-        if meta.location.as_ref() != BOUND_FILE_LOCATION
-            || meta.size != self.reader.len()
-            || partitioned_file.range.is_some()
-        {
+        if !valid_bound_scan_identity(&partitioned_file, self.reader.len()) {
             return Err(DataFusionError::Execution(
                 "The guarded Parquet reader rejected an unexpected file identity".to_owned(),
             ));
@@ -650,6 +646,67 @@ impl ParquetFileReaderFactory for GuardedParquetFileReaderFactory {
             &self.subject,
             self.reader.as_random_access(),
         ))
+    }
+}
+
+/// DataFusion may split one authorized Parquet file into Row Group ranges.
+/// Each split still reads through the same revision-bound random-access reader;
+/// the range is only a pruning coordinate, never a new source authority.
+fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64) -> bool {
+    if file.object_meta.location.as_ref() != BOUND_FILE_LOCATION
+        || file.object_meta.size != expected_size
+    {
+        return false;
+    }
+    file.range.as_ref().is_none_or(|range| {
+        range.start >= 0
+            && range.end > range.start
+            && u64::try_from(range.end).is_ok_and(|end| end <= expected_size)
+    })
+}
+
+#[cfg(test)]
+mod bound_scan_tests {
+    use super::*;
+    use datafusion::datasource::listing::FileRange;
+
+    #[test]
+    fn admits_only_splits_within_the_same_bound_parquet_file() {
+        let mut file = PartitionedFile::new(BOUND_FILE_LOCATION, 4_096);
+        assert!(valid_bound_scan_identity(&file, 4_096));
+        file.range = Some(FileRange {
+            start: 0,
+            end: 1_024,
+        });
+        assert!(valid_bound_scan_identity(&file, 4_096));
+        file.range = Some(FileRange {
+            start: 1_024,
+            end: 4_096,
+        });
+        assert!(valid_bound_scan_identity(&file, 4_096));
+        for range in [
+            FileRange {
+                start: -1,
+                end: 1_024,
+            },
+            FileRange {
+                start: 1_024,
+                end: 1_024,
+            },
+            FileRange {
+                start: 1_024,
+                end: 4_097,
+            },
+        ] {
+            file.range = Some(range);
+            assert!(!valid_bound_scan_identity(&file, 4_096));
+        }
+        file.range = None;
+        file.object_meta.size = 4_095;
+        assert!(!valid_bound_scan_identity(&file, 4_096));
+        file.object_meta.size = 4_096;
+        file.object_meta.location = ObjectPath::from("another.parquet");
+        assert!(!valid_bound_scan_identity(&file, 4_096));
     }
 }
 

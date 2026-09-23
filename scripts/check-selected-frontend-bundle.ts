@@ -7,6 +7,7 @@
  * before minification. Each profile builds to an owned temporary directory.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -261,9 +262,15 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
   }
   const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
-  for (const [id, source] of [["parquet", "src/formats/frontend/parquetCapabilities.tsx"],
-    ["parquet-basic", "src/formats/frontend/parquetBasicCapabilities.ts"]]) {
-    assert.equal((rendered.get(source) ?? 0) > 0, plugins.includes(id), `${profile.name}: ${id} unique contribution closure`);
+  for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
+    const manifest = JSON.parse(readFileSync(join(repositoryRoot,
+      "plugins/formats", plugin.pluginId, "plugin.json"), "utf8")) as {
+        id: string;
+        frontendCapabilities: { entry: string };
+      };
+    assert.equal(manifest.id, plugin.pluginId, `${profile.name}: plugin source identity`);
+    assert.equal((rendered.get(manifest.frontendCapabilities.entry) ?? 0) > 0,
+      plugins.includes(plugin.pluginId), `${profile.name}: ${plugin.pluginId} unique contribution closure`);
   }
   for (const source of sourceFormatIds
     .filter((format) => format !== profile.format)
@@ -544,6 +551,15 @@ async function main(): Promise<void> {
         generate: true,
       },
     ];
+    const extensionConfigPath = process.env.PRISENA_EXTENSION_PROBE_CONFIG;
+    if (extensionConfigPath) {
+      const extension = JSON.parse(readFileSync(extensionConfigPath, "utf8")) as {
+        plugins: string[]; query: boolean; generate: string[];
+      };
+      profiles.unshift({ name: "extension-probe", configPath: extensionConfigPath,
+        format: "parquet", plugins: extension.plugins, query: extension.query,
+        generate: extension.generate.includes("parquet") });
+    }
     const failures: Error[] = [];
     for (const profile of profiles) {
       try {

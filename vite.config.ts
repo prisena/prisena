@@ -1,5 +1,6 @@
 import { readFileSync, realpathSync } from "node:fs";
-import { defineConfig } from "vite";
+import { basename, extname, resolve } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { COMPLETE_PLUGIN_SOURCE_CATALOG, FORMAT_PLUGIN_SOURCE_CATALOG } from "./src-tauri/resources/format-plugins/formatPluginStartup.generated";
 
@@ -50,6 +51,64 @@ function buildSelection() {
 
 const selection = buildSelection();
 const selectedPlugins = COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => selection.plugins.includes(plugin.pluginId));
+
+/**
+ * An unselected compiled plugin must not import its CSS or static resources.
+ * Vite's dead-code pass removes its contribution value, but an eager import
+ * still executes a stylesheet import and emits `new URL(...)` assets. Resolve
+ * only the generated registry's unselected contribution imports to pure stubs;
+ * ordinary shared-library imports keep their normal meaning. The source
+ * manifests remain the one authoring inventory when another plugin is added.
+ */
+function omitUnselectedPluginImports(): Plugin {
+  const registry = resolve(repositoryRoot, "src/formats/frontend/plugins.generated.ts");
+  const selectedEntries = new Set<string>();
+  const entries = COMPLETE_PLUGIN_SOURCE_CATALOG.map(plugin => {
+    const raw = JSON.parse(readFileSync(resolve(repositoryRoot,
+      `plugins/formats/${plugin.pluginId}/plugin.json`), "utf8")) as {
+      id: string;
+      frontend: { entry: string; moduleExport: string };
+      frontendCapabilities: { entry: string; moduleExport: string };
+    };
+    if (raw.id !== plugin.pluginId || !raw.frontendCapabilities) {
+      throw new Error(`Plugin ${plugin.pluginId} source disagrees with its generated catalog`);
+    }
+    const imports = [raw.frontend, raw.frontendCapabilities].map(item => {
+      if (!item.entry.startsWith("src/formats/frontend/")
+        || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(item.moduleExport)) {
+        throw new Error(`Plugin ${plugin.pluginId} has an invalid frontend entry`);
+      }
+      return { specifier: `./${basename(item.entry, extname(item.entry))}`,
+        exportName: item.moduleExport };
+    });
+    if (selection.plugins.includes(plugin.pluginId)) {
+      for (const item of imports) selectedEntries.add(item.specifier);
+    }
+    return { selected: selection.plugins.includes(plugin.pluginId), imports };
+  });
+  const omitted = new Map<string, string>();
+  for (const plugin of entries) {
+    if (plugin.selected) continue;
+    for (const item of plugin.imports) {
+      if (!selectedEntries.has(item.specifier)) omitted.set(item.specifier, item.exportName);
+    }
+  }
+  const prefix = "\0prisena-omitted-plugin:";
+  return {
+    name: "prisena-omit-unselected-plugin-assets",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (importer?.split("?")[0] !== registry || !omitted.has(source)) return null;
+      return `${prefix}${source}`;
+    },
+    load(id) {
+      if (!id.startsWith(prefix)) return null;
+      const exportName = omitted.get(id.slice(prefix.length));
+      if (!exportName) throw new Error("Unknown omitted plugin contribution");
+      return { code: `export const ${exportName} = undefined;`, moduleSideEffects: false };
+    },
+  };
+}
 const selectedFormats = new Set([...selection.formats, ...selectedPlugins.map(plugin => plugin.formatId)]);
 const selectedGenerate = new Set(selection.generate.filter(id => (generateIds as readonly string[]).includes(id)));
 for (const plugin of selectedPlugins) {
@@ -75,7 +134,7 @@ for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [omitUnselectedPluginImports(), react()],
   define: buildConstants,
   optimizeDeps: {
     // The application has one HTML entry. Experiments may retain upstream

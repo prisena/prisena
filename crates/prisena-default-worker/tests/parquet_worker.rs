@@ -368,6 +368,45 @@ fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable()
 }
 
 #[test]
+#[ignore = "requires create-only wide fixture from generate_plugin_perf_fixture"]
+fn wide_parquet_fixture_supports_a_complete_worker_query() {
+    let fixture = std::path::PathBuf::from(
+        std::env::var("PRISENA_WIDE_PARQUET_FIXTURE").expect("wide fixture path"),
+    );
+    let worker = ConnectedWorker::start();
+    let source = local_source("source-wide-query", &fixture);
+    let policy = default_policy();
+    let session_id = open_session(
+        &worker.connection,
+        "window-wide-query",
+        "open-wide-query",
+        source.clone(),
+        policy,
+    );
+    let result = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-wide-query",
+        &session_id,
+        &source,
+        serde_json::json!({ "sql": "select count(*) as n, sum(c000) as total from data" }),
+        policy,
+    );
+    assert_succeeded(&result);
+    let reference = result.result.unwrap();
+    let common: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(common.result_coverage.total_rows, 1);
+    assert!(common.result_coverage.complete_execution);
+    let fetched = worker.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
+    assert_eq!(private["output"]["execution"]["rows"][0][0], "96000");
+    assert_eq!(private["output"]["execution"]["rows"][0][1], "142846512000");
+    worker.connection.acknowledge_result(reference).unwrap();
+    worker.stop();
+}
+
+#[test]
 fn oversized_query_result_fails_only_its_job_and_keeps_the_session_usable() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());

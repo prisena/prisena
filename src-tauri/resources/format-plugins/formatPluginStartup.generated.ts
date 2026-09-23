@@ -212,29 +212,31 @@ export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze([
     "targetKind": "hudiTable"
   }
 ] as const);
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
 export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
-  {
-    "capabilities": [
-      "open",
-      "metadataPreview",
-      "dataPreview",
-      "query",
-      "generate"
-    ],
-    "formatId": "parquet",
-    "legacyDefault": true,
-    "pluginId": "parquet",
-    "providerId": "prisena.plugin.parquet.v1"
-  },
-  {
-    "capabilities": [
-      "open"
-    ],
-    "formatId": "parquet",
-    "legacyDefault": false,
-    "pluginId": "parquet-basic",
-    "providerId": "prisena.plugin.parquet-basic.v1"
-  }
+  ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET__) ? [{
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query",
+    "generate"
+  ],
+  "formatId": "parquet",
+  "legacyDefault": true,
+  "pluginId": "parquet",
+  "providerId": "prisena.plugin.parquet.v1"
+}] : []),
+  ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__) ? [{
+  "capabilities": [
+    "open"
+  ],
+  "formatId": "parquet",
+  "legacyDefault": false,
+  "pluginId": "parquet-basic",
+  "providerId": "prisena.plugin.parquet-basic.v1"
+}] : []),
 ] as const);
 
 /** Every managed Function with its semantic owner and prerequisite closure. */

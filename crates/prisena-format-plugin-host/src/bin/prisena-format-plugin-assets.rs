@@ -498,18 +498,34 @@ fn render_frontend_constants(
     let plugins = all_manifests
         .iter()
         .filter(|manifest| manifest.is_complete_plugin())
-        .map(|manifest| {
-            json!({ "pluginId": manifest.id, "formatId": manifest.format_id(),
-            "providerId": manifest.native.worker_group_id,
-            "capabilities": manifest.capabilities,
-            "legacyDefault": manifest.id == manifest.format_id() })
-        })
         .collect::<Vec<_>>();
+    for plugin in &plugins {
+        writeln!(
+            output,
+            "declare const __PRISENA_PLUGIN_SELECTED_{}__: boolean;",
+            typescript_constant_suffix(&plugin.id)
+        )?;
+    }
     writeln!(
         output,
-        "export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze({} as const);",
-        serde_json::to_string_pretty(&plugins)?
+        "export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze(["
     )?;
+    for plugin in plugins {
+        let suffix = typescript_constant_suffix(&plugin.id);
+        let value = json!({ "pluginId": plugin.id, "formatId": plugin.format_id(),
+            "providerId": plugin.native.worker_group_id,
+            "capabilities": plugin.capabilities,
+            "legacyDefault": plugin.id == plugin.format_id() });
+        // Undefined build constants retain the full authoring catalog in Vite
+        // config and Bun tests. A selected application emits only its admitted
+        // plugin metadata; an omitted plugin leaves no identity in JS output.
+        writeln!(
+            output,
+            "  ...((typeof __PRISENA_PLUGIN_SELECTED_{suffix}__ === \"undefined\" || __PRISENA_PLUGIN_SELECTED_{suffix}__) ? [{}] : []),",
+            serde_json::to_string_pretty(&value)?
+        )?;
+    }
+    writeln!(output, "] as const);")?;
     writeln!(output)?;
     writeln!(
         output,

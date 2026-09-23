@@ -34,8 +34,9 @@ source repository.
   Parquet to the same-named plugin. Other formats keep their existing aggregate
   development Worker. Read `docs/APPLICATION_BUILD_PLAN.md` for current commands
   and real package acceptance; older single-Worker cutover statements below
-  remain baseline history. Complete private frontend ownership and
-  final GUI/performance acceptance remain staged work.
+  remain baseline history. Parquet frontend ownership and focused native GUI
+  acceptance are recorded under #406/#410; quantitative release performance
+  and distribution gates remain separate.
 
 - **Parquet default-selection checkpoint (#405):** the schema-V5 application
   settings document stores one whole-plugin default for new independent
@@ -43,15 +44,15 @@ source repository.
   work; existing Session, Run and accepted-Job bindings stay producer-scoped.
   Settings presents selected plugins and their five capability groups, with
   unavailable actions disabled and explained. Automated gates are recorded in
-  `docs/PARQUET_PLUGIN_REFACTOR.md`; native GUI and performance acceptance remain
-  outstanding.
+  `docs/PARQUET_PLUGIN_REFACTOR.md`; focused native GUI acceptance is recorded
+  under #410, with quantitative release performance still outstanding.
 
 - **Parquet frontend ownership checkpoint (#406):** complete Parquet plugins
   select File, Preview, Run Result and Generate presentation, private Query
   decoding, Session data/actions/reads and navigation through the producing
   Plugin Identity. Workbench-owned Window/Tab/Job lifecycles and bounded shared
   Parquet child-evidence state remain. Read `docs/FORMAT_PLUGIN_COMPOSITION.md`
-  for the exact implemented seam and later #410 acceptance gaps.
+  for the exact implemented seam and #410 acceptance boundary.
 
 - **Accepted next Parquet plugin design:** read
   `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
@@ -60,10 +61,11 @@ source repository.
   ADR-0151 selects statically compiled complete frontend/backend plugins with
   distinct format/plugin identities, one application-wide process per plugin,
   optional capabilities shown with explicit unavailable explanations, and frozen
-  existing Session/Run bindings. This is an accepted migration target, not the
-  implemented runtime. Scope is Parquet plus necessary shared interfaces; preserve
-  other formats' internal implementations. The current one-Worker baseline below
-  remains factual until a dated implementation gate replaces it. Resource limits
+  existing Session/Run bindings. The Parquet runtime and focused native gate
+  are implemented; [the dated #410 report](docs/research/parquet-plugin-native-acceptance-20260923.md)
+  records performance limits. Scope is Parquet plus necessary shared interfaces;
+  preserve other formats' internal implementations. The older one-Worker
+  baseline below is historical. Resource limits
   remain per plugin; do not add application-wide task concurrency limits.
 - This directory is an independent Git repository under `~/Source`.
 - Run Git commands from this repository root. Before a commit, verify the root
