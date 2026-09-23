@@ -3382,6 +3382,8 @@ export interface GeneratedOutput {
 }
 export interface GenerationSnapshot {
   jobId: string;
+  /** Frozen compiled frontend producer for an accepted plugin generation. */
+  plugin?: { pluginId: string; workerGroupId: string };
   phase: GenerationPhase;
   scaleFactor: GenerationScaleFactor;
   tables: GenerationTable[];

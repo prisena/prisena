@@ -5,6 +5,8 @@ import { defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapa
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import type { FormatFilePresentationInput } from "../src/formats/frontend/types";
+import type { ParquetFileRoute } from "../src/types";
 
 const full = BUNDLED_PARQUET_PLUGINS[0]!;
 const basicProvider = "prisena.parquet.basic";
@@ -17,6 +19,25 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("the plugin selects its own Open and metadata File renderers", () => {
+    const input = (page: ParquetFileRoute) => ({
+      route: { kind: "parquetFile", page },
+    }) as FormatFilePresentationInput;
+    const distinct = defineParquetPlugin(full.declaration, full.frontend, {
+      ...full.contributions,
+      open: { ...full.contributions.open, render: () => "full-open" },
+      metadataPreview: { ...full.contributions.metadataPreview!, render: () => "full-metadata" },
+    });
+    expect(distinct.frontend.renderFile?.(input({ page: "overview" }))).toBe("full-open");
+    expect(distinct.frontend.renderFile?.(input({ page: "schema" }))).toBe("full-metadata");
+    const basic = openOnly();
+    const limited = defineParquetPlugin(basic.declaration, basic.frontend, {
+      open: { ...basic.contributions.open, render: () => "basic-open" },
+    });
+    expect(limited.frontend.renderFile?.(input({ page: "overview" }))).toBe("basic-open");
+    expect(() => limited.frontend.renderFile?.(input({ page: "schema" }))).toThrow("no renderer");
+  });
+
   test("full and Open-only plugins coexist without inventing optional capabilities", () => {
     const basic = openOnly();
     validatePluginCapabilities(full.declaration.capabilities, full.contributions);
@@ -42,6 +63,9 @@ describe("complete plugin capability contracts", () => {
       }
     }
     expect(() => validatePluginCapabilities(["open"], { open: null } as unknown as ParquetPluginCapabilities)).toThrow();
+    expect(() => validatePluginCapabilities(full.declaration.capabilities,
+      { ...full.contributions, query: { ...full.contributions.query!, renderResult: undefined } } as unknown as ParquetPluginCapabilities))
+      .toThrow("Result Tool renderer");
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
   });

@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import type { normalizeOverview, normalizeParquetPreview, normalizeQuery } from "../../api/decode";
+import type { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
-import type { InspectionRoute, QueryResult, RunRoutePage } from "../../types";
+import type { ResultGrid } from "../../components/query/QueryViews";
+import type { InspectionRoute, QueryResult, RunRoutePage, RunTargetBinding } from "../../types";
 import type { FormatGeneratorContribution } from "../generator/types";
 import type { FormatFilePresentationInput } from "./types";
 import type { FormatFrontendModule, FormatFunctionId } from "./types";
@@ -21,6 +22,14 @@ export interface PluginRunPresentation {
   onNavigate(route: InspectionRoute): void;
 }
 
+export interface PluginQueryDecodeContext {
+  readonly runId: string;
+  readonly workerJobId: string;
+  readonly durationMs: number;
+  readonly sql: string;
+  readonly targetBinding: RunTargetBinding;
+}
+
 /** Typed Parquet contributions; the other formats keep their existing adapter. */
 export interface ParquetPluginCapabilities {
   open: {
@@ -36,8 +45,9 @@ export interface ParquetPluginCapabilities {
     render: typeof DataInlinePreview;
   };
   query?: {
-    decode: typeof normalizeQuery;
+    decode(payload: unknown, context: PluginQueryDecodeContext): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
+    renderResult: typeof ResultGrid;
   };
   generate?: {
     decode: typeof validateGenerationRequest;
@@ -69,8 +79,18 @@ export function defineParquetPlugin(
   frontend: FormatFrontendModule,
   contributions: ParquetPluginCapabilities,
 ): CompiledParquetPlugin {
+  const renderFile = (input: FormatFilePresentationInput): ReactNode => {
+    if (input.route.kind !== "parquetFile") {
+      throw new Error("A Parquet plugin cannot render another format's File Route");
+    }
+    const render = input.route.page.page === "overview"
+      ? contributions.open.render
+      : contributions.metadataPreview?.render;
+    if (!render) throw new Error("The Parquet plugin has no renderer for this File Route");
+    return render(input);
+  };
   return Object.freeze({ declaration: Object.freeze(declaration), contributions,
-    frontend: Object.freeze({ ...frontend, pluginContributions: contributions, descriptor: Object.freeze({
+    frontend: Object.freeze({ ...frontend, renderFile, pluginContributions: contributions, descriptor: Object.freeze({
       ...frontend.descriptor,
       pluginId: declaration.pluginId,
       providerId: declaration.providerId,
@@ -101,6 +121,9 @@ export function validatePluginCapabilities(
     if (contribution === null || typeof contribution !== "object") throw new Error(`Plugin ${name} implementation is invalid`);
     if (typeof contribution.render !== "function") {
       throw new Error(`Plugin ${name} renderer is missing`);
+    }
+    if (name === "query" && typeof implementation.query?.renderResult !== "function") {
+      throw new Error("Plugin Query Result Tool renderer is missing");
     }
     if (name === "metadataPreview") {
       const decoders = implementation.metadataPreview?.decode;

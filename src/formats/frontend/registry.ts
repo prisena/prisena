@@ -561,6 +561,16 @@ class LiveFormatCapabilities implements FormatCapabilities {
     }
     return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId ?? null);
   }
+
+  projectGeneration(targetKind: ManagedFormatTargetKind) {
+    const module = this.selectedModule(targetKind);
+    if (!module) {
+      throw new FormatFrontendError("unsupportedTargetKind", `No frontend module for ${targetKind}`);
+    }
+    const writers = module.descriptor.functionIds.filter(id => FORMAT_FUNCTION_CATALOG.get(id)?.buildGroup === "generate");
+    if (writers.length > 1) throw new FormatFrontendError("invalidModule", `Multiple Generate Functions for ${targetKind}`);
+    return projectFormatNativeAction(this, targetKind, "generate", writers[0] ?? null);
+  }
 }
 
 /** One immutable facade for one realm state; the store replaces it atomically. */

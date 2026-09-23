@@ -9,6 +9,7 @@ import type {
   WorkspaceTabBinding,
 } from "../types";
 import { projectWorkspacePaneBindings } from "./workspaceSelectors";
+import type { FormatCapabilities } from "../formats/frontend";
 import type { InspectorWorkspaceState } from "./workspaceState";
 import { samePaimonAccountPageRequest } from "./paimonCurrentRevisionState";
 
@@ -23,11 +24,12 @@ export function createWorkspacePaneBindingsProjector(
     tabId: string,
     targetKind: TargetKind,
   ) => InspectorActions,
+  formatCapabilities?: FormatCapabilities,
 ): (state: InspectorWorkspaceState) => WorkspacePaneBinding[] {
   let previous: WorkspacePaneBinding[] = [];
 
   return (state) => {
-    const projected = projectWorkspacePaneBindings(state, actionsForTab);
+    const projected = projectWorkspacePaneBindings(state, actionsForTab, formatCapabilities);
     const previousById = new Map(previous.map((pane) => [pane.id, pane]));
     const next = projected.map((pane) => {
       const prior = previousById.get(pane.id);

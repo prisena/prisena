@@ -15,11 +15,11 @@ import {
 import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import { createEditorWindowHost } from "./editorWindows";
 import {
-  bundledFormatFrontendModule,
   browserMockWorkerPresentationBinding,
   useFormatCapabilities,
   useFormatCapabilityStore,
   type AdmittedCapabilityDirectory,
+  type FormatCapabilities,
 } from "./formats/frontend";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
@@ -354,9 +354,9 @@ export function App() {
     const sessionId = tab.sessionId;
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session) return;
-    const route = routeForSection(session, tab.route, section);
+    const route = routeForSection(session, tab.route, section, formatCapabilities);
     navigate(tabId, route);
-  }, [navigate]);
+  }, [formatCapabilities, navigate]);
 
   const runQuery = useCallback(async (
     sessionId: string,
@@ -905,7 +905,12 @@ export function App() {
       loadRetainedRaw: (request) => loadHudiRaw(sessionId, request),
       openMemberAsTarget: (reference) => openDataFileAsTarget(sessionId, reference),
     };
-    const formatModule = bundledFormatFrontendModule(targetKind);
+    const owner = getSessionState(workspaceRef.current, sessionId);
+    if (!owner) throw new Error("A File action cannot outlive its Session");
+    const scoped = owner.overview.worker
+      ? formatCapabilities.forProvider(owner.overview.worker) : formatCapabilities;
+    const formatModule = scoped
+      .frontendModule(targetKind);
     const boundActions = formatModule.bindActions?.({
       targetKind,
       sharedActions: shared,
@@ -958,11 +963,12 @@ export function App() {
     selectRowGroup,
     selectSection,
     workspaceRef,
+    formatCapabilities,
   ]);
 
   const projectPaneBindings = useMemo(
-    () => createWorkspacePaneBindingsProjector(makeSessionActions),
-    [makeSessionActions],
+    () => createWorkspacePaneBindingsProjector(makeSessionActions, formatCapabilities),
+    [formatCapabilities, makeSessionActions],
   );
   const panes = useMemo(
     () => projectPaneBindings(projectEditorWindowState(workspace, null)),
@@ -1206,11 +1212,14 @@ function routeForSection(
   session: InspectionSessionState,
   route: InspectionRoute,
   section: SectionKey,
+  formatCapabilities: FormatCapabilities,
 ): InspectionRoute {
   if (section === "query") return { root: "query" };
-  const moduleRoute = bundledFormatFrontendModule(
-    session.overview.targetKind,
-  ).projectSectionRoute?.(session, route, section);
+  const scoped = session.overview.worker
+    ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
+  const moduleRoute = scoped
+    .frontendModule(session.overview.targetKind)
+    .projectSectionRoute?.(session, route, section);
   if (moduleRoute) return moduleRoute;
   if (session.overview.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no Section navigation projection");

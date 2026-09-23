@@ -67,6 +67,8 @@ export function acceptGenerationSnapshot(previous: GenerationSnapshot | null, ne
   if (previous.jobId !== next.jobId || !generationIsActive(previous.phase)) return false;
   if (previous.scaleFactor !== next.scaleFactor || previous.directoryName !== next.directoryName
     || previous.destinationDisplayPath !== next.destinationDisplayPath
+    || previous.plugin?.pluginId !== next.plugin?.pluginId
+    || previous.plugin?.workerGroupId !== next.plugin?.workerGroupId
     || previous.tables.join() !== next.tables.join() || previous.formats.join() !== next.formats.join()
     || !sameGenerationFormatOptions(previous.formatOptions, next.formatOptions)) return false;
   const phaseOrder = { preparing: 0, generating: 1, finalizing: 2, canceling: 3, completed: 4, canceled: 4, failed: 4 };

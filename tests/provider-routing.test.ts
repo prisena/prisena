@@ -27,13 +27,33 @@ const producerA = { workerGroupId: "parquet-a", entryReference: "entry-a", epoch
 const producerB = { workerGroupId: "parquet-b", entryReference: "entry-b", epochReference: "entry-b:1" };
 const producers = [producerA, producerB];
 
-function createFormatCapabilitiesFromDirectory(value: unknown) {
+function createFormatCapabilitiesFromDirectory(value: unknown, distinguishBQuery = false, ioOwners?: string[], dataOwners?: string[]) {
   const base = BUNDLED_FORMAT_FRONTEND_MODULES.find(module => module.descriptor.targetKind === "parquetFile")!;
   return createCapabilities(value, [
     ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module !== base),
-    ...producers.map((producer, index) => ({ ...base, descriptor: { ...base.descriptor,
-      pluginId: producer.workerGroupId, providerId: producer.workerGroupId, legacyDefault: index === 0,
-    } })),
+    ...producers.map((producer, index) => ({
+      ...base,
+      ...(index === 1 && ioOwners && base.createSessionIO
+        ? { createSessionIO: (runtime: Parameters<NonNullable<typeof base.createSessionIO>>[0]) => {
+            ioOwners.push(producer.workerGroupId);
+            return base.createSessionIO!(runtime);
+          } } : {}),
+      ...(index === 1 && dataOwners && base.projectData
+        ? { projectData: (input: Parameters<NonNullable<typeof base.projectData>>[0]) => {
+            dataOwners.push(producer.workerGroupId);
+            return base.projectData!(input);
+          } } : {}),
+      ...(index === 1 && distinguishBQuery && base.pluginContributions?.query
+        ? { pluginContributions: { ...base.pluginContributions, query: {
+            ...base.pluginContributions.query,
+            decode: (payload: unknown, context: Parameters<typeof base.pluginContributions.query.decode>[1]) => ({
+              ...base.pluginContributions!.query!.decode(payload, context), rows: [[99]],
+            }),
+          } } } : {}),
+      descriptor: { ...base.descriptor,
+        pluginId: producer.workerGroupId, providerId: producer.workerGroupId, legacyDefault: index === 0,
+      },
+    })),
   ]);
 }
 
@@ -75,6 +95,15 @@ function openedProviders() {
 }
 
 describe("producer-qualified frontend routing", () => {
+  test("typed Session data projection uses the producer's module", () => {
+    const projectedBy: string[] = [];
+    const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(), false, undefined, projectedBy);
+    const state = openedProviders();
+    projectSessionState(state, producerA.workerGroupId, capabilities);
+    projectSessionState(state, producerB.workerGroupId, capabilities);
+    expect(projectedBy).toEqual([producerB.workerGroupId]);
+  });
+
   test("same Function and operation names stay distinct, while bare lookup refuses ambiguity", () => {
     const admitted = admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(twoProviders()));
     expect(admitted.workers.map(({ rejection }) => rejection)).toEqual([null, null]);
@@ -139,20 +168,22 @@ describe("producer-qualified frontend routing", () => {
     };
     const getRows = spyOn(inspectorApi, "getRowGroups").mockResolvedValue({ status: "available", offset: 0, limit: 100, total: 0, items: [] });
     try {
-      const functions = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId)).forProvider(producerB);
+      const ioOwners: string[] = [];
+      const functions = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId), false, ioOwners).forProvider(producerB);
       const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: functions });
       await io.loadRowGroupPage(producerA.workerGroupId, 0);
       expect(getRows).toHaveBeenCalledTimes(1);
       expect(getRows.mock.calls[0]![0]).toBe(producerA.workerGroupId);
       await io.loadRowGroupPage(producerB.workerGroupId, 0);
       expect(getRows).toHaveBeenCalledTimes(1);
+      expect(ioOwners).toContain(producerB.workerGroupId);
     } finally {
       getRows.mockRestore();
     }
   });
 
   test("explicit Opens and Session reads keep their producer after the new-request selection changes", async () => {
-    const all = createFormatCapabilitiesFromDirectory(twoProviders());
+    const all = createFormatCapabilitiesFromDirectory(twoProviders(), true);
     let current = all;
     let tamperPrivateRun = false;
     const host = createFakeHost({
@@ -197,6 +228,7 @@ describe("producer-qualified frontend routing", () => {
     expect(runA.runId).not.toBe(runB.runId);
     expect(runA.runId).not.toBe("same-private-query");
     expect(runA.rows).toEqual([[1]]);
+    expect(runB.rows).toEqual([[99]]);
     expect(host.calls.filter(({ command }) => command === "dispatch_format_query").map(({ args }) => (args!.request as { sessionHandle: string }).sessionHandle))
       .toEqual([first.sessionId, second.sessionId]);
     tamperPrivateRun = true;

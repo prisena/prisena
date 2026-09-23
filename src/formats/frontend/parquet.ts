@@ -3,10 +3,12 @@ import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
+import { sqlCompletionFields } from "../../components/sql-editor/SqlEditor";
 import { defaultQueryForSchema } from "../../queryDraftBase";
 import type {
   FileOverview,
   FileRoute,
+  InspectorData,
   ParquetFileRoute,
   ParquetInspectorData,
 } from "../../types";
@@ -231,6 +233,12 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       );
     }
     return defaultQueryForSchema(overview.schema);
+  },
+  queryCompletionFields(data: InspectorData) {
+    if (data.targetKind !== "parquetFile") {
+      throw new FormatFrontendError("projectionTargetMismatch", "Parquet Query completion cannot use another target");
+    }
+    return sqlCompletionFields(data.overview?.schema ?? []);
   },
   projectNavigation: projectParquetNavigation,
   projectOutline: projectParquetOutline,

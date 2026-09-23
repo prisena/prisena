@@ -79,7 +79,7 @@ import type { WorkbenchActivity } from "./ActivityBar";
 import { ConnectionsSidebar } from "../connections/ConnectionsSidebar";
 import { GeneratorSidebar } from "../generator/GeneratorSidebar";
 import { BUILD_GENERATOR } from "../../buildSelection";
-import { GenerationTabPage } from "../generator/GenerationTabPage";
+import { GenerationPluginPage } from "./GenerationPluginPage";
 import { GeneratorControllerProvider, useGeneratorController } from "../generator/generatorContext";
 import { generationIsActive } from "../../generator/generationModel";
 import {
@@ -928,7 +928,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           <div className="inspection-session-workarea">
             <div className="session-page-scroll is-flow">
               <div className="session-page-content is-flow">
-                <GenerationTabPage
+                <GenerationPluginPage
                   tab={generation}
                   controller={generator}
                   rootSelectionInFlight={rootSelectionInFlight}

@@ -272,6 +272,7 @@ interface SessionRecord {
 
 interface GenerationRecord {
   generationId: string;
+  plugin: GenerationSnapshot["plugin"] | null;
   jobId: string | null;
   submissionSequence: number | null;
   request: GenerationRequest;
@@ -537,9 +538,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   ): Promise<FileOverview> {
     try {
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
-      const decodeOverview = formatId === "parquet"
-        ? dependencies.capabilities().forProvider(impl).frontendModule("parquetFile").pluginContributions!.open.decode
-        : normalizeOverview;
+      const frontend = dependencies.capabilities().forProvider(impl)
+        .frontendModule(TARGET_KIND_BY_FORMAT[formatId]);
+      const pluginOpen = frontend.pluginContributions?.open.decode;
+      if (frontend.descriptor.pluginId && !pluginOpen) {
+        throw new Error("The selected plugin has no Open decoder");
+      }
+      const decodeOverview = pluginOpen ?? normalizeOverview;
       if (impl.class !== "open") throw new Error(`${formatId}.open is not an Open operation`);
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
@@ -798,6 +803,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       : [];
     return requireGenerationSnapshot({
       jobId: active.generationId,
+      ...(active.plugin ? { plugin: active.plugin } : {}),
       phase: active.phase,
       scaleFactor: active.request.scaleFactor,
       tables: [...tables],
@@ -907,12 +913,18 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const impl = await newImplementation(format, "generate");
       if (impl.class !== "generation") throw new Error(`${format}.generate is not a Generation operation`);
+      const frontend = dependencies.capabilities().forProvider(impl)
+        .frontendModule(TARGET_KIND_BY_FORMAT[format]);
+      const plugin = frontend.descriptor.pluginId
+        ? { pluginId: frontend.descriptor.pluginId, workerGroupId: impl.workerGroupId }
+        : null;
       const destinationRoot = request.destination.kind === "workspace"
         ? workspaces.get(request.destination.rootId)?.root.displayPath
         : pickedDirectories.get(request.destination.directoryId)?.displayPath;
       if (destinationRoot === undefined) throw new Error("The generation destination is not known to this Window");
       const active: GenerationRecord = {
         generationId: createGenerationId(),
+        plugin,
         jobId: null,
         submissionSequence: null,
         request,
@@ -1380,10 +1392,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           "the Worker draws a member file's picture only through its own standalone Target",
         );
       }
+      const frontend = dependencies.capabilities().forProvider(owner.worker)
+        .frontendModule(owner.overview.targetKind);
+      const pluginDecoder = frontend.pluginContributions?.metadataPreview?.decode.quickLook;
+      if (frontend.descriptor.pluginId && !pluginDecoder) {
+        throw new Error("This plugin does not provide Quick Look");
+      }
       return read(owner, `${owner.formatId}.quick-look`, { subject: request.subject, detail: request.detail },
-        (value) => owner.formatId === "parquet"
-          ? parquetDecoders(sessionId).quickLook(value)
-          : normalizeQuickLookAccount(value));
+        (value) => pluginDecoder ? pluginDecoder(value) : normalizeQuickLookAccount(value));
     },
 
     // ----- Paimon ------------------------------------------------------------
@@ -1616,12 +1632,29 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         { transport, wait },
       );
       const durationMs = Math.max(0, Math.round(now() - startedAt));
+      const plugin = dependencies.capabilities().forProvider(owner.worker)
+        .frontendModule(owner.overview.targetKind).pluginContributions;
       const claimed = await claimFormatJobResult(outcome.jobId, (payload, result) => {
+        if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId) {
+          throw new Error("Query Run envelope does not name this Job");
+        }
+        if (plugin) {
+          if (!plugin.query) throw new Error("This plugin does not provide Query results");
+          return plugin.query.decode(payload, {
+            runId: outcome.jobId,
+            workerJobId: result.workerJobId,
+            durationMs,
+            sql,
+            targetBinding,
+          });
+        }
+        // Legacy development formats retain their existing DataFusion adapter
+        // until their own complete frontend contributions are migrated.
         const raw = record(payload);
         if (raw.schemaVersion !== "prisena-datafusion-query-result-v1") {
           throw new Error("Query returned an unsupported private result");
         }
-        if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId || raw.runId !== result.workerJobId) {
+        if (raw.runId !== result.workerJobId) {
           throw new Error("Query Run envelope does not name this Job");
         }
         const execution = record(record(raw.output).execution);
@@ -1633,11 +1666,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             dependencyRevision: PAIMON_DEPENDENCY_REVISION,
           };
         }
-        const decode = owner.formatId === "parquet"
-          ? dependencies.capabilities().forProvider(owner.worker).frontendModule("parquetFile").pluginContributions?.query?.decode
-          : normalizeQuery;
-        if (!decode) throw new Error("This plugin does not provide Query results");
-        return decode({
+        return normalizeQuery({
           runId: outcome.jobId,
           status: "completed",
           durationMs,
