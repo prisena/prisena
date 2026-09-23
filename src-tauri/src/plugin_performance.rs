@@ -97,6 +97,8 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "pluginDecode"
                 | "ack"
                 | "cancel"
+                | "cancelControl"
+                | "cancelDrain"
                 | "statePublish"
                 | "renderCommit"
                 | "firstFrameOpportunity"
@@ -382,6 +384,8 @@ mod tests {
             "renderProbeExpired",
             "feedbackCommit",
             "firstFeedbackFrame",
+            "cancelControl",
+            "cancelDrain",
             "frameApiSupport",
             "frameGapMax",
         ] {

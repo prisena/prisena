@@ -151,7 +151,13 @@ import {
   type PublishedGenerationBinding,
 } from "./formatOperation";
 import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
-import { enabledPluginPerformanceContext, safePluginPerformanceId, type PluginPerformanceContext } from "./pluginPerformance";
+import {
+  enabledPluginPerformanceContext,
+  observePluginPerformance,
+  pluginPerformanceNow,
+  safePluginPerformanceId,
+  type PluginPerformanceContext,
+} from "./pluginPerformance";
 import { flushNativePluginPerformance } from "./pluginPerformanceNative";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
@@ -297,6 +303,8 @@ interface QueryRecord {
   resolveJobReady(jobId: string | null): void;
   cancelRequested: boolean;
   cancelPromise: Promise<FormatAckDisposition> | null;
+  cancelStartedAt: number | null;
+  cancelControlRecorded: boolean;
 }
 
 interface WorkspaceCache {
@@ -1701,8 +1709,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         resolveJobReady,
         cancelRequested: false,
         cancelPromise: null,
+        cancelStartedAt: null,
+        cancelControlRecorded: false,
       };
       queries.set(sessionId, active);
+      let settlement: "completed" | "canceled" | "failed" = "failed";
       try {
         const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
         const startedAt = now();
@@ -1775,11 +1786,23 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             queryScanAccountAvailability,
           }, sql);
         }, transport, performanceContext);
+        settlement = "completed";
         return claimed.value;
       } catch (error) {
-        if (error instanceof FormatJobFailure && error.state === "canceled") throw new QueryCanceledError();
+        if (error instanceof FormatJobFailure && error.state === "canceled") {
+          settlement = "canceled";
+          throw new QueryCanceledError();
+        }
+        if (error instanceof QueryCanceledError) settlement = "canceled";
         throw error;
       } finally {
+        if (active.cancelStartedAt !== null) {
+          observePluginPerformance(performanceContext, "cancelDrain", active.cancelStartedAt, {
+            ...(active.jobId === null ? {} : { jobId: active.jobId }),
+            outcome: settlement === "canceled" ? "canceled" : "failed",
+            ...(settlement === "canceled" ? {} : { safeCode: settlement === "completed" ? "tooLate" : "notCanceled" }),
+          });
+        }
         void flushNativePluginPerformance(transport);
         active.resolveJobReady(null);
         if (queries.get(sessionId) === active) queries.delete(sessionId);
@@ -1789,11 +1812,29 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {
       const active = queries.get(sessionId);
       if (!active || active.attemptId !== attemptId) return "notRegistered";
+      active.cancelStartedAt ??= pluginPerformanceNow(active.performanceContext);
+      const controlStartedAt = active.cancelStartedAt;
+      const recordControl = (accepted: boolean) => {
+        if (active.cancelControlRecorded) return;
+        active.cancelControlRecorded = true;
+        observePluginPerformance(active.performanceContext, "cancelControl", controlStartedAt, {
+          ...(active.jobId === null ? {} : { jobId: active.jobId }),
+          calls: 1,
+          outcome: accepted ? "observed" : "failed",
+          ...(accepted ? {} : { safeCode: "tooLate" }),
+        });
+        void flushNativePluginPerformance(transport);
+      };
       active.cancelRequested = true;
       await active.jobReady;
       const pending = requestQueryCancel(active);
-      if (!pending) return "tooLate";
-      return queryCancelAccepted(await pending) ? "accepted" : "tooLate";
+      if (!pending) {
+        recordControl(false);
+        return "tooLate";
+      }
+      const accepted = queryCancelAccepted(await pending);
+      recordControl(accepted);
+      return accepted ? "accepted" : "tooLate";
     },
   };
 

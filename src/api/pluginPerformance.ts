@@ -21,6 +21,7 @@ export type PluginPerformanceOperation =
 export type PluginPerformanceStage =
   | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
   | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
+  | "cancelControl" | "cancelDrain"
   | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired"
   | "feedbackCommit" | "firstFeedbackFrame"
   | "frameApiSupport" | "frameGapMax"
@@ -57,6 +58,7 @@ const operations: ReadonlySet<string> = new Set([
 const stages: ReadonlySet<string> = new Set([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
+  "cancelControl", "cancelDrain",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "feedbackCommit", "firstFeedbackFrame",
   "frameApiSupport", "frameGapMax",

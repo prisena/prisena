@@ -1,0 +1,19 @@
+{
+  "receiptId": "ce27f0583e9175a873c409f5d7bb2e92cf31f4aa8bf35dbd2437fbfb34de9633",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "measurement": "Computer Use Cancel click through first AX-confirmed canceled Query; includes automation delivery and AX traversal",
+  "cancelClickToAxMs": [
+    3004,
+    1963,
+    1797,
+    1785,
+    1933
+  ],
+  "recoveryQuery": {
+    "sqlKind": "single-table-count",
+    "observedCount": 96000,
+    "capturedRows": 1,
+    "workerReady": true,
+    "oldCanceledRunsCreated": 0
+  }
+}
