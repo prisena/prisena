@@ -70,6 +70,15 @@ describe("complete plugin capability contracts", () => {
       { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
   });
 
+  test("a complete plugin must own state, actions, reads and navigation", () => {
+    const basic = openOnly();
+    for (const name of ["projectData", "createSessionIO", "bindActions", "projectSectionRoute", "projectNavigation", "projectBreadcrumbs"] as const) {
+      const broken = { ...basic.frontend, [name]: undefined };
+      expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, broken]))
+        .toThrow("Complete plugin frontend behavior is missing");
+    }
+  });
+
   test("registration never invokes contributions and undeclared operations issue zero transport calls", async () => {
     let renderCalls = 0;
     const basic = openOnly();

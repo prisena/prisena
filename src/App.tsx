@@ -68,13 +68,11 @@ import {
   addressedFileReference,
   addressedOrcStream,
   addressedOrcSubjectKey,
-  addressedParquetPage,
   avroRoute,
   icebergRoute,
   inspectionRouteKey,
   orcRoute,
   paimonRoute,
-  parquetRoute,
   routeForPaimonDataFileIdentity,
   routeToParquetLevel
 } from "./workbench/inspectionRoute";
@@ -1239,36 +1237,5 @@ function routeForSection(
     }
     return { root: "file", file: orcRoute({ page: "overview" }) };
   }
-  switch (section) {
-    case "overview":
-    case "snapshot":
-    case "manifests":
-      return { root: "file", file: parquetRoute({ page: "overview" }) };
-    case "schema":
-      return { root: "file", file: parquetRoute({ page: "schema" }) };
-    case "row-groups":
-      return { root: "file", file: parquetRoute({ page: "row-groups" }) };
-    case "columns": {
-      const filePage = addressedParquetPage(route);
-      const current = filePage
-        && (filePage.page === "row-group"
-          || filePage.page === "column-chunk"
-          || filePage.page === "page"
-          || filePage.page === "page-stored-payload")
-        ? filePage.rowGroup
-        : session.metadata.rowGroups[0]?.ordinal ?? 0;
-      return {
-        root: "file",
-        file: parquetRoute({ page: "row-group", rowGroup: current }),
-      };
-    }
-    case "stripes":
-      return { root: "file", file: parquetRoute({ page: "overview" }) };
-    case "plan":
-      return { root: "run", page: "plans" };
-    case "results":
-      return { root: "run", page: "results" };
-    case "arrow":
-      return { root: "run", page: "arrow" };
-  }
+  throw new Error(`Selected ${session.overview.targetKind} frontend has no Section navigation projection`);
 }

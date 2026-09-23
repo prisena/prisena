@@ -149,6 +149,21 @@ export function validateFormatFrontendRegistry(
       }
       validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
         moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
+      const required = [
+        "renderFile", "projectData", "projectPreview", "createSessionIO", "bindActions",
+        "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
+        "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
+        "projectBreadcrumbs",
+      ] as const;
+      const groups = descriptorValue.capabilities as PluginCapabilityName[];
+      const missingDataRead = groups.includes("dataPreview") && typeof moduleValue.readPreview !== "function";
+      const missingQueryPolicy = groups.includes("query")
+        && (typeof moduleValue.defaultQuery !== "function"
+          || typeof moduleValue.queryCompletionFields !== "function");
+      if (required.some(name => typeof moduleValue[name] !== "function")
+        || missingDataRead || missingQueryPolicy) {
+        throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
+      }
     }
     const formatId = formatIdForTargetKind(targetKind);
     if (descriptorValue.formatId !== formatId) {

@@ -173,6 +173,18 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #406 frontend checkpoint moves Parquet File, metadata Preview, data Preview,
+Run and Result Tool rendering, and accepted Generate page selection through the
+producing plugin. Session data projection, action binding, Section navigation,
+Breadcrumb/Outline links and read adapters now resolve that producer rather
+than the current default or a statically chosen Parquet module. The Parquet
+contribution decodes its own private Query result; the shared client retains
+only Job/Run identity and the legacy development-format adapter. The registry
+rejects complete plugins missing their state, action, read or navigation
+methods. Bounded pending/page state and host Window/Tab/Job lifecycle remain
+shared, including Parquet-backed private children of table formats. Native
+frontend and final extension/performance acceptance are still separate gates.
+
 The #405 implementation adds a schema-V5 application setting for the whole
 Parquet default. A native read of the committed setting resolves and freezes
 new independent Open/Generate provider selection before picker or lazy-start
