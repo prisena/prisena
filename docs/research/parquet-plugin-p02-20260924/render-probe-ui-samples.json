@@ -1,0 +1,27 @@
+{
+  "receiptId": "cf8bb5e43af4523fa795f9dad6604b7ae537746773e7f67e8e1f617e70372b76",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "measurement": "Computer Use click through first AX-confirmed completed Run; includes automation delivery and AX traversal",
+  "warmCountSumQueryMs": [
+    1415,
+    1379,
+    1372,
+    1425,
+    1419,
+    1364,
+    1440,
+    1404,
+    1411,
+    1406,
+    1433,
+    1431,
+    1398,
+    1413,
+    1388,
+    1437,
+    1418,
+    1484,
+    1376,
+    1419
+  ]
+}

@@ -10,6 +10,12 @@ import {
   type FormatCapabilities,
 } from "../formats/frontend";
 import { QueryCanceledError } from "../api/queryOperation";
+import {
+  enabledPluginPerformanceContext,
+  observePluginPerformance,
+  pluginPerformanceNow,
+} from "../api/pluginPerformance";
+import { queryRenderPerformance } from "../api/queryRenderPerformance";
 
 export const SELECT_ALL_SQL = "SELECT * FROM data";
 export type QueryExecutionOutcome = "succeeded" | "failed" | "canceled" | "busy" | "unavailable" | "closed";
@@ -48,6 +54,10 @@ export async function executeSessionQuery(
   if (icebergQuery?.status === "disabled" || (deltaQuery !== undefined && deltaQuery !== "available")
     || (hudiQuery !== undefined && hudiQuery.status !== "available")) return "unavailable";
   const attemptId = `query-attempt-${++nextQueryAttempt}`;
+  const performanceContext = enabledPluginPerformanceContext(
+    "query", overview.worker?.workerGroupId, attemptId,
+  );
+  const queryStartedAt = pluginPerformanceNow(performanceContext);
   if (!dispatch({ type: "run/started", sessionId, tabId,
     execution: { sql, startedAtMillis: performance.now(), attemptId },
   })) return "busy";
@@ -58,7 +68,12 @@ export async function executeSessionQuery(
         dispatch({ type: "run/progress", sessionId, tabId, attemptId, reading });
       },
     });
-    dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
+    const publishStartedAt = pluginPerformanceNow(performanceContext);
+    queryRenderPerformance.arm(performanceContext, query.runId, queryStartedAt);
+    const published = dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
+    observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
+      { jobId: query.runId, outcome: published ? "observed" : "failed" });
+    if (!published) queryRenderPerformance.expire(query.runId, "publicationRejected", "failed");
     return "succeeded";
   } catch (error) {
     if (error instanceof QueryCanceledError) {

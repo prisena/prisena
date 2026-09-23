@@ -21,6 +21,7 @@ export type PluginPerformanceOperation =
 export type PluginPerformanceStage =
   | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
   | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
+  | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired"
   | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
   | "workerExecute" | "workerFinalize" | "truncated"
   | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal";
@@ -54,6 +55,7 @@ const operations: ReadonlySet<string> = new Set([
 const stages: ReadonlySet<string> = new Set([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
+  "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",
@@ -62,6 +64,10 @@ const outcomes: ReadonlySet<string> = new Set(["observed", "failed", "canceled"]
 
 function optionalId(value: unknown): value is string | undefined {
   return value === undefined || (typeof value === "string" && ID.test(value));
+}
+
+export function safePluginPerformanceId(value: unknown): string | undefined {
+  return typeof value === "string" && ID.test(value) ? value : undefined;
 }
 
 function boundedNumber(value: unknown, maximum: number): value is number {
