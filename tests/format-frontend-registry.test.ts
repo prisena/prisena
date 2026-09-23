@@ -48,6 +48,8 @@ import type {
 import type { InspectionSessionState } from "../src/workbench/workspaceState";
 import { mockAvroOverview } from "../src/api/formatBrowserFixtures";
 import { directoryWire, workerWire } from "./formatCapabilityFixtures";
+import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
 
 const complete = createCompleteFormatFrontendsForTest();
 
@@ -605,5 +607,27 @@ describe("format frontend registry", () => {
     expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.recognize"] })))
       .toBe("duplicateFunctionOwner");
     expect(paimonFrontendModule.descriptor.formatId).toBe("paimon");
+  });
+
+  test("an Open-only Parquet plugin presents optional routes as unavailable", () => {
+    const full = BUNDLED_PARQUET_PLUGINS[0]!;
+    const basic = defineParquetPlugin({
+      ...full.declaration,
+      pluginId: "parquet-basic-test",
+      providerId: "prisena.plugin.parquet-basic-test.v1",
+      legacyDefault: false,
+      capabilities: ["open"],
+      functionIds: ["parquet.recognize", "parquet.open"],
+    }, full.frontend, { open: full.contributions.open });
+    const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [
+      basic.frontend,
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module.descriptor.targetKind !== "parquetFile"),
+    ]);
+    const schema = projectParquet(capabilities, { page: "schema" });
+    expect(schema.required).toMatchObject({
+      functionId: "parquet.schema",
+      callability: { state: "unavailable", reason: "notDeclared", code: "pluginCapabilityNotProvided" },
+    });
+    expect(formatFileRouteIsRequestable(capabilities, { kind: "parquetFile", page: { page: "schema" } })).toBe(false);
   });
 });
