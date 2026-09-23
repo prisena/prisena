@@ -106,6 +106,27 @@ test("exact Query readings and cancellation cannot publish a stale Run", () => {
   expect(canceled.sessions.source.error).toBe("Query canceled.");
 });
 
+test("a later canceled Query does not mark an earlier immutable Run as failed", () => {
+  const completed = reduce(reduce(initialState(), start), {
+    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult,
+  });
+  const oldRun = Object.values(completed.tabs).find(tab => tab.kind === "run");
+  if (!oldRun || oldRun.kind !== "run") throw Error("Missing Run Tab");
+  const execution = { ...progress, attemptId: "second-query" };
+  const running = reduce(completed, {
+    type: "run/started", sessionId: "source", tabId: "source", execution,
+  });
+  const canceled = reduce(running, {
+    type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "second-query",
+  });
+  expect(canceled.tabs[oldRun.id]).toBe(oldRun);
+  expect(canceled.sessions.source.latestRun).toBe(mockQueryResult);
+  expect(projectInspectionTab(oldRun, canceled.sessions.source).hasError).toBe(false);
+  const file = canceled.tabs.source;
+  if (file.kind !== "file") throw Error("Missing File Tab");
+  expect(projectInspectionTab(file, canceled.sessions.source).hasError).toBe(true);
+});
+
 test("Parquet loading content states only observed stages while the host owns Cancel", () => {
   const observed = { ...progress, attemptId: "attempt-1",
     reading: { state: "running", phase: "execute", completed: "0", total: "2" } as const };
