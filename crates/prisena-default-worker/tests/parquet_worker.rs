@@ -393,6 +393,16 @@ fn wide_parquet_fixture_supports_a_complete_worker_query() {
         policy,
     );
     assert_succeeded(&result);
+    let reference = result.result.unwrap();
+    let common: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(common.result_coverage.total_rows, 1);
+    assert!(common.result_coverage.complete_execution);
+    let fetched = worker.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
+    assert_eq!(private["output"]["execution"]["rows"][0][0], "96000");
+    assert_eq!(private["output"]["execution"]["rows"][0][1], "142846512000");
+    worker.connection.acknowledge_result(reference).unwrap();
     worker.stop();
 }
 

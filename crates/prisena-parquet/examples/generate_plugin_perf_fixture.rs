@@ -65,6 +65,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if count != (ROW_GROUPS * ROWS_PER_GROUP) as i64 {
             return Err("DataFusion read an incomplete fixture".into());
         }
+        let total = direct[0]
+            .column(1)
+            .as_any()
+            .downcast_ref::<Int64Array>()
+            .ok_or("DataFusion returned a non-integer sum")?
+            .value(0);
+        let expected_total = 31_i64 * (count - 1) * count / 2;
+        if total != expected_total {
+            return Err("DataFusion read incorrect fixture values".into());
+        }
         Ok::<_, Box<dyn Error>>(())
     }
     .await;
