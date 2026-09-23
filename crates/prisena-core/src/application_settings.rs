@@ -5,13 +5,14 @@
 //! Connection, Mount, and tombstone records together with its typed preference
 //! sections. Typed Connection, Mount, cleanup, and preference mutations use one
 //! optimistic-concurrency and atomic current-mirror commit boundary. A V1
-//! document migrates through V2/V3 to V4 on read; non-secret configuration
-//! survives while legacy credentials are retired. V4 is written at the next commit.
+//! document migrates through V2/V3/V4 to V5 on read. Non-secret configuration
+//! survives while legacy credentials are retired; V5 is written at the next commit.
 
 use crate::application_preferences::{
     AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, EvidenceSection,
-    EvidenceSetting, OpenBudgetSection, OpenBudgetSetting, PreferenceValidationError,
-    QueryEngineSection, QueryEngineSetting, SettingsDomain, WorkerJobSetting, WorkerJobsSection,
+    EvidenceSetting, OpenBudgetSection, OpenBudgetSetting, PluginDefaultsSection,
+    PreferenceValidationError, QueryEngineSection, QueryEngineSetting, SettingsDomain,
+    WorkerJobSetting, WorkerJobsSection,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use serde::{Deserialize, Serialize};
@@ -31,11 +32,13 @@ const UNREADABLE_FILE_PREFIX: &str = "application-settings.unreadable.";
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
 pub const PORTABLE_SETTINGS_MAX_BYTES: u64 = MAX_SETTINGS_BYTES;
 const SETTINGS_FORMAT: &str = "prisena.application-settings";
-const CURRENT_SCHEMA_VERSION: u64 = 4;
-const PREVIOUS_SCHEMA_VERSION: u64 = 2;
+const CURRENT_SCHEMA_VERSION: u64 = 5;
+const V4_SCHEMA_VERSION: u64 = 4;
+const V3_SCHEMA_VERSION: u64 = 3;
+const V2_SCHEMA_VERSION: u64 = 2;
 const LEGACY_SCHEMA_VERSION: u64 = 1;
 const PORTABLE_SETTINGS_FORMAT: &str = "prisena.portable-connection-settings";
-const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 3;
+const PORTABLE_SETTINGS_SCHEMA_VERSION: u64 = 4;
 const MAX_CONNECTIONS: usize = 256;
 const MAX_MOUNTS_PER_CONNECTION: usize = 32;
 const MAX_MOUNTED_ROOTS: usize = 1_024;
@@ -168,6 +171,8 @@ pub enum SettingsMutation {
     SetEvidenceSetting { setting: EvidenceSetting },
     /// Assigns one schema-v3 Worker Job field.
     SetWorkerJobSetting { setting: WorkerJobSetting },
+    /// Selects the whole Parquet plugin for new independent Open/Generate requests.
+    SetParquetPlugin { plugin_id: Option<String> },
     /// Restores every field of one Settings Domain to its registered default.
     ResetSettingsDomain { domain: SettingsDomain },
 }
@@ -326,6 +331,58 @@ struct SettingsDocumentV4 {
     evidence: Option<EvidenceSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin_defaults: Option<PluginDefaultsSection>,
+}
+
+/// V5 commits the whole-plugin default after the vault migration of V4.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV5 {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<ConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<CredentialCleanupTombstoneV4>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<EvidenceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin_defaults: Option<PluginDefaultsSection>,
+}
+
+/// A debug #405 V4 document could still carry pre-vault Connection records.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SettingsDocumentV4Legacy {
+    format: String,
+    schema_version: u64,
+    document_revision: u64,
+    connections: Vec<LegacyConnectionRecord>,
+    mounted_roots: Vec<MountedRootRecord>,
+    connection_deletion_tombstones: Vec<ConnectionDeletionTombstoneV1>,
+    credential_cleanup_tombstones: Vec<LegacyCredentialCleanupTombstone>,
+    #[serde(default)]
+    appearance: Option<AppearanceSection>,
+    #[serde(default)]
+    query_engine: Option<QueryEngineSection>,
+    #[serde(default)]
+    open_budget: Option<OpenBudgetSection>,
+    #[serde(default)]
+    evidence: Option<EvidenceSection>,
+    #[serde(default)]
+    worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default)]
+    plugin_defaults: Option<PluginDefaultsSection>,
 }
 
 impl SettingsDocumentV1 {
@@ -334,7 +391,7 @@ impl SettingsDocumentV1 {
     fn migrate(self) -> SettingsDocumentV2 {
         SettingsDocumentV2 {
             format: self.format,
-            schema_version: PREVIOUS_SCHEMA_VERSION,
+            schema_version: V2_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections: self.connections,
             mounted_roots: self.mounted_roots,
@@ -352,7 +409,7 @@ impl SettingsDocumentV2 {
     fn migrate(self) -> SettingsDocumentV3 {
         SettingsDocumentV3 {
             format: self.format,
-            schema_version: 3,
+            schema_version: V3_SCHEMA_VERSION,
             document_revision: self.document_revision,
             connections: self.connections,
             mounted_roots: self.mounted_roots,
@@ -407,8 +464,8 @@ struct LegacyCredentialCleanupTombstone {
 }
 
 impl SettingsDocumentV3 {
-    fn migrate(self) -> io::Result<Option<SettingsDocumentV4>> {
-        if self.schema_version != 3 {
+    fn migrate(self) -> io::Result<Option<SettingsDocumentV5>> {
+        if self.schema_version != V3_SCHEMA_VERSION {
             return Ok(None);
         }
         let mut connections = Vec::with_capacity(self.connections.len());
@@ -438,7 +495,7 @@ impl SettingsDocumentV3 {
                 },
             });
         }
-        let mut document = SettingsDocumentV4 {
+        let mut document = SettingsDocumentV5 {
             format: self.format,
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
@@ -458,6 +515,7 @@ impl SettingsDocumentV3 {
             open_budget: self.open_budget,
             evidence: self.evidence,
             worker_jobs: self.worker_jobs,
+            plugin_defaults: None,
         };
         // Validate every old reference and bound before discarding any obligation.
         if !is_valid_settings_document(&document) {
@@ -483,6 +541,54 @@ impl SettingsDocumentV3 {
     }
 }
 
+impl SettingsDocumentV4 {
+    fn migrate(self) -> SettingsDocumentV5 {
+        SettingsDocumentV5 {
+            format: self.format,
+            schema_version: CURRENT_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections: self.connections,
+            mounted_roots: self.mounted_roots,
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+            plugin_defaults: self.plugin_defaults,
+        }
+    }
+}
+
+impl SettingsDocumentV4Legacy {
+    fn migrate(self) -> io::Result<Option<SettingsDocumentV5>> {
+        if self.schema_version != V4_SCHEMA_VERSION {
+            return Ok(None);
+        }
+        let plugin_defaults = self.plugin_defaults;
+        let old = SettingsDocumentV3 {
+            format: self.format,
+            schema_version: V3_SCHEMA_VERSION,
+            document_revision: self.document_revision,
+            connections: self.connections,
+            mounted_roots: self.mounted_roots,
+            connection_deletion_tombstones: self.connection_deletion_tombstones,
+            credential_cleanup_tombstones: self.credential_cleanup_tombstones,
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+        };
+        let Some(mut document) = old.migrate()? else {
+            return Ok(None);
+        };
+        document.plugin_defaults = plugin_defaults;
+        Ok(is_valid_settings_document(&document).then_some(document))
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PortableSettingsDocumentV1 {
@@ -505,6 +611,26 @@ struct PortableSettingsDocumentV2 {
     open_budget: Option<OpenBudgetSection>,
     #[serde(default)]
     evidence: Option<EvidenceSection>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PortableSettingsDocumentV4 {
+    format: String,
+    schema_version: u64,
+    pub(crate) connections: Vec<PortableConnectionV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) appearance: Option<AppearanceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) query_engine: Option<QueryEngineSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) open_budget: Option<OpenBudgetSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) evidence: Option<EvidenceSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) worker_jobs: Option<WorkerJobsSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) plugin_defaults: Option<PluginDefaultsSection>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -537,6 +663,7 @@ pub struct PortablePreferenceSections {
     pub(crate) open_budget: OpenBudgetSection,
     pub(crate) evidence: EvidenceSection,
     pub(crate) worker_jobs: WorkerJobsSection,
+    pub(crate) plugin_defaults: PluginDefaultsSection,
 }
 
 impl PortableSettingsDocumentV1 {
@@ -557,13 +684,29 @@ impl PortableSettingsDocumentV2 {
     fn migrate(self) -> PortableSettingsDocumentV3 {
         PortableSettingsDocumentV3 {
             format: self.format,
-            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
+            schema_version: 3,
             connections: self.connections,
             appearance: self.appearance,
             query_engine: self.query_engine,
             open_budget: self.open_budget,
             evidence: self.evidence,
             worker_jobs: None,
+        }
+    }
+}
+
+impl PortableSettingsDocumentV3 {
+    fn migrate(self) -> PortableSettingsDocumentV4 {
+        PortableSettingsDocumentV4 {
+            format: self.format,
+            schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
+            connections: self.connections,
+            appearance: self.appearance,
+            query_engine: self.query_engine,
+            open_budget: self.open_budget,
+            evidence: self.evidence,
+            worker_jobs: self.worker_jobs,
+            plugin_defaults: None,
         }
     }
 }
@@ -695,6 +838,7 @@ pub struct SettingsSnapshot {
     open_budget: OpenBudgetSection,
     evidence: EvidenceSection,
     worker_jobs: WorkerJobsSection,
+    plugin_defaults: PluginDefaultsSection,
 }
 
 impl NativeSettings {
@@ -819,7 +963,7 @@ impl NativeSettings {
                 }
             })
             .collect();
-        let document = PortableSettingsDocumentV3 {
+        let document = PortableSettingsDocumentV4 {
             format: PORTABLE_SETTINGS_FORMAT.to_owned(),
             schema_version: PORTABLE_SETTINGS_SCHEMA_VERSION,
             connections,
@@ -832,6 +976,8 @@ impl NativeSettings {
             evidence: Some(self.snapshot.evidence).filter(|section| !section.is_default()),
             worker_jobs: Some(self.snapshot.worker_jobs.clone())
                 .filter(|section| !section.is_default()),
+            plugin_defaults: Some(self.snapshot.plugin_defaults.clone())
+                .filter(|section| !section.is_default()),
         };
         let serialized =
             serde_json::to_vec_pretty(&document).map_err(|_| PortableSettingsError::Invalid)?;
@@ -843,7 +989,7 @@ impl NativeSettings {
 
     pub(crate) fn decode_portable_settings(
         bytes: &[u8],
-    ) -> Result<PortableSettingsDocumentV3, PortableSettingsError> {
+    ) -> Result<PortableSettingsDocumentV4, PortableSettingsError> {
         if bytes.len() as u64 > MAX_SETTINGS_BYTES {
             return Err(PortableSettingsError::TooLarge);
         }
@@ -858,16 +1004,20 @@ impl NativeSettings {
             PORTABLE_SETTINGS_SCHEMA_VERSION => {
                 serde_json::from_slice(bytes).map_err(|_| PortableSettingsError::Invalid)?
             }
+            3 => serde_json::from_slice::<PortableSettingsDocumentV3>(bytes)
+                .map_err(|_| PortableSettingsError::Invalid)?
+                .migrate(),
             2 => {
                 let document = serde_json::from_slice::<PortableSettingsDocumentV2>(bytes)
                     .map_err(|_| PortableSettingsError::Invalid)?;
                 if document.schema_version != 2 || document.format != PORTABLE_SETTINGS_FORMAT {
                     return Err(PortableSettingsError::Invalid);
                 }
-                document.migrate()
+                document.migrate().migrate()
             }
             1 => serde_json::from_slice::<PortableSettingsDocumentV1>(bytes)
                 .map_err(|_| PortableSettingsError::Invalid)?
+                .migrate()
                 .migrate()
                 .migrate(),
             _ => return Err(PortableSettingsError::Invalid),
@@ -1187,7 +1337,7 @@ fn quarantine_unreadable_primary(app_config_directory: &File) -> io::Result<()> 
 }
 
 fn apply_settings_mutation(
-    document: &mut SettingsDocumentV4,
+    document: &mut SettingsDocumentV5,
     mutation: SettingsMutation,
 ) -> Result<bool, SettingsApplyError> {
     match mutation {
@@ -1412,6 +1562,7 @@ fn apply_settings_mutation(
                 open_budget,
                 evidence,
                 worker_jobs,
+                plugin_defaults,
             } = *preferences;
             let changed = !document.connections.is_empty()
                 || !document.mounted_roots.is_empty()
@@ -1437,7 +1588,12 @@ fn apply_settings_mutation(
                     .worker_jobs
                     .as_ref()
                     .unwrap_or(&WorkerJobsSection::default())
-                    != &worker_jobs;
+                    != &worker_jobs
+                || document
+                    .plugin_defaults
+                    .as_ref()
+                    .unwrap_or(&PluginDefaultsSection::default())
+                    != &plugin_defaults;
             if !changed {
                 return Ok(false);
             }
@@ -1463,6 +1619,7 @@ fn apply_settings_mutation(
             document.open_budget = Some(open_budget);
             document.evidence = Some(evidence);
             document.worker_jobs = Some(worker_jobs);
+            document.plugin_defaults = Some(plugin_defaults);
             prune_empty_preference_sections(document);
             Ok(true)
         }
@@ -1573,6 +1730,16 @@ fn apply_settings_mutation(
             prune_empty_preference_sections(document);
             Ok(changed)
         }
+        SettingsMutation::SetParquetPlugin { plugin_id } => {
+            let mut section = document.plugin_defaults.clone().unwrap_or_default();
+            let changed = section.set_parquet(plugin_id);
+            section
+                .validate()
+                .map_err(SettingsApplyError::InvalidPreference)?;
+            document.plugin_defaults = Some(section);
+            prune_empty_preference_sections(document);
+            Ok(changed)
+        }
         SettingsMutation::ResetSettingsDomain { domain } => {
             let changed = match domain {
                 SettingsDomain::Appearance => document.appearance.take().is_some(),
@@ -1583,6 +1750,7 @@ fn apply_settings_mutation(
                     open_budget || worker_jobs
                 }
                 SettingsDomain::Evidence => document.evidence.take().is_some(),
+                SettingsDomain::PluginDefaults => document.plugin_defaults.take().is_some(),
             };
             Ok(changed)
         }
@@ -1772,12 +1940,28 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     }
     let document = match probe.schema_version {
         CURRENT_SCHEMA_VERSION => {
-            let Ok(document) = serde_json::from_slice::<SettingsDocumentV4>(&bytes) else {
+            let Ok(document) = serde_json::from_slice::<SettingsDocumentV5>(&bytes) else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
             document
         }
-        3 => {
+        V4_SCHEMA_VERSION => {
+            let migrated = if let Ok(document) =
+                serde_json::from_slice::<SettingsDocumentV4>(&bytes)
+            {
+                Some(document.migrate())
+            } else if let Ok(document) = serde_json::from_slice::<SettingsDocumentV4Legacy>(&bytes)
+            {
+                document.migrate()?
+            } else {
+                None
+            };
+            let Some(document) = migrated else {
+                return Ok(SettingsMirrorClassification::Damaged);
+            };
+            document
+        }
+        V3_SCHEMA_VERSION => {
             let Ok(document) = serde_json::from_slice::<SettingsDocumentV3>(&bytes) else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
@@ -1786,11 +1970,11 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
             };
             document
         }
-        PREVIOUS_SCHEMA_VERSION => {
+        V2_SCHEMA_VERSION => {
             let Ok(document) = serde_json::from_slice::<SettingsDocumentV2>(&bytes) else {
                 return Ok(SettingsMirrorClassification::Damaged);
             };
-            if document.schema_version != PREVIOUS_SCHEMA_VERSION {
+            if document.schema_version != V2_SCHEMA_VERSION {
                 return Ok(SettingsMirrorClassification::Damaged);
             }
             let Some(document) = document.migrate().migrate()? else {
@@ -1823,7 +2007,7 @@ fn classify_settings_mirror(mirror: &mut File) -> io::Result<SettingsMirrorClass
     )))
 }
 
-fn is_valid_settings_document(document: &SettingsDocumentV4) -> bool {
+fn is_valid_settings_document(document: &SettingsDocumentV5) -> bool {
     if !are_valid_preference_sections(document) {
         return false;
     }
@@ -1909,7 +2093,7 @@ fn is_valid_settings_document(document: &SettingsDocumentV4) -> bool {
 
 /// Rejects any preference section whose stored fields fall outside the
 /// registered schema. Absent sections are always valid.
-fn are_valid_preference_sections(document: &SettingsDocumentV4) -> bool {
+fn are_valid_preference_sections(document: &SettingsDocumentV5) -> bool {
     if let Some(query_engine) = &document.query_engine
         && query_engine.validate().is_err()
     {
@@ -1930,12 +2114,15 @@ fn are_valid_preference_sections(document: &SettingsDocumentV4) -> bool {
     {
         return false;
     }
-    true
+    document
+        .plugin_defaults
+        .as_ref()
+        .is_none_or(|section| section.validate().is_ok())
 }
 
 /// Drops a section that carries no field, so an emptied section never persists
 /// as a redundant empty object.
-fn prune_empty_preference_sections(document: &mut SettingsDocumentV4) {
+fn prune_empty_preference_sections(document: &mut SettingsDocumentV5) {
     if document
         .appearance
         .as_ref()
@@ -1971,9 +2158,23 @@ fn prune_empty_preference_sections(document: &mut SettingsDocumentV4) {
     {
         document.worker_jobs = None;
     }
+    if document
+        .plugin_defaults
+        .as_ref()
+        .is_some_and(PluginDefaultsSection::is_default)
+    {
+        document.plugin_defaults = None;
+    }
 }
 
-fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV3) -> bool {
+fn is_valid_portable_settings_document(document: &PortableSettingsDocumentV4) -> bool {
+    if document
+        .plugin_defaults
+        .as_ref()
+        .is_some_and(|section| section.validate().is_err())
+    {
+        return false;
+    }
     if document.format != PORTABLE_SETTINGS_FORMAT
         || document.schema_version != PORTABLE_SETTINGS_SCHEMA_VERSION
         || document.connections.len() > MAX_CONNECTIONS
@@ -2225,10 +2426,11 @@ impl SettingsSnapshot {
             open_budget: OpenBudgetSection::default(),
             evidence: EvidenceSection::default(),
             worker_jobs: WorkerJobsSection::default(),
+            plugin_defaults: PluginDefaultsSection::default(),
         }
     }
 
-    fn from_document(document: SettingsDocumentV4) -> Self {
+    fn from_document(document: SettingsDocumentV5) -> Self {
         Self {
             document_revision: document.document_revision,
             connections: document.connections,
@@ -2240,11 +2442,12 @@ impl SettingsSnapshot {
             open_budget: document.open_budget.unwrap_or_default(),
             evidence: document.evidence.unwrap_or_default(),
             worker_jobs: document.worker_jobs.unwrap_or_default(),
+            plugin_defaults: document.plugin_defaults.unwrap_or_default(),
         }
     }
 
-    fn into_document(self) -> SettingsDocumentV4 {
-        SettingsDocumentV4 {
+    fn into_document(self) -> SettingsDocumentV5 {
+        SettingsDocumentV5 {
             format: SETTINGS_FORMAT.to_owned(),
             schema_version: CURRENT_SCHEMA_VERSION,
             document_revision: self.document_revision,
@@ -2257,6 +2460,7 @@ impl SettingsSnapshot {
             open_budget: Some(self.open_budget).filter(|section| !section.is_default()),
             evidence: Some(self.evidence).filter(|section| !section.is_default()),
             worker_jobs: Some(self.worker_jobs).filter(|section| !section.is_default()),
+            plugin_defaults: Some(self.plugin_defaults).filter(|section| !section.is_default()),
         }
     }
 
@@ -2281,6 +2485,10 @@ impl SettingsSnapshot {
         &self.evidence
     }
 
+    pub const fn plugin_defaults(&self) -> &PluginDefaultsSection {
+        &self.plugin_defaults
+    }
+
     pub const fn worker_jobs(&self) -> &WorkerJobsSection {
         &self.worker_jobs
     }
@@ -2296,6 +2504,7 @@ impl SettingsSnapshot {
             open_budget: self.open_budget.project(),
             evidence: self.evidence.project(),
             worker_jobs: self.worker_jobs.project(),
+            plugin_defaults: self.plugin_defaults.project(),
         }
     }
 
@@ -2519,7 +2728,7 @@ mod tests {
     }"#;
 
     #[test]
-    fn a_legacy_document_chains_to_v4_and_writes_only_on_commit() {
+    fn a_legacy_document_chains_to_v5_and_writes_only_on_commit() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(directory.path().join(PRIMARY_FILE_NAME), LEGACY_DOCUMENT)
             .expect("commit a legacy document");
@@ -2544,13 +2753,13 @@ mod tests {
             )
             .expect("commit one appearance change");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 4);
+        assert_eq!(committed["schemaVersion"], 5);
         assert_eq!(committed["documentRevision"], 5);
         assert_eq!(committed["appearance"]["mode"], "dark");
     }
 
     #[test]
-    fn a_v2_document_migrates_retiring_legacy_credentials_to_v4() {
+    fn a_v2_document_migrates_retiring_legacy_credentials_to_v5() {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         let v2 = r#"{
           "format": "prisena.application-settings",
@@ -2605,7 +2814,7 @@ mod tests {
             )
             .expect("commit a worker setting");
         let committed = primary_json(directory.path());
-        assert_eq!(committed["schemaVersion"], 4);
+        assert_eq!(committed["schemaVersion"], 5);
         assert_eq!(committed["appearance"]["mode"], "dark");
         assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
         assert_eq!(committed["connections"].as_array().map(Vec::len), Some(1));
@@ -2683,7 +2892,7 @@ mod tests {
                 )
                 .unwrap();
             let committed = primary_json(directory.path());
-            assert_eq!(committed["schemaVersion"], 4);
+            assert_eq!(committed["schemaVersion"], 5);
             assert_eq!(committed["workerJobs"]["openConcurrency"], 4);
             assert_eq!(committed["mountedRoots"], document["mountedRoots"]);
         }
@@ -2725,7 +2934,7 @@ mod tests {
         );
         let settings = recovery.recover().expect("restore the supported v2 backup");
         assert_eq!(settings.snapshot().document_revision(), 4);
-        assert_eq!(primary_json(directory.path())["schemaVersion"], 4);
+        assert_eq!(primary_json(directory.path())["schemaVersion"], 5);
     }
 
     #[test]
@@ -2761,13 +2970,13 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         std::fs::write(
             directory.path().join(PRIMARY_FILE_NAME),
-            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 5"),
+            LEGACY_DOCUMENT.replace("\"schemaVersion\": 1", "\"schemaVersion\": 6"),
         )
         .expect("commit a future document");
 
         match NativeSettings::open(directory.path()).expect("classify the mirror") {
             SettingsStartup::UnsupportedVersion(unsupported) => {
-                assert_eq!(unsupported.schema_version(), 5);
+                assert_eq!(unsupported.schema_version(), 6);
             }
             other => panic!("expected an unsupported version, got {other:?}"),
         }

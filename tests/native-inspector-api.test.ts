@@ -144,6 +144,7 @@ describe("native inspector data layer", () => {
     expect(activation.overview.sourceAccess).toEqual({ kind: "local" });
     expect(readings).toEqual(["selecting"]);
     expect(host.commands().slice(4)).toEqual([
+      "resolve_new_parquet_operation",
       "accept_workspace_entry_source",
       "dispatch_format_operation",
       "poll_format_job",
@@ -152,7 +153,7 @@ describe("native inspector data layer", () => {
       "fetch_format_job_result",
       "acknowledge_format_job_result",
     ]);
-    expect(host.calls[4]?.args).toEqual({
+    expect(host.calls[5]?.args).toEqual({
       request: {
         operationKey: "parquet.open.v1",
         workerGroupId: "prisena.plugin.parquet.v1",
@@ -160,7 +161,7 @@ describe("native inspector data layer", () => {
         selection: { kind: "standaloneFile", rootId: "root-1", entryId: "entry-1" },
       },
     });
-    expect(host.calls[5]?.args).toEqual({
+    expect(host.calls[6]?.args).toEqual({
       request: { operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayloadJson: "{}" },
     });
     const [settled] = await native.getOpenRequests(["open-1"]);
@@ -352,7 +353,7 @@ describe("native inspector data layer", () => {
     const picked = await native.pickSource("open-2", "file", ["parquet"]);
     expect(picked.canceled).toBe(false);
     expect(picked.file?.sessionId).toBe("session-handle-0001");
-    expect(host.calls[0]?.args).toEqual({
+    expect(host.calls.find(call => call.command === "pick_local_open_source")?.args).toEqual({
       request: { openRequestId: "open-1", kind: "file", operationKeys: { parquet: "parquet.open.v1" }, workerGroupIds: { parquet: "prisena.plugin.parquet.v1" } },
     });
   });

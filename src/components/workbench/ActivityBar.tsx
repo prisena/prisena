@@ -10,7 +10,7 @@ import {
 } from "../overlays/contextMenuModel";
 import { activityBarContextMenuEntries } from "./workbenchContextMenus";
 import { cx } from "../../shared/classNames";
-import { BUILD_GENERATOR } from "../../buildSelection";
+import { BUILD_FORMAT_PARQUET, BUILD_GENERATOR } from "../../buildSelection";
 
 export type WorkbenchActivity = "explorer" | "connections" | "generator";
 
@@ -35,6 +35,7 @@ export function ActivityBar({
   const { t } = useI18n();
   const showContextMenu = useContextMenu();
   const activate = (activity: WorkbenchActivity) => {
+    if (activity === "generator" && !BUILD_GENERATOR) return;
     if (activity === "explorer" && activeActivity === "explorer") {
       onToggleExplorer();
       return;
@@ -77,7 +78,7 @@ export function ActivityBar({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    const activities = BUILD_GENERATOR
+    const activities = BUILD_GENERATOR || BUILD_FORMAT_PARQUET
       ? (["explorer", "connections", "generator"] as const)
       : (["explorer", "connections"] as const);
     const next = event.key === "Home"
@@ -142,7 +143,7 @@ export function ActivityBar({
         >
           <WorkbenchIcon name="connections" />
         </button>
-        {BUILD_GENERATOR && <button
+        {(BUILD_GENERATOR || BUILD_FORMAT_PARQUET) && <button
           id="activity-generator"
           type="button"
           role="tab"
@@ -150,7 +151,9 @@ export function ActivityBar({
           tabIndex={activeActivity === "generator" ? 0 : -1}
           className={cx("activity-bar__item", activeActivity === "generator" && "is-active")}
           aria-label={t("shell.generatorActivity")}
-          title={t("shell.generatorActivity")}
+          aria-disabled={!BUILD_GENERATOR}
+          title={t(BUILD_GENERATOR ? "shell.generatorActivity" : "plugins.capabilityMissing")}
+          aria-description={!BUILD_GENERATOR ? t("plugins.capabilityMissing") : undefined}
           onClick={() => activate("generator")}
           onKeyDown={(event) => handleKeyDown(event, 2)}
         >

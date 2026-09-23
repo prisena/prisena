@@ -331,3 +331,5 @@
 
 /* Editor Windows share the Tool Dock without the Workspace Activity rail. */
 .workspace-shell.is-editor-window { --activitybar-width: 0px; --activitybar-lane: 0px; --activitybar-gap: 0px; }
+
+.activity-bar__item[aria-disabled="true"] { color: var(--text-muted); opacity: .5; cursor: not-allowed; }

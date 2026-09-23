@@ -173,6 +173,7 @@ pub(crate) enum CredentialChangeRequest {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum PreferenceMutationRequest {
+    SetParquetPlugin { value: Option<String> },
     SetAppearanceMode { value: Option<AppearanceMode> },
     SetCodeTheme { value: Option<CodeTheme> },
     SetMemoryLimitMib { value: Option<u64> },
@@ -319,6 +320,13 @@ impl ApplicationRegistryState {
             }
         }
         Ok(())
+    }
+
+    pub(crate) async fn default_parquet_plugin(&self) -> Result<String, String> {
+        let runtime = self.runtime.lock().await;
+        Ok(ready_authority_ref(&runtime)?
+            .default_parquet_plugin()
+            .to_owned())
     }
 
     pub(crate) async fn application_settings_view(
@@ -605,9 +613,16 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     owner_window: WebviewWindow<R>,
     state: State<'_, ApplicationRegistryState>,
     host: State<'_, crate::SelectedHostState>,
+    format_plugins: State<'_, crate::format_plugin_runtime::FormatPluginRuntime>,
     expected_document_revision: u64,
     mutation: PreferenceMutationRequest,
 ) -> Result<ApplicationSettingsView, String> {
+    if let PreferenceMutationRequest::SetParquetPlugin {
+        value: Some(plugin_id),
+    } = &mutation
+    {
+        format_plugins.validate_parquet_plugin_choice(plugin_id)?;
+    }
     let (committed_revision, appearance, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;
@@ -1112,6 +1127,9 @@ impl ConnectionMutationRequest {
 impl From<PreferenceMutationRequest> for PreferenceMutation {
     fn from(request: PreferenceMutationRequest) -> Self {
         match request {
+            PreferenceMutationRequest::SetParquetPlugin { value } => {
+                Self::SetParquetPlugin { plugin_id: value }
+            }
             PreferenceMutationRequest::SetAppearanceMode { value } => {
                 Self::SetAppearanceMode { mode: value }
             }

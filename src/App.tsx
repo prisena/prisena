@@ -16,6 +16,7 @@ import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import { createEditorWindowHost } from "./editorWindows";
 import {
   bundledFormatFrontendModule,
+  browserMockWorkerPresentationBinding,
   useFormatCapabilities,
   useFormatCapabilityStore,
   type AdmittedCapabilityDirectory,
@@ -102,7 +103,7 @@ const initialMockPages = browserParquet ? makeMockParquetPages(0, 0) : [];
 
 const initialData: InspectorData = {
   targetKind: "parquetFile",
-  overview: browserParquet ? mockOverview : null,
+  overview: browserParquet ? { ...mockOverview, worker: browserMockWorkerPresentationBinding() ?? undefined } : null,
   quickLook: {},
   rowGroups: browserParquet ? mockRowGroups.slice(0, structureWindowRows()) : [],
   rowGroupOffset: 0,

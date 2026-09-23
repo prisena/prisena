@@ -510,6 +510,30 @@ fn reject_symlink_ancestors(repository_root: &Path, relative: &Path) -> Result<(
     Ok(())
 }
 
+pub fn valid_plugin_id(value: &str) -> bool {
+    valid_kebab_identifier(value)
+}
+
+/// Build-generated routing facts, independent of engine or frontend code.
+/// Presence here is not selection or runtime availability; the native
+/// supervisor must still resolve the exact provider in its admitted inventory.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompiledPluginIdentity {
+    pub plugin_id: String,
+    pub format_id: String,
+    pub provider_id: String,
+}
+
+pub fn compiled_plugin_identity(id: &str) -> Option<&'static CompiledPluginIdentity> {
+    static COMPILED: std::sync::LazyLock<Vec<CompiledPluginIdentity>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!("compiled_plugins.generated.json"))
+                .expect("the checked generated plugin identity catalog must decode")
+        });
+    COMPILED.iter().find(|plugin| plugin.plugin_id == id)
+}
+
 fn valid_kebab_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64

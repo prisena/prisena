@@ -181,7 +181,7 @@ describe("producer-qualified frontend routing", () => {
     });
     const native = createNativeInspectorApi({ capabilities: () => current, transport: host.transport, wait: async () => {} });
     await expect(native.pickSource("ambiguous-open", "file", ["parquet"])).rejects.toThrow();
-    expect(host.calls).toHaveLength(0);
+    expect(host.commands()).toEqual(["resolve_new_parquet_operation"]);
     const first = (await native.pickSource("open-a", "file", ["parquet"], undefined, producerA.workerGroupId)).file!;
     const second = (await native.pickSource("open-b", "file", ["parquet"], undefined, producerB.workerGroupId)).file!;
     expect(first.worker).toEqual(producerA);

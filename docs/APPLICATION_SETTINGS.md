@@ -1,5 +1,19 @@
 # Application Settings execution specification
 
+> **Parquet plugin default checkpoint (#405, ADR-0151):** the current settings
+> writer uses local schema V5 and portable schema V4 to persist one whole-plugin
+> `pluginDefaults.parquet` choice. V1–V4 local and V1–V3 portable documents
+> migrate without changing their
+> Connection, Mount or Worker Job records. The native host validates a new
+> choice against the compiled, selected Open provider, then resolves it once
+> for a new independent Open or Generate before picker/startup work. Existing
+> Sessions, Runs, accepted Jobs and Session-derived Open Latest keep their
+> original provider. The Settings window lists compiled Parquet plugins and
+> their five capability groups; missing selections and unavailable actions are
+> explained. Automated settings, frontend and build gates pass; the new
+> selection and disabled-control behavior still need native WKWebView acceptance.
+> The schema-v3 passages below describe the earlier Worker Job extension.
+
 > **Worker Job settings extension implemented in the shipped Worker path.**
 > [ADR-0142](decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
 > is authoritative for every new Worker concurrency, queue, control/transfer/

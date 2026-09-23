@@ -411,10 +411,44 @@ impl FormatCapabilitySupervisor {
         self.resolve_operation_selection(Some(worker_group_id), operation_key)
     }
 
+    /// Resolve an accepted semantic operation without starting its provider.
+    pub fn resolve_function_for_provider(
+        &self,
+        worker_group_id: &str,
+        function_id: &str,
+    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
+        self.resolve_selection(Some(worker_group_id), |operation| {
+            operation.function_id == function_id
+        })
+    }
+
+    /// Settings can name a selected contribution even while it requires repair
+    /// or explicit retry. This inspects only trusted fixed-inventory facts.
+    pub fn declares_function_for_provider(&self, worker_group_id: &str, function_id: &str) -> bool {
+        let state = lock(&self.inner.state);
+        state.root_status == CapabilityDirectoryRootStatusV1::Ready
+            && state.entries.iter().any(|entry| {
+                entry.expected.as_ref().is_some_and(|expected| {
+                    expected.worker_group_id == worker_group_id
+                        && expected.function_ids.iter().any(|id| id == function_id)
+                })
+            })
+    }
+
     fn resolve_operation_selection(
         &self,
         provider: Option<&str>,
         operation_key: &str,
+    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
+        self.resolve_selection(provider, |operation| {
+            operation.operation_key == operation_key
+        })
+    }
+
+    fn resolve_selection(
+        &self,
+        provider: Option<&str>,
+        matches: impl Fn(&SelectedWorkerOperationV1) -> bool,
     ) -> Result<ValidatedOperationSelection, AvailabilityError> {
         let state = lock(&self.inner.state);
         if state.stopping {
@@ -441,7 +475,7 @@ impl FormatCapabilitySupervisor {
                         .is_some_and(|expected| {
                             provider.is_none_or(|id| id == expected.worker_group_id)
                                 && expected.operations.iter().any(|operation| {
-                                    operation.operation_key == operation_key
+                                    matches(operation)
                                         && expected.function_ids.contains(&operation.function_id)
                                 })
                         })
@@ -460,12 +494,19 @@ impl FormatCapabilitySupervisor {
             ));
         }
         let expected = entry.expected.as_ref().expect("resolved an expected entry");
-        let operation = expected
-            .operations
-            .iter()
-            .find(|operation| operation.operation_key == operation_key)
+        let mut operations = expected.operations.iter().filter(|operation| {
+            matches(operation) && expected.function_ids.contains(&operation.function_id)
+        });
+        let operation = operations
+            .next()
             .expect("resolved an expected operation")
             .clone();
+        if operations.next().is_some() {
+            return Err(AvailabilityError::new(
+                AvailabilityErrorCode::AmbiguousProvider,
+                "function-operation",
+            ));
+        }
         Ok(ValidatedOperationSelection {
             stream_id: state.stream_id.clone(),
             entry_reference: entry.entry_reference.clone(),

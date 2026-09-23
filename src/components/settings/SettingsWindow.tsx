@@ -35,6 +35,7 @@ import {
   type NumberFieldError,
 } from "./settingsSearchModel";
 import { PendingCommit } from "./pendingCommit";
+import { PluginCapabilityMatrix } from "./PluginCapabilityMatrix";
 
 const GUARDED_DOMAINS: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
@@ -350,6 +351,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                               onCommit={commit}
                             />
                           ))}
+                          {domain.id === "pluginDefaults" ? <PluginCapabilityMatrix selected={view.pluginDefaults.parquet.value} /> : null}
                         </>
                       )}
                     </section>
@@ -688,11 +690,14 @@ function SettingControl({
         value={String(value)}
         onChange={(event) => onCommit(descriptor, event.target.value)}
       >
+        {!control.options.some(option => option.value === value) && (
+          <option value={String(value)} disabled>{t("settings.plugins.missingChoice", { plugin: String(value) })}</option>
+        )}
         {control.options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.value === defaultValue
-              ? t("settings.optionDefault", { label: t(option.label) })
-              : t(option.label)}
+              ? t("settings.optionDefault", { label: "label" in option ? t(option.label) : option.literalLabel })
+              : "label" in option ? t(option.label) : option.literalLabel}
           </option>
         ))}
       </select>

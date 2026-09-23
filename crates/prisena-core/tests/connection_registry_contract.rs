@@ -307,7 +307,7 @@ fn future_settings_schema_is_explicit_and_keeps_the_lifetime_lock() {
             .join("application-settings.json"),
         br#"{
           "format": "prisena.application-settings",
-          "schemaVersion": 5,
+          "schemaVersion": 6,
           "futureField": true
         }"#,
     )
@@ -320,7 +320,7 @@ fn future_settings_schema_is_explicit_and_keeps_the_lifetime_lock() {
         _ => panic!("a future settings schema must not be treated as damaged or first run"),
     };
 
-    assert_eq!(unsupported.schema_version(), 5);
+    assert_eq!(unsupported.schema_version(), 6);
     assert!(matches!(
         NativeSettings::open(app_config_directory.path())
             .expect("the unsupported owner still serializes access"),

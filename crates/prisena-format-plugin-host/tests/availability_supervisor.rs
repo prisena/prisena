@@ -635,6 +635,22 @@ fn qualified_selection_rejects_unselected_operations_and_other_inventory() {
     let selection = original
         .resolve_operation_for_provider("test.parquet.worker", "lifecycle.open")
         .unwrap();
+    assert!(original.declares_function_for_provider("test.parquet.worker", "parquet.recognize"));
+    assert_eq!(
+        original
+            .resolve_function_for_provider("test.parquet.worker", "parquet.query")
+            .unwrap(),
+        original
+            .resolve_operation_for_provider("test.parquet.worker", "lifecycle.query")
+            .unwrap()
+    );
+    assert_eq!(
+        original
+            .resolve_function_for_provider("test.parquet.worker", "parquet.recognize")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::AmbiguousProvider
+    );
     let other =
         FormatCapabilitySupervisor::new(installed.provider.clone(), installed.catalog.clone());
     assert_eq!(
@@ -660,6 +676,14 @@ fn qualified_selection_rejects_unselected_operations_and_other_inventory() {
     assert_eq!(
         subset
             .resolve_operation_for_provider("test.parquet.worker", "lifecycle.query")
+            .unwrap_err()
+            .code,
+        AvailabilityErrorCode::UnknownFunction
+    );
+    assert!(!subset.declares_function_for_provider("test.parquet.worker", "parquet.query"));
+    assert_eq!(
+        subset
+            .resolve_function_for_provider("test.parquet.worker", "parquet.query")
             .unwrap_err()
             .code,
         AvailabilityErrorCode::UnknownFunction
