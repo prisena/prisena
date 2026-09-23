@@ -328,6 +328,8 @@ export interface FormatPreviewReadInput {
   readonly scope: InspectionPreviewScope;
   readonly offset: number;
   readonly limit: number;
+  /** Correlates diagnostics only; never authorizes a read or changes Preview semantics. */
+  readonly diagnosticAttemptId?: string;
 }
 
 export interface FormatQuickLookProjection {

@@ -75,9 +75,13 @@ may leave Worker timing unavailable; it is not reported as zero.
 The actual `runQuery`, Parquet Open and standalone Parquet data Preview paths
 pass a context only when the local log was explicitly enabled. Without a
 context, the stage helper neither samples the clock nor retains a record.
-Open uses its existing `openRequestId` as the safe attempt correlation;
-Preview mints an opaque `preview-read` attempt within that WebView. Both use
-the same Job ID through dispatch, polling, fetch, decode and acknowledgement.
+Open uses its existing `openRequestId` as the safe attempt correlation.
+Workbench Preview passes its bounded request ID through the typed Parquet
+frontend read input and API as a diagnostic-only field; direct callers without
+one receive an opaque `preview-read` attempt. Unsafe caller IDs are rejected
+and replaced with a minted safe ID. Neither form grants read authority. Both
+operations use the same Job ID through dispatch, polling, fetch, decode and
+acknowledgement.
 Their trace flushes on success or failure, outside result publication. Other
 format frontend paths and Parquet child reads receive no new WebView context;
 the generic Host dispatch below can still observe their Jobs. Existing
@@ -92,19 +96,21 @@ These durations are Host-local and include queueing/startup when they occur;
 they are not pure RPC transport times. Existing Worker timings and cumulative
 lane byte counters correlate by the accepted Job handle.
 
-The shared frontend publication probe is armed before the `run/succeeded` or
-Parquet `session/opened` reducer transition so an immediate React commit cannot
-be missed. A Query looks up its actual Job ID. An Open looks up the new Session
-ID locally but emits only its existing `openRequestId` attempt correlation;
-the Session ID is never mislabeled as a Job ID. The diagnostic-only map holds
-at most eight opaque keys and no Run payload or source authority. The actual
-Run Summary or File content layout effect records the commit; two
+The shared frontend publication probe is armed before the `run/succeeded`,
+Parquet `session/opened` or Parquet `preview/loaded` reducer transition so an
+immediate React commit cannot be missed. A Query looks up its actual Job ID.
+An Open looks up the new Session ID locally but emits only its existing
+`openRequestId` attempt correlation; the Session ID is never mislabeled as a
+Job ID. A Preview looks up its request ID, the same safe attempt passed to the
+plugin backend read. The diagnostic-only map holds at most eight opaque keys
+and no Run, File or Preview payload. The actual Run Summary, File content or
+loaded Preview Tool View layout effect records the commit; two
 animation-frame callbacks record the first subsequent frame opportunity. It
 tolerates React StrictMode's development setup/cleanup/setup sequence without
 counting the same commit twice. Leaving the route, losing visibility or
 waiting ten seconds expires the probe rather than inventing a paint time. A
-best-effort native flush follows the frame or expiry and cannot alter File or
-Run publication. These observations use only WebView monotonic durations and
+best-effort native flush follows the frame or expiry and cannot alter File,
+Preview or Run publication. These observations use only WebView monotonic durations and
 do not imply a direct screen-pixel or compositor timestamp.
 
 ## Native opt-in and export
@@ -147,8 +153,8 @@ packages must rebuild together under the existing exact startup identity.
 The [dated native checkpoint](parquet-plugin-p02-native-baseline-20260924.md)
 contains pre-probe samples with exact build/fixture identity. P02 must still
 identify the associated WebContent process, measure scoped frame intervals
-and meaningful resource peaks, measure Preview state publication and first
-usable frames, separate cancel feedback/drain, and quantify
+and meaningful resource peaks, distinguish first feedback and actual pixel
+presentation from frame opportunities, separate cancel feedback/drain, and quantify
 instrumentation overhead. The pre-probe record does not claim those missing
 measurements.
 
@@ -265,3 +271,45 @@ tree, so subtracting these numbers does not establish pure accessibility or
 paint cost. One cold sample provides no tail estimate. Preview publication
 and frame timing, WebContent/resource peaks, scoped frame gaps and cancel
 feedback/drain still need P02 evidence.
+
+## Native Parquet Preview publication and frame probe, 2026-09-24
+
+Changing `src/formats/frontend/parquet.ts` changed its source-bound frontend
+profile SHA-256 from `09da72898b6b6766eaca89ff25cd8b3a16965cef1232e8ee3fbece08483512a8`
+to `b2118a96a02c65f8e84e41c0c2c954ecf88d40ee86cdc5183b64047ef93e72ef`.
+Both complete Parquet source declarations and the generated startup/registry
+files were updated by `format-plugins:write`; `format-plugins:check` and the
+native package verifier passed. The default application's exact receipt is
+`f2e0484ed78a45f2eebfdd2cb086c44ae320da18cfbc42ca351d4e0eed385c8e`.
+
+On the same wide fixture and M4 Pro/macOS 27.0 machine, WKWebView opened one
+File and rendered its first 50-row Preview plus 20 successive 50-row windows.
+All 21 `preview-1` through `preview-21` attempts joined their WebView Job
+readings to `statePublish`, `renderCommit` and `firstFrameOpportunity` under
+the exact same safe ID. None expired. The Preview reached rows 1,000–1,049
+without creating another File or Run Tab. The
+[raw UI timings](parquet-plugin-p02-20260924/preview-render-ui-samples.json)
+and [464 sanitized phase records](parquet-plugin-p02-20260924/preview-render-stages.csv)
+remove opaque identities and source content.
+
+| Operation and local phase | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| First Preview Worker adapter execution | 1 | 10.964 | 10.964 |
+| First Preview WebView dispatch → terminal reading | 1 | 48 | 48 |
+| First Preview publication → committed Tool content | 1 | 31 | 31 |
+| First Preview publication → second visible frame callback | 1 | 52 | 52 |
+| First Preview click → AX-confirmed data | 1 | 2,301 | 2,301 |
+| Preview paging Worker adapter execution | 20 | 6.454 | 8.772 |
+| Preview paging WebView dispatch → terminal reading | 20 | 31 | 34 |
+| Preview paging publication → committed Tool content | 20 | 27 | 28 |
+| Preview paging publication → second visible frame callback | 20 | 43 | 46 |
+| Preview paging click → AX-confirmed data | 20 | 2,299.5 | 2,984 |
+
+The one first Preview has no tail estimate. The frame callback shows a
+visible opportunity after the real loaded Tool View committed; it does not
+timestamp GPU presentation. AX wall observations include automation delivery
+and traversal of a wide 64-column retained data grid. The remaining gap
+cannot be assigned to AX or rendering by subtraction. P02 still needs scoped
+frame-gap/interaction evidence, associated WebContent and sampled resource
+peaks, cancellation feedback/drain, and a controlled diagnostic-overhead
+comparison before it becomes a complete native performance baseline.

@@ -143,3 +143,21 @@ test("File publication correlates through the Open attempt without mislabelling 
     && record.attemptId === "open-attempt-1" && record.jobId === undefined)).toBe(true);
   expect(f.flushes).toBe(1);
 });
+
+test("Preview publication retains its one request correlation through the visible data frame", () => {
+  const f = fixture();
+  const preview: PluginPerformanceContext = {
+    ...f.context,
+    operation: "dataPreview",
+    attemptId: "preview-42",
+  };
+  f.probe.arm(preview, { key: "preview-42" }, 0);
+  observePluginPerformance(preview, "statePublish", 0);
+  f.probe.committed("preview-42");
+  f.nextFrame();
+  f.nextFrame();
+  expect(f.log.snapshot().records.map(record => record.stage))
+    .toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
+  expect(f.log.snapshot().records.every(record => record.operation === "dataPreview"
+    && record.attemptId === "preview-42" && record.jobId === undefined)).toBe(true);
+});

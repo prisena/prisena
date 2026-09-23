@@ -46,7 +46,8 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
   try {
     const picked = await native.pickSource("open-perf-1", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
-    const preview = await native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2);
+    const preview = await native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
+      undefined, "preview-ui-42");
     expect(preview.kind).toBe("rows");
     expect(snapshots).toHaveLength(2);
     for (const [index, operation] of ["open", "dataPreview"].entries()) {
@@ -59,7 +60,7 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
       expect(new Set(records.map(record => record.jobId).filter(Boolean)).size).toBe(1);
     }
     expect(snapshots[0]?.records[0]?.attemptId).toBe("open-perf-1");
-    expect(String(snapshots[1]?.records[0]?.attemptId)).toMatch(/^preview-read-/);
+    expect(snapshots[1]?.records[0]?.attemptId).toBe("preview-ui-42");
     expect(JSON.stringify(snapshots)).not.toContain("private_secret");
     expect(JSON.stringify(snapshots)).not.toContain("/private/");
   } finally {
@@ -104,7 +105,8 @@ test("rejected private Preview data flushes failure stages without its secret te
   try {
     const picked = await native.pickSource("open-perf-failure", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
-    await expect(native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2))
+    await expect(native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
+      undefined, "/private/secret"))
       .rejects.toThrow();
     expect(uploads).toHaveLength(2);
     const preview = JSON.parse(uploads[1] ?? "null");
@@ -113,6 +115,7 @@ test("rejected private Preview data flushes failure stages without its secret te
     }));
     expect(uploads[1]).not.toContain("private_secret");
     expect(uploads[1]).not.toContain("/private/");
+    expect(preview.records[0].attemptId).toMatch(/^preview-read-/);
     expect(host.commands()).toContain("discard_format_job_result");
   } finally {
     pluginPerformanceLog.setEnabled(false);

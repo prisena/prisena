@@ -151,7 +151,7 @@ import {
   type PublishedGenerationBinding,
 } from "./formatOperation";
 import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
-import { enabledPluginPerformanceContext, type PluginPerformanceContext } from "./pluginPerformance";
+import { enabledPluginPerformanceContext, safePluginPerformanceId, type PluginPerformanceContext } from "./pluginPerformance";
 import { flushNativePluginPerformance } from "./pluginPerformanceNative";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
@@ -1309,14 +1309,16 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         (value) => parquetDecoders(sessionId, fileReference).pageDetail(value, rowGroup, column, page));
     },
 
-    async previewParquetData(sessionId: string, scope: ParquetPreviewScope, offset: number, limit: number, fileReference?: string): Promise<InspectionDataPreview> {
+    async previewParquetData(sessionId: string, scope: ParquetPreviewScope, offset: number, limit: number,
+      fileReference?: string, diagnosticAttemptId?: string): Promise<InspectionDataPreview> {
       validateParquetPreviewScope(scope);
       requiredNonNegativeInteger(offset, "requested preview offset");
       const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "requested preview limit");
       const owner = session(sessionId);
       const performanceContext = fileReference === undefined
         ? enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
-          `preview-read-${++previewPerformanceSequence}`)
+          safePluginPerformanceId(diagnosticAttemptId)
+            ?? `preview-read-${++previewPerformanceSequence}`)
         : undefined;
       return readSubject(sessionId, "parquet", "preview", "preview", fileReference,
         { scope, offset, limit: effectiveLimit },

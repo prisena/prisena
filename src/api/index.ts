@@ -1929,6 +1929,7 @@ export const inspectorApi = {
     offset = 0,
     limit = 50,
     fileReference?: string,
+    diagnosticAttemptId?: string,
   ): Promise<InspectionDataPreview> {
     validateParquetPreviewScope(scope);
     requiredNonNegativeInteger(offset, "requested preview offset");
@@ -1959,7 +1960,8 @@ export const inspectorApi = {
       }
       return mockDelay(preview, 360);
     }
-    return native.previewParquetData(sessionId, scope, offset, limit, fileReference);
+    return native.previewParquetData(sessionId, scope, offset, limit,
+      fileReference, diagnosticAttemptId);
   },
 
   async runQuery(

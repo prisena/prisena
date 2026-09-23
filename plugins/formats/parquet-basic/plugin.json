@@ -36,7 +36,7 @@
   ],
   "frontendProfile": {
     "profileId": "frontend.parquet.v1",
-    "sha256": "09da72898b6b6766eaca89ff25cd8b3a16965cef1232e8ee3fbece08483512a8"
+    "sha256": "b2118a96a02c65f8e84e41c0c2c954ecf88d40ee86cdc5183b64047ef93e72ef"
   },
   "frontendCapabilities": {
     "entry": "src/formats/frontend/parquetBasicCapabilities.ts",

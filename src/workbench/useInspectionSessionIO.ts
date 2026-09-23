@@ -1,5 +1,11 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
+import {
+  enabledPluginPerformanceContext,
+  observePluginPerformance,
+  pluginPerformanceNow,
+} from "../api/pluginPerformance";
+import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
 import { quickLookKey } from "../api/quickLookDecode";
 import {
   BUILD_FORMAT_AVRO,
@@ -2122,6 +2128,7 @@ function createInspectionSessionIOCallbacks({
             scope,
             offset,
             limit: INLINE_PREVIEW_PAGE_SIZE,
+            diagnosticAttemptId: requestId,
           })
         : scope.kind === "paimon"
         ? await inspectorApi.previewPaimonRows(sessionId, scope.scope, offset, INLINE_PREVIEW_PAGE_SIZE)
@@ -2152,8 +2159,14 @@ function createInspectionSessionIOCallbacks({
                   offset,
                   INLINE_PREVIEW_PAGE_SIZE,
                   fileReference,
+                  requestId,
                 );
-      dispatch({
+      const performanceContext = targetKind === "parquetFile"
+        ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId, requestId)
+        : undefined;
+      const publishStartedAt = pluginPerformanceNow(performanceContext);
+      pluginRenderPerformance.arm(performanceContext, { key: requestId }, publishStartedAt);
+      const published = dispatch({
         type: "preview/loaded",
         sessionId,
         tabId,
@@ -2167,6 +2180,9 @@ function createInspectionSessionIOCallbacks({
           ? { ...data, semantics: "physicalFileRows" }
           : data,
       });
+      observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
+        { outcome: published ? "observed" : "failed" });
+      if (!published) pluginRenderPerformance.expire(requestId, "publicationRejected", "failed");
     } catch (error) {
       dispatch({
         type: "preview/failed",
