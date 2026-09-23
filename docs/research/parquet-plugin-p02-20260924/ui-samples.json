@@ -1,0 +1,131 @@
+{
+  "receiptId": "2e37bf43a7e9d826a0efe5153b1980a5e357217c93a32c226303cf4a194b48c6",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "measurement": "Computer Use click through first AX-confirmed usable File or completed Run; includes automation delivery and AX traversal",
+  "firstPickerOpenMs": 4596,
+  "firstPreviewMs": 2315,
+  "tracedColdOpenMs": [
+    4596,
+    4382,
+    3993,
+    3991,
+    4003
+  ],
+  "warmOpenLatestMs": [
+    2920,
+    3065,
+    2930,
+    2978,
+    2933,
+    2933,
+    2957,
+    2913,
+    2964,
+    2992,
+    2964,
+    3068,
+    2986,
+    2968,
+    2964,
+    2965,
+    2887,
+    2984,
+    2963,
+    2896
+  ],
+  "warmCountSumQueryMs": [
+    1392,
+    1447,
+    1478,
+    1448,
+    1448,
+    1431,
+    1434,
+    1437,
+    1450,
+    1461,
+    1481,
+    1482,
+    1451,
+    1464,
+    1448,
+    1452,
+    1462,
+    1469,
+    1438,
+    1466
+  ],
+  "untracedColdOpenMs": [
+    4097
+  ],
+  "untracedWarmOpenLatestMs": [
+    3244,
+    3309,
+    3296,
+    3339,
+    3312,
+    3345,
+    3278,
+    3282,
+    3320,
+    3290,
+    3311,
+    3307,
+    3347,
+    3314,
+    3341,
+    3346,
+    3244,
+    3381,
+    3347,
+    3335
+  ],
+  "untracedWarmCountSumQueryMs": [
+    1379,
+    1452,
+    1421,
+    1429,
+    1399,
+    1432,
+    1389,
+    1394,
+    1401,
+    1381,
+    1395,
+    1370,
+    1387,
+    1375,
+    1428,
+    1454,
+    1401,
+    1388,
+    1404,
+    1420
+  ],
+  "other": {
+    "tracedFullQueryMs": [
+      3313
+    ],
+    "tracedTabSwitchAxMs": {
+      "oneRow": [
+        1206,
+        2524,
+        2515,
+        2501,
+        2570,
+        2437
+      ],
+      "wide": [
+        1855,
+        1813,
+        1838,
+        1840,
+        1825,
+        1805
+      ]
+    },
+    "tracedWideScrollAxMs": [
+      2096
+    ]
+  }
+}
