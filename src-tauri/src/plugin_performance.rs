@@ -97,6 +97,10 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "pluginDecode"
                 | "ack"
                 | "cancel"
+                | "statePublish"
+                | "renderCommit"
+                | "firstFrameOpportunity"
+                | "renderProbeExpired"
                 | "nativeDispatch"
                 | "nativePoll"
                 | "nativeFetch"
@@ -367,6 +371,16 @@ mod tests {
             }],
         });
         assert!(parse_snapshot(&baseline.to_string()).is_ok());
+        for stage in [
+            "statePublish",
+            "renderCommit",
+            "firstFrameOpportunity",
+            "renderProbeExpired",
+        ] {
+            let mut record = baseline.clone();
+            record["records"][0]["stage"] = serde_json::json!(stage);
+            assert!(parse_snapshot(&record.to_string()).is_ok());
+        }
         let mut wrong_realm = baseline.clone();
         wrong_realm["records"][0]["realm"] = serde_json::json!("nativeHost");
         assert_eq!(

@@ -35,6 +35,10 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `pluginDecode` | Producing plugin's private payload decoder; a decoder failure still discards the result |
 | `ack` | Acknowledgement round trip after successful decode |
 | `cancel` | The active Query's cancellation control round trip, separately from Job drain |
+| `statePublish` | Synchronous reducer admission of the decoded immutable Run; does not include React commit |
+| `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
+| `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
+| `renderProbeExpired` | Bounded probe ended before a visible frame opportunity; a fixed safe code distinguishes timeout, route change, unavailable frame API, rejected publication and capacity eviction |
 
 The native Host additionally emits `nativeDispatch` for Query admission,
 `nativePoll` for the final poll path after credential resolution,
@@ -73,6 +77,18 @@ explicitly enabled. Without a context, the stage helper neither samples the
 clock nor retains a record. Existing `QueryResult.durationMs` still stops
 before Fetch/decode/ack; it has not been redefined as end-to-end latency.
 
+The frontend publication probe is armed before the `run/succeeded` reducer
+transition so an immediate React commit cannot be missed. Its diagnostic-only
+map holds at most eight opaque Job identities and no Run payload or source
+authority. A Run Summary layout effect records the commit; two animation-frame
+callbacks record the first subsequent frame opportunity. It tolerates React
+StrictMode's development setup/cleanup/setup sequence without counting the
+same commit twice. Leaving the route, losing visibility or waiting ten seconds
+expires the probe rather than inventing a paint time. A best-effort native
+flush follows the frame or expiry and cannot alter Run publication. These
+observations use only WebView monotonic durations and do not imply a direct
+screen-pixel or compositor timestamp.
+
 ## Native opt-in and export
 
 The native process enables tracing only when it starts with
@@ -110,7 +126,44 @@ was generated with the repository's [reference protoc 33.4](https://github.com/p
 and replaces the earlier pinned descriptor digest. All selected native
 packages must rebuild together under the existing exact startup identity.
 
-The next P02 work must obtain repeated native samples with exact build/fixture
-identity. It must separately identify the associated
-WebContent process, frame/interaction measurements and instrumentation
-overhead. The current record does not claim any of those missing measurements.
+The [dated native checkpoint](parquet-plugin-p02-native-baseline-20260924.md)
+contains pre-probe samples with exact build/fixture identity. P02 must still
+identify the associated WebContent process, measure scoped frame intervals
+and meaningful resource peaks, complete Open/Preview and cancel feedback/drain
+coverage, and quantify instrumentation overhead. The pre-probe record does not
+claim those missing measurements.
+
+## Native Run publication and frame probe, 2026-09-24
+
+The default Parquet-only development application built from this P02 candidate
+passed `prisena:verify` with receipt
+`cf8bb5e43af4523fa795f9dad6604b7ae537746773e7f67e8e1f617e70372b76`.
+On the same M4 Pro/macOS 27.0 machine and the 96,000-row × 128-column fixture
+from the [baseline](parquet-plugin-p02-native-baseline-20260924.md), a real
+WKWebView completed 21 sequential aggregate Queries and displayed each new
+immutable Run. The fixture SHA-256 was
+`1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e`.
+Each Run was closed before the next Query. The [raw UI samples](parquet-plugin-p02-20260924/render-probe-ui-samples.json)
+and [481 sanitized native records](parquet-plugin-p02-20260924/render-probe-stages.csv)
+contain no opaque Job IDs, paths, SQL or result values.
+
+| Observation (each duration uses its realm's local clock) | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Worker adapter execution | 21 | 37.583 | 49.109 |
+| WebView Query start → terminal Job reading | 21 | 163 | 166 |
+| WebView synchronous Run state publication | 21 | 0 | 0 |
+| WebView Query start → committed Run Summary | 21 | 178 | 181 |
+| WebView Query start → second visible frame callback | 21 | 197 | 207 |
+| Computer Use click → AX-confirmed Run | 20 warm | 1,414 | 1,440 |
+
+All 21 Queries emitted `statePublish`, `renderCommit` and
+`firstFrameOpportunity` under their matching Job correlation; none emitted
+`renderProbeExpired`. A rounded zero for synchronous publication is timer
+resolution, not proof of no work. The two animation-frame callbacks prove
+WKWebView exposed `requestAnimationFrame` and that a frame opportunity passed
+with the Summary mounted and document visible; they do not measure screen
+pixels or compositor presentation. The roughly 1.2 s difference to the AX
+endpoint is consistent with automation delivery/traversal overhead but cannot
+be assigned to that overhead alone without a controlled native input/paint
+trace. Long-task API availability remains unverified. This checkpoint is not a
+release latency budget and does not close P02.

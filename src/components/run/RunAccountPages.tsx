@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+import { queryRenderPerformance } from "../../api/queryRenderPerformance";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
   ArrowBatchSummary,
@@ -108,6 +110,8 @@ export function RunSummaryPage({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { formats, t } = useI18n();
+  const runId = query?.runId;
+  useLayoutEffect(() => runId ? queryRenderPerformance.committed(runId) : undefined, [runId]);
 
   if (!query) {
     return (
