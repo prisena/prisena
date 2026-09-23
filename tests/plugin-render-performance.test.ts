@@ -189,3 +189,16 @@ test("a fast result may supersede feedback without inventing a visible loading f
   });
   expect(f.frames.size).toBe(0);
 });
+
+test("cancel-requested UI uses a distinct feedback stage pair", () => {
+  const f = fixture();
+  f.probe.arm(f.context,
+    { key: "cancel-feedback:query-attempt-1", kind: "cancelFeedback" }, 0);
+  f.probe.committed("cancel-feedback:query-attempt-1");
+  f.nextFrame();
+  f.nextFrame();
+  expect(f.log.snapshot().records.map(record => record.stage))
+    .toEqual(["cancelFeedbackCommit", "firstCancelFeedbackFrame"]);
+  expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
+    && record.jobId === undefined)).toBe(true);
+});

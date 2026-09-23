@@ -105,6 +105,8 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "renderProbeExpired"
                 | "feedbackCommit"
                 | "firstFeedbackFrame"
+                | "cancelFeedbackCommit"
+                | "firstCancelFeedbackFrame"
                 | "frameApiSupport"
                 | "frameGapMax"
                 | "nativeDispatch"
@@ -384,6 +386,8 @@ mod tests {
             "renderProbeExpired",
             "feedbackCommit",
             "firstFeedbackFrame",
+            "cancelFeedbackCommit",
+            "firstCancelFeedbackFrame",
             "cancelControl",
             "cancelDrain",
             "frameApiSupport",

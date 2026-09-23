@@ -54,6 +54,7 @@ export async function executeSessionQuery(
   if (icebergQuery?.status === "disabled" || (deltaQuery !== undefined && deltaQuery !== "available")
     || (hudiQuery !== undefined && hudiQuery.status !== "available")) return "unavailable";
   const attemptId = `query-attempt-${++nextQueryAttempt}`;
+  const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
   const performanceContext = enabledPluginPerformanceContext(
     "query", overview.worker?.workerGroupId, attemptId,
   );
@@ -75,6 +76,7 @@ export async function executeSessionQuery(
       },
     });
     pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
+    pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
     const publishStartedAt = pluginPerformanceNow(performanceContext);
     pluginRenderPerformance.arm(performanceContext,
       { key: query.runId, jobId: query.runId }, queryStartedAt);
@@ -86,9 +88,11 @@ export async function executeSessionQuery(
   } catch (error) {
     pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
     if (error instanceof QueryCanceledError) {
+      pluginRenderPerformance.expire(cancelFeedbackKey, "feedbackSuperseded", "canceled");
       dispatch({ type: "run/canceled", sessionId, tabId, attemptId });
       return "canceled";
     }
+    pluginRenderPerformance.expire(cancelFeedbackKey, "requestFailed", "failed");
     dispatch({ type: "run/failed", sessionId, tabId, attemptId, error: errorMessage(error) });
     return "failed";
   }
@@ -104,11 +108,24 @@ export async function cancelSessionQuery(
   const tab = getTabState(workspaceRef.current, tabId);
   const attemptId = tab?.kind === "file" && tab.sessionId === sessionId
     ? tab.queryProgress?.attemptId : undefined;
-  if (!attemptId || !dispatch({ type: "run/cancel-requested", sessionId, tabId, attemptId })) return;
+  if (!attemptId) return;
+  const session = getSessionState(workspaceRef.current, sessionId);
+  const performanceContext = enabledPluginPerformanceContext(
+    "query", session?.overview.worker?.workerGroupId, attemptId,
+  );
+  const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
+  pluginRenderPerformance.arm(performanceContext,
+    { key: cancelFeedbackKey, kind: "cancelFeedback" },
+    pluginPerformanceNow(performanceContext));
+  if (!dispatch({ type: "run/cancel-requested", sessionId, tabId, attemptId })) {
+    pluginRenderPerformance.expire(cancelFeedbackKey, "admissionRejected", "failed");
+    return;
+  }
   try {
     if (await inspectorApi.cancelQuery(sessionId, attemptId) === "accepted") return;
   } catch {
     // A failed control call never manufactures a canceled Query.
   }
+  pluginRenderPerformance.expire(cancelFeedbackKey, "controlRefused", "failed");
   dispatch({ type: "run/cancel-refused", sessionId, tabId, attemptId });
 }

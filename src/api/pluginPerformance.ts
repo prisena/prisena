@@ -24,6 +24,7 @@ export type PluginPerformanceStage =
   | "cancelControl" | "cancelDrain"
   | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired"
   | "feedbackCommit" | "firstFeedbackFrame"
+  | "cancelFeedbackCommit" | "firstCancelFeedbackFrame"
   | "frameApiSupport" | "frameGapMax"
   | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
   | "workerExecute" | "workerFinalize" | "truncated"
@@ -61,6 +62,7 @@ const stages: ReadonlySet<string> = new Set([
   "cancelControl", "cancelDrain",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "feedbackCommit", "firstFeedbackFrame",
+  "cancelFeedbackCommit", "firstCancelFeedbackFrame",
   "frameApiSupport", "frameGapMax",
   "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",

@@ -37,6 +37,8 @@ Job state or result. A failed diagnostic sink cannot fail a Job.
 | `cancel` | The active Query's cancellation control round trip, separately from Job drain |
 | `cancelControl` | Query cancellation intent through native control acknowledgement, including a wait for its Job handle if necessary |
 | `cancelDrain` | Query cancellation intent through terminal Job observation and result discard or final settlement; records canceled versus too-late/failed without claiming an accepted control is a drained Job |
+| `cancelFeedbackCommit` | Host-owned Cancel intent through the actual Query loading page's canceled-state React commit |
+| `firstCancelFeedbackFrame` | Cancel intent through a second visible frame callback while the canceled-state loading page remains mounted |
 | `statePublish` | Synchronous reducer admission of the decoded immutable Run; does not include React commit |
 | `renderCommit` | Frontend Query start through the actual Run Summary's layout effect after React commit |
 | `firstFrameOpportunity` | Frontend Query start through a second animation-frame callback while that Run Summary remains mounted and the document is visible; at least one paint opportunity has passed, but GPU presentation is not proven |
@@ -63,6 +65,14 @@ released or refused publication. A too-late control is a fixed failed
 disposition, never a successful cancellation. Repeated Cancel calls do not
 duplicate the control observation. Best-effort export can split these stages
 across batches while their safe attempt and Job IDs keep correlation intact.
+
+The Workbench separately arms a `cancel-feedback:<attemptId>` render probe
+before `run/cancel-requested`. The existing Query loading page then measures
+when its Host-owned Cancel control becomes disabled and cancellation status
+commits and reaches a frame opportunity. A terminal result or refused control
+can replace that state before a frame; the probe records a fixed expiry rather
+than claiming visible cancel feedback. This UI reading is independent of both
+control acknowledgement and Job drain.
 
 The Host additionally wraps both inherited Unix streams at the tonic/HTTP2
 transport seam. It counts successfully read and written bytes on the control
@@ -504,3 +514,34 @@ AX timing separately includes automation delivery and accessibility traversal.
 The canceled UI state's own first visible frame, Open/Generate cancellation,
 associated WebContent/resource peaks and controlled tracing overhead remain
 P02 follow-ups.
+
+## Native canceled-state first frame, 2026-09-24
+
+The default Parquet-only development app passed `prisena:verify` with receipt
+`f6944c21bdd5674e69053cf30aeab5da64a85dea65f31066f7e1e07604691d6c`.
+Five read-only three-table aggregate Queries reached Worker-running status on
+the same wide fixture and M4 Pro/macOS 27.0 machine before the Host Cancel
+control was activated. Every attempt committed the Query loading page's
+cancel-requested state, reached a second visible frame callback, received
+control acknowledgement and then reached canceled terminal settlement. None
+published a Run. A subsequent one-table count on the same Session returned
+96,000 in one captured row with the Worker ready. The
+[raw UI timings](parquet-plugin-p02-20260924/cancel-feedback-ui-samples.json)
+and [744 sanitized phase records](parquet-plugin-p02-20260924/cancel-feedback-stages.csv)
+retain no source paths, SQL text, values or opaque Job IDs.
+
+| WebView-local cancel phase or AX endpoint | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Cancel intent → canceled-state React commit | 5 | 2 | 2 |
+| Cancel intent → canceled-state frame opportunity | 5 | 17 | 25 |
+| Cancel intent → accepted control disposition | 5 | 3 | 4 |
+| Cancel intent → terminal Query drain | 5 | 644 | 1,583 |
+| Cancel click → AX-confirmed canceled state | 5 | 1,862 | 2,786 |
+
+The prompt acknowledgment and canceled-state frame both preceded actual
+drain in all five attempts. They are separate guarantees: the user can read
+that cancellation is underway while the Worker finishes stopping. The frame
+callback is not a pixel timestamp, and AX time includes automation and tree
+traversal. The sample sizes and variable pre-cancel compute time do not set a
+release latency budget. Open/Generate cancellation, associated WebContent
+and resource peaks, and controlled tracing overhead remain P02 work.
