@@ -1,4 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  observePluginPerformance,
+  pluginPerformanceNow,
+  safePluginPerformanceCode,
+  type PluginPerformanceContext,
+} from "./pluginPerformance";
 
 /**
  * The Worker Job protocol of the single default host (ADR-0140..0146).
@@ -337,19 +343,38 @@ export async function pollFormatJob(
 export async function cancelFormatJob(
   jobId: string,
   transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
 ): Promise<FormatAckDisposition> {
   id(jobId, "jobId");
-  return receipt(await hostCommand(transport, "cancel_format_job", { request: { jobId } })).disposition;
+  const startedAt = pluginPerformanceNow(performanceContext);
+  try {
+    const disposition = receipt(await hostCommand(transport, "cancel_format_job", { request: { jobId } })).disposition;
+    observePluginPerformance(performanceContext, "cancel", startedAt, { jobId, calls: 1 });
+    return disposition;
+  } catch (error) {
+    observePluginPerformance(performanceContext, "cancel", startedAt, { jobId, calls: 1, outcome: "failed" });
+    throw error;
+  }
 }
 
 export async function fetchFormatJobResult(
   jobId: string,
   transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
 ): Promise<FormatJobResult | null> {
   id(jobId, "jobId");
-  const raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
-    request: { jobId },
-  });
+  const bridgeStartedAt = pluginPerformanceNow(performanceContext);
+  let raw: unknown;
+  try {
+    raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
+      request: { jobId },
+    });
+  } catch (error) {
+    observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
+      { jobId, calls: 1, outcome: "failed" });
+    throw error;
+  }
+  observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt, { jobId, calls: 1 });
   if (raw === null || raw === undefined) return null;
   const envelope = exactRecord(raw, "Job result", [
     "workerJobId",
@@ -360,18 +385,24 @@ export async function fetchFormatJobResult(
   ], ["queryRun", "generationResult"]);
   const privatePayloadJson = envelope.privatePayloadJson;
   if (typeof privatePayloadJson !== "string") throw new Error("Job result private payload is invalid");
-  if (new TextEncoder().encode(privatePayloadJson).byteLength > MAX_PRIVATE_PAYLOAD_BYTES) {
+  const encodedBytes = new TextEncoder().encode(privatePayloadJson).byteLength;
+  if (encodedBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
     throw new Error("Job result private payload exceeds its fixed bound");
   }
   if (typeof envelope.publishesSession !== "boolean") {
     throw new Error("Job result session publication flag is invalid");
   }
   let privatePayload: unknown;
+  const decodeStartedAt = pluginPerformanceNow(performanceContext);
   try {
     privatePayload = JSON.parse(privatePayloadJson);
   } catch {
+    observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
+      { jobId, bytes: encodedBytes, outcome: "failed" });
     throw new Error("Job result private payload is not JSON");
   }
+  observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
+    { jobId, bytes: encodedBytes });
   return Object.freeze({
     workerJobId: id(envelope.workerJobId, "workerJobId"),
     privatePayload,
@@ -448,6 +479,8 @@ export interface FormatJobRunPorts {
   onSnapshot?(snapshot: FormatJobSnapshot): void;
   /** The Job identity, as soon as the host names it. */
   onJob?(jobId: string, submissionSequence: number): void;
+  /** Opt-in local timings; never part of the public Job state. */
+  performance?: PluginPerformanceContext;
 }
 
 export interface FormatJobOutcome {
@@ -470,15 +503,35 @@ export async function runFormatJob(
 ): Promise<FormatJobOutcome> {
   const transport = ports.transport ?? invoke;
   const wait = ports.wait ?? waitForFormatJobPoll;
-  const dispatched = await dispatch();
+  const startedAt = pluginPerformanceNow(ports.performance);
+  let dispatched: FormatDispatchResponse;
+  try {
+    dispatched = await dispatch();
+    observePluginPerformance(ports.performance, "dispatch", startedAt, { calls: 1 });
+  } catch (error) {
+    observePluginPerformance(ports.performance, "dispatch", startedAt,
+      { calls: 1, outcome: "failed" });
+    throw error;
+  }
   let jobId = dispatched.jobId ?? null;
   let latest: FormatJobSnapshot | null = null;
+  let sawFirstReading = false;
   if (jobId === null) {
     if (dispatched.disposition !== "uncertain") {
       throw new Error(`The host ${dispatched.disposition === "fenced" ? "fenced" : "refused"} the Job dispatch`);
     }
     // Only the prepared sequence survives a control timeout; ask what became of it.
-    latest = await lookupFormatSubmission(dispatched.submissionSequence, transport);
+    const lookupStartedAt = pluginPerformanceNow(ports.performance);
+    try {
+      latest = await lookupFormatSubmission(dispatched.submissionSequence, transport);
+    } catch (error) {
+      observePluginPerformance(ports.performance, "jobRead", lookupStartedAt,
+        { calls: 1, outcome: "failed" });
+      throw error;
+    }
+    observePluginPerformance(ports.performance, "jobRead", lookupStartedAt, { calls: 1 });
+    sawFirstReading = true;
+    observePluginPerformance(ports.performance, "firstJobReading", startedAt, { calls: 1 });
     ports.onSnapshot?.(latest);
     if (latest.jobId === undefined) {
       throw new FormatJobFailure("", latest.state, latest.failureCode ?? null);
@@ -488,11 +541,30 @@ export async function runFormatJob(
   ports.onJob?.(jobId, dispatched.submissionSequence);
   while (latest === null || !TERMINAL_FORMAT_JOB_STATES.has(latest.state)) {
     if (latest !== null) await wait(FORMAT_JOB_POLL_INTERVAL_MS);
-    const snapshot = await pollFormatJob(jobId, transport);
+    const pollStartedAt = pluginPerformanceNow(ports.performance);
+    let snapshot: FormatJobSnapshot | null;
+    try {
+      snapshot = await pollFormatJob(jobId, transport);
+    } catch (error) {
+      observePluginPerformance(ports.performance, "jobRead", pollStartedAt,
+        { jobId, calls: 1, outcome: "failed" });
+      throw error;
+    }
+    observePluginPerformance(ports.performance, "jobRead", pollStartedAt, { jobId, calls: 1 });
     if (snapshot === null) throw new Error("The host no longer tracks this Worker Job");
     latest = snapshot;
+    if (!sawFirstReading) {
+      sawFirstReading = true;
+      observePluginPerformance(ports.performance, "firstJobReading", startedAt, { jobId, calls: 1 });
+    }
     ports.onSnapshot?.(snapshot);
   }
+  const safeCode = safePluginPerformanceCode(latest.failureCode);
+  observePluginPerformance(ports.performance, "terminalObserved", startedAt, {
+    jobId, outcome: latest.state === "canceled" ? "canceled"
+      : latest.state === "failed" ? "failed" : "observed",
+    ...(safeCode === undefined ? {} : { safeCode }),
+  });
   if (latest.state !== "succeeded") {
     throw new FormatJobFailure(jobId, latest.state, latest.failureCode ?? null);
   }
@@ -513,13 +585,18 @@ export async function claimFormatJobResult<T>(
   jobId: string,
   decode: (privatePayload: unknown, result: FormatJobResult) => T,
   transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
 ): Promise<ClaimedFormatJobResult<T>> {
-  const result = await fetchFormatJobResult(jobId, transport);
+  const result = await fetchFormatJobResult(jobId, transport, performanceContext);
   if (result === null) throw new Error("The Worker Job result is no longer available");
   let value: T;
+  const decodeStartedAt = pluginPerformanceNow(performanceContext);
   try {
     value = decode(result.privatePayload, result);
+    observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt, { jobId });
   } catch (error) {
+    observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt,
+      { jobId, outcome: "failed" });
     try {
       await discardFormatJobResult(jobId, transport);
     } catch (cleanupError) {
@@ -530,7 +607,17 @@ export async function claimFormatJobResult<T>(
     }
     throw error;
   }
-  return { value, receipt: await acknowledgeFormatJobResult(jobId, transport) };
+  const ackStartedAt = pluginPerformanceNow(performanceContext);
+  let acknowledgement: FormatJobReceipt;
+  try {
+    acknowledgement = await acknowledgeFormatJobResult(jobId, transport);
+  } catch (error) {
+    observePluginPerformance(performanceContext, "ack", ackStartedAt,
+      { jobId, calls: 1, outcome: "failed" });
+    throw error;
+  }
+  observePluginPerformance(performanceContext, "ack", ackStartedAt, { jobId, calls: 1 });
+  return { value, receipt: acknowledgement };
 }
 
 // ---------------------------------------------------------------------------
