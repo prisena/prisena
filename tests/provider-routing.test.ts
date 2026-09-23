@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   admitFormatCapabilityDirectory,
   catalogFunctionIdsForFormat,
-  createFormatCapabilitiesFromDirectory,
+  createFormatCapabilitiesFromDirectory as createCapabilities,
+  BUNDLED_FORMAT_FRONTEND_MODULES,
   decodeFormatCapabilityDirectory,
   createFixedFormatCapabilityStore,
   FormatFrontendProvider,
@@ -25,6 +26,17 @@ import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFa
 const producerA = { workerGroupId: "parquet-a", entryReference: "entry-a", epochReference: "entry-a:1" };
 const producerB = { workerGroupId: "parquet-b", entryReference: "entry-b", epochReference: "entry-b:1" };
 const producers = [producerA, producerB];
+
+function createFormatCapabilitiesFromDirectory(value: unknown) {
+  const base = BUNDLED_FORMAT_FRONTEND_MODULES.find(module => module.descriptor.targetKind === "parquetFile")!;
+  return createCapabilities(value, [
+    ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module !== base),
+    ...producers.map((producer, index) => ({ ...base, descriptor: { ...base.descriptor,
+      pluginId: producer.workerGroupId, providerId: producer.workerGroupId, legacyDefault: index === 0,
+    } })),
+  ]);
+}
+
 
 function twoProviders(failedGroup?: string, changedEpoch?: string) {
   const workers = producers.map((provider) => {

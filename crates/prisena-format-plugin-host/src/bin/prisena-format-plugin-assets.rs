@@ -14,12 +14,14 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_host::contract::{
-    CAPABILITY_DIRECTORY_SCHEMA_V1, FunctionCatalogV1, InspectionTargetKindV1,
-    OPERATION_CONTRACT_VERSION_V1, PlatformIdentity, managed_function_catalog_sha256,
-    managed_function_catalog_v1, managed_startup_contract_artifacts_v1,
-    managed_startup_contract_identity_v1,
+    CAPABILITY_DIRECTORY_SCHEMA_V1, FunctionCatalogV1, OPERATION_CONTRACT_VERSION_V1,
+    PlatformIdentity, managed_function_catalog_sha256, managed_function_catalog_v1,
+    managed_startup_contract_artifacts_v1, managed_startup_contract_identity_v1,
 };
-use serde::Deserialize;
+use prisena_format_plugin_host::plugin_source::{
+    PluginCapability, PluginSourceManifest, load_plugin_source_manifests,
+    parquet_capability_functions, validate_plugin_source_manifests,
+};
 use serde_json::{Value, json};
 
 const FRONTEND_CONSTANTS_PATH: &str =
@@ -27,57 +29,8 @@ const FRONTEND_CONSTANTS_PATH: &str =
 const BUILD_SELECTION_PATH: &str = "src/buildSelection.ts";
 const BUNDLED_FRONTENDS_PATH: &str = "src/formats/frontend/bundled.generated.ts";
 const BUNDLED_GENERATORS_PATH: &str = "src/formats/generator/bundled.generated.ts";
-const PLUGIN_SOURCE_SCHEMA_V1: &str = "prisena-format-plugin-source-v1";
-const PLUGIN_SOURCE_ROOT: &str = "plugins/formats";
-const MAX_PLUGIN_SOURCE_BYTES: u64 = 1024 * 1024;
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PluginSourceManifest {
-    schema_version: String,
-    id: String,
-    target_kind: String,
-    frontend: PluginFrontendSource,
-    generator: Option<PluginFrontendSource>,
-    native: PluginNativeSource,
-    open: PluginOpenSource,
-    functions: Vec<String>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PluginFrontendSource {
-    entry: String,
-    module_export: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PluginNativeSource {
-    inspection_feature: String,
-    query_feature: Option<String>,
-    generate_feature: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PluginOpenSource {
-    order: u16,
-    icon: String,
-    label: String,
-    hint: String,
-    picker: String,
-    api_method: String,
-    start: Option<PluginStartSource>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PluginStartSource {
-    label: String,
-    help: String,
-}
-
+const BUNDLED_PLUGINS_PATH: &str = "src/formats/frontend/plugins.generated.ts";
+const NATIVE_PLUGINS_PATH: &str = "crates/prisena-default-worker/src/plugin_factories.generated.rs";
 #[derive(Clone, Copy)]
 struct SupportedPlatform {
     operating_system: &'static str,
@@ -130,271 +83,17 @@ fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn load_plugin_source_manifests(
-    repository_root: &Path,
-) -> Result<Vec<PluginSourceManifest>, Box<dyn Error>> {
-    let root = repository_root.join(PLUGIN_SOURCE_ROOT);
-    let root_metadata = fs::symlink_metadata(&root)?;
-    if !root_metadata.is_dir() || root_metadata.file_type().is_symlink() {
-        return Err("format plugin source root must be a real directory".into());
-    }
-    let mut entries = fs::read_dir(&root)?.collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    let mut manifests = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let metadata = fs::symlink_metadata(entry.path())?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(format!(
-                "format plugin source entry is not a real directory: {}",
-                entry.file_name().to_string_lossy()
-            )
-            .into());
-        }
-        let manifest_path = entry.path().join("plugin.json");
-        let manifest_metadata = fs::symlink_metadata(&manifest_path)?;
-        if !manifest_metadata.is_file()
-            || manifest_metadata.file_type().is_symlink()
-            || manifest_metadata.len() > MAX_PLUGIN_SOURCE_BYTES
-        {
-            return Err(format!(
-                "invalid format plugin source manifest: {}",
-                manifest_path.display()
-            )
-            .into());
-        }
-        let manifest: PluginSourceManifest = serde_json::from_slice(&fs::read(&manifest_path)?)?;
-        if entry.file_name().to_str() != Some(manifest.id.as_str()) {
-            return Err(format!(
-                "format plugin source directory does not match id {}",
-                manifest.id
-            )
-            .into());
-        }
-        manifests.push(manifest);
-    }
-    Ok(manifests)
-}
-
-fn validate_plugin_source_manifests(
-    repository_root: &Path,
-    manifests: &[PluginSourceManifest],
-) -> Result<(), Box<dyn Error>> {
-    if manifests.is_empty() {
-        return Err("format plugin source catalog is empty".into());
-    }
-    let catalog = managed_function_catalog_v1();
-    let catalog_formats = catalog
-        .formats
-        .iter()
-        .map(|format| format.format_id.as_str())
-        .collect::<BTreeSet<_>>();
-    let manifest_formats = manifests
-        .iter()
-        .map(|manifest| manifest.id.as_str())
-        .collect::<BTreeSet<_>>();
-    if manifest_formats.len() != manifests.len() || manifest_formats != catalog_formats {
-        return Err("format plugin source ids do not match the managed format catalog".into());
-    }
-    let mut target_kinds = BTreeSet::new();
-    let mut open_orders = BTreeSet::new();
-    for manifest in manifests {
-        if manifest.schema_version != PLUGIN_SOURCE_SCHEMA_V1 {
-            return Err(format!("unsupported plugin source schema for {}", manifest.id).into());
-        }
-        if !valid_kebab_identifier(&manifest.id)
-            || !valid_kebab_identifier(&manifest.native.inspection_feature)
-            || manifest
-                .native
-                .query_feature
-                .as_deref()
-                .is_some_and(|value| !valid_kebab_identifier(value))
-            || manifest
-                .native
-                .generate_feature
-                .as_deref()
-                .is_some_and(|value| !valid_kebab_identifier(value))
-        {
-            return Err(format!("invalid plugin or Cargo feature id for {}", manifest.id).into());
-        }
-        let _: InspectionTargetKindV1 =
-            serde_json::from_value(Value::String(manifest.target_kind.clone()))?;
-        if !target_kinds.insert(manifest.target_kind.as_str()) {
-            return Err(format!("duplicate plugin target kind {}", manifest.target_kind).into());
-        }
-        if !open_orders.insert(manifest.open.order)
-            || !matches!(manifest.open.picker.as_str(), "file" | "directory")
-            || !valid_message_key(&manifest.open.label)
-            || !valid_message_key(&manifest.open.hint)
-            || !valid_typescript_identifier(&manifest.open.icon)
-            || !valid_typescript_identifier(&manifest.open.api_method)
-            || !valid_typescript_identifier(&manifest.frontend.module_export)
-            || manifest.open.start.as_ref().is_some_and(|start| {
-                !valid_message_key(&start.label) || !valid_message_key(&start.help)
-            })
-        {
-            return Err(format!("invalid frontend/open declaration for {}", manifest.id).into());
-        }
-        validate_frontend_entry(repository_root, manifest)?;
-        if manifest.generator.is_some() && manifest.native.generate_feature.is_none() {
-            return Err(format!(
-                "plugin {} declares Generator UI without a Generate feature",
-                manifest.id
-            )
-            .into());
-        }
-        if let Some(generator) = &manifest.generator {
-            validate_typescript_entry(
-                repository_root,
-                &manifest.id,
-                generator,
-                "src/formats/generator/",
-                "Generator",
-            )?;
-        }
-        let expected_functions = catalog
-            .functions
-            .iter()
-            .filter(|function| function.owner_format_id == manifest.id)
-            .map(|function| function.function_id.clone())
-            .collect::<Vec<_>>();
-        if manifest.functions != expected_functions {
-            return Err(format!(
-                "plugin {} functions do not match the managed catalog",
-                manifest.id
-            )
-            .into());
-        }
-        let query_function = format!("{}.query", manifest.id);
-        if manifest.native.query_feature.is_some() != manifest.functions.contains(&query_function) {
-            return Err(format!(
-                "plugin {} Query declaration disagrees with its Functions",
-                manifest.id
-            )
-            .into());
-        }
-        let generate_function = format!("{}.generate", manifest.id);
-        if manifest.native.generate_feature.is_some()
-            != manifest.functions.contains(&generate_function)
-        {
-            return Err(format!(
-                "plugin {} Generate declaration disagrees with its Functions",
-                manifest.id
-            )
-            .into());
-        }
-        if manifest.native.inspection_feature != format!("format-{}", manifest.id)
-            || manifest
-                .native
-                .query_feature
-                .as_deref()
-                .is_some_and(|feature| feature != "query")
-            || manifest
-                .native
-                .generate_feature
-                .as_deref()
-                .is_some_and(|feature| feature != format!("generate-{}", manifest.id))
-        {
-            return Err(format!(
-                "plugin {} Cargo features do not match the current Worker feature contract",
-                manifest.id
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
-fn validate_frontend_entry(
-    repository_root: &Path,
-    manifest: &PluginSourceManifest,
-) -> Result<(), Box<dyn Error>> {
-    validate_typescript_entry(
-        repository_root,
-        &manifest.id,
-        &manifest.frontend,
-        "src/formats/frontend/",
-        "frontend",
-    )
-}
-
-fn validate_typescript_entry(
-    repository_root: &Path,
-    plugin_id: &str,
-    entry: &PluginFrontendSource,
-    required_prefix: &str,
-    role: &str,
-) -> Result<(), Box<dyn Error>> {
-    let path = Path::new(&entry.entry);
-    if path.is_absolute()
-        || path
-            .components()
-            .any(|component| !matches!(component, std::path::Component::Normal(_)))
-        || path.extension().and_then(|extension| extension.to_str()) != Some("ts")
-        || !entry.entry.starts_with(required_prefix)
-        || !valid_typescript_identifier(&entry.module_export)
-    {
-        return Err(format!("unsafe {role} entry for {plugin_id}").into());
-    }
-    reject_symlink_ancestors(repository_root, path)?;
-    let source_path = repository_root.join(path);
-    let metadata = fs::symlink_metadata(&source_path)?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err(format!("{role} entry for {plugin_id} is not a regular file").into());
-    }
-    let source = fs::read_to_string(source_path)?;
-    if !source.contains(&format!("export const {}", entry.module_export)) {
-        return Err(format!(
-            "{role} entry for {plugin_id} does not export {}",
-            entry.module_export
-        )
-        .into());
-    }
-    Ok(())
-}
-
-fn reject_symlink_ancestors(repository_root: &Path, relative: &Path) -> Result<(), Box<dyn Error>> {
-    let mut current = repository_root.to_path_buf();
-    for component in relative.components() {
-        let std::path::Component::Normal(component) = component else {
-            return Err("plugin source path is not relative and normalized".into());
-        };
-        current.push(component);
-        if fs::symlink_metadata(&current)?.file_type().is_symlink() {
-            return Err(format!(
-                "plugin source path contains a symlink: {}",
-                relative.display()
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
-fn valid_kebab_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 64
-        && value.as_bytes()[0].is_ascii_lowercase()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-}
-
-fn valid_typescript_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 96
-        && (value.as_bytes()[0].is_ascii_alphabetic() || value.as_bytes()[0] == b'_')
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-fn valid_message_key(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.split('.').all(valid_typescript_identifier)
-}
-
 fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
     let manifests = load_plugin_source_manifests(repository_root)?;
     validate_plugin_source_manifests(repository_root, &manifests)?;
+    // V1 build files name formats. Their explicit migration mapping remains
+    // the repository's same-named contribution; additional plugins are selected
+    // by the plugin build composition rather than by directory order.
+    let legacy = manifests
+        .iter()
+        .filter(|manifest| manifest.id == manifest.format_id())
+        .cloned()
+        .collect::<Vec<_>>();
     let mut expected_identities = BTreeMap::new();
     for supported in SUPPORTED_PLATFORMS {
         let platform = platform(supported);
@@ -411,21 +110,227 @@ fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, 
     Ok(vec![
         GeneratedFile {
             relative_path: FRONTEND_CONSTANTS_PATH.into(),
-            bytes: render_frontend_constants(&expected_identities, &manifests)?.into_bytes(),
+            bytes: render_frontend_constants(&expected_identities, &legacy, &manifests)?
+                .into_bytes(),
         },
         GeneratedFile {
             relative_path: BUILD_SELECTION_PATH.into(),
-            bytes: render_build_selection(&manifests)?.into_bytes(),
+            bytes: render_build_selection(&legacy)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: BUNDLED_FRONTENDS_PATH.into(),
-            bytes: render_bundled_frontends(&manifests)?.into_bytes(),
+            bytes: render_bundled_frontends(&legacy)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: BUNDLED_GENERATORS_PATH.into(),
-            bytes: render_bundled_generators(&manifests)?.into_bytes(),
+            bytes: render_bundled_generators(&legacy)?.into_bytes(),
+        },
+        GeneratedFile {
+            relative_path: BUNDLED_PLUGINS_PATH.into(),
+            bytes: render_plugin_frontends(&manifests)?.into_bytes(),
+        },
+        GeneratedFile {
+            relative_path: NATIVE_PLUGINS_PATH.into(),
+            bytes: render_native_plugins(&manifests)?.into_bytes(),
         },
     ])
+}
+
+fn frontend_import_path(entry: &str) -> Result<&str, Box<dyn Error>> {
+    entry
+        .strip_prefix("src/formats/frontend/")
+        .and_then(|path| {
+            path.strip_suffix(".tsx")
+                .or_else(|| path.strip_suffix(".ts"))
+        })
+        .ok_or_else(|| "invalid validated frontend entry".into())
+}
+
+fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+    let mut output = String::from("// @generated by prisena-format-plugin-assets; do not edit.\n");
+    writeln!(
+        output,
+        "import {{ BUILD_FORMAT_PARQUET, BUILD_QUERY, BUILD_GENERATE_PARQUET }} from \"../../buildSelection\";"
+    )?;
+    writeln!(
+        output,
+        "import {{ defineParquetPlugin, type CompiledParquetPlugin, type ParquetPluginDeclaration }} from \"./pluginCapabilities\";"
+    )?;
+    let capabilities = [
+        PluginCapability::Open,
+        PluginCapability::MetadataPreview,
+        PluginCapability::DataPreview,
+        PluginCapability::Query,
+        PluginCapability::Generate,
+    ]
+    .map(|capability| (capability, parquet_capability_functions(capability)))
+    .into_iter()
+    .collect::<BTreeMap<_, _>>();
+    writeln!(
+        output,
+        "export const PARQUET_CAPABILITY_FUNCTIONS = {} as const;",
+        serde_json::to_string_pretty(&capabilities)?
+    )?;
+    let plugins = manifests
+        .iter()
+        .filter(|manifest| manifest.is_complete_plugin())
+        .collect::<Vec<_>>();
+    for (index, plugin) in plugins.iter().enumerate() {
+        let capabilities = plugin
+            .frontend_capabilities
+            .as_ref()
+            .ok_or("missing frontend capabilities")?;
+        writeln!(
+            output,
+            "import {{ {} as frontend{index} }} from \"./{}\";",
+            plugin.frontend.module_export,
+            frontend_import_path(&plugin.frontend.entry)?
+        )?;
+        writeln!(
+            output,
+            "import {{ {} as capabilities{index} }} from \"./{}\";",
+            capabilities.module_export,
+            frontend_import_path(&capabilities.entry)?
+        )?;
+        let suffix = typescript_constant_suffix(&plugin.id);
+        writeln!(
+            output,
+            "declare const __PRISENA_PLUGIN_{suffix}__: boolean;"
+        )?;
+        writeln!(
+            output,
+            "const selected{index} = typeof __PRISENA_PLUGIN_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{suffix}__;",
+            if plugin.id == plugin.format_id() {
+                "BUILD_FORMAT_PARQUET"
+            } else {
+                "false"
+            }
+        )?;
+        let profile = plugin
+            .frontend_profile
+            .as_ref()
+            .ok_or("missing frontend profile")?;
+        let declaration = json!({
+            "pluginId": plugin.id, "providerId": plugin.native.worker_group_id,
+            "legacyDefault": plugin.id == plugin.format_id(),
+            "formatId": plugin.format_id(), "targetKind": plugin.target_kind,
+            "functionIds": plugin.functions, "capabilities": plugin.capabilities,
+            "frontendProfile": {"profileId": profile.profile_id, "sha256": profile.sha256},
+        });
+        writeln!(
+            output,
+            "const declaration{index}: ParquetPluginDeclaration = {};",
+            serde_json::to_string_pretty(&declaration)?
+        )?;
+    }
+    writeln!(
+        output,
+        "export const BUNDLED_PARQUET_PLUGINS: readonly CompiledParquetPlugin[] = Object.freeze(["
+    )?;
+    for (index, _) in plugins.iter().enumerate() {
+        writeln!(
+            output,
+            "  ...(selected{index} ? [defineParquetPlugin({{ ...declaration{index},\n    functionIds: declaration{index}.functionIds.filter(id => (!id.endsWith(\".query\") || BUILD_QUERY) && (!id.endsWith(\".generate\") || BUILD_GENERATE_PARQUET)),\n    capabilities: declaration{index}.capabilities.filter(name => (name !== \"query\" || BUILD_QUERY) && (name !== \"generate\" || BUILD_GENERATE_PARQUET)),\n  }}, frontend{index}, capabilities{index})] : []),"
+        )?;
+    }
+    writeln!(output, "]);\n")?;
+    Ok(output)
+}
+
+fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+    let plugins = manifests
+        .iter()
+        .filter(|manifest| manifest.is_complete_plugin())
+        .collect::<Vec<_>>();
+    let mut modules = BTreeMap::new();
+    for plugin in &plugins {
+        let entry = &plugin
+            .native
+            .adapter
+            .as_ref()
+            .ok_or("missing native adapter")?
+            .entry;
+        let next = modules.len();
+        modules.entry(entry.as_str()).or_insert(next);
+    }
+    let mut output = String::from("// @generated by prisena-format-plugin-assets; do not edit.\n");
+    for (entry, index) in &modules {
+        let path = entry
+            .strip_prefix("crates/prisena-default-worker/src/")
+            .ok_or("invalid native source")?;
+        writeln!(
+            output,
+            "#[path = \"{path}\"]\npub(crate) mod implementation_{index};"
+        )?;
+    }
+    let primary = plugins
+        .iter()
+        .find(|plugin| plugin.id == "parquet")
+        .ok_or("missing V1 Parquet build mapping")?;
+    let primary_adapter = primary
+        .native
+        .adapter
+        .as_ref()
+        .ok_or("missing native adapter")?;
+    writeln!(
+        output,
+        "pub(crate) use implementation_{} as primary_parquet;",
+        modules[primary_adapter.entry.as_str()]
+    )?;
+    writeln!(
+        output,
+        "pub(crate) fn create(plugin_id: &str, admission: std::sync::Arc<crate::session_admission::SessionAdmission>) -> Option<std::sync::Arc<dyn crate::adapter::DefaultFormatAdapter>> {{\n    match plugin_id {{"
+    )?;
+    for plugin in &plugins {
+        let adapter = plugin
+            .native
+            .adapter
+            .as_ref()
+            .ok_or("missing native adapter")?;
+        writeln!(
+            output,
+            "        \"{}\" => Some(std::sync::Arc::new(implementation_{}::{}::new(admission))),",
+            plugin.id,
+            modules[adapter.entry.as_str()],
+            adapter.factory
+        )?;
+    }
+    writeln!(output, "        _ => None,\n    }}\n}}")?;
+    writeln!(
+        output,
+        "pub(crate) fn functions(plugin_id: &str) -> Option<&'static [&'static str]> {{\n    match plugin_id {{"
+    )?;
+    for plugin in plugins {
+        writeln!(
+            output,
+            "        \"{}\" => Some(&{}),",
+            plugin.id,
+            serde_json::to_string(&plugin.functions)?
+        )?;
+    }
+    writeln!(output, "        _ => None,\n    }}\n}}")?;
+    let mut formatter = std::process::Command::new("rustfmt")
+        .args([
+            "--edition",
+            "2024",
+            "--emit",
+            "stdout",
+            "--config",
+            "skip_children=true",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    std::io::Write::write_all(
+        &mut formatter.stdin.take().ok_or("rustfmt input unavailable")?,
+        output.as_bytes(),
+    )?;
+    let formatted = formatter.wait_with_output()?;
+    if !formatted.status.success() {
+        return Err("generated native plugin composition could not be formatted".into());
+    }
+    Ok(String::from_utf8(formatted.stdout)?)
 }
 
 fn platform(supported: SupportedPlatform) -> PlatformIdentity {
@@ -438,6 +343,7 @@ fn platform(supported: SupportedPlatform) -> PlatformIdentity {
 fn render_frontend_constants(
     expected_identities: &BTreeMap<String, Value>,
     manifests: &[PluginSourceManifest],
+    all_manifests: &[PluginSourceManifest],
 ) -> Result<String, Box<dyn Error>> {
     let identities = serde_json::to_string_pretty(expected_identities)?;
     let schema = startup_contract_schema()?;
@@ -511,6 +417,21 @@ fn render_frontend_constants(
         output,
         "export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze({sources} as const);"
     )?;
+    let plugins = all_manifests
+        .iter()
+        .filter(|manifest| manifest.is_complete_plugin())
+        .map(|manifest| {
+            json!({ "pluginId": manifest.id, "formatId": manifest.format_id(),
+            "providerId": manifest.native.worker_group_id,
+            "capabilities": manifest.capabilities,
+            "legacyDefault": manifest.id == manifest.format_id() })
+        })
+        .collect::<Vec<_>>();
+    writeln!(
+        output,
+        "export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze({} as const);",
+        serde_json::to_string_pretty(&plugins)?
+    )?;
     writeln!(output)?;
     writeln!(
         output,
@@ -555,9 +476,16 @@ fn render_frontend_constants(
 
 fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
     let mut output = String::new();
+    let catalog = managed_function_catalog_v1();
+    // Stable build constants describe the compiled vocabulary. A source that
+    // omits its writer still exports the constant with a false value.
     let mut generation_manifests = manifests
         .iter()
-        .filter(|manifest| manifest.native.generate_feature.is_some())
+        .filter(|manifest| {
+            catalog.functions.iter().any(|function| {
+                function.function_id == format!("{}.generate", manifest.format_id())
+            })
+        })
         .collect::<Vec<_>>();
     generation_manifests.sort_by_key(|manifest| manifest.open.order);
     writeln!(
@@ -600,7 +528,8 @@ fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, 
         let suffix = typescript_constant_suffix(&manifest.id);
         writeln!(
             output,
-            "export const BUILD_GENERATE_{suffix} = typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__;"
+            "export const BUILD_GENERATE_{suffix} = {} && (typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__);",
+            manifest.native.generate_feature.is_some()
         )?;
     }
     writeln!(output)?;
@@ -692,7 +621,10 @@ fn render_bundled_frontends(manifests: &[PluginSourceManifest]) -> Result<String
         "// @generated by prisena-format-plugin-assets from plugins/formats/*/plugin.json; do not edit."
     )?;
     writeln!(output, "import {{")?;
-    for manifest in manifests {
+    for manifest in manifests
+        .iter()
+        .filter(|manifest| !manifest.is_complete_plugin())
+    {
         writeln!(
             output,
             "  BUILD_FORMAT_{},",
@@ -704,7 +636,14 @@ fn render_bundled_frontends(manifests: &[PluginSourceManifest]) -> Result<String
         output,
         "import type {{ FormatFrontendModule }} from \"./types\";"
     )?;
-    for manifest in manifests {
+    writeln!(
+        output,
+        "import {{ BUNDLED_PARQUET_PLUGINS }} from \"./plugins.generated\";"
+    )?;
+    for manifest in manifests
+        .iter()
+        .filter(|manifest| !manifest.is_complete_plugin())
+    {
         let module_path = manifest
             .frontend
             .entry
@@ -726,7 +665,10 @@ fn render_bundled_frontends(manifests: &[PluginSourceManifest]) -> Result<String
         output,
         "export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze(["
     )?;
-    for manifest in manifests {
+    for manifest in manifests
+        .iter()
+        .filter(|manifest| !manifest.is_complete_plugin())
+    {
         writeln!(
             output,
             "  ...(BUILD_FORMAT_{} ? [{}] : []),",
@@ -734,6 +676,10 @@ fn render_bundled_frontends(manifests: &[PluginSourceManifest]) -> Result<String
             manifest.frontend.module_export
         )?;
     }
+    writeln!(
+        output,
+        "  ...BUNDLED_PARQUET_PLUGINS.map(plugin => plugin.frontend),"
+    )?;
     writeln!(output, "]);")?;
     Ok(output)
 }
@@ -1006,10 +952,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_only_source_generates_typed_capabilities_and_a_false_writer_constant() {
+        let mut manifests = load_plugin_source_manifests(&repository_root()).unwrap();
+        let parquet = manifests
+            .iter_mut()
+            .find(|manifest| manifest.id == "parquet")
+            .unwrap();
+        parquet.capabilities = Some(vec![PluginCapability::Open]);
+        parquet.functions = parquet_capability_functions(PluginCapability::Open)
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
+        parquet.native.query_feature = None;
+        parquet.native.generate_feature = None;
+        parquet.generator = None;
+        let selection = render_build_selection(&manifests).unwrap();
+        assert!(selection.contains("export const BUILD_GENERATE_PARQUET = false &&"));
+        let frontend = render_plugin_frontends(&manifests).unwrap();
+        assert!(frontend.contains("const declaration0: ParquetPluginDeclaration ="));
+        assert!(frontend.contains("\"parquet.open\""));
+        // Contribution filtering receives the declared union type, rather than
+        // comparing an Open-only string literal to impossible optional names.
+        assert!(!frontend.contains("const declaration0 ="));
+        assert!(
+            !render_bundled_generators(&manifests)
+                .unwrap()
+                .contains("parquetGeneratorContribution")
+        );
+    }
+
+    #[test]
     fn checked_generated_assets_are_current_and_exhaustive() {
         let generated = render_generated_files(&repository_root()).unwrap();
         check_generated_files(&repository_root(), &generated).unwrap();
-        assert_eq!(generated.len(), 4);
+        assert_eq!(generated.len(), 6);
         assert_eq!(
             generated[0].relative_path,
             Path::new(FRONTEND_CONSTANTS_PATH)
@@ -1023,7 +999,9 @@ mod tests {
         assert!(selection.contains("MANAGED_INSPECTION_FORMATS"));
         assert!(selection.contains("BUILT_GENERATION_FORMATS"));
         let bundled = String::from_utf8(generated[2].bytes.clone()).unwrap();
-        assert!(bundled.contains("parquetFrontendModule"));
+        assert!(bundled.contains("BUNDLED_PARQUET_PLUGINS"));
+        let plugins = String::from_utf8(generated[4].bytes.clone()).unwrap();
+        assert!(plugins.contains("parquetFrontendModule"));
         assert!(bundled.contains("hudiFrontendModule"));
         let generators = String::from_utf8(generated[3].bytes.clone()).unwrap();
         assert!(generators.contains("BUILD_GENERATE_AVRO"));

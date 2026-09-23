@@ -1,3 +1,5 @@
+import { getSessionState, getTabState } from "./workspaceState";
+export { getSessionState, getTabState } from "./workspaceState";
 import { bundledFormatFrontendModule } from "../formats/frontend";
 import type {
   ColumnChunk,
@@ -148,25 +150,11 @@ export function findWorkspaceActivationSession(
   return null;
 }
 
-export function getSessionState(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-): InspectionSessionState | null {
-  return state.sessions[sessionId] ?? null;
-}
-
 export function getPaneState(
   state: InspectorWorkspaceState,
   paneId: PaneId,
 ): InspectorPaneState | null {
   return state.panes[paneId] ?? null;
-}
-
-export function getTabState(
-  state: InspectorWorkspaceState,
-  tabId: string,
-): InspectionTabState | null {
-  return state.tabs[tabId] ?? null;
 }
 
 /** The Tab under this id when it is Session-bound; a generation Tab reads as absent. */

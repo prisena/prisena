@@ -10,7 +10,7 @@ import { getSessionState, getTabState, projectSessionState } from "../src/workbe
 import { sessionIsLive, type InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
 const BINDING: WorkerPresentationBinding = {
-  workerGroupId: "default-format-worker",
+  workerGroupId: "prisena.default-worker.v1",
   entryReference: "worker-entry-1",
   epochReference: "worker-entry-1:1",
 };

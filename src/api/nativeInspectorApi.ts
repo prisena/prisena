@@ -175,6 +175,7 @@ import {
 } from "./paimonDecode";
 import { normalizeQuickLookAccount, notApplicableQuickLookAccount } from "./quickLookDecode";
 import { runTargetBindingForOverview } from "./runTargetBinding";
+import { parquetMetadataDecoders } from "../formats/frontend/parquetCapabilityDecoders";
 
 /**
  * The native data layer: every format-owned read, Open, Query and Generation
@@ -443,6 +444,20 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return read(owner, subject.functionId, subject.member ? memberPayload : standalonePayload, decode);
   }
 
+  function parquetDecoders(sessionId: string, fileReference?: string) {
+    const owner = session(sessionId);
+    if (fileReference !== undefined) {
+      if (BUILD_FORMAT_PAIMON || BUILD_FORMAT_ICEBERG || BUILD_FORMAT_DELTA || BUILD_FORMAT_HUDI) {
+        return parquetMetadataDecoders;
+      }
+      throw new Error("This build has no private Parquet reader");
+    }
+    const contribution = dependencies.capabilities().forProvider(owner.worker)
+      .frontendModule("parquetFile").pluginContributions?.metadataPreview;
+    if (!contribution) throw new Error("This plugin does not provide metadata Preview");
+    return contribution.decode;
+  }
+
   // -------------------------------------------------------------------------
   // Openings
   // -------------------------------------------------------------------------
@@ -500,6 +515,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   ): Promise<FileOverview> {
     try {
       const impl = opening.implementation ?? selectOpenImplementation(opening, formatId);
+      const decodeOverview = formatId === "parquet"
+        ? dependencies.capabilities().forProvider(impl).frontendModule("parquetFile").pluginContributions!.open.decode
+        : normalizeOverview;
       if (impl.class !== "open") throw new Error(`${formatId}.open is not an Open operation`);
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
@@ -534,7 +552,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       );
       const claimed = await claimFormatJobResult(
         outcome.jobId,
-        (payload) => decodeOpenResult(formatId, payload, origin),
+        (payload) => decodeOpenResult(formatId, payload, origin, decodeOverview),
         transport,
       );
       const attachment = claimed.receipt.attachment;
@@ -1161,14 +1179,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return readSubject(sessionId, "parquet", "structure", "row-groups", fileReference,
         { offset, limit },
         { fileReference, view: { kind: "rowGroups", offset, limit } },
-        (value) => decodePageEnvelope(record(value), "Row Group page", { offset, limit }, normalizeRowGroup));
+        (value) => parquetDecoders(sessionId, fileReference).rowGroups(value, offset, limit));
     },
 
     async getColumnChunks(sessionId: string, rowGroup: number, offset: number, limit: number, fileReference?: string): Promise<Page<ColumnChunk>> {
       return readSubject(sessionId, "parquet", "structure", "column-chunks", fileReference,
         { rowGroup, offset, limit },
         { fileReference, view: { kind: "columnChunks", rowGroup, offset, limit } },
-        (value) => decodePageEnvelope(record(value), "Column Chunk page", { offset, limit }, (item) => normalizeColumnChunk(item, rowGroup)));
+        (value) => parquetDecoders(sessionId, fileReference).columnChunks(value, rowGroup, offset, limit));
     },
 
     async getParquetPages(sessionId: string, rowGroup: number, column: number, offset: number, limit: number, fileReference?: string): Promise<ParquetPagePage> {
@@ -1179,7 +1197,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return readSubject(sessionId, "parquet", "structure", "pages", fileReference,
         { rowGroup, column, offset, limit: effectiveLimit },
         { fileReference, view: { kind: "pages", rowGroup, column, offset, limit: effectiveLimit } },
-        (value) => normalizeParquetPagePage(value, rowGroup, column, offset, effectiveLimit));
+        (value) => parquetDecoders(sessionId, fileReference).pages(value, rowGroup, column, offset, effectiveLimit));
     },
 
     async getParquetPageDetail(sessionId: string, rowGroup: number, column: number, page: number, fileReference?: string): Promise<ParquetPageDetail> {
@@ -1189,7 +1207,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return readSubject(sessionId, "parquet", "page-introspect", "page-introspect", fileReference,
         { rowGroup, column, page },
         { fileReference, rowGroup, column, page },
-        (value) => normalizeParquetPageDetail(value, rowGroup, column, page));
+        (value) => parquetDecoders(sessionId, fileReference).pageDetail(value, rowGroup, column, page));
     },
 
     async previewParquetData(sessionId: string, scope: ParquetPreviewScope, offset: number, limit: number, fileReference?: string): Promise<InspectionDataPreview> {
@@ -1199,7 +1217,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return readSubject(sessionId, "parquet", "preview", "preview", fileReference,
         { scope, offset, limit: effectiveLimit },
         { fileReference, scope, offset, limit: effectiveLimit },
-        (value) => normalizeParquetPreview(value, offset, effectiveLimit, scope, fileReference !== undefined));
+        (value) => {
+          if (fileReference !== undefined) return normalizeParquetPreview(value, offset, effectiveLimit, scope, true);
+          const contribution = dependencies.capabilities().forProvider(session(sessionId).worker)
+            .frontendModule("parquetFile").pluginContributions?.dataPreview;
+          if (!contribution) throw new Error("This plugin does not provide data Preview");
+          return contribution.decode(value, offset, effectiveLimit, scope, false);
+        });
     },
 
     // ----- ORC ---------------------------------------------------------------
@@ -1322,7 +1346,10 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           "the Worker draws a member file's picture only through its own standalone Target",
         );
       }
-      return read(owner, `${owner.formatId}.quick-look`, { subject: request.subject, detail: request.detail }, normalizeQuickLookAccount);
+      return read(owner, `${owner.formatId}.quick-look`, { subject: request.subject, detail: request.detail },
+        (value) => owner.formatId === "parquet"
+          ? parquetDecoders(sessionId).quickLook(value)
+          : normalizeQuickLookAccount(value));
     },
 
     // ----- Paimon ------------------------------------------------------------
@@ -1572,7 +1599,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             dependencyRevision: PAIMON_DEPENDENCY_REVISION,
           };
         }
-        return normalizeQuery({
+        const decode = owner.formatId === "parquet"
+          ? dependencies.capabilities().forProvider(owner.worker).frontendModule("parquetFile").pluginContributions?.query?.decode
+          : normalizeQuery;
+        if (!decode) throw new Error("This plugin does not provide Query results");
+        return decode({
           runId: outcome.jobId,
           status: "completed",
           durationMs,
@@ -1678,6 +1709,7 @@ function decodeOpenResult(
   formatId: ManagedFormatId,
   payload: unknown,
   origin: SourceOrigin,
+  decodeOverview: typeof normalizeOverview,
 ): { overview: FileOverview; rawOverview: Record<string, unknown> } {
   const result = record(payload);
   if (result.schemaVersion !== `prisena-${formatId}-open-result-v1`) {
@@ -1687,7 +1719,7 @@ function decodeOpenResult(
   const rawOverview = formatId === "delta" || formatId === "hudi"
     ? { ...withoutKey(published, "format"), ...record(published.format) }
     : { ...published };
-  const overview = normalizeOverview({
+  const overview = decodeOverview({
     ...rawOverview,
     targetKind: TARGET_KIND_BY_FORMAT[formatId],
     sessionId: "session-handle-pending",

@@ -16,7 +16,7 @@ import {
   formatFileRouteIsRequestable,
   type FormatCapabilities,
   type FormatNativeActionProjection,
-} from "../../formats/frontend";
+} from "../../formats/frontend/types";
 import {
   ParquetStructureView,
   type ParquetArenaReads,

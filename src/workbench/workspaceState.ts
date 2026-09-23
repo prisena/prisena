@@ -440,3 +440,17 @@ export function createEmptyWorkspaceEntryCollection(): WorkspaceEntryCollectionS
     generation: null,
   };
 }
+
+export function getSessionState(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): InspectionSessionState | null {
+  return state.sessions[sessionId] ?? null;
+}
+
+export function getTabState(
+  state: InspectorWorkspaceState,
+  tabId: string,
+): InspectionTabState | null {
+  return state.tabs[tabId] ?? null;
+}

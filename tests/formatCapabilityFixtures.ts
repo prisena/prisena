@@ -27,7 +27,7 @@ export function workerWire(overrides: WireRecord = {}): WireRecord {
     epochReference: EPOCH,
     expectedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS],
     verifiedPackageId: "prisena.default-worker.test",
-    verifiedWorkerGroupId: "default-format-worker",
+    verifiedWorkerGroupId: "prisena.default-worker.v1",
     verifiedFormatIds: [...ALL_FORMAT_IDS],
     verifiedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS],
     diagnostics: [],
@@ -48,7 +48,7 @@ export function formatWorkerWire(formatId: ManagedFormatId, overrides: WireRecor
 export function implementationWire(overrides: WireRecord = {}): WireRecord {
   return {
     entryReference: ENTRY,
-    workerGroupId: "default-format-worker",
+    workerGroupId: "prisena.default-worker.v1",
     operationKey: "parquet.query.v1",
     functionId: "parquet.query",
     class: "engineExecution",

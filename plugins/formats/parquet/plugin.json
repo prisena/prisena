@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v1",
+  "schemaVersion": "prisena-format-plugin-source-v2",
   "id": "parquet",
   "targetKind": "parquetFile",
   "frontend": {
@@ -13,7 +13,12 @@
   "native": {
     "inspectionFeature": "format-parquet",
     "queryFeature": "query",
-    "generateFeature": "generate-parquet"
+    "generateFeature": "generate-parquet",
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
+      "factory": "ParquetAdapter"
+    },
+    "workerGroupId": "prisena.default-worker.v1"
   },
   "open": {
     "order": 10,
@@ -39,5 +44,21 @@
     "parquet.recognize",
     "parquet.row-groups",
     "parquet.schema"
-  ]
+  ],
+  "formatId": "parquet",
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query",
+    "generate"
+  ],
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v1",
+    "sha256": "834c547e67f73d46cd4dca576b24bb529dd63cdcb5298e1aa7299bf73d006393"
+  },
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetCapabilities.tsx",
+    "moduleExport": "parquetPluginCapabilities"
+  }
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ParquetPluginCapabilities, PluginCapabilityName } from "./pluginCapabilities";
 import type { dispatchFormatOperation } from "../../api/formatOperation";
 import type {
   InspectionNavigationLabels,
@@ -162,12 +163,16 @@ export interface FormatFrontendRouteProjection {
 }
 
 export interface FormatFrontendModuleDescriptor {
+  readonly pluginId?: string;
+  readonly providerId?: string;
+  readonly legacyDefault?: boolean;
+  readonly capabilities?: readonly PluginCapabilityName[];
   readonly targetKind: ManagedFormatTargetKind;
   readonly formatId: ManagedFormatId;
   /** Exactly the generated catalog's Functions for this format, in catalog order. */
   readonly functionIds: readonly FormatFunctionId[];
   /** Workbench Query asks the descriptor directly; it is not a File Route. */
-  readonly queryFunctionId: FormatFunctionId;
+  readonly queryFunctionId?: FormatFunctionId;
 }
 
 export type FormatCapabilityPhase = "syncing" | "synced" | "faulted";
@@ -185,6 +190,7 @@ export interface FormatProviderSelection {
 }
 
 export interface FormatCapabilities {
+  frontendModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule;
   readonly phase: FormatCapabilityPhase;
   /** A fresh facade over the same directory, bound to this producer without fallback. */
   forProvider(provider: FormatProviderSelection): FormatCapabilities;
@@ -202,6 +208,7 @@ export interface FormatCapabilities {
 }
 
 export interface FormatFrontendModule {
+  readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
   /**
    * The one bounded native transport available to a format module. Operation

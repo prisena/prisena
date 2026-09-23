@@ -13,7 +13,7 @@ import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import {
   getSessionState,
   getTabState,
-} from "../../workbench/workspaceSelectors";
+} from "../../workbench/workspaceState";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import { projectParquetPageIntrospect } from "./parquetActions";
 import {

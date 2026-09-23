@@ -6,7 +6,7 @@ import type {
 import {
   isRequestableCallability,
   type FormatNativeActionProjection,
-} from "../../formats/frontend";
+} from "../../formats/frontend/types";
 import { DataActionButton } from "../primitives/DataActionButton";
 import { RouteActionScope } from "../primitives/AccountGridPage";
 

@@ -33,6 +33,19 @@ pub(crate) fn plan_inputs(
         read_small_regular_file(&repository_root.join(config_path), MAX_TRACKED_JSON_BYTES)
             .map_err(|_| BuildFailure::new(BuildFailureCode::SourceInputInvalid, "build-config"))?;
     Ok(PlanInputs {
+        source_functions: prisena_format_plugin_host::plugin_source::read_plugin_source_catalog(
+            repository_root,
+        )
+        .map_err(|_| {
+            BuildFailure::new(
+                BuildFailureCode::SourceInputInvalid,
+                "plugin-source-catalog",
+            )
+        })?
+        .into_iter()
+        .filter(|plugin| plugin.id == plugin.format_id())
+        .map(|plugin| (plugin.id, plugin.functions))
+        .collect(),
         cargo_lock_sha256: read_required_digest(repository_root, "Cargo.lock")?,
         rust_toolchain_sha256: read_required_digest(repository_root, "rust-toolchain.toml")?,
         bun_lock_sha256: read_required_digest(repository_root, "bun.lock")?,

@@ -173,6 +173,19 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #403 implementation adds Parquet V2 source declarations with separate
+plugin/format identities, an exact profile binding, mandatory Open and optional
+capability groups. Generated native factories and frontend contributions share
+the validated source facts. Native catalogs and build plans omit undeclared
+Functions even when the associated engine feature is compiled. The frontend
+admits multiple same-format plugin modules and selects File, Preview, Run and
+response decoders by the Session producer. Tests cover an Open-only plugin,
+missing implementations/decoders/renderers, duplicate identities and zero
+native calls for unsupported operations. The current typed Parquet evidence
+profile and same-name V1 build-selection adapter remain explicit migration
+constraints; independent package/process selection (#404), defaults (#405),
+complete private state/adapters (#406) and loading (#407) remain separate steps.
+
 Task #401 landed in [PR #411](https://github.com/prisena/prisena/pull/411),
 local render-error isolation (#408) in
 [PR #413](https://github.com/prisena/prisena/pull/413), and the Query payload

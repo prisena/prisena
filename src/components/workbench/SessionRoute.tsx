@@ -245,6 +245,11 @@ function SessionRouteView({
     );
   }
   if (route.root === "run") {
+    const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
+    if (plugin) {
+      if (!plugin.query) throw new Error("The Session plugin has no Run contribution");
+      return plugin.query.render({ page: route.page, query: data.query, tabId: session.tab.tabId, onNavigate });
+    }
     if (route.page === "summary") {
       return <RunSummaryPage query={data.query} onNavigate={onNavigate} />;
     }
@@ -267,8 +272,12 @@ function SessionRouteView({
     }
   }
 
-  const frontendModule = bundledFormatFrontendModule(route.file.kind);
-  const modulePresentation = frontendModule.renderFile?.({
+  const frontendModule = formatCapabilities.frontendModule(route.file.kind);
+  const plugin = frontendModule.pluginContributions;
+  const renderFile = plugin && route.file.kind === "parquetFile"
+    ? route.file.page.page === "overview" ? plugin.open.render : plugin.metadataPreview?.render
+    : frontendModule.renderFile;
+  const modulePresentation = renderFile?.({
     session,
     route: route.file,
     capabilities: formatCapabilities,

@@ -234,7 +234,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("paimonTable").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").createSessionIO).toBeFunction();
-    for (const module of modules.values()) {
+    for (const module of [...modules.values()].flat()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
       expect(module.descriptor.queryFunctionId).toBe(`${module.descriptor.formatId}.query` as FormatFunctionId);

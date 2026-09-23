@@ -109,6 +109,7 @@ pub(crate) struct ApplicationIdentityInputs {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PlanInputs {
+    pub source_functions: std::collections::BTreeMap<String, Vec<String>>,
     pub cargo_lock_sha256: Sha256Digest,
     pub rust_toolchain_sha256: Sha256Digest,
     pub bun_lock_sha256: Sha256Digest,
@@ -144,6 +145,17 @@ pub(crate) fn resolve_build_plan(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
+    if selected_generate.iter().any(|format| {
+        inputs
+            .source_functions
+            .get(*format)
+            .is_none_or(|functions| !functions.contains(&format!("{format}.generate")))
+    }) {
+        return Err(BuildFailure::new(
+            BuildFailureCode::InvalidArguments,
+            "config-writer-not-provided",
+        ));
+    }
     if selected_formats
         .iter()
         .any(|format| !catalog_format_ids.contains(format))
@@ -158,6 +170,10 @@ pub(crate) fn resolve_build_plan(
         .iter()
         .filter(|function| {
             selected_formats.contains(function.owner_format_id.as_str())
+                && inputs
+                    .source_functions
+                    .get(&function.owner_format_id)
+                    .is_some_and(|functions| functions.contains(&function.function_id))
                 && match function.build_group {
                     CoarseBuildGroupKind::Inspect => true,
                     CoarseBuildGroupKind::Query => selection.query,
@@ -493,6 +509,21 @@ fn cache_layout(
 #[cfg(test)]
 pub(crate) fn test_inputs() -> PlanInputs {
     PlanInputs {
+        source_functions: managed_function_catalog_v1()
+            .formats
+            .iter()
+            .map(|format| {
+                (
+                    format.format_id.clone(),
+                    managed_function_catalog_v1()
+                        .functions
+                        .iter()
+                        .filter(|function| function.owner_format_id == format.format_id)
+                        .map(|function| function.function_id.clone())
+                        .collect(),
+                )
+            })
+            .collect(),
         cargo_lock_sha256: Sha256Digest("1".repeat(64)),
         rust_toolchain_sha256: Sha256Digest("2".repeat(64)),
         bun_lock_sha256: Sha256Digest("3".repeat(64)),
@@ -597,6 +628,24 @@ mod tests {
             plan.input_identities.function_catalog_sha256,
             managed_function_catalog_sha256()
         );
+    }
+
+    #[test]
+    fn an_open_only_source_never_acquires_undeclared_capabilities_from_build_flags() {
+        let mut inputs = test_inputs();
+        inputs.selection.formats = vec!["parquet".into()];
+        inputs.selection.generate.clear();
+        inputs.source_functions.insert(
+            "parquet".into(),
+            vec!["parquet.recognize".into(), "parquet.open".into()],
+        );
+        let plan = resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).unwrap();
+        assert_eq!(
+            plan.workers[0].function_ids,
+            ["parquet.open", "parquet.recognize"]
+        );
+        inputs.selection.generate.push("parquet".into());
+        assert!(resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).is_err());
     }
 
     #[test]
