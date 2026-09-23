@@ -23,6 +23,8 @@ pub(crate) struct DataFusionSettings {
     pub target_partitions: u64,
     pub batch_size: u64,
     pub parquet_pushdown_filters: bool,
+    /// Internal execution bound; the public settings snapshot remains unchanged.
+    pub enforce_batch_size_in_joins: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -79,6 +81,7 @@ impl DataFusionSettings {
             target_partitions: target_partitions.ok_or("missing-target-partitions")?,
             batch_size: batch_size.ok_or("missing-batch-size")?,
             parquet_pushdown_filters: parquet_pushdown_filters.ok_or("missing-parquet-pushdown")?,
+            enforce_batch_size_in_joins: false,
         })
     }
 }
@@ -131,6 +134,7 @@ pub(crate) async fn execute_query_async(
 fn build_context(settings: DataFusionSettings) -> datafusion::error::Result<SessionContext> {
     let mut config = SessionConfig::new()
         .with_batch_size(settings.batch_size as usize)
+        .with_enforce_batch_size_in_joins(settings.enforce_batch_size_in_joins)
         .with_information_schema(true);
     if settings.target_partitions > 0 {
         config = config.with_target_partitions(settings.target_partitions as usize);

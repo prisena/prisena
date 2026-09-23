@@ -277,7 +277,7 @@ fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable()
         source.clone(),
         policy,
     );
-    // Two 6,000-row scans feed a 36-million-pair arithmetic aggregate. Once
+    // Three 6,000-row scans feed a very large arithmetic aggregate. Once
     // execution has begun, cancellation must reach the engine future itself;
     // rejecting a later file read or result publication alone is insufficient.
     let prepared = worker.connection.prepare_job_with_policy(
@@ -286,7 +286,7 @@ fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable()
             owner: owner(OwnerKind::Session, "window-query-cpu", &session_id),
             session_id: Some(session_id.clone()),
             private_request: serde_json::to_vec(&serde_json::json!({
-                "sql": "select sum(a.trip_distance * b.trip_distance) from data a cross join data b"
+                "sql": "select sum(a.trip_distance + b.trip_distance + c.trip_distance) from data a cross join data b cross join data c"
             })).unwrap(),
             source_reference: source.source_reference.clone(),
             connection_revision: None,

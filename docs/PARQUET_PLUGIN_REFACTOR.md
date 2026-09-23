@@ -183,6 +183,16 @@ late callbacks cannot publish into another attempt. The real compute-heavy
 Worker regression and native presentation gates must pass before this slice is
 merged. The final two-plugin, failure and performance matrix remains #410.
 
+A native three-way Parquet cross join exposed a DataFusion scheduling edge:
+without a bound on Join output batches, the engine could hold one poll past
+the Worker cancel-drain deadline. The Host correctly failed only that plugin
+epoch, leaving an older delivered Run readable, but the old Session was lost.
+The Parquet Query adapter now enables DataFusion's Join batch-size enforcement
+without changing the user's frozen Query settings or other formats' execution
+configuration. The same real Worker cancellation test ends canceled with no
+Run and a still-queryable Session; native reacceptance of that edge remains
+pending.
+
 The #406 frontend checkpoint moves Parquet File, metadata Preview, data Preview,
 Run and Result Tool rendering, and accepted Generate page selection through the
 producing plugin. Session data projection, action binding, Section navigation,

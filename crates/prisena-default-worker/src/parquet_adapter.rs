@@ -446,8 +446,11 @@ impl ParquetAdapter {
             .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
         validate_query_settings_v1(declaration, engine_settings)
             .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-        let settings = DataFusionSettings::decode(engine_settings)
+        let mut settings = DataFusionSettings::decode(engine_settings)
             .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+        // A Cartesian join may otherwise emit one enormous intermediate batch,
+        // keeping the executor from observing this Job's cancellation token.
+        settings.enforce_batch_size_in_joins = true;
         let retention = ExecutionRetentionLimits {
             rows: usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX),
             batch_summaries: usize::try_from(job.result_policy.batch_summaries)
