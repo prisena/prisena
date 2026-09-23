@@ -545,3 +545,50 @@ callback is not a pixel timestamp, and AX time includes automation and tree
 traversal. The sample sizes and variable pre-cancel compute time do not set a
 release latency budget. Open/Generate cancellation, associated WebContent
 and resource peaks, and controlled tracing overhead remain P02 work.
+
+## Host, WebContent and Parquet Worker resources, 2026-09-24
+
+The exact default native app was the already verified receipt
+`f6944c21bdd5674e69053cf30aeab5da64a85dea65f31066f7e1e07604691d6c`
+on Mac16,8 (M4 Pro, 24 GiB) with macOS 27.0 build 26A428 and the fixed wide
+fixture. Before launch, 21 WebKit WebContent processes existed; this app
+launch produced exactly one new WebContent PID (78669) beside its Host PID
+(78659). Opening the first Parquet file started Worker PID 79499 as a direct
+Host child. Normal Quit ended all three, and the set of new WebContent PIDs
+relative to the pre-launch inventory returned to empty. macOS gives this XPC
+WebContent process PPID 1, so the unique create/reap lifecycle is the
+attribution evidence; no explicit OS ownership token was available without
+root `launchctl procinfo`.
+
+One local 96,000-row × 128-column file was opened, previewed, then opened as
+12 independent File Sessions/Tabs in the shared Parquet Worker. A full-width
+read-only Query drained 96,000 output rows while retaining 500 result rows
+and 64 of 96 Arrow batches; two File↔Run switch pairs followed. The
+[stage footprint observations](parquet-plugin-p02-20260924/resource-baseline.json)
+come from macOS `footprint --noCategories --format bytes` after each phase.
+The [150 role-labelled RSS/CPU samples](parquet-plugin-p02-20260924/resource-query-samples.csv)
+span 17.1 seconds around the full-width Query and Tab switches at an intended
+100 ms cadence. They contain no source paths or raw process command lines.
+
+| Stage | Host current / lifetime peak | WebContent current / lifetime peak | Worker current / lifetime peak |
+| --- | ---: | ---: | ---: |
+| Welcome, before plugin use | 40.3 / 47.5 MiB | 96.0 / 189.8 MiB | — |
+| First wide File open | 47.6 / 49.8 MiB | 219.1 / 274.0 MiB | 58.0 / 58.1 MiB |
+| First bounded Preview | 48.6 / 49.8 MiB | 271.4 / 373.8 MiB | 59.4 / 59.5 MiB |
+| Seven File Tabs | 48.9 / 50.3 MiB | 306.4 / 373.8 MiB | 297.7 / 297.8 MiB |
+| Twelve File Tabs | 49.3 / 50.7 MiB | 289.2 / 414.1 MiB | 497.0 / 497.1 MiB |
+| Full-width Run and switches | 54.4 / 56.0 MiB | 220.5 / 414.1 MiB | 515.0 / 651.0 MiB |
+
+From the first to twelfth wide Session, Worker current physical footprint
+rose by an average of about 39.9 MiB per additional Session. That is one
+fixture-specific scaling observation, not a generic per-file charge or proof
+of a leak. The Worker's 651.0 MiB lifetime peak includes the full Query; the
+WebContent and Host peaks were 414.1 and 56.0 MiB. These per-process peaks
+need not coincide, so their sum is **not** a measured application peak.
+During the 150-sample interval, `ps` reported maximum CPU percentages of
+97.9% Worker, 65.2% WebContent and 13.6% Host; maximum RSS was 539.5,
+346.8 and 129.4 MiB respectively. `ps` CPU is an interval/reporting value,
+and RSS differs from physical footprint under macOS sharing and compression.
+This establishes process attribution and a meaningful candidate resource
+baseline, while a release budget and controlled tracing overhead remain
+unagreed P02 gates.
