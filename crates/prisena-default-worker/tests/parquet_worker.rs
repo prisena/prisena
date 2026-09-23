@@ -330,7 +330,10 @@ fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable()
         );
         std::thread::sleep(Duration::from_millis(2));
     }
-    std::thread::sleep(Duration::from_millis(50));
+    // Cancel after the engine has spent time processing Join output, not merely
+    // while it is still reading the first source batch.
+    std::thread::sleep(Duration::from_secs(3));
+    let cancel_started = Instant::now();
     assert_eq!(
         worker
             .connection
@@ -339,6 +342,10 @@ fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable()
         AckDisposition::Fenced,
     );
     let terminal = worker.connection.wait_for_terminal(&job).unwrap();
+    assert!(
+        cancel_started.elapsed() < Duration::from_secs(15),
+        "cooperative Join cancellation exceeded the expected drain window"
+    );
     assert_eq!(
         JobState::try_from(terminal.state).unwrap(),
         JobState::Canceled

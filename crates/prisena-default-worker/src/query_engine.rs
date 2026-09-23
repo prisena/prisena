@@ -10,7 +10,8 @@ use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::prelude::{SQLOptions, SessionConfig};
 use prisena_format_plugin_contract::{QuerySettingValueV1, QuerySettingsSnapshotV1};
 use prisena_query::{
-    ExecutionRetentionLimits, ExecutionRunOutput, execute_datafusion_run_with_limits,
+    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
+    execute_datafusion_run_with_limits_and_cooperation,
 };
 use serde::Serialize;
 
@@ -123,8 +124,19 @@ pub(crate) async fn execute_query_async(
         .await
         .map_err(|error| format!("Read-only Query planning failed: {error}"))?;
     let observed_engine_options = observe_engine_options(&context);
-    let execution =
-        execute_datafusion_run_with_limits(&context, dataframe, run_id, retention).await?;
+    let cooperation = if settings.enforce_batch_size_in_joins {
+        ExecutionCooperation::CrossJoins
+    } else {
+        ExecutionCooperation::EngineDefault
+    };
+    let execution = execute_datafusion_run_with_limits_and_cooperation(
+        &context,
+        dataframe,
+        run_id,
+        retention,
+        cooperation,
+    )
+    .await?;
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,

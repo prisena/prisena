@@ -53,10 +53,12 @@ interrupts compute after file reads. #410 still owns the full extension and
 performance matrix.
 
 For Parquet Query only, the Worker enables DataFusion's bounded Join output
-batches so a large in-memory cross join yields before the cancellation drain
-deadline. Other development-format Query configurations are unchanged. The
-cancel-drain Worker-loss fallback remains the safe boundary if an engine
-operator still fails to cooperate; it is not a successful Session recovery.
+batches and inserts DataFusion's `CooperativeExec` around CrossJoin operators.
+This gives an in-memory build-side consumer yield points without creating a
+new partial Run or a separately rebuilt physical plan. Other development-format
+Query configurations are unchanged. The cancel-drain Worker-loss fallback
+remains the safe boundary if another operator still fails to cooperate; it is
+not a successful Session recovery.
 
 ### Parquet frontend ownership checkpoint (#406)
 

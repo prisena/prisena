@@ -12,9 +12,14 @@ use std::sync::Arc;
 use datafusion::arrow::array::Array;
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::util::display::array_value_to_string;
-use datafusion::common::{DFSchema, tree_node::TreeNodeRecursion};
+use datafusion::common::{
+    DFSchema,
+    tree_node::{Transformed, TreeNode, TreeNodeRecursion},
+};
 use datafusion::dataframe::DataFrame;
 use datafusion::logical_expr::LogicalPlan;
+use datafusion::physical_plan::coop::CooperativeExec;
+use datafusion::physical_plan::joins::CrossJoinExec;
 use datafusion::physical_plan::metrics::MetricValue;
 use datafusion::physical_plan::{
     ExecutionPlan, ExecutionPlanProperties, displayable, execute_stream,
@@ -97,6 +102,12 @@ pub struct ExecutionRetentionLimits {
     pub rows: usize,
     pub batch_summaries: usize,
     pub cell_characters: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ExecutionCooperation {
+    EngineDefault,
+    CrossJoins,
 }
 
 impl ExecutionRetentionLimits {
@@ -405,6 +416,25 @@ pub async fn execute_datafusion_run_with_limits(
     run_id: &str,
     retention: ExecutionRetentionLimits,
 ) -> CommandResult<ExecutionRunOutput> {
+    execute_datafusion_run_with_limits_and_cooperation(
+        context,
+        dataframe,
+        run_id,
+        retention,
+        ExecutionCooperation::EngineDefault,
+    )
+    .await
+}
+
+/// Parquet can force a yield at CrossJoin output boundaries for exact Job cancellation.
+/// The wrapper is itself a DataFusion physical operator and remains in plan evidence.
+pub async fn execute_datafusion_run_with_limits_and_cooperation(
+    context: &SessionContext,
+    dataframe: DataFrame,
+    run_id: &str,
+    retention: ExecutionRetentionLimits,
+    cooperation: ExecutionCooperation,
+) -> CommandResult<ExecutionRunOutput> {
     let retention = retention.bounded();
     let limits = PlanEvidenceLimits::PRODUCTION;
     let unoptimized = dataframe.logical_plan().clone();
@@ -419,6 +449,22 @@ pub async fn execute_datafusion_run_with_limits(
         .create_physical_plan()
         .await
         .map_err(|error| format!("Physical planning failed: {error}"))?;
+    let physical = if cooperation == ExecutionCooperation::CrossJoins {
+        physical
+            .transform_up(|plan| {
+                if plan.downcast_ref::<CrossJoinExec>().is_some() {
+                    Ok(Transformed::yes(
+                        Arc::new(CooperativeExec::new(plan)) as Arc<dyn ExecutionPlan>
+                    ))
+                } else {
+                    Ok(Transformed::no(plan))
+                }
+            })
+            .map_err(|error| format!("Cooperative Join planning failed: {error}"))?
+            .data
+    } else {
+        physical
+    };
 
     let unoptimized_artifact = logical_artifact(
         run_id,
