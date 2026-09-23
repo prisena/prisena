@@ -72,10 +72,25 @@ private result payload byte count. Neither stage is a pure DataFusion engine
 time or a count of protobuf/HTTP2 wire bytes. Adapter panic or lost process
 may leave Worker timing unavailable; it is not reported as zero.
 
-The actual `runQuery` path passes a context only when the local log was
-explicitly enabled. Without a context, the stage helper neither samples the
-clock nor retains a record. Existing `QueryResult.durationMs` still stops
-before Fetch/decode/ack; it has not been redefined as end-to-end latency.
+The actual `runQuery`, Parquet Open and standalone Parquet data Preview paths
+pass a context only when the local log was explicitly enabled. Without a
+context, the stage helper neither samples the clock nor retains a record.
+Open uses its existing `openRequestId` as the safe attempt correlation;
+Preview mints an opaque `preview-read` attempt within that WebView. Both use
+the same Job ID through dispatch, polling, fetch, decode and acknowledgement.
+Their trace flushes on success or failure, outside result publication. Other
+format frontend paths and Parquet child reads receive no new WebView context;
+the generic Host dispatch below can still observe their Jobs. Existing
+`QueryResult.durationMs` still stops before Fetch/decode/ack; it has not been
+redefined as end-to-end latency.
+
+The generic native Host dispatch now records `nativeDispatch` from command
+entry through plugin availability/startup, Job preparation and accepted
+submission. An Opening target is labelled `open`; other generic Jobs retain
+the `job` operation label. The Host does not parse or log the private payload.
+These durations are Host-local and include queueing/startup when they occur;
+they are not pure RPC transport times. Existing Worker timings and cumulative
+lane byte counters correlate by the accepted Job handle.
 
 The frontend publication probe is armed before the `run/succeeded` reducer
 transition so an immediate React commit cannot be missed. Its diagnostic-only
@@ -129,9 +144,10 @@ packages must rebuild together under the existing exact startup identity.
 The [dated native checkpoint](parquet-plugin-p02-native-baseline-20260924.md)
 contains pre-probe samples with exact build/fixture identity. P02 must still
 identify the associated WebContent process, measure scoped frame intervals
-and meaningful resource peaks, complete Open/Preview and cancel feedback/drain
-coverage, and quantify instrumentation overhead. The pre-probe record does not
-claim those missing measurements.
+and meaningful resource peaks, measure Open/Preview state publication and
+first usable frames, separate cancel feedback/drain, and quantify
+instrumentation overhead. The pre-probe record does not claim those missing
+measurements.
 
 ## Native Run publication and frame probe, 2026-09-24
 
@@ -167,3 +183,45 @@ endpoint is consistent with automation delivery/traversal overhead but cannot
 be assigned to that overhead alone without a controlled native input/paint
 trace. Long-task API availability remains unverified. This checkpoint is not a
 release latency budget and does not close P02.
+
+## Native Open and data Preview phases, 2026-09-24
+
+The default Parquet-only development application passed `prisena:verify` with
+receipt `14dd4c3421e20f2d73d3ed48d0af5ae468315a0d5de8d69dcf49b74c4b159dc0`.
+It used the same 96,000-row × 128-column fixture and M4 Pro/macOS 27.0
+machine as the earlier P02 checkpoints. One picker Open, 20 independent
+`Open Latest` Sessions, one first 50-row Preview and 21 subsequent 50-row
+Preview windows completed in native WKWebView. Each extra Open Tab was closed
+before the next sample; the one original File Session stayed live. The
+[raw UI timings](parquet-plugin-p02-20260924/open-preview-ui-samples.json)
+and [1,193 sanitized phase records](parquet-plugin-p02-20260924/open-preview-stages.csv)
+remove opaque identifiers and source content. Every accepted Job had one
+matching Open or Preview WebView phase chain, Host dispatch, Worker execution
+and cumulative control/bulk counter set; no trace truncation occurred.
+
+| Operation and local phase | n | Median ms | Nearest-rank p95 ms |
+| --- | ---: | ---: | ---: |
+| Cold Open Host dispatch, including plugin startup | 1 | 552.059 | 552.059 |
+| Cold Open Worker adapter execution | 1 | 1,669.971 | 1,669.971 |
+| Cold Open WebView dispatch → terminal Job reading | 1 | 2,240 | 2,240 |
+| Cold picker Open → AX-confirmed File | 1 | 4,102 | 4,102 |
+| Warm Open Host dispatch | 20 | 1.428 | 1.861 |
+| Warm Open Worker adapter execution | 20 | 1,561.638 | 1,572.033 |
+| Warm Open WebView dispatch → terminal reading | 20 | 1,686 | 1,691 |
+| Warm Open Latest → AX-confirmed File | 20 | 3,295.5 | 3,367 |
+| First Preview Worker adapter execution | 1 | 10.585 | 10.585 |
+| First Preview WebView dispatch → terminal reading | 1 | 37 | 37 |
+| First Preview click → AX-confirmed 0–49 window | 1 | 2,287 | 2,287 |
+| Preview paging Worker adapter execution | 21 | 7.889 | 9.578 |
+| Preview paging WebView dispatch → terminal reading | 21 | 31 | 34 |
+| Preview next-window click → AX-confirmed data | 20 | 2,303 | 3,068 |
+
+The Preview UI sample count is one below the completed paging Job count: the
+measurement assertion rejected the successfully loaded 1,000–1,049 label
+because it had a thousands separator, then sampled the next successful page
+turn. The missing UI duration is not silently treated as a fast result. The
+single cold Open and first Preview have no useful p95 tail estimate. AX wall
+time includes automation delivery and traversal of the wide Overview/Preview
+accessibility trees. It cannot be assigned to React render or Worker work by
+subtraction. Open/Preview state publication, first frame, associated
+WebContent resources and cancellation feedback/drain remain P02 work.

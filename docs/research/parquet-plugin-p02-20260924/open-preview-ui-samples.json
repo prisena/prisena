@@ -1,0 +1,56 @@
+{
+  "receiptId": "14dd4c3421e20f2d73d3ed48d0af5ae468315a0d5de8d69dcf49b74c4b159dc0",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "measurement": "Computer Use click through first AX-confirmed usable File or loaded Preview window; includes automation delivery and AX traversal",
+  "coldPickerOpenMs": [
+    4102
+  ],
+  "firstPreviewMs": [
+    2287
+  ],
+  "warmOpenLatestMs": [
+    3322,
+    3314,
+    3239,
+    3236,
+    3348,
+    2679,
+    3303,
+    3288,
+    3283,
+    3361,
+    3285,
+    3353,
+    3333,
+    3249,
+    3367,
+    3317,
+    3479,
+    3265,
+    3233,
+    3234
+  ],
+  "warmPreviewPagingMs": [
+    2213,
+    2224,
+    2882,
+    2313,
+    2636,
+    2201,
+    2268,
+    2883,
+    2815,
+    2286,
+    2925,
+    2324,
+    3099,
+    2293,
+    3068,
+    2362,
+    2279,
+    2234,
+    2166,
+    2163
+  ],
+  "note": "The diagnostic log contains 21 successful Preview page turns; one click-to-AX sample was omitted after its 1,000-row label used a thousands separator that the measurement assertion did not accept. The next page turn supplied the twentieth UI timing sample."
+}

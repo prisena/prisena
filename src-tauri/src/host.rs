@@ -678,6 +678,11 @@ async fn dispatch_format_operation<R: Runtime>(
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatOperationCommandRequest,
 ) -> Result<FormatOperationCommandResponse, String> {
+    let diagnostic_started = crate::plugin_performance::started();
+    let diagnostic_operation = match &request.target {
+        FormatJobTarget::Opening { .. } => "open",
+        _ => "job",
+    };
     let workbench = state.workbench(window.label())?;
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
@@ -744,6 +749,14 @@ async fn dispatch_format_operation<R: Runtime>(
     .await
     .map_err(|_| "formatPluginDispatchFailed".to_owned())?
     .map_err(command_error)?;
+    crate::plugin_performance::observe(
+        diagnostic_started,
+        diagnostic_operation,
+        "nativeDispatch",
+        response.job_id.as_deref(),
+        None,
+        "observed",
+    );
     Ok(response)
 }
 
