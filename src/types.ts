@@ -1780,6 +1780,8 @@ export interface RemoteReadProgress {
 
 export interface OpenAttemptSnapshot {
   openRequestId: string;
+  /** Selected compiled producer; absent while the picker/recognition is pending. */
+  plugin?: { pluginId: string; workerGroupId: string };
   status: "selecting" | "queued" | "running" | "canceling" | "succeeded" | "failed" | "canceled";
   progress: OpenAttemptProgress | null;
   queuePosition?: number;
@@ -3050,6 +3052,8 @@ export interface SharedInspectorActions {
   dismissPreview(): void;
   updateQueryDraft(sql: string): void;
   runQuery(sql: string): Promise<void>;
+  /** Cancel only the unfinished Query owned by this File Tab. */
+  cancelQuery?(): Promise<void>;
   /**
    * Asks the Session for one Quick Look Account (ADR-0087).
    *
@@ -3740,6 +3744,19 @@ export interface QueryExecutionProgress {
   sql: string | null;
   /** performance.now() at acceptance; null if only lifecycle status is known. */
   startedAtMillis: number | null;
+  /** One local attempt identity fences late status and result callbacks. */
+  attemptId?: string;
+  /** Exact native state, without a synthetic percentage or ETA. */
+  reading?: QueryExecutionReading;
+  /** Intent is visible before the host has acknowledged cancellation. */
+  cancelRequested?: boolean;
+}
+
+export interface QueryExecutionReading {
+  state: "unseen" | "queued" | "running" | "awaitingCredentials" | "canceling";
+  phase: string | null;
+  completed: string | null;
+  total: string | null;
 }
 
 export type InspectionTabBinding = InspectionSessionReference & {

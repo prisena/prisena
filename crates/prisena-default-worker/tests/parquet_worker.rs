@@ -263,6 +263,104 @@ fn public_worker_runs_the_complete_local_parquet_session() {
 }
 
 #[test]
+#[ignore = "explicit compute-heavy Parquet Query cancellation gate"]
+fn canceling_a_compute_heavy_parquet_query_keeps_the_worker_and_session_usable() {
+    let worker = ConnectedWorker::start();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-data/prisena-demo.parquet");
+    let source = local_source("source-query-cpu", &fixture);
+    let policy = default_policy();
+    let session_id = open_session(
+        &worker.connection,
+        "window-query-cpu",
+        "open-query-cpu",
+        source.clone(),
+        policy,
+    );
+    // Two 6,000-row scans feed a 36-million-pair arithmetic aggregate. Once
+    // execution has begun, cancellation must reach the engine future itself;
+    // rejecting a later file read or result publication alone is insufficient.
+    let prepared = worker.connection.prepare_job_with_policy(
+        HostJobRequest {
+            operation_key: "parquet.query.v1".into(),
+            owner: owner(OwnerKind::Session, "window-query-cpu", &session_id),
+            session_id: Some(session_id.clone()),
+            private_request: serde_json::to_vec(&serde_json::json!({
+                "sql": "select sum(a.trip_distance * b.trip_distance) from data a cross join data b"
+            })).unwrap(),
+            source_reference: source.source_reference.clone(),
+            connection_revision: None,
+            source_authority: None,
+            output_authority: None,
+        },
+        policy,
+    ).unwrap();
+    let job = worker
+        .connection
+        .submit_prepared(&prepared)
+        .unwrap()
+        .job
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let snapshot = worker
+            .connection
+            .poll_jobs(vec![job.clone()])
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        let state = JobState::try_from(snapshot.state).unwrap();
+        if state == JobState::Running
+            && snapshot
+                .progress
+                .as_ref()
+                .and_then(|progress| progress.phase.as_deref())
+                == Some("execute")
+        {
+            break;
+        }
+        assert!(
+            matches!(state, JobState::Queued | JobState::Running),
+            "compute Query ended before its execute phase: {state:?}"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "compute Query never entered execution"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        worker
+            .connection
+            .cancel_job(None, Some(job.clone()))
+            .unwrap(),
+        AckDisposition::Fenced,
+    );
+    let terminal = worker.connection.wait_for_terminal(&job).unwrap();
+    assert_eq!(
+        JobState::try_from(terminal.state).unwrap(),
+        JobState::Canceled
+    );
+    assert!(
+        terminal.result.is_none(),
+        "a canceled Query cannot publish a Run"
+    );
+    let next = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-query-cpu",
+        &session_id,
+        &source,
+        serde_json::json!({ "sql": "select count(*) from data" }),
+        policy,
+    );
+    assert_succeeded(&next);
+    worker.stop();
+}
+
+#[test]
 fn oversized_query_result_fails_only_its_job_and_keeps_the_session_usable() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());

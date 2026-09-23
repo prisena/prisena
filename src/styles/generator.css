@@ -113,6 +113,11 @@
 .generation-flow.is-complete .generation-flow__marker { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
 .generation-flow.is-complete .generation-flow__step + .generation-flow__step::before { background: var(--status-success-border); }
 .generation-page .account-page__actions .account-action .spinner { width: 11px; height: 11px; }
+.parquet-generation-loading { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.parquet-generation-loading > .spinner { flex: 0 0 auto; margin-top: 2px; }
+.parquet-generation-loading > div { min-width: 0; }
+.parquet-generation-loading strong { color: var(--text-primary); font-size: 12px; }
+.parquet-generation-loading p { margin: 5px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* The published batch, one row per exact target. The shared structure ledger
  * sizes three evidence columns; this six-column listing needs its own widths

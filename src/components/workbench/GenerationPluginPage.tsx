@@ -28,5 +28,8 @@ export function GenerationPluginPage({
   }
   const Render = frontend.pluginContributions?.generate?.render;
   if (!Render) throw new Error("The generation producer has no Generate page");
-  return <Render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight} />;
+  const LoadingContent = frontend.pluginContributions?.generate?.renderLoading;
+  if (!LoadingContent) throw new Error("The generation producer has no loading renderer");
+  return <Render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight}
+    LoadingContent={LoadingContent} />;
 }

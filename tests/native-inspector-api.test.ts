@@ -142,6 +142,9 @@ describe("native inspector data layer", () => {
       epochReference: "worker-entry-test:1",
     });
     expect(activation.overview.sourceAccess).toEqual({ kind: "local" });
+    expect((await native.getOpenRequests(["open-1"]))[0]?.plugin).toEqual({
+      pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1",
+    });
     expect(readings).toEqual(["selecting"]);
     expect(host.commands().slice(4)).toEqual([
       "resolve_new_parquet_operation",
@@ -270,6 +273,125 @@ describe("native inspector data layer", () => {
     });
     expect(result.queryScanAccountAvailability).toEqual({ status: "noPaimonScan" });
     expect(host.commands().filter((command) => command === "dispatch_format_query")).toHaveLength(1);
+  });
+
+  test("cancels only the accepted Query and publishes no Run", async () => {
+    let releaseWait!: () => void;
+    let enteredWait!: () => void;
+    const waitGate = new Promise<void>(resolve => { releaseWait = resolve; });
+    const waitEntered = new Promise<void>(resolve => { enteredWait = resolve; });
+    let holdQuery = false;
+    const host = createFakeHost({
+      job: ({ command }) => command === "dispatch_format_operation"
+        ? { privatePayload: parquetOpenResult() }
+        : { progress: [{ state: "running", phase: "execute", completed: "0", total: "2" }] },
+      command: workspaceCommands,
+    });
+    const native = createNativeInspectorApi({
+      capabilities: () => capabilities,
+      transport: host.transport,
+      wait: async () => { if (holdQuery) { enteredWait(); await waitGate; } },
+      now: () => 1_000,
+    });
+    await listWorkspace(native);
+    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-for-query-cancel");
+    if (opened.kind !== "opened") throw new Error("expected a Session");
+    const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
+    holdQuery = true;
+    const readings: unknown[] = [];
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+      attemptId: "attempt-query-1",
+      onProgress: reading => { readings.push(reading); },
+    });
+    await waitEntered;
+    expect(readings).toEqual([{ state: "running", phase: "execute", completed: "0", total: "2" }]);
+    expect(await native.cancelQuery(opened.overview.sessionId, "another-attempt")).toBe("notRegistered");
+    expect(await native.cancelQuery(opened.overview.sessionId, "attempt-query-1")).toBe("accepted");
+    releaseWait();
+    await expect(running).rejects.toThrow("canceled");
+    expect(host.commands().filter(command => command === "fetch_format_job_result")).toHaveLength(fetchedBefore);
+    expect(await native.cancelQuery(opened.overview.sessionId, "attempt-query-1")).toBe("notRegistered");
+  });
+
+  test("a Query cancel before dispatch learns its Job waits for that exact handle", async () => {
+    let releaseDispatch!: () => void;
+    let enteredDispatch!: () => void;
+    const dispatchGate = new Promise<void>(resolve => { releaseDispatch = resolve; });
+    const dispatchEntered = new Promise<void>(resolve => { enteredDispatch = resolve; });
+    const host = createFakeHost({
+      job: ({ command }) => command === "dispatch_format_operation"
+        ? { privatePayload: parquetOpenResult() }
+        : { progress: [{ state: "running", phase: "execute" }] },
+      command: workspaceCommands,
+    });
+    const native = createNativeInspectorApi({
+      capabilities: () => capabilities,
+      transport: async (command, args) => {
+        if (command === "dispatch_format_query") { enteredDispatch(); await dispatchGate; }
+        return host.transport(command, args);
+      },
+      wait: async () => {}, now: () => 1_000,
+    });
+    await listWorkspace(native);
+    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-before-query-cancel");
+    if (opened.kind !== "opened") throw new Error("expected a Session");
+    const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+      attemptId: "early-query", onProgress() {},
+    });
+    await dispatchEntered;
+    let settled = false;
+    const cancel = native.cancelQuery(opened.overview.sessionId, "early-query")
+      .then(disposition => { settled = true; return disposition; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    releaseDispatch();
+    expect(await cancel).toBe("accepted");
+    await expect(running).rejects.toThrow("canceled");
+    expect(host.commands().filter(command => command === "cancel_format_job")).toHaveLength(1);
+    expect(host.commands().filter(command => command === "fetch_format_job_result")).toHaveLength(fetchedBefore);
+  });
+
+  test("already-applied cancel after a Query completed does not hide its Run", async () => {
+    let releaseWait!: () => void;
+    let enteredWait!: () => void;
+    const waitGate = new Promise<void>(resolve => { releaseWait = resolve; });
+    const waitEntered = new Promise<void>(resolve => { enteredWait = resolve; });
+    let holdQuery = false;
+    const host = createFakeHost({
+      job: ({ command }) => command === "dispatch_format_operation"
+        ? { privatePayload: parquetOpenResult() }
+        : { progress: [{ state: "running", phase: "execute" }],
+          privatePayload: {
+            schemaVersion: "prisena-datafusion-query-result-v1",
+            runId: "job-2", sql: "SELECT 1", targetRevision: "mtime·1", engineVersion: "x",
+            output: { execution: { planEvidence: null,
+              columns: [{ name: "one", dataType: "Int64", typeFamily: "integer" }],
+              rows: [[1]], totalRows: 1, totalBatches: 1, batches: [],
+            }, observedEngineOptions: [] },
+          }, queryRun: { runId: "job-2" } },
+      command: workspaceCommands,
+    });
+    const native = createNativeInspectorApi({
+      capabilities: () => capabilities,
+      transport: async (command, args) => command === "cancel_format_job"
+        ? { disposition: "alreadyApplied" } as never
+        : host.transport(command, args),
+      wait: async () => { if (holdQuery) { enteredWait(); await waitGate; } },
+      now: () => 1_000,
+    });
+    await listWorkspace(native);
+    const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-query-too-late");
+    if (opened.kind !== "opened") throw new Error("expected a Session");
+    holdQuery = true;
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+      attemptId: "late-query", onProgress() {},
+    });
+    await waitEntered;
+    expect(await native.cancelQuery(opened.overview.sessionId, "late-query")).toBe("tooLate");
+    releaseWait();
+    expect((await running).runId).toBe("job-2");
+    expect(host.commands()).toContain("fetch_format_job_result");
   });
 
   test("discards an Open result its decoder refuses and reports the failed Opening", async () => {

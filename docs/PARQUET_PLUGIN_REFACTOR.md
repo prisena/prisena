@@ -173,6 +173,16 @@ cannot be inferred from a successful build or Browser Mock.
 
 ## Current status
 
+The #407 working slice adds plugin-owned Open, data Preview, Query and Generate
+loading content within shared lifecycle controls. Parquet metadata routes keep
+their plugin-owned pending sections. A Query File Tab observes the exact native
+Job state, phase and available counters, retains its attempt identity and can
+cancel that Job, including DataFusion compute after the source read. A cancel
+acknowledgement cannot turn a completed successful Job into a canceled Run;
+late callbacks cannot publish into another attempt. The real compute-heavy
+Worker regression and native presentation gates must pass before this slice is
+merged. The final two-plugin, failure and performance matrix remains #410.
+
 The #406 frontend checkpoint moves Parquet File, metadata Preview, data Preview,
 Run and Result Tool rendering, and accepted Generate page selection through the
 producing plugin. Session data projection, action binding, Section navigation,
@@ -182,8 +192,10 @@ contribution decodes its own private Query result; the shared client retains
 only Job/Run identity and the legacy development-format adapter. The registry
 rejects complete plugins missing their state, action, read or navigation
 methods. Bounded pending/page state and host Window/Tab/Job lifecycle remain
-shared, including Parquet-backed private children of table formats. Native
-frontend and final extension/performance acceptance are still separate gates.
+shared, including Parquet-backed private children of table formats. The focused
+two-plugin native File/Query/Generate smoke and pinned local Silo gate passed;
+the final extension/performance matrix remains separate. This landed in
+[PR #419](https://github.com/prisena/prisena/pull/419).
 
 The #405 implementation adds a schema-V5 application setting for the whole
 Parquet default. A native read of the committed setting resolves and freezes
@@ -192,8 +204,9 @@ waiting; Session-derived Open Latest and existing File/Run presentation stay
 producer-scoped. The Settings window lists selected plugins and all five
 capability groups, and absent operations remain visible with disabled reasons.
 Migration, concurrency, stale-frontend selection, no-call and restart tests
-pass. Native two-plugin GUI selection and the final performance matrix remain
-the #410 acceptance gate; this checkpoint does not claim them complete.
+pass. The focused native two-plugin default switch, restart and Session binding
+smoke passed. The final performance matrix remains #410. This landed in
+[PR #418](https://github.com/prisena/prisena/pull/418).
 
 The #404 implementation resolves one package/cache/executable identity for
 each selected Parquet plugin and preserves the other formats' development
@@ -204,12 +217,14 @@ plugin passed real staged-package startup and RPC acceptance: different PIDs,
 one A process across two Window owners, cross-owner reference rejection,
 owner-close isolation, A termination while B still opens the 6,000-row fixture,
 explicit A retry without Session replay, rejection of old references and
-complete shutdown/reaping. This is backend process evidence; GUI/default
-switching and the final two-plugin/performance matrix remain later gates.
+complete shutdown/reaping. This is backend process evidence; the later focused
+GUI/default switching gate passed under #405, and the final performance matrix
+remains #410.
 Review additionally exposed the prior aggregate settings acknowledgement gate.
 Acknowledgements and dispatch now bind to each registered plugin, including
 after one fails; real package Open and real-RPC Query regressions cover a
-settings revision committed while A is unavailable and B remains usable.
+settings revision committed while A is unavailable and B remains usable. This
+landed in [PR #417](https://github.com/prisena/prisena/pull/417).
 
 The #403 implementation adds Parquet V2 source declarations with separate
 plugin/format identities, an exact profile binding, mandatory Open and optional
@@ -221,8 +236,9 @@ response decoders by the Session producer. Tests cover an Open-only plugin,
 missing implementations/decoders/renderers, duplicate identities and zero
 native calls for unsupported operations. The current typed Parquet evidence
 profile and same-name V1 build-selection adapter remain explicit migration
-constraints; independent package/process selection (#404), defaults (#405),
-complete private state/adapters (#406) and loading (#407) remain separate steps.
+constraints. The later process, defaults and frontend checkpoints above cover
+their respective boundaries. This landed in
+[PR #416](https://github.com/prisena/prisena/pull/416).
 
 Task #401 landed in [PR #411](https://github.com/prisena/prisena/pull/411),
 local render-error isolation (#408) in
@@ -231,17 +247,18 @@ failure fix (#409) in [PR #412](https://github.com/prisena/prisena/pull/412).
 The dated pre-merge record below is retained as evidence from that earlier
 combined working tree, not a statement that these PRs remain pending.
 
-The #402 branch now implements explicit provider-qualified native admission,
+### Earlier dated checkpoint evidence
+
+The #402 checkpoint implemented explicit provider-qualified native admission,
 cold source acceptance/startup, Session reads/Query/Reopen, collision-free Host
 Job/Run handles, and producer-scoped frontend admission. A thin explicit
 selection interface uses the verified Worker group as the provider identity;
-full plugin manifest composition and persisted default settings are still
-#403/#405 work. Private Worker IDs are preserved in authoritative evidence.
+full plugin manifest composition and persisted default settings were left to
+#403/#405. Private Worker IDs are preserved in authoritative evidence.
 Independent processes with colliding private IDs and the complete cold startup
-chain are exercised through real RPC fixtures. Production still contains one
-packaged Parquet provider; a two-plugin application and its complete native
-matrix remain #404/#410 acceptance. The frontend registry still uses the existing
-Parquet presentation until #406 provides independently owned renderers.
+chain were exercised through real RPC fixtures. At that checkpoint, production
+still contained one packaged Parquet provider and a format-keyed frontend.
+The later #404–#406 changes superseded those limitations.
 
 The #402 gate passes 766 locked Rust workspace tests (3 intentionally ignored),
 workspace all-target Clippy with warnings denied, 1,909 frontend tests,
@@ -265,16 +282,11 @@ The application receipt for this smoke was
 This is focused default-Parquet native regression evidence, not the two-plugin
 packaged-application, complete visual/accessibility or performance matrix.
 
-The architecture decision and staged plan are recorded. The existing runtime
-still uses one Default Format Worker, format-keyed frontend registration and
-shared Query/Run presentation. Implementation and native acceptance of the
-complete model remain open. The first working slice covers the documentation,
-identity/routing foundation, local render-error isolation and Query result payload
-failure; capability composition, process splitting, default settings, complete
-Parquet presentation/loading and the dual-plugin native/performance matrix
-remain subsequent work. Phase-specific changes may close only the gates
-they actually exercise; signing/notarization, remote release acceptance and
-other formats' migration remain separate work.
+The #402 native smoke and the pre-merge working-tree record below document
+their dated checkpoints. They are historical evidence, not the current
+runtime status. Complete native/performance acceptance remains #410;
+signing/notarization, remote release acceptance and other formats' migration
+remain separate work.
 
 ### 2026-09-22 pre-merge working-tree evidence
 

@@ -458,12 +458,19 @@ impl ParquetAdapter {
         context.report_progress("execute", 0, Some(2));
         let runtime = current_thread_runtime("query")?;
         let output = runtime.block_on(async {
-            let output =
-                execute_query_async(provider, &request.sql, &job.job_id, settings, retention).await;
-            if output.is_ok() {
-                reader.validate_final().await?;
+            tokio::select! {
+                biased;
+                _ = context.cancelled() => Err(AdapterFailure::canceled()),
+                output = async {
+                    let output = execute_query_async(
+                        provider, &request.sql, &job.job_id, settings, retention,
+                    ).await;
+                    if output.is_ok() {
+                        reader.validate_final().await?;
+                    }
+                    output.map_err(|_| reader.failure_or("queryExecutionFailed", "datafusion"))
+                } => output,
             }
-            output.map_err(|_| reader.failure_or("queryExecutionFailed", "datafusion"))
         })?;
         context.check_cancelled()?;
         context.report_progress("validate", 1, Some(2));

@@ -1575,6 +1575,12 @@ export function normalizeOpenAttempt(
   if (raw.waitReason !== undefined && raw.waitReason !== "readers" && raw.waitReason !== "query") throw new Error("Invalid Open wait reason");
   const common = {
     openRequestId, status, queuePosition,
+    ...(raw.plugin === undefined ? {} : {
+      plugin: {
+        pluginId: requiredText(record(raw.plugin).pluginId, "pluginId"),
+        workerGroupId: requiredText(record(raw.plugin).workerGroupId, "workerGroupId"),
+      },
+    }),
     waitingMillis: optionalNonNegativeInteger(raw.waitingMillis, "waitingMillis"),
     waitReason: raw.waitReason as "readers" | "query" | undefined,
     deadlineMillis: optionalNonNegativeInteger(raw.deadlineMillis, "deadlineMillis"),

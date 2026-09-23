@@ -897,8 +897,13 @@ export type InspectorWorkspaceAction =
       sessionId: string;
       tabId: string;
       query: QueryResult;
+      attemptId?: string;
     }
-  | { type: "run/failed"; sessionId: string; tabId: string; error: string }
+  | { type: "run/failed"; sessionId: string; tabId: string; error: string; attemptId?: string }
+  | { type: "run/canceled"; sessionId: string; tabId: string; attemptId: string }
+  | { type: "run/progress"; sessionId: string; tabId: string; attemptId: string; reading: import("../types").QueryExecutionReading }
+  | { type: "run/cancel-requested"; sessionId: string; tabId: string; attemptId: string }
+  | { type: "run/cancel-refused"; sessionId: string; tabId: string; attemptId: string }
   | {
       type: "tab/move";
       tabId: string;

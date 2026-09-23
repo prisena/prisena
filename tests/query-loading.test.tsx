@@ -1,11 +1,16 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockQueryResult } from "../src/mockData";
 import { QueryLoadingPage, queryElapsedMillis } from "../src/components/query/QueryLoadingPage";
+import { ParquetQueryLoadingStatus } from "../src/components/parquet/ParquetQueryLoadingStatus";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectInspectionTab } from "../src/workbench/workspaceSelectors";
 import type { InspectionTabBinding } from "../src/types";
+import { inspectorApi } from "../src/api";
+import { QueryCanceledError } from "../src/api/queryOperation";
+import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
+import { cancelSessionQuery, executeSessionQuery } from "../src/workbench/queryExecution";
 
 const progress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
 function initialState() {
@@ -80,4 +85,76 @@ test("unknown input stays unknown and elapsed time derives from the retained sta
   expect(queryElapsedMillis(1000, 5000)).toBe(4000);
   expect(queryElapsedMillis(1000, 500)).toBe(0);
   expect(queryElapsedMillis(null, 5000)).toBeNull();
+});
+
+test("exact Query readings and cancellation cannot publish a stale Run", () => {
+  const execution = { ...progress, attemptId: "attempt-1" };
+  const started = reduce(initialState(), { type: "run/started", sessionId: "source", tabId: "source", execution });
+  const reading = { state: "running", phase: "execute", completed: "0", total: "2" } as const;
+  const observed = reduce(started, { type: "run/progress", sessionId: "source", tabId: "source", attemptId: "attempt-1", reading });
+  if (observed.tabs.source.kind !== "file") throw Error("Missing File Tab");
+  expect(observed.tabs.source.queryProgress?.reading).toEqual(reading);
+  const canceling = reduce(observed, { type: "run/cancel-requested", sessionId: "source", tabId: "source", attemptId: "attempt-1" });
+  if (canceling.tabs.source.kind !== "file") throw Error("Missing File Tab");
+  expect(canceling.tabs.source.queryProgress?.cancelRequested).toBe(true);
+  expect(reduce(canceling, { type: "run/succeeded", sessionId: "source", tabId: "source", attemptId: "stale", query: mockQueryResult })).toBe(canceling);
+  const canceled = reduce(canceling, { type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "attempt-1" });
+  expect(canceled.runningSessionId).toBeNull();
+  expect(canceled.tabs.source).not.toHaveProperty("queryProgress");
+  expect(Object.values(canceled.tabs).some(tab => tab.kind === "run")).toBe(false);
+  expect(canceled.sessions.source.latestRun).toBeNull();
+  expect(canceled.sessions.source.error).toBe("Query canceled.");
+});
+
+test("Parquet loading content states only observed stages while the host owns Cancel", () => {
+  const observed = { ...progress, attemptId: "attempt-1",
+    reading: { state: "running", phase: "execute", completed: "0", total: "2" } as const };
+  const markup = renderToStaticMarkup(<I18nProvider><QueryLoadingPage tab={loadingTab()}
+    progress={observed} StatusContent={ParquetQueryLoadingStatus} onCancel={() => {}} /></I18nProvider>);
+  expect(markup).toContain("The Worker is executing the read-only query.");
+  expect(markup).toContain("Worker steps: 0 of 2.");
+  expect(markup).toContain("Cancel query");
+  expect(markup).not.toContain('role="progressbar"');
+  const canceling = renderToStaticMarkup(<I18nProvider><QueryLoadingPage tab={loadingTab()}
+    progress={{ ...observed, cancelRequested: true }} StatusContent={ParquetQueryLoadingStatus}
+    onCancel={() => {}} /></I18nProvider>);
+  expect(canceling).toContain("Cancellation requested");
+  expect(canceling).toMatch(/class="opening-page__cancel"[^>]*disabled=""/);
+});
+
+test("the File Tab cancels its exact native Query without creating a Run", async () => {
+  let state = initialState();
+  const workspaceRef = { current: state };
+  const dispatch = (action: Parameters<typeof reduce>[1]) => {
+    const next = reduce(state, action);
+    const changed = next !== state;
+    state = next;
+    workspaceRef.current = state;
+    return changed;
+  };
+  let rejectQuery!: (error: Error) => void;
+  const pendingResult = new Promise<never>((_resolve, reject) => { rejectQuery = reject; });
+  const run = spyOn(inspectorApi, "runQuery").mockImplementation(async (_sessionId, _sql, _iceberg, _delta, _hudi, observer) => {
+    observer?.onProgress({ state: "running", phase: "execute", completed: "0", total: "2" });
+    return pendingResult;
+  });
+  const cancel = spyOn(inspectorApi, "cancelQuery").mockResolvedValue("accepted");
+  try {
+    const running = executeSessionQuery(workspaceRef, dispatch, "source", "source", "SELECT 1", createCompleteFormatFrontendsForTest());
+    if (state.tabs.source.kind !== "file") throw Error("Missing File Tab");
+    const attemptId = state.tabs.source.queryProgress?.attemptId;
+    expect(attemptId).toMatch(/^query-attempt-/);
+    expect(state.tabs.source.queryProgress?.reading).toMatchObject({ state: "running", phase: "execute" });
+    await cancelSessionQuery(workspaceRef, dispatch, "source", "source");
+    expect(cancel).toHaveBeenCalledWith("source", attemptId);
+    if (state.tabs.source.kind !== "file") throw Error("Missing File Tab");
+    expect(state.tabs.source.queryProgress?.cancelRequested).toBe(true);
+    rejectQuery(new QueryCanceledError());
+    expect(await running).toBe("canceled");
+    expect(Object.values(state.tabs).some(tab => tab.kind === "run")).toBe(false);
+    expect(state.runningSessionId).toBeNull();
+  } finally {
+    run.mockRestore();
+    cancel.mockRestore();
+  }
 });

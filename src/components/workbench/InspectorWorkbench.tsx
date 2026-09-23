@@ -104,7 +104,7 @@ import { WorkerAvailabilityPanelProvider } from "./workerAvailabilityPanel";
 import { useNoTextSelectionGuard } from "../../shared/textSelection";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
-import { OpenAttemptProgress } from "./OpenAttemptProgress";
+import { OpenPluginProgress } from "./OpenPluginProgress";
 import { WorkspaceWelcome } from "./WorkspaceWelcome";
 import { WorkbenchLayoutControls } from "./WorkbenchLayoutControls";
 import { PlanInspectorProjectionProvider } from "../plan/PlanInspectorProjectionContext";
@@ -894,7 +894,7 @@ const WorkspacePane = memo(function WorkspacePane() {
           aria-labelledby={inspectionTabId(openingTab.tabId)}
           aria-busy={openingTab.failure === null}
         >
-          <OpenAttemptProgress
+          <OpenPluginProgress
             tab={openingTab}
             onCancel={() => void workspaceActions.cancelOpenAttempt(openingTab.openRequestId)}
             onClose={() => void workspaceActions.closeTab(openingTab.tabId)}

@@ -16,6 +16,7 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
+import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
   normalizeIcebergPage,
   normalizeIcebergRetainedValueWindow,
@@ -434,6 +435,7 @@ function browserQuickLookAccount(
  * bound by the realm's bootstrap; the Browser Mock never reaches it.
  */
 const native = createNativeInspectorApi({ capabilities: boundNativeFormatCapabilities });
+const browserQueries = new Map<string, { attemptId: string; cancel(): void }>();
 
 const disabledGeneratorApi: GeneratorApi = {
   getGenerationState: async () => null,
@@ -1963,21 +1965,32 @@ export const inspectorApi = {
     sql: string,
     icebergQuery?: IcebergQueryAvailability,
     deltaQuery?: DeltaCapabilityStatus,
-    hudiQuery?:HudiQueryAvailability,
+    hudiQuery?: HudiQueryAvailability,
+    observer?: QueryOperationObserver,
   ): Promise<QueryResult> {
     if (icebergQuery?.status === "disabled") {
       throw new Error(icebergQuery.reason);
     }
     if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
-    if(hudiQuery?.status==="disabled")throw Error(hudiQuery.reason);
+    if (hudiQuery?.status === "disabled") throw Error(hudiQuery.reason);
     if (!isTauri()) {
       // Native arbitrates Query start against Open dispatch at one Window gate,
       // so the mock's queue has to know a Query holds this Window; otherwise its
       // queued Tabs blame readers for a wait a Query is causing.
+      if (observer && browserQueries.has(sessionId)) throw new Error("A Query is already running for this Session");
+      let cancel: (() => void) | null = null;
+      const canceled = observer ? new Promise<never>((_resolve, reject) => {
+        cancel = () => reject(new QueryCanceledError());
+      }) : null;
+      if (observer && cancel) {
+        browserQueries.set(sessionId, { attemptId: observer.attemptId, cancel });
+        observer.onProgress({ state: "running", phase: "execute", completed: null, total: null });
+      }
       setBrowserQueryRunning(true);
       try {
-        return await browserRunQuery();
+        return await (canceled ? Promise.race([browserRunQuery(), canceled]) : browserRunQuery());
       } finally {
+        if (observer && browserQueries.get(sessionId)?.attemptId === observer.attemptId) browserQueries.delete(sessionId);
         setBrowserQueryRunning(false);
       }
     }
@@ -2040,7 +2053,15 @@ export const inspectorApi = {
           : { status: "noPaimonScan" as const },
       }, 880);
     }
-    return native.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery);
+    return native.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, observer);
+  },
+
+  async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {
+    if (isTauri()) return native.cancelQuery(sessionId, attemptId);
+    const active = browserQueries.get(sessionId);
+    if (!active || active.attemptId !== attemptId) return "notRegistered";
+    active.cancel();
+    return "accepted";
   },
 };
 

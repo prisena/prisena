@@ -63,9 +63,17 @@ describe("complete plugin capability contracts", () => {
       }
     }
     expect(() => validatePluginCapabilities(["open"], { open: null } as unknown as ParquetPluginCapabilities)).toThrow();
+    for (const name of ["open", "dataPreview", "query", "generate"] as const) {
+      const source = full.contributions[name]!;
+      const invalid = { ...full.contributions, [name]: { ...source, renderLoading: undefined } } as unknown as ParquetPluginCapabilities;
+      expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid)).toThrow("loading renderer");
+    }
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, query: { ...full.contributions.query!, renderResult: undefined } } as unknown as ParquetPluginCapabilities))
-      .toThrow("Result Tool renderer");
+      .toThrow("Tool or loading renderer");
+    expect(() => validatePluginCapabilities(full.declaration.capabilities,
+      { ...full.contributions, query: { ...full.contributions.query!, renderLoading: undefined } } as unknown as ParquetPluginCapabilities))
+      .toThrow("Tool or loading renderer");
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
   });

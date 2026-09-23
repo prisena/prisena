@@ -135,6 +135,7 @@ import {
   claimFormatJobResult,
   cancelFormatJob,
   cancelFormatSubmission,
+  discardFormatJobResult,
   closeFormatSession,
   dispatchFormatGeneration,
   dispatchFormatOperation,
@@ -144,10 +145,12 @@ import {
   runFormatJob,
   waitForFormatJobPoll,
   type FormatDispatchResponse,
+  type FormatAckDisposition,
   type FormatJobSnapshot,
   type FormatOperationTransport,
   type PublishedGenerationBinding,
 } from "./formatOperation";
+import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import {
@@ -284,6 +287,15 @@ interface GenerationRecord {
   cancelRequested: boolean;
 }
 
+interface QueryRecord {
+  attemptId: string;
+  jobId: string | null;
+  jobReady: Promise<string | null>;
+  resolveJobReady(jobId: string | null): void;
+  cancelRequested: boolean;
+  cancelPromise: Promise<FormatAckDisposition> | null;
+}
+
 interface WorkspaceCache {
   root: WorkspaceRoot;
   entries: Map<string, WorkspaceEntry>;
@@ -348,10 +360,22 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   const wait = dependencies.wait ?? waitForFormatJobPoll;
   const now = dependencies.now ?? (() => performance.now());
   const openings = new Map<string, OpeningRecord>();
+  const queries = new Map<string, QueryRecord>();
+  let querySequence = 0;
   const sessions = new Map<string, SessionRecord>();
   const workspaces = new Map<string, WorkspaceCache>();
   const pickedDirectories = new Map<string, GenerationDirectory>();
   let generation: GenerationRecord | null = null;
+
+  // `alreadyApplied` is ambiguous: the Worker may mean terminal success, not
+  // terminal cancellation. Only an installed fence establishes cancel intent.
+  const queryCancelAccepted = (disposition: FormatAckDisposition) =>
+    disposition === "accepted" || disposition === "fenced";
+  const requestQueryCancel = (record: QueryRecord): Promise<FormatAckDisposition> | null => {
+    if (record.jobId === null) return null;
+    record.cancelPromise ??= cancelFormatJob(record.jobId, transport).catch(() => "unavailable" as const);
+    return record.cancelPromise;
+  };
 
   async function host<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     try {
@@ -640,8 +664,15 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       orcNormalizedRecords: 0, avroBlocks: 0,
     };
     const failure = opening.failure ?? latest?.failureCode;
+    const parquetProducer = opening.implementation?.functionId === "parquet.open"
+      ? dependencies.capabilities().forProvider(opening.implementation)
+        .frontendModule("parquetFile").descriptor
+      : null;
     return {
       openRequestId: opening.openRequestId,
+      ...(parquetProducer?.pluginId && parquetProducer.providerId
+        ? { plugin: { pluginId: parquetProducer.pluginId, workerGroupId: parquetProducer.providerId } }
+        : {}),
       status,
       progress: reading && latest !== null
         ? {
@@ -1617,6 +1648,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       icebergQuery?: IcebergQueryAvailability,
       deltaQuery?: DeltaCapabilityStatus,
       hudiQuery?: HudiQueryAvailability,
+      observer?: QueryOperationObserver,
     ): Promise<QueryResult> {
       if (icebergQuery?.status === "disabled") throw new Error(icebergQuery.reason);
       if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
@@ -1625,63 +1657,108 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const functionId = `${owner.formatId}.query`;
       const impl = implementation(functionId, owner.worker);
       if (impl.class !== "engineExecution") throw new Error(`${functionId} is not a Query operation`);
-      const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
-      const startedAt = now();
-      const outcome = await runFormatJob(
-        () => dispatchFormatQuery(functionId, owner.handle, { sql }, transport),
-        { transport, wait },
-      );
-      const durationMs = Math.max(0, Math.round(now() - startedAt));
-      const plugin = dependencies.capabilities().forProvider(owner.worker)
-        .frontendModule(owner.overview.targetKind).pluginContributions;
-      const claimed = await claimFormatJobResult(outcome.jobId, (payload, result) => {
-        if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId) {
-          throw new Error("Query Run envelope does not name this Job");
+      if (queries.has(sessionId)) throw new Error("A Query is already running for this Session");
+      let resolveJobReady!: (jobId: string | null) => void;
+      const jobReady = new Promise<string | null>((resolve) => { resolveJobReady = resolve; });
+      const active: QueryRecord = {
+        attemptId: observer?.attemptId ?? `native-query-${++querySequence}`,
+        jobId: null,
+        jobReady,
+        resolveJobReady,
+        cancelRequested: false,
+        cancelPromise: null,
+      };
+      queries.set(sessionId, active);
+      try {
+        const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
+        const startedAt = now();
+        const outcome = await runFormatJob(
+          () => dispatchFormatQuery(functionId, owner.handle, { sql }, transport),
+          {
+            transport, wait,
+            onJob(jobId) {
+              active.jobId = jobId;
+              if (active.cancelRequested) requestQueryCancel(active);
+              active.resolveJobReady(jobId);
+            },
+            onSnapshot(snapshot) {
+              const reading = queryJobReading(snapshot);
+              if (reading) observer?.onProgress(reading);
+            },
+          },
+        );
+        if (active.cancelPromise && queryCancelAccepted(await active.cancelPromise)) {
+          await discardFormatJobResult(outcome.jobId, transport);
+          throw new QueryCanceledError();
         }
-        if (plugin) {
-          if (!plugin.query) throw new Error("This plugin does not provide Query results");
-          return plugin.query.decode(payload, {
+        const durationMs = Math.max(0, Math.round(now() - startedAt));
+        const plugin = dependencies.capabilities().forProvider(owner.worker)
+          .frontendModule(owner.overview.targetKind).pluginContributions;
+        const claimed = await claimFormatJobResult(outcome.jobId, (payload, result) => {
+          if (result.queryRun === undefined || result.queryRun.runId !== result.workerJobId) {
+            throw new Error("Query Run envelope does not name this Job");
+          }
+          if (plugin) {
+            if (!plugin.query) throw new Error("This plugin does not provide Query results");
+            return plugin.query.decode(payload, {
+              runId: outcome.jobId,
+              workerJobId: result.workerJobId,
+              durationMs,
+              sql,
+              targetBinding,
+            });
+          }
+          // Legacy development formats retain their existing DataFusion adapter
+          // until their own complete frontend contributions are migrated.
+          const raw = record(payload);
+          if (raw.schemaVersion !== "prisena-datafusion-query-result-v1") {
+            throw new Error("Query returned an unsupported private result");
+          }
+          if (raw.runId !== result.workerJobId) {
+            throw new Error("Query Run envelope does not name this Job");
+          }
+          const execution = record(record(raw.output).execution);
+          let queryScanAccountAvailability: QueryResult["queryScanAccountAvailability"] = { status: "noPaimonScan" };
+          if (BUILD_FORMAT_PAIMON && owner.formatId === "paimon") {
+            queryScanAccountAvailability = {
+              status: "notImplemented",
+              reason: "samePassObserverUnavailable",
+              dependencyRevision: PAIMON_DEPENDENCY_REVISION,
+            };
+          }
+          return normalizeQuery({
             runId: outcome.jobId,
-            workerJobId: result.workerJobId,
+            status: "completed",
             durationMs,
-            sql,
+            sql: text(raw.sql, sql),
             targetBinding,
-          });
-        }
-        // Legacy development formats retain their existing DataFusion adapter
-        // until their own complete frontend contributions are migrated.
-        const raw = record(payload);
-        if (raw.schemaVersion !== "prisena-datafusion-query-result-v1") {
-          throw new Error("Query returned an unsupported private result");
-        }
-        if (raw.runId !== result.workerJobId) {
-          throw new Error("Query Run envelope does not name this Job");
-        }
-        const execution = record(record(raw.output).execution);
-        let queryScanAccountAvailability: QueryResult["queryScanAccountAvailability"] = { status: "noPaimonScan" };
-        if (BUILD_FORMAT_PAIMON && owner.formatId === "paimon") {
-          queryScanAccountAvailability = {
-            status: "notImplemented",
-            reason: "samePassObserverUnavailable",
-            dependencyRevision: PAIMON_DEPENDENCY_REVISION,
-          };
-        }
-        return normalizeQuery({
-          runId: outcome.jobId,
-          status: "completed",
-          durationMs,
-          sql: text(raw.sql, sql),
-          targetBinding,
-          planEvidence: execution.planEvidence,
-          columns: execution.columns,
-          rows: execution.rows,
-          totalRows: execution.totalRows,
-          totalBatches: execution.totalBatches,
-          batches: execution.batches,
-          queryScanAccountAvailability,
-        }, sql);
-      }, transport);
-      return claimed.value;
+            planEvidence: execution.planEvidence,
+            columns: execution.columns,
+            rows: execution.rows,
+            totalRows: execution.totalRows,
+            totalBatches: execution.totalBatches,
+            batches: execution.batches,
+            queryScanAccountAvailability,
+          }, sql);
+        }, transport);
+        return claimed.value;
+      } catch (error) {
+        if (error instanceof FormatJobFailure && error.state === "canceled") throw new QueryCanceledError();
+        throw error;
+      } finally {
+        active.resolveJobReady(null);
+        if (queries.get(sessionId) === active) queries.delete(sessionId);
+      }
+    },
+
+    async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {
+      const active = queries.get(sessionId);
+      if (!active || active.attemptId !== attemptId) return "notRegistered";
+      active.cancelRequested = true;
+      await active.jobReady;
+      const pending = requestQueryCancel(active);
+      if (!pending) return "tooLate";
+      return queryCancelAccepted(await pending) ? "accepted" : "tooLate";
     },
   };
 
