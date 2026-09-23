@@ -180,8 +180,9 @@ Job state, phase and available counters, retains its attempt identity and can
 cancel that Job, including DataFusion compute after the source read. A cancel
 acknowledgement cannot turn a completed successful Job into a canceled Run;
 late callbacks cannot publish into another attempt. The real compute-heavy
-Worker regression and native presentation gates must pass before this slice is
-merged. The final two-plugin, failure and performance matrix remains #410.
+Worker regression, 1,947 frontend tests, 15 selected-bundle profiles and
+focused native presentation/cancel gates pass. The final two-plugin, failure
+and performance matrix remains #410.
 
 A native three-way Parquet cross join exposed a DataFusion scheduling edge:
 without a bound on Join output batches, the engine could hold one poll past
@@ -192,8 +193,16 @@ and wraps CrossJoin physical operators with DataFusion's cooperative scheduler.
 The exact plan used for execution and terminal evidence includes those wrappers.
 The user's frozen Query settings and other formats' execution configuration
 remain unchanged. A real Worker test cancels after three seconds of the same
-three-way Join, publishes no Run and keeps the Session queryable; native
-reacceptance of that edge remains pending.
+three-way Join, publishes no Run and keeps the Session queryable. The rebuilt
+native two-plugin app (receipt
+`d2a2b2915152ff3904888af15039d523125b170e3677f0f02189ee3eb37d66b5`)
+then canceled that Join without losing its Worker, ran `COUNT(*) = 6000` in the
+same Session, and kept an older completed Run readable and free of a later
+Query error marker. Light and dark loading, a 1080×734 narrow-window layout,
+and macOS Reduce motion with its original off setting restored were checked.
+The pinned Silo script could not reach its external attestation service on
+this candidate (three transient EOF attempts); no Silo pass is claimed for
+#407. GitHub Actions also did not start its job because of repository billing.
 
 The #406 frontend checkpoint moves Parquet File, metadata Preview, data Preview,
 Run and Result Tool rendering, and accepted Generate page selection through the
