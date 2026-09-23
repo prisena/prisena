@@ -151,6 +151,7 @@ import {
   type PublishedGenerationBinding,
 } from "./formatOperation";
 import { QueryCanceledError, queryJobReading, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
+import { enabledPluginPerformanceContext, type PluginPerformanceContext } from "./pluginPerformance";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import {
@@ -289,6 +290,7 @@ interface GenerationRecord {
 
 interface QueryRecord {
   attemptId: string;
+  performanceContext?: PluginPerformanceContext;
   jobId: string | null;
   jobReady: Promise<string | null>;
   resolveJobReady(jobId: string | null): void;
@@ -373,7 +375,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     disposition === "accepted" || disposition === "fenced";
   const requestQueryCancel = (record: QueryRecord): Promise<FormatAckDisposition> | null => {
     if (record.jobId === null) return null;
-    record.cancelPromise ??= cancelFormatJob(record.jobId, transport).catch(() => "unavailable" as const);
+    record.cancelPromise ??= cancelFormatJob(record.jobId, transport, record.performanceContext)
+      .catch(() => "unavailable" as const);
     return record.cancelPromise;
   };
 
@@ -1660,8 +1663,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (queries.has(sessionId)) throw new Error("A Query is already running for this Session");
       let resolveJobReady!: (jobId: string | null) => void;
       const jobReady = new Promise<string | null>((resolve) => { resolveJobReady = resolve; });
+      const attemptId = observer?.attemptId ?? `native-query-${++querySequence}`;
+      const performanceContext = enabledPluginPerformanceContext(
+        "query", owner.worker.workerGroupId, attemptId,
+      );
       const active: QueryRecord = {
-        attemptId: observer?.attemptId ?? `native-query-${++querySequence}`,
+        attemptId,
+        performanceContext,
         jobId: null,
         jobReady,
         resolveJobReady,
@@ -1675,7 +1683,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const outcome = await runFormatJob(
           () => dispatchFormatQuery(functionId, owner.handle, { sql }, transport),
           {
-            transport, wait,
+            transport, wait, performance: performanceContext,
             onJob(jobId) {
               active.jobId = jobId;
               if (active.cancelRequested) requestQueryCancel(active);
@@ -1740,7 +1748,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             batches: execution.batches,
             queryScanAccountAvailability,
           }, sql);
-        }, transport);
+        }, transport, performanceContext);
         return claimed.value;
       } catch (error) {
         if (error instanceof FormatJobFailure && error.state === "canceled") throw new QueryCanceledError();
