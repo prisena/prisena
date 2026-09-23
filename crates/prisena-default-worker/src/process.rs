@@ -7,7 +7,6 @@ use prisena_format_worker_runtime::{
 
 use crate::NativeWorkerError;
 use crate::adapter::WorkerAssembly;
-use crate::catalog::DEFAULT_WORKER_ID;
 
 pub(crate) fn run(
     assembly: WorkerAssembly,
@@ -18,7 +17,7 @@ pub(crate) fn run(
         platform: platform.clone(),
         startup_contract: managed_startup_contract_identity_v1(platform),
         function_catalog_sha256: managed_function_catalog_sha256(),
-        worker_group_id: DEFAULT_WORKER_ID.into(),
+        worker_group_id: crate::compiled_worker_id()?.into(),
         format_ids: catalog.format_ids().to_vec(),
         provided_function_ids: catalog.function_ids().to_vec(),
         selected_function_ids: catalog.function_ids().to_vec(),

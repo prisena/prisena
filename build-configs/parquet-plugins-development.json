@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": [
+    "parquet",
+    "parquet-basic"
+  ],
+  "formats": [],
+  "query": true,
+  "generate": [
+    "parquet"
+  ]
+}

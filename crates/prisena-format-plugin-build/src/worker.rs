@@ -19,7 +19,7 @@ use prisena_format_plugin_contract::{
 use crate::executor::{BuildExecutor, BuildTrace, CargoBuildRequest};
 use crate::identity::{artifact_content_identity, pretty_json, sha256};
 use crate::model::{
-    ApplicationBuildPlanV3, BuildArtifactRoleV2, BuildFailure, BuildFailureCode, PlannedWorkerV2,
+    ApplicationBuildPlanV4, BuildArtifactRoleV2, BuildFailure, BuildFailureCode, PlannedWorkerV2,
     PreparedFile, PreparedFileContent,
 };
 use crate::plan::platform_directory;
@@ -40,7 +40,7 @@ pub(crate) struct RenderedWorkerPackage {
 
 pub(crate) fn build_worker_package(
     repository_root: &Path,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     worker: &PlannedWorkerV2,
     target_directory: &str,
     executor: &dyn BuildExecutor,
@@ -50,6 +50,7 @@ pub(crate) fn build_worker_package(
     executor.cargo_build(
         repository_root,
         &CargoBuildRequest {
+            plugin_id: worker.plugin_id.clone(),
             role: format!("worker:{}", worker.worker_group_id),
             package: worker.cargo_package.clone(),
             executable: worker.executable.clone(),
@@ -104,7 +105,7 @@ fn parse_declaration(bytes: &[u8]) -> Result<WorkerPackageDeclarationV1, BuildFa
 /// The declaration must reproduce the plan exactly; the plan never adopts what
 /// the executable happens to say (ADR-0144).
 pub(crate) fn validate_declaration(
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     worker: &PlannedWorkerV2,
     declaration: &WorkerPackageDeclarationV1,
 ) -> Result<(), BuildFailure> {
@@ -177,7 +178,7 @@ fn sorted_unique(values: &[String]) -> Result<Vec<String>, BuildFailure> {
 }
 
 fn render_package(
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     worker: &PlannedWorkerV2,
     executable_path: PathBuf,
     executable_bytes: u64,

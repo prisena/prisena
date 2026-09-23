@@ -29,12 +29,12 @@ use crate::identity::{
     update_length_prefixed, workspace_identity,
 };
 use crate::model::{
-    APPLICATION_BUILD_RECEIPT_SCHEMA_V3, APPLICATION_BUILD_REPORT_SCHEMA_V3,
-    ApplicationBuildPlanV3, ApplicationBuildReceiptV3, ArtifactSizeReportV2, BuildArtifactRoleV2,
-    BuildArtifactV2, BuildCacheObservationV2, BuildCacheStateV2, BuildExecutionReportV3,
+    APPLICATION_BUILD_RECEIPT_SCHEMA_V4, APPLICATION_BUILD_REPORT_SCHEMA_V4,
+    ApplicationBuildPlanV4, ApplicationBuildReceiptV4, ArtifactSizeReportV2, BuildArtifactRoleV2,
+    BuildArtifactV2, BuildCacheObservationV2, BuildCacheStateV2, BuildExecutionReportV4,
     BuildFailure, BuildFailureCode, BuildPhaseV2, BuildRequest, BuildResourceUsageV2,
     BuildWorkReportV2, BuildWorkStateV2, PreparedFile, PreparedFileContent, PreparedTree,
-    ReceiptIdentitiesV3, SourceManifestV2,
+    ReceiptIdentitiesV4, SourceManifestV2,
 };
 use crate::plan::{
     FRONTEND_CATALOG_CARGO_PACKAGE, FRONTEND_CATALOG_EXECUTABLE, platform_directory,
@@ -98,7 +98,7 @@ impl Drop for BuildLock {
 }
 
 fn validate_config_source(
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     source: &SourceManifestV2,
 ) -> Result<(), BuildFailure> {
     let entry = source
@@ -160,9 +160,9 @@ impl Run {
 }
 
 struct PreparedPhase {
-    plan: ApplicationBuildPlanV3,
+    plan: ApplicationBuildPlanV4,
     source_manifest: SourceManifestV2,
-    receipt: ApplicationBuildReceiptV3,
+    receipt: ApplicationBuildReceiptV4,
 }
 
 struct HostBuild {
@@ -173,7 +173,7 @@ struct HostBuild {
 /// A development receipt plus the running frontend server and the host
 /// executable the caller launches with it.
 pub struct DevelopmentLaunch {
-    pub receipt: ApplicationBuildReceiptV3,
+    pub receipt: ApplicationBuildReceiptV4,
     pub executable: PathBuf,
     server: Box<dyn DevServer>,
     /// Keep the active package and selected frontend server paired until the
@@ -235,7 +235,7 @@ impl FormatBuildWorkspace {
         &self.repository_root
     }
 
-    pub fn plan(&self, request: BuildRequest) -> Result<ApplicationBuildPlanV3, BuildFailure> {
+    pub fn plan(&self, request: BuildRequest) -> Result<ApplicationBuildPlanV4, BuildFailure> {
         validate_build_environment(&self.repository_root)?;
         let inputs = plan_inputs(&self.repository_root, &request.config_path)?;
         resolve_build_plan(request, &inputs)
@@ -246,14 +246,14 @@ impl FormatBuildWorkspace {
     pub fn prepare(
         &self,
         request: BuildRequest,
-    ) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+    ) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
         let _lock = BuildLock::acquire(&self.repository_root)?;
         Ok(self.prepare_phase(request)?.receipt)
     }
 
     /// Verify the active tree against the current plan and source without
     /// building anything.
-    pub fn verify(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+    pub fn verify(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
         let _lock = BuildLock::acquire(&self.repository_root)?;
         let plan = self.plan(request)?;
         let source_manifest =
@@ -264,7 +264,7 @@ impl FormatBuildWorkspace {
 
     fn compile_icon(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         run: &mut Run,
     ) -> Result<(), BuildFailure> {
         self.executor.bun_script(
@@ -363,7 +363,7 @@ impl FormatBuildWorkspace {
 
     /// Prepare, compile the icon and frontend, build the host, assemble the
     /// application and write the `application` receipt.
-    pub fn build(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+    pub fn build(&self, request: BuildRequest) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
         let _lock = BuildLock::acquire(&self.repository_root)?;
         let prepared = self.prepare_phase(request)?;
         let plan = &prepared.plan;
@@ -440,7 +440,7 @@ impl FormatBuildWorkspace {
 
     fn frontend_output_artifacts(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
     ) -> Result<Vec<BuildArtifactV2>, BuildFailure> {
         validate_relative_path(Path::new(&plan.frontend.output_root))?;
         Ok(
@@ -465,17 +465,17 @@ impl FormatBuildWorkspace {
     /// from the same plan and frontend inputs and still exists byte for byte.
     fn reusable_frontend_output(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         prepared: &PreparedPhase,
         receipt_path: &Path,
     ) -> Result<Option<Vec<BuildArtifactV2>>, BuildFailure> {
         let Ok(bytes) = read_small_regular_file(receipt_path, MAX_RECEIPT_BYTES) else {
             return Ok(None);
         };
-        let Ok(previous) = serde_json::from_slice::<ApplicationBuildReceiptV3>(&bytes) else {
+        let Ok(previous) = serde_json::from_slice::<ApplicationBuildReceiptV4>(&bytes) else {
             return Ok(None);
         };
-        if previous.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V3
+        if previous.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V4
             || previous.phase != BuildPhaseV2::Application
             || previous.receipt_id != receipt_identity(&previous)
             || previous.workspace_sha256 != workspace_identity(&self.repository_root)
@@ -533,7 +533,7 @@ impl FormatBuildWorkspace {
                 BuildWorkStateV2::Built,
             );
         }
-        let identities = ReceiptIdentitiesV3 {
+        let identities = ReceiptIdentitiesV4 {
             build_config_path: plan.build_config_path.clone(),
             build_config_sha256: plan.input_identities.build_config_sha256.clone(),
             startup_contract: plan.input_identities.startup_contract.clone(),
@@ -587,13 +587,14 @@ impl FormatBuildWorkspace {
     /// Worker declares; the host's asset generator performs that check.
     fn check_frontend_catalog(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         trace: &mut BuildTrace,
     ) -> Result<(), BuildFailure> {
         let target = self.repository_root.join(&plan.cache.host_target);
         self.executor.cargo_build(
             &self.repository_root,
             &CargoBuildRequest {
+                plugin_id: None,
                 role: "frontend-catalog".into(),
                 package: FRONTEND_CATALOG_CARGO_PACKAGE.into(),
                 executable: FRONTEND_CATALOG_EXECUTABLE.into(),
@@ -619,7 +620,7 @@ impl FormatBuildWorkspace {
 
     fn build_host(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         run: &mut Run,
         phase: BuildPhaseV2,
     ) -> Result<HostBuild, BuildFailure> {
@@ -632,6 +633,7 @@ impl FormatBuildWorkspace {
         self.executor.cargo_build(
             &self.repository_root,
             &CargoBuildRequest {
+                plugin_id: None,
                 role: "host".into(),
                 package: plan.host.cargo_package.clone(),
                 executable: plan.host.executable.clone(),
@@ -676,7 +678,7 @@ impl FormatBuildWorkspace {
 
     fn require_unchanged_source(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         source_manifest: &SourceManifestV2,
     ) -> Result<(), BuildFailure> {
         let current = collect_source_manifest(&self.repository_root, &plan.source_input_roots)?;
@@ -692,7 +694,7 @@ impl FormatBuildWorkspace {
 
     fn render_active_tree(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         packages: &[RenderedWorkerPackage],
     ) -> Result<PreparedTree, BuildFailure> {
         let platform_root = Path::new(FORMAT_TREE).join(platform_directory(&plan.platform)?);
@@ -737,12 +739,12 @@ impl FormatBuildWorkspace {
 
     fn stage_complete_tree(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         source_manifest: &SourceManifestV2,
         tree: PreparedTree,
-        identities: ReceiptIdentitiesV3,
+        identities: ReceiptIdentitiesV4,
         trace: &mut BuildTrace,
-    ) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+    ) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
         validate_prepared_tree(&tree)?;
         let active_relative = Path::new(&plan.cache.active_staging_root);
         let active_root = self.repository_root.join(active_relative);
@@ -783,8 +785,8 @@ impl FormatBuildWorkspace {
                 });
             }
             artifacts.sort_by(|left, right| left.path.cmp(&right.path));
-            let mut receipt = ApplicationBuildReceiptV3 {
-                schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V3.into(),
+            let mut receipt = ApplicationBuildReceiptV4 {
+                schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V4.into(),
                 phase: BuildPhaseV2::Prepared,
                 receipt_id: Sha256Digest("0".repeat(64)),
                 workspace_sha256: workspace_identity(&self.repository_root),
@@ -821,10 +823,10 @@ impl FormatBuildWorkspace {
 
     fn verify_active_tree(
         &self,
-        plan: &ApplicationBuildPlanV3,
+        plan: &ApplicationBuildPlanV4,
         source_manifest: &SourceManifestV2,
         trace: Option<&mut BuildTrace>,
-    ) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+    ) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
         let active_relative = Path::new(&plan.cache.active_staging_root);
         let active_root = self.repository_root.join(active_relative);
         let receipt_path = active_root.join(ACTIVE_RECEIPT_FILE);
@@ -841,11 +843,11 @@ impl FormatBuildWorkspace {
             ));
         }
         let receipt_bytes = read_small_regular_file(&receipt_path, MAX_RECEIPT_BYTES)?;
-        let receipt: ApplicationBuildReceiptV3 =
+        let receipt: ApplicationBuildReceiptV4 =
             serde_json::from_slice(&receipt_bytes).map_err(|_| {
                 BuildFailure::new(BuildFailureCode::ReceiptMismatch, ACTIVE_RECEIPT_FILE)
             })?;
-        if receipt.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V3 {
+        if receipt.schema_version != APPLICATION_BUILD_RECEIPT_SCHEMA_V4 {
             return Err(BuildFailure::new(
                 BuildFailureCode::ReceiptMismatch,
                 "receipt-schema",
@@ -931,7 +933,7 @@ impl FormatBuildWorkspace {
     }
 }
 
-fn bounded_receipt(receipt: &ApplicationBuildReceiptV3) -> Result<Vec<u8>, BuildFailure> {
+fn bounded_receipt(receipt: &ApplicationBuildReceiptV4) -> Result<Vec<u8>, BuildFailure> {
     let bytes = pretty_json(receipt)?;
     if bytes.len() as u64 > MAX_RECEIPT_BYTES {
         return Err(BuildFailure::new(
@@ -946,11 +948,11 @@ fn bounded_receipt(receipt: &ApplicationBuildReceiptV3) -> Result<Vec<u8>, Build
 fn phase_receipt(
     repository_root: &Path,
     phase: BuildPhaseV2,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     source_manifest: &SourceManifestV2,
-    prepared: &ApplicationBuildReceiptV3,
+    prepared: &ApplicationBuildReceiptV4,
     extra: Vec<BuildArtifactV2>,
-) -> Result<ApplicationBuildReceiptV3, BuildFailure> {
+) -> Result<ApplicationBuildReceiptV4, BuildFailure> {
     if prepared.phase != BuildPhaseV2::Prepared {
         return Err(BuildFailure::new(
             BuildFailureCode::WrongPhase,
@@ -970,8 +972,8 @@ fn phase_receipt(
             "duplicate-artifact",
         ));
     }
-    let mut receipt = ApplicationBuildReceiptV3 {
-        schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V3.into(),
+    let mut receipt = ApplicationBuildReceiptV4 {
+        schema_version: APPLICATION_BUILD_RECEIPT_SCHEMA_V4.into(),
         phase,
         receipt_id: Sha256Digest("0".repeat(64)),
         workspace_sha256: workspace_identity(repository_root),
@@ -987,17 +989,17 @@ fn phase_receipt(
 fn execution_report(
     operation: &str,
     phase: BuildPhaseV2,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     source_manifest: &SourceManifestV2,
-    receipt: &ApplicationBuildReceiptV3,
+    receipt: &ApplicationBuildReceiptV4,
     mut run: Run,
-) -> Result<BuildExecutionReportV3, BuildFailure> {
+) -> Result<BuildExecutionReportV4, BuildFailure> {
     let usage_after = usage_snapshot()?;
     run.work.sort_by(|left, right| left.role.cmp(&right.role));
     run.cache_observations
         .sort_by(|left, right| left.role.cmp(&right.role));
-    Ok(BuildExecutionReportV3 {
-        schema_version: APPLICATION_BUILD_REPORT_SCHEMA_V3.into(),
+    Ok(BuildExecutionReportV4 {
+        schema_version: APPLICATION_BUILD_REPORT_SCHEMA_V4.into(),
         report_id: report_identity(receipt),
         operation: operation.into(),
         phase,
@@ -1031,8 +1033,8 @@ fn execution_report(
 /// Logical sizes per artifact group: one Worker package, the host executable,
 /// the frontend output and the whole application.
 fn artifact_sizes(
-    plan: &ApplicationBuildPlanV3,
-    receipt: &ApplicationBuildReceiptV3,
+    plan: &ApplicationBuildPlanV4,
+    receipt: &ApplicationBuildReceiptV4,
 ) -> Vec<ArtifactSizeReportV2> {
     let active = Path::new(&plan.cache.active_staging_root);
     let mut groups: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
@@ -1086,7 +1088,7 @@ fn artifact_sizes(
         .collect()
 }
 
-fn report_identity(receipt: &ApplicationBuildReceiptV3) -> Sha256Digest {
+fn report_identity(receipt: &ApplicationBuildReceiptV4) -> Sha256Digest {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -1222,6 +1224,7 @@ fn is_build_environment_override(key: &str) -> bool {
             | "CARGO_BUILD_JOBS"
             | "CARGO_BUILD_TARGET"
             | "CARGO_INCREMENTAL"
+            | "PRISENA_PLUGIN_ID"
             | "RUSTFLAGS"
             | "RUSTDOCFLAGS"
             | "CARGO_ENCODED_RUSTFLAGS"
@@ -1247,7 +1250,7 @@ fn is_build_environment_override(key: &str) -> bool {
 
 fn archive_build_records(
     repository_root: &Path,
-    report: &BuildExecutionReportV3,
+    report: &BuildExecutionReportV4,
 ) -> Result<(), BuildFailure> {
     let receipts = repository_root.join(&report.plan.cache.receipts_root);
     let reports = repository_root
@@ -1276,7 +1279,7 @@ fn archive_build_records(
 
 fn create_cache_directories(
     repository_root: &Path,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     run: &mut Run,
     phase: BuildPhaseV2,
 ) -> Result<(), BuildFailure> {
@@ -1349,6 +1352,8 @@ mod tests {
     struct FakeExecutor {
         calls: Mutex<Vec<String>>,
         worker_features: Mutex<Vec<String>>,
+        worker_plugin: Mutex<Option<String>>,
+        worker_functions: Mutex<Option<Vec<String>>>,
         mutate_declaration: Option<fn(&mut WorkerPackageDeclarationV1)>,
         fail_admission: bool,
         wrong_architecture: Option<&'static str>,
@@ -1388,7 +1393,7 @@ mod tests {
     impl BuildExecutor for FakeExecutor {
         fn cargo_build(
             &self,
-            _repository_root: &Path,
+            repository_root: &Path,
             request: &CargoBuildRequest,
             trace: &mut BuildTrace,
         ) -> Result<(), BuildFailure> {
@@ -1400,6 +1405,17 @@ mod tests {
             ));
             if request.package == "prisena-default-worker" {
                 *self.worker_features.lock().unwrap() = request.features.clone();
+                *self.worker_plugin.lock().unwrap() = request.plugin_id.clone();
+                *self.worker_functions.lock().unwrap() = request.plugin_id.as_ref().map(|id| {
+                    prisena_format_plugin_host::plugin_source::read_plugin_source_catalog(
+                        repository_root,
+                    )
+                    .unwrap()
+                    .into_iter()
+                    .find(|plugin| &plugin.id == id)
+                    .unwrap()
+                    .functions
+                });
             }
             let directory = request
                 .target_directory
@@ -1451,6 +1467,7 @@ mod tests {
                 .filter_map(|feature| feature.strip_prefix("generate-"))
                 .collect::<BTreeSet<_>>();
             let query = features.iter().any(|feature| feature == "query");
+            let plugin_functions = self.worker_functions.lock().unwrap().clone();
             let mut format_ids = catalog
                 .formats
                 .iter()
@@ -1463,6 +1480,9 @@ mod tests {
                 .iter()
                 .filter(|function| {
                     formats.contains(function.owner_format_id.as_str())
+                        && plugin_functions
+                            .as_ref()
+                            .is_none_or(|functions| functions.contains(&function.function_id))
                         && match function.build_group {
                             prisena_format_plugin_contract::CoarseBuildGroupKind::Inspect => true,
                             prisena_format_plugin_contract::CoarseBuildGroupKind::Query => query,
@@ -1503,7 +1523,10 @@ mod tests {
                 function_catalog_sha256: managed_function_catalog_sha256(),
                 operation_catalog,
                 platform,
-                worker_group_id: "prisena.default-worker.v1".into(),
+                worker_group_id: self.worker_plugin.lock().unwrap().as_ref().map_or_else(
+                    || "prisena.default-worker.v1".to_owned(),
+                    |id| format!("prisena.plugin.{id}.v1"),
+                ),
                 format_ids,
                 provided_function_ids: provided,
                 compiled_private_roles,
@@ -1629,7 +1652,7 @@ mod tests {
         let (workspace, executor) = open(root.path(), FakeExecutor::default());
         let receipt = workspace.prepare(request()).unwrap();
         assert_eq!(receipt.phase, BuildPhaseV2::Prepared);
-        assert_eq!(receipt.schema_version, APPLICATION_BUILD_RECEIPT_SCHEMA_V3);
+        assert_eq!(receipt.schema_version, APPLICATION_BUILD_RECEIPT_SCHEMA_V4);
         let roles = receipt
             .artifacts
             .iter()
@@ -1665,7 +1688,7 @@ mod tests {
         let calls = executor.calls();
         assert!(calls.contains(&"cargo:frontend-catalog".to_owned()));
         assert!(calls.contains(&"run:frontend-catalog:check".to_owned()));
-        assert!(calls.contains(&"cargo:worker:prisena.default-worker.v1".to_owned()));
+        assert!(calls.contains(&"cargo:worker:prisena.plugin.parquet.v1".to_owned()));
         assert!(!calls.iter().any(|call| call == "cargo:host"));
         let active = active_root(&workspace);
         assert!(active.join("receipt.json").is_file());
@@ -1673,7 +1696,7 @@ mod tests {
             active
                 .join("format-plugins")
                 .join(platform_dir())
-                .join("packages/prisena-default-worker-v1/prisena-default-worker")
+                .join("packages/plugin-parquet/prisena-default-worker")
                 .is_file()
         );
         let plan = workspace.plan(request()).unwrap();
@@ -1684,7 +1707,7 @@ mod tests {
             .filter(|path| path.is_file())
             .collect::<Vec<_>>();
         assert_eq!(report_paths.len(), 1);
-        let report: BuildExecutionReportV3 =
+        let report: BuildExecutionReportV4 =
             serde_json::from_slice(&fs::read(&report_paths[0]).unwrap()).unwrap();
         assert_eq!(report.phase, BuildPhaseV2::Prepared);
         assert_eq!(report.operation, "prepare");
@@ -1693,7 +1716,7 @@ mod tests {
             report
                 .work
                 .iter()
-                .any(|work| work.role == "worker:prisena.default-worker.v1"
+                .any(|work| work.role == "worker:prisena.plugin.parquet.v1"
                     && work.state == BuildWorkStateV2::Built)
         );
         assert!(
@@ -1706,7 +1729,7 @@ mod tests {
             report
                 .cache_observations
                 .iter()
-                .any(|cache| cache.role == "worker:prisena.default-worker.v1"
+                .any(|cache| cache.role == "worker:prisena.plugin.parquet.v1"
                     && cache.state == BuildCacheStateV2::Created)
         );
         assert!(
@@ -1794,6 +1817,34 @@ mod tests {
             workspace.verify(request()).unwrap_err().code,
             BuildFailureCode::ReceiptMismatch
         );
+    }
+
+    #[test]
+    fn plugin_selection_stages_two_packages_and_removal_replaces_the_active_tree() {
+        let root = fixture_repository();
+        fs::write(root.path().join("build-configs/two-plugins.json"),
+            br#"{"schemaVersion":"prisena-build-selection-v2","formats":[],"plugins":["parquet","parquet-basic"],"query":true,"generate":["parquet"]}"#).unwrap();
+        let (workspace, _) = open(root.path(), FakeExecutor::default());
+        let mut two = request();
+        two.config_path = "build-configs/two-plugins.json".into();
+        let both = workspace.prepare(two.clone()).unwrap();
+        assert_eq!(workspace.verify(two.clone()).unwrap(), both);
+        let platform = active_root(&workspace)
+            .join("format-plugins")
+            .join(platform_dir());
+        let inventory: PluginInventoryV1 =
+            serde_json::from_slice(&fs::read(platform.join("inventory.json")).unwrap()).unwrap();
+        assert_eq!(inventory.packages.len(), 2);
+        assert!(
+            platform
+                .join("packages/plugin-parquet-basic/prisena-default-worker")
+                .is_file()
+        );
+        let single = workspace.prepare(request()).unwrap();
+        assert_eq!(workspace.verify(request()).unwrap(), single);
+        assert!(!platform.join("packages/plugin-parquet-basic").exists());
+        assert_ne!(single.plan_sha256, both.plan_sha256);
+        assert!(workspace.verify(two).is_err());
     }
 
     #[test]
@@ -1967,7 +2018,7 @@ mod tests {
         let (wrong_architecture, _) = open(
             root.path(),
             FakeExecutor {
-                wrong_architecture: Some("worker:prisena.default-worker.v1"),
+                wrong_architecture: Some("worker:prisena.plugin.parquet.v1"),
                 ..FakeExecutor::default()
             },
         );
@@ -2022,7 +2073,7 @@ mod tests {
             launch.executable,
             workspace.repository_root().join(&host[0].path)
         );
-        let stored: ApplicationBuildReceiptV3 = serde_json::from_slice(
+        let stored: ApplicationBuildReceiptV4 = serde_json::from_slice(
             &fs::read(
                 root.path()
                     .join(&plan.cache.development_root)
@@ -2077,7 +2128,7 @@ mod tests {
                 platform_dir()
             ),
             &format!(
-                "Contents/Resources/format-plugins/{}/packages/prisena-default-worker-v1/prisena-default-worker",
+                "Contents/Resources/format-plugins/{}/packages/plugin-parquet/prisena-default-worker",
                 platform_dir()
             ),
         ] {
@@ -2122,7 +2173,7 @@ mod tests {
                 .count(),
             1
         );
-        let stored: ApplicationBuildReceiptV3 = serde_json::from_slice(
+        let stored: ApplicationBuildReceiptV4 = serde_json::from_slice(
             &fs::read(
                 root.path()
                     .join(&plan.cache.application_root)
@@ -2173,7 +2224,7 @@ mod tests {
         let (again, executor) = open(root.path(), FakeExecutor::default());
         let second = again.build(request()).unwrap();
         assert!(!executor.calls().contains(&"bun:build:native".to_owned()));
-        let frontend = |receipt: &ApplicationBuildReceiptV3| {
+        let frontend = |receipt: &ApplicationBuildReceiptV4| {
             receipt
                 .artifacts
                 .iter()

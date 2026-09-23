@@ -67,7 +67,7 @@ mod paimon_source;
 #[cfg(feature = "format-parquet")]
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;
-#[cfg(feature = "format-parquet")]
+#[cfg(all(feature = "format-parquet", not(prisena_plugin_selected)))]
 use plugin_factories::primary_parquet as parquet_adapter;
 #[cfg(feature = "format-parquet")]
 mod parquet_source;
@@ -78,7 +78,7 @@ mod test_adapter;
 use std::sync::Arc;
 
 use adapter::{WorkerAssembly, assemble_worker};
-use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet, DEFAULT_WORKER_ID};
+use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
 use prisena_format_plugin_contract::{
     PlatformIdentity, WORKER_PACKAGE_DECLARATION_SCHEMA_V1, WorkerPackageDeclarationV1,
     grpc::valid_wire_id, managed_function_catalog_sha256, managed_startup_contract_identity_v1,
@@ -109,8 +109,24 @@ use iceberg_adapter::IcebergAdapter;
 use orc_adapter::OrcAdapter;
 #[cfg(feature = "format-paimon")]
 use paimon_adapter::PaimonAdapter;
-#[cfg(feature = "format-parquet")]
+#[cfg(all(feature = "format-parquet", not(prisena_plugin_selected)))]
 use parquet_adapter::ParquetAdapter;
+
+#[cfg(all(prisena_plugin_selected, not(feature = "format-parquet")))]
+compile_error!("A selected Parquet plugin requires its format-parquet implementation");
+
+fn compiled_plugin_id() -> Option<&'static str> {
+    option_env!("PRISENA_COMPILED_PLUGIN_ID")
+}
+
+fn compiled_worker_id() -> Result<&'static str, NativeWorkerError> {
+    #[cfg(feature = "format-parquet")]
+    if let Some(plugin_id) = compiled_plugin_id() {
+        return plugin_factories::provider(plugin_id)
+            .ok_or_else(|| NativeWorkerError::new("unknownCompiledPlugin", plugin_id));
+    }
+    Ok(catalog::DEFAULT_WORKER_ID)
+}
 #[cfg(feature = "lifecycle-test-adapter")]
 use test_adapter::LifecycleTestAdapter;
 
@@ -180,7 +196,7 @@ pub fn package_declaration() -> Result<WorkerPackageDeclarationV1, NativeWorkerE
         startup_contract: managed_startup_contract_identity_v1(&platform),
         function_catalog_sha256: managed_function_catalog_sha256(),
         platform,
-        worker_group_id: DEFAULT_WORKER_ID.into(),
+        worker_group_id: compiled_worker_id()?.into(),
         format_ids: catalog.format_ids().to_vec(),
         provided_function_ids: catalog.function_ids().to_vec(),
         compiled_private_roles: catalog.compiled_private_roles().to_vec(),
@@ -214,15 +230,26 @@ fn assemble_compiled_worker(
     platform: &PlatformIdentity,
 ) -> Result<WorkerAssembly, NativeWorkerError> {
     let compiled = CompiledFormatSet::current();
+    if compiled_plugin_id().is_some()
+        && (compiled.formats().collect::<Vec<_>>() != [catalog::FormatId::Parquet]
+            || compiled.has_lifecycle_test_adapter())
+    {
+        return Err(NativeWorkerError::new(
+            "invalidCompiledPluginTopology",
+            "plugin",
+        ));
+    }
     #[cfg(feature = "format-parquet")]
     let compiled = {
         let mut compiled = compiled;
         compiled.select_plugin_functions(
             catalog::FormatId::Parquet,
-            plugin_factories::functions("parquet").ok_or_else(|| CatalogError {
-                code: CatalogErrorCode::InvalidFeatureTopology,
-                subject: "parquet-plugin-functions".into(),
-            })?,
+            plugin_factories::functions(compiled_plugin_id().unwrap_or("parquet")).ok_or_else(
+                || CatalogError {
+                    code: CatalogErrorCode::InvalidFeatureTopology,
+                    subject: "parquet-plugin-functions".into(),
+                },
+            )?,
         );
         compiled
     };
@@ -262,11 +289,13 @@ fn assemble_compiled_worker(
             #[cfg(feature = "format-hudi")]
             Arc::new(HudiAdapter::new(Arc::clone(&admission))),
             #[cfg(feature = "format-parquet")]
-            plugin_factories::create("parquet", Arc::clone(&admission)).ok_or_else(|| {
-                CatalogError {
-                    code: CatalogErrorCode::InvalidFeatureTopology,
-                    subject: "parquet-plugin".into(),
-                }
+            plugin_factories::create(
+                compiled_plugin_id().unwrap_or("parquet"),
+                Arc::clone(&admission),
+            )
+            .ok_or_else(|| CatalogError {
+                code: CatalogErrorCode::InvalidFeatureTopology,
+                subject: "parquet-plugin".into(),
             })?,
             #[cfg(feature = "format-orc")]
             Arc::new(OrcAdapter::new(Arc::clone(&admission))),
@@ -289,6 +318,7 @@ fn assemble_compiled_worker(
 
 /// Builds the isolated production ORC adapter behind the common gRPC routing set.
 #[cfg(feature = "format-orc")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn orc_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -316,6 +346,7 @@ pub fn orc_adapter_runtime_for_tests(
 /// Builds the isolated production Paimon adapter behind the common gRPC
 /// routing set.
 #[cfg(feature = "format-paimon")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn paimon_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -343,6 +374,7 @@ pub fn paimon_adapter_runtime_for_tests(
 /// Builds the isolated production Iceberg adapter behind the common gRPC
 /// routing set.
 #[cfg(feature = "format-iceberg")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn iceberg_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -370,6 +402,7 @@ pub fn iceberg_adapter_runtime_for_tests(
 /// Builds the isolated production Delta adapter behind the common gRPC
 /// routing set.
 #[cfg(feature = "format-delta")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn delta_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -397,6 +430,7 @@ pub fn delta_adapter_runtime_for_tests(
 /// Builds the isolated production Hudi inspection adapter behind the common
 /// gRPC routing set.
 #[cfg(feature = "format-hudi")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn hudi_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -424,6 +458,7 @@ pub fn hudi_adapter_runtime_for_tests(
 /// Builds the isolated production Avro adapter behind the same routing set
 /// consumed by the gRPC runtime.
 #[cfg(feature = "format-avro")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn avro_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -451,6 +486,7 @@ pub fn avro_adapter_runtime_for_tests(
 /// Builds the isolated production CSV adapter behind the same routing set
 /// consumed by the gRPC runtime.
 #[cfg(feature = "format-csv")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn csv_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -478,6 +514,7 @@ pub fn csv_adapter_runtime_for_tests(
 /// Builds the grouped Parquet/CSV production adapters for public routing and
 /// epoch-loss integration tests.
 #[cfg(all(feature = "format-parquet", feature = "format-csv"))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -512,6 +549,7 @@ pub fn parquet_csv_adapter_runtime_for_tests(
     feature = "format-csv",
     feature = "format-avro"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -548,6 +586,7 @@ pub fn parquet_csv_avro_adapter_runtime_for_tests(
     feature = "format-avro",
     feature = "format-orc"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_orc_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -567,6 +606,7 @@ pub fn parquet_csv_avro_orc_adapter_runtime_for_tests(
     feature = "format-avro",
     feature = "format-orc"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 fn grouped_parquet_csv_avro_orc_runtime(
     platform: &PlatformIdentity,
 ) -> Result<
@@ -606,6 +646,7 @@ fn grouped_parquet_csv_avro_orc_runtime(
     feature = "format-orc",
     feature = "format-paimon"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_orc_paimon_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -646,6 +687,7 @@ pub fn parquet_csv_avro_orc_paimon_adapter_runtime_for_tests(
     feature = "format-paimon",
     feature = "format-iceberg"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_orc_paimon_iceberg_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -688,6 +730,7 @@ pub fn parquet_csv_avro_orc_paimon_iceberg_adapter_runtime_for_tests(
     feature = "format-iceberg",
     feature = "format-delta"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_orc_paimon_iceberg_delta_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -732,6 +775,7 @@ pub fn parquet_csv_avro_orc_paimon_iceberg_delta_adapter_runtime_for_tests(
     feature = "format-delta",
     feature = "format-hudi"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_for_tests(
     platform: &PlatformIdentity,
@@ -755,6 +799,7 @@ pub fn parquet_csv_avro_orc_paimon_iceberg_delta_hudi_adapter_runtime_for_tests(
     feature = "format-delta",
     feature = "format-hudi"
 ))]
+#[cfg(not(prisena_plugin_selected))]
 fn grouped_all_formats_runtime(
     platform: &PlatformIdentity,
 ) -> Result<
@@ -792,6 +837,7 @@ fn grouped_all_formats_runtime(
 /// Exact private lifecycle catalog used by integration tests that connect to
 /// the non-shipping default Worker binary.
 #[cfg(feature = "lifecycle-test-adapter")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn lifecycle_test_operation_catalog_for_tests(
     platform: &PlatformIdentity,
@@ -803,6 +849,7 @@ pub fn lifecycle_test_operation_catalog_for_tests(
 /// Builds the isolated production Parquet adapter behind the same routing set
 /// consumed by the gRPC runtime. This is test support only.
 #[cfg(feature = "format-parquet")]
+#[cfg(not(prisena_plugin_selected))]
 #[doc(hidden)]
 pub fn parquet_adapter_runtime_for_tests(
     platform: &PlatformIdentity,

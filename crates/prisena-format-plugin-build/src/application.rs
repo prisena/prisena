@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::model::{
-    ApplicationBuildPlanV3, BuildArtifactRoleV2, BuildArtifactV2, BuildFailure, BuildFailureCode,
+    ApplicationBuildPlanV4, BuildArtifactRoleV2, BuildArtifactV2, BuildFailure, BuildFailureCode,
     PlannedApplicationV2, PreparedFile, PreparedFileContent, PreparedTree,
 };
 use crate::plan::platform_directory;
@@ -28,7 +28,7 @@ pub(crate) struct AssembledApplication {
 
 pub(crate) fn assemble_application(
     repository_root: &Path,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     active_root: &Path,
     host_executable: &Path,
 ) -> Result<AssembledApplication, BuildFailure> {
@@ -90,7 +90,7 @@ pub(crate) fn assemble_application(
 
 fn render_bundle_tree(
     repository_root: &Path,
-    plan: &ApplicationBuildPlanV3,
+    plan: &ApplicationBuildPlanV4,
     active_root: &Path,
     host_executable: &Path,
 ) -> Result<PreparedTree, BuildFailure> {

@@ -70,11 +70,11 @@ describe("Workspace discovery native facade", () => {
         kind: "remote", connectionId: root.remote.connectionId,
         connectionRevision: root.remote.connectionRevision,
       });
-      expect(activation.overview.worker).toMatchObject({ workerGroupId: "prisena.default-worker.v1" });
+      expect(activation.overview.worker).toMatchObject({ workerGroupId: "prisena.plugin.parquet.v1" });
       expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
         request: {
           operationKey: `${format}.open.v1`, openRequestId: `open.mounted.${format}`,
-          workerGroupId: "prisena.default-worker.v1",
+          workerGroupId: "prisena.plugin.parquet.v1",
           selection: {
             kind: format === "paimon" ? "tableRoot" : "standaloneFile",
             rootId: root.rootId, entryId: entry.entryId,

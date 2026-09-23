@@ -32,6 +32,8 @@ pub struct BuildTrace {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CargoBuildRequest {
+    /// Frozen repository plugin selection, consumed only by the Worker build script.
+    pub plugin_id: Option<String>,
     pub role: String,
     pub package: String,
     pub executable: String,
@@ -123,6 +125,10 @@ impl BuildExecutor for NativeExecutor {
         trace: &mut BuildTrace,
     ) -> Result<(), BuildFailure> {
         let mut command = Command::new("cargo");
+        command.env_remove("PRISENA_PLUGIN_ID");
+        if let Some(plugin_id) = &request.plugin_id {
+            command.env("PRISENA_PLUGIN_ID", plugin_id);
+        }
         command.current_dir(repository_root).args([
             "build",
             "--locked",

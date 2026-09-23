@@ -27,35 +27,51 @@ function buildSelection() {
     throw new Error("Invalid PRISENA_BUILD_CONFIG document");
   }
   const raw = value as Record<string, unknown>;
-  if (Object.keys(raw).sort().join() !== "formats,generate,query,schemaVersion"
-    || raw.schemaVersion !== "prisena-build-selection-v1" || typeof raw.query !== "boolean") {
+  const v2 = raw.schemaVersion === "prisena-build-selection-v2";
+  if (Object.keys(raw).sort().join() !== (v2 ? "formats,generate,plugins,query,schemaVersion" : "formats,generate,query,schemaVersion")
+    || (!v2 && raw.schemaVersion !== "prisena-build-selection-v1") || typeof raw.query !== "boolean") {
     throw new Error("Invalid PRISENA_BUILD_CONFIG schema");
   }
   const formats = selectedIds(raw.formats, formatIds, "formats");
-  const generate = selectedIds(raw.generate, generateIds, "generate");
-  if (formats.length === 0 || generate.some((id) => !formats.includes(id))) {
-    throw new Error("Generate formats must be a subset of nonempty inspection formats");
+  if (v2 && formats.includes("parquet")) throw new Error("Parquet must be selected by plugin identity in V2");
+  const plugins = v2 ? selectedIds(raw.plugins, COMPLETE_PLUGIN_SOURCE_CATALOG.map(plugin => plugin.pluginId), "plugins")
+    : COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => plugin.legacyDefault && formats.includes(plugin.formatId)).map(plugin => plugin.pluginId);
+  const writers = v2 ? [
+    ...generateIds.filter(id => id !== "parquet"),
+    ...COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => (plugin.capabilities as readonly string[]).includes("generate")).map(plugin => plugin.pluginId),
+  ] : generateIds;
+  const generate = selectedIds(raw.generate, writers, "generate");
+  if ((formats.length === 0 && plugins.length === 0)
+    || generate.some(id => !formats.includes(id) && !plugins.includes(id))) {
+    throw new Error("Generate contributions must belong to a nonempty selected composition");
   }
-  return { formats, query: raw.query, generate };
+  return { formats, plugins, query: raw.query, generate };
 }
 
 const selection = buildSelection();
-const selectedFormats = new Set(selection.formats);
-const selectedGenerate = new Set(selection.generate);
+const selectedPlugins = COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => selection.plugins.includes(plugin.pluginId));
+const selectedFormats = new Set([...selection.formats, ...selectedPlugins.map(plugin => plugin.formatId)]);
+const selectedGenerate = new Set(selection.generate.filter(id => (generateIds as readonly string[]).includes(id)));
+for (const plugin of selectedPlugins) {
+  if (selection.generate.includes(plugin.pluginId)) selectedGenerate.add(plugin.formatId);
+}
 const buildConstants: Record<string, string> = {
-  __PRISENA_QUERY__: JSON.stringify(selection.query),
+  __PRISENA_QUERY__: JSON.stringify(selection.query && (
+    selection.formats.some(id => id !== "parquet")
+    || selectedPlugins.some(plugin => (plugin.capabilities as readonly string[]).includes("query"))
+  )),
 };
 for (const format of formatIds) {
   buildConstants[`__PRISENA_FORMAT_${format.toUpperCase()}__`] = JSON.stringify(selectedFormats.has(format));
-}
-for (const format of generateIds) {
   buildConstants[`__PRISENA_GENERATE_${format.toUpperCase()}__`] = JSON.stringify(selectedGenerate.has(format));
 }
-// The V1 format selection has one explicit same-named plugin mapping. Other
-// generated contributions stay compiled out until plugin selection admits them.
 for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
   const suffix = plugin.pluginId.toUpperCase().replaceAll("-", "_");
-  buildConstants[`__PRISENA_PLUGIN_${suffix}__`] = JSON.stringify(plugin.legacyDefault && selectedFormats.has(plugin.formatId));
+  const selected = selection.plugins.includes(plugin.pluginId);
+  buildConstants[`__PRISENA_PLUGIN_SELECTED_${suffix}__`] = JSON.stringify(selected);
+  buildConstants[`__PRISENA_PLUGIN_QUERY_${suffix}__`] = JSON.stringify(selected && selection.query
+    && (plugin.capabilities as readonly string[]).includes("query"));
+  buildConstants[`__PRISENA_PLUGIN_GENERATE_${suffix}__`] = JSON.stringify(selected && selection.generate.includes(plugin.pluginId));
 }
 
 export default defineConfig({

@@ -794,8 +794,8 @@ export const en = {
 
   "settings.workerJobs.policyApplied": "Worker policy revision {revision} is applied.",
   "settings.workerJobs.policyCatalogUnresolved": "Worker policy support is unresolved because no verified catalog is available. Saved values are retained, and dependent Worker dispatch stays unavailable.",
-  "settings.workerJobs.policyWorkerUnavailable": "Revision {revision} is saved and will apply when a verified Worker becomes ready.",
-  "settings.workerJobs.policyAcknowledgementPending": "Revision {revision} is saved but Worker acknowledgement is pending. The last applied revision is {appliedRevision}; new Worker dispatch waits for acknowledgement.",
+  "settings.workerJobs.policyWorkerUnavailable": "Revision {revision} is saved. Unavailable plugins will apply it when they become ready; plugins that acknowledged it can continue.",
+  "settings.workerJobs.policyAcknowledgementPending": "Revision {revision} is saved but some plugins have not acknowledged it. The oldest acknowledged revision is {appliedRevision}; each plugin admits new work after its own acknowledgement.",
   "settings.workerJobs.policyAcknowledgementTimedOut": "Revision {revision} is saved, but Worker acknowledgement timed out. The last applied revision is {appliedRevision}; reading Settings retries the acknowledgement.",
   "settings.workerJobs.policyRejected": "Revision {revision} is saved, but the verified Worker rejected that exact policy. New Worker dispatch remains blocked until the package and saved policy agree.",
   "settings.workerJobs.policyProtocolFailed": "Revision {revision} is saved, but the Worker policy channel failed validation. New Worker dispatch remains blocked until the Worker is repaired.",

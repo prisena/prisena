@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "id": "parquet-basic",
+  "targetKind": "parquetFile",
+  "frontend": {
+    "entry": "src/formats/frontend/parquetBasic.ts",
+    "moduleExport": "parquetBasicFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-parquet",
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
+      "factory": "ParquetAdapter"
+    },
+    "workerGroupId": "prisena.plugin.parquet-basic.v1"
+  },
+  "open": {
+    "order": 90,
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "hint": "app.parquetExtensions",
+    "picker": "file",
+    "apiMethod": "pickParquet",
+    "start": {
+      "label": "workspace.openFile",
+      "help": "workspace.openFileHelp"
+    }
+  },
+  "functions": [
+    "parquet.open",
+    "parquet.recognize"
+  ],
+  "formatId": "parquet",
+  "capabilities": [
+    "open"
+  ],
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v1",
+    "sha256": "834c547e67f73d46cd4dca576b24bb529dd63cdcb5298e1aa7299bf73d006393"
+  },
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetBasicCapabilities.ts",
+    "moduleExport": "parquetBasicCapabilities"
+  }
+}

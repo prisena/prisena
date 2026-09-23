@@ -115,7 +115,7 @@ fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, 
         },
         GeneratedFile {
             relative_path: BUILD_SELECTION_PATH.into(),
-            bytes: render_build_selection(&legacy)?.into_bytes(),
+            bytes: render_build_selection(&manifests)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: BUNDLED_FRONTENDS_PATH.into(),
@@ -195,11 +195,29 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         let suffix = typescript_constant_suffix(&plugin.id);
         writeln!(
             output,
-            "declare const __PRISENA_PLUGIN_{suffix}__: boolean;"
+            "declare const __PRISENA_PLUGIN_SELECTED_{suffix}__: boolean;"
         )?;
+        for (name, capability, fallback) in [
+            ("QUERY", PluginCapability::Query, "BUILD_QUERY"),
+            (
+                "GENERATE",
+                PluginCapability::Generate,
+                "BUILD_GENERATE_PARQUET",
+            ),
+        ] {
+            writeln!(
+                output,
+                "declare const __PRISENA_PLUGIN_{name}_{suffix}__: boolean;\nconst {name}_{index} = typeof __PRISENA_PLUGIN_{name}_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{name}_{suffix}__;",
+                if plugin.provides(capability) {
+                    fallback
+                } else {
+                    "false"
+                }
+            )?;
+        }
         writeln!(
             output,
-            "const selected{index} = typeof __PRISENA_PLUGIN_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_{suffix}__;",
+            "const selected{index} = typeof __PRISENA_PLUGIN_SELECTED_{suffix}__ === \"undefined\" ? {} : __PRISENA_PLUGIN_SELECTED_{suffix}__;",
             if plugin.id == plugin.format_id() {
                 "BUILD_FORMAT_PARQUET"
             } else {
@@ -227,10 +245,30 @@ fn render_plugin_frontends(manifests: &[PluginSourceManifest]) -> Result<String,
         output,
         "export const BUNDLED_PARQUET_PLUGINS: readonly CompiledParquetPlugin[] = Object.freeze(["
     )?;
-    for (index, _) in plugins.iter().enumerate() {
+    for (index, plugin) in plugins.iter().enumerate() {
+        let mut contributions = vec![format!("open: capabilities{index}.open")];
+        for (capability, name) in [
+            (PluginCapability::MetadataPreview, "metadataPreview"),
+            (PluginCapability::DataPreview, "dataPreview"),
+        ] {
+            if plugin.provides(capability) {
+                contributions.push(format!("{name}: capabilities{index}.{name}"));
+            }
+        }
+        for (capability, name, selected) in [
+            (PluginCapability::Query, "query", "QUERY"),
+            (PluginCapability::Generate, "generate", "GENERATE"),
+        ] {
+            if plugin.provides(capability) {
+                contributions.push(format!(
+                    "...({selected}_{index} ? {{ {name}: capabilities{index}.{name} }} : {{}})"
+                ));
+            }
+        }
         writeln!(
             output,
-            "  ...(selected{index} ? [defineParquetPlugin({{ ...declaration{index},\n    functionIds: declaration{index}.functionIds.filter(id => (!id.endsWith(\".query\") || BUILD_QUERY) && (!id.endsWith(\".generate\") || BUILD_GENERATE_PARQUET)),\n    capabilities: declaration{index}.capabilities.filter(name => (name !== \"query\" || BUILD_QUERY) && (name !== \"generate\" || BUILD_GENERATE_PARQUET)),\n  }}, frontend{index}, capabilities{index})] : []),"
+            "  ...(selected{index} ? [defineParquetPlugin({{ ...declaration{index},\n    functionIds: declaration{index}.functionIds.filter(id => (!id.endsWith(\".query\") || QUERY_{index}) && (!id.endsWith(\".generate\") || GENERATE_{index})),\n    capabilities: declaration{index}.capabilities.filter(name => (name !== \"query\" || QUERY_{index}) && (name !== \"generate\" || GENERATE_{index})),\n  }}, frontend{index}, {{ {} }})] : []),",
+            contributions.join(", ")
         )?;
     }
     writeln!(output, "]);\n")?;
@@ -258,9 +296,21 @@ fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, B
         let path = entry
             .strip_prefix("crates/prisena-default-worker/src/")
             .ok_or("invalid native source")?;
+        let selection = plugins
+            .iter()
+            .filter(|plugin| {
+                plugin
+                    .native
+                    .adapter
+                    .as_ref()
+                    .is_some_and(|adapter| adapter.entry == *entry)
+            })
+            .map(|plugin| format!("prisena_plugin = \"{}\"", plugin.id))
+            .collect::<Vec<_>>()
+            .join(", ");
         writeln!(
             output,
-            "#[path = \"{path}\"]\npub(crate) mod implementation_{index};"
+            "#[cfg(any(not(prisena_plugin_selected), {selection}))]\n#[path = \"{path}\"]\npub(crate) mod implementation_{index};"
         )?;
     }
     let primary = plugins
@@ -274,7 +324,7 @@ fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, B
         .ok_or("missing native adapter")?;
     writeln!(
         output,
-        "pub(crate) use implementation_{} as primary_parquet;",
+        "#[cfg(not(prisena_plugin_selected))]\npub(crate) use implementation_{} as primary_parquet;",
         modules[primary_adapter.entry.as_str()]
     )?;
     writeln!(
@@ -289,7 +339,8 @@ fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, B
             .ok_or("missing native adapter")?;
         writeln!(
             output,
-            "        \"{}\" => Some(std::sync::Arc::new(implementation_{}::{}::new(admission))),",
+            "        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = \"{}\"))]\n        \"{}\" => Some(std::sync::Arc::new(implementation_{}::{}::new(admission))),",
+            plugin.id,
             plugin.id,
             modules[adapter.entry.as_str()],
             adapter.factory
@@ -300,12 +351,31 @@ fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, B
         output,
         "pub(crate) fn functions(plugin_id: &str) -> Option<&'static [&'static str]> {{\n    match plugin_id {{"
     )?;
-    for plugin in plugins {
+    for plugin in &plugins {
         writeln!(
             output,
-            "        \"{}\" => Some(&{}),",
+            "        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = \"{}\"))]\n        \"{}\" => Some(&{}),",
+            plugin.id,
             plugin.id,
             serde_json::to_string(&plugin.functions)?
+        )?;
+    }
+    writeln!(output, "        _ => None,\n    }}\n}}")?;
+    writeln!(
+        output,
+        "pub(crate) fn provider(plugin_id: &str) -> Option<&'static str> {{\n    match plugin_id {{"
+    )?;
+    for plugin in &plugins {
+        writeln!(
+            output,
+            "        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = \"{}\"))]\n        \"{}\" => Some(\"{}\"),",
+            plugin.id,
+            plugin.id,
+            plugin
+                .native
+                .worker_group_id
+                .as_deref()
+                .ok_or("missing provider")?
         )?;
     }
     writeln!(output, "        _ => None,\n    }}\n}}")?;
@@ -474,7 +544,13 @@ fn render_frontend_constants(
     Ok(output)
 }
 
-fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+fn render_build_selection(all: &[PluginSourceManifest]) -> Result<String, Box<dyn Error>> {
+    let manifests = all
+        .iter()
+        .filter(|manifest| manifest.id == manifest.format_id())
+        .cloned()
+        .collect::<Vec<_>>();
+    let manifests = &manifests;
     let mut output = String::new();
     let catalog = managed_function_catalog_v1();
     // Stable build constants describe the compiled vocabulary. A source that
@@ -512,6 +588,13 @@ fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, 
         )?;
     }
     writeln!(output, "declare const __PRISENA_QUERY__: boolean;")?;
+    for plugin in all.iter().filter(|plugin| plugin.is_complete_plugin()) {
+        writeln!(
+            output,
+            "declare const __PRISENA_PLUGIN_SELECTED_{}__: boolean;",
+            typescript_constant_suffix(&plugin.id)
+        )?;
+    }
     writeln!(output)?;
     for manifest in manifests {
         let suffix = typescript_constant_suffix(&manifest.id);
@@ -529,7 +612,9 @@ fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, 
         writeln!(
             output,
             "export const BUILD_GENERATE_{suffix} = {} && (typeof __PRISENA_GENERATE_{suffix}__ === \"undefined\" ? true : __PRISENA_GENERATE_{suffix}__);",
-            manifest.native.generate_feature.is_some()
+            all.iter()
+                .any(|source| source.format_id() == manifest.format_id()
+                    && source.native.generate_feature.is_some())
         )?;
     }
     writeln!(output)?;
@@ -611,6 +696,24 @@ fn render_build_selection(manifests: &[PluginSourceManifest]) -> Result<String, 
         "  return (BUILT_INSPECTION_FORMATS as readonly string[]).includes(value);"
     )?;
     writeln!(output, "}}")?;
+    writeln!(
+        output,
+        "export const BUILT_PLUGIN_IDS: readonly string[] = Object.freeze(["
+    )?;
+    for plugin in all.iter().filter(|plugin| plugin.is_complete_plugin()) {
+        let suffix = typescript_constant_suffix(&plugin.id);
+        let fallback = if plugin.id == plugin.format_id() {
+            "BUILD_FORMAT_PARQUET"
+        } else {
+            "false"
+        };
+        writeln!(
+            output,
+            "  ...((typeof __PRISENA_PLUGIN_SELECTED_{suffix}__ === \"undefined\" ? {fallback} : __PRISENA_PLUGIN_SELECTED_{suffix}__) ? [\"{}\"] : []),",
+            plugin.id
+        )?;
+    }
+    writeln!(output, "]);")?;
     Ok(output)
 }
 
@@ -952,6 +1055,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plugin_selection_and_capability_flags_have_disjoint_namespaces() {
+        let mut sources = load_plugin_source_manifests(&repository_root()).unwrap();
+        let primary = sources
+            .iter()
+            .find(|plugin| plugin.id == "parquet")
+            .unwrap()
+            .clone();
+        for (index, suffix) in ["query", "generate"].iter().enumerate() {
+            let mut plugin = primary.clone();
+            plugin.id = format!("parquet-{suffix}");
+            plugin.native.worker_group_id = Some(format!("test.parquet.{suffix}"));
+            plugin.open.order = 200 + index as u16;
+            sources.push(plugin);
+        }
+        validate_plugin_source_manifests(&repository_root(), &sources).unwrap();
+        let output = render_plugin_frontends(&sources).unwrap();
+        let declarations = output
+            .lines()
+            .filter_map(|line| line.strip_prefix("declare const "))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            declarations.iter().collect::<BTreeSet<_>>().len(),
+            declarations.len()
+        );
+        assert!(output.contains("__PRISENA_PLUGIN_SELECTED_PARQUET_QUERY__"));
+        assert!(output.contains("__PRISENA_PLUGIN_QUERY_PARQUET__"));
+        assert!(output.contains("__PRISENA_PLUGIN_SELECTED_PARQUET_GENERATE__"));
+        assert!(output.contains("__PRISENA_PLUGIN_GENERATE_PARQUET__"));
+    }
+
+    #[test]
     fn open_only_source_generates_typed_capabilities_and_a_false_writer_constant() {
         let mut manifests = load_plugin_source_manifests(&repository_root()).unwrap();
         let parquet = manifests
@@ -1145,7 +1279,14 @@ mod tests {
     fn source_manifests_are_closed_and_match_the_managed_catalog() {
         let manifests = load_plugin_source_manifests(&repository_root()).unwrap();
         validate_plugin_source_manifests(&repository_root(), &manifests).unwrap();
-        assert_eq!(manifests.len(), 8);
+        assert_eq!(
+            manifests
+                .iter()
+                .map(PluginSourceManifest::format_id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            8
+        );
         assert_eq!(
             manifests
                 .iter()

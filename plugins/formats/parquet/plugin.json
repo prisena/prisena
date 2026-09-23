@@ -18,7 +18,7 @@
       "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
       "factory": "ParquetAdapter"
     },
-    "workerGroupId": "prisena.default-worker.v1"
+    "workerGroupId": "prisena.plugin.parquet.v1"
   },
   "open": {
     "order": 10,

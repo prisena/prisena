@@ -366,6 +366,8 @@ struct WorkerRegistryState {
 struct RegisteredWorker {
     binding: WorkerPresentationBinding,
     connection: Arc<WorkerConnection>,
+    applied_policy_revision: Option<u64>,
+    policy_constraint: Option<WorkerJobPolicyConstraint>,
 }
 
 impl Default for WorkerRegistryState {
@@ -413,10 +415,25 @@ impl FormatWorkerRegistry {
             ));
         }
         let binding = WorkerPresentationBinding {
-            worker_group_id: worker_group_id.clone(),
+            worker_group_id,
             entry_reference,
             epoch_reference,
         };
+        let handshake_connection = Arc::clone(&connection);
+        self.register_with_policy_acknowledgement(binding, connection, |revision, settings| {
+            handshake_connection
+                .apply_worker_job_settings(revision, settings)
+                .map(|_| ())
+        })
+    }
+
+    fn register_with_policy_acknowledgement(
+        &self,
+        binding: WorkerPresentationBinding,
+        connection: Arc<WorkerConnection>,
+        acknowledge: impl Fn(u64, WorkerJobSettingsV1) -> Result<(), WorkerConnectionError>,
+    ) -> Result<(), SelectedHostError> {
+        let worker_group_id = binding.worker_group_id.clone();
         let declarations = connection
             .operation_declarations()
             .cloned()
@@ -428,7 +445,52 @@ impl FormatWorkerRegistry {
                 "worker-catalog",
             ));
         }
-        let mut state = lock(&self.state)?;
+        // Never hold the application registry while awaiting a plugin's RPC.
+        // A new epoch must acknowledge the latest committed policy before it
+        // becomes routable; concurrent changes restart only this handshake.
+        let mut state = loop {
+            let state = lock(&self.state)?;
+            if let Some(existing) = state.workers.get(&worker_group_id) {
+                if Arc::ptr_eq(&existing.connection, &connection) {
+                    return if existing.binding == binding {
+                        Ok(())
+                    } else {
+                        Err(SelectedHostError::new(
+                            SelectedHostErrorCode::RequestConflict,
+                            "worker-epoch-binding",
+                        ))
+                    };
+                }
+                if existing.connection.is_live() {
+                    return Err(SelectedHostError::new(
+                        SelectedHostErrorCode::DuplicateWorker,
+                        "worker-group",
+                    ));
+                }
+            }
+            let revision = state.policy_revision;
+            let settings = state.policy_settings;
+            drop(state);
+            let acknowledgement = acknowledge(revision, settings);
+            let state = lock(&self.state)?;
+            // A concurrent registration can already have acknowledged a newer
+            // revision. Do not report that obsolete RPC's rejection as failure
+            // of this accepted operation; recheck the current binding instead.
+            if state.policy_revision != revision || state.policy_settings != settings {
+                if connection.is_live() {
+                    continue;
+                }
+                return Err(acknowledgement
+                    .err()
+                    .unwrap_or(WorkerConnectionError::WorkerLost)
+                    .into());
+            }
+            acknowledgement.map_err(SelectedHostError::from)?;
+            if !connection.is_live() {
+                return Err(WorkerConnectionError::WorkerLost.into());
+            }
+            break state;
+        };
         if let Some(existing) = state.workers.get(&worker_group_id) {
             if Arc::ptr_eq(&existing.connection, &connection) {
                 return if existing.binding == binding {
@@ -467,11 +529,6 @@ impl FormatWorkerRegistry {
                 "inspection-owner",
             ));
         }
-        let existing_workers_are_current = state.workers.is_empty()
-            || state.applied_policy_revision == Some(state.policy_revision);
-        connection
-            .apply_worker_job_settings(state.policy_revision, state.policy_settings)
-            .map_err(SelectedHostError::from)?;
         for declaration in declarations {
             state.operations.insert(
                 (worker_group_id.clone(), declaration.operation_key.clone()),
@@ -489,17 +546,17 @@ impl FormatWorkerRegistry {
                 .or_default()
                 .insert(worker_group_id.clone());
         }
+        let applied_policy_revision = Some(state.policy_revision);
         state.workers.insert(
             worker_group_id,
             RegisteredWorker {
                 binding,
                 connection,
+                applied_policy_revision,
+                policy_constraint: None,
             },
         );
-        if existing_workers_are_current {
-            state.applied_policy_revision = Some(state.policy_revision);
-            state.policy_constraint = None;
-        }
+        refresh_worker_policy_summary(&mut state);
         Ok(())
     }
 
@@ -528,44 +585,63 @@ impl FormatWorkerRegistry {
                 state.policy_constraint = Some(WorkerJobPolicyConstraint::WorkerUnavailable);
                 return Ok(());
             }
-            state.policy_constraint = Some(WorkerJobPolicyConstraint::AcknowledgementPending);
+            for worker in state.workers.values_mut() {
+                worker.policy_constraint = Some(WorkerJobPolicyConstraint::AcknowledgementPending);
+            }
+            refresh_worker_policy_summary(&mut state);
             state
                 .workers
-                .values()
-                .map(|worker| Arc::clone(&worker.connection))
+                .iter()
+                .map(|(id, worker)| (id.clone(), Arc::clone(&worker.connection)))
                 .collect::<Vec<_>>()
         };
-        for worker in workers {
-            if let Err(error) = worker.apply_worker_job_settings(document_revision, settings) {
-                if let Ok(mut state) = self.state.lock()
-                    && state.policy_revision == document_revision
-                    && state.policy_settings == settings
-                {
-                    state.policy_constraint = Some(match error {
-                        WorkerConnectionError::ControlTimeout => {
-                            WorkerJobPolicyConstraint::AcknowledgementTimedOut
+        // Independent control handshakes let a healthy plugin become usable
+        // without waiting for another plugin's timeout or failed connection.
+        let results = std::thread::scope(|scope| {
+            let pending = workers
+                .into_iter()
+                .map(|(id, connection)| {
+                    scope.spawn(move || {
+                        let outcome = connection
+                            .apply_worker_job_settings(document_revision, settings)
+                            .map(|_| ());
+                        let mut state = lock(&self.state)?;
+                        if state.policy_revision == document_revision
+                            && state.policy_settings == settings
+                        {
+                            if let Some(worker) = state.workers.get_mut(&id)
+                                && Arc::ptr_eq(&worker.connection, &connection)
+                            {
+                                match outcome {
+                                    Ok(()) => {
+                                        worker.applied_policy_revision = Some(document_revision);
+                                        worker.policy_constraint = None;
+                                    }
+                                    Err(error) => {
+                                        worker.policy_constraint =
+                                            Some(worker_policy_failure(error))
+                                    }
+                                }
+                            }
+                            refresh_worker_policy_summary(&mut state);
                         }
-                        WorkerConnectionError::WorkerLost => {
-                            WorkerJobPolicyConstraint::WorkerUnavailable
-                        }
-                        WorkerConnectionError::Conflict
-                        | WorkerConnectionError::InvalidRequest
-                        | WorkerConnectionError::FailedPrecondition
-                        | WorkerConnectionError::CapacityExceeded => {
-                            WorkerJobPolicyConstraint::PolicyRejected
-                        }
-                        _ => WorkerJobPolicyConstraint::WorkerProtocolFailed,
-                    });
-                }
-                return Err(error.into());
-            }
-        }
-        let mut state = lock(&self.state)?;
-        if state.policy_revision == document_revision && state.policy_settings == settings {
-            state.applied_policy_revision = Some(document_revision);
-            state.policy_constraint = None;
-        }
-        Ok(())
+                        outcome.map_err(SelectedHostError::from)
+                    })
+                })
+                .collect::<Vec<_>>();
+            pending
+                .into_iter()
+                .map(|pending| {
+                    pending.join().unwrap_or_else(|_| {
+                        Err(SelectedHostError::new(
+                            SelectedHostErrorCode::WorkerFailure,
+                            "worker-policy-handshake",
+                        ))
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        results.into_iter().collect()
     }
 
     pub fn worker_policy_status(&self) -> Result<WorkerPolicyStatus, SelectedHostError> {
@@ -596,12 +672,6 @@ impl FormatWorkerRegistry {
 
     fn route(&self, operation_key: &str) -> Result<RoutedOperation, SelectedHostError> {
         let state = lock(&self.state)?;
-        if state.applied_policy_revision != Some(state.policy_revision) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "worker-job-policy-pending",
-            ));
-        }
         let mut routes = state
             .operations
             .values()
@@ -616,6 +686,7 @@ impl FormatWorkerRegistry {
             ));
         }
         if route.connection.is_live() {
+            ensure_worker_policy(&state, &route)?;
             Ok(route)
         } else {
             Err(SelectedHostError::new(
@@ -630,12 +701,6 @@ impl FormatWorkerRegistry {
         selection: &ProviderOperation,
     ) -> Result<RoutedOperation, SelectedHostError> {
         let state = lock(&self.state)?;
-        if state.applied_policy_revision != Some(state.policy_revision) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "worker-job-policy-pending",
-            ));
-        }
         let route = state
             .operations
             .get(&(
@@ -660,6 +725,7 @@ impl FormatWorkerRegistry {
                 "worker",
             ));
         }
+        ensure_worker_policy(&state, route)?;
         Ok(route.clone())
     }
 
@@ -698,12 +764,6 @@ impl FormatWorkerRegistry {
         operation_key: &str,
     ) -> Result<RoutedOperation, SelectedHostError> {
         let state = lock(&self.state)?;
-        if state.applied_policy_revision != Some(state.policy_revision) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "worker-job-policy-pending",
-            ));
-        }
         let route = state
             .operations
             .get(&(
@@ -719,6 +779,7 @@ impl FormatWorkerRegistry {
                 "session-epoch",
             ));
         }
+        ensure_worker_policy(&state, route)?;
         Ok(route.clone())
     }
 
@@ -764,12 +825,6 @@ impl FormatWorkerRegistry {
         function_id: &str,
     ) -> Result<RoutedOperation, SelectedHostError> {
         let state = lock(&self.state)?;
-        if state.applied_policy_revision != Some(state.policy_revision) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "worker-job-policy-pending",
-            ));
-        }
         let mut routes = state.operations.values().filter(|route| {
             route.worker.worker_group_id == session_route.worker.worker_group_id
                 && route.declaration.function_id == function_id
@@ -797,6 +852,7 @@ impl FormatWorkerRegistry {
             ));
         }
         if route.connection.is_live() {
+            ensure_worker_policy(&state, &route)?;
             Ok(route)
         } else {
             Err(SelectedHostError::new(
@@ -805,6 +861,59 @@ impl FormatWorkerRegistry {
             ))
         }
     }
+}
+
+fn worker_policy_failure(error: WorkerConnectionError) -> WorkerJobPolicyConstraint {
+    match error {
+        WorkerConnectionError::ControlTimeout => WorkerJobPolicyConstraint::AcknowledgementTimedOut,
+        WorkerConnectionError::WorkerLost => WorkerJobPolicyConstraint::WorkerUnavailable,
+        WorkerConnectionError::Conflict
+        | WorkerConnectionError::InvalidRequest
+        | WorkerConnectionError::FailedPrecondition
+        | WorkerConnectionError::CapacityExceeded => WorkerJobPolicyConstraint::PolicyRejected,
+        _ => WorkerJobPolicyConstraint::WorkerProtocolFailed,
+    }
+}
+
+fn ensure_worker_policy(
+    state: &WorkerRegistryState,
+    route: &RoutedOperation,
+) -> Result<(), SelectedHostError> {
+    if state
+        .workers
+        .get(&route.worker.worker_group_id)
+        .is_some_and(|worker| {
+            worker.binding == route.worker
+                && Arc::ptr_eq(&worker.connection, &route.connection)
+                && worker.applied_policy_revision == Some(state.policy_revision)
+        })
+    {
+        Ok(())
+    } else {
+        Err(SelectedHostError::new(
+            SelectedHostErrorCode::InvalidState,
+            "worker-job-policy-pending",
+        ))
+    }
+}
+
+/// Summary for Settings presentation only. Operation admission uses its
+/// producer's acknowledgement, never this aggregate status.
+fn refresh_worker_policy_summary(state: &mut WorkerRegistryState) {
+    state.applied_policy_revision = state
+        .workers
+        .values()
+        .map(|worker| worker.applied_policy_revision)
+        .min()
+        .flatten();
+    state.policy_constraint = if state.workers.is_empty() {
+        Some(WorkerJobPolicyConstraint::WorkerUnavailable)
+    } else {
+        state
+            .workers
+            .values()
+            .find_map(|worker| worker.policy_constraint)
+    };
 }
 
 #[derive(Default)]
@@ -5779,6 +5888,51 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_registration_adopts_a_newer_ack_instead_of_failing_the_old_request() {
+        let registry = FormatWorkerRegistry::default();
+        registry
+            .apply_worker_job_settings(6, WorkerJobSettingsV1::default())
+            .unwrap();
+        let (worker, runtime) = connected_worker("worker-policy-interleave", 1);
+        let binding = WorkerPresentationBinding {
+            worker_group_id: "test.parquet.worker".into(),
+            entry_reference: "entry-policy-interleave".into(),
+            epoch_reference: "epoch-policy-interleave".into(),
+        };
+        let first = AtomicBool::new(true);
+        registry
+            .register_with_policy_acknowledgement(
+                binding.clone(),
+                Arc::clone(&worker),
+                |revision, settings| {
+                    assert!(first.swap(false, Ordering::SeqCst));
+                    assert_eq!(revision, 6);
+                    // R1 pauses after reading revision 6. A commit and R2 then finish
+                    // revision 7 on the exact same cold-start connection.
+                    registry.apply_worker_job_settings(7, settings).unwrap();
+                    registry
+                        .register_connection(
+                            binding.worker_group_id.clone(),
+                            binding.entry_reference.clone(),
+                            binding.epoch_reference.clone(),
+                            Arc::clone(&worker),
+                        )
+                        .unwrap();
+                    worker
+                        .apply_worker_job_settings(revision, settings)
+                        .map(|_| ())
+                },
+            )
+            .unwrap();
+        let status = registry.worker_policy_status().unwrap();
+        assert_eq!(status.applied_revision, Some(7));
+        assert_eq!(status.constraint, None);
+        assert!(registry.route("lifecycle.open").is_ok());
+        worker.shutdown().unwrap();
+        runtime.join().unwrap().unwrap();
+    }
+
+    #[test]
     fn worker_presentation_references_are_distinct_from_wire_ids() {
         let epoch = "worker-entry-0123456789abcdef0123456789abcdef:epoch-1";
         assert!(valid_worker_reference(epoch));
@@ -5830,8 +5984,8 @@ mod tests {
                     frozen_policy()
                 )
                 .unwrap_err()
-                .subject,
-            "worker-job-policy-pending"
+                .code,
+            SelectedHostErrorCode::UnknownOperation
         );
 
         let (worker, runtime) = connected_worker("worker-cold-open", 1);
@@ -6895,6 +7049,38 @@ mod tests {
         assert_ne!(query_jobs[0], query_jobs[1]);
         let first_run = workbench.delivered_query_run(&query_jobs[0]).unwrap();
         first.abort();
+        assert!(
+            registry
+                .apply_worker_job_settings(7, WorkerJobSettingsV1::default())
+                .is_err()
+        );
+        assert!(
+            registry
+                .worker_policy_status()
+                .unwrap()
+                .constraint
+                .is_some()
+        );
+        // B acknowledges independently even though A cannot receive the new revision.
+        let continued = workbench
+            .submit_session_query(
+                "parquet.query",
+                &second_attachment.session_handle,
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                FrozenHostJobPolicy::new(
+                    7,
+                    WorkerJobSettingsV1::default(),
+                    WorkerOpenReadPolicyV1::default(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let continued_job = continued.job_id.unwrap();
+        let continued_reference = wait_for_result(&workbench, &continued_job);
+        workbench.fetch_result(&continued_job).unwrap().unwrap();
+        workbench
+            .accept_decoded_result(&continued_job, continued_reference)
+            .unwrap();
         workbench
             .begin_reopen(&first_attachment.session_handle, "reopen-first")
             .unwrap();

@@ -404,13 +404,21 @@ function canonicalProjectedFunction(
       `${module.descriptor.targetKind} returned an invalid required function`,
     );
   }
-  if (!module.descriptor.functionIds.includes(projected.functionId)) {
+  const live = capabilities.capability(projected.functionId).callability;
+  // A complete plugin may omit an optional capability while its shared File
+  // renderer still asks whether that route is available. Keep the route as a
+  // non-requestable address; it must never become a native Function call.
+  const optionalMissing = module.descriptor.pluginId !== undefined
+    && FORMAT_FUNCTION_CATALOG.get(projected.functionId)?.owner === module.descriptor.targetKind
+    && live.state === "unavailable"
+    && live.reason === "notDeclared"
+    && live.code === "pluginCapabilityNotProvided";
+  if (!module.descriptor.functionIds.includes(projected.functionId) && !optionalMissing) {
     throw new FormatFrontendError(
       "undeclaredProjectedFunction",
       `${module.descriptor.targetKind} projected undeclared function ${projected.functionId}`,
     );
   }
-  const live = capabilities.capability(projected.functionId).callability;
   if (projected.callability !== live) {
     throw new FormatFrontendError(
       "projectionCallabilityMismatch",

@@ -10,10 +10,10 @@ use serde::Serialize;
 
 use crate::identity::sha256;
 use crate::model::{
-    APPLICATION_BUILD_PLAN_SCHEMA_V3, ApplicationBuildPlanV3, BUILD_SELECTION_SCHEMA_V1,
-    BuildCacheLayoutV2, BuildFailure, BuildFailureCode, BuildInputIdentitiesV3, BuildRequest,
-    BuildSelectionV1, PlannedApplicationV2, PlannedFrontendContractV2, PlannedFrontendV2,
-    PlannedHostV2, PlannedWorkerV2,
+    APPLICATION_BUILD_PLAN_SCHEMA_V4, ApplicationBuildPlanV4, BUILD_SELECTION_SCHEMA_V1,
+    BUILD_SELECTION_SCHEMA_V2, BuildCacheLayoutV2, BuildFailure, BuildFailureCode,
+    BuildInputIdentitiesV4, BuildRequest, BuildSelection, PlannedApplicationV2,
+    PlannedFrontendContractV2, PlannedFrontendV2, PlannedHostV2, PlannedWorkerV2,
 };
 
 /// Fixed host and package shape; public Worker capabilities are selected by
@@ -108,14 +108,26 @@ pub(crate) struct ApplicationIdentityInputs {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PluginBuildSource {
+    pub plugin_id: String,
+    pub provider_id: String,
+    pub format_id: String,
+    pub functions: Vec<String>,
+    pub inspection_feature: String,
+    pub query_feature: Option<String>,
+    pub generate_feature: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PlanInputs {
+    pub plugins: std::collections::BTreeMap<String, PluginBuildSource>,
     pub source_functions: std::collections::BTreeMap<String, Vec<String>>,
     pub cargo_lock_sha256: Sha256Digest,
     pub rust_toolchain_sha256: Sha256Digest,
     pub bun_lock_sha256: Sha256Digest,
     pub package_json_sha256: Sha256Digest,
     pub build_config_sha256: Sha256Digest,
-    pub selection: BuildSelectionV1,
+    pub selection: BuildSelection,
     pub package_manager: String,
     pub application: ApplicationIdentityInputs,
 }
@@ -123,128 +135,14 @@ pub(crate) struct PlanInputs {
 pub(crate) fn resolve_build_plan(
     request: BuildRequest,
     inputs: &PlanInputs,
-) -> Result<ApplicationBuildPlanV3, BuildFailure> {
+) -> Result<ApplicationBuildPlanV4, BuildFailure> {
     validate_platform(&request.platform)?;
     let catalog = managed_function_catalog_v1();
     HostCatalog::managed()
         .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidCatalog, "managed-catalog"))?;
 
-    let selection = validate_selection(&inputs.selection, &catalog)?;
-    let catalog_format_ids = catalog
-        .formats
-        .iter()
-        .map(|format| format.format_id.as_str())
-        .collect::<BTreeSet<_>>();
-    let format_ids = selection.formats.clone();
-    let selected_formats = format_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    let selected_generate = selection
-        .generate
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    if selected_generate.iter().any(|format| {
-        inputs
-            .source_functions
-            .get(*format)
-            .is_none_or(|functions| !functions.contains(&format!("{format}.generate")))
-    }) {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidArguments,
-            "config-writer-not-provided",
-        ));
-    }
-    if selected_formats
-        .iter()
-        .any(|format| !catalog_format_ids.contains(format))
-    {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidArguments,
-            "config-format",
-        ));
-    }
-    let selected_functions = catalog
-        .functions
-        .iter()
-        .filter(|function| {
-            selected_formats.contains(function.owner_format_id.as_str())
-                && inputs
-                    .source_functions
-                    .get(&function.owner_format_id)
-                    .is_some_and(|functions| functions.contains(&function.function_id))
-                && match function.build_group {
-                    CoarseBuildGroupKind::Inspect => true,
-                    CoarseBuildGroupKind::Query => selection.query,
-                    CoarseBuildGroupKind::Generate => {
-                        selected_generate.contains(function.owner_format_id.as_str())
-                    }
-                }
-        })
-        .collect::<Vec<_>>();
-    let mut function_ids = selected_functions
-        .iter()
-        .map(|function| function.function_id.clone())
-        .collect::<Vec<_>>();
-    function_ids.sort();
-    function_ids.dedup();
-    if function_ids.len() != selected_functions.len() {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidCatalog,
-            "duplicate-function",
-        ));
-    }
-    let provided = function_ids
-        .iter()
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-    if selected_functions.iter().any(|function| {
-        function
-            .requires
-            .iter()
-            .any(|required| !provided.contains(required.as_str()))
-    }) {
-        return Err(BuildFailure::new(
-            BuildFailureCode::InvalidArguments,
-            "config-function-closure",
-        ));
-    }
-    let build_groups = selected_functions
-        .iter()
-        .map(|function| CoarseBuildGroup {
-            format_id: function.owner_format_id.clone(),
-            kind: function.build_group,
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let mut frontend_contracts = catalog
-        .formats
-        .iter()
-        .filter(|format| selected_formats.contains(format.format_id.as_str()))
-        .map(|format| PlannedFrontendContractV2 {
-            format_id: format.format_id.clone(),
-            frontend_contract_sha256: format.frontend_contract_sha256.clone(),
-        })
-        .collect::<Vec<_>>();
-    frontend_contracts.sort_by(|left, right| left.format_id.cmp(&right.format_id));
-
-    let workers = vec![PlannedWorkerV2 {
-        worker_group_id: DEFAULT_WORKER_GROUP_ID.into(),
-        package_id: DEFAULT_WORKER_PACKAGE_ID.into(),
-        entry_id: DEFAULT_WORKER_ENTRY_ID.into(),
-        display_name: DEFAULT_WORKER_DISPLAY_NAME.into(),
-        launch_policy: WorkerLaunchPolicyV1::Lazy,
-        cargo_package: DEFAULT_WORKER_CARGO_PACKAGE.into(),
-        executable: DEFAULT_WORKER_EXECUTABLE.into(),
-        cargo_features: selected_worker_features(&selection),
-        package_directory: DEFAULT_WORKER_PACKAGE_DIRECTORY.into(),
-        format_ids,
-        function_ids,
-        build_groups,
-        frontend_contracts,
-    }];
+    let selection = validate_selection(&inputs.selection, &catalog, inputs)?;
+    let workers = resolve_workers(&selection, inputs, &catalog)?;
     let host = PlannedHostV2 {
         cargo_package: HOST_CARGO_PACKAGE.into(),
         executable: HOST_EXECUTABLE.into(),
@@ -258,9 +156,9 @@ pub(crate) fn resolve_build_plan(
             .collect(),
     };
     let cache = cache_layout(&request, inputs, &host, &workers)?;
-    Ok(ApplicationBuildPlanV3 {
-        schema_version: APPLICATION_BUILD_PLAN_SCHEMA_V3.into(),
-        input_identities: BuildInputIdentitiesV3 {
+    Ok(ApplicationBuildPlanV4 {
+        schema_version: APPLICATION_BUILD_PLAN_SCHEMA_V4.into(),
+        input_identities: BuildInputIdentitiesV4 {
             cargo_lock_sha256: inputs.cargo_lock_sha256.clone(),
             rust_toolchain_sha256: inputs.rust_toolchain_sha256.clone(),
             bun_lock_sha256: inputs.bun_lock_sha256.clone(),
@@ -315,11 +213,184 @@ pub(crate) fn resolve_build_plan(
     })
 }
 
-fn validate_selection(
-    value: &BuildSelectionV1,
+fn resolve_workers(
+    selection: &BuildSelection,
+    inputs: &PlanInputs,
     catalog: &FunctionCatalogV1,
-) -> Result<BuildSelectionV1, BuildFailure> {
-    if value.schema_version != BUILD_SELECTION_SCHEMA_V1 {
+) -> Result<Vec<PlannedWorkerV2>, BuildFailure> {
+    let mut workers = Vec::new();
+    let legacy_formats = selection
+        .formats
+        .iter()
+        .filter(|id| id.as_str() != "parquet")
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut plugin_ids = selection.plugins.clone();
+    if selection.schema_version == BUILD_SELECTION_SCHEMA_V1
+        && selection.formats.iter().any(|id| id == "parquet")
+    {
+        plugin_ids.push("parquet".into());
+    }
+    plugin_ids.sort();
+    let make_worker = |plugin: Option<&PluginBuildSource>,
+                       formats: Vec<String>|
+     -> Result<PlannedWorkerV2, BuildFailure> {
+        let selected_functions = catalog
+            .functions
+            .iter()
+            .filter(|function| {
+                formats.contains(&function.owner_format_id)
+                    && match plugin {
+                        Some(plugin) => plugin.functions.contains(&function.function_id),
+                        None => inputs
+                            .source_functions
+                            .get(&function.owner_format_id)
+                            .is_some_and(|functions| functions.contains(&function.function_id)),
+                    }
+                    && match function.build_group {
+                        CoarseBuildGroupKind::Inspect => true,
+                        CoarseBuildGroupKind::Query => selection.query,
+                        CoarseBuildGroupKind::Generate => selection.generate.contains(
+                            plugin.map_or(&function.owner_format_id, |plugin| &plugin.plugin_id),
+                        ),
+                    }
+            })
+            .collect::<Vec<_>>();
+        let function_ids = selected_functions
+            .iter()
+            .map(|function| function.function_id.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        if function_ids.is_empty()
+            || selected_functions.iter().any(|function| {
+                function
+                    .requires
+                    .iter()
+                    .any(|required| !function_ids.contains(required))
+            })
+        {
+            return Err(BuildFailure::new(
+                BuildFailureCode::InvalidArguments,
+                "config-function-closure",
+            ));
+        }
+        let build_groups = selected_functions
+            .iter()
+            .map(|function| CoarseBuildGroup {
+                format_id: function.owner_format_id.clone(),
+                kind: function.build_group,
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let frontend_contracts = catalog
+            .formats
+            .iter()
+            .filter(|format| formats.contains(&format.format_id))
+            .map(|format| PlannedFrontendContractV2 {
+                format_id: format.format_id.clone(),
+                frontend_contract_sha256: format.frontend_contract_sha256.clone(),
+            })
+            .collect();
+        let mut worker = PlannedWorkerV2 {
+            plugin_id: plugin.map(|plugin| plugin.plugin_id.clone()),
+            worker_group_id: DEFAULT_WORKER_GROUP_ID.into(),
+            package_id: DEFAULT_WORKER_PACKAGE_ID.into(),
+            entry_id: DEFAULT_WORKER_ENTRY_ID.into(),
+            display_name: DEFAULT_WORKER_DISPLAY_NAME.into(),
+            launch_policy: WorkerLaunchPolicyV1::Lazy,
+            cargo_package: DEFAULT_WORKER_CARGO_PACKAGE.into(),
+            executable: DEFAULT_WORKER_EXECUTABLE.into(),
+            cargo_features: Vec::new(),
+            package_directory: DEFAULT_WORKER_PACKAGE_DIRECTORY.into(),
+            format_ids: formats,
+            function_ids,
+            build_groups,
+            frontend_contracts,
+        };
+        if let Some(plugin) = plugin {
+            worker.worker_group_id = plugin.provider_id.clone();
+            worker.package_id = format!("prisena.plugin.{}.package.v1", plugin.plugin_id);
+            worker.entry_id = format!("plugin-{}", plugin.plugin_id);
+            worker.display_name = plugin.plugin_id.clone();
+            worker.package_directory = format!("packages/plugin-{}", plugin.plugin_id);
+            worker
+                .cargo_features
+                .push(plugin.inspection_feature.clone());
+            if worker
+                .function_ids
+                .contains(&format!("{}.query", plugin.format_id))
+            {
+                worker
+                    .cargo_features
+                    .push(plugin.query_feature.clone().ok_or_else(|| {
+                        BuildFailure::new(
+                            BuildFailureCode::InvalidArguments,
+                            "plugin-query-feature",
+                        )
+                    })?);
+            }
+            if worker
+                .function_ids
+                .contains(&format!("{}.generate", plugin.format_id))
+            {
+                worker
+                    .cargo_features
+                    .push(plugin.generate_feature.clone().ok_or_else(|| {
+                        BuildFailure::new(
+                            BuildFailureCode::InvalidArguments,
+                            "plugin-writer-feature",
+                        )
+                    })?);
+            }
+        } else {
+            worker.cargo_features = selected_worker_features(&BuildSelection {
+                schema_version: BUILD_SELECTION_SCHEMA_V1.into(),
+                plugins: Vec::new(),
+                formats: worker.format_ids.clone(),
+                query: selection.query,
+                generate: selection
+                    .generate
+                    .iter()
+                    .filter(|id| worker.format_ids.contains(id))
+                    .cloned()
+                    .collect(),
+            });
+        }
+        worker.cargo_features.sort();
+        Ok(worker)
+    };
+    if !legacy_formats.is_empty() {
+        workers.push(make_worker(None, legacy_formats)?);
+    }
+    for id in plugin_ids {
+        let plugin = inputs.plugins.get(&id).ok_or_else(|| {
+            BuildFailure::new(BuildFailureCode::InvalidArguments, "config-plugin")
+        })?;
+        workers.push(make_worker(Some(plugin), vec![plugin.format_id.clone()])?);
+    }
+    if workers.is_empty() {
+        return Err(BuildFailure::new(
+            BuildFailureCode::InvalidArguments,
+            "config-empty",
+        ));
+    }
+    Ok(workers)
+}
+
+fn validate_selection(
+    value: &BuildSelection,
+    catalog: &FunctionCatalogV1,
+    inputs: &PlanInputs,
+) -> Result<BuildSelection, BuildFailure> {
+    if !matches!(
+        value.schema_version.as_str(),
+        BUILD_SELECTION_SCHEMA_V1 | BUILD_SELECTION_SCHEMA_V2
+    ) || (value.schema_version == BUILD_SELECTION_SCHEMA_V1 && !value.plugins.is_empty())
+        || (value.schema_version == BUILD_SELECTION_SCHEMA_V2
+            && value.formats.iter().any(|id| id == "parquet"))
+    {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
             "config-schema",
@@ -328,6 +399,7 @@ fn validate_selection(
     let mut selection = value.clone();
     selection.formats.sort();
     selection.generate.sort();
+    selection.plugins.sort();
     let formats = selection
         .formats
         .iter()
@@ -338,7 +410,12 @@ fn validate_selection(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    if formats.is_empty()
+    if (formats.is_empty() && selection.plugins.is_empty())
+        || selection.plugins.iter().collect::<BTreeSet<_>>().len() != selection.plugins.len()
+        || selection
+            .plugins
+            .iter()
+            .any(|id| !inputs.plugins.contains_key(id))
         || formats.len() != selection.formats.len()
         || generate.len() != selection.generate.len()
     {
@@ -367,10 +444,25 @@ fn validate_selection(
         .filter(|function| function.build_group == CoarseBuildGroupKind::Generate)
         .map(|function| function.owner_format_id.as_str())
         .collect::<BTreeSet<_>>();
-    if generate
-        .iter()
-        .any(|format| !formats.contains(format) || !rust_writers.contains(format))
-    {
+    if generate.iter().any(|id| {
+        let plugin = inputs.plugins.get(*id);
+        if let Some(plugin) = plugin {
+            let selected = selection.plugins.contains(&plugin.plugin_id)
+                || (selection.schema_version == BUILD_SELECTION_SCHEMA_V1 && formats.contains(id));
+            !selected
+                || plugin.generate_feature.is_none()
+                || !plugin
+                    .functions
+                    .contains(&format!("{}.generate", plugin.format_id))
+        } else {
+            !formats.contains(id)
+                || !rust_writers.contains(id)
+                || inputs
+                    .source_functions
+                    .get(*id)
+                    .is_none_or(|functions| !functions.contains(&format!("{id}.generate")))
+        }
+    }) {
         return Err(BuildFailure::new(
             BuildFailureCode::InvalidArguments,
             "config-generate",
@@ -379,7 +471,7 @@ fn validate_selection(
     Ok(selection)
 }
 
-fn selected_worker_features(selection: &BuildSelectionV1) -> Vec<String> {
+fn selected_worker_features(selection: &BuildSelection) -> Vec<String> {
     let mut features = selection
         .formats
         .iter()
@@ -432,6 +524,7 @@ fn cache_layout(
     #[serde(rename_all = "camelCase")]
     struct CohortMaterial<'a> {
         role: &'a str,
+        plugin_id: Option<&'a str>,
         platform: &'a PlatformIdentity,
         profile: &'a str,
         cargo_lock_sha256: &'a Sha256Digest,
@@ -439,20 +532,24 @@ fn cache_layout(
         cargo_package: &'a str,
         cargo_features: &'a [String],
     }
-    let cohort =
-        |role: &str, package: &str, features: &[String]| -> Result<Sha256Digest, BuildFailure> {
-            let material = serde_json::to_vec(&CohortMaterial {
-                role,
-                platform: &request.platform,
-                profile: request.profile.name(),
-                cargo_lock_sha256: &inputs.cargo_lock_sha256,
-                rust_toolchain_sha256: &inputs.rust_toolchain_sha256,
-                cargo_package: package,
-                cargo_features: features,
-            })
-            .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidArguments, "cache"))?;
-            Ok(sha256(&material))
-        };
+    let cohort = |role: &str,
+                  plugin_id: Option<&str>,
+                  package: &str,
+                  features: &[String]|
+     -> Result<Sha256Digest, BuildFailure> {
+        let material = serde_json::to_vec(&CohortMaterial {
+            role,
+            plugin_id,
+            platform: &request.platform,
+            profile: request.profile.name(),
+            cargo_lock_sha256: &inputs.cargo_lock_sha256,
+            rust_toolchain_sha256: &inputs.rust_toolchain_sha256,
+            cargo_package: package,
+            cargo_features: features,
+        })
+        .map_err(|_| BuildFailure::new(BuildFailureCode::InvalidArguments, "cache"))?;
+        Ok(sha256(&material))
+    };
     let platform = platform_directory(&request.platform)?;
     let toolchain = &inputs.rust_toolchain_sha256.0[..16];
     let profile = request.profile.name();
@@ -464,10 +561,17 @@ fn cache_layout(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
-    let host_cohort = cohort("host", &host.cargo_package, &host_features)?;
+    let host_cohort = cohort("host", None, &host.cargo_package, &host_features)?;
     let worker_cohorts = workers
         .iter()
-        .map(|worker| cohort("worker", &worker.cargo_package, &worker.cargo_features))
+        .map(|worker| {
+            cohort(
+                "worker",
+                worker.plugin_id.as_deref(),
+                &worker.cargo_package,
+                &worker.cargo_features,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let frontend_cohort = sha256(
         format!(
@@ -509,6 +613,24 @@ fn cache_layout(
 #[cfg(test)]
 pub(crate) fn test_inputs() -> PlanInputs {
     PlanInputs {
+        plugins: [(
+            "parquet".into(),
+            PluginBuildSource {
+                plugin_id: "parquet".into(),
+                provider_id: "prisena.plugin.parquet.v1".into(),
+                format_id: "parquet".into(),
+                functions: managed_function_catalog_v1()
+                    .functions
+                    .iter()
+                    .filter(|function| function.owner_format_id == "parquet")
+                    .map(|function| function.function_id.clone())
+                    .collect(),
+                inspection_feature: "format-parquet".into(),
+                query_feature: Some("query".into()),
+                generate_feature: Some("generate-parquet".into()),
+            },
+        )]
+        .into(),
         source_functions: managed_function_catalog_v1()
             .formats
             .iter()
@@ -529,7 +651,8 @@ pub(crate) fn test_inputs() -> PlanInputs {
         bun_lock_sha256: Sha256Digest("3".repeat(64)),
         package_json_sha256: Sha256Digest("4".repeat(64)),
         build_config_sha256: Sha256Digest("5".repeat(64)),
-        selection: BuildSelectionV1 {
+        selection: BuildSelection {
+            plugins: Vec::new(),
             schema_version: BUILD_SELECTION_SCHEMA_V1.into(),
             formats: [
                 "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet",
@@ -568,27 +691,33 @@ mod tests {
     }
 
     #[test]
-    fn the_fixed_plan_names_one_worker_and_supported_rust_capabilities() {
+    fn the_plan_isolates_parquet_and_preserves_other_development_formats() {
         let plan =
             resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &test_inputs()).unwrap();
-        assert_eq!(plan.schema_version, APPLICATION_BUILD_PLAN_SCHEMA_V3);
-        assert_eq!(plan.workers.len(), 1);
+        assert_eq!(plan.schema_version, APPLICATION_BUILD_PLAN_SCHEMA_V4);
+        assert_eq!(plan.workers.len(), 2);
         let worker = &plan.workers[0];
         assert_eq!(worker.worker_group_id, DEFAULT_WORKER_GROUP_ID);
+        assert!(!worker.cargo_features.contains(&"format-parquet".into()));
+        let parquet = &plan.workers[1];
+        assert_eq!(parquet.plugin_id.as_deref(), Some("parquet"));
+        assert_eq!(parquet.worker_group_id, "prisena.plugin.parquet.v1");
+        assert_eq!(parquet.format_ids, ["parquet"]);
         assert_eq!(
-            worker.cargo_features,
-            selected_worker_features(&test_inputs().selection)
+            parquet.cargo_features,
+            ["format-parquet", "generate-parquet", "query"]
         );
         assert_eq!(worker.launch_policy, WorkerLaunchPolicyV1::Lazy);
         assert_eq!(
             worker.format_ids,
-            [
-                "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"
-            ]
+            ["avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon"]
         );
-        assert_eq!(worker.function_ids.len(), 107);
-        assert_eq!(worker.build_groups.len(), 22);
-        assert_eq!(worker.frontend_contracts.len(), 8);
+        assert_eq!(worker.function_ids.len() + parquet.function_ids.len(), 107);
+        assert_eq!(worker.build_groups.len() + parquet.build_groups.len(), 22);
+        assert_eq!(
+            worker.frontend_contracts.len() + parquet.frontend_contracts.len(),
+            8
+        );
         assert!(!worker.function_ids.contains(&"orc.generate".to_owned()));
         assert!(!worker.function_ids.contains(&"hudi.generate".to_owned()));
         assert!(plan.host.cargo_features.is_empty());
@@ -612,7 +741,7 @@ mod tests {
                 .iter()
                 .any(|root| root.starts_with("tools/"))
         );
-        assert_eq!(plan.cache.worker_targets.len(), 1);
+        assert_eq!(plan.cache.worker_targets.len(), 2);
         assert!(plan.cache.active_staging_root.ends_with("staging/active"));
         assert!(
             plan.cache
@@ -635,16 +764,49 @@ mod tests {
         let mut inputs = test_inputs();
         inputs.selection.formats = vec!["parquet".into()];
         inputs.selection.generate.clear();
-        inputs.source_functions.insert(
-            "parquet".into(),
-            vec!["parquet.recognize".into(), "parquet.open".into()],
-        );
+        let plugin = inputs.plugins.get_mut("parquet").unwrap();
+        plugin.functions = vec!["parquet.recognize".into(), "parquet.open".into()];
+        plugin.query_feature = None;
+        plugin.generate_feature = None;
         let plan = resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).unwrap();
         assert_eq!(
             plan.workers[0].function_ids,
             ["parquet.open", "parquet.recognize"]
         );
         inputs.selection.generate.push("parquet".into());
+        assert!(resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).is_err());
+    }
+
+    #[test]
+    fn two_parquet_plugins_have_distinct_packages_caches_and_capabilities() {
+        let mut inputs = test_inputs();
+        let mut basic = inputs.plugins["parquet"].clone();
+        basic.plugin_id = "parquet-basic".into();
+        basic.provider_id = "prisena.plugin.parquet-basic.v1".into();
+        basic.functions = vec!["parquet.recognize".into(), "parquet.open".into()];
+        basic.query_feature = None;
+        basic.generate_feature = None;
+        inputs.plugins.insert(basic.plugin_id.clone(), basic);
+        inputs.selection = BuildSelection {
+            schema_version: BUILD_SELECTION_SCHEMA_V2.into(),
+            formats: Vec::new(),
+            plugins: vec!["parquet-basic".into(), "parquet".into()],
+            query: true,
+            generate: vec!["parquet".into()],
+        };
+        let plan = resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).unwrap();
+        assert_eq!(plan.workers.len(), 2);
+        let full = &plan.workers[0];
+        let basic = &plan.workers[1];
+        assert_ne!(full.worker_group_id, basic.worker_group_id);
+        assert_ne!(full.package_directory, basic.package_directory);
+        assert_ne!(full.package_id, basic.package_id);
+        assert_ne!(plan.cache.worker_targets[0], plan.cache.worker_targets[1]);
+        assert_eq!(basic.function_ids, ["parquet.open", "parquet.recognize"]);
+        assert_eq!(basic.cargo_features, ["format-parquet"]);
+        assert!(full.function_ids.contains(&"parquet.query".into()));
+        assert!(full.function_ids.contains(&"parquet.generate".into()));
+        inputs.selection.generate.push("parquet-basic".into());
         assert!(resolve_build_plan(request(BuildProfileV2::Dev, "aarch64"), &inputs).is_err());
     }
 
@@ -703,11 +865,10 @@ mod tests {
         inputs.selection.generate = vec!["csv".into()];
         let selected = resolve_build_plan(request, &inputs).unwrap();
         let worker = &selected.workers[0];
-        assert_eq!(worker.format_ids, ["csv", "parquet"]);
-        assert_eq!(
-            worker.cargo_features,
-            ["format-csv", "format-parquet", "generate-csv"]
-        );
+        assert_eq!(selected.workers.len(), 2);
+        assert_eq!(worker.format_ids, ["csv"]);
+        assert_eq!(selected.workers[1].cargo_features, ["format-parquet"]);
+        assert_eq!(worker.cargo_features, ["format-csv", "generate-csv"]);
         assert!(
             worker
                 .function_ids

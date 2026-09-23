@@ -1,5 +1,17 @@
 # Format Worker startup and availability
 
+> **Package/process checkpoint (#404):** build-selected Parquet plugins now
+> receive separately compiled packages and inventory entries. Each uses the
+> existing application-level lazy supervisor: concurrent first requests join
+> one process, Window-owned Sessions share only their plugin's connection,
+> and loss/retry/shutdown remain isolated by provider and epoch. The default
+> selects one full Parquet plugin; the explicit two-plugin development
+> configuration also selects an Open-only verification plugin. Other formats
+> retain one legacy development Worker. The real package test in
+> [Application Build Plan](APPLICATION_BUILD_PLAN.md) verifies process sharing,
+> loss isolation, explicit recovery and reaping; the complete GUI matrix
+> remains #410. Earlier one-Default-Worker statements below are cutover history.
+
 > **Provider-routing checkpoint (ADR-0151 / #402):** trusted inventory may name
 > multiple Parquet providers. Selection is qualified by the stable Worker group
 > and fixed inventory entry; `ValidatedOperationSelection` cannot be fabricated

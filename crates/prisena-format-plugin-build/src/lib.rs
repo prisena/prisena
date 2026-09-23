@@ -33,15 +33,15 @@ pub use host_graph::{
     classify_host_graph,
 };
 pub use model::{
-    APPLICATION_BUILD_PLAN_SCHEMA_V3, APPLICATION_BUILD_RECEIPT_SCHEMA_V3,
-    APPLICATION_BUILD_REPORT_SCHEMA_V3, APPLICATION_BUILD_SOURCE_SCHEMA_V2, ApplicationBuildPlanV3,
-    ApplicationBuildReceiptV3, ArtifactSizeReportV2, BUILD_SELECTION_SCHEMA_V1,
-    BuildArtifactRoleV2, BuildArtifactV2, BuildCacheLayoutV2, BuildCacheObservationV2,
-    BuildCacheStateV2, BuildCommandReportV2, BuildExecutionReportV3, BuildFailure,
-    BuildFailureCode, BuildInputIdentitiesV3, BuildPhaseV2, BuildProfileV2, BuildRequest,
-    BuildResourceUsageV2, BuildSelectionV1, BuildWorkReportV2, BuildWorkStateV2,
+    APPLICATION_BUILD_PLAN_SCHEMA_V4, APPLICATION_BUILD_RECEIPT_SCHEMA_V4,
+    APPLICATION_BUILD_REPORT_SCHEMA_V4, APPLICATION_BUILD_SOURCE_SCHEMA_V2, ApplicationBuildPlanV4,
+    ApplicationBuildReceiptV4, ArtifactSizeReportV2, BUILD_SELECTION_SCHEMA_V1,
+    BUILD_SELECTION_SCHEMA_V2, BuildArtifactRoleV2, BuildArtifactV2, BuildCacheLayoutV2,
+    BuildCacheObservationV2, BuildCacheStateV2, BuildCommandReportV2, BuildExecutionReportV4,
+    BuildFailure, BuildFailureCode, BuildInputIdentitiesV4, BuildPhaseV2, BuildProfileV2,
+    BuildRequest, BuildResourceUsageV2, BuildSelection, BuildWorkReportV2, BuildWorkStateV2,
     CargoTimingUnitReportV2, CargoUnitReportV2, DEFAULT_BUILD_CONFIG, HOST_GRAPH_REPORT_SCHEMA_V2,
     PlannedApplicationV2, PlannedFrontendContractV2, PlannedFrontendV2, PlannedHostV2,
-    PlannedWorkerV2, ReceiptIdentitiesV3, SourceEntryV2, SourceManifestV2,
+    PlannedWorkerV2, ReceiptIdentitiesV4, SourceEntryV2, SourceManifestV2,
 };
 pub use staging::{DevelopmentLaunch, FormatBuildWorkspace};
