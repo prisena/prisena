@@ -3,7 +3,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     future::Future,
-    io, mem,
+    io::{self, IoSlice},
+    mem,
     net::Shutdown,
     os::{
         fd::{AsRawFd, RawFd},
@@ -11,10 +12,12 @@ use std::{
         unix::net::UnixStream as StdUnixStream,
     },
     path::Path,
+    pin::Pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
+    task::{Context, Poll},
     time::{Duration, Instant},
 };
 
@@ -49,7 +52,11 @@ use prisena_format_plugin_contract::{
     validate_query_settings_v1, validate_worker_job_policy_v1, validate_worker_job_settings_v1,
     worker_job_policy_schema_sha256_v1, worker_policy_revision_v1,
 };
-use tokio::{net::UnixStream, runtime::Runtime};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    net::UnixStream,
+    runtime::Runtime,
+};
 use tokio_stream::iter;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -248,6 +255,90 @@ impl HostSubmissionRecord {
 struct ConnectorCounts {
     attempts: AtomicU32,
     supplied: AtomicU32,
+    wire_enabled: bool,
+    read_bytes: AtomicU64,
+    written_bytes: AtomicU64,
+}
+
+/// Cumulative bytes actually read/written through the two inherited Unix
+/// streams. These are plugin-process/lane totals, not per-Job attribution.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WorkerWireCounts {
+    pub control_read_bytes: u64,
+    pub control_written_bytes: u64,
+    pub bulk_read_bytes: u64,
+    pub bulk_written_bytes: u64,
+}
+
+struct CountedIo<T> {
+    stream: T,
+    counts: Arc<ConnectorCounts>,
+}
+
+impl<T: AsyncRead + Unpin> AsyncRead for CountedIo<T> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let before = buffer.filled().len();
+        let result = Pin::new(&mut this.stream).poll_read(cx, buffer);
+        if this.counts.wire_enabled && matches!(&result, Poll::Ready(Ok(()))) {
+            this.counts
+                .read_bytes
+                .fetch_add((buffer.filled().len() - before) as u64, Ordering::Relaxed);
+        }
+        result
+    }
+}
+
+impl<T: AsyncWrite + Unpin> AsyncWrite for CountedIo<T> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let result = Pin::new(&mut this.stream).poll_write(cx, bytes);
+        if let Poll::Ready(Ok(written)) = &result
+            && this.counts.wire_enabled
+        {
+            this.counts
+                .written_bytes
+                .fetch_add(*written as u64, Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffers: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let result = Pin::new(&mut this.stream).poll_write_vectored(cx, buffers);
+        if let Poll::Ready(Ok(written)) = &result
+            && this.counts.wire_enabled
+        {
+            this.counts
+                .written_bytes
+                .fetch_add(*written as u64, Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+    }
 }
 
 impl ConnectionInner {
@@ -379,8 +470,15 @@ impl WorkerConnection {
                 .build()
                 .map_err(|_| WorkerConnectionError::InvalidConfiguration)?,
         );
-        let control_connector = Arc::new(ConnectorCounts::default());
-        let bulk_connector = Arc::new(ConnectorCounts::default());
+        let wire_enabled = std::env::var_os("PRISENA_TRACE_PLUGIN_PERF").is_some();
+        let control_connector = Arc::new(ConnectorCounts {
+            wire_enabled,
+            ..ConnectorCounts::default()
+        });
+        let bulk_connector = Arc::new(ConnectorCounts {
+            wire_enabled,
+            ..ConnectorCounts::default()
+        });
         let channel_budget = remaining(deadline)?;
         let (control_channel, bulk_channel) = runtime
             .block_on(async {
@@ -1814,6 +1912,27 @@ impl WorkerConnection {
             ),
         )
     }
+
+    pub fn wire_counts(&self) -> WorkerWireCounts {
+        WorkerWireCounts {
+            control_read_bytes: self
+                .inner
+                .control_connector
+                .read_bytes
+                .load(Ordering::Acquire),
+            control_written_bytes: self
+                .inner
+                .control_connector
+                .written_bytes
+                .load(Ordering::Acquire),
+            bulk_read_bytes: self.inner.bulk_connector.read_bytes.load(Ordering::Acquire),
+            bulk_written_bytes: self
+                .inner
+                .bulk_connector
+                .written_bytes
+                .load(Ordering::Acquire),
+        }
+    }
 }
 
 impl Drop for WorkerConnection {
@@ -1909,7 +2028,15 @@ async fn inherited_channel(
         if result.is_ok() {
             counts.supplied.fetch_add(1, Ordering::Relaxed);
         }
-        async move { result.map(TokioIo::new) }
+        let wire_counts = Arc::clone(&counts);
+        async move {
+            result.map(|stream| {
+                TokioIo::new(CountedIo {
+                    stream,
+                    counts: wire_counts,
+                })
+            })
+        }
     });
     Endpoint::from_static("http://prisena-format-worker.invalid")
         .initial_stream_window_size(HTTP2_FLOW_CONTROL_WINDOW_BYTES)
@@ -2246,6 +2373,41 @@ mod tests {
     use prisena_format_plugin_contract::{
         PlatformIdentity, Sha256Digest, lifecycle_test_operation_catalog_v1,
     };
+
+    #[tokio::test]
+    async fn counted_io_records_completed_reads_and_writes() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (stream, mut peer) = tokio::io::duplex(64);
+        let counts = Arc::new(ConnectorCounts {
+            wire_enabled: true,
+            ..ConnectorCounts::default()
+        });
+        let mut counted = CountedIo {
+            stream,
+            counts: Arc::clone(&counts),
+        };
+        counted.write_all(b"abc").await.unwrap();
+        let mut first = [0; 3];
+        peer.read_exact(&mut first).await.unwrap();
+        assert_eq!(&first, b"abc");
+
+        let vectored = [IoSlice::new(b"d"), IoSlice::new(b"ef")];
+        let written = counted.write_vectored(&vectored).await.unwrap();
+        let mut second = vec![0; written];
+        peer.read_exact(&mut second).await.unwrap();
+        assert_eq!(&second, &b"def"[..written]);
+
+        peer.write_all(b"reply").await.unwrap();
+        let mut received = [0; 5];
+        counted.read_exact(&mut received).await.unwrap();
+        assert_eq!(&received, b"reply");
+        assert_eq!(
+            counts.written_bytes.load(Ordering::Acquire),
+            3 + written as u64
+        );
+        assert_eq!(counts.read_bytes.load(Ordering::Acquire), 5);
+    }
 
     #[test]
     fn absolute_deadline_bounds_an_unresponsive_grpc_handshake() {

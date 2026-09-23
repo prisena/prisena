@@ -103,6 +103,10 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
                 | "nativeCancel"
                 | "workerExecute"
                 | "workerFinalize"
+                | "controlReadTotal"
+                | "controlWrittenTotal"
+                | "bulkReadTotal"
+                | "bulkWrittenTotal"
                 | "truncated"
         )
         && record.duration_ms.is_finite()
@@ -217,6 +221,46 @@ pub(crate) fn observe_worker_timing(
                 None
             },
             calls: Some(1),
+            outcome: Some("observed".into()),
+            safe_code: None,
+        });
+    }
+}
+
+/// Four cumulative socket counters for one plugin process, sampled when a
+/// terminal Job is observed. Concurrent Jobs share them; no per-Job byte claim
+/// follows from the handle used to locate the process.
+pub(crate) fn observe_wire_counts(
+    provider_id: &str,
+    host_job_id: &str,
+    counts: prisena_format_plugin_host::WorkerWireCounts,
+) {
+    if !enabled() || !safe_id(provider_id) || !safe_id(host_job_id) {
+        return;
+    }
+    let seen = REPORTED_WORKER_STAGES.get_or_init(|| Mutex::new(BTreeSet::new()));
+    let Ok(mut records) = seen.lock() else { return };
+    if records.len() >= MAX_RECORDS * 2 || !records.insert(format!("{host_job_id}:wire")) {
+        return;
+    }
+    drop(records);
+    for (stage, bytes) in [
+        ("controlReadTotal", counts.control_read_bytes),
+        ("controlWrittenTotal", counts.control_written_bytes),
+        ("bulkReadTotal", counts.bulk_read_bytes),
+        ("bulkWrittenTotal", counts.bulk_written_bytes),
+    ] {
+        emit(&Record {
+            schema_version: SCHEMA.into(),
+            realm: "nativeHost".into(),
+            operation: "job".into(),
+            stage: stage.into(),
+            duration_ms: 0.0,
+            provider_id: Some(provider_id.into()),
+            attempt_id: None,
+            job_id: Some(host_job_id.into()),
+            bytes: Some(bytes),
+            calls: None,
             outcome: Some("observed".into()),
             safe_code: None,
         });
@@ -402,5 +446,23 @@ mod tests {
         observe_worker_timing(&snapshot, "job-timing-test-1");
         observe_worker_timing(&snapshot, "/private/secret.parquet");
         assert_eq!(EMITTED.load(Ordering::Relaxed), before + 2);
+    }
+
+    #[test]
+    fn cumulative_wire_counts_are_reported_once_for_the_plugin_process() {
+        if !enabled() {
+            return;
+        }
+        let counts = prisena_format_plugin_host::WorkerWireCounts {
+            control_read_bytes: 10,
+            control_written_bytes: 20,
+            bulk_read_bytes: 30,
+            bulk_written_bytes: 40,
+        };
+        let before = EMITTED.load(Ordering::Relaxed);
+        observe_wire_counts("prisena.plugin.parquet.v1", "job-wire-test-1", counts);
+        observe_wire_counts("prisena.plugin.parquet.v1", "job-wire-test-1", counts);
+        observe_wire_counts("/private/secret", "job-wire-test-2", counts);
+        assert_eq!(EMITTED.load(Ordering::Relaxed), before + 4);
     }
 }

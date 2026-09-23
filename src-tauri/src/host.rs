@@ -967,6 +967,11 @@ async fn poll_format_job<R: Runtime>(
         let snapshot = workbench.poll_job(&request.job_id).map_err(command_error)?;
         if let Some(snapshot) = &snapshot {
             crate::plugin_performance::observe_worker_timing(snapshot, &request.job_id);
+            if snapshot.worker_timing.is_some()
+                && let Ok(Some((provider, counts))) = workbench.wire_counts_for_job(&request.job_id)
+            {
+                crate::plugin_performance::observe_wire_counts(&provider, &request.job_id, counts);
+            }
         }
         snapshot.map(project_job_snapshot).transpose()
     })
