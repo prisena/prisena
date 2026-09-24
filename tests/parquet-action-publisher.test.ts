@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mockOverview, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { createParquetActionPublisher } from "../src/workbench/parquetActionPublisher";
+import { readSessionStructure } from "../src/workbench/pluginSessionSlot";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce,
   type InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
@@ -41,7 +42,8 @@ test("Parquet publisher admits one producer Session and refuses a peer or stale 
     .toBe(false);
   expect(forwarded).toBe(0);
   expect(publish({ ...start, sessionId: "session-a" })).toBe(true);
-  expect(state.sessions["session-a"]?.pendingMetadata?.kind).toBe("rowGroups");
+  expect(state.sessions["session-a"]?.pendingMetadata).toBeNull();
+  expect(readSessionStructure(state.sessions["session-a"]!).pendingMetadata?.kind).toBe("rowGroups");
 
   const old = state.sessions["session-a"]!;
   state = { ...state, sessions: { ...state.sessions, "session-a": {

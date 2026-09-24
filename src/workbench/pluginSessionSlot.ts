@@ -1,8 +1,15 @@
-import type { BoundedPage, ColumnChunkPage, FileOverview, ParquetPagePage, QuickLookState, RowGroup } from "../types";
+import type { BoundedPage, ColumnChunkPage, FileOverview, InspectionRoute, ParquetPagePage, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
+import type { FormatStructureTransitionContext } from "../formats/frontend/types";
 import type { InspectionSessionState } from "./workspaceState";
+import { sessionIsLive } from "./workspaceState";
 
 export type PluginSessionSlot = NonNullable<InspectionSessionState["pluginSessionState"]>;
+type StructureProjection = Readonly<Pick<
+  InspectionSessionState,
+  "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
+>>;
+const structureProjections = new WeakMap<InspectionSessionState, StructureProjection>();
 
 export function createPluginSessionSlot(overview: FileOverview): PluginSessionSlot | null {
   if (overview.targetKind !== "parquetFile" || !overview.worker) return null;
@@ -36,15 +43,15 @@ export function readSessionQuickLook(
 }
 
 /** One owner read seam for the structural fields still held by the legacy adapter. */
-export function readSessionStructure(session: InspectionSessionState): Readonly<Pick<
-  InspectionSessionState,
-  "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
->> {
+export function readSessionStructure(session: InspectionSessionState): StructureProjection {
+  const cached = structureProjections.get(session);
+  if (cached) return cached;
   const retained = retainedSessionState(session);
   const rowGroups = retained?.contribution?.readRowGroups?.(retained.slot.value);
   const columns = retained?.contribution?.readColumns?.(retained.slot.value);
   const pages = retained?.contribution?.readPages?.(retained.slot.value);
-  return {
+  const pending = retained?.contribution?.readStructuralPending?.(retained.slot.value);
+  const projection: StructureProjection = {
     metadata: rowGroups || columns || pages ? {
       ...session.metadata,
       ...(rowGroups ? {
@@ -62,10 +69,53 @@ export function readSessionStructure(session: InspectionSessionState): Readonly<
         outlinePages: pages.outlinePages as Record<string, ParquetPagePage>,
       } : {}),
     } : session.metadata,
-    pendingMetadata: session.pendingMetadata,
-    pendingOutlineColumn: session.pendingOutlineColumn,
-    pendingOutlinePage: session.pendingOutlinePage,
+    pendingMetadata: pending
+      ? pending.pendingMetadata as InspectionSessionState["pendingMetadata"]
+      : session.pendingMetadata,
+    pendingOutlineColumn: pending
+      ? pending.pendingOutlineColumn as InspectionSessionState["pendingOutlineColumn"]
+      : session.pendingOutlineColumn,
+    pendingOutlinePage: pending
+      ? pending.pendingOutlinePage as InspectionSessionState["pendingOutlinePage"]
+      : session.pendingOutlinePage,
   };
+  structureProjections.set(session, projection);
+  return projection;
+}
+
+export function transitionPluginStructure(
+  session: InspectionSessionState,
+  action: unknown,
+  context: FormatStructureTransitionContext,
+): { readonly session: InspectionSessionState; readonly error?: "clear" | { readonly message: string } } | null {
+  const retained = retainedSessionState(session);
+  const transition = retained?.contribution?.transitionStructure;
+  if (!retained || !transition) return null;
+  const outcome = transition(retained.slot.value, action, context);
+  // A complete plugin owns its metadata namespace even when it declines one
+  // action; only sessions without this contribution use the legacy adapter.
+  if (outcome === undefined) return { session };
+  retained.contribution?.readStructuralPending?.(outcome.value);
+  return {
+    session: outcome.value === retained.slot.value ? session : {
+      ...session,
+      pluginSessionState: { ...retained.slot, value: outcome.value },
+    },
+    ...(outcome.error === undefined ? {} : { error: outcome.error }),
+  };
+}
+
+export function navigatePluginStructure(
+  session: InspectionSessionState,
+  route: InspectionRoute,
+): InspectionSessionState {
+  const retained = retainedSessionState(session);
+  const navigate = retained?.contribution?.navigateStructure;
+  if (!retained || !navigate) return session;
+  const next = navigate(retained.slot.value, route);
+  if (next === retained.slot.value) return session;
+  retained.contribution?.readStructuralPending?.(next);
+  return { ...session, pluginSessionState: { ...retained.slot, value: next } };
 }
 
 type PagesTransition =
@@ -129,7 +179,7 @@ export function transitionPluginQuickLook(
   const retained = retainedSessionState(session);
   const transition = retained?.contribution?.transitionQuickLook;
   if (!retained || !transition) return null;
-  const next = transition(retained.slot.value, action, session.closeRequest !== null);
+  const next = transition(retained.slot.value, action, !sessionIsLive(session));
   return next === retained.slot.value ? session : {
     ...session,
     pluginSessionState: { ...retained.slot, value: next },

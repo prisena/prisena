@@ -122,6 +122,15 @@ export function validateFormatFrontendRegistry(
           && typeof sessionStateValue.readPages !== "function")
         || (sessionStateValue.transitionPages !== undefined
           && typeof sessionStateValue.transitionPages !== "function")
+        || (sessionStateValue.readStructuralPending !== undefined
+          && typeof sessionStateValue.readStructuralPending !== "function")
+        || (sessionStateValue.transitionStructure !== undefined
+          && (typeof sessionStateValue.transitionStructure !== "function"
+            || typeof sessionStateValue.readStructuralPending !== "function"
+            || typeof sessionStateValue.navigateStructure !== "function"
+            || typeof sessionStateValue.discardPending !== "function"))
+        || (sessionStateValue.navigateStructure !== undefined
+          && typeof sessionStateValue.navigateStructure !== "function")
       ))
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null

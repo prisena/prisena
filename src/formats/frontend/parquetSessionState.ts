@@ -1,12 +1,16 @@
 import type {
   ColumnChunkPage,
   FileOverview,
+  InspectionRoute,
   ParquetPagePage,
   QuickLookAccount,
   QuickLookRequest,
   QuickLookState,
   RowGroup,
 } from "../../types";
+import { addressedParquetPage, addressedParquetSubjectKey, inspectionRouteKey } from "../../workbench/inspectionRoute";
+import type { ParquetEvidenceAction } from "./parquetEvidenceContract";
+import type { FormatStructureTransitionContext } from "./types";
 import { mergeParquetColumnPaths } from "../../workbench/parquetColumnPaths";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 
@@ -22,6 +26,26 @@ export interface ParquetSessionState {
   readonly columnChunks: Readonly<Record<number, ColumnChunkPage>>;
   readonly pages: Readonly<Record<string, ParquetPagePage>>;
   readonly outlinePages: Readonly<Record<string, ParquetPagePage>>;
+  readonly pendingMetadata: ParquetPendingMetadata | null;
+  readonly pendingOutlineColumn: ParquetPendingOutlineColumn | null;
+  readonly pendingOutlinePage: ParquetPendingOutlinePage | null;
+}
+
+export type ParquetPendingMetadata =
+  | { readonly kind: "rowGroups"; readonly requestId: string; readonly subjectKey: string; readonly offset: number; readonly limit: number }
+  | { readonly kind: "columnChunks"; readonly requestId: string; readonly subjectKey: string; readonly rowGroup: number; readonly offset: number; readonly limit: number }
+  | { readonly kind: "pages"; readonly requestId: string; readonly route: InspectionRoute; readonly rowGroup: number; readonly column: number; readonly offset: number; readonly limit: number };
+
+export interface ParquetPendingOutlineColumn {
+  readonly requestId: string;
+  readonly subjectKey: string;
+  readonly rowGroup: number;
+  readonly offset: number;
+  readonly limit: number;
+}
+
+export interface ParquetPendingOutlinePage extends ParquetPendingOutlineColumn {
+  readonly column: number;
 }
 
 export interface ParquetRowGroupWindow {
@@ -45,6 +69,9 @@ export function createParquetSessionState(overview: FileOverview): ParquetSessio
     columnChunks: Object.freeze({}),
     pages: Object.freeze({}),
     outlinePages: Object.freeze({}),
+    pendingMetadata: null,
+    pendingOutlineColumn: null,
+    pendingOutlinePage: null,
   });
 }
 
@@ -57,7 +84,7 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
   // number of unfiltered subjects the Session visited.
   if (validatedStates.has(value)) return value as ParquetSessionState;
   if (
-    Object.keys(value).length !== 7
+    Object.keys(value).length !== 10
     || !("sourceRevision" in value) || typeof value.sourceRevision !== "string"
     || !("quickLook" in value) || typeof value.quickLook !== "object"
     || value.quickLook === null || Array.isArray(value.quickLook)
@@ -71,6 +98,9 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
     || value.pages === null || Array.isArray(value.pages)
     || !("outlinePages" in value) || typeof value.outlinePages !== "object"
     || value.outlinePages === null || Array.isArray(value.outlinePages)
+    || !("pendingMetadata" in value)
+    || !("pendingOutlineColumn" in value)
+    || !("pendingOutlinePage" in value)
   ) throw new Error("Invalid retained Parquet Session state");
   const window = value.rowGroupWindow;
   if (
@@ -115,6 +145,21 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
       || page.items.length > page.limit
     ) throw new Error("Invalid retained Parquet Page window");
   }
+  for (const pending of [
+    value.pendingMetadata,
+    value.pendingOutlineColumn,
+    value.pendingOutlinePage,
+  ]) {
+    if (pending === null) continue;
+    if (
+      typeof pending !== "object"
+      || !("requestId" in pending) || typeof pending.requestId !== "string"
+      || !("offset" in pending) || typeof pending.offset !== "number"
+      || !Number.isSafeInteger(pending.offset) || pending.offset < 0
+      || !("limit" in pending) || typeof pending.limit !== "number"
+      || !Number.isSafeInteger(pending.limit) || pending.limit < 0
+    ) throw new Error("Invalid retained Parquet structural request");
+  }
   const entries = Object.values(value.quickLook);
   for (const entry of entries) {
     if (
@@ -138,6 +183,9 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
         && typeof page === "object" && page !== null
         && "items" in page && "warnings" in page
         && Object.isFrozen(page.items) && Object.isFrozen(page.warnings))
+    && (value.pendingMetadata === null || Object.isFrozen(value.pendingMetadata))
+    && (value.pendingOutlineColumn === null || Object.isFrozen(value.pendingOutlineColumn))
+    && (value.pendingOutlinePage === null || Object.isFrozen(value.pendingOutlinePage))
     && entries.every(Object.isFrozen)) validatedStates.add(value);
   return value as ParquetSessionState;
 }
@@ -297,10 +345,266 @@ export function transitionParquetQuickLook(
   });
 }
 
-export function discardPendingParquetQuickLook(state: ParquetSessionState): ParquetSessionState {
+export function discardPendingParquetSession(state: ParquetSessionState): ParquetSessionState {
   const retained = Object.fromEntries(
     Object.entries(state.quickLook).filter(([, value]) => !value.loading),
   );
-  return Object.keys(retained).length === Object.keys(state.quickLook).length
-    ? state : retainQuickLook(state, retained);
+  if (
+    Object.keys(retained).length === Object.keys(state.quickLook).length
+    && state.pendingMetadata === null
+    && state.pendingOutlineColumn === null
+    && state.pendingOutlinePage === null
+  ) return state;
+  return Object.freeze({
+    ...state,
+    quickLook: Object.freeze(retained),
+    pendingMetadata: null,
+    pendingOutlineColumn: null,
+    pendingOutlinePage: null,
+  });
+}
+
+export function navigateParquetStructure(
+  state: ParquetSessionState,
+  route: InspectionRoute,
+): ParquetSessionState {
+  const pending = state.pendingMetadata;
+  return pending?.kind === "pages"
+    && inspectionRouteKey(pending.route) !== inspectionRouteKey(route)
+      ? Object.freeze({ ...state, pendingMetadata: null }) : state;
+}
+
+type StructuralAction = Exclude<ParquetEvidenceAction, { type: `page-detail/${string}` }>;
+type StructuralOutcome = {
+  readonly value: ParquetSessionState;
+  readonly error?: "clear" | { readonly message: string };
+};
+
+function metadataStartAllowed(
+  context: FormatStructureTransitionContext,
+): boolean {
+  return !context.closing && !context.running && !context.previewBusy;
+}
+
+function outlineStartAllowed(context: FormatStructureTransitionContext): boolean {
+  return !context.closing && !context.running;
+}
+
+function samePageRoute(left: InspectionRoute, right: InspectionRoute): boolean {
+  return inspectionRouteKey(left) === inspectionRouteKey(right);
+}
+
+function retainedParquetRoute(route: InspectionRoute): InspectionRoute {
+  if (route.root !== "file" || route.file.kind !== "parquetFile") return route;
+  return Object.freeze({ root: "file" as const, file: Object.freeze({
+    kind: "parquetFile" as const,
+    page: Object.freeze({ ...route.file.page }),
+  }) });
+}
+
+function routeAddressesColumn(route: InspectionRoute, rowGroup: number, column: number): boolean {
+  const page = addressedParquetPage(route);
+  return page !== null
+    && (page.page === "column-chunk" || page.page === "page" || page.page === "page-stored-payload")
+    && page.rowGroup === rowGroup && page.column === column;
+}
+
+function isCurrentPageInWindow(route: InspectionRoute, page: ParquetPagePage): boolean {
+  const addressed = addressedParquetPage(route);
+  if (addressed?.page !== "page" && addressed?.page !== "page-stored-payload") return true;
+  return page.items.some((item) => item.ordinal === addressed.parquetPage);
+}
+
+/** Complete Parquet structural admission and evidence transitions. */
+export function transitionParquetStructure(
+  state: ParquetSessionState,
+  action: StructuralAction,
+  context: FormatStructureTransitionContext,
+): StructuralOutcome {
+  switch (action.type) {
+    case "metadata/row-groups-started": {
+      const pending = state.pendingMetadata;
+      if (
+        action.subjectKey !== "session" || !metadataStartAllowed(context)
+        || pending?.kind === "rowGroups" && pending.subjectKey === action.subjectKey
+          && pending.offset === action.offset && pending.limit === action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingMetadata: Object.freeze({
+        kind: "rowGroups" as const, requestId: action.requestId,
+        subjectKey: action.subjectKey, offset: action.offset, limit: action.limit,
+      }) }), error: "clear" };
+    }
+    case "metadata/row-groups-loaded": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "rowGroups" || pending.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey
+        || pending.offset !== action.page.offset || pending.limit !== action.page.limit
+      ) return { value: state };
+      let next = withParquetRowGroupWindow(state, action.page);
+      next = transitionParquetColumns(next, { kind: "rowGroupsLoaded", sameSubject: true });
+      next = transitionParquetPages(next, { kind: "rowGroupsLoaded" });
+      return { value: Object.freeze({ ...next, pendingMetadata: null,
+        pendingOutlinePage: null }), error: "clear" };
+    }
+    case "metadata/row-groups-failed": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "rowGroups" || pending.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey
+        || pending.offset !== action.offset || pending.limit !== action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingMetadata: null }),
+        error: { message: action.error } };
+    }
+    case "metadata/column-chunks-started": {
+      const pending = state.pendingMetadata;
+      if (
+        action.subjectKey !== "session" || !metadataStartAllowed(context)
+        || pending?.kind === "columnChunks" && pending.subjectKey === action.subjectKey
+          && pending.rowGroup === action.rowGroup && pending.offset === action.offset
+          && pending.limit === action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingMetadata: Object.freeze({
+        kind: "columnChunks" as const, requestId: action.requestId,
+        subjectKey: action.subjectKey, rowGroup: action.rowGroup,
+        offset: action.offset, limit: action.limit,
+      }) }), error: "clear" };
+    }
+    case "metadata/column-chunks-loaded": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "columnChunks" || pending.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey || pending.rowGroup !== action.rowGroup
+        || pending.offset !== action.page.offset || pending.limit !== action.page.limit
+      ) return { value: state };
+      let next = transitionParquetColumns(state, {
+        kind: "routeLoaded", rowGroup: action.rowGroup, page: action.page,
+      });
+      next = transitionParquetPages(next, { kind: "columnsLoaded" });
+      return { value: Object.freeze({ ...next, pendingMetadata: null }), error: "clear" };
+    }
+    case "metadata/column-chunks-failed": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "columnChunks" || pending.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey || pending.rowGroup !== action.rowGroup
+        || pending.offset !== action.offset || pending.limit !== action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingMetadata: null }),
+        error: { message: action.error } };
+    }
+    case "metadata/outline-column-chunks-started": {
+      const pending = state.pendingOutlineColumn;
+      if (
+        action.subjectKey !== "session" || !outlineStartAllowed(context)
+        || pending?.subjectKey === action.subjectKey && pending.rowGroup === action.rowGroup
+          && pending.offset === action.offset && pending.limit === action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingOutlineColumn: Object.freeze({
+        requestId: action.requestId, subjectKey: action.subjectKey,
+        rowGroup: action.rowGroup, offset: action.offset, limit: action.limit,
+      }) }), error: "clear" };
+    }
+    case "metadata/outline-column-chunks-loaded": {
+      const pending = state.pendingOutlineColumn;
+      if (
+        action.subjectKey !== "session" || pending?.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey || pending.rowGroup !== action.rowGroup
+        || pending.offset !== action.page.offset || pending.limit !== action.page.limit
+      ) return { value: state };
+      const next = transitionParquetColumns(state, { kind: "outlineLoaded", page: action.page });
+      return { value: Object.freeze({ ...next, pendingOutlineColumn: null }), error: "clear" };
+    }
+    case "metadata/outline-column-chunks-failed": {
+      const pending = state.pendingOutlineColumn;
+      if (
+        action.subjectKey !== "session" || pending?.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey || pending.rowGroup !== action.rowGroup
+        || pending.offset !== action.offset || pending.limit !== action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingOutlineColumn: null }),
+        error: { message: action.error } };
+    }
+    case "metadata/pages-started": {
+      const pending = state.pendingMetadata;
+      if (
+        addressedParquetSubjectKey(action.route) !== "session"
+        || !metadataStartAllowed(context)
+        || pending?.kind === "pages" && samePageRoute(pending.route, action.route)
+          && pending.rowGroup === action.rowGroup && pending.column === action.column
+          && pending.offset === action.offset && pending.limit === action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingMetadata: Object.freeze({
+        kind: "pages" as const, requestId: action.requestId,
+        route: retainedParquetRoute(action.route),
+        rowGroup: action.rowGroup, column: action.column,
+        offset: action.offset, limit: action.limit,
+      }) }), error: "clear" };
+    }
+    case "metadata/pages-loaded": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "pages" || pending.requestId !== action.requestId
+        || !samePageRoute(pending.route, action.route)
+        || pending.rowGroup !== action.page.rowGroup || pending.column !== action.page.column
+        || pending.offset !== action.page.offset || pending.limit !== action.page.limit
+      ) return { value: state };
+      const retainWindow = context.routeIsOpen
+        && routeAddressesColumn(pending.route, action.page.rowGroup, action.page.column)
+        && isCurrentPageInWindow(pending.route, action.page);
+      const next = retainWindow
+        ? transitionParquetPages(state, { kind: "routeLoaded", page: action.page }) : state;
+      return { value: Object.freeze({ ...next, pendingMetadata: null }), error: "clear" };
+    }
+    case "metadata/pages-failed": {
+      const pending = state.pendingMetadata;
+      if (
+        pending?.kind !== "pages" || pending.requestId !== action.requestId
+        || !samePageRoute(pending.route, action.route)
+        || pending.rowGroup !== action.rowGroup || pending.column !== action.column
+        || pending.offset !== action.offset || pending.limit !== action.limit
+      ) return { value: state };
+      const showError = context.routeIsOpen
+        && routeAddressesColumn(pending.route, pending.rowGroup, pending.column);
+      return { value: Object.freeze({ ...state, pendingMetadata: null }),
+        ...(showError ? { error: { message: action.error } } : {}) };
+    }
+    case "metadata/outline-pages-started": {
+      const pending = state.pendingOutlinePage;
+      if (
+        action.subjectKey !== "session" || !outlineStartAllowed(context)
+        || pending?.subjectKey === action.subjectKey && pending.rowGroup === action.rowGroup
+          && pending.column === action.column && pending.offset === action.offset
+          && pending.limit === action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingOutlinePage: Object.freeze({
+        requestId: action.requestId, subjectKey: action.subjectKey,
+        rowGroup: action.rowGroup, column: action.column,
+        offset: action.offset, limit: action.limit,
+      }) }), error: "clear" };
+    }
+    case "metadata/outline-pages-loaded": {
+      const pending = state.pendingOutlinePage;
+      if (
+        action.subjectKey !== "session" || pending?.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey
+        || pending.rowGroup !== action.page.rowGroup || pending.column !== action.page.column
+        || pending.offset !== action.page.offset || pending.limit !== action.page.limit
+      ) return { value: state };
+      const next = transitionParquetPages(state, { kind: "outlineLoaded", page: action.page });
+      return { value: Object.freeze({ ...next, pendingOutlinePage: null }), error: "clear" };
+    }
+    case "metadata/outline-pages-failed": {
+      const pending = state.pendingOutlinePage;
+      if (
+        action.subjectKey !== "session" || pending?.requestId !== action.requestId
+        || pending.subjectKey !== action.subjectKey || pending.rowGroup !== action.rowGroup
+        || pending.column !== action.column || pending.offset !== action.offset
+        || pending.limit !== action.limit
+      ) return { value: state };
+      return { value: Object.freeze({ ...state, pendingOutlinePage: null }),
+        error: { message: action.error } };
+    }
+  }
 }

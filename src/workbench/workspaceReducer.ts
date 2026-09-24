@@ -59,11 +59,13 @@ import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDeta
 import {
   createPluginSessionSlot,
   discardPendingPluginSession,
+  navigatePluginStructure,
   readSessionStructure,
   retainPluginRowGroups,
   transitionPluginColumns,
   transitionPluginPages,
   transitionPluginQuickLook,
+  transitionPluginStructure,
 } from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
@@ -216,6 +218,38 @@ function reduceInspectorWorkspace(
       const next = transitionPluginQuickLook(session, action);
       if (next !== null) return next === session ? state
         : updateSession(state, action.sessionId, () => next);
+    }
+  }
+  if (
+    "sessionId" in action
+    && typeof action.sessionId === "string"
+    && action.type.startsWith("metadata/")
+  ) {
+    const session = state.sessions[action.sessionId];
+    if (session) {
+      const route = "route" in action && action.route && typeof action.route === "object"
+        ? action.route as InspectionRoute : null;
+      const routeIsOpen = route !== null && Object.values(state.tabs).some(
+        (tab) => isSessionTab(tab) && tab.sessionId === action.sessionId
+          && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
+      );
+      const outcome = transitionPluginStructure(session, action, {
+        closing: !sessionIsLive(session),
+        running: state.runningSessionId === action.sessionId,
+        previewBusy: Object.values(state.tabs).some(
+          (tab) => tab.kind === "file" && tab.sessionId === action.sessionId
+            && readFilePreview(tab)?.loading === true,
+        ),
+        routeIsOpen,
+      });
+      if (outcome !== null) {
+        const next = outcome.error === "clear"
+          ? { ...outcome.session, error: null, errorCategory: null }
+          : outcome.error
+            ? { ...outcome.session, error: outcome.error.message, errorCategory: "metadata" as const }
+            : outcome.session;
+        return next === session ? state : updateSession(state, action.sessionId, () => next);
+      }
     }
   }
   if (
@@ -2648,7 +2682,7 @@ function navigateWorkspaceTab(
     && structure.metadata.parquetSubjectKey !== nextSubjectKey;
   if (!cancelRoutePages && !changeOutlineSubject) return navigated;
   return updateSession(navigated, session.id, (current) => ({
-    ...current,
+    ...navigatePluginStructure(current, route),
     pendingMetadata: cancelRoutePages && current.pendingMetadata?.kind === "pages"
       ? null
       : current.pendingMetadata,
@@ -3538,7 +3572,7 @@ function startSessionClose(
       : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
-    ...current,
+    ...discardPendingPluginSession(current),
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,

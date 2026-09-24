@@ -88,6 +88,10 @@
 > The physical Page route window and four-window Outline cache now follow
 > the same private owner; see
 > [the P04 Page report](research/parquet-plugin-p04-page-window-20260924.md).
+> Default Parquet structural request admission and terminal transitions now
+> live beside those private windows. Other table formats keep their own
+> development adapter; see [the P04 request report](research/parquet-plugin-p04-structural-requests-20260924.md)
+> for local gates and remaining native checks.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

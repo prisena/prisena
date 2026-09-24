@@ -37,10 +37,12 @@ import {
 import { createParquetSessionIO } from "./parquetSessionIO";
 import {
   createParquetSessionState,
-  discardPendingParquetQuickLook,
+  discardPendingParquetSession,
+  navigateParquetStructure,
   readParquetSessionState,
   transitionParquetColumns,
   transitionParquetPages,
+  transitionParquetStructure,
   transitionParquetQuickLook,
   withParquetRowGroupWindow,
 } from "./parquetSessionState";
@@ -54,6 +56,7 @@ import {
   type FormatScopedPreviewReadInput,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
+  type FormatStructureTransitionContext,
   type ParquetFunctionId,
   type Translate,
 } from "./types";
@@ -110,7 +113,23 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         closing,
       ),
     discardPending: (value: unknown) =>
-      discardPendingParquetQuickLook(readParquetSessionState(value)),
+      discardPendingParquetSession(readParquetSessionState(value)),
+    navigateStructure: (value: unknown, route: InspectionRoute) =>
+      navigateParquetStructure(readParquetSessionState(value), route),
+    readStructuralPending: (value: unknown) => {
+      const state = readParquetSessionState(value);
+      return {
+        pendingMetadata: state.pendingMetadata,
+        pendingOutlineColumn: state.pendingOutlineColumn,
+        pendingOutlinePage: state.pendingOutlinePage,
+      };
+    },
+    transitionStructure: (value: unknown, action: unknown, context: FormatStructureTransitionContext) =>
+      transitionParquetStructure(
+        readParquetSessionState(value),
+        action as Parameters<typeof transitionParquetStructure>[1],
+        context,
+      ),
     readRowGroups: (value: unknown) => readParquetSessionState(value).rowGroupWindow,
     withRowGroups: (value: unknown, page: Parameters<typeof withParquetRowGroupWindow>[1]) =>
       withParquetRowGroupWindow(readParquetSessionState(value), page),
