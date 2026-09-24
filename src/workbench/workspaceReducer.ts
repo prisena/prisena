@@ -56,6 +56,11 @@ import {
   withFilePreview,
 } from "./pluginFileSlot";
 import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDetail";
+import {
+  createPluginSessionSlot,
+  discardPendingPluginSession,
+  transitionPluginQuickLook,
+} from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
@@ -197,6 +202,18 @@ function reduceInspectorWorkspace(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
+  if (
+    action.type === "quick-look/started"
+    || action.type === "quick-look/loaded"
+    || action.type === "quick-look/failed"
+  ) {
+    const session = state.sessions[action.sessionId];
+    if (session) {
+      const next = transitionPluginQuickLook(session, action);
+      if (next !== null) return next === session ? state
+        : updateSession(state, action.sessionId, () => next);
+    }
+  }
   if (
     action.type === "preview/started"
     || action.type === "preview/loaded"
@@ -2292,6 +2309,7 @@ function openSession(
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
+    pluginSessionState: createPluginSessionSlot(action.session.overview),
     metadata,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
@@ -3112,6 +3130,7 @@ function applyWorkerDirectory(
 }
 
 function invalidateSessionRequests(session: InspectionSessionState): InspectionSessionState {
+  const pluginSession = discardPendingPluginSession(session);
   const quickLook = Object.fromEntries(
     Object.entries(session.quickLook).filter(([, value]) => !value.loading),
   );
@@ -3120,7 +3139,7 @@ function invalidateSessionRequests(session: InspectionSessionState): InspectionS
   const delta = session.deltaRevision;
   const hudi = session.hudiRevision;
   return {
-    ...session,
+    ...pluginSession,
     pendingMetadata: null,
     pendingOutlineColumn: null,
     pendingOutlinePage: null,

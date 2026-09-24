@@ -103,6 +103,7 @@ import {
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
 import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
+import { readSessionQuickLook } from "./pluginSessionSlot";
 import { createParquetActionPublisher } from "./parquetActionPublisher";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
@@ -419,7 +420,7 @@ function createInspectionSessionIOCallbacks({
     ) return Promise.resolve();
     const targetRevision = session.overview.sourceRevision;
     const key = quickLookKey(request, fileReference);
-    const held = session.quickLook[key];
+    const held = readSessionQuickLook(session)[key];
     if (held && (held.loading || held.data !== null)) return Promise.resolve();
     // A lane per key rather than per Session: the un-elided account is a second
     // account under its own key, and it must not displace the folded one the
@@ -428,8 +429,8 @@ function createInspectionSessionIOCallbacks({
       `${sessionId}:quick-look:${key}`,
       metadataRequestKey("quickLook", sessionId, targetRevision, key),
       () => {
-        const pending = getSessionState(workspaceRef.current, sessionId)
-          ?.quickLook[key];
+        const current = getSessionState(workspaceRef.current, sessionId);
+        const pending = current ? readSessionQuickLook(current)[key] : null;
         return pending?.loading === true;
       },
       async () => {

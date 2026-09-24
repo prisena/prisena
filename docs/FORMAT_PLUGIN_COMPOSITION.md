@@ -70,6 +70,10 @@
 > Preview content and navigation offsets now live in that same plugin-private
 > File-Tab slot for the default Parquet producer. The current focused native
 > acceptance is in [the Preview-slot report](research/parquet-plugin-p04-preview-slot-acceptance-20260924.md).
+> The default Parquet Quick Look account now lives in a separate
+> producer-qualified, owner-held Session slot. The compiled plugin owns its
+> Revision/request transition and bounded filter retention; its local
+> checkpoint is [the Session-slot report](research/parquet-plugin-p04-session-slot-acceptance-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

@@ -225,6 +225,8 @@ export interface FormatCapabilities {
 export interface FormatFrontendModule {
   readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
+  /** Opaque Session evidence retained by the owner Workbench. */
+  readonly sessionState?: FormatSessionStateContribution;
   /** Opaque File-Tab payload; the owner Workbench retains it by producer. */
   readonly fileState?: FormatFileStateContribution;
   /** Legacy development modules retain their bounded operation transport. */
@@ -316,6 +318,13 @@ export interface FormatFrontendModule {
     items: readonly BreadcrumbItem[],
     t: Translate,
   ): BreadcrumbItem[];
+}
+
+export interface FormatSessionStateContribution {
+  create(overview: FileOverview): unknown;
+  readQuickLook?(value: unknown): Readonly<Record<string, QuickLookState>>;
+  transitionQuickLook?(value: unknown, action: unknown, closing: boolean): unknown;
+  discardPending?(value: unknown): unknown;
 }
 
 export interface FormatFileStateContribution {

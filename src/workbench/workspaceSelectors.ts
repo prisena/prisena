@@ -30,6 +30,7 @@ import {
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
+import { readSessionQuickLook } from "./pluginSessionSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -254,7 +255,7 @@ export function projectSessionState(
   // rather than copied: `workspaceBindings` memoizes on identity, so rebuilding
   // the map here would make every Pane's projection look changed on every call
   // and defeat the memo for every surface downstream of it.
-  const quickLook = session.quickLook;
+  const quickLook = readSessionQuickLook(session);
   let data: InspectorData;
   const scoped = session.overview.worker && formatCapabilities
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;

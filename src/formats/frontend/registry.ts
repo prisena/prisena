@@ -85,6 +85,7 @@ export function validateFormatFrontendRegistry(
   for (const rawModule of modules as readonly unknown[]) {
     const moduleValue = objectRecord(rawModule);
     const descriptorValue = objectRecord(moduleValue?.descriptor);
+    const sessionStateValue = objectRecord(moduleValue?.sessionState);
     const fileStateValue = objectRecord(moduleValue?.fileState);
     if (
       moduleValue === null
@@ -92,6 +93,18 @@ export function validateFormatFrontendRegistry(
       || !isManagedFormatTargetKind(descriptorValue.targetKind)
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
+      || (moduleValue.sessionState !== undefined && (
+        sessionStateValue === null
+        || typeof sessionStateValue.create !== "function"
+        || (sessionStateValue.readQuickLook !== undefined
+          && typeof sessionStateValue.readQuickLook !== "function")
+        || (sessionStateValue.transitionQuickLook !== undefined
+          && (typeof sessionStateValue.transitionQuickLook !== "function"
+            || sessionStateValue.readQuickLook === undefined
+            || typeof sessionStateValue.discardPending !== "function"))
+        || (sessionStateValue.discardPending !== undefined
+          && typeof sessionStateValue.discardPending !== "function")
+      ))
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null
         || typeof fileStateValue.create !== "function"
