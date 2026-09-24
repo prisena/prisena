@@ -2748,6 +2748,8 @@ function createRunTab(
     kind: "run",
     route,
     run,
+    producer: session.overview.worker
+      ? Object.freeze({ ...session.overview.worker }) : null,
     preview: null,
     pageDetail: null,
   };

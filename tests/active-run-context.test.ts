@@ -94,6 +94,7 @@ describe("active Run context", () => {
       kind: "run",
       tabId: "run-tab",
       runId: oldRun.runId,
+      producer: null,
       route: { root: "run", page: "results" },
     }, oldRun, newerRun);
 
@@ -102,6 +103,7 @@ describe("active Run context", () => {
       sessionId: "session-1",
       tabId: "run-tab",
       sourceName: "demo.parquet",
+      producer: null,
       query: oldRun,
     });
     expect(projectActiveTabTools(active)).toMatchObject({
@@ -110,6 +112,38 @@ describe("active Run context", () => {
       preview: null,
       runResult: { query: oldRun },
     });
+  });
+
+  test("Run Result uses its Tab producer after the Session binding changes", () => {
+    const runProducer = {
+      workerGroupId: "prisena.plugin.parquet.v1",
+      entryReference: "entry-a",
+      epochReference: "entry-a:1",
+    };
+    const nextSessionProducer = {
+      workerGroupId: "prisena.plugin.parquet-basic.v1",
+      entryReference: "entry-b",
+      epochReference: "entry-b:2",
+    };
+    const oldRun = query("run-old");
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab",
+      runId: oldRun.runId,
+      producer: runProducer,
+      route: { root: "run", page: "results" },
+    }, oldRun, query("run-new"));
+    active.producer = nextSessionProducer;
+    expect(projectActiveRunContext(active)?.producer).toBe(runProducer);
+    const selections: string[] = [];
+    projectActiveTabTools(active, {
+      forProvider(provider: { workerGroupId: string }) {
+        selections.push(provider.workerGroupId);
+        return completeFormatFrontends;
+      },
+    } as Parameters<typeof projectActiveTabToolsWith>[1]);
+    expect(selections).toEqual([runProducer.workerGroupId]);
   });
 
   test("never rewrites an older Run Tab's Query Scan Account terminal", () => {
@@ -138,6 +172,7 @@ describe("active Run context", () => {
       kind: "run",
       tabId: "run-tab-scan",
       runId: oldRun.runId,
+      producer: null,
       route: { root: "run", page: "query-scan-account" },
     }, oldRun, newerRun);
 
@@ -157,6 +192,7 @@ describe("active Run context", () => {
       kind: "run",
       tabId: "run-tab",
       runId: "run-missing",
+      producer: null,
       route: { root: "run", page: "results" },
     }, null, query("run-new"));
 
@@ -170,6 +206,7 @@ describe("active Run context", () => {
       kind: "run",
       tabId: "run-tab",
       runId: "run-bound",
+      producer: null,
       route: { root: "run", page: "results" },
     }, query("run-other"), query("run-new"));
 

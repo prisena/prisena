@@ -3791,6 +3791,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       kind: "run";
       route: RunTabRoute;
       runId: string;
+      /** Exact producer retained by this immutable Run Tab. */
+      producer: WorkerPresentationBinding | null;
     }
 );
 

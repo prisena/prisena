@@ -259,6 +259,7 @@ function sameTabBinding(
     kind: leftKind,
     route: leftRoute,
     runId: leftRunId,
+    producer: leftProducer,
     ...leftRemaining
   } = left;
   const {
@@ -279,6 +280,7 @@ function sameTabBinding(
     kind: rightKind,
     route: rightRoute,
     runId: rightRunId,
+    producer: rightProducer,
     ...rightRemaining
   } = right;
   assertNoRemainingFields(leftRemaining);
@@ -299,7 +301,8 @@ function sameTabBinding(
     && leftTabId === rightTabId
     && leftKind === rightKind
     && leftRoute === rightRoute
-    && leftRunId === rightRunId;
+    && leftRunId === rightRunId
+    && leftProducer === rightProducer;
 }
 
 function sameSessionBinding(

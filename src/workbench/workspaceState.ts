@@ -276,6 +276,8 @@ export type InspectionSessionTabState =
       route: RunTabRoute;
       /** Immutable frontend snapshot for this one successful execution. */
       run: QueryResult;
+      /** Exact producer captured with this Run, independent of later Session state. */
+      producer: WorkerPresentationBinding | null;
       preview: null;
       pageDetail: null;
     });

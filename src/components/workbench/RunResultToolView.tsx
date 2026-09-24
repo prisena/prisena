@@ -24,7 +24,7 @@ export function RunResultToolView() {
   }
 
   const { query } = context;
-  const producer = session?.data.overview?.worker;
+  const producer = context.producer;
   const frontend = (producer ? capabilities.forProvider(producer) : capabilities)
     .frontendModule(session!.data.targetKind);
   const plugin = frontend.pluginContributions;
