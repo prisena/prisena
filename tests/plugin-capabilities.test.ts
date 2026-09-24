@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
-import { renderPluginRunPage } from "../src/formats/frontend/pluginRunPresentation";
+import { renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
@@ -38,6 +38,11 @@ describe("complete plugin capability contracts", () => {
       projectLegacyResult: () => { throw new Error("shared projection must not run"); },
       render: ({ run }) => createElement("strong", null,
         (run.privateResult as { answer: number }).answer),
+      renderResult: ({ run, scrollTop }) => ({
+        rail: createElement("aside", null, `scroll ${scrollTop}`),
+        content: createElement("output", null,
+          (run.privateResult as { answer: number }).answer),
+      }),
     } });
     const run: PluginRunSnapshot = {
       kind: "plugin", providerId, runId: "run-private", status: "completed",
@@ -47,12 +52,18 @@ describe("complete plugin capability contracts", () => {
     const page = { root: "run" as const, page: "plugin" as const, providerId, key: "facts" };
     expect(renderToStaticMarkup(renderPluginRunPage(run, page, "tab-private", () => {}, [plugin])))
       .toBe("<strong>7</strong>");
+    const result = renderPluginRunResult(run, "demo.parquet", "tab-private", 12, () => {},
+      [plugin]);
+    expect(renderToStaticMarkup(result.rail)).toBe("<aside>scroll 12</aside>");
+    expect(renderToStaticMarkup(result.content)).toBe("<output>7</output>");
     expect(() => renderPluginRunPage(run, { ...page, providerId: "other" },
       "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
     expect(() => renderPluginRunPage(run, { ...page, key: "missing" },
       "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
     expect(() => renderPluginRunPage(run, page, "tab-private", () => {}, [full]))
       .toThrow("no compiled producing plugin");
+    expect(() => renderPluginRunResult(run, "demo.parquet", "tab-private", 0,
+      () => {}, [full])).toThrow("no compiled producing plugin");
   });
 
   test("the decoded Run admits one immutable subset of declared pages", () => {

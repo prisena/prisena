@@ -9,7 +9,7 @@ const projectActiveTabTools = (
 ) => projectActiveTabToolsWith(a0, capabilities);
 
 import { mockOverview, mockQueryResult } from "../src/mockData";
-import type { InspectionSessionBinding, InspectionTabBinding, QueryResult } from "../src/types";
+import type { InspectionSessionBinding, InspectionTabBinding, PluginRunSnapshot, QueryResult } from "../src/types";
 import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
 import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 
@@ -105,13 +105,13 @@ describe("active Run context", () => {
       tabId: "run-tab",
       sourceName: "demo.parquet",
       producer: null,
-      query: oldRun,
+      run: oldRun,
     });
     expect(projectActiveTabTools(active)).toMatchObject({
       activeTabKind: "run",
       availableViews: ["workspaceExplorer", "activeTabOutline", "runResult"],
       preview: null,
-      runResult: { query: oldRun },
+      runResult: { run: oldRun },
     });
   });
 
@@ -159,7 +159,7 @@ describe("active Run context", () => {
       route: { root: "run", page: "results" },
     }, newerRun, newerRun);
     active.runSnapshot = oldRun;
-    expect(projectActiveRunContext(active)?.query).toBe(oldRun);
+    expect(projectActiveRunContext(active)?.run).toBe(oldRun);
   });
 
   test("never rewrites an older Run Tab's Query Scan Account terminal", () => {
@@ -193,13 +193,33 @@ describe("active Run context", () => {
     }, oldRun, newerRun);
 
     const projected = projectActiveRunContext(active);
-    expect(projected?.query).toBe(oldRun);
-    expect(projected?.query.queryScanAccountAvailability).toEqual(
+    expect(projected?.run).toBe(oldRun);
+    if (!projected || "kind" in projected.run) throw new Error("Expected legacy Run");
+    expect(projected.run.queryScanAccountAvailability).toEqual(
       oldRun.queryScanAccountAvailability,
     );
-    expect(projected?.query.queryScanAccountAvailability).not.toEqual(
+    expect(projected.run.queryScanAccountAvailability).not.toEqual(
       newerRun.queryScanAccountAvailability,
     );
+  });
+
+  test("passes an opaque private Run only to its producing plugin", () => {
+    const providerId = "prisena.plugin.private-result-test.v1";
+    const producer = { workerGroupId: providerId,
+      entryReference: "entry-private", epochReference: "entry-private:1" };
+    const run: PluginRunSnapshot = { kind: "plugin", providerId,
+      runId: "run-private", status: "completed", durationMs: 3,
+      sql: "SELECT 7", targetBinding: null,
+      privateResult: { answer: 7 }, offeredRunPageKeys: ["facts"] };
+    const active = session({ ...reference, kind: "run", tabId: "run-private-tab",
+      runId: run.runId, producer,
+      route: { root: "run", page: "plugin", providerId, key: "facts" } },
+    null, null);
+    active.runSnapshot = run;
+    expect(projectActiveRunContext(active)?.run).toBe(run);
+    if (active.tab.kind !== "run") throw new Error("Expected Run Tab");
+    active.tab = { ...active.tab, producer: { ...producer, workerGroupId: "other" } };
+    expect(projectActiveRunContext(active)).toBeNull();
   });
 
   test("fails closed when a Run Tab has no bound snapshot", () => {

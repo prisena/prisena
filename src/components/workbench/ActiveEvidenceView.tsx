@@ -25,6 +25,7 @@ import {
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { projectActiveRunContext } from "./activeRunContext";
+import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
 import { useFormatCapabilities } from "../../formats/frontend";
 
 /**
@@ -76,7 +77,7 @@ export function ActiveEvidenceView() {
   // existing fact, but it never turns that Run into the File Tab's output
   // Tool. Only a Run Tab is admitted to Run Result.
   const runTab = session.tab.kind === "run";
-  const query = runTab ? runContext?.query ?? null : session.latestRun;
+  const query = runTab ? projectLegacyRunResult(runContext?.run ?? null) : session.latestRun;
 
   const icon = targetKindIcon[session.tab.targetKind];
   const tone = targetKindTone(session.tab.targetKind);

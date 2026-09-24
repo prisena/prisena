@@ -1,10 +1,11 @@
 import { useI18n } from "../../i18n";
+import { renderPluginRunResult } from "../../formats/frontend/pluginRunPresentation";
+import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
 import { ResultGrid } from "../query/QueryViews";
+import { RunResultContextRail } from "../run/RunResultContextRail";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
-import { ActiveRunResultContextRail } from "./ActiveDataContextRail";
 import { projectActiveRunContext } from "./activeRunContext";
 import { DataToolFrame } from "./DataToolFrame";
-import { useFormatCapabilities } from "../../formats/frontend";
 
 /** Read-only projection of exactly the immutable result bound to a Run Tab. */
 export function RunResultToolView() {
@@ -12,7 +13,6 @@ export function RunResultToolView() {
   const { paneMap, activePaneId, scrollMemory } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const context = projectActiveRunContext(session);
-  const capabilities = useFormatCapabilities();
 
   if (!context) {
     return (
@@ -23,28 +23,26 @@ export function RunResultToolView() {
     );
   }
 
-  const { query } = context;
-  const producer = context.producer;
-  const frontend = (producer ? capabilities.forProvider(producer) : capabilities)
-    .frontendModule(session!.data.targetKind);
-  const plugin = frontend.pluginContributions;
-  if (plugin && !plugin.query) throw new Error("The Run producer has no Query presentation");
-  const ResultContent = plugin?.query?.renderResult ?? ResultGrid;
-  const scrollKey = `tool:runResult:${context.sessionId}:${query.runId}`;
+  const { run } = context;
+  const scrollKey = `tool:runResult:${context.sessionId}:${run.runId}`;
+  const scrollTop = scrollMemory.read(scrollKey);
+  const onScrollTopChange = (next: number) => scrollMemory.write(scrollKey, next);
+  const view = isPluginRunSnapshot(run)
+    ? renderPluginRunResult(run, context.sourceName, context.tabId, scrollTop,
+      onScrollTopChange)
+    : {
+        rail: <RunResultContextRail sourceName={context.sourceName} query={run} />,
+        content: <ResultGrid key={`${context.tabId}:${run.runId}`} query={run}
+          height="fill" scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />,
+      };
   return (
     <div className="data-tool-view" aria-label={t("runResult.ariaLabel")}>
       <DataToolFrame
         resizeLabel={t("dataTool.resizeContext")}
-        rail={<ActiveRunResultContextRail context={context} />}
+        rail={view.rail}
       >
         <div className="data-tool-view__grid">
-          <ResultContent
-            key={`${context.tabId}:${query.runId}`}
-            query={query}
-            height="fill"
-            scrollTop={scrollMemory.read(scrollKey)}
-            onScrollTopChange={(scrollTop) => scrollMemory.write(scrollKey, scrollTop)}
-          />
+          {view.content}
         </div>
       </DataToolFrame>
     </div>

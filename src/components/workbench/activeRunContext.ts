@@ -1,5 +1,5 @@
-import type { InspectionSessionBinding, QueryResult, WorkerPresentationBinding } from "../../types";
-import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
+import type { InspectionSessionBinding, RetainedRun, WorkerPresentationBinding } from "../../types";
+import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
 
 export interface ActiveRunContext {
   readonly kind: "runSnapshot";
@@ -7,7 +7,7 @@ export interface ActiveRunContext {
   readonly tabId: string;
   readonly sourceName: string;
   readonly producer: WorkerPresentationBinding | null;
-  readonly query: QueryResult;
+  readonly run: RetainedRun;
 }
 
 /**
@@ -18,11 +18,12 @@ export interface ActiveRunContext {
 export function projectActiveRunContext(
   session: InspectionSessionBinding | null,
 ): ActiveRunContext | null {
-  const query = projectLegacyRunResult(session?.runSnapshot ?? null);
+  const run = session?.runSnapshot ?? null;
   if (
     session?.tab.kind !== "run"
-    || query === null
-    || query.runId !== session.tab.runId
+    || run === null
+    || run.runId !== session.tab.runId
+    || (isPluginRunSnapshot(run) && run.providerId !== session.tab.producer?.workerGroupId)
   ) return null;
   return {
     kind: "runSnapshot",
@@ -30,6 +31,6 @@ export function projectActiveRunContext(
     tabId: session.tab.tabId,
     sourceName: session.tab.sourceName,
     producer: session.tab.producer,
-    query,
+    run,
   };
 }
