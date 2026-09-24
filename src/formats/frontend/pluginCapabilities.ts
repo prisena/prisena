@@ -66,8 +66,10 @@ export interface ParquetPluginCapabilities {
   query?: {
     readonly pages: readonly PluginRunPageDeclaration[];
     /** Exact subset this immutable result actually offers, in presentation order. */
-    offeredPages(result: QueryResult): readonly string[];
-    decode(payload: unknown, context: PluginQueryDecodeContext): QueryResult;
+    offeredPages(result: unknown): readonly string[];
+    decode(payload: unknown, context: PluginQueryDecodeContext): unknown;
+    /** Temporary V1 presentation adapter; removed when private Run views migrate. */
+    projectLegacyResult(result: unknown): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
     renderResult: typeof ResultGrid;
     renderLoading: ComponentType<{ progress: QueryExecutionProgress }>;
@@ -97,7 +99,7 @@ export interface CompiledParquetPlugin {
   readonly contributions: ParquetPluginCapabilities;
 }
 
-const admittedRunPages = new WeakMap<QueryResult, {
+const admittedRunPages = new WeakMap<object, {
   readonly contribution: NonNullable<ParquetPluginCapabilities["query"]>;
   readonly keys: readonly string[];
 }>();
@@ -105,9 +107,10 @@ const admittedRunPages = new WeakMap<QueryResult, {
 /** Decode-time admission and one immutable page decision per delivered result. */
 export function admitOfferedRunPages(
   contribution: NonNullable<ParquetPluginCapabilities["query"]>,
-  result: QueryResult,
+  result: unknown,
 ): readonly string[] {
-  const cached = admittedRunPages.get(result);
+  const key = typeof result === "object" && result !== null ? result : null;
+  const cached = key ? admittedRunPages.get(key) : undefined;
   if (cached) {
     if (cached.contribution !== contribution) throw new Error("Run pages changed producer");
     return cached.keys;
@@ -120,7 +123,7 @@ export function admitOfferedRunPages(
     throw new Error("Plugin Query offered an invalid Run page list");
   }
   const keys = Object.freeze([...offered]);
-  admittedRunPages.set(result, { contribution, keys });
+  if (key) admittedRunPages.set(key, { contribution, keys });
   return keys;
 }
 
@@ -196,6 +199,7 @@ export function validatePluginCapabilities(
       throw new Error("Plugin Generate loading renderer is missing");
     }
     if (name === "query" && (typeof implementation.query?.offeredPages !== "function"
+      || typeof implementation.query?.projectLegacyResult !== "function"
       || typeof implementation.query?.renderResult !== "function"
       || typeof implementation.query?.renderLoading !== "function")) {
       throw new Error("Plugin Query pages, Tool or loading renderer is missing");

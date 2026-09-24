@@ -40,7 +40,7 @@ import type {
   InspectionDataPreview,
   InspectionPreviewScope,
   PaimonPreviewScopeDisplay,
-  QueryResult,
+  RetainedRun,
   QuickLookAccount,
   QuickLookRequest,
   OpeningTarget,
@@ -728,7 +728,7 @@ export type InspectorWorkspaceAction =
       type: "run/succeeded";
       sessionId: string;
       tabId: string;
-      query: QueryResult;
+      query: RetainedRun;
       attemptId?: string;
     }
   | { type: "run/failed"; sessionId: string; tabId: string; error: string; attemptId?: string }

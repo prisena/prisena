@@ -223,6 +223,7 @@ describe("Query Scan Account Run contract", () => {
       opened.file.sessionId,
       "SELECT * FROM data",
     );
+    if ("kind" in result) throw new Error("Paimon must retain its legacy development result");
 
     expect(result.targetBinding).toMatchObject({
       targetKind: "paimonTable",

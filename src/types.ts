@@ -2472,6 +2472,26 @@ export interface QueryResult {
   remoteReadSummary?: RemoteReadSummary;
 }
 
+/** Workbench-owned identity and lifecycle facts of one delivered Query Run. */
+export interface RunEnvelope {
+  readonly runId: string;
+  readonly status: "completed";
+  readonly durationMs: number;
+  readonly sql: string;
+  readonly targetBinding: RunTargetBinding | null;
+}
+
+/** One complete plugin's validated private result, carried without host decoding. */
+export interface PluginRunSnapshot extends RunEnvelope {
+  readonly kind: "plugin";
+  readonly providerId: string;
+  readonly privateResult: unknown;
+  readonly offeredRunPageKeys: readonly string[];
+}
+
+/** Development formats retain the V1 result until their explicit adapter migrates. */
+export type RetainedRun = QueryResult | PluginRunSnapshot;
+
 // ---------------------------------------------------------------------------
 // Quick Look (ADR-0087)
 //
@@ -3865,7 +3885,7 @@ export interface InspectionSessionBinding {
   route: InspectionRoute;
   data: InspectorData;
   /** Run Tab-owned immutable content, separate from Session data projection. */
-  runSnapshot?: QueryResult | null;
+  runSnapshot?: RetainedRun | null;
   /** Per-Run page keys, not the plugin's larger declaration. */
   runPages?: readonly string[] | null;
   /** Frozen producer, including minimum-Open plugins without a data overview. */

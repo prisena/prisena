@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
+import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+import { isPluginRunSnapshot } from "../src/workbench/pluginRunSlot";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript } from "./nativeHostFake";
 
@@ -265,13 +267,17 @@ describe("native inspector data layer", () => {
     await listWorkspace(native);
     await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
     const result = await native.runQuery("session-handle-0001", "select 1");
+    expect(result).toMatchObject({ kind: "plugin", providerId: "prisena.plugin.parquet.v1" });
+    if (!isPluginRunSnapshot(result)) throw new Error("Parquet Query did not retain a private Run");
     expect(result.runId).toBe("job-2");
     expect(result.status).toBe("completed");
-    expect(result.rows).toEqual([[1]]);
+    expect("rows" in result).toBe(false);
+    const privateResult = parquetPluginCapabilities.query!.projectLegacyResult(result.privateResult);
+    expect(privateResult.rows).toEqual([[1]]);
     expect(result.targetBinding).toEqual({
       targetKind: "parquetFile", sourceName: "orders.parquet", sourceRevision: "mtime·1", sourceAccess: { kind: "local" },
     });
-    expect(result.queryScanAccountAvailability).toEqual({ status: "noPaimonScan" });
+    expect(privateResult.queryScanAccountAvailability).toEqual({ status: "noPaimonScan" });
     expect(host.commands().filter((command) => command === "dispatch_format_query")).toHaveLength(1);
   });
 
