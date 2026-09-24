@@ -19,8 +19,8 @@
 > check, and aborts them when an accepted Workspace transition closes or
 > invalidates the scope. Standalone Parquet Preview rejects a late completion
 > through that lease before publishing. Other Parquet Session I/O still uses
-> the temporary global `FormatSessionIORuntime`; owner-unmount cleanup and its
-> removal remain P03 work. See
+> the temporary global `FormatSessionIORuntime` in the early migration slices.
+> The final P03 scoped port and owner-unmount cleanup are recorded in
 > [the lifetime seam record](research/parquet-plugin-p03-lifetime-seam.md).
 > The owner cleanup and complete Parquet data Preview read now use that seam;
 > the latter receives one bound native read instead of a raw API import.
@@ -42,6 +42,13 @@
 > Workbench Workspace-state import; public legacy types remain for P04.
 > [P03's local acceptance](research/parquet-plugin-p03-acceptance-20260924.md)
 > records the completed scoped runtime gate and its explicit P04/P09 limits.
+
+> **P04 evidence-contract slice (#455):** the complete Parquet reader now names
+> its own bounded Session and File-Tab evidence snapshots and structural event
+> grammar. The Host projects only those fields, while table-owned Parquet
+> children still use their development-format adapter. Workbench storage,
+> reducers, private File routes and Preview remain P04 migration work; this
+> contract slice does not claim private state ownership yet.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

@@ -5,7 +5,6 @@ import type {
   AvroBlockDetail,
   AvroHeaderEvidence,
   AvroSchemaNode,
-  ColumnChunkPage,
   GenerationSnapshot,
   InspectionRoute,
   IcebergPage,
@@ -39,14 +38,11 @@ import type {
   PaimonRetainedValueWindow,
   PaneId,
   InspectionDataPreview,
-  ParquetPageDetail,
   InspectionPreviewScope,
   PaimonPreviewScopeDisplay,
-  ParquetPagePage,
   QueryResult,
   QuickLookAccount,
   QuickLookRequest,
-  RowGroup,
   OpeningTarget,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -54,6 +50,7 @@ import type {
   WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
+import type { ParquetEvidenceAction } from "../formats/frontend/parquetEvidenceContract";
 import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
 
 export interface LiveWorkerEpoch {
@@ -639,14 +636,7 @@ export type InspectorWorkspaceAction =
       top: number;
       left: number;
     }
-  | {
-      type: "metadata/row-groups-started";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      offset: number;
-      limit: number;
-    }
+  | ParquetEvidenceAction
   | {
       type: "metadata/manifests-started";
       sessionId: string;
@@ -693,132 +683,6 @@ export type InspectorWorkspaceAction =
       error: string;
     }
   | {
-      type: "metadata/row-groups-loaded";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      page: { items: RowGroup[]; offset: number; limit: number; total: number };
-    }
-  | {
-      type: "metadata/row-groups-failed";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "metadata/column-chunks-started";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/column-chunks-loaded";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      page: ColumnChunkPage;
-    }
-  | {
-      type: "metadata/column-chunks-failed";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "metadata/outline-column-chunks-started";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/outline-column-chunks-loaded";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      page: ColumnChunkPage;
-    }
-  | {
-      type: "metadata/outline-column-chunks-failed";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "metadata/pages-started";
-      sessionId: string;
-      route: InspectionRoute;
-      requestId: string;
-      rowGroup: number;
-      column: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/pages-loaded";
-      sessionId: string;
-      requestId: string;
-      route: InspectionRoute;
-      page: ParquetPagePage;
-    }
-  | {
-      type: "metadata/pages-failed";
-      sessionId: string;
-      requestId: string;
-      route: InspectionRoute;
-      rowGroup: number;
-      column: number;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "metadata/outline-pages-started";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      column: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/outline-pages-loaded";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      page: ParquetPagePage;
-    }
-  | {
-      type: "metadata/outline-pages-failed";
-      sessionId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      column: number;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
       type: "preview/started";
       sessionId: string;
       tabId: string;
@@ -853,38 +717,6 @@ export type InspectorWorkspaceAction =
     }
   | { type: "preview/dismissed"; sessionId: string; tabId: string }
   | { type: "page-detail/dismissed"; sessionId: string; tabId: string }
-  | {
-      type: "page-detail/started";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      column: number;
-      page: number;
-    }
-  | {
-      type: "page-detail/loaded";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      column: number;
-      page: number;
-      data: ParquetPageDetail;
-    }
-  | {
-      type: "page-detail/failed";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      column: number;
-      page: number;
-      error: string;
-    }
   | {
       type: "run/started";
       sessionId: string;

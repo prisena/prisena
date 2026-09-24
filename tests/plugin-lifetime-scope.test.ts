@@ -492,6 +492,13 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
     expect("dispatch" in port).toBe(false);
     const scoped = port as ParquetScopedSessionIORuntime;
     expect(scoped.readSession("session-b")).toBeNull();
+    const evidence = scoped.readSession("session-a");
+    expect(evidence).not.toBeNull();
+    expect(Object.keys(evidence?.metadata ?? {}).sort()).toEqual([
+      "columnChunks", "pages", "parquetSubjectKey", "rowGroups",
+    ]);
+    expect("quickLook" in (evidence ?? {})).toBe(false);
+    expect("manifests" in (evidence?.metadata ?? {})).toBe(false);
     expect(scoped.acquireParquetSessionLease("session-b")).toBeNull();
     expect(() => scoped.readParquetRowGroups("session-b", 0, structureWindowRows()))
       .toThrow("scope expired");
