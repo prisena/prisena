@@ -35,6 +35,19 @@ export function readSessionQuickLook(
     : session.quickLook;
 }
 
+/** One owner read seam for the structural fields still held by the legacy adapter. */
+export function readSessionStructure(session: InspectionSessionState): Readonly<Pick<
+  InspectionSessionState,
+  "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
+>> {
+  return {
+    metadata: session.metadata,
+    pendingMetadata: session.pendingMetadata,
+    pendingOutlineColumn: session.pendingOutlineColumn,
+    pendingOutlinePage: session.pendingOutlinePage,
+  };
+}
+
 export function transitionPluginQuickLook(
   session: InspectionSessionState,
   action: unknown,

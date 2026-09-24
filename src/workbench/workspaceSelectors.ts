@@ -30,7 +30,7 @@ import {
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
-import { readSessionQuickLook } from "./pluginSessionSlot";
+import { readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -221,6 +221,7 @@ export function projectSessionState(
   if (!tab || !isSessionTab(tab)) return null;
   const session = state.sessions[tab.sessionId];
   if (!session) return null;
+  const structure = readSessionStructure(session);
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? readFilePreview(tab) : null;
@@ -231,15 +232,15 @@ export function projectSessionState(
     : session.overview.targetKind === "paimonTable"
       ? addressedParquetSubjectKey(tab.route)
       : null;
-  const pendingOutlinePage = session.pendingOutlinePage;
+  const pendingOutlinePage = structure.pendingOutlinePage;
   const outline = outlineSubjectKey !== null
-    && session.metadata.parquetSubjectKey === outlineSubjectKey
+    && structure.metadata.parquetSubjectKey === outlineSubjectKey
       ? {
-        pages: session.metadata.outlinePages,
-        pendingColumn: session.pendingOutlineColumn?.subjectKey === outlineSubjectKey
+        pages: structure.metadata.outlinePages,
+        pendingColumn: structure.pendingOutlineColumn?.subjectKey === outlineSubjectKey
           ? {
-              rowGroup: session.pendingOutlineColumn.rowGroup,
-              offset: session.pendingOutlineColumn.offset,
+              rowGroup: structure.pendingOutlineColumn.rowGroup,
+              offset: structure.pendingOutlineColumn.offset,
             }
           : null,
         pendingPage: pendingOutlinePage?.subjectKey === outlineSubjectKey
@@ -265,7 +266,7 @@ export function projectSessionState(
     session,
     route: tab.route,
     overview: session.overview,
-    metadata: session.metadata,
+    metadata: structure.metadata,
     quickLook,
     preview,
     pageDetail,
@@ -402,11 +403,12 @@ export function inspectionSessionBusy(
   if (!session) return null;
   const metadataBusy = routeMetadataBusy(session, tab.route);
   if (metadataBusy !== null) return metadataBusy;
+  const structure = readSessionStructure(session);
   // Outline uses an independent request lane. It must disable conflicting
   // Session actions without replacing the ready Editor Route with a loader.
   if (
-    session.pendingOutlineColumn
-    || session.pendingOutlinePage
+    structure.pendingOutlineColumn
+    || structure.pendingOutlinePage
     || Object.keys(session.paimonOutlineStructure.pending).length > 0
   ) {
     return "outline-pages";
@@ -418,7 +420,8 @@ function routeMetadataBusy(
   session: InspectionSessionState,
   route: InspectionRoute,
 ): InspectionSessionBusy {
-  const request = session.pendingMetadata;
+  const structure = readSessionStructure(session);
+  const request = structure.pendingMetadata;
   if (!request) return null;
   if (route.root === "run") return null;
   if (route.root === "query") return metadataRequestBusyKind(request);
@@ -441,9 +444,9 @@ function routeMetadataBusy(
         || page.page === "schema"
         || page.page === "schema-field"
       ) {
-        const initialWindowMissing = session.metadata.parquetSubjectKey
+        const initialWindowMissing = structure.metadata.parquetSubjectKey
             !== request.subjectKey
-          || session.metadata.rowGroups.length === 0;
+          || structure.metadata.rowGroups.length === 0;
         return initialWindowMissing ? "row-groups" : null;
       }
       if (page.page === "row-groups") return "row-groups";
@@ -519,10 +522,11 @@ export function sessionHasPendingActivity(
 ): boolean {
   if (state.runningSessionId === sessionId) return true;
   const session = state.sessions[sessionId];
+  const structure = session ? readSessionStructure(session) : null;
   if (
-    session?.pendingMetadata
-    || session?.pendingOutlineColumn
-    || session?.pendingOutlinePage
+    structure?.pendingMetadata
+    || structure?.pendingOutlineColumn
+    || structure?.pendingOutlinePage
     || Object.keys(session?.paimonOutlineStructure.pending ?? {}).length > 0
     || session?.closeRequest
   ) return true;
@@ -717,10 +721,11 @@ function selectedColumnFromRoute(
   ) {
     return null;
   }
+  const { metadata } = readSessionStructure(session);
   if (
-    session.metadata.parquetSubjectKey !== addressedParquetSubjectKey(route)
+    metadata.parquetSubjectKey !== addressedParquetSubjectKey(route)
   ) return null;
-  return session.metadata.columnChunks[filePage.rowGroup]?.items.find(
+  return metadata.columnChunks[filePage.rowGroup]?.items.find(
     (column) => column.ordinal === filePage.column,
   ) ?? null;
 }

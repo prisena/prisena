@@ -59,6 +59,7 @@ import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDeta
 import {
   createPluginSessionSlot,
   discardPendingPluginSession,
+  readSessionStructure,
   transitionPluginQuickLook,
 } from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -2609,13 +2610,14 @@ function navigateWorkspaceTab(
           : { ...current, paimonOutlineStructure: next };
       })
     : withNavigatedTab;
-  const cancelRoutePages = session.pendingMetadata?.kind === "pages"
-    && inspectionRouteKey(session.pendingMetadata.route) !== inspectionRouteKey(route);
+  const structure = readSessionStructure(session);
+  const cancelRoutePages = structure.pendingMetadata?.kind === "pages"
+    && inspectionRouteKey(structure.pendingMetadata.route) !== inspectionRouteKey(route);
   const nextSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
     : addressedParquetSubjectKey(route);
   const changeOutlineSubject = nextSubjectKey !== null
-    && session.metadata.parquetSubjectKey !== nextSubjectKey;
+    && structure.metadata.parquetSubjectKey !== nextSubjectKey;
   if (!cancelRoutePages && !changeOutlineSubject) return navigated;
   return updateSession(navigated, session.id, (current) => ({
     ...current,
@@ -3478,7 +3480,7 @@ function startMetadataRequest(
         && tab.sessionId === sessionId
         && readFilePreview(tab)?.loading,
     )
-    || sameMetadataTarget(session.pendingMetadata, request)
+    || sameMetadataTarget(readSessionStructure(session).pendingMetadata, request)
   ) return state;
   return updateSession(state, sessionId, (current) => ({
     ...current,
@@ -3603,7 +3605,7 @@ function startOutlineColumnRequest(
     !session
     || session.closeRequest !== null
     || state.runningSessionId === sessionId
-    || outlineColumnRequestHasTarget(session.pendingOutlineColumn, request)
+    || outlineColumnRequestHasTarget(readSessionStructure(session).pendingOutlineColumn, request)
   ) return state;
   return updateSession(state, sessionId, (current) => ({
     ...current,
@@ -3642,7 +3644,7 @@ function startOutlinePageRequest(
     !session
     || session.closeRequest !== null
     || state.runningSessionId === sessionId
-    || outlinePageRequestHasTarget(session.pendingOutlinePage, request)
+    || outlinePageRequestHasTarget(readSessionStructure(session).pendingOutlinePage, request)
   ) return state;
   return updateSession(state, sessionId, (current) => ({
     ...current,
@@ -3690,7 +3692,7 @@ function reduceStandaloneParquetPreview(
     tab,
     action,
     state.runningSessionId !== null
-      || session.pendingMetadata !== null
+      || readSessionStructure(session).pendingMetadata !== null
       || session.closeRequest !== null,
   );
   if (transition === null) return null;
