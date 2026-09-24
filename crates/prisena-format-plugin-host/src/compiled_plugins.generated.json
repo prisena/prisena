@@ -8,5 +8,10 @@
     "formatId": "parquet",
     "pluginId": "parquet-basic",
     "providerId": "prisena.plugin.parquet-basic.v1"
+  },
+  {
+    "formatId": "parquet",
+    "pluginId": "parquet-verifier",
+    "providerId": "prisena.plugin.parquet-verifier.v1"
   }
 ]

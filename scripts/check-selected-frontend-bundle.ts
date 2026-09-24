@@ -184,11 +184,14 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: legacy Workspace Session I/O entered a complete Parquet bundle`);
   }
 
+  const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
   const requiredSources = profile.format === "parquet"
     ? [
-        "src/formats/frontend/parquet.ts",
+        ...(plugins.some(plugin => plugin === "parquet" || plugin === "parquet-basic")
+          ? ["src/formats/frontend/parquet.ts", "src/components/parquet/ParquetStructureViews.tsx"] : []),
+        ...(plugins.includes("parquet-verifier")
+          ? ["src/formats/frontend/parquetVerifier.tsx"] : []),
         ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
-        "src/components/parquet/ParquetStructureViews.tsx",
       ]
     : profile.format === "orc"
       ? [
@@ -268,7 +271,10 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
   }
-  const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
+  if (profile.name === "parquet-verifier-only") {
+    assert.equal(rendered.get("src/formats/frontend/parquet.ts") ?? 0, 0,
+      `${profile.name}: default Parquet implementation entered the independent plugin bundle`);
+  }
   for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
     const manifest = JSON.parse(readFileSync(join(repositoryRoot,
       "plugins/formats", plugin.pluginId, "plugin.json"), "utf8")) as {
@@ -413,8 +419,12 @@ async function main(): Promise<void> {
     const deltaConfig = join(outputRoot, "delta-inspect.json");
     const hudiConfig = join(outputRoot, "hudi-inspect.json");
     const basicConfig = join(outputRoot, "parquet-open-only.json");
+    const verifierConfig = join(outputRoot, "parquet-verifier-only.json");
     await writeFile(basicConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-basic"], formats: [], query: true, generate: [],
+    }));
+    await writeFile(verifierConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-verifier"], formats: [], query: true, generate: [],
     }));
     for (const [path, format] of [[deltaConfig, "delta"], [hudiConfig, "hudi"]]) {
       await writeFile(path, JSON.stringify({
@@ -479,6 +489,8 @@ async function main(): Promise<void> {
     const profiles: Profile[] = [
       { name: "parquet-open-only", configPath: basicConfig, format: "parquet", plugins: ["parquet-basic"], query: false, generate: false },
       { name: "parquet-two-plugins", configPath: join(repositoryRoot, "build-configs/parquet-plugins-development.json"), format: "parquet", plugins: ["parquet", "parquet-basic"], query: true, generate: true },
+      { name: "parquet-verifier-only", configPath: verifierConfig, format: "parquet", plugins: ["parquet-verifier"], query: true, generate: false },
+      { name: "parquet-verifier-pair", configPath: join(repositoryRoot, "build-configs/parquet-verifier-development.json"), format: "parquet", plugins: ["parquet", "parquet-verifier"], query: true, generate: true },
       { name: "delta-inspect", configPath: deltaConfig, format: "delta", query: true, generate: false },
       { name: "hudi-inspect", configPath: hudiConfig, format: "hudi", query: true, generate: false },
       {

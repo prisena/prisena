@@ -25,6 +25,14 @@ the non-shipping `parquet-basic` Open-only verification contribution. It reuses
 the Parquet reader and current presentation library, with only Open exposed.
 It is not a new supported format or an independently accepted renderer.
 
+`build-configs/parquet-verifier-development.json` selects the full plugin and
+the non-shipping `parquet-verifier` Open/Query contribution. The verifier has
+its own minimum Open schema, frontend state and routes, and private Summary/Rows
+result without Plans or Arrow. Its Worker package and process are distinct;
+it reuses the audited Parquet reader and DataFusion execution mechanics inside
+its own adapter. The default product selection remains unchanged. This staged
+package is a P06 interface proof; the full native conformance gate is separate.
+
 The explicit backend acceptance lane is:
 
 ```sh

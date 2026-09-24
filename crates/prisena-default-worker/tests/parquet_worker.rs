@@ -114,6 +114,129 @@ fn open_only_plugin_publishes_the_minimum_parquet_summary() {
 }
 
 #[test]
+fn independent_verifier_worker_returns_its_own_open_and_query_profiles() {
+    let platform = PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    };
+    let full_catalog = prisena_default_worker::parquet_adapter_runtime_for_tests(&platform)
+        .unwrap()
+        .0;
+    let verifier_catalog =
+        prisena_default_worker::parquet_verifier_adapter_runtime_for_tests(&platform)
+            .unwrap()
+            .0;
+    for function_id in ["parquet.open", "parquet.query"] {
+        let response = |catalog: &prisena_format_plugin_contract::OperationCatalogV1| {
+            catalog
+                .operations
+                .iter()
+                .find(|operation| operation.function_id == function_id)
+                .unwrap()
+                .response_schema_sha256
+                .clone()
+        };
+        assert_ne!(response(&full_catalog), response(&verifier_catalog));
+    }
+
+    let full = ConnectedWorker::start();
+    let verifier = ConnectedWorker::start_verifier();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let source = local_source("source-verifier", &fixture.path);
+    let policy = default_policy();
+    let open = submit(
+        &verifier.connection,
+        HostJobRequest {
+            operation_key: "parquet.open.v1".into(),
+            owner: owner(OwnerKind::Open, "window-verifier", "open-verifier"),
+            session_id: None,
+            private_request: br#"{}"#.to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(source.clone()),
+            output_authority: None,
+        },
+        policy,
+    );
+    assert_succeeded(&open);
+    let reference = open.result.unwrap();
+    let session_id = reference
+        .published_session
+        .as_ref()
+        .and_then(|published| published.session_id.clone())
+        .unwrap();
+    let payload = verifier.connection.fetch_result(reference.clone()).unwrap();
+    let opened: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(
+        opened["schemaVersion"],
+        "prisena-parquet-verifier-open-result-v1"
+    );
+    assert_eq!(
+        opened["overview"]["verifierModel"],
+        "parquet-verifier-open-v1"
+    );
+    assert_eq!(opened["overview"]["sourceName"], "region.parquet");
+    assert!(opened["overview"].get("rowCount").is_none());
+    verifier.connection.acknowledge_result(reference).unwrap();
+
+    let query = submit_session_job(
+        &verifier.connection,
+        "parquet.query.v1",
+        "window-verifier",
+        &session_id,
+        &source,
+        serde_json::json!({"sql": "select r_regionkey from data order by r_regionkey"}),
+        policy,
+    );
+    assert_succeeded(&query);
+    let reference = query.result.unwrap();
+    let common: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(common.result_coverage.total_rows, 5);
+    let payload = verifier.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(
+        private["schemaVersion"],
+        "prisena-parquet-verifier-query-result-v1"
+    );
+    assert_eq!(private["result"]["fields"][0]["label"], "r_regionkey");
+    assert_eq!(private["result"]["total"], 5);
+    assert_eq!(private["result"]["cells"].as_array().unwrap().len(), 5);
+    assert!(private.get("output").is_none());
+    assert!(private.get("planEvidence").is_none());
+    verifier.connection.acknowledge_result(reference).unwrap();
+
+    let full_session = open_session(
+        &full.connection,
+        "window-full",
+        "open-full",
+        local_source("source-full", &fixture.path),
+        policy,
+    );
+    let full_query = submit_session_job(
+        &full.connection,
+        "parquet.query.v1",
+        "window-full",
+        &full_session,
+        &local_source("source-full", &fixture.path),
+        serde_json::json!({"sql": "select count(*) from data"}),
+        policy,
+    );
+    assert_succeeded(&full_query);
+    let reference = full_query.result.unwrap();
+    let payload = full.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(
+        private["schemaVersion"],
+        "prisena-datafusion-query-result-v1"
+    );
+    assert!(private["output"]["execution"]["planEvidence"].is_object());
+    full.connection.acknowledge_result(reference).unwrap();
+    verifier.stop();
+    full.stop();
+}
+
+#[test]
 fn public_worker_runs_the_complete_local_parquet_session() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
@@ -1295,7 +1418,15 @@ impl ConnectedWorker {
         Self::start_with(true)
     }
 
+    fn start_verifier() -> Self {
+        Self::start_with_kind(2)
+    }
+
     fn start_with(basic: bool) -> Self {
+        Self::start_with_kind(u8::from(basic))
+    }
+
+    fn start_with_kind(kind: u8) -> Self {
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
         let abort = worker_control.try_clone().unwrap();
@@ -1303,10 +1434,14 @@ impl ConnectedWorker {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         };
-        let (catalog, adapter) = if basic {
-            prisena_default_worker::parquet_basic_adapter_runtime_for_tests(&platform).unwrap()
-        } else {
-            prisena_default_worker::parquet_adapter_runtime_for_tests(&platform).unwrap()
+        let (catalog, adapter) = match kind {
+            0 => prisena_default_worker::parquet_adapter_runtime_for_tests(&platform).unwrap(),
+            1 => {
+                prisena_default_worker::parquet_basic_adapter_runtime_for_tests(&platform).unwrap()
+            }
+            2 => prisena_default_worker::parquet_verifier_adapter_runtime_for_tests(&platform)
+                .unwrap(),
+            _ => panic!("unknown test plugin"),
         };
         let artifact = ArtifactIdentity {
             manifest_sha256: Sha256Digest("a".repeat(64)),

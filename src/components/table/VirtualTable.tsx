@@ -71,7 +71,7 @@ export type ViewportHeight = number | "fill";
 
 interface VirtualTableProps<T> {
   columns: VirtualColumn<T>[];
-  rows: T[];
+  rows: readonly T[];
   rowKey(item: T, index: number): string | number;
   /** Sort siblings while keeping each visible hierarchy subtree contiguous. */
   hierarchicalSort?: VirtualHierarchicalSort<T>;
