@@ -19,6 +19,7 @@
     "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
     "plugin-imports:check": "node scripts/ci/check-plugin-import-boundaries.mjs",
     "plugin-imports:test": "node --test scripts/ci/check-plugin-import-boundaries.test.mjs",
+    "plugin-conformance": "scripts/ci/run-parquet-plugin-conformance.sh",
     "format-host:check": "scripts/check-host-graph.sh",
     "default-worker:check": "scripts/check-default-worker.sh",
     "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",

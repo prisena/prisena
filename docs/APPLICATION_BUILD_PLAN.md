@@ -33,19 +33,22 @@ it reuses the audited Parquet reader and DataFusion execution mechanics inside
 its own adapter. The default product selection remains unchanged. This staged
 package is a P06 interface proof; the full native conformance gate is separate.
 
-The explicit backend acceptance lane is:
+The explicit conformance lane checks the private frontend interface and native
+Parquet Worker, then runs both A+Open-only and A+verifier packages, rehashing
+each prepared tree before starting its test-owned Workers:
 
 ```sh
-bun run prisena:prepare -- --profile dev --config build-configs/parquet-plugins-development.json
-PRISENA_PLUGIN_TEST_ROOT="$PWD/.scratch/format-build/staging/active/format-plugins/macos-aarch64" \
-  cargo test --locked -p prisena-format-plugin-host --test plugin_packages -- --ignored --nocapture
+bun run plugin-conformance
 ```
 
-Use `macos-x86_64` on Intel. This test starts only the staged, verified packages,
+The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. It
 opens the tracked 6,000-row fixture under distinct Window owners, observes
-different PIDs/process groups, kills only its own A process, confirms B still
-serves, retries A without replay and verifies complete process reaping. It does
-not substitute for WKWebView interaction, performance or release acceptance.
+different PIDs/process groups, and checks Open-only versus verifier Query
+capabilities. A generates a new Parquet output in a test-owned temporary tree;
+B opens it, and verifier B also queries its five rows. The test kills only its
+own A process, confirms B still serves, retries A without replay and verifies
+complete process reaping. It does not substitute for WKWebView interaction,
+performance or release acceptance.
 
 > **Next composition design:**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
