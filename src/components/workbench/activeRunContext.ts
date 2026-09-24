@@ -19,8 +19,8 @@ export function projectActiveRunContext(
 ): ActiveRunContext | null {
   if (
     session?.tab.kind !== "run"
-    || session.data.query === null
-    || session.data.query.runId !== session.tab.runId
+    || session.runSnapshot == null
+    || session.runSnapshot.runId !== session.tab.runId
   ) return null;
   return {
     kind: "runSnapshot",
@@ -28,6 +28,6 @@ export function projectActiveRunContext(
     tabId: session.tab.tabId,
     sourceName: session.tab.sourceName,
     producer: session.tab.producer,
-    query: session.data.query,
+    query: session.runSnapshot,
   };
 }

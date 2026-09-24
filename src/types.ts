@@ -3855,6 +3855,8 @@ export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  /** Run Tab-owned immutable content, separate from Session data projection. */
+  runSnapshot?: QueryResult | null;
   /** Frozen producer, including minimum-Open plugins without a data overview. */
   producer?: WorkerPresentationBinding | null;
   /** Bounded Session evidence loaded lazily by the shared Outline. */

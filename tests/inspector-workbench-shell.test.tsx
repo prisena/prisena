@@ -3392,6 +3392,7 @@ function session(
   return {
     tab,
     route,
+    runSnapshot: route.root === "run" ? query : null,
     data: {
       quickLook: {},
       targetKind: "parquetFile",

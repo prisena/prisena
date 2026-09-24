@@ -206,11 +206,13 @@ try {
   failRun = true;
   const runRoute = { root: "run", page: "results" } as const;
   session = { ...fileSession, route: runRoute,
+    runSnapshot: { ...mockQueryResult, runId: "run-a" },
     tab: { ...fileSession.tab, kind: "run", route: runRoute, runId: "run-a", producer: null } };
   render();
   check(failure("run"), "actual Run page failure is confined to its page");
   failRun = false;
-  session = { ...session, tab: { ...session.tab, kind: "run", route: runRoute, runId: "run-b", producer: null } };
+  session = { ...session, runSnapshot: { ...mockQueryResult, runId: "run-b" },
+    tab: { ...session.tab, kind: "run", route: runRoute, runId: "run-b", producer: null } };
   render();
   check(!failure("run"), "a replacement immutable Run clears the old failure even with the same Tab and route");
   check(sourceActions.length === 0, "all recovery and identity resets preserve zero source action calls");
@@ -284,7 +286,8 @@ function showFailure(surface: "file" | "run" | "tool") {
   failTool = surface === "tool";
   const route = { root: "run", page: "results" } as const;
   session = surface === "run"
-    ? { ...fileSession, route, tab: { ...fileSession.tab, kind: "run", route,
+    ? { ...fileSession, route, runSnapshot: { ...mockQueryResult, runId: `visual-run-${manualSequence}` },
+      tab: { ...fileSession.tab, kind: "run", route,
         tabId: `visual-run-${manualSequence}`, runId: `visual-run-${manualSequence}`, producer: null } }
     : { ...fileSession, tab: { ...fileSession.tab, tabId: `visual-file-${manualSequence}` } };
   manualStatus.textContent = `${surface} failure · injected exception remains active`;

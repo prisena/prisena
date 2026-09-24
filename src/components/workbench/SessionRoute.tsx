@@ -260,24 +260,25 @@ function SessionRouteView({
     );
   }
   if (route.root === "run") {
+    const query = session.runSnapshot ?? null;
     const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
     if (plugin) {
       if (!plugin.query) throw new Error("The Session plugin has no Run contribution");
-      return plugin.query.render({ page: route.page, query: data.query, tabId: session.tab.tabId, onNavigate });
+      return plugin.query.render({ page: route.page, query, tabId: session.tab.tabId, onNavigate });
     }
     if (route.page === "summary") {
-      return <RunSummaryPage query={data.query} onNavigate={onNavigate} />;
+      return <RunSummaryPage query={query} onNavigate={onNavigate} />;
     }
     if (route.page === "plans") {
-      return <PlanPane query={data.query} height="fill" tabId={session.tab.tabId} />;
+      return <PlanPane query={query} height="fill" tabId={session.tab.tabId} />;
     }
     if (route.page === "query-scan-account") {
-      return <QueryScanAccountPage query={data.query} />;
+      return <QueryScanAccountPage query={query} />;
     }
     if (route.page === "results") {
-      return <RunResultsPage query={data.query} />;
+      return <RunResultsPage query={query} />;
     }
-    return <ArrowAccountPage query={data.query} />;
+    return <ArrowAccountPage query={query} />;
   }
 
   if (!lost && data.targetKind === route.file.kind) {

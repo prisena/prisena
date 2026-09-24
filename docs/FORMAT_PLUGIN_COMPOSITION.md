@@ -125,6 +125,9 @@
 > frozen Worker producer for Run page and Result Tool presentation. See
 > [the P05 Run producer report](research/parquet-plugin-p05-run-producer-20260925.md);
 > private result/page ownership remains staged work.
+> [The P05 Tab-snapshot report](research/parquet-plugin-p05-tab-snapshot-20260925.md)
+> moves Run page and Result Tool reads from Session data to the active Run Tab
+> without retaining a second copy of its result.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

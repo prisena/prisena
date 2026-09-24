@@ -25,6 +25,7 @@ function session(
   return {
     tab,
     route: tab.route,
+    runSnapshot: tab.kind === "run" ? dataQuery : null,
     data: {
       quickLook: {},
       targetKind: "parquetFile",
@@ -144,6 +145,21 @@ describe("active Run context", () => {
       },
     } as Parameters<typeof projectActiveTabToolsWith>[1]);
     expect(selections).toEqual([runProducer.workerGroupId]);
+  });
+
+  test("Run Result reads the Tab snapshot when Session data projects a newer Run", () => {
+    const oldRun = query("run-old");
+    const newerRun = query("run-new");
+    const active = session({
+      ...reference,
+      kind: "run",
+      tabId: "run-tab",
+      runId: oldRun.runId,
+      producer: null,
+      route: { root: "run", page: "results" },
+    }, newerRun, newerRun);
+    active.runSnapshot = oldRun;
+    expect(projectActiveRunContext(active)?.query).toBe(oldRun);
   });
 
   test("never rewrites an older Run Tab's Query Scan Account terminal", () => {
