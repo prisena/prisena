@@ -45,6 +45,7 @@ import {
   recordInspectionPreviewOffset,
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
+import { reduceParquetPageDetail } from "../formats/frontend/parquetPageDetailState";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
@@ -2042,84 +2043,21 @@ function reduceInspectorWorkspace(
         (tab) => ({ ...tab, preview: null }),
       );
     case "page-detail/dismissed":
-      if (
-        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
-      ) return state;
-      return updateTab(
-        state,
-        action.tabId,
-        (tab) => ({ ...tab, pageDetail: null }),
-      );
-    case "page-detail/started": {
-      const tab = state.tabs[action.tabId];
-      const session = state.sessions[action.sessionId];
-      if (
-        tabSessionId(tab) !== action.sessionId
-        || tab.kind !== "file"
-        || !session
-        || session.closeRequest !== null
-        || !pageDetailStartRouteMatches(tab.route, action)
-        || pageDetailRequestHasTarget(tab.pageDetail, action)
-      ) return state;
-      return updateTab(state, action.tabId, (current) => current.kind === "file"
-        ? {
-            ...current,
-            pageDetail: {
-              requestId: action.requestId,
-              subjectKey: action.subjectKey,
-              rowGroup: action.rowGroup,
-              column: action.column,
-              page: action.page,
-              data: null,
-              loading: true,
-              error: null,
-            },
-          }
-        : current);
-    }
-    case "page-detail/loaded": {
-      const tab = state.tabs[action.tabId];
-      if (
-        tabSessionId(tab) !== action.sessionId
-        || tab.kind !== "file"
-        || !pageDetailRequestMatches(tab.pageDetail, action)
-        || !pageDetailRouteMatches(tab.route, action)
-        || action.data.rowGroup !== action.rowGroup
-        || action.data.column !== action.column
-        || action.data.page !== action.page
-      ) return state;
-      return updateTab(state, action.tabId, (current) => current.kind === "file"
-        ? {
-            ...current,
-            pageDetail: {
-              ...current.pageDetail!,
-              data: action.data,
-              loading: false,
-              error: null,
-            },
-          }
-        : current);
-    }
+    case "page-detail/started":
+    case "page-detail/loaded":
     case "page-detail/failed": {
       const tab = state.tabs[action.tabId];
-      if (
-        tabSessionId(tab) !== action.sessionId
-        || tab.kind !== "file"
-        || !pageDetailRequestMatches(tab.pageDetail, action)
-        || !pageDetailRouteMatches(tab.route, action)
-      ) return state;
+      if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
+      const session = state.sessions[action.sessionId];
+      const next = reduceParquetPageDetail(
+        tab.pageDetail,
+        tab.route,
+        action,
+        !session || session.closeRequest !== null,
+      );
+      if (next === tab.pageDetail) return state;
       return updateTab(state, action.tabId, (current) => current.kind === "file"
-        ? {
-            ...current,
-            pageDetail: {
-              ...current.pageDetail!,
-              data: null,
-              loading: false,
-              error: action.error,
-            },
-          }
-        : current);
+        ? { ...current, pageDetail: next } : current);
     }
     case "run/started": {
       if (
@@ -3717,68 +3655,6 @@ function previewRequestMatches(
     && current.scopeKey === terminal.scopeKey
     && current.offset === terminal.offset
     && current.limit === terminal.limit;
-}
-
-type PageDetailRequestAction = Extract<
-  InspectorWorkspaceAction,
-  {
-    type:
-      | "page-detail/started"
-      | "page-detail/loaded"
-      | "page-detail/failed";
-  }
->;
-
-function pageDetailRequestHasTarget(
-  current: InspectorData["pageDetail"],
-  target: PageDetailRequestAction,
-): boolean {
-  return current?.loading === true
-    && current.subjectKey === target.subjectKey
-    && current.rowGroup === target.rowGroup
-    && current.column === target.column
-    && current.page === target.page;
-}
-
-function pageDetailRequestMatches(
-  current: InspectorData["pageDetail"],
-  terminal: PageDetailRequestAction,
-): boolean {
-  return current?.requestId === terminal.requestId
-    && current.subjectKey === terminal.subjectKey
-    && current.rowGroup === terminal.rowGroup
-    && current.column === terminal.column
-    && current.page === terminal.page;
-}
-
-function pageDetailStartRouteMatches(
-  route: InspectionRoute,
-  target: Pick<
-    PageDetailRequestAction,
-    "subjectKey" | "rowGroup" | "column" | "page"
-  >,
-): boolean {
-  const page = addressedParquetPage(route);
-  return addressedParquetSubjectKey(route) === target.subjectKey
-    && page?.page === "page"
-    && page.rowGroup === target.rowGroup
-    && page.column === target.column
-    && page.parquetPage === target.page;
-}
-
-function pageDetailRouteMatches(
-  route: InspectionRoute,
-  target: Pick<
-    PageDetailRequestAction,
-    "subjectKey" | "rowGroup" | "column" | "page"
-  >,
-): boolean {
-  const page = addressedParquetPage(route);
-  return addressedParquetSubjectKey(route) === target.subjectKey
-    && page?.page === "page"
-    && page.rowGroup === target.rowGroup
-    && page.column === target.column
-    && page.parquetPage === target.page;
 }
 
 function pageDetailRoutesMatch(

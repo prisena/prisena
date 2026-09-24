@@ -49,6 +49,10 @@
 > children still use their development-format adapter. Workbench storage,
 > reducers, private File routes and Preview remain P04 migration work; this
 > contract slice does not claim private state ownership yet.
+> The next P04 slice puts physical Page Detail request, terminal and dismiss
+> transitions in the Parquet module while the owner Workbench continues to
+> hold the File-Tab slot and enforce its Session identity. The same transition
+> serves table-owned Parquet children without changing their producer binding.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
