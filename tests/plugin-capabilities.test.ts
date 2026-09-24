@@ -174,6 +174,14 @@ describe("complete plugin capability contracts", () => {
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, query: { ...full.contributions.query!, renderLoading: undefined } } as unknown as ParquetPluginCapabilities))
       .toThrow("Tool or loading renderer");
+    for (const pages of [undefined, [],
+      [full.contributions.query!.pages[0], full.contributions.query!.pages[0]],
+      [{ key: "../foreign", label: () => "foreign" }],
+      [{ key: "summary", label: null }]]) {
+      expect(() => validatePluginCapabilities(full.declaration.capabilities,
+        { ...full.contributions, query: { ...full.contributions.query!, pages } } as unknown as ParquetPluginCapabilities))
+        .toThrow("Run pages");
+    }
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
   });

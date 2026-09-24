@@ -48,6 +48,7 @@ import {
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
+import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -919,6 +920,27 @@ function breadcrumbItems(
 ): BreadcrumbItem[] {
   const route = session.route;
   if (session.tab.kind === "run" && route.root === "run") {
+    const producer = session.tab.producer;
+    const pages = formatCapabilities.frontendModule(session.data.targetKind)
+      .pluginContributions?.query?.pages;
+    if (producer && pages?.length && route.page === "plugin") {
+      const first = pages[0]!;
+      const root: InspectionRoute = { root: "run", page: "plugin",
+        providerId: producer.workerGroupId, key: first.key };
+      const items: BreadcrumbItem[] = [{
+        key: "run", label: workbenchTabTitle(session.tab, t), tone: "run", route: root,
+      }];
+      if (route.key !== first.key) {
+        const selected = pages.find(page => page.key === route.key);
+        if (!selected || route.providerId !== producer.workerGroupId) {
+          throw new Error("The Run route has no producing plugin page");
+        }
+        items.push({ key: `plugin:${route.key}`,
+          label: selected.label(inspectionNavigationLabels(session, t)), tone: "run" });
+      }
+      return items;
+    }
+    if (route.page === "plugin") throw new Error("The Run route has no producing plugin page");
     const runRoot: InspectionRoute = { root: "run", page: "summary" };
     const items: BreadcrumbItem[] = [{
       key: "run",

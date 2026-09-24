@@ -967,6 +967,30 @@ test("a File Tab refuses a private page from another or undeclared producer", ()
   expect(reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: undeclared })).toBe(state);
 });
 
+test("a Run Tab starts on its plugin page and refuses foreign or undeclared pages", () => {
+  let state = opened();
+  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-private" } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    attemptId: "query-private", query: { ...mockQueryResult, runId: "job-private" } });
+  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
+  if (!run) throw new Error("Missing Run Tab");
+  expect(run.route).toEqual({ root: "run", page: "plugin",
+    providerId: producer.workerGroupId, key: "summary" });
+  const foreign = { root: "run" as const, page: "plugin" as const,
+    providerId: "prisena.plugin.parquet-basic.v1", key: "plans" };
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: foreign })).toBe(state);
+  const unknown = { root: "run" as const, page: "plugin" as const,
+    providerId: producer.workerGroupId, key: "unregistered" };
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: unknown })).toBe(state);
+  state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } });
+  const navigated = state.tabs[run.id];
+  if (navigated?.kind !== "run") throw new Error("Missing navigated Run Tab");
+  expect(navigated.route).toEqual({ root: "run", page: "plugin",
+    providerId: producer.workerGroupId, key: "plans" });
+});
+
 test("a delayed Page Detail cannot publish into a closed File Tab", async () => {
   const nativeProducer = { ...producer, entryReference: "worker-entry-test",
     epochReference: "worker-entry-test:1" };

@@ -188,19 +188,29 @@ export function projectInspectionNavigation(
   formatCapabilities: FormatCapabilities,
 ): InspectionNavigationNode[] {
   if (session.tab.kind === "run") {
+    const producer = session.tab.producer;
+    const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
+    const module = scoped.frontendModule(session.data.targetKind);
+    const plugin = module.pluginContributions;
+    const children = plugin && producer
+      ? plugin.query
+        ? plugin.query.pages.map(page => leaf(`run:${page.key}`, page.label(labels), {
+            root: "run", page: "plugin", providerId: producer.workerGroupId, key: page.key,
+          }))
+        : []
+      : [
+          leaf("run:summary", labels.runSummary, { root: "run", page: "summary" }),
+          leaf("run:plans", labels.plans, { root: "run", page: "plans" }),
+          leaf("run:query-scan-account", labels.queryScanAccount, {
+            root: "run", page: "query-scan-account",
+          }),
+          leaf("run:arrow", labels.arrow, { root: "run", page: "arrow" }),
+        ];
     return [{
       id: "run",
       label: labels.run,
       route: null,
-      children: [
-        leaf("run:summary", labels.runSummary, { root: "run", page: "summary" }),
-        leaf("run:plans", labels.plans, { root: "run", page: "plans" }),
-        leaf("run:query-scan-account", labels.queryScanAccount, {
-          root: "run",
-          page: "query-scan-account",
-        }),
-        leaf("run:arrow", labels.arrow, { root: "run", page: "arrow" }),
-      ],
+      children,
     }];
   }
 
