@@ -39,6 +39,7 @@ function sameProducer(
 export class WorkbenchPluginLifetimes {
   readonly #readWorkspace: () => InspectorWorkspaceState;
   readonly #leases = new Set<HeldLease>();
+  #active = true;
   #disposed = false;
 
   constructor(readWorkspace: () => InspectorWorkspaceState) {
@@ -48,7 +49,7 @@ export class WorkbenchPluginLifetimes {
   acquireSession(sessionId: string): PluginSessionLease | null {
     const state = this.#readWorkspace();
     const session = state.sessions[sessionId];
-    if (this.#disposed || !session || !sessionIsLive(session)
+    if (!this.#active || this.#disposed || !session || !sessionIsLive(session)
       || session.overview.targetKind !== "parquetFile") return null;
     const producer = session.worker ?? session.overview.worker ?? null;
     const bound = producer ? Object.freeze({ ...producer }) : null;
@@ -60,7 +61,7 @@ export class WorkbenchPluginLifetimes {
     const state = this.#readWorkspace();
     const tab = state.tabs[tabId];
     const session = state.sessions[sessionId];
-    if (this.#disposed || !tab || !isSessionTab(tab) || tab.sessionId !== sessionId
+    if (!this.#active || this.#disposed || !tab || !isSessionTab(tab) || tab.sessionId !== sessionId
       || !session || !sessionIsLive(session)
       || session.overview.targetKind !== "parquetFile") return null;
     const producer = session.worker ?? session.overview.worker ?? null;
@@ -81,18 +82,29 @@ export class WorkbenchPluginLifetimes {
     }
   }
 
-  /** Owner teardown aborts only this owner's frontend leases. */
+  /** React effect setup may follow a StrictMode cleanup on the same owner. */
+  activate(): void {
+    if (!this.#disposed) this.#active = true;
+  }
+
+  /** Owner effect cleanup invalidates old work without permanently sealing the owner. */
+  deactivate(): void {
+    this.#active = false;
+    for (const lease of [...this.#leases]) this.#end(lease);
+  }
+
+  /** Explicit permanent owner teardown aborts only this owner's frontend leases. */
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    for (const lease of [...this.#leases]) this.#end(lease);
+    this.deactivate();
   }
 
   #sessionCurrent(
     sessionId: string,
     producer: Readonly<WorkerPresentationBinding> | null,
   ): boolean {
-    if (this.#disposed) return false;
+    if (!this.#active || this.#disposed) return false;
     const session = this.#readWorkspace().sessions[sessionId];
     return Boolean(session && sessionIsLive(session)
       && session.overview.targetKind === "parquetFile"

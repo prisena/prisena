@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { InspectorData } from "../types";
 import {
   createInspectorWorkspaceState,
@@ -23,6 +23,10 @@ export function useWorkspaceReducer(initialData: InspectorData) {
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const [lifetimes] = useState(() => new WorkbenchPluginLifetimes(() => workspaceRef.current));
+  useEffect(() => {
+    lifetimes.activate();
+    return () => lifetimes.deactivate();
+  }, [lifetimes]);
 
   const dispatch = useCallback<WorkspaceDispatch>((action) => {
     const result = reduceWorkspaceAction(workspaceRef.current, action);

@@ -33,5 +33,21 @@ move without revocation, close of one Tab, Worker loss, a fresh epoch, a
 distinct owner and a delayed Preview completion. This is an implemented
 admission/lifetime seam, **not** the complete P03 migration. Most Parquet
 metadata and detail operations still receive `getWorkspace`/`dispatch` through
-the temporary `FormatSessionIORuntime`; owner unmount and detached Editor
-Window lifetime cleanup still need their next slices before #444 closes.
+the temporary `FormatSessionIORuntime`; detached Editor Window ingress and
+the remaining scoped runtime migration still need later slices before #444 closes.
+
+The second slice wires the Workbench owner's React effect cleanup to the
+lifetime registry. Cleanup aborts held frontend leases and refuses new ones;
+StrictMode's subsequent setup reactivates the same owner without reviving old
+leases. A permanent `dispose()` remains sealed. This applies to the owner
+Workbench, while detached Editor realms still use that owner and need their
+validated ingress gate in a later P03 slice.
+
+This second candidate passed 1,985 frontend tests, typecheck, the production
+frontend build, the default native development build and staged-package
+verification (application receipt
+`43afc191b220e2ee27648482bb730b3787891419d10b7550f504c6ca16f06593`).
+Its WKWebView opened the same wide Parquet fixture after StrictMode setup and
+showed native Preview rows 0–49; normal Quit returned exit code 0. The first
+unprivileged full-test/build attempt could not access macOS `time`/`sysctl` and
+CoreSimulatorService; rerunning with the required OS service access passed.
