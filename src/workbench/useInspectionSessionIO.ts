@@ -2081,7 +2081,8 @@ function createInspectionSessionIOCallbacks({
     sequences.preview += 1;
     const requestId = `preview-${sequences.preview}`;
     const feedbackContext = targetKind === "parquetFile"
-      ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId, requestId)
+      ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId,
+        requestId, session.overview.worker?.epochReference)
       : undefined;
     const feedbackKey = `feedback:${requestId}`;
     pluginRenderPerformance.arm(feedbackContext,
@@ -2172,7 +2173,8 @@ function createInspectionSessionIOCallbacks({
                 );
       pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
       const performanceContext = targetKind === "parquetFile"
-        ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId, requestId)
+        ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId,
+          requestId, session.overview.worker?.epochReference)
         : undefined;
       const publishStartedAt = pluginPerformanceNow(performanceContext);
       pluginRenderPerformance.arm(performanceContext, { key: requestId }, publishStartedAt);

@@ -1326,7 +1326,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const performanceContext = fileReference === undefined
         ? enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
           safePluginPerformanceId(diagnosticAttemptId)
-            ?? `preview-read-${++previewPerformanceSequence}`)
+            ?? `preview-read-${++previewPerformanceSequence}`,
+          owner.worker.epochReference)
         : undefined;
       return readSubject(sessionId, "parquet", "preview", "preview", fileReference,
         { scope, offset, limit: effectiveLimit },
@@ -1699,7 +1700,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const jobReady = new Promise<string | null>((resolve) => { resolveJobReady = resolve; });
       const attemptId = observer?.attemptId ?? `native-query-${++querySequence}`;
       const performanceContext = enabledPluginPerformanceContext(
-        "query", owner.worker.workerGroupId, attemptId,
+        "query", owner.worker.workerGroupId, attemptId, owner.worker.epochReference,
       );
       const active: QueryRecord = {
         attemptId,

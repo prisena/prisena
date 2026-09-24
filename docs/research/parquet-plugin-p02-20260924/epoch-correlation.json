@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "prisena-plugin-epoch-correlation-report-v1",
+  "receiptId": "d6e413f57c96a47c255da882a66b8f48157eef43710a67636f5ba46a569e2d56",
+  "fixtureSha256": "1ced461f2907b90d12eafdeb290399ff4ad8c73b5834638851e72f209044b05e",
+  "selectedProviderId": "prisena.plugin.parquet.v1",
+  "nativeOperations": [
+    "coldOpen",
+    "openLatest",
+    "firstDataPreview",
+    "countQuery"
+  ],
+  "records": 142,
+  "jobs": 4,
+  "attempts": 4,
+  "observedAttachedEpochs": 1,
+  "truncated": 0,
+  "coldOpenEarlyEpoch": "absentUntilAttachment",
+  "previewAndQueryWebViewEpoch": "sameAttachedEpochOrdinal1",
+  "normalQuit": true
+}

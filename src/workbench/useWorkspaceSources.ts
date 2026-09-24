@@ -180,11 +180,13 @@ export function useWorkspaceSources({
     target: OpeningTarget = EMPTY_OPENING_TARGET,
     placement: SessionOpenPlacement = "current",
     feedbackProviderId?: string,
+    feedbackEpochReference?: string,
   ) => {
     const openRequestId = createOpenRequestId();
     const feedbackContext = target.targetKind === "parquetFile"
       && target.replay?.kind === "latestRevision"
-      ? enabledPluginPerformanceContext("open", feedbackProviderId, openRequestId)
+      ? enabledPluginPerformanceContext("open", feedbackProviderId, openRequestId,
+        feedbackEpochReference)
       : undefined;
     const feedbackKey = `feedback:${openRequestId}`;
     pluginRenderPerformance.arm(feedbackContext,
@@ -231,7 +233,8 @@ export function useWorkspaceSources({
       if (id) pluginRenderPerformance.expire(`feedback:${id}`, "feedbackSuperseded", "canceled");
       const overview = action.session.overview;
       const context = id && overview.targetKind === "parquetFile"
-        ? enabledPluginPerformanceContext("open", overview.worker?.workerGroupId, id)
+        ? enabledPluginPerformanceContext("open", overview.worker?.workerGroupId, id,
+          overview.worker?.epochReference)
         : undefined;
       const startedAt = pluginPerformanceNow(context);
       pluginRenderPerformance.arm(context, { key: overview.sessionId }, startedAt);
@@ -754,7 +757,8 @@ export function useWorkspaceSources({
       targetKind: source.overview.targetKind,
       remote: source.overview.sourceAccess?.kind === "remote",
       replay: { kind: "latestRevision", sourceTabId, placement },
-    }, fixedPlacement, source.overview.worker?.workerGroupId);
+    }, fixedPlacement, source.overview.worker?.workerGroupId,
+      source.overview.worker?.epochReference);
     if (!openRequestId) return;
     try {
       const overview = await inspectorApi.openLatestRevision(
