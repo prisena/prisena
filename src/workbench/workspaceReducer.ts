@@ -46,6 +46,8 @@ import {
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import { reduceParquetPageDetail } from "../formats/frontend/parquetPageDetailState";
+import { reduceParquetPreview } from "../formats/frontend/parquetPreviewState";
+import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
@@ -113,6 +115,9 @@ import { createHudiRevisionState, retainHudiOutlinePage, sameHudiPageRequest } f
 
 const INITIAL_PANE_ID = "pane-1";
 const OUTLINE_PAGE_WINDOW_LIMIT = 4;
+const DEFAULT_PARQUET_PROVIDER_ID = BUNDLED_PARQUET_PLUGINS.find(
+  (plugin) => plugin.declaration.pluginId === "parquet",
+)?.declaration.providerId;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -187,6 +192,15 @@ function reduceInspectorWorkspace(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
+  if (
+    action.type === "preview/started"
+    || action.type === "preview/loaded"
+    || action.type === "preview/failed"
+    || action.type === "preview/dismissed"
+  ) {
+    const parquet = reduceStandaloneParquetPreview(state, action);
+    if (parquet !== null) return parquet;
+  }
   switch (action.type) {
     case "editor-window/detach":
       return detachEditorTab(state, action.tabId, action.windowId);
@@ -3630,6 +3644,44 @@ function outlinePageRequestHasTarget(
     && left.column === right.column
     && left.offset === right.offset
     && left.limit === right.limit;
+}
+
+type PreviewAction = Extract<
+  InspectorWorkspaceAction,
+  { type: "preview/started" | "preview/loaded" | "preview/failed" | "preview/dismissed" }
+>;
+
+/** The owner keeps the File-Tab slot; standalone Parquet owns its transition. */
+function reduceStandaloneParquetPreview(
+  state: InspectorWorkspaceState,
+  action: PreviewAction,
+): InspectorWorkspaceState | null {
+  const session = state.sessions[action.sessionId];
+  const producer = session?.worker ?? session?.overview.worker;
+  if (
+    DEFAULT_PARQUET_PROVIDER_ID === undefined
+    || session?.overview.targetKind !== "parquetFile"
+    || producer?.workerGroupId !== DEFAULT_PARQUET_PROVIDER_ID
+  ) return null;
+  const tab = state.tabs[action.tabId];
+  if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
+  const next = reduceParquetPreview(
+    tab.preview,
+    tab.route,
+    action,
+    state.runningSessionId !== null
+      || session.pendingMetadata !== null
+      || session.closeRequest !== null,
+  );
+  if (next === undefined) return state;
+  const accepted = action.type === "preview/started"
+    ? updateSession(state, action.sessionId, (current) => ({
+        ...current,
+        error: null,
+        errorCategory: null,
+      })) : state;
+  return updateTab(accepted, action.tabId, (current) => current.kind === "file"
+    ? { ...current, preview: next } : current);
 }
 
 type PreviewRequestAction = Extract<

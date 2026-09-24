@@ -53,6 +53,10 @@
 > transitions in the Parquet module while the owner Workbench continues to
 > hold the File-Tab slot and enforce its Session identity. The same transition
 > serves table-owned Parquet children without changing their producer binding.
+> Default Parquet data Preview now uses a plugin-owned request transition,
+> selected by the generated Provider Identity. The Workbench still owns the
+> File-Tab slot and common admission; other providers retain their existing
+> adapter until their own Preview models are migrated.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
