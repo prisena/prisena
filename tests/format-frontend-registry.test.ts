@@ -295,6 +295,18 @@ describe("format frontend registry", () => {
       ]))).toBe("invalidModule");
     }
 
+    for (const sessionState of [
+      {},
+      { create: () => ({}), transitionQuickLook: () => ({}) },
+      { create: () => ({}), readQuickLook: () => ({}), discardPending: () => ({}), transitionQuickLook: "not-a-transition" },
+    ]) {
+      const invalidSessionState = { ...parquetFrontendModule, sessionState } as unknown as FormatFrontendModule;
+      expect(errorCode(() => validateFormatFrontendRegistry([
+        ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+        invalidSessionState,
+      ]))).toBe("invalidModule");
+    }
+
     for (const property of [
       "projectPreview",
       "readPreview",

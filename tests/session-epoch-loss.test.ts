@@ -7,6 +7,7 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import { getSessionState, getTabState, projectSessionState } from "../src/workbench/workspaceSelectors";
+import { readSessionQuickLook } from "../src/workbench/pluginSessionSlot";
 import { sessionIsLive, type InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
 const BINDING: WorkerPresentationBinding = {
@@ -115,7 +116,7 @@ describe("Session epoch loss", () => {
       requestId: "ql-1",
       request: { subject: { kind: "file" }, detail: "folded" } as never,
     });
-    expect(getSessionState(state, "session-parquet")?.quickLook["quick-look-key"]?.loading).toBe(true);
+    expect(readSessionQuickLook(getSessionState(state, "session-parquet")!)["quick-look-key"]?.loading).toBe(true);
 
     const lost = reduce(state, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
     expect(lost.runningSessionId).toBeNull();
@@ -123,7 +124,7 @@ describe("Session epoch loss", () => {
     expect(fileTab?.kind === "file" && fileTab.queryProgress).toBeFalsy();
     const session = getSessionState(lost, "session-parquet")!;
     expect(session.pendingMetadata).toBeNull();
-    expect(session.quickLook["quick-look-key"]).toBeUndefined();
+    expect(readSessionQuickLook(session)["quick-look-key"]).toBeUndefined();
     expect(session.latestRun?.runId).toBe("run-1");
     expect(Object.values(lost.tabs).filter((tab) => tab.kind === "run")).toHaveLength(1);
 

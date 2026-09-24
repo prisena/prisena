@@ -36,6 +36,12 @@ import {
 } from "./parquetOutline";
 import { createParquetSessionIO } from "./parquetSessionIO";
 import {
+  createParquetSessionState,
+  discardPendingParquetQuickLook,
+  readParquetSessionState,
+  transitionParquetQuickLook,
+} from "./parquetSessionState";
+import {
   FormatFrontendError,
   freezeRouteProjection,
   projectedFunction,
@@ -90,6 +96,18 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     formatId: "parquet",
     functionIds: PARQUET_FUNCTION_IDS,
     queryFunctionId: "parquet.query",
+  }),
+  sessionState: Object.freeze({
+    create: createParquetSessionState,
+    readQuickLook: (value: unknown) => readParquetSessionState(value).quickLook,
+    transitionQuickLook: (value: unknown, action: unknown, closing: boolean) =>
+      transitionParquetQuickLook(
+        readParquetSessionState(value),
+        action as Parameters<typeof transitionParquetQuickLook>[1],
+        closing,
+      ),
+    discardPending: (value: unknown) =>
+      discardPendingParquetQuickLook(readParquetSessionState(value)),
   }),
   fileState: Object.freeze({
     create: createParquetFileState,

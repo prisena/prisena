@@ -187,6 +187,8 @@ Object.freeze(EMPTY_QUICK_LOOK_ROW_FILTER);
 export interface InspectionSessionState {
   id: string;
   overview: FileOverview;
+  /** Owner-held, producer-qualified private Session evidence. */
+  pluginSessionState?: { readonly providerId: string; readonly value: unknown } | null;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
   latestRun: QueryResult | null;

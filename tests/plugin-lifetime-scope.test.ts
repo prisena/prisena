@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
+import { quickLookKey } from "../src/api/quickLookDecode";
 import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
@@ -11,9 +12,15 @@ import { createInspectionSessionIO } from "../src/workbench/useInspectionSession
 import { parquetFrontendModule } from "../src/formats/frontend/parquet";
 import { createParquetSessionIO } from "../src/formats/frontend/parquetSessionIO";
 import { readParquetFileState } from "../src/formats/frontend/parquetFileState";
+import {
+  createParquetSessionState,
+  readParquetSessionState,
+  transitionParquetQuickLook,
+} from "../src/formats/frontend/parquetSessionState";
 import type { FormatCapabilities, ParquetScopedSessionIORuntime } from "../src/formats/frontend";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { readSessionQuickLook } from "../src/workbench/pluginSessionSlot";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
@@ -136,6 +143,56 @@ test("the producer's Preview is private to its File Tab and late pages stay disc
     requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50, data,
   });
   expect(late).toBe(state);
+});
+
+test("the producer's Quick Look account lives in its private Session slot", async () => {
+  const request = { subject: { kind: "target" as const }, detail: "folded" as const };
+  const key = quickLookKey(request);
+  let state = reduce(opened(), {
+    type: "quick-look/started", sessionId: "session-a",
+    targetRevision: mockOverview.sourceRevision,
+    key, requestId: "quick-look-a", request,
+  });
+  const pending = state.sessions["session-a"];
+  expect(pending.quickLook[key]).toBeUndefined();
+  expect(pending.pluginSessionState?.providerId).toBe(producer.workerGroupId);
+  expect(readSessionQuickLook(pending)[key]?.loading).toBe(true);
+  const account = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, request);
+  state = reduce(state, {
+    type: "quick-look/loaded", sessionId: "session-a",
+    targetRevision: mockOverview.sourceRevision,
+    key, requestId: "quick-look-a", account,
+  });
+  const delivered = state.sessions["session-a"];
+  expect(delivered.quickLook[key]).toBeUndefined();
+  expect(readSessionQuickLook(delivered)[key]?.data).toEqual(account);
+  expect(projectSessionState(state, "session-a")?.data.quickLook[key]?.data).toEqual(account);
+  state = reduce(state, {
+    type: "workers/directory-applied", directoryRevision: "lost", workers: [],
+  });
+  expect(readSessionQuickLook(state.sessions["session-a"])[key]?.data).toEqual(account);
+  expect(() => readParquetSessionState({ sourceRevision: "x", quickLook: {
+    bad: { requestId: "x", loading: "yes" },
+  } })).toThrow("Invalid retained Parquet Quick Look state");
+});
+
+test("private Quick Look keeps unfiltered evidence while bounding typed filters", () => {
+  const revision = mockOverview.sourceRevision;
+  const target = { subject: { kind: "target" as const }, detail: "folded" as const };
+  let state = createParquetSessionState(mockOverview);
+  state = transitionParquetQuickLook(state, {
+    type: "quick-look/started", targetRevision: revision,
+    key: quickLookKey(target), requestId: "base", request: target,
+  }, false);
+  for (let index = 0; index < 11; index += 1) {
+    const request = { subject: { kind: "target" as const, rowFilter: `filter-${index}` }, detail: "folded" as const };
+    state = transitionParquetQuickLook(state, {
+      type: "quick-look/started", targetRevision: revision,
+      key: quickLookKey(request), requestId: `filter-${index}`, request,
+    }, false);
+  }
+  expect(state.quickLook[quickLookKey(target)]?.loading).toBe(true);
+  expect(Object.keys(state.quickLook).filter((key) => key.startsWith("-|target:"))).toHaveLength(8);
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {
