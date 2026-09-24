@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { quickLookKey } from "../src/api/quickLookDecode";
-import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
+import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { readFilePageDetail, readFilePreview } from "../src/workbench/pluginFileSlot";
@@ -15,6 +15,7 @@ import { readParquetFileState } from "../src/formats/frontend/parquetFileState";
 import {
   createParquetSessionState,
   readParquetSessionState,
+  transitionParquetColumns,
   transitionParquetQuickLook,
   withParquetRowGroupWindow,
 } from "../src/formats/frontend/parquetSessionState";
@@ -174,7 +175,8 @@ test("the producer's Quick Look account lives in its private Session slot", asyn
   expect(readSessionQuickLook(state.sessions["session-a"])[key]?.data).toEqual(account);
   expect(() => readParquetSessionState({ sourceRevision: "x", quickLook: {
     bad: { requestId: "x", loading: "yes" },
-  }, rowGroupWindow: { items: [], offset: 0, limit: 0, total: 0 } }))
+  }, rowGroupWindow: { items: [], offset: 0, limit: 0, total: 0 },
+    columnPaths: {}, columnChunks: {} }))
     .toThrow("Invalid retained Parquet Quick Look state");
 });
 
@@ -201,6 +203,68 @@ test("private Row Group window rejects an oversized page", () => {
   expect(() => withParquetRowGroupWindow(createParquetSessionState(mockOverview), {
     items: mockRowGroups.slice(0, 2), offset: 0, limit: 1, total: 2,
   })).toThrow("Invalid Parquet Row Group page");
+});
+
+test("private Column Chunk windows keep column paths but replace the route page", () => {
+  const limit = structureWindowRows();
+  const chunks = makeMockColumnChunks(0);
+  let state = reduce(opened(), {
+    type: "metadata/row-groups-started", sessionId: "session-a",
+    requestId: "groups-a", subjectKey: "session", offset: 0, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/row-groups-loaded", sessionId: "session-a",
+    requestId: "groups-a", subjectKey: "session",
+    page: { items: mockRowGroups.slice(0, 1), offset: 0, limit, total: mockRowGroups.length },
+  });
+  state = reduce(state, {
+    type: "metadata/column-chunks-started", sessionId: "session-a",
+    requestId: "columns-a", subjectKey: "session", rowGroup: 0, offset: 0, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/column-chunks-loaded", sessionId: "session-a",
+    requestId: "columns-a", subjectKey: "session", rowGroup: 0,
+    page: { status: "available", items: chunks.slice(0, 5), offset: 0, limit, total: chunks.length },
+  });
+  const session = state.sessions["session-a"];
+  expect(session.metadata.columnChunks).toEqual({});
+  expect(session.metadata.columnPaths).toEqual({});
+  const projected = readSessionStructure(session).metadata;
+  expect(projected.columnChunks[0]?.items[0]?.ordinal).toBe(0);
+  expect(projected.columnPaths[0]).toBe(chunks[0].path);
+  state = reduce(state, {
+    type: "metadata/outline-column-chunks-started", sessionId: "session-a",
+    requestId: "outline-columns", subjectKey: "session", rowGroup: 0, offset: 5, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/outline-column-chunks-loaded", sessionId: "session-a",
+    requestId: "outline-columns", subjectKey: "session", rowGroup: 0,
+    page: { status: "available", items: chunks.slice(5, 10), offset: 5, limit, total: chunks.length },
+  });
+  const outlined = readSessionStructure(state.sessions["session-a"]).metadata;
+  expect(outlined.columnPaths[5]).toBe(chunks[5].path);
+  expect(outlined.columnChunks[0]?.items).toHaveLength(5);
+
+  state = reduce(state, {
+    type: "metadata/row-groups-started", sessionId: "session-a",
+    requestId: "groups-b", subjectKey: "session", offset: limit, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/row-groups-loaded", sessionId: "session-a",
+    requestId: "groups-b", subjectKey: "session",
+    page: { items: mockRowGroups.slice(limit, limit + 1), offset: limit, limit, total: mockRowGroups.length },
+  });
+  const replaced = readSessionStructure(state.sessions["session-a"]).metadata;
+  expect(replaced.columnChunks).toEqual({});
+  expect(replaced.columnPaths[0]).toBe(chunks[0].path);
+});
+
+test("private Column Chunk state rejects an oversized page", () => {
+  expect(() => transitionParquetColumns(createParquetSessionState(mockOverview), {
+    kind: "routeLoaded", rowGroup: 0,
+    page: { status: "available", items: makeMockColumnChunks(0).slice(0, 2),
+      offset: 0, limit: 1, total: 2 },
+  })).toThrow("Invalid Parquet Column Chunk page");
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {

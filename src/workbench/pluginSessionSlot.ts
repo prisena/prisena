@@ -1,4 +1,4 @@
-import type { BoundedPage, FileOverview, QuickLookState, RowGroup } from "../types";
+import type { BoundedPage, ColumnChunkPage, FileOverview, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { InspectionSessionState } from "./workspaceState";
 
@@ -42,17 +42,44 @@ export function readSessionStructure(session: InspectionSessionState): Readonly<
 >> {
   const retained = retainedSessionState(session);
   const rowGroups = retained?.contribution?.readRowGroups?.(retained.slot.value);
+  const columns = retained?.contribution?.readColumns?.(retained.slot.value);
   return {
-    metadata: rowGroups ? {
+    metadata: rowGroups || columns ? {
       ...session.metadata,
-      rowGroups: rowGroups.items as RowGroup[],
-      rowGroupOffset: rowGroups.offset,
-      rowGroupLimit: rowGroups.limit,
-      rowGroupTotal: rowGroups.total,
+      ...(rowGroups ? {
+        rowGroups: rowGroups.items as RowGroup[],
+        rowGroupOffset: rowGroups.offset,
+        rowGroupLimit: rowGroups.limit,
+        rowGroupTotal: rowGroups.total,
+      } : {}),
+      ...(columns ? {
+        columnPaths: columns.columnPaths as Record<number, string>,
+        columnChunks: columns.columnChunks as Record<number, ColumnChunkPage>,
+      } : {}),
     } : session.metadata,
     pendingMetadata: session.pendingMetadata,
     pendingOutlineColumn: session.pendingOutlineColumn,
     pendingOutlinePage: session.pendingOutlinePage,
+  };
+}
+
+type ColumnTransition =
+  | { readonly kind: "rowGroupsLoaded"; readonly sameSubject: boolean }
+  | { readonly kind: "routeLoaded"; readonly rowGroup: number; readonly page: ColumnChunkPage }
+  | { readonly kind: "outlineLoaded"; readonly page: ColumnChunkPage };
+
+/** Null means the table/development adapter keeps its shared columns. */
+export function transitionPluginColumns(
+  session: InspectionSessionState,
+  event: ColumnTransition,
+): InspectionSessionState | null {
+  const retained = retainedSessionState(session);
+  const transition = retained?.contribution?.transitionColumns;
+  if (!retained || !transition) return null;
+  const next = transition(retained.slot.value, event);
+  return next === retained.slot.value ? session : {
+    ...session,
+    pluginSessionState: { ...retained.slot, value: next },
   };
 }
 
