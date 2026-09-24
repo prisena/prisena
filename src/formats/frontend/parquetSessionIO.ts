@@ -1,4 +1,3 @@
-import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import { windowOffsetFor } from "../../shared/paging";
 import type { InspectionRoute } from "../../types";
@@ -164,7 +163,7 @@ export function createParquetSessionIO(
           limit,
         })) return;
         try {
-          const page = await inspectorApi.getRowGroups(
+          const page = await runtime.readParquetRowGroups(
             sessionId,
             offset,
             limit,
@@ -268,7 +267,7 @@ export function createParquetSessionIO(
             });
         if (!started) return;
         try {
-          const page = await inspectorApi.getColumnChunks(
+          const page = await runtime.readParquetColumnChunks(
             sessionId,
             rowGroup,
             offset,
@@ -406,7 +405,7 @@ export function createParquetSessionIO(
             });
         if (!started) return;
         try {
-          const page = await inspectorApi.getParquetPages(
+          const page = await runtime.readParquetPages(
             sessionId,
             rowGroup,
             column,
@@ -540,8 +539,9 @@ export function createParquetSessionIO(
       return;
     }
     try {
-      const data = await inspectorApi.getParquetPageDetail(
+      const data = await runtime.readParquetPageDetail(
         sessionId,
+        tabId,
         rowGroup,
         column,
         page,

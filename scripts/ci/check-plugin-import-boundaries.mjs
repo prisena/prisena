@@ -66,7 +66,6 @@ const temporaryWorkspaceImports = new Map([
 ]);
 const temporaryNativeApiImports = new Map([
   ['src/formats/frontend/parquet.ts', new Set(['src/api/formatOperation.ts'])],
-  ['src/formats/frontend/parquetSessionIO.ts', new Set(['src/api/index.ts'])],
 ]);
 
 // The existing Open-only smoke and disposable asset probe deliberately alias

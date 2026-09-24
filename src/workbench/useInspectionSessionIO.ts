@@ -1143,6 +1143,31 @@ function createInspectionSessionIOCallbacks({
       || binding.epochReference !== producer.epochReference)) return null;
     return session;
   };
+  const parquetReadAllowed = (
+    sessionId: string,
+    fileReference: string | undefined,
+    tabId?: string,
+  ): boolean => {
+    const session = scopedParquetSession(sessionId);
+    if (!session) return false;
+    if (session.overview.targetKind === "parquetFile") {
+      if (sessionId !== scopedSessionId || fileReference !== undefined) return false;
+    } else if (fileReference === undefined) return false;
+    if (tabId !== undefined) {
+      const tab = getTabState(workspaceRef.current, tabId);
+      if (tab?.kind !== "file" || tab.sessionId !== sessionId) return false;
+    }
+    return true;
+  };
+  const requireParquetRead = (
+    sessionId: string,
+    fileReference: string | undefined,
+    tabId?: string,
+  ) => {
+    if (!parquetReadAllowed(sessionId, fileReference, tabId)) {
+      throw new Error("Parquet native read scope expired");
+    }
+  };
   const parquetPublisher = scopedSessionId
     ? createParquetActionPublisher({
         sessionId: scopedSessionId,
@@ -1178,6 +1203,26 @@ function createInspectionSessionIOCallbacks({
         return parquetPublisher?.(action) ?? false;
       }
       return dispatch(action);
+    },
+    readParquetRowGroups: (sessionId, offset, limit, fileReference) => {
+      requireParquetRead(sessionId, fileReference);
+      return inspectorApi.getRowGroups(sessionId, offset, limit, fileReference);
+    },
+    readParquetColumnChunks: (sessionId, rowGroup, offset, limit, fileReference) => {
+      requireParquetRead(sessionId, fileReference);
+      return inspectorApi.getColumnChunks(sessionId, rowGroup, offset, limit, fileReference);
+    },
+    readParquetPages: (sessionId, rowGroup, column, offset, limit, fileReference) => {
+      requireParquetRead(sessionId, fileReference);
+      return inspectorApi.getParquetPages(
+        sessionId, rowGroup, column, offset, limit, fileReference,
+      );
+    },
+    readParquetPageDetail: (sessionId, tabId, rowGroup, column, page, fileReference) => {
+      requireParquetRead(sessionId, fileReference, tabId);
+      return inspectorApi.getParquetPageDetail(
+        sessionId, rowGroup, column, page, fileReference,
+      );
     },
     formatFunctions,
     metadataRequests,
@@ -1229,6 +1274,10 @@ function createInspectionSessionIOCallbacks({
     readSession: formatIORuntime.readSession,
     readFileTab: formatIORuntime.readFileTab,
     publishParquet: formatIORuntime.publishParquet,
+    readParquetRowGroups: formatIORuntime.readParquetRowGroups,
+    readParquetColumnChunks: formatIORuntime.readParquetColumnChunks,
+    readParquetPages: formatIORuntime.readParquetPages,
+    readParquetPageDetail: formatIORuntime.readParquetPageDetail,
     formatFunctions: formatIORuntime.formatFunctions,
     metadataRequests: formatIORuntime.metadataRequests,
     nextMetadataRequestId: formatIORuntime.nextMetadataRequestId,
