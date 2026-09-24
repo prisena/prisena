@@ -1,0 +1,156 @@
+import { expect, spyOn, test } from "bun:test";
+import { inspectorApi } from "../src/api";
+import { makeMockParquetPreview, mockOverview, mockQueryResult } from "../src/mockData";
+import type { WorkerPresentationBinding } from "../src/types";
+import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
+import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
+import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
+import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
+import { completeNativeCapabilities } from "./nativeHostFake";
+
+const producer: WorkerPresentationBinding = {
+  workerGroupId: "prisena.plugin.parquet.v1",
+  entryReference: "entry-a",
+  epochReference: "entry-a:epoch-1",
+};
+
+function opened(sessionId = "session-a", worker = producer): InspectorWorkspaceState {
+  return reduce(createInspectorWorkspaceState(), {
+    type: "session/opened",
+    placement: "current",
+    session: {
+      overview: { ...mockOverview, sessionId, worker },
+      openedAt: "2026-09-24T00:00:00Z",
+    },
+  });
+}
+
+test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {
+  let state = opened();
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const session = lifetimes.acquireSession("session-a");
+  const file = lifetimes.acquireTab("session-a", "session-a");
+  expect(session?.current()).toBe(true);
+  expect(file?.current()).toBe(true);
+  expect(Object.isFrozen(file?.producer)).toBe(true);
+  expect(lifetimes.acquireSession("unknown")).toBeNull();
+  expect(lifetimes.acquireTab("session-a", "unknown")).toBeNull();
+
+  state = reduce(state, { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: producer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  expect(lifetimes.acquireTab("session-a", "session-b")).toBeNull();
+  const other = lifetimes.acquireTab("session-b", "session-b");
+  state = reduce(state, { type: "tab/split", tabId: "session-a", targetPaneId: "pane-1", direction: "right" });
+  lifetimes.reconcile();
+  expect(file?.current()).toBe(true);
+  expect(other?.current()).toBe(true);
+  file?.release();
+  expect(file?.signal.aborted).toBe(true);
+  expect(session?.current()).toBe(true);
+  expect(other?.current()).toBe(true);
+});
+
+test("closing one Tab preserves its peer; Worker loss and epoch replacement abort old leases", () => {
+  let state = opened();
+  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
+  if (!run) throw new Error("Missing Run Tab");
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const session = lifetimes.acquireSession("session-a");
+  const file = lifetimes.acquireTab("session-a", "session-a");
+  const runTab = lifetimes.acquireTab("session-a", run.id);
+  state = reduce(state, { type: "tab/close", tabId: "session-a" });
+  lifetimes.reconcile();
+  expect(file?.signal.aborted).toBe(true);
+  expect(runTab?.current()).toBe(true);
+  expect(session?.current()).toBe(true);
+
+  const current = state.sessions["session-a"]!;
+  state = { ...state, sessions: { ...state.sessions, "session-a": {
+    ...current,
+    presentation: { state: "lost", entryReference: producer.entryReference,
+      epochReference: producer.epochReference, directoryRevision: "2" },
+  } } };
+  lifetimes.reconcile();
+  expect(runTab?.signal.aborted).toBe(true);
+  expect(session?.signal.aborted).toBe(true);
+
+  state = opened("session-a", { ...producer, epochReference: "entry-a:epoch-2" });
+  const fresh = lifetimes.acquireTab("session-a", "session-a");
+  expect(fresh?.current()).toBe(true);
+  expect(file?.current()).toBe(false);
+  expect(runTab?.current()).toBe(false);
+  expect(fresh?.producer?.epochReference).toBe("entry-a:epoch-2");
+});
+
+test("disposing one owner aborts its frontend work without affecting another owner", () => {
+  const a = opened();
+  const b = opened();
+  const ownerA = new WorkbenchPluginLifetimes(() => a);
+  const ownerB = new WorkbenchPluginLifetimes(() => b);
+  const leaseA = ownerA.acquireTab("session-a", "session-a");
+  const leaseB = ownerB.acquireTab("session-a", "session-a");
+  ownerA.dispose();
+  expect(leaseA?.signal.aborted).toBe(true);
+  expect(ownerA.acquireSession("session-a")).toBeNull();
+  expect(leaseB?.current()).toBe(true);
+  ownerB.dispose();
+  expect(leaseB?.signal.aborted).toBe(true);
+});
+
+test("a delayed Parquet Preview cannot publish after its exact Worker epoch is lost", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  state = reduce(state, { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: nativeProducer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const actions: string[] = [];
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    actions.push(action.type);
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  let releasePreview!: (value: ReturnType<typeof makeMockParquetPreview>) => void;
+  const heldPreview = new Promise<ReturnType<typeof makeMockParquetPreview>>(resolve => {
+    releasePreview = resolve;
+  });
+  const previewSpy = spyOn(inspectorApi, "previewParquetData")
+    .mockImplementation(async () => heldPreview);
+  try {
+    await io.loadPreview("session-a", "session-b", { kind: "file" }, 0);
+    expect(previewSpy).not.toHaveBeenCalled();
+    const loading = io.loadPreview("session-a", "session-a", { kind: "file" }, 0);
+    await Promise.resolve();
+    expect(actions).toContain("preview/started");
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    const current = state.sessions["session-a"]!;
+    state = { ...state, sessions: { ...state.sessions, "session-a": {
+      ...current,
+      presentation: { state: "lost", entryReference: nativeProducer.entryReference,
+        epochReference: nativeProducer.epochReference, directoryRevision: "2" },
+    } } };
+    lifetimes.reconcile();
+    releasePreview(makeMockParquetPreview({ kind: "file" }, 0, 50));
+    await loading;
+    expect(actions).not.toContain("preview/loaded");
+    expect(state.tabs["session-b"]?.kind).toBe("file");
+    expect(state.sessions["session-b"]?.presentation.state).toBe("live");
+  } finally {
+    previewSpy.mockRestore();
+  }
+});

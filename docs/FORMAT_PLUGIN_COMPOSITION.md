@@ -14,6 +14,15 @@
 > Quantitative release performance, distribution signing/notarization and
 > migration of the other formats remain separate gates.
 
+> **P03 scoped-lifetime slice (#444):** the owner Workbench now mints narrow
+> Session/Tab frontend leases, validates their exact producer/epoch on every
+> check, and aborts them when an accepted Workspace transition closes or
+> invalidates the scope. Standalone Parquet Preview rejects a late completion
+> through that lease before publishing. Other Parquet Session I/O still uses
+> the temporary global `FormatSessionIORuntime`; owner-unmount cleanup and its
+> removal remain P03 work. See
+> [the lifetime seam record](research/parquet-plugin-p03-lifetime-seam.md).
+
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > records the 2026-09-21 decision. This document specifies the destination and
