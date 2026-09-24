@@ -1,3 +1,4 @@
+import { createLegacySessionIO, type LegacyFormatSessionIORuntime } from "../formats/frontend/legacySessionIO";
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import {
@@ -29,7 +30,6 @@ import {
   resolveRetainedPaimonChildFormat,
   type FormatCapabilities,
   type FormatNativeActionProjection,
-  type FormatSessionIORuntime,
   type ParquetScopedSessionIORuntime,
   type PaimonChildStructureFunctionId,
   type PaimonTableAccountFunctionId,
@@ -1177,7 +1177,7 @@ function createInspectionSessionIOCallbacks({
         readWorkspace: () => workspaceRef.current,
         dispatch,
       }) : null;
-  const formatIORuntime: FormatSessionIORuntime = {
+  const formatIORuntime: LegacyFormatSessionIORuntime = {
     getWorkspace: () => workspaceRef.current,
     readSession: (sessionId) => {
       const session = scopedParquetSession(sessionId);
@@ -1327,13 +1327,13 @@ function createInspectionSessionIOCallbacks({
     loadParquetPageDetail,
   } = parquetIO;
   const selectedOrcIO = (BUILD_FORMAT_ORC
-    ? bundledFormatFrontendModule("orcFile").createSessionIO?.(formatIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("orcFile"), formatIORuntime)
     : undefined) as OrcSessionIO | undefined;
   const selectedAvroIO = (BUILD_FORMAT_AVRO
-    ? bundledFormatFrontendModule("avroFile").createSessionIO?.(formatIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("avroFile"), formatIORuntime)
     : undefined) as AvroSessionIO | undefined;
   const selectedCsvIO = BUILD_FORMAT_CSV
-    ? bundledFormatFrontendModule("csvFile").createSessionIO?.(formatIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("csvFile"), formatIORuntime)
     : undefined;
 
   const findPaimonDataFileIdentityPage = (
@@ -2958,10 +2958,10 @@ function createInspectionSessionIOCallbacks({
   }
 
   const deltaIO = (BUILD_FORMAT_DELTA
-    ? bundledFormatFrontendModule("deltaTable").createSessionIO?.(formatIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("deltaTable"), formatIORuntime)
     : undefined) as DeltaSessionIO | undefined;
   const hudiIO = (BUILD_FORMAT_HUDI
-    ? bundledFormatFrontendModule("hudiTable").createSessionIO?.(formatIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("hudiTable"), formatIORuntime)
     : undefined) as HudiSessionIO | undefined;
   const loadDeltaRevisionRoot = (sessionId: string) => deltaIO?.loadRevisionRoot(sessionId) ?? Promise.resolve();
   const loadDeltaPage = (sessionId: string, request: DeltaPageRequest, owner: "route" | "outline" = "route") => deltaIO?.loadRevisionPage(sessionId, request, owner) ?? Promise.resolve();
@@ -2975,7 +2975,7 @@ function createInspectionSessionIOCallbacks({
     delegateIcebergRouteData: ensureLegacyRouteData,
   };
   const selectedIcebergIO = BUILD_FORMAT_ICEBERG
-    ? bundledFormatFrontendModule("icebergTable").createSessionIO?.(icebergIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("icebergTable"), icebergIORuntime)
     : undefined;
   const icebergIOFor = (sessionId: string) => {
     const session = getSessionState(workspaceRef.current, sessionId);
@@ -2993,7 +2993,7 @@ function createInspectionSessionIOCallbacks({
     delegatePaimonRouteData: ensureLegacyRouteData,
   };
   const selectedPaimonIO = (BUILD_FORMAT_PAIMON
-    ? bundledFormatFrontendModule("paimonTable").createSessionIO?.(paimonIORuntime)
+    ? createLegacySessionIO(bundledFormatFrontendModule("paimonTable"), paimonIORuntime)
     : undefined) as PaimonSessionIO | undefined;
   const paimonIOFor = (sessionId: string): PaimonSessionIO | null => {
     const session = getSessionState(workspaceRef.current, sessionId);

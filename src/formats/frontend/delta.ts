@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { createElement } from "react";
 import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
@@ -115,7 +116,7 @@ export function projectDeltaPreview(capabilities: FormatCapabilities, page: Delt
     : notApplicableFormatNativeAction("deltaTable", "preview");
 }
 
-export const deltaFrontendModule: FormatFrontendModule = Object.freeze({
+export const deltaFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "deltaTable",
     formatId: "delta",

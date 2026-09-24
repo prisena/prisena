@@ -51,6 +51,10 @@ import { mockAvroOverview } from "../src/api/formatBrowserFixtures";
 import { directoryWire, workerWire } from "./formatCapabilityFixtures";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
+import { createLegacySessionIO, type LegacyFormatFrontendModule, type LegacyFormatSessionIORuntime } from "../src/formats/frontend/legacySessionIO";
+
+const legacyModule = (kind: Parameters<typeof bundledFormatFrontendModule>[0]) =>
+  bundledFormatFrontendModule(kind) as LegacyFormatFrontendModule;
 
 const complete = createCompleteFormatFrontendsForTest();
 
@@ -139,7 +143,9 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").projectPageIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectStreamIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("parquetFile").createScopedSessionIO).toBeFunction();
-    expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeUndefined();
+    expect("createSessionIO" in bundledFormatFrontendModule("parquetFile")).toBe(false);
+    expect(createLegacySessionIO(bundledFormatFrontendModule("parquetFile"),
+      {} as LegacyFormatSessionIORuntime)).toBeUndefined();
     expect(bundledFormatFrontendModule("parquetFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").defaultQuery).toBeFunction();
@@ -156,7 +162,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectPageIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("orcFile").projectStreamIntrospect).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").createSessionIO).toBeFunction();
+    expect(legacyModule("orcFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").defaultQuery).toBeFunction();
@@ -174,7 +180,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("avroFile").projectPageIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("avroFile").projectStreamIntrospect).toBeUndefined();
     expect(bundledFormatFrontendModule("avroFile").projectBlockDetail).toBeFunction();
-    expect(bundledFormatFrontendModule("avroFile").createSessionIO).toBeFunction();
+    expect(legacyModule("avroFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").defaultQuery).toBeFunction();
@@ -192,7 +198,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("csvFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectQuickLook).toBeFunction();
-    expect(bundledFormatFrontendModule("csvFile").createSessionIO).toBeFunction();
+    expect(legacyModule("csvFile").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").defaultQuery).toBeFunction();
@@ -219,7 +225,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("icebergTable").projectPageIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectStreamIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectBlockDetail).toBeFunction();
-    expect(bundledFormatFrontendModule("icebergTable").createSessionIO).toBeFunction();
+    expect(legacyModule("icebergTable").createSessionIO).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").defaultQuery).toBeFunction();
@@ -238,7 +244,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("paimonTable").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").defaultQuery).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").bindActions).toBeFunction();
-    expect(bundledFormatFrontendModule("paimonTable").createSessionIO).toBeFunction();
+    expect(legacyModule("paimonTable").createSessionIO).toBeFunction();
     for (const module of [...modules.values()].flat()) {
       expect([...module.descriptor.functionIds].sort())
         .toEqual([...catalogFunctionIdsForFormat(module.descriptor.formatId)].sort());
@@ -248,6 +254,12 @@ describe("format frontend registry", () => {
   });
 
   test("fails a corrupt module set at build time with the implicated scope", () => {
+    const globalRuntimeLeak = { ...BUNDLED_PARQUET_PLUGINS[0]!.frontend,
+      createSessionIO: () => ({}) } as unknown as FormatFrontendModule;
+    expect(errorCode(() => validateFormatFrontendRegistry([
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+      globalRuntimeLeak,
+    ]))).toBe("invalidModule");
     const withoutOrc = BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "orcFile");
     expect(errorCode(() => validateFormatFrontendRegistry(withoutOrc))).toBe("incompleteModuleOwnership");
     expect(errorCode(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, parquetFrontendModule])))

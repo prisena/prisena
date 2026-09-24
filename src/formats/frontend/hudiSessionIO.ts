@@ -1,3 +1,4 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import type { HudiPageRequest, HudiRawRequest, InspectionRoute } from "../../types";
@@ -6,7 +7,7 @@ import { hudiPageRequestForRoute } from "../../workbench/inspectionRoute";
 import { getSessionState } from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import { hudiAccountFunctionId } from "./hudiAccess";
-import { formatFileRouteIsRequestable, formatFunctionIsRequestable, type FormatSessionIOContribution, type FormatSessionIORuntime } from "./types";
+import { formatFileRouteIsRequestable, formatFunctionIsRequestable, type FormatSessionIOContribution } from "./types";
 
 export interface HudiSessionIO extends FormatSessionIOContribution {
   loadRevisionRoot(sessionId: string): Promise<void>;
@@ -15,7 +16,7 @@ export interface HudiSessionIO extends FormatSessionIOContribution {
 }
 
 /** Owns the table's retained reads and private-member read plan; the host owns lifetime and publication. */
-export function createHudiSessionIO(runtime: FormatSessionIORuntime): HudiSessionIO {
+export function createHudiSessionIO(runtime: LegacyFormatSessionIORuntime): HudiSessionIO {
   const { dispatch, formatFunctions, metadataRequests, nextMetadataRequestId } = runtime;
   const liveSession = (sessionId: string) => {
     const session = getSessionState(runtime.getWorkspace(), sessionId);

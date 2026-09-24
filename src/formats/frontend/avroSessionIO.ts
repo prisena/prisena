@@ -1,3 +1,4 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import type { InspectionRoute } from "../../types";
@@ -12,7 +13,6 @@ import {
   FormatFrontendError,
   type FormatFunctionId,
   type FormatSessionIOContribution,
-  type FormatSessionIORuntime,
 } from "./types";
 
 export interface AvroSessionIO extends FormatSessionIOContribution {
@@ -26,7 +26,7 @@ export interface AvroSessionIO extends FormatSessionIOContribution {
 }
 
 function requireFunction(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
   functionId: FormatFunctionId,
 ): boolean {
   try {
@@ -40,7 +40,7 @@ function requireFunction(
   }
 }
 
-function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): boolean {
+function ownsLiveSession(runtime: LegacyFormatSessionIORuntime, sessionId: string): boolean {
   const session = getSessionState(runtime.getWorkspace(), sessionId);
   return Boolean(
     session
@@ -50,7 +50,7 @@ function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): bo
 }
 
 function publishFailure(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
   sessionId: string,
   error: unknown,
 ): void {
@@ -62,7 +62,7 @@ function publishFailure(
 }
 
 /** Standalone Avro structure and Block Detail reads owned by the Avro module. */
-export function createAvroSessionIO(runtime: FormatSessionIORuntime): AvroSessionIO {
+export function createAvroSessionIO(runtime: LegacyFormatSessionIORuntime): AvroSessionIO {
   const loadAvroHeader = async (sessionId: string) => {
     if (!ownsLiveSession(runtime, sessionId) || !requireFunction(runtime, "avro.header")) return;
     try {

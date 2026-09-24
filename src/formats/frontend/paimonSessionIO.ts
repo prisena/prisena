@@ -1,9 +1,9 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import type { InspectionRoute } from "../../types";
 import { getSessionState } from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import type {
   FormatSessionIOContribution,
-  FormatSessionIORuntime,
 } from "./types";
 
 /**
@@ -11,7 +11,7 @@ import type {
  * The module owns target/Route selection; the host retains correlation,
  * Current Revision fencing, member authority and private child admission.
  */
-export interface PaimonSessionIORuntime extends FormatSessionIORuntime {
+export interface PaimonSessionIORuntime extends LegacyFormatSessionIORuntime {
   delegatePaimonRouteData(
     sessionId: string,
     route: InspectionRoute,

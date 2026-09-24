@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   CsvFileRoute,
@@ -75,7 +76,7 @@ export function projectCsvQuickLook(
   return projectFormatNativeAction(capabilities, "csvFile", "quickLook", "csv.quick-look");
 }
 
-export const csvFrontendModule: FormatFrontendModule = Object.freeze({
+export const csvFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "csvFile",
     formatId: "csv",

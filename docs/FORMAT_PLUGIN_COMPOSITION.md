@@ -106,6 +106,10 @@
 > Default Parquet File-Tab Quick Look posture now uses the same private Tab
 > slot as Preview and Page Detail; [the P04 Tab-interaction report](research/parquet-plugin-p04-tab-interaction-20260924.md)
 > records owner isolation, package verification and the pending native gate.
+> The global Workspace/dispatch Session I/O contract has moved out of the
+> complete-plugin interface and into the seven development formats' named
+> adapter. See [the P04 legacy I/O seam](research/parquet-plugin-p04-legacy-io-seam.md);
+> the public data/Section projection import is the remaining P04 allowance.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

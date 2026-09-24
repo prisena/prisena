@@ -45,11 +45,9 @@ import type {
   TargetKind,
 } from "../../types";
 import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
-import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
 import type {
   InspectionSessionMetadataState,
   InspectionSessionState,
-  InspectorWorkspaceState,
 } from "../../workbench/workspaceState";
 import type {
   ParquetEvidenceAction,
@@ -269,10 +267,6 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"blockDetail">;
-  /** Optional during migration; complete modules own their Session read plan. */
-  createSessionIO?(
-    runtime: FormatSessionIORuntime,
-  ): FormatSessionIOContribution;
   /** Complete Parquet plugins receive no Workspace reader or global dispatcher. */
   createScopedSessionIO?(
     runtime: ParquetScopedSessionIORuntime,
@@ -495,14 +489,6 @@ export interface ParquetScopedSessionIORuntime {
     sessionId: string,
     route: InspectionRoute,
   ) => Promise<boolean>;
-}
-
-/** Development-format adapter; complete plugins never receive these global handles. */
-export interface FormatSessionIORuntime extends ParquetScopedSessionIORuntime {
-  readonly getWorkspace: () => InspectorWorkspaceState;
-  readonly dispatch: WorkspaceDispatch;
-  /** Hydrate a table-owned Parquet member using its opaque File Reference. */
-  readonly ensurePrivateParquetRoute: (sessionId: string, route: InspectionRoute) => Promise<void>;
 }
 
 export interface FormatSessionIOContribution {

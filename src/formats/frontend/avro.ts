@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -97,7 +98,7 @@ export function projectAvroQuickLook(
   return projectFormatNativeAction(capabilities, "avroFile", "quickLook", "avro.quick-look");
 }
 
-export const avroFrontendModule: FormatFrontendModule = Object.freeze({
+export const avroFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "avroFile",
     formatId: "avro",
