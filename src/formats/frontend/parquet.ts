@@ -258,13 +258,13 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       targetKind: "parquetFile",
       overview: input.overview,
       quickLook: input.quickLook,
-      rowGroups: input.metadata.rowGroups,
-      rowGroupOffset: input.metadata.rowGroupOffset,
-      rowGroupLimit: input.metadata.rowGroupLimit,
-      rowGroupTotal: input.metadata.rowGroupTotal,
-      columnPaths: input.metadata.columnPaths,
-      columnChunks: input.metadata.columnChunks,
-      pages: input.metadata.pages,
+      rowGroups: input.parquet.rowGroups,
+      rowGroupOffset: input.parquet.rowGroupOffset,
+      rowGroupLimit: input.parquet.rowGroupLimit,
+      rowGroupTotal: input.parquet.rowGroupTotal,
+      columnPaths: input.parquet.columnPaths,
+      columnChunks: input.parquet.columnChunks,
+      pages: input.parquet.pages,
       preview: input.preview,
       pageDetail: input.pageDetail,
       query: input.query,
@@ -379,7 +379,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       case "columns": {
         const filePage = addressedParquetPage(route);
         const rowGroup = filePage && "rowGroup" in filePage
-          ? filePage.rowGroup : session.metadata.rowGroups[0]?.ordinal ?? 0;
+          ? filePage.rowGroup : session.firstRowGroupOrdinal ?? 0;
         return { root: "file", file: parquetRoute({ page: "row-group", rowGroup }) };
       }
       case "query": return { root: "query" };

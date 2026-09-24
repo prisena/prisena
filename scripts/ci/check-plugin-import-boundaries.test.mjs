@@ -46,13 +46,15 @@ test('finds type-only aliases, re-exports and literal dynamic imports', () => {
   ]);
 });
 
-test('the public complete-plugin contract cannot regain a global Workspace dispatcher', () => {
+test('the public complete-plugin contract cannot import Workspace state or dispatch', () => {
   const f = fixture();
   try {
-    f.write('src/formats/frontend/types.ts',
-      'import type { Existing } from "../../workbench/useWorkspaceReducer"; export type Context = Existing;\n');
-    assert(inspectPluginImportBoundaries(f.root).some(issue =>
-      issue.includes('public frontend contract imports global src/workbench/useWorkspaceReducer.ts')));
+    for (const name of ['workspaceState', 'useWorkspaceReducer']) {
+      f.write('src/formats/frontend/types.ts',
+        `import type { Existing } from "../../workbench/${name}"; export type Context = Existing;\n`);
+      assert(inspectPluginImportBoundaries(f.root).some(issue =>
+        issue.includes(`public frontend contract imports global src/workbench/${name}.ts`)));
+    }
   } finally {
     f.close();
   }

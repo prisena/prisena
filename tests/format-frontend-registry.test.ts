@@ -136,6 +136,7 @@ describe("format frontend registry", () => {
     expect(BUNDLED_FORMAT_FRONTEND_MODULES).toHaveLength(8);
     expect(bundledFormatFrontendModule("parquetFile").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectData).toBeFunction();
+    expect("projectLegacyData" in bundledFormatFrontendModule("parquetFile")).toBe(false);
     expect(bundledFormatFrontendModule("parquetFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").readScopedPreview).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeUndefined();
@@ -156,7 +157,8 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").renderFile).toBeFunction();
-    expect(bundledFormatFrontendModule("orcFile").projectData).toBeFunction();
+    expect(legacyModule("orcFile").projectLegacyData).toBeFunction();
+    expect("projectData" in legacyModule("orcFile")).toBe(false);
     expect(bundledFormatFrontendModule("orcFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectQuickLook).toBeFunction();
@@ -173,7 +175,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("orcFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("orcFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").renderFile).toBeFunction();
-    expect(bundledFormatFrontendModule("avroFile").projectData).toBeFunction();
+    expect(legacyModule("avroFile").projectLegacyData).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectQuickLook).toBeFunction();
@@ -184,7 +186,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("avroFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").defaultQuery).toBeFunction();
-    expect(bundledFormatFrontendModule("avroFile").projectSectionRoute).toBeFunction();
+    expect(legacyModule("avroFile").projectLegacySectionRoute).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").queryCompletionFields).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectQuickLookOutlineIds).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectNavigation).toBeFunction();
@@ -194,7 +196,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("avroFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("avroFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").renderFile).toBeFunction();
-    expect(bundledFormatFrontendModule("csvFile").projectData).toBeFunction();
+    expect(legacyModule("csvFile").projectLegacyData).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectPreview).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").readPreview).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectQuickLook).toBeFunction();
@@ -202,7 +204,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("csvFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").defaultQuery).toBeFunction();
-    expect(bundledFormatFrontendModule("csvFile").projectSectionRoute).toBeFunction();
+    expect(legacyModule("csvFile").projectLegacySectionRoute).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").queryCompletionFields).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectQuickLookOutlineIds).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectNavigation).toBeFunction();
@@ -212,7 +214,7 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("csvFile").outlineRouteAllowsExpansion).toBeFunction();
     expect(bundledFormatFrontendModule("csvFile").projectBreadcrumbs).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").renderFile).toBeFunction();
-    expect(bundledFormatFrontendModule("icebergTable").projectData).toBeFunction();
+    expect(legacyModule("icebergTable").projectLegacyData).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectOutline).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").outlineAncestorIds).toBeFunction();
@@ -229,10 +231,10 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("icebergTable").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").defaultQuery).toBeFunction();
-    expect(bundledFormatFrontendModule("icebergTable").projectSectionRoute).toBeFunction();
+    expect(legacyModule("icebergTable").projectLegacySectionRoute).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").queryCompletionFields).toBeFunction();
     expect(bundledFormatFrontendModule("icebergTable").projectQuickLookOutlineIds).toBeFunction();
-    expect(bundledFormatFrontendModule("paimonTable").projectData).toBeFunction();
+    expect(legacyModule("paimonTable").projectLegacyData).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectNavigation).toBeFunction();
     expect(bundledFormatFrontendModule("paimonTable").projectOutline).toBeFunction();
@@ -259,6 +261,17 @@ describe("format frontend registry", () => {
     expect(errorCode(() => validateFormatFrontendRegistry([
       ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
       globalRuntimeLeak,
+    ]))).toBe("invalidModule");
+    const legacyProjectionLeak = { ...BUNDLED_PARQUET_PLUGINS[0]!.frontend,
+      projectLegacyData: () => ({}) } as unknown as FormatFrontendModule;
+    expect(errorCode(() => validateFormatFrontendRegistry([
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+      legacyProjectionLeak,
+    ]))).toBe("invalidModule");
+    const publicProjectionLeak = { ...legacyModule("orcFile"), projectData: () => ({}) } as unknown as FormatFrontendModule;
+    expect(errorCode(() => validateFormatFrontendRegistry([
+      ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "orcFile"),
+      publicProjectionLeak,
     ]))).toBe("invalidModule");
     const withoutOrc = BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "orcFile");
     expect(errorCode(() => validateFormatFrontendRegistry(withoutOrc))).toBe("incompleteModuleOwnership");
@@ -446,17 +459,17 @@ describe("format frontend registry", () => {
   });
 
   test("keeps standalone Avro Section and SQL completion policy inside its module", () => {
-    const module = bundledFormatFrontendModule("avroFile");
+    const module = legacyModule("avroFile");
     const route = {
       root: "file" as const,
       file: { kind: "avroFile" as const, page: { page: "overview" as const } },
     };
     const session = { overview: mockAvroOverview } as InspectionSessionState;
-    expect(module.projectSectionRoute?.(session, route, "schema")).toEqual({
+    expect(module.projectLegacySectionRoute?.(session, route, "schema")).toEqual({
       root: "file",
       file: { kind: "avroFile", page: { page: "schema" } },
     });
-    expect(module.projectSectionRoute?.(session, route, "columns")).toEqual({
+    expect(module.projectLegacySectionRoute?.(session, route, "columns")).toEqual({
       root: "file",
       file: { kind: "avroFile", page: { page: "blocks" } },
     });
@@ -604,11 +617,13 @@ describe("format frontend registry", () => {
   });
 
   test("validates module projections against target, declaration and live callability", () => {
+    const { projectData, projectSectionRoute: _projectSectionRoute, ...legacyParquet } = parquetFrontendModule;
     const moduleWith = (
       projectRoute: FormatFrontendModule["projectRoute"],
-    ): FormatFrontendModule => ({
-      ...parquetFrontendModule,
+    ): LegacyFormatFrontendModule => ({
+      ...legacyParquet,
       dispatchOperation: dispatchFormatOperation,
+      projectLegacyData: (input) => projectData!({ ...input, parquet: input.metadata }),
       projectRoute,
     });
     const wrongTarget = createReducedFormatFrontendsForTest({

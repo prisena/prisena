@@ -1,4 +1,4 @@
-import type { LegacyFormatFrontendModule, LegacyFormatSessionIORuntime } from "./legacySessionIO";
+import type { LegacyFormatFrontendModule, LegacyFormatSessionDataProjectionInput, LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -45,7 +45,6 @@ import {
   type FormatFrontendModule,
   type FormatNativeActionProjection,
   type FormatSessionActionBindingInput,
-  type FormatSessionDataProjectionInput,
   type PaimonFunctionId,
   type Translate,
 } from "./types";
@@ -479,7 +478,7 @@ export function projectPaimonAvroBlockDetail(
 }
 
 function projectPaimonData(
-  input: FormatSessionDataProjectionInput,
+  input: LegacyFormatSessionDataProjectionInput,
 ): PaimonInspectorData {
   if (
     input.overview.targetKind !== "paimonTable"
@@ -651,7 +650,7 @@ export const paimonFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       projectedFunction(capabilities, requiredFunction(route.page)),
     );
   },
-  projectData: projectPaimonData,
+  projectLegacyData: projectPaimonData,
   projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
     if (route.kind !== "paimonTable") {
       throw new FormatFrontendError(

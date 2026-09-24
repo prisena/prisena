@@ -167,6 +167,7 @@ export function validateFormatFrontendRegistry(
       ))
       || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
       || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
+      || (moduleValue.projectLegacyData !== undefined && typeof moduleValue.projectLegacyData !== "function")
       || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")
       || (moduleValue.readPreview !== undefined && typeof moduleValue.readPreview !== "function")
       || (moduleValue.readScopedPreview !== undefined && typeof moduleValue.readScopedPreview !== "function")
@@ -184,6 +185,8 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
       || (moduleValue.projectSectionRoute !== undefined
         && typeof moduleValue.projectSectionRoute !== "function")
+      || (moduleValue.projectLegacySectionRoute !== undefined
+        && typeof moduleValue.projectLegacySectionRoute !== "function")
       || (moduleValue.queryCompletionFields !== undefined
         && typeof moduleValue.queryCompletionFields !== "function")
       || (moduleValue.projectQuickLookOutlineIds !== undefined
@@ -238,6 +241,8 @@ export function validateFormatFrontendRegistry(
         && (typeof moduleValue.defaultQuery !== "function"
           || typeof moduleValue.queryCompletionFields !== "function");
       if (moduleValue.createSessionIO !== undefined
+        || moduleValue.projectLegacyData !== undefined
+        || moduleValue.projectLegacySectionRoute !== undefined
         || required.some(name => typeof moduleValue[name] !== "function")
         || missingDataRead || missingQueryPolicy) {
         throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
@@ -301,6 +306,11 @@ export function validateFormatFrontendRegistry(
     if (complete && moduleValue.createSessionIO !== undefined) {
       throw new FormatFrontendError("invalidModule", `${targetKind} exposed legacy Workspace Session I/O`);
     }
+    if (!complete && (moduleValue.projectData !== undefined
+      || moduleValue.projectSectionRoute !== undefined
+      || typeof moduleValue.projectLegacyData !== "function")) {
+      throw new FormatFrontendError("invalidModule", `${targetKind} has an invalid legacy projection`);
+    }
     const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
     const validated = Object.freeze({
       descriptor: Object.freeze({
@@ -316,7 +326,9 @@ export function validateFormatFrontendRegistry(
         projectRoute(route, capabilities)
       ),
       renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
-      projectData: moduleValue.projectData as FormatFrontendModule["projectData"],
+      ...(complete
+        ? { projectData: moduleValue.projectData as FormatFrontendModule["projectData"] }
+        : { projectLegacyData: moduleValue.projectLegacyData as LegacyFormatFrontendModule["projectLegacyData"] }),
       projectPreview: moduleValue.projectPreview as FormatFrontendModule["projectPreview"],
       readPreview: moduleValue.readPreview as FormatFrontendModule["readPreview"],
       readScopedPreview: moduleValue.readScopedPreview as FormatFrontendModule["readScopedPreview"],
@@ -329,7 +341,9 @@ export function validateFormatFrontendRegistry(
       bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
       defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],
-      projectSectionRoute: moduleValue.projectSectionRoute as FormatFrontendModule["projectSectionRoute"],
+      ...(complete
+        ? { projectSectionRoute: moduleValue.projectSectionRoute as FormatFrontendModule["projectSectionRoute"] }
+        : { projectLegacySectionRoute: moduleValue.projectLegacySectionRoute as LegacyFormatFrontendModule["projectLegacySectionRoute"] }),
       queryCompletionFields: moduleValue.queryCompletionFields as FormatFrontendModule["queryCompletionFields"],
       projectQuickLookOutlineIds: moduleValue.projectQuickLookOutlineIds as FormatFrontendModule["projectQuickLookOutlineIds"],
       projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],

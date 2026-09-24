@@ -1,13 +1,14 @@
 import type { HudiInspectorData, ParquetLevels } from "../../types";
 import { addressedFileReference, addressedParquetSubjectKey } from "../../workbench/inspectionRoute";
-import { FormatFrontendError, type FormatSessionDataProjectionInput } from "./types";
+import { FormatFrontendError } from "./types";
+import type { LegacyFormatSessionDataProjectionInput } from "./legacySessionIO";
 
 const EMPTY_PARQUET_LEVELS: ParquetLevels = {
   rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 100, rowGroupTotal: 0,
   columnPaths: {}, columnChunks: {}, pages: {},
 };
 
-export function projectHudiData(input: FormatSessionDataProjectionInput): HudiInspectorData {
+export function projectHudiData(input: LegacyFormatSessionDataProjectionInput): HudiInspectorData {
   const { session, route, quickLook, preview, pageDetail, query } = input;
   if (session.overview.targetKind !== "hudiTable") {
     throw new FormatFrontendError("projectionTargetMismatch", "Hudi data projection cannot own another target kind");

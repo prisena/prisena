@@ -109,7 +109,9 @@
 > The global Workspace/dispatch Session I/O contract has moved out of the
 > complete-plugin interface and into the seven development formats' named
 > adapter. See [the P04 legacy I/O seam](research/parquet-plugin-p04-legacy-io-seam.md);
-> the public data/Section projection import is the remaining P04 allowance.
+> [the P04 projection boundary](research/parquet-plugin-p04-projection-boundary-20260924.md)
+> removes the public data/Section Workspace-state import and keeps the V1
+> development projections on their named legacy methods.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

@@ -1,6 +1,7 @@
 import { getSessionState, getTabState } from "./workspaceState";
 export { getSessionState, getTabState } from "./workspaceState";
 import { bundledFormatFrontendModule, type FormatCapabilities } from "../formats/frontend";
+import type { LegacyFormatFrontendModule } from "../formats/frontend/legacySessionIO";
 import type {
   ColumnChunk,
   GenerationTabBinding,
@@ -267,16 +268,19 @@ export function projectSessionState(
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
   const module = scoped?.frontendModule(session.overview.targetKind)
     ?? bundledFormatFrontendModule(session.overview.targetKind);
-  const moduleData = module.projectData?.({
-    session,
-    route: tab.route,
+  const projection = {
     overview: session.overview,
-    metadata: structure.metadata,
+    parquet: structure.metadata,
     quickLook,
     preview,
     pageDetail,
     query,
-  });
+  };
+  const moduleData = module.descriptor.pluginId !== undefined
+    ? module.projectData?.(projection)
+    : (module as LegacyFormatFrontendModule).projectLegacyData?.({
+        ...projection, session, route: tab.route, metadata: structure.metadata,
+      });
   if (!moduleData) {
     throw new Error(`Selected ${session.overview.targetKind} frontend has no Session data projector`);
   }

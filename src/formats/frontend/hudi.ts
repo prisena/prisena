@@ -155,7 +155,7 @@ export const hudiFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       },
     });
   },
-  projectData: projectHudiData,
+  projectLegacyData: projectHudiData,
   projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
     return projectHudiPreview(capabilities, hudiPage(route));
   },
@@ -198,7 +198,7 @@ export const hudiFrontendModule: LegacyFormatFrontendModule = Object.freeze({
     }
     return "SELECT\n  *\nFROM data";
   },
-  projectSectionRoute(session: InspectionSessionState, _route: InspectionRoute, section: SectionKey): InspectionRoute {
+  projectLegacySectionRoute(session: InspectionSessionState, _route: InspectionRoute, section: SectionKey): InspectionRoute {
     if (session.overview.targetKind !== "hudiTable") {
       throw new FormatFrontendError("projectionTargetMismatch", "Hudi Section navigation requires its own Session");
     }

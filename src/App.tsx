@@ -21,6 +21,7 @@ import {
   type AdmittedCapabilityDirectory,
   type FormatCapabilities,
 } from "./formats/frontend";
+import type { LegacyFormatFrontendModule } from "./formats/frontend/legacySessionIO";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
 import {
@@ -1220,12 +1221,16 @@ function routeForSection(
   if (section === "query") return { root: "query" };
   const scoped = session.overview.worker
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
-  const moduleRoute = scoped
-    .frontendModule(session.overview.targetKind)
-    .projectSectionRoute?.({
-      ...session,
-      metadata: readSessionStructure(session).metadata,
-    }, route, section);
+  const module = scoped.frontendModule(session.overview.targetKind);
+  const metadata = readSessionStructure(session).metadata;
+  const moduleRoute = module.descriptor.pluginId !== undefined
+    ? module.projectSectionRoute?.({
+        overview: session.overview,
+        firstRowGroupOrdinal: metadata.rowGroups[0]?.ordinal ?? null,
+      }, route, section)
+    : (module as LegacyFormatFrontendModule).projectLegacySectionRoute?.({
+        ...session, metadata,
+      }, route, section);
   if (moduleRoute) return moduleRoute;
   if (session.overview.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no Section navigation projection");

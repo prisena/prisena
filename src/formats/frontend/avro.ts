@@ -1,4 +1,4 @@
-import type { LegacyFormatFrontendModule } from "./legacySessionIO";
+import type { LegacyFormatFrontendModule, LegacyFormatSessionDataProjectionInput } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -42,7 +42,6 @@ import {
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
-  type FormatSessionDataProjectionInput,
   type Translate,
 } from "./types";
 
@@ -146,7 +145,7 @@ export const avroFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       projectBlockDetail: projectAvroBlockDetail,
     });
   },
-  projectData(input: FormatSessionDataProjectionInput): AvroInspectorData {
+  projectLegacyData(input: LegacyFormatSessionDataProjectionInput): AvroInspectorData {
     if (input.overview.targetKind !== "avroFile") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
@@ -251,7 +250,7 @@ export const avroFrontendModule: LegacyFormatFrontendModule = Object.freeze({
     }
     return "SELECT\n  *\nFROM data";
   },
-  projectSectionRoute(
+  projectLegacySectionRoute(
     session: InspectionSessionState,
     _route: InspectionRoute,
     section: SectionKey,
