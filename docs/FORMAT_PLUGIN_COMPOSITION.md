@@ -40,6 +40,8 @@
 > [the P03 Editor report](research/parquet-plugin-p03-editor-acceptance-20260924.md).
 > The complete Parquet module and structural reader now have no direct
 > Workbench Workspace-state import; public legacy types remain for P04.
+> [P03's local acceptance](research/parquet-plugin-p03-acceptance-20260924.md)
+> records the completed scoped runtime gate and its explicit P04/P09 limits.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
