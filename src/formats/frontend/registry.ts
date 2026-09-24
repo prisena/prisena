@@ -110,6 +110,12 @@ export function validateFormatFrontendRegistry(
           && typeof sessionStateValue.readRowGroups !== "function")
         || (sessionStateValue.withRowGroups !== undefined
           && typeof sessionStateValue.withRowGroups !== "function")
+        || (sessionStateValue.readColumns === undefined)
+          !== (sessionStateValue.transitionColumns === undefined)
+        || (sessionStateValue.readColumns !== undefined
+          && typeof sessionStateValue.readColumns !== "function")
+        || (sessionStateValue.transitionColumns !== undefined
+          && typeof sessionStateValue.transitionColumns !== "function")
       ))
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null

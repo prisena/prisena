@@ -82,6 +82,9 @@
 > owner while table-owned children retain the shared window. The local build
 > checkpoint and pending native gate are recorded in
 > [the P04 Row Group report](research/parquet-plugin-p04-row-group-window-20260924.md).
+> The standalone Column Chunk window and Outline column paths now follow
+> that same private Session ownership; see
+> [the P04 Column Chunk report](research/parquet-plugin-p04-column-window-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

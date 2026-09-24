@@ -333,6 +333,11 @@ export interface FormatSessionStateContribution {
     total: number;
   }>;
   withRowGroups?(value: unknown, page: BoundedPage<RowGroup>): unknown;
+  readColumns?(value: unknown): Readonly<{
+    columnPaths: Readonly<Record<number, string>>;
+    columnChunks: Readonly<Record<number, ColumnChunkPage>>;
+  }>;
+  transitionColumns?(value: unknown, event: unknown): unknown;
 }
 
 export interface FormatFileStateContribution {
