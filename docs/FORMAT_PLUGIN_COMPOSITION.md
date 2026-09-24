@@ -34,6 +34,8 @@
 > getter/dispatcher; the Host accepts only exact Session/Tab evidence actions.
 > Structure and Page Detail native reads also use that Host-bound port; the
 > complete structure module has no raw inspector API import.
+> The complete Parquet module no longer exposes a raw format-operation
+> dispatcher; legacy development modules retain theirs.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

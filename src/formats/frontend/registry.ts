@@ -217,10 +217,11 @@ export function validateFormatFrontendRegistry(
         `${targetKind} must declare ${queryFunctionId} as its Query function`,
       );
     }
-    if (moduleValue.dispatchOperation !== dispatchFormatOperation) {
+    if (complete ? moduleValue.dispatchOperation !== undefined
+      : moduleValue.dispatchOperation !== dispatchFormatOperation) {
       throw new FormatFrontendError(
         "invalidModule",
-        `${targetKind} must use the bounded format operation transport`,
+        `${targetKind} has an invalid format operation transport`,
       );
     }
     const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
@@ -233,7 +234,7 @@ export function validateFormatFrontendRegistry(
         queryFunctionId,
       }),
       pluginContributions: moduleValue.pluginContributions as FormatFrontendModule["pluginContributions"],
-      dispatchOperation: dispatchFormatOperation,
+      ...(complete ? {} : { dispatchOperation: dispatchFormatOperation }),
       projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
         projectRoute(route, capabilities)
       ),

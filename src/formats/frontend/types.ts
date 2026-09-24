@@ -220,11 +220,8 @@ export interface FormatCapabilities {
 export interface FormatFrontendModule {
   readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
-  /**
-   * The one bounded native transport available to a format module. Operation
-   * keys and private decoders remain private to that module.
-   */
-  readonly dispatchOperation: typeof dispatchFormatOperation;
+  /** Legacy development modules retain their bounded operation transport. */
+  readonly dispatchOperation?: typeof dispatchFormatOperation;
   /**
    * Keep this switch format-native. A table module maps its own embedded files
    * rather than delegating them to a standalone file module.

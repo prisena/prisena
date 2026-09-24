@@ -1,5 +1,4 @@
 import { createElement } from "react";
-import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
 import { sqlCompletionFields } from "../../components/sql-editor/SqlEditor";
@@ -83,7 +82,6 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     functionIds: PARQUET_FUNCTION_IDS,
     queryFunctionId: "parquet.query",
   }),
-  dispatchOperation: dispatchFormatOperation,
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],
     capabilities: FormatCapabilities,
