@@ -99,6 +99,7 @@ import {
   sessionTabRoute,
 } from "./workspaceSelectors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
+import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
@@ -151,6 +152,7 @@ interface InspectionSessionIODependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
   readonly dispatch: WorkspaceDispatch;
   readonly formatFunctions: FormatCapabilities;
+  readonly lifetimes?: WorkbenchPluginLifetimes;
   readonly metadataRequests?: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences?: InspectionSessionIOSequences;
 }
@@ -159,6 +161,7 @@ interface InspectionSessionIOCallbackDependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
   readonly dispatch: WorkspaceDispatch;
   readonly formatFunctions: FormatCapabilities;
+  readonly lifetimes: WorkbenchPluginLifetimes;
   readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences: InspectionSessionIOSequences;
   readonly targetKind?: FileOverview["targetKind"];
@@ -238,10 +241,14 @@ export function createInspectionSessionIO({
   workspaceRef,
   dispatch,
   formatFunctions,
+  lifetimes,
   metadataRequests = createMetadataRequestCoordinator(),
   sequences = { metadata: 0, preview: 0, pageDetail: 0 },
 }: InspectionSessionIODependencies) {
-  const dependencies = { workspaceRef, dispatch, formatFunctions, metadataRequests, sequences };
+  const dependencies = {
+    workspaceRef, dispatch, formatFunctions, metadataRequests, sequences,
+    lifetimes: lifetimes ?? new WorkbenchPluginLifetimes(() => workspaceRef.current),
+  };
   const callbacks = createInspectionSessionIOCallbacks(dependencies);
   type Callbacks = typeof callbacks;
   const byProducer = new Map<string, { binding: string; callbacks: Callbacks }>();
@@ -317,10 +324,12 @@ export function useInspectionSessionIO({
   workspaceRef,
   dispatch,
   formatFunctions,
+  lifetimes,
 }: {
   workspaceRef: RefObject<InspectorWorkspaceState>;
   dispatch: WorkspaceDispatch;
   formatFunctions: FormatCapabilities;
+  lifetimes: WorkbenchPluginLifetimes;
 }) {
   const sequencesRef = useRef<InspectionSessionIOSequences>({
     metadata: 0,
@@ -333,15 +342,17 @@ export function useInspectionSessionIO({
     workspaceRef,
     dispatch,
     formatFunctions,
+    lifetimes,
     metadataRequests: metadataRequestsRef.current,
     sequences: sequencesRef.current,
-  }), [dispatch, formatFunctions, workspaceRef]);
+  }), [dispatch, formatFunctions, lifetimes, workspaceRef]);
 }
 
 function createInspectionSessionIOCallbacks({
   workspaceRef,
   dispatch,
   formatFunctions,
+  lifetimes,
   metadataRequests,
   sequences,
   targetKind,
@@ -2078,6 +2089,11 @@ function createInspectionSessionIOCallbacks({
     }
     if (!stillAdmitted()) return;
 
+    // The standalone plugin's frontend lease fences late publication. Native
+    // Job cancellation and the table-owned child adapters keep their owners.
+    const lifetime = targetKind === "parquetFile"
+      ? lifetimes.acquireTab(sessionId, tabId) : null;
+    if (targetKind === "parquetFile" && !lifetime) return;
     sequences.preview += 1;
     const requestId = `preview-${sequences.preview}`;
     const feedbackContext = targetKind === "parquetFile"
@@ -2099,6 +2115,7 @@ function createInspectionSessionIOCallbacks({
       limit: INLINE_PREVIEW_PAGE_SIZE,
     })) {
       pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
+      lifetime?.release();
       return;
     }
     try {
@@ -2171,6 +2188,10 @@ function createInspectionSessionIOCallbacks({
                   fileReference,
                   requestId,
                 );
+      if (lifetime && !lifetime.current()) {
+        pluginRenderPerformance.expire(feedbackKey, "leaseRevoked", "canceled");
+        return;
+      }
       pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
       const performanceContext = targetKind === "parquetFile"
         ? enabledPluginPerformanceContext("dataPreview", session.overview.worker?.workerGroupId,
@@ -2196,6 +2217,10 @@ function createInspectionSessionIOCallbacks({
         { outcome: published ? "observed" : "failed" });
       if (!published) pluginRenderPerformance.expire(requestId, "publicationRejected", "failed");
     } catch (error) {
+      if (lifetime && !lifetime.current()) {
+        pluginRenderPerformance.expire(feedbackKey, "leaseRevoked", "canceled");
+        return;
+      }
       pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
       dispatch({
         type: "preview/failed",
@@ -2208,6 +2233,8 @@ function createInspectionSessionIOCallbacks({
         limit: INLINE_PREVIEW_PAGE_SIZE,
         error: errorMessage(error),
       });
+    } finally {
+      lifetime?.release();
     }
   };
 

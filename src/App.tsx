@@ -146,7 +146,7 @@ const initialData: InspectorData = {
 export function App() {
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
-  const { workspace, workspaceRef, dispatch } = useWorkspaceReducer(initialData);
+  const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(initialData);
   // The Workspace owner alone applies epoch loss (ADR-0145): each valid
   // directory snapshot marks every Session whose exact Worker epoch ended.
   // Editor Windows receive the resulting Tab state through the owner
@@ -243,6 +243,7 @@ export function App() {
     workspaceRef,
     dispatch,
     formatFunctions: formatCapabilities,
+    lifetimes,
   });
   const {
     loadWorkspaceEntries,

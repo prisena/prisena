@@ -6,7 +6,8 @@ landed in [PR #424](https://github.com/prisena/prisena/pull/424).
 [P02 #425](https://github.com/prisena/prisena/issues/425) has a completed
 [local acceptance record](research/parquet-plugin-p02-acceptance-20260924.md)
 and a [diagnostic contract](research/plugin-performance-diagnostics-v1.md).
-P03 and later work packages have not started. Starting baseline:
+[P03 #444](https://github.com/prisena/prisena/issues/444) is now in progress;
+later packages have not started. Starting baseline:
 `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
