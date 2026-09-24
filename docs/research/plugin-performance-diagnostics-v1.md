@@ -592,3 +592,46 @@ and RSS differs from physical footprint under macOS sharing and compression.
 This establishes process attribution and a meaningful candidate resource
 baseline, while a release budget and controlled tracing overhead remain
 unagreed P02 gates.
+
+## Same-binary diagnostic opt-in comparison, 2026-09-24
+
+Four independent native lifetimes used the exact default app receipt
+`f6944c21bdd5674e69053cf30aeab5da64a85dea65f31066f7e1e07604691d6c`
+and the same Host executable SHA-256
+`13d3f6e04013f919d5d9f50c9e73ef33de1f73b3312543f35595346a12554841`.
+They alternated trace enabled/disabled in A1/B1/B2/A2 order. Each lifetime
+opened the same local wide fixture into one File Session, ran one aggregate
+Query warm-up, then ran the same read-only count/sum Query 20 times, closing
+each newly completed Run before the next. No settings, plugin selection or SQL
+were edited between lifetimes; the same saved window geometry was reused. The
+[80 raw paired UI observations](parquet-plugin-p02-20260924/trace-overhead-ui-samples.json)
+record both the app's displayed `QueryResult.durationMs` and the separate
+Computer Use click-to-AX endpoint. The two traced lifetimes emitted 592 and
+590 bounded diagnostic records with no truncation; the two untraced lifetimes
+emitted **zero** diagnostic records.
+
+| Lifetime | Trace | Warm Queries | App Query duration median / p95 | Click→AX median / p95 |
+| --- | --- | ---: | ---: | ---: |
+| A1 | on | 20 | 164 / 169 ms | 1,430 / 1,454 ms |
+| B1 | off | 20 | 164 / 167 ms | 1,417.5 / 1,434 ms |
+| B2 | off | 20 | 165 / 167 ms | 1,419.5 / 1,436 ms |
+| A2 | on | 20 | 164 / 169 ms | 1,430 / 1,438 ms |
+| Pooled A | on | 40 | 164 / 169 ms | 1,430 / 1,443 ms |
+| Pooled B | off | 40 | 164 / 167 ms | 1,418.5 / 1,436 ms |
+
+The internal Query duration stops at terminal Job observation, before result
+Fetch, JSON/plugin decode, acknowledgement and React publication. Its median
+was unchanged at the displayed 1 ms resolution; traced p95 was 2 ms higher
+in this experiment. The traced click-to-AX median was 11.5 ms higher, about
+0.8% of that endpoint, but the endpoint includes automation delivery and
+accessibility traversal. Two process lifetimes per mode do not isolate a
+causal 11.5 ms trace cost or bound memory overhead. The comparison rules out
+an obvious large warm Query regression on this fixture and confirms that the
+off-by-default mode emitted no diagnostic records. It cannot prove zero
+overhead, generalize to cold Open/Generate or establish a release SLA.
+
+Together with the dated cold/warm Open, bounded Preview, full-width Query,
+feedback, cancellation and process-resource observations above, this is a
+reproducible local P02 diagnostic baseline before P03 changes frontend state
+ownership. A numerical release regression budget, broader dual-plugin
+execution and distribution remain separate acceptance work.
