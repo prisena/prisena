@@ -1244,6 +1244,45 @@ describe("Format function operation admission", () => {
       rowGroupSpy.mockRestore();
     }
   });
+
+  test("Row Groups fetches its first window after navigation cancels Open initialization", async () => {
+    const overview: InspectionRoute = { root: "file", file: parquetRoute({ page: "overview" }) };
+    const rowGroups: InspectionRoute = { root: "file", file: parquetRoute({ page: "row-groups" }) };
+    const harness = createHarness({
+      overview: { ...mockOverview, sessionId: "session-io" },
+      openedAt: "2026-09-24T00:00:00Z",
+      route: overview,
+    });
+    let releaseQuickLook: (() => void) | undefined;
+    let holdFirst = true;
+    const quickLookSpy = spyOn(inspectorApi, "getQuickLookAccount")
+      .mockImplementation((_sessionId, request) => {
+        const account = browserParquetQuickLookAccount(mockPaimonParquetStructureFixture, request);
+        if (!holdFirst) return Promise.resolve(account);
+        holdFirst = false;
+        return new Promise((resolve) => { releaseQuickLook = () => resolve(account); });
+      });
+    const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+      .mockResolvedValue({ status: "available", offset: 0, limit: structureWindowRows(),
+        total: mockRowGroups.length, items: mockRowGroups.slice(0, 1) });
+    try {
+      const opening = harness.io.initializeSession("session-io", overview);
+      for (let turn = 0; turn < 10 && !releaseQuickLook; turn += 1) await Promise.resolve();
+      expect(releaseQuickLook).toBeDefined();
+      harness.navigate(rowGroups);
+      releaseQuickLook?.();
+      await opening;
+      expect(rowGroupSpy).not.toHaveBeenCalled();
+
+      await harness.io.ensureRouteData("session-io", rowGroups);
+      expect(rowGroupSpy).toHaveBeenCalledTimes(1);
+      expect(harness.state.sessions["session-io"].metadata.rowGroups[0]?.ordinal).toBe(0);
+      expect(harness.state.sessions["session-io"].metadata.rowGroupTotal).toBe(mockRowGroups.length);
+    } finally {
+      quickLookSpy.mockRestore();
+      rowGroupSpy.mockRestore();
+    }
+  });
 });
 
 describe("Inspection Session Outline Column-path I/O", () => {

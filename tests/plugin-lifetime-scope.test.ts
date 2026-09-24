@@ -1,9 +1,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
-import { makeMockParquetPreview, mockOverview, mockQueryResult } from "../src/mockData";
+import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
@@ -254,5 +255,128 @@ test("a delayed Parquet Preview cannot publish after its exact Worker epoch is l
     expect(state.sessions["session-b"]?.presentation.state).toBe("live");
   } finally {
     previewSpy.mockRestore();
+  }
+});
+
+test("a delayed standalone Row Group page cannot publish after Worker loss", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  state = reduce(state, { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: nativeProducer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const actions: string[] = [];
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    actions.push(action.type);
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const page = { status: "available" as const, offset: 0, limit: structureWindowRows(),
+    total: mockRowGroups.length, items: mockRowGroups.slice(0, 1) };
+  let releasePage!: (value: typeof page) => void;
+  const heldPage = new Promise<typeof page>(resolve => { releasePage = resolve; });
+  const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+    .mockImplementation(async () => heldPage);
+  try {
+    const pending = io.loadRowGroupPage("session-a", 0);
+    await Promise.resolve();
+    expect(rowGroupSpy).toHaveBeenCalledTimes(1);
+    const current = state.sessions["session-a"]!;
+    state = { ...state, sessions: { ...state.sessions, "session-a": {
+      ...current,
+      presentation: { state: "lost", entryReference: nativeProducer.entryReference,
+        epochReference: nativeProducer.epochReference, directoryRevision: "2" },
+    } } };
+    lifetimes.reconcile();
+    releasePage(page);
+    await pending;
+    expect(actions).not.toContain("metadata/row-groups-loaded");
+    expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+    expect(state.sessions["session-b"]?.presentation.state).toBe("live");
+  } finally {
+    rowGroupSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
+test("a live standalone Row Group page publishes through its Session lease", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const page = { status: "available" as const, offset: 0, limit: structureWindowRows(),
+    total: mockRowGroups.length, items: mockRowGroups.slice(0, 1) };
+  const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+    .mockImplementation(async () => page);
+  try {
+    await io.loadRowGroupPage("session-a", 0);
+    expect(rowGroupSpy).toHaveBeenCalledTimes(1);
+    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(state.sessions["session-a"]?.metadata.rowGroupTotal).toBe(mockRowGroups.length);
+  } finally {
+    rowGroupSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
+test("a delayed Page Detail cannot publish into a closed File Tab", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+  state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "page", rowGroup: 0,
+      column: 1, parquetPage: 0 }) } });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const actions: string[] = [];
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    actions.push(action.type);
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const detail = makeMockParquetPageDetail(0, 1, 0);
+  let releaseDetail!: (value: typeof detail) => void;
+  const heldDetail = new Promise<typeof detail>(resolve => { releaseDetail = resolve; });
+  const detailSpy = spyOn(inspectorApi, "getParquetPageDetail")
+    .mockImplementation(async () => heldDetail);
+  try {
+    const pending = io.loadParquetPageDetail("session-a", "session-a", 0, 1, 0);
+    await Promise.resolve();
+    expect(detailSpy).toHaveBeenCalledTimes(1);
+    dispatch({ type: "tab/close", tabId: "session-a" });
+    releaseDetail(detail);
+    await pending;
+    expect(actions).not.toContain("page-detail/loaded");
+    expect(state.tabs["session-a"]).toBeUndefined();
+  } finally {
+    detailSpy.mockRestore();
+    lifetimes.dispose();
   }
 });

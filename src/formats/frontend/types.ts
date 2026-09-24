@@ -348,6 +348,12 @@ export interface FormatQuickLookProjection {
 }
 
 /** Common lifecycle services available to one statically linked format module. */
+export interface FrontendScopeLease {
+  readonly signal: AbortSignal;
+  current(): boolean;
+  release(): void;
+}
+
 export interface FormatSessionIORuntime {
   readonly getWorkspace: () => InspectorWorkspaceState;
   readonly dispatch: WorkspaceDispatch;
@@ -355,6 +361,9 @@ export interface FormatSessionIORuntime {
   readonly metadataRequests: MetadataRequestCoordinator;
   readonly nextMetadataRequestId: () => string;
   readonly nextDetailRequestId: () => string;
+  /** Temporary adapter while Parquet structural reads move to bound contexts. */
+  readonly acquireParquetSessionLease: (sessionId: string) => FrontendScopeLease | null;
+  readonly acquireParquetTabLease: (sessionId: string, tabId: string) => FrontendScopeLease | null;
   readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
   readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
   /** Hydrate a table-owned Parquet member using its opaque File Reference. */

@@ -1112,6 +1112,8 @@ function createInspectionSessionIOCallbacks({
     metadataRequests,
     nextMetadataRequestId: () => `metadata-${++sequences.metadata}`,
     nextDetailRequestId: () => `page-detail-${++sequences.pageDetail}`,
+    acquireParquetSessionLease: (sessionId) => lifetimes.acquireSession(sessionId),
+    acquireParquetTabLease: (sessionId, tabId) => lifetimes.acquireTab(sessionId, tabId),
     routeIsOpen: (sessionId, route) => inspectionRouteIsOpen(
       workspaceRef.current,
       sessionId,
