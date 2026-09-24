@@ -66,11 +66,9 @@ describe("complete plugin capability contracts", () => {
     expect(opened.file.openEvidence).toBe("minimum");
     expect("rowCount" in opened.file).toBe(false);
     const minimalData = basic.frontend.projectData?.({
-      session: { overview: opened.file },
-      route: { root: "file", file: { kind: "parquetFile", page: { page: "overview" } } },
-      overview: opened.file, metadata: emptyMetadata(), quickLook: {},
+      overview: opened.file, parquet: emptyMetadata(), quickLook: {},
       preview: null, pageDetail: null, query: null,
-    } as unknown as FormatSessionDataProjectionInput);
+    } satisfies FormatSessionDataProjectionInput);
     expect(minimalData?.targetKind).toBe("parquetFile");
     if (minimalData?.targetKind === "parquetFile") expect(minimalData.overview).toBeNull();
     const input = { route: { kind: "parquetFile", page: { page: "overview" } },

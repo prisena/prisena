@@ -1,13 +1,14 @@
 import type { DeltaInspectorData, ParquetLevels } from "../../types";
 import { addressedFileReference, addressedParquetSubjectKey } from "../../workbench/inspectionRoute";
-import { FormatFrontendError, type FormatSessionDataProjectionInput } from "./types";
+import { FormatFrontendError } from "./types";
+import type { LegacyFormatSessionDataProjectionInput } from "./legacySessionIO";
 
 const EMPTY_PARQUET_LEVELS: ParquetLevels = {
   rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 100, rowGroupTotal: 0,
   columnPaths: {}, columnChunks: {}, pages: {},
 };
 
-export function projectDeltaData(input: FormatSessionDataProjectionInput): DeltaInspectorData {
+export function projectDeltaData(input: LegacyFormatSessionDataProjectionInput): DeltaInspectorData {
   const { session, route, quickLook, preview, pageDetail, query } = input;
   if (session.overview.targetKind !== "deltaTable") {
     throw new FormatFrontendError("projectionTargetMismatch", "Delta data projection cannot own another target kind");

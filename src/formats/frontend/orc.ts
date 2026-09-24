@@ -1,4 +1,4 @@
-import type { LegacyFormatFrontendModule } from "./legacySessionIO";
+import type { LegacyFormatFrontendModule, LegacyFormatSessionDataProjectionInput } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   FileOverview,
@@ -31,7 +31,6 @@ import {
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
-  type FormatSessionDataProjectionInput,
   type OrcFunctionId,
   type Translate,
 } from "./types";
@@ -141,7 +140,7 @@ export const orcFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       projectStreamIntrospect: projectOrcStreamIntrospect,
     });
   },
-  projectData(input: FormatSessionDataProjectionInput): OrcInspectorData {
+  projectLegacyData(input: LegacyFormatSessionDataProjectionInput): OrcInspectorData {
     if (input.overview.targetKind !== "orcFile") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",

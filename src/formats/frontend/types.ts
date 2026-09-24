@@ -35,6 +35,7 @@ import type {
   PaimonLevelActions,
   ParquetPageDetail,
   ParquetPagePage,
+  ParquetLevels,
   ParquetLevelActions,
   QueryResult,
   QuickLookRequest,
@@ -45,10 +46,6 @@ import type {
   TargetKind,
 } from "../../types";
 import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
-import type {
-  InspectionSessionMetadataState,
-  InspectionSessionState,
-} from "../../workbench/workspaceState";
 import type {
   ParquetEvidenceAction,
   ParquetFileTabEvidenceSnapshot,
@@ -277,9 +274,9 @@ export interface FormatFrontendModule {
   routeLabel?(route: FileRoute, t: Translate): string;
   /** Optional during migration; complete modules seed their logical Query draft. */
   defaultQuery?(overview: FileOverview): string;
-  /** Optional during migration; complete modules map legacy Section actions. */
+  /** Complete plugins map Section actions from bounded route context. */
   projectSectionRoute?(
-    session: InspectionSessionState,
+    session: FormatSectionProjectionInput,
     route: InspectionRoute,
     section: SectionKey,
   ): InspectionRoute;
@@ -407,14 +404,18 @@ export interface FormatFilePresentationInput {
 }
 
 export interface FormatSessionDataProjectionInput {
-  readonly session: InspectionSessionState;
-  readonly route: InspectionRoute;
   readonly overview: FileOverview;
-  readonly metadata: InspectionSessionMetadataState;
+  /** Bounded structural evidence for the current Parquet-first complete-plugin contract. */
+  readonly parquet: ParquetLevels;
   readonly quickLook: Record<string, QuickLookState>;
   readonly preview: InspectionPreviewState | null;
   readonly pageDetail: InspectionPageDetailState | null;
   readonly query: QueryResult | null;
+}
+
+export interface FormatSectionProjectionInput {
+  readonly overview: FileOverview;
+  readonly firstRowGroupOrdinal: number | null;
 }
 
 export interface FormatPreviewReadInput {

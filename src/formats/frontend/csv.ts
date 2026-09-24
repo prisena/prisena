@@ -1,4 +1,4 @@
-import type { LegacyFormatFrontendModule } from "./legacySessionIO";
+import type { LegacyFormatFrontendModule, LegacyFormatSessionDataProjectionInput } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   CsvFileRoute,
@@ -38,7 +38,6 @@ import {
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
-  type FormatSessionDataProjectionInput,
   type Translate,
 } from "./types";
 
@@ -120,7 +119,7 @@ export const csvFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       projectQuickLook: projectCsvQuickLook,
     });
   },
-  projectData(input: FormatSessionDataProjectionInput): CsvInspectorData {
+  projectLegacyData(input: LegacyFormatSessionDataProjectionInput): CsvInspectorData {
     if (input.overview.targetKind !== "csvFile") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
@@ -200,7 +199,7 @@ export const csvFrontendModule: LegacyFormatFrontendModule = Object.freeze({
     }
     return defaultQueryForColumns(overview.fields);
   },
-  projectSectionRoute(
+  projectLegacySectionRoute(
     session: InspectionSessionState,
     _route: InspectionRoute,
     section: SectionKey,

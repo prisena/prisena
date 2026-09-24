@@ -158,7 +158,7 @@ export const deltaFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       },
     });
   },
-  projectData: projectDeltaData,
+  projectLegacyData: projectDeltaData,
   projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
     return projectDeltaPreview(capabilities, deltaPage(route));
   },
@@ -201,7 +201,7 @@ export const deltaFrontendModule: LegacyFormatFrontendModule = Object.freeze({
     }
     return "SELECT\n  *\nFROM data";
   },
-  projectSectionRoute(session: InspectionSessionState, _route: InspectionRoute, section: SectionKey): InspectionRoute {
+  projectLegacySectionRoute(session: InspectionSessionState, _route: InspectionRoute, section: SectionKey): InspectionRoute {
     if (session.overview.targetKind !== "deltaTable") {
       throw new FormatFrontendError("projectionTargetMismatch", "Delta Section navigation requires its own Session");
     }

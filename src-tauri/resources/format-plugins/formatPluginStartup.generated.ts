@@ -2,17 +2,17 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "35da6e82789aaac58996f88849ea3b7ad1b6dacc697576c0141c37dd054c3ba4" as const;
+  "65ba035c7a7371c55b02512510a0a20f011fd5d7f0282fb55803a4d4608afd2b" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "35da6e82789aaac58996f88849ea3b7ad1b6dacc697576c0141c37dd054c3ba4",
-    "startupContractDigestSha256": "65cb6ac001a153d6b6a7f7771912925f96df529860e8f973095e6540355b4588",
+    "functionCatalogSha256": "65ba035c7a7371c55b02512510a0a20f011fd5d7f0282fb55803a4d4608afd2b",
+    "startupContractDigestSha256": "8004f2ef10631972c51d7fa0e3f8bc750024e1ac1126126f84adb694461dc191",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "35da6e82789aaac58996f88849ea3b7ad1b6dacc697576c0141c37dd054c3ba4",
-    "startupContractDigestSha256": "d11a87bfc1cbdc79c679fdd1b2c87d165df47e34c864da68e75781e116c91574",
+    "functionCatalogSha256": "65ba035c7a7371c55b02512510a0a20f011fd5d7f0282fb55803a4d4608afd2b",
+    "startupContractDigestSha256": "654655a3642244b5fce9057665a3c867e7d7f10d919d92ee28e2cbff36dc525b",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -66,13 +66,13 @@ export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
   },
   {
     "formatId": "paimon",
-    "frontendContractSha256": "0da08ecab089bfd7531e99b94e0b27ba8827ce126c6f223041217e815a637f2b",
+    "frontendContractSha256": "d10383f1ea1ac88feb732a9db8cc3cbc8ade159f54d7306bd58b9241b8d4f162",
     "recognitionFunctionId": "paimon.recognize",
     "targetKind": "paimonTable"
   },
   {
     "formatId": "parquet",
-    "frontendContractSha256": "2211c379649b739e7b8726e3ba9fe29430b26da9fd47c96103457be2f2613fb2",
+    "frontendContractSha256": "5ae936e40bf694b10eedc9a0613224f9c8dc102186005dc596407d9914a84b7a",
     "recognitionFunctionId": "parquet.recognize",
     "targetKind": "parquetFile"
   }

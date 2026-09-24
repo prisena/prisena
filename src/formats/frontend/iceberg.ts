@@ -1,4 +1,4 @@
-import type { LegacyFormatFrontendModule, LegacyFormatSessionIORuntime } from "./legacySessionIO";
+import type { LegacyFormatFrontendModule, LegacyFormatSessionDataProjectionInput, LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -54,7 +54,6 @@ import {
   type FormatNativeActionProjection,
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
-  type FormatSessionDataProjectionInput,
   type Translate,
   type IcebergFunctionId,
 } from "./types";
@@ -289,7 +288,7 @@ export const icebergFrontendModule: LegacyFormatFrontendModule = Object.freeze({
       projectBlockDetail: projectIcebergAvroBlockDetail,
     });
   },
-  projectData(input: FormatSessionDataProjectionInput): IcebergInspectorData {
+  projectLegacyData(input: LegacyFormatSessionDataProjectionInput): IcebergInspectorData {
     if (input.overview.targetKind !== "icebergTable") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
@@ -575,7 +574,7 @@ export const icebergFrontendModule: LegacyFormatFrontendModule = Object.freeze({
     }
     return "SELECT\n  *\nFROM data";
   },
-  projectSectionRoute(
+  projectLegacySectionRoute(
     session: InspectionSessionState,
     _route: InspectionRoute,
     section: SectionKey,

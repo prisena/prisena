@@ -55,14 +55,8 @@ const rawNativeApiModules = new Set([
   'src/api/generatorApi.ts',
 ]);
 
-// Exact P04 data/Section projection import still in the public contract.
-// Global dispatch and Workspace reads live only in the named legacy adapter.
-// A new file or forbidden target cannot use this allowance.
-const temporaryWorkspaceImports = new Map([
-  ['src/formats/frontend/types.ts', new Set([
-    'src/workbench/workspaceState.ts',
-  ])],
-]);
+// No complete plugin or public contract may read global Workspace state.
+const temporaryWorkspaceImports = new Map();
 const temporaryNativeApiImports = new Map();
 
 // The existing Open-only smoke and disposable asset probe deliberately alias
@@ -226,8 +220,8 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
     }
   }
 
-  // The public projection input still names shared Session metadata. P04
-  // removes this last legacy type edge after the development adapter moves.
+  // Keep checking the public interface even if selected plugin traversal
+  // changes; legacy Workspace projections live outside this file.
   const publicTypes = join(root, 'src/formats/frontend/types.ts');
   for (const specifier of staticModuleSpecifiers(readFileSync(publicTypes, 'utf8'), publicTypes)) {
     const target = resolveLocalSource(root, publicTypes, specifier);

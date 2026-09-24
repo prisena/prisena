@@ -1,8 +1,9 @@
-import type { InspectionRoute } from "../../types";
-import type { InspectorWorkspaceState } from "../../workbench/workspaceState";
+import type { InspectionRoute, InspectorData, SectionKey } from "../../types";
+import type { InspectionSessionMetadataState, InspectionSessionState, InspectorWorkspaceState } from "../../workbench/workspaceState";
 import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
 import type {
   FormatFrontendModule,
+  FormatSessionDataProjectionInput,
   FormatSessionIOContribution,
   ParquetScopedSessionIORuntime,
 } from "./types";
@@ -17,6 +18,19 @@ export interface LegacyFormatSessionIORuntime extends ParquetScopedSessionIORunt
 
 export interface LegacyFormatFrontendModule extends FormatFrontendModule {
   createSessionIO?(runtime: LegacyFormatSessionIORuntime): FormatSessionIOContribution;
+  projectLegacyData?(input: LegacyFormatSessionDataProjectionInput): InspectorData;
+  projectLegacySectionRoute?(
+    session: InspectionSessionState,
+    route: InspectionRoute,
+    section: SectionKey,
+  ): InspectionRoute;
+}
+
+/** Only development formats receive the old Workspace-backed projection. */
+export interface LegacyFormatSessionDataProjectionInput extends Omit<FormatSessionDataProjectionInput, "parquet"> {
+  readonly session: InspectionSessionState;
+  readonly route: InspectionRoute;
+  readonly metadata: InspectionSessionMetadataState;
 }
 
 /** The Workbench crosses this seam only for a development-format Module. */
