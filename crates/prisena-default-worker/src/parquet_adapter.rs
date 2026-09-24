@@ -165,141 +165,372 @@ impl DefaultFormatAdapter for ParquetBasicAdapter {
 /** Non-shipping verifier: separate process and private Open/Query result profiles. */
 #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
 pub(crate) struct ParquetVerifierAdapter {
-    inner: ParquetAdapter,
+    sessions: Mutex<BTreeMap<String, VerifierSession>>,
+    admission: Arc<SessionAdmission>,
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+#[derive(Clone)]
+struct VerifierSession {
+    window_id: String,
+    source_reference: String,
+    subject: ParquetSubject,
+    overview: ParquetOverview,
+    query_revision: String,
 }
 
 #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
 impl ParquetVerifierAdapter {
     pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
         Self {
-            inner: ParquetAdapter::new(admission),
+            sessions: Mutex::new(BTreeMap::new()),
+            admission,
         }
+    }
+
+    fn open_local(
+        &self,
+        job: &mut AdapterJob,
+        request: ParquetOpenRequest,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let source = job
+            .source
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
+        if source.is_remote() || request.table_member.is_some() {
+            return Err(AdapterFailure::new(
+                "unsupportedSource",
+                "verifier-local-file",
+            ));
+        }
+        let path = local_open_path(&source, None)?;
+        let open_budget = resolve_open_budget(request.open_budget, job.read_policy)?;
+        let session_id = format!("session-{}", job.job_id);
+        let window_id = job
+            .owner
+            .window_id
+            .clone()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let capture = Arc::new(WorkerCaptureControl::new(
+            context.clone(),
+            Duration::from_secs(job.read_policy.open_deadline_seconds),
+            OpenBudgetPolicy::default()
+                .common
+                .metadata_source_read_bytes,
+            self.admission.retained_headroom(job.read_policy)?,
+        ));
+        context.check_cancelled()?;
+        context.report_progress("capture", 0, None);
+        let (subject, mut overview) =
+            inspect_parquet_file_with_control(&path, 0, &open_budget, capture.clone()).map_err(
+                |_| {
+                    if context.is_cancelled() {
+                        AdapterFailure::canceled()
+                    } else {
+                        capture.failure_or("parquetCaptureFailed", "verifier-open")
+                    }
+                },
+            )?;
+        context.authorize_read_attempt()?;
+        source
+            .authorize_local_path(subject.path())
+            .map_err(source_access_failure)?;
+        ensure_unchanged(&subject).map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+        context.admit_read_completion()?;
+        context.check_cancelled()?;
+        overview.session_id = session_id.clone();
+        let retained_bytes = subject
+            .retained_bytes()
+            .checked_add(
+                serde_json::to_vec(&overview)
+                    .map_err(|_| AdapterFailure::new("privateResult", "overview"))?
+                    .len() as u64,
+            )
+            .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
+        let private_result = encode(&serde_json::json!({
+            "schemaVersion": "prisena-parquet-verifier-open-result-v1",
+            "overview": {
+                "verifierModel": "parquet-verifier-open-v1",
+                "sessionId": overview.session_id,
+                "sourceName": overview.source_name,
+                "sourcePath": overview.source_path,
+                "sourceRevision": overview.source_revision,
+                "fileSize": overview.file_size,
+                "modifiedAt": overview.modified_at,
+                "warnings": overview.warnings,
+            },
+        }))?;
+        let query_revision = query_revision(&overview.source_revision);
+        let session = VerifierSession {
+            window_id,
+            source_reference: source.source_reference().to_owned(),
+            subject,
+            overview,
+            query_revision,
+        };
+        let reservation = self
+            .admission
+            .reserve(&session_id, retained_bytes, job.read_policy)?;
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| AdapterFailure::new("adapterState", "verifier-session"))?;
+        if sessions.contains_key(&session_id) {
+            return Err(AdapterFailure::new("duplicateSession", "verifier-session"));
+        }
+        sessions.insert(session_id.clone(), session);
+        reservation.commit();
+        context.report_progress("publish", 1, Some(1));
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: Some(session_id),
+            query_run: None,
+            generation_result: None,
+        })
+    }
+
+    fn query_local(
+        &self,
+        job: &mut AdapterJob,
+        request: QueryRequest,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        context.check_cancelled()?;
+        let session_id = job
+            .session_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingSession", "verifier-query"))?;
+        let window_id = job
+            .owner
+            .window_id
+            .as_deref()
+            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        let session = self
+            .sessions
+            .lock()
+            .map_err(|_| AdapterFailure::new("adapterState", "verifier-session"))?
+            .get(session_id)
+            .cloned()
+            .ok_or_else(|| AdapterFailure::new("unknownSession", "verifier-query"))?;
+        if session.window_id != window_id {
+            return Err(AdapterFailure::new(
+                "sessionOwnerMismatch",
+                "verifier-query",
+            ));
+        }
+        let source = job
+            .source
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "verifier-query"))?;
+        if source.is_remote() || source.source_reference() != session.source_reference {
+            return Err(AdapterFailure::new(
+                "sessionSourceMismatch",
+                "verifier-query",
+            ));
+        }
+        source
+            .authorize_local_path(session.subject.path())
+            .map_err(source_access_failure)?;
+        ensure_unchanged(&session.subject)
+            .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
+        let budget = JobReadBudget::new(
+            context.clone(),
+            ReadPurpose::Query,
+            &RemoteReadBudgetPolicy::default(),
+            None,
+        )?;
+        let reader = WorkerParquetReader::local(
+            source,
+            session.subject.path().to_owned(),
+            session.subject.clone(),
+            session.overview.file_size,
+            budget,
+        );
+        let provider = guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?;
+        let contribution = verifier_contribution();
+        let declaration = contribution
+            .operations
+            .iter()
+            .find(|operation| operation.operation.operation_key == job.operation_key)
+            .and_then(|operation| operation.operation.query.as_ref())
+            .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "verifier-query"))?;
+        let engine_settings = job
+            .query_settings
+            .as_ref()
+            .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "verifier-query"))?;
+        validate_query_settings_v1(declaration, engine_settings)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "verifier-query"))?;
+        let mut settings = DataFusionSettings::decode(engine_settings)
+            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "verifier-query"))?;
+        settings.enforce_batch_size_in_joins = true;
+        let retention = ExecutionRetentionLimits {
+            rows: usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX),
+            batch_summaries: 0,
+            cell_characters: usize::try_from(job.result_policy.cell_characters)
+                .unwrap_or(usize::MAX),
+        };
+        context.report_progress("execute", 0, Some(2));
+        let runtime = current_thread_runtime("verifier-query")?;
+        let output = runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = context.cancelled() => Err(AdapterFailure::canceled()),
+                output = async {
+                    let output = execute_query_async(
+                        provider, &request.sql, &job.job_id, settings, retention,
+                    ).await;
+                    if output.is_ok() { reader.validate_final().await?; }
+                    output.map_err(|_| reader.failure_or("queryExecutionFailed", "verifier-query"))
+                } => output,
+            }
+        })?;
+        context.check_cancelled()?;
+        context.report_progress("validate", 1, Some(2));
+        let execution = &output.execution;
+        let fields = execution
+            .columns
+            .iter()
+            .map(|column| {
+                serde_json::json!({
+                    "label": column.name, "type": column.data_type,
+                })
+            })
+            .collect::<Vec<_>>();
+        let private_result = encode_query_result(
+            &serde_json::json!({
+                "schemaVersion": "prisena-parquet-verifier-query-result-v1",
+                "runId": job.job_id,
+                "sql": request.sql,
+                "targetRevision": session.overview.source_revision,
+                "result": { "fields": fields, "cells": execution.rows,
+                    "total": execution.total_rows },
+            }),
+            job.result_policy.payload_bytes,
+        )?;
+        let target_kind = job
+            .target_kind
+            .ok_or_else(|| AdapterFailure::new("missingQueryTarget", "verifier-query"))?;
+        let query_run = QueryRunEnvelopeV1 {
+            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+            run_id: job.job_id.clone(),
+            function_id: job.function_id.clone(),
+            worker: QueryWorkerBindingV1 {
+                worker_group_id: job.worker_group_id.clone(),
+                process_epoch: job.process_epoch.clone(),
+                operation_key: job.operation_key.clone(),
+            },
+            target: QueryTargetBindingV1 {
+                target_kind,
+                private_binding_schema: query_profile_identity(
+                    "target.parquet.verifier.session.v1",
+                ),
+                revision: session.query_revision,
+            },
+            engine: QueryEngineBindingV1 {
+                engine_id: declaration.engine_id.clone(),
+                version: QueryEngineVersionV1::Available {
+                    version: datafusion::DATAFUSION_VERSION.into(),
+                },
+                execution_locus: declaration.execution_locus,
+            },
+            job_policy_revision: job.policy_revision.clone(),
+            job_policy: job.job_policy,
+            admission_policy_revision: job.admission_policy_revision.clone(),
+            settings: engine_settings.clone(),
+            result_coverage: QueryResultCoverageV1 {
+                total_rows: execution.total_rows,
+                retained_rows: execution.rows.len() as u64,
+                total_batches: execution.total_batches as u64,
+                retained_batch_summaries: 0,
+                total_cells: execution
+                    .total_rows
+                    .saturating_mul(execution.columns.len() as u64),
+                retained_cells: execution.rows.iter().map(|row| row.len() as u64).sum(),
+                total_plan_artifacts: execution.retained_plan_artifacts() as u64,
+                retained_plan_artifacts: 0,
+                cell_character_limit: job.result_policy.cell_characters,
+                result_payload_bytes: private_result.len() as u64,
+                result_payload_limit_bytes: job.result_policy.payload_bytes,
+                complete_execution: true,
+            },
+            evidence: declaration
+                .evidence
+                .iter()
+                .map(|item| QueryEvidenceOutcomeV1 {
+                    kind: item.kind,
+                    profile: item.profile.clone(),
+                    execution_binding: item.execution_binding,
+                    availability: QueryEvidenceAvailabilityV1::NotRetained,
+                    reason: Some("verifierProjection".into()),
+                })
+                .collect(),
+        };
+        context.report_progress("complete", 2, Some(2));
+        Ok(AdapterResult {
+            private_result,
+            published_session_id: None,
+            query_run: Some(query_run),
+            generation_result: None,
+        })
+    }
+
+    #[cfg(feature = "generate-parquet")]
+    fn generate(
+        &self,
+        job: AdapterJob,
+        spec: GenerationSpec,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        spec.validate_parquet()
+            .map_err(|_| AdapterFailure::new("invalidGenerationRequest", "verifier"))?;
+        let plan = GenerationPlan {
+            outputs: spec
+                .tables
+                .iter()
+                .map(|table| GenerationOutputIdentity {
+                    output_key: format!("{}-parquet", table.as_str()),
+                    table: table.as_str().into(),
+                    format: "parquet".into(),
+                    target_kind: InspectionTargetKindV1::ParquetFile,
+                    relative_output_path: format!("parquet/{}.parquet", table.as_str()),
+                    relative_open_path: format!("parquet/{}.parquet", table.as_str()),
+                })
+                .collect(),
+        };
+        execute_generation_job(&job, &context, plan, &VerifierGenerationExecutor { spec })
     }
 }
 
 #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
 impl DefaultFormatAdapter for ParquetVerifierAdapter {
     fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
-        let mut contribution = parquet_contribution();
-        contribution.adapter_id = "adapter.parquet.verifier.v1".into();
-        for (function_id, profile_id) in [
-            ("parquet.open", "schema.parquet-verifier.open.v1.result"),
-            ("parquet.query", "schema.parquet-verifier.query.v1.result"),
-        ] {
-            let Some(operation) = contribution
-                .operations
-                .iter_mut()
-                .find(|declaration| declaration.operation.function_id == function_id)
-            else {
-                continue;
-            };
-            let replacement = profile(profile_id, PrivateProfileKind::ResultSchema);
-            let previous = std::mem::replace(
-                &mut operation.profiles.result_profile_id,
-                replacement.profile_id.clone(),
-            );
-            operation.operation.response_schema_sha256 = replacement.sha256.clone();
-            contribution
-                .profiles
-                .retain(|profile| profile.profile_id != previous);
-            contribution.profiles.push(replacement);
-        }
-        contribution
+        verifier_contribution()
     }
 
     fn execute(
         &self,
-        job: AdapterJob,
+        mut job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
-        let operation = job.operation_key.clone();
-        if operation != "parquet.open.v1" && operation != "parquet.query.v1" {
-            return Err(AdapterFailure::new("unsupported", "verifier operation"));
+        match job.operation_key.as_str() {
+            "parquet.open.v1" => {
+                let request = decode::<ParquetOpenRequest>(&job.private_request, "verifier-open")?;
+                self.open_local(&mut job, request, context)
+            }
+            "parquet.query.v1" => {
+                let request = decode::<QueryRequest>(&job.private_request, "verifier-query")?;
+                self.query_local(&mut job, request, context)
+            }
+            #[cfg(feature = "generate-parquet")]
+            "parquet.generate.v1" => {
+                let spec = decode::<GenerationSpec>(&job.private_request, "verifier-generation")?;
+                self.generate(job, spec, context)
+            }
+            _ => Err(AdapterFailure::new("unsupported", "verifier operation")),
         }
-        let mut result = self.inner.execute(job, context)?;
-        let payload: serde_json::Value = serde_json::from_slice(&result.private_result)
-            .map_err(|_| AdapterFailure::new("privateResult", "verifier"))?;
-        if operation == "parquet.open.v1" {
-            let overview = payload
-                .get("overview")
-                .and_then(serde_json::Value::as_object)
-                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier overview"))?;
-            let field = |name: &str| {
-                overview
-                    .get(name)
-                    .cloned()
-                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier overview"))
-            };
-            result.private_result = encode(&serde_json::json!({
-                "schemaVersion": "prisena-parquet-verifier-open-result-v1",
-                "overview": {
-                    "verifierModel": "parquet-verifier-open-v1",
-                    "sessionId": field("sessionId")?,
-                    "sourceName": field("sourceName")?,
-                    "sourcePath": field("sourcePath")?,
-                    "sourceRevision": field("sourceRevision")?,
-                    "fileSize": field("fileSize")?,
-                    "modifiedAt": field("modifiedAt")?,
-                    "warnings": field("warnings")?,
-                },
-            }))?;
-            return Ok(result);
-        }
-        let execution = payload
-            .pointer("/output/execution")
-            .and_then(serde_json::Value::as_object)
-            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier execution"))?;
-        let field = |name: &str| {
-            execution
-                .get(name)
-                .cloned()
-                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier execution"))
-        };
-        let columns = field("columns")?
-            .as_array()
-            .cloned()
-            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier fields"))?;
-        let fields = columns
-            .iter()
-            .map(|column| {
-                let name = column
-                    .get("name")
-                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier field name"))?;
-                let kind = column
-                    .get("type")
-                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier field type"))?;
-                Ok(serde_json::json!({ "label": name, "type": kind }))
-            })
-            .collect::<Result<Vec<_>, AdapterFailure>>()?;
-        let run_field = |name: &str| {
-            payload
-                .get(name)
-                .cloned()
-                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier query"))
-        };
-        result.private_result = encode(&serde_json::json!({
-            "schemaVersion": "prisena-parquet-verifier-query-result-v1",
-            "runId": run_field("runId")?,
-            "sql": run_field("sql")?,
-            "targetRevision": run_field("targetRevision")?,
-            "result": {
-                "fields": fields,
-                "cells": field("rows")?,
-                "total": field("totalRows")?,
-            },
-        }))?;
-        let run = result
-            .query_run
-            .as_mut()
-            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier Run envelope"))?;
-        run.result_coverage.result_payload_bytes = result.private_result.len() as u64;
-        run.result_coverage.retained_batch_summaries = 0;
-        run.result_coverage.retained_plan_artifacts = 0;
-        for evidence in &mut run.evidence {
-            evidence.availability = QueryEvidenceAvailabilityV1::NotRetained;
-            evidence.reason = Some("verifierProjection".into());
-        }
-        Ok(result)
     }
 
     fn project_retained(
@@ -313,11 +544,39 @@ impl DefaultFormatAdapter for ParquetVerifierAdapter {
     }
 
     fn release_session(&self, session_id: &str) {
-        self.inner.release_session(session_id);
+        if let Ok(mut sessions) = self.sessions.lock()
+            && sessions.remove(session_id).is_some()
+        {
+            self.admission.release(session_id);
+        }
     }
 
     fn release_owner(&self, owner: &OwnerReference) {
-        self.inner.release_owner(owner);
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return;
+        };
+        let mut released = Vec::new();
+        match OwnerKind::try_from(owner.kind).ok() {
+            Some(OwnerKind::Process) => sessions.retain(|session_id, session| {
+                let keep = Some(session.window_id.as_str()) != owner.window_id.as_deref();
+                if !keep {
+                    released.push(session_id.clone());
+                }
+                keep
+            }),
+            Some(OwnerKind::Session) => {
+                if let Some(session_id) = &owner.owner_id
+                    && sessions.remove(session_id).is_some()
+                {
+                    released.push(session_id.clone());
+                }
+            }
+            _ => {}
+        }
+        drop(sessions);
+        for session_id in released {
+            self.admission.release(&session_id);
+        }
     }
 }
 
@@ -1037,6 +1296,82 @@ impl ParquetCaptureControl for WorkerCaptureControl {
     }
 }
 
+#[cfg(all(
+    feature = "generate-parquet",
+    any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier")
+))]
+struct VerifierGenerationExecutor {
+    spec: GenerationSpec,
+}
+
+#[cfg(all(
+    feature = "generate-parquet",
+    any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier")
+))]
+impl prisena_format_worker_runtime::GenerationExecutor for VerifierGenerationExecutor {
+    fn execute(
+        &self,
+        plan: &GenerationPlan,
+        staging_root: &std::path::Path,
+        context: &JobExecutionContext,
+    ) -> Result<GenerationExecution, AdapterFailure> {
+        let observer = WorkerGenerationObserver {
+            context,
+            total_outputs: plan.outputs.len() as u32,
+        };
+        let written =
+            generate_parquet(&self.spec, staging_root, &observer).map_err(generation_failure)?;
+        if written.len() != plan.outputs.len() {
+            return Err(AdapterFailure::new("generationOutputMismatch", "verifier"));
+        }
+        let mut outputs = Vec::with_capacity(written.len());
+        for target in written {
+            context.check_cancelled()?;
+            let output_key = format!("{}-parquet", target.table.as_str());
+            let declared = plan
+                .outputs
+                .iter()
+                .find(|output| output.output_key == output_key)
+                .ok_or_else(|| AdapterFailure::new("generationOutputMismatch", "verifier"))?;
+            if target.relative_path != std::path::Path::new(&declared.relative_output_path)
+                || target.open_relative_path != std::path::Path::new(&declared.relative_open_path)
+            {
+                return Err(AdapterFailure::new("generationOutputMismatch", "verifier"));
+            }
+            let readback = staging_root.join(&target.open_relative_path);
+            let (subject, overview) = prisena_parquet::inspect_parquet_file_with_policy(
+                &readback,
+                0,
+                &OpenBudgetPolicy::default().parquet,
+            )
+            .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "verifier"))?;
+            ensure_unchanged(&subject)
+                .map_err(|_| AdapterFailure::new("generatedReadbackFailed", "verifier"))?;
+            if overview.row_count != target.row_count {
+                return Err(AdapterFailure::new("generatedReadbackMismatch", "verifier"));
+            }
+            outputs.push(GenerationWrittenOutput {
+                output_key,
+                table: target.table.as_str().into(),
+                format: target.format.as_str().into(),
+                target_kind: InspectionTargetKindV1::ParquetFile,
+                row_count: target.row_count,
+                byte_count: target.byte_count,
+                relative_output_path: declared.relative_output_path.clone(),
+                relative_open_path: declared.relative_open_path.clone(),
+            });
+        }
+        Ok(GenerationExecution {
+            private_result: encode(&serde_json::json!({
+                "schemaVersion": "prisena-parquet-verifier-generation-result-v1",
+                "complete": true,
+                "outputCount": outputs.len(),
+            }))?,
+            outputs,
+        })
+    }
+}
+
 #[cfg(feature = "generate-parquet")]
 struct ParquetGenerationExecutor {
     spec: GenerationSpec,
@@ -1555,6 +1890,113 @@ fn source_access_failure(
         prisena_format_worker_runtime::AdapterSourceAccessError::SourceChanged => {
             AdapterFailure::new("sourceChanged", "source")
         }
+    }
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+fn verifier_contribution() -> AdapterContribution {
+    let frontend_digest = managed_frontend_contracts_v1()
+        .into_iter()
+        .find(|contract| {
+            contract.format_id == "parquet"
+                && contract
+                    .semantic_inputs
+                    .iter()
+                    .any(|input| input.revision == PARQUET_FRONTEND_CONTRACT_REVISION_V1)
+        })
+        .expect("the managed catalog contains the Parquet frontend contract")
+        .digest_sha256;
+    let frontend = PrivateProfileDeclaration {
+        profile_id: "frontend.parquet.v1".into(),
+        kind: PrivateProfileKind::Frontend,
+        sha256: frontend_digest,
+    };
+    let editor = profile(
+        "editor.datafusion.parquet-verifier.v1",
+        PrivateProfileKind::Editor,
+    );
+    let mut profiles = vec![frontend.clone(), editor.clone()];
+    let mut operation = |key, function_id, class, requires: &[&str], authorities| {
+        production_operation(
+            key,
+            function_id,
+            class,
+            requires,
+            authorities,
+            (class == OperationClassV1::EngineExecution).then(|| editor.profile_id.clone()),
+            &mut profiles,
+        )
+    };
+    let mut operations = vec![
+        operation(
+            "parquet.recognize.v1",
+            "parquet.recognize",
+            OperationClassV1::Control,
+            &[],
+            vec![],
+        ),
+        operation(
+            "parquet.open.v1",
+            "parquet.open",
+            OperationClassV1::Open,
+            &["parquet.recognize.v1"],
+            vec![OperationAuthorityKindV1::LocalFileRead],
+        ),
+        #[cfg(feature = "query")]
+        operation(
+            "parquet.query.v1",
+            "parquet.query",
+            OperationClassV1::EngineExecution,
+            &[],
+            vec![OperationAuthorityKindV1::LocalFileRead],
+        ),
+        #[cfg(feature = "generate-parquet")]
+        operation(
+            "parquet.generate.v1",
+            "parquet.generate",
+            OperationClassV1::Generation,
+            &[],
+            vec![OperationAuthorityKindV1::OutputTransaction],
+        ),
+    ];
+    for (function_id, profile_id) in [
+        ("parquet.open", "schema.parquet-verifier.open.v1.result"),
+        ("parquet.query", "schema.parquet-verifier.query.v1.result"),
+        (
+            "parquet.generate",
+            "schema.parquet-verifier.generate.v1.result",
+        ),
+    ] {
+        let Some(operation) = operations
+            .iter_mut()
+            .find(|declaration| declaration.operation.function_id == function_id)
+        else {
+            continue;
+        };
+        let replacement = profile(profile_id, PrivateProfileKind::ResultSchema);
+        let previous = std::mem::replace(
+            &mut operation.profiles.result_profile_id,
+            replacement.profile_id.clone(),
+        );
+        operation.operation.response_schema_sha256 = replacement.sha256.clone();
+        profiles.retain(|profile| profile.profile_id != previous);
+        profiles.push(replacement);
+    }
+    AdapterContribution {
+        adapter_id: "adapter.parquet.verifier.v1".into(),
+        format_id: "parquet".into(),
+        inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
+        functions: vec![
+            function("parquet.recognize", &[], &frontend.profile_id),
+            function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
+            #[cfg(feature = "query")]
+            function("parquet.query", &[], &frontend.profile_id),
+            #[cfg(feature = "generate-parquet")]
+            function("parquet.generate", &[], &frontend.profile_id),
+        ],
+        profiles,
+        operations,
+        production_ready: true,
     }
 }
 

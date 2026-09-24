@@ -916,7 +916,11 @@ pub fn parquet_verifier_adapter_runtime_for_tests(
     ),
     NativeWorkerError,
 > {
-    let compiled = CompiledFormatSet::current();
+    let mut compiled = CompiledFormatSet::current();
+    compiled.select_plugin_functions(
+        catalog::FormatId::Parquet,
+        plugin_factories::functions("parquet-verifier").expect("verifier factory"),
+    );
     let admission = Arc::new(SessionAdmission::default());
     let assembly = assemble_worker(
         platform,

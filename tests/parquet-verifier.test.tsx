@@ -17,8 +17,8 @@ const full = BUNDLED_PARQUET_PLUGINS[0]!;
 const declaration = {
   ...full.declaration, pluginId: "parquet-verifier",
   providerId: PARQUET_VERIFIER_PROVIDER_ID, legacyDefault: false,
-  functionIds: ["parquet.open", "parquet.query", "parquet.recognize"] as const,
-  capabilities: ["open", "query"] as const,
+  functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"] as const,
+  capabilities: ["open", "query", "generate"] as const,
 };
 const verifier = defineParquetPlugin(declaration, parquetVerifierFrontendModule,
   parquetVerifierCapabilities);
@@ -44,12 +44,20 @@ function decodedRun(): PluginRunSnapshot {
 }
 
 describe("independent non-shipping Parquet verifier", () => {
-  test("declares only Open and Query with its own state and no default frontend import", () => {
+  test("owns Open, Query and Generate while both Previews remain optional", () => {
     validatePluginCapabilities(declaration.capabilities, verifier.contributions);
     validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, verifier.frontend]);
     expect(verifier.contributions.metadataPreview).toBeUndefined();
     expect(verifier.contributions.dataPreview).toBeUndefined();
-    expect(verifier.contributions.generate).toBeUndefined();
+    expect(verifier.contributions.generate).toBeDefined();
+    const queryOnly = defineParquetPlugin({ ...declaration,
+      functionIds: declaration.functionIds.filter(id => id !== "parquet.generate"),
+      capabilities: ["open", "query"],
+    }, parquetVerifierFrontendModule, {
+      open: verifier.contributions.open, query: verifier.contributions.query,
+    });
+    validatePluginCapabilities(queryOnly.declaration.capabilities, queryOnly.contributions);
+    expect(queryOnly.contributions.generate).toBeUndefined();
     expect(verifier.frontend.sessionState).not.toBe(full.frontend.sessionState);
     expect(verifier.frontend.fileState).not.toBe(full.frontend.fileState);
     expect(verifier.frontend.sessionState!.create(mockOverview)).toMatchObject({

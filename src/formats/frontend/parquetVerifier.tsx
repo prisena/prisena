@@ -34,7 +34,7 @@ function verifierFileRoute(route: FileRoute): "overview" | "verification" {
 /** A small, independent File model; no default Parquet module or private state is reused. */
 export const parquetVerifierFrontendModule = Object.freeze({
   descriptor: Object.freeze({ targetKind: "parquetFile" as const, formatId: "parquet" as const,
-    functionIds: ["parquet.recognize", "parquet.open", "parquet.query"] as const,
+    functionIds: ["parquet.recognize", "parquet.open", "parquet.query", "parquet.generate"] as const,
     queryFunctionId: "parquet.query" as const }),
   sessionState: Object.freeze({ create: (overview: FileOverview) => Object.freeze({
     sourceRevision: overview.sourceRevision,

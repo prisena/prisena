@@ -206,6 +206,68 @@ fn independent_verifier_worker_returns_its_own_open_and_query_profiles() {
     assert!(private.get("planEvidence").is_none());
     verifier.connection.acknowledge_result(reference).unwrap();
 
+    let output_parent = tempfile::tempdir().unwrap();
+    let generation_id = "generation-verifier";
+    let directory_name = "generated-verifier";
+    let generated = submit(
+        &verifier.connection,
+        HostJobRequest {
+            operation_key: "parquet.generate.v1".into(),
+            owner: owner(OwnerKind::Generation, "window-generation", generation_id),
+            session_id: None,
+            private_request: serde_json::to_vec(&serde_json::json!({
+                "scaleFactor": "0.001", "tables": ["region"], "formats": ["parquet"],
+            }))
+            .unwrap(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: None,
+            output_authority: Some(output_authority(
+                output_parent.path(),
+                generation_id,
+                directory_name,
+            )),
+        },
+        policy,
+    );
+    assert_succeeded(&generated);
+    let reference = generated.result.unwrap();
+    let fetched = verifier.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
+    assert_eq!(
+        private["schemaVersion"],
+        "prisena-parquet-verifier-generation-result-v1"
+    );
+    assert_eq!(private["outputCount"], 1);
+    verifier.connection.acknowledge_result(reference).unwrap();
+    let generated_path = output_parent
+        .path()
+        .join(directory_name)
+        .join("parquet/region.parquet");
+    let generated_source = local_source("source-verifier-generated", &generated_path);
+    let generated_session = open_session(
+        &verifier.connection,
+        "window-verifier",
+        "open-verifier-generated",
+        generated_source.clone(),
+        policy,
+    );
+    let readback = submit_session_job(
+        &verifier.connection,
+        "parquet.query.v1",
+        "window-verifier",
+        &generated_session,
+        &generated_source,
+        serde_json::json!({"sql": "select count(*) as total from data"}),
+        policy,
+    );
+    assert_succeeded(&readback);
+    let reference = readback.result.unwrap();
+    let fetched = verifier.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
+    assert_eq!(private["result"]["cells"][0][0], "5");
+    verifier.connection.acknowledge_result(reference).unwrap();
+
     let full_session = open_session(
         &full.connection,
         "window-full",

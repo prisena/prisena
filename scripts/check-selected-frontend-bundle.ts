@@ -491,6 +491,7 @@ async function main(): Promise<void> {
       { name: "parquet-two-plugins", configPath: join(repositoryRoot, "build-configs/parquet-plugins-development.json"), format: "parquet", plugins: ["parquet", "parquet-basic"], query: true, generate: true },
       { name: "parquet-verifier-only", configPath: verifierConfig, format: "parquet", plugins: ["parquet-verifier"], query: true, generate: false },
       { name: "parquet-verifier-pair", configPath: join(repositoryRoot, "build-configs/parquet-verifier-development.json"), format: "parquet", plugins: ["parquet", "parquet-verifier"], query: true, generate: true },
+      { name: "parquet-preview-no-query", configPath: join(repositoryRoot, "build-configs/parquet-preview-no-query-development.json"), format: "parquet", plugins: ["parquet"], query: false, generate: false },
       { name: "delta-inspect", configPath: deltaConfig, format: "delta", query: true, generate: false },
       { name: "hudi-inspect", configPath: hudiConfig, format: "hudi", query: true, generate: false },
       {

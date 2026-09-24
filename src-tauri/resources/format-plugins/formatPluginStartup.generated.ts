@@ -241,7 +241,8 @@ export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__) ? [{
   "capabilities": [
     "open",
-    "query"
+    "query",
+    "generate"
   ],
   "formatId": "parquet",
   "legacyDefault": false,

@@ -30,3 +30,8 @@ for index in "${!configs[@]}"; do
     cargo test --locked -p prisena-format-plugin-host --test plugin_packages \
       -- --ignored --nocapture
 done
+
+preview_config=build-configs/parquet-preview-no-query-development.json
+bun run prisena:prepare -- --profile dev --config "$preview_config"
+bun run prisena:verify -- --profile dev --config "$preview_config"
+node scripts/ci/check-parquet-preview-package.mjs "$package_root"
