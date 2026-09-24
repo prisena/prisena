@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule, LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -45,7 +46,6 @@ import {
   type FormatNativeActionProjection,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
-  type FormatSessionIORuntime,
   type PaimonFunctionId,
   type Translate,
 } from "./types";
@@ -628,7 +628,7 @@ function parquetChildRouteLabel(route: ParquetFileRoute, t: Translate): string {
   }
 }
 
-export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
+export const paimonFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "paimonTable",
     formatId: "paimon",
@@ -723,7 +723,7 @@ export const paimonFrontendModule: FormatFrontendModule = Object.freeze({
       targetKind: "paimonTable" as const,
     });
   },
-  createSessionIO: (runtime: FormatSessionIORuntime) => createPaimonSessionIO(
+  createSessionIO: (runtime: LegacyFormatSessionIORuntime) => createPaimonSessionIO(
     runtime as PaimonSessionIORuntime,
   ),
   projectNavigation: projectPaimonNavigation,

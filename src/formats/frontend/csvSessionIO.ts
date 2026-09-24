@@ -1,13 +1,13 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import type { InspectionRoute } from "../../types";
 import { getSessionState } from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import {
   FormatFrontendError,
   type FormatSessionIOContribution,
-  type FormatSessionIORuntime,
 } from "./types";
 
-function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): boolean {
+function ownsLiveSession(runtime: LegacyFormatSessionIORuntime, sessionId: string): boolean {
   const session = getSessionState(runtime.getWorkspace(), sessionId);
   return Boolean(
     session
@@ -17,7 +17,7 @@ function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): bo
 }
 
 function requireRoute(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
   route: Extract<InspectionRoute, { root: "file" }>,
 ): boolean {
   try {
@@ -35,7 +35,7 @@ function requireRoute(
 
 /** CSV has no structure reads; its Session plan owns only Route Quick Look. */
 export function createCsvSessionIO(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
 ): FormatSessionIOContribution {
   const ensureRouteData = async (sessionId: string, route: InspectionRoute) => {
     if (

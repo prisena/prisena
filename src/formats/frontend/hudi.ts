@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { createElement } from "react";
 import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
@@ -112,7 +113,7 @@ export function projectHudiPreview(capabilities: FormatCapabilities, page: HudiT
     : notApplicableFormatNativeAction("hudiTable", "preview");
 }
 
-export const hudiFrontendModule: FormatFrontendModule = Object.freeze({
+export const hudiFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "hudiTable",
     formatId: "hudi",

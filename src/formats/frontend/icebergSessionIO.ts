@@ -1,13 +1,13 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import type { InspectionRoute } from "../../types";
 import { getSessionState } from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import type {
   FormatSessionIOContribution,
-  FormatSessionIORuntime,
 } from "./types";
 
 /** Temporary adapter over the existing revision/member-fenced Iceberg runtime. */
-export interface IcebergSessionIORuntime extends FormatSessionIORuntime {
+export interface IcebergSessionIORuntime extends LegacyFormatSessionIORuntime {
   delegateIcebergRouteData(
     sessionId: string,
     route: InspectionRoute,

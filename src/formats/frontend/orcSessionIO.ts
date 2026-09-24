@@ -1,3 +1,4 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import type { InspectionRoute } from "../../types";
@@ -12,7 +13,6 @@ import {
   FormatFrontendError,
   type FormatFunctionId,
   type FormatSessionIOContribution,
-  type FormatSessionIORuntime,
 } from "./types";
 
 export interface OrcSessionIO extends FormatSessionIOContribution {
@@ -30,7 +30,7 @@ export interface OrcSessionIO extends FormatSessionIOContribution {
 }
 
 function requireFunction(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
   functionId: FormatFunctionId,
 ): boolean {
   try {
@@ -44,7 +44,7 @@ function requireFunction(
   }
 }
 
-function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): boolean {
+function ownsLiveSession(runtime: LegacyFormatSessionIORuntime, sessionId: string): boolean {
   const session = getSessionState(runtime.getWorkspace(), sessionId);
   return Boolean(
     session
@@ -54,7 +54,7 @@ function ownsLiveSession(runtime: FormatSessionIORuntime, sessionId: string): bo
 }
 
 function publishFailure(
-  runtime: FormatSessionIORuntime,
+  runtime: LegacyFormatSessionIORuntime,
   sessionId: string,
   error: unknown,
 ): void {
@@ -66,7 +66,7 @@ function publishFailure(
 }
 
 /** Standalone ORC structure reads owned by the selected ORC frontend module. */
-export function createOrcSessionIO(runtime: FormatSessionIORuntime): OrcSessionIO {
+export function createOrcSessionIO(runtime: LegacyFormatSessionIORuntime): OrcSessionIO {
   const loadOrcSchemaPage = async (sessionId: string, offset: number) => {
     if (!ownsLiveSession(runtime, sessionId) || !requireFunction(runtime, "orc.schema")) return;
     try {

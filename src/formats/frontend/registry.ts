@@ -26,6 +26,7 @@ import {
   type WorkerAvailabilityStatus,
 } from "./directory";
 import { PLUGIN_CAPABILITY_NAMES, validatePluginCapabilities, type PluginCapabilityName } from "./pluginCapabilities";
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
 import { PARQUET_CAPABILITY_FUNCTIONS } from "./plugins.generated";
 import {
@@ -297,6 +298,9 @@ export function validateFormatFrontendRegistry(
         `${targetKind} has an invalid format operation transport`,
       );
     }
+    if (complete && moduleValue.createSessionIO !== undefined) {
+      throw new FormatFrontendError("invalidModule", `${targetKind} exposed legacy Workspace Session I/O`);
+    }
     const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
     const validated = Object.freeze({
       descriptor: Object.freeze({
@@ -320,7 +324,7 @@ export function validateFormatFrontendRegistry(
       projectPageIntrospect: moduleValue.projectPageIntrospect as FormatFrontendModule["projectPageIntrospect"],
       projectStreamIntrospect: moduleValue.projectStreamIntrospect as FormatFrontendModule["projectStreamIntrospect"],
       projectBlockDetail: moduleValue.projectBlockDetail as FormatFrontendModule["projectBlockDetail"],
-      createSessionIO: moduleValue.createSessionIO as FormatFrontendModule["createSessionIO"],
+      ...(!complete ? { createSessionIO: moduleValue.createSessionIO as LegacyFormatFrontendModule["createSessionIO"] } : {}),
       createScopedSessionIO: moduleValue.createScopedSessionIO as FormatFrontendModule["createScopedSessionIO"],
       bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],

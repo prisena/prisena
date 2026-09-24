@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   FileOverview,
@@ -92,7 +93,7 @@ export function projectOrcQuickLook(
   return projectFormatNativeAction(capabilities, "orcFile", "quickLook", "orc.quick-look");
 }
 
-export const orcFrontendModule: FormatFrontendModule = Object.freeze({
+export const orcFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "orcFile",
     formatId: "orc",

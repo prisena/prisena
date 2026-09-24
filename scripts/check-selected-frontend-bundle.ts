@@ -179,6 +179,10 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     ))
     .map(([source, bytes]) => `${source} (${bytes} bytes)`);
   assert.deepEqual(unwanted, [], `${profile.name}: unselected format code entered the bundle`);
+  if (profile.format === "parquet") {
+    assert.equal(rendered.get("src/formats/frontend/legacySessionIO.ts") ?? 0, 0,
+      `${profile.name}: legacy Workspace Session I/O entered a complete Parquet bundle`);
+  }
 
   const requiredSources = profile.format === "parquet"
     ? [

@@ -1,3 +1,4 @@
+import type { LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { inspectorApi } from "../../api";
 import { errorMessage } from "../../shared/errors";
 import type { DeltaPageRequest, DeltaRetainedRawRequest, InspectionRoute } from "../../types";
@@ -6,7 +7,7 @@ import { deltaPageRequestForRoute } from "../../workbench/inspectionRoute";
 import { getSessionState } from "../../workbench/workspaceSelectors";
 import { sessionIsLive } from "../../workbench/workspaceState";
 import { deltaAccountFunctionId } from "./deltaAccess";
-import { formatFileRouteIsRequestable, formatFunctionIsRequestable, type FormatSessionIOContribution, type FormatSessionIORuntime } from "./types";
+import { formatFileRouteIsRequestable, formatFunctionIsRequestable, type FormatSessionIOContribution } from "./types";
 
 export interface DeltaSessionIO extends FormatSessionIOContribution {
   loadRevisionRoot(sessionId: string): Promise<void>;
@@ -15,7 +16,7 @@ export interface DeltaSessionIO extends FormatSessionIOContribution {
 }
 
 /** Owns the table's retained reads and private-member read plan; the host owns lifetime and publication. */
-export function createDeltaSessionIO(runtime: FormatSessionIORuntime): DeltaSessionIO {
+export function createDeltaSessionIO(runtime: LegacyFormatSessionIORuntime): DeltaSessionIO {
   const { dispatch, formatFunctions, metadataRequests, nextMetadataRequestId } = runtime;
   const liveSession = (sessionId: string) => {
     const session = getSessionState(runtime.getWorkspace(), sessionId);

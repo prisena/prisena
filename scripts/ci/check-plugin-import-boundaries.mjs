@@ -55,12 +55,12 @@ const rawNativeApiModules = new Set([
   'src/api/generatorApi.ts',
 ]);
 
-// Exact pre-P03/P04 imports. A new file or a new forbidden target cannot use
-// these allowances. The other seven formats' V1 modules are not scanned.
+// Exact P04 data/Section projection import still in the public contract.
+// Global dispatch and Workspace reads live only in the named legacy adapter.
+// A new file or forbidden target cannot use this allowance.
 const temporaryWorkspaceImports = new Map([
   ['src/formats/frontend/types.ts', new Set([
     'src/workbench/workspaceState.ts',
-    'src/workbench/useWorkspaceReducer.ts',
   ])],
 ]);
 const temporaryNativeApiImports = new Map();
@@ -226,8 +226,8 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
     }
   }
 
-  // The current public interface itself still names WorkspaceDispatch. Its
-  // exact legacy edges are temporary and must disappear with P03.
+  // The public projection input still names shared Session metadata. P04
+  // removes this last legacy type edge after the development adapter moves.
   const publicTypes = join(root, 'src/formats/frontend/types.ts');
   for (const specifier of staticModuleSpecifiers(readFileSync(publicTypes, 'utf8'), publicTypes)) {
     const target = resolveLocalSource(root, publicTypes, specifier);

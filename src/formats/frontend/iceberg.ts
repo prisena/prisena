@@ -1,3 +1,4 @@
+import type { LegacyFormatFrontendModule, LegacyFormatSessionIORuntime } from "./legacySessionIO";
 import { createElement } from "react";
 import type {
   AvroFileRoute,
@@ -54,7 +55,6 @@ import {
   type FormatPreviewReadInput,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
-  type FormatSessionIORuntime,
   type Translate,
   type IcebergFunctionId,
 } from "./types";
@@ -239,7 +239,7 @@ export function projectIcebergAvroBlockDetail(
   );
 }
 
-export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
+export const icebergFrontendModule: LegacyFormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "icebergTable",
     formatId: "iceberg",
@@ -521,7 +521,7 @@ export const icebergFrontendModule: FormatFrontendModule = Object.freeze({
       : route.page;
     return projectIcebergAvroBlockDetail(capabilities, page);
   },
-  createSessionIO(runtime: FormatSessionIORuntime) {
+  createSessionIO(runtime: LegacyFormatSessionIORuntime) {
     return createIcebergSessionIO(runtime as IcebergSessionIORuntime);
   },
   bindActions(input: FormatSessionActionBindingInput) {
