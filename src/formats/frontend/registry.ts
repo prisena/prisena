@@ -104,6 +104,7 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.projectBlockDetail !== undefined
         && typeof moduleValue.projectBlockDetail !== "function")
       || (moduleValue.createSessionIO !== undefined && typeof moduleValue.createSessionIO !== "function")
+      || (moduleValue.createScopedSessionIO !== undefined && typeof moduleValue.createScopedSessionIO !== "function")
       || (moduleValue.bindActions !== undefined && typeof moduleValue.bindActions !== "function")
       || (moduleValue.routeLabel !== undefined && typeof moduleValue.routeLabel !== "function")
       || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
@@ -151,7 +152,7 @@ export function validateFormatFrontendRegistry(
       validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
         moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
       const required = [
-        "renderFile", "projectData", "projectPreview", "createSessionIO", "bindActions",
+        "renderFile", "projectData", "projectPreview", "createScopedSessionIO", "bindActions",
         "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
         "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
         "projectBreadcrumbs",
@@ -162,7 +163,8 @@ export function validateFormatFrontendRegistry(
       const missingQueryPolicy = groups.includes("query")
         && (typeof moduleValue.defaultQuery !== "function"
           || typeof moduleValue.queryCompletionFields !== "function");
-      if (required.some(name => typeof moduleValue[name] !== "function")
+      if (moduleValue.createSessionIO !== undefined
+        || required.some(name => typeof moduleValue[name] !== "function")
         || missingDataRead || missingQueryPolicy) {
         throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
       }
@@ -245,6 +247,7 @@ export function validateFormatFrontendRegistry(
       projectStreamIntrospect: moduleValue.projectStreamIntrospect as FormatFrontendModule["projectStreamIntrospect"],
       projectBlockDetail: moduleValue.projectBlockDetail as FormatFrontendModule["projectBlockDetail"],
       createSessionIO: moduleValue.createSessionIO as FormatFrontendModule["createSessionIO"],
+      createScopedSessionIO: moduleValue.createScopedSessionIO as FormatFrontendModule["createScopedSessionIO"],
       bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
       routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
       defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],

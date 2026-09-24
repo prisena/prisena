@@ -199,7 +199,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       : route.page;
     return projectParquetPageIntrospect(capabilities, page);
   },
-  createSessionIO: createParquetSessionIO,
+  createScopedSessionIO: createParquetSessionIO,
   bindActions(input: FormatSessionActionBindingInput) {
     if (input.targetKind !== "parquetFile") {
       throw new FormatFrontendError(

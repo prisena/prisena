@@ -115,3 +115,25 @@ verification. Application receipt:
 The real WKWebView followed the wide fixture through Row Groups 0–49/96,
 Column Chunks 0–49/128, eight physical Pages in c023, and explicit Page #0
 Introspect yielding 100/128 bounded physical entries; normal Quit exited 0.
+
+The sixth slice gives the complete Parquet contribution a dedicated scoped
+Session I/O port with no `getWorkspace` or global `dispatch` property. The
+Workbench keeps separate callbacks for two Sessions on one producer, and a
+Host-owned publisher accepts only Parquet structural/Detail actions for the
+exact live Session, File Tab and Worker epoch. The old `createSessionIO` entry
+is refused for complete plugins; development table-owned Parquet children
+continue through their legacy owner adapter. The reader still imports raw
+native `inspectorApi`, which is the next P03 removal gate; this slice does not
+claim that native source authority has moved into the frontend.
+The Browser Mock's unqualified table-child callback now selects that legacy
+adapter explicitly; it cannot borrow the complete standalone Parquet port.
+
+The sixth candidate passed 1,995 frontend tests, typecheck, plugin import and
+source-manifest checks, default native development build and staged-package
+verification. Application receipt:
+`54e4213367929e84a7adb749a6515ad35861297eb3f5d721f7132251c740ee4e`.
+In WKWebView, the wide fixture showed Row Groups 0–49/96, Column Chunks
+0–49/128, eight Pages in c023, and 100/128 bounded physical entries after
+explicit Page #0 Introspect. A read-only `SELECT COUNT(*) AS row_count FROM
+data` produced an immutable Run with 96,000; normal Quit exited 0. This is
+focused development-build evidence, not the detached Editor or release gate.

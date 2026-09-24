@@ -30,6 +30,7 @@ import {
   type FormatCapabilities,
   type FormatNativeActionProjection,
   type FormatSessionIORuntime,
+  type ParquetScopedSessionIORuntime,
   type PaimonChildStructureFunctionId,
   type PaimonTableAccountFunctionId,
 } from "../formats/frontend";
@@ -101,6 +102,7 @@ import {
 } from "./workspaceSelectors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
+import { createParquetActionPublisher } from "./parquetActionPublisher";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
 type KnownPaimonChildFormat = Exclude<PaimonDataFileFormat, "unknown">;
@@ -167,6 +169,7 @@ interface InspectionSessionIOCallbackDependencies {
   readonly sequences: InspectionSessionIOSequences;
   readonly targetKind?: FileOverview["targetKind"];
   readonly producer?: WorkerPresentationBinding;
+  readonly scopedSessionId?: string;
 }
 
 function requireSelectedFormatFunction(
@@ -254,10 +257,29 @@ export function createInspectionSessionIO({
   const callbacks = createInspectionSessionIOCallbacks(dependencies);
   type Callbacks = typeof callbacks;
   const byProducer = new Map<string, { binding: string; callbacks: Callbacks }>();
+  const byParquetSession = new Map<string, { binding: string; callbacks: Callbacks }>();
 
   function forSession(sessionId: string): Callbacks {
     const owner = getSessionState(workspaceRef.current, sessionId);
     const producer = owner?.overview.worker;
+    if (owner?.overview.targetKind === "parquetFile") {
+      for (const id of byParquetSession.keys()) {
+        if (!workspaceRef.current.sessions[id]) byParquetSession.delete(id);
+      }
+      const binding = JSON.stringify([producer?.workerGroupId,
+        producer?.entryReference, producer?.epochReference]);
+      const held = byParquetSession.get(sessionId);
+      if (held?.binding === binding) return held.callbacks;
+      const scoped = createInspectionSessionIOCallbacks({
+        ...dependencies,
+        formatFunctions: producer ? formatFunctions.forProvider(producer) : formatFunctions,
+        targetKind: "parquetFile",
+        producer: producer ?? undefined,
+        scopedSessionId: sessionId,
+      });
+      byParquetSession.set(sessionId, { binding, callbacks: scoped });
+      return scoped;
+    }
     if (!producer) return callbacks;
     const binding = JSON.stringify([producer.entryReference, producer.epochReference]);
     let scoped = byProducer.get(producer.workerGroupId);
@@ -360,6 +382,7 @@ function createInspectionSessionIOCallbacks({
   sequences,
   targetKind,
   producer,
+  scopedSessionId,
 }: InspectionSessionIOCallbackDependencies) {
   let nextPreviewAdmissionToken = 0;
   const previewAdmissionTokenByTab = new WeakMap<object, number>();
@@ -1110,6 +1133,7 @@ function createInspectionSessionIOCallbacks({
   };
 
   const scopedParquetSession = (sessionId: string) => {
+    if (scopedSessionId && sessionId !== scopedSessionId) return null;
     const session = getSessionState(workspaceRef.current, sessionId);
     if (!session || !sessionIsLive(session)) return null;
     const binding = session.worker ?? session.overview.worker;
@@ -1119,6 +1143,13 @@ function createInspectionSessionIOCallbacks({
       || binding.epochReference !== producer.epochReference)) return null;
     return session;
   };
+  const parquetPublisher = scopedSessionId
+    ? createParquetActionPublisher({
+        sessionId: scopedSessionId,
+        producer: producer ?? null,
+        readWorkspace: () => workspaceRef.current,
+        dispatch,
+      }) : null;
   const formatIORuntime: FormatSessionIORuntime = {
     getWorkspace: () => workspaceRef.current,
     readSession: (sessionId) => {
@@ -1140,6 +1171,14 @@ function createInspectionSessionIOCallbacks({
         route: tab.route, pageDetail: tab.pageDetail };
     },
     dispatch,
+    publishParquet: (action) => {
+      if (!("sessionId" in action) || typeof action.sessionId !== "string") return false;
+      const owner = getSessionState(workspaceRef.current, action.sessionId);
+      if (owner?.overview.targetKind === "parquetFile") {
+        return parquetPublisher?.(action) ?? false;
+      }
+      return dispatch(action);
+    },
     formatFunctions,
     metadataRequests,
     nextMetadataRequestId: () => `metadata-${++sequences.metadata}`,
@@ -1186,11 +1225,30 @@ function createInspectionSessionIOCallbacks({
       );
     },
   };
+  const parquetScopedRuntime: ParquetScopedSessionIORuntime = Object.freeze({
+    readSession: formatIORuntime.readSession,
+    readFileTab: formatIORuntime.readFileTab,
+    publishParquet: formatIORuntime.publishParquet,
+    formatFunctions: formatIORuntime.formatFunctions,
+    metadataRequests: formatIORuntime.metadataRequests,
+    nextMetadataRequestId: formatIORuntime.nextMetadataRequestId,
+    nextDetailRequestId: formatIORuntime.nextDetailRequestId,
+    acquireParquetSessionLease: (sessionId) => scopedSessionId === sessionId
+      ? formatIORuntime.acquireParquetSessionLease(sessionId) : null,
+    acquireParquetTabLease: (sessionId, tabId) => scopedSessionId === sessionId
+      ? formatIORuntime.acquireParquetTabLease(sessionId, tabId) : null,
+    routeIsOpen: (sessionId, route) => scopedSessionId === sessionId
+      && formatIORuntime.routeIsOpen(sessionId, route),
+    ensureQuickLook: (sessionId, route) => scopedSessionId === sessionId
+      ? formatIORuntime.ensureQuickLook(sessionId, route) : Promise.resolve(),
+    admitPrivateFileReference: (sessionId, fileReference) => scopedSessionId === sessionId
+      ? formatIORuntime.admitPrivateFileReference(sessionId, fileReference) : Promise.resolve(false),
+    admitNestedDetail: (sessionId, route) => scopedSessionId === sessionId
+      ? formatIORuntime.admitNestedDetail(sessionId, route) : Promise.resolve(false),
+  });
   const selectedParquetModule = BUILD_FORMAT_PARQUET && targetKind === "parquetFile"
-    ? formatFunctions.frontendModule("parquetFile")
-    : BUILD_FORMAT_PARQUET && targetKind === undefined
-      ? bundledFormatFrontendModule("parquetFile") : null;
-  const selectedParquetIO = selectedParquetModule?.createSessionIO?.(formatIORuntime);
+    ? formatFunctions.frontendModule("parquetFile") : null;
+  const selectedParquetIO = selectedParquetModule?.createScopedSessionIO?.(parquetScopedRuntime);
   const privateParquetIO = !selectedParquetIO && (
     BUILD_FORMAT_PAIMON
     || BUILD_FORMAT_ICEBERG

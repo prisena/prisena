@@ -33,10 +33,10 @@ function createFormatCapabilitiesFromDirectory(value: unknown, distinguishBQuery
     ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module !== base),
     ...producers.map((producer, index) => ({
       ...base,
-      ...(index === 1 && ioOwners && base.createSessionIO
-        ? { createSessionIO: (runtime: Parameters<NonNullable<typeof base.createSessionIO>>[0]) => {
+      ...(index === 1 && ioOwners && base.createScopedSessionIO
+        ? { createScopedSessionIO: (runtime: Parameters<NonNullable<typeof base.createScopedSessionIO>>[0]) => {
             ioOwners.push(producer.workerGroupId);
-            return base.createSessionIO!(runtime);
+            return base.createScopedSessionIO!(runtime);
           } } : {}),
       ...(index === 1 && dataOwners && base.projectData
         ? { projectData: (input: Parameters<NonNullable<typeof base.projectData>>[0]) => {

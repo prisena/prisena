@@ -80,7 +80,7 @@ describe("complete plugin capability contracts", () => {
 
   test("a complete plugin must own state, actions, reads and navigation", () => {
     const basic = openOnly();
-    for (const name of ["projectData", "createSessionIO", "bindActions", "projectSectionRoute", "projectNavigation", "projectBreadcrumbs"] as const) {
+    for (const name of ["projectData", "createScopedSessionIO", "bindActions", "projectSectionRoute", "projectNavigation", "projectBreadcrumbs"] as const) {
       const broken = { ...basic.frontend, [name]: undefined };
       expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, broken]))
         .toThrow("Complete plugin frontend behavior is missing");
