@@ -1,0 +1,24 @@
+import type { ReactNode } from "react";
+import type { InspectionRoute, PluginRunRoute, PluginRunSnapshot } from "../../types";
+import { BUNDLED_PARQUET_PLUGINS } from "./plugins.generated";
+import type { CompiledParquetPlugin } from "./pluginCapabilities";
+
+/** Render exactly one delivered Run through its compiled producing plugin. */
+export function renderPluginRunPage(
+  run: PluginRunSnapshot,
+  page: PluginRunRoute,
+  tabId: string,
+  onNavigate: (route: InspectionRoute) => void,
+  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+): ReactNode {
+  if (run.providerId !== page.providerId
+    || !run.offeredRunPageKeys.includes(page.key)) {
+    throw new Error("Run page is outside its producing snapshot");
+  }
+  const query = plugins.find(item => item.declaration.providerId === run.providerId)
+    ?.contributions.query;
+  if (!query?.pages.some(item => item.key === page.key)) {
+    throw new Error("Run page has no compiled producing plugin");
+  }
+  return query.render({ page, run, tabId, onNavigate });
+}

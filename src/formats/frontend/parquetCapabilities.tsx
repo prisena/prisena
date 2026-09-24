@@ -9,7 +9,7 @@ import { ParquetPreviewLoadingStatus } from "../../components/parquet/ParquetPre
 import { ParquetGenerationLoadingStatus } from "../../components/parquet/ParquetGenerationLoadingStatus";
 import { ResultGrid } from "../../components/query/QueryViews";
 import { PlanPane } from "../../components/plan/PlanPane";
-import { ArrowAccountPage, QueryScanAccountPage, RunResultsPage, RunSummaryPage } from "../../components/run/RunAccountPages";
+import { ArrowAccountPage, QueryScanAccountPage, RunSummaryPage } from "../../components/run/RunAccountPages";
 import { parquetGeneratorContribution } from "../generator/parquet";
 import { parquetFrontendModule } from "./parquet";
 import { parquetMetadataDecoders } from "./parquetCapabilityDecoders";
@@ -58,14 +58,19 @@ function renderFile(input: FormatFilePresentationInput) {
   return parquetFrontendModule.renderFile(input);
 }
 
-function renderRun({ page, query, tabId, offeredPageKeys, onNavigate }: PluginRunPresentation) {
-  const key = page.page === "plugin" ? page.key : page.page;
-  if (page.page === "plugin" && (!PARQUET_RUN_PAGES.some(item => item.key === key)
-    || !offeredPageKeys.includes(key))) {
+function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
+  const query = projectParquetLegacyResult(run.privateResult);
+  if (query.runId !== run.runId || query.sql !== run.sql || query.status !== run.status) {
+    throw new Error("Parquet Run page disagrees with its immutable envelope");
+  }
+  const key = page.key;
+  const offeredPageKeys = run.offeredRunPageKeys;
+  if (!PARQUET_RUN_PAGES.some(item => item.key === key)
+    || !offeredPageKeys.includes(key)) {
     throw new Error("The Parquet plugin did not admit this Run page");
   }
   const navigate = (route: Parameters<typeof onNavigate>[0]) => {
-    if (page.page === "plugin" && route.root === "run" && route.page !== "plugin") {
+    if (route.root === "run" && route.page !== "plugin") {
       if (offeredPageKeys.includes(route.page)) {
         onNavigate({ root: "run", page: "plugin", providerId: page.providerId, key: route.page });
       }
@@ -78,7 +83,6 @@ function renderRun({ page, query, tabId, offeredPageKeys, onNavigate }: PluginRu
       canNavigate={(target) => offeredPageKeys.includes(target)} />;
     case "plans": return <PlanPane query={query} height="fill" tabId={tabId} />;
     case "query-scan-account": return <QueryScanAccountPage query={query} />;
-    case "results": return <RunResultsPage query={query} />;
     case "arrow": return <ArrowAccountPage query={query} />;
     default: throw new Error("The Parquet plugin cannot render this Run page");
   }

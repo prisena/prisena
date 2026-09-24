@@ -4,13 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { renderPluginRunPage } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
 import type { FormatFilePresentationInput, FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
-import type { ParquetFileRoute } from "../src/types";
+import type { ParquetFileRoute, PluginRunSnapshot } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
 import { pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
 import { emptyMetadata } from "../src/workbench/workspaceReducer";
@@ -27,6 +28,33 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("a Run page renders the producer's private result without a shared QueryResult", () => {
+    const providerId = "prisena.plugin.private-run-test.v1";
+    const plugin = defineParquetPlugin({ ...full.declaration,
+      pluginId: "private-run-test", providerId, legacyDefault: false,
+    }, full.frontend, { ...full.contributions, query: {
+      ...full.contributions.query!,
+      pages: [{ key: "facts", label: () => "Facts", labelInQuickAccess: () => "Facts" }],
+      projectLegacyResult: () => { throw new Error("shared projection must not run"); },
+      render: ({ run }) => createElement("strong", null,
+        (run.privateResult as { answer: number }).answer),
+    } });
+    const run: PluginRunSnapshot = {
+      kind: "plugin", providerId, runId: "run-private", status: "completed",
+      durationMs: 3, sql: "SELECT 7", targetBinding: null,
+      privateResult: { answer: 7 }, offeredRunPageKeys: ["facts"],
+    };
+    const page = { root: "run" as const, page: "plugin" as const, providerId, key: "facts" };
+    expect(renderToStaticMarkup(renderPluginRunPage(run, page, "tab-private", () => {}, [plugin])))
+      .toBe("<strong>7</strong>");
+    expect(() => renderPluginRunPage(run, { ...page, providerId: "other" },
+      "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
+    expect(() => renderPluginRunPage(run, { ...page, key: "missing" },
+      "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
+    expect(() => renderPluginRunPage(run, page, "tab-private", () => {}, [full]))
+      .toThrow("no compiled producing plugin");
+  });
+
   test("the decoded Run admits one immutable subset of declared pages", () => {
     const query = full.contributions.query!;
     const result = { ...mockQueryResult, runId: "run-no-plan",

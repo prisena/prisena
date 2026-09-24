@@ -4,7 +4,7 @@ import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
 import type { ResultGrid } from "../../components/query/QueryViews";
-import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, QueryExecutionProgress, QueryResult, RunTargetBinding } from "../../types";
+import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, PluginRunRoute, PluginRunSnapshot, QueryExecutionProgress, QueryResult, RunTargetBinding } from "../../types";
 import type { InspectionNavigationLabels } from "../../components/workbench/inspectionNavigationModel";
 import type { FormatGeneratorContribution } from "../generator/types";
 import type { FormatFilePresentationInput, Translate } from "./types";
@@ -17,9 +17,8 @@ export const PLUGIN_CAPABILITY_NAMES = Object.freeze([
 export type PluginCapabilityName = typeof PLUGIN_CAPABILITY_NAMES[number];
 
 export interface PluginRunPresentation {
-  page: Extract<InspectionRoute, { root: "run" }>;
-  query: QueryResult | null;
-  offeredPageKeys: readonly string[];
+  page: PluginRunRoute;
+  run: PluginRunSnapshot;
   tabId: string;
   onNavigate(route: InspectionRoute): void;
 }
