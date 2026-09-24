@@ -3,7 +3,6 @@ import type { normalizeOverview, normalizeParquetPreview } from "../../api/decod
 import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
-import type { ResultGrid } from "../../components/query/QueryViews";
 import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, PluginRunRoute, PluginRunSnapshot, QueryExecutionProgress, QueryResult, RunTargetBinding } from "../../types";
 import type { InspectionNavigationLabels } from "../../components/workbench/inspectionNavigationModel";
 import type { FormatGeneratorContribution } from "../generator/types";
@@ -21,6 +20,19 @@ export interface PluginRunPresentation {
   run: PluginRunSnapshot;
   tabId: string;
   onNavigate(route: InspectionRoute): void;
+}
+
+export interface PluginRunResultPresentation {
+  run: PluginRunSnapshot;
+  sourceName: string;
+  tabId: string;
+  scrollTop: number;
+  onScrollTopChange(scrollTop: number): void;
+}
+
+export interface PluginRunResultView {
+  rail: ReactNode;
+  content: ReactNode;
 }
 
 export interface PluginRunPageDeclaration {
@@ -70,7 +82,7 @@ export interface ParquetPluginCapabilities {
     /** Temporary V1 presentation adapter; removed when private Run views migrate. */
     projectLegacyResult(result: unknown): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
-    renderResult: typeof ResultGrid;
+    renderResult(input: PluginRunResultPresentation): PluginRunResultView;
     renderLoading: ComponentType<{ progress: QueryExecutionProgress }>;
   };
   generate?: {

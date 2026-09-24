@@ -10,11 +10,12 @@ import { ParquetGenerationLoadingStatus } from "../../components/parquet/Parquet
 import { ResultGrid } from "../../components/query/QueryViews";
 import { PlanPane } from "../../components/plan/PlanPane";
 import { ArrowAccountPage, QueryScanAccountPage, RunSummaryPage } from "../../components/run/RunAccountPages";
+import { RunResultContextRail } from "../../components/run/RunResultContextRail";
 import { parquetGeneratorContribution } from "../generator/parquet";
 import { parquetFrontendModule } from "./parquet";
 import { parquetMetadataDecoders } from "./parquetCapabilityDecoders";
 import { decodeParquetQueryResult } from "./parquetQueryResult";
-import type { ParquetPluginCapabilities, PluginRunPresentation } from "./pluginCapabilities";
+import type { ParquetPluginCapabilities, PluginRunPresentation, PluginRunResultPresentation } from "./pluginCapabilities";
 import type { FormatFilePresentationInput, Translate } from "./types";
 import type { QueryResult } from "../../types";
 
@@ -58,11 +59,17 @@ function renderFile(input: FormatFilePresentationInput) {
   return parquetFrontendModule.renderFile(input);
 }
 
-function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
+function resultForRun(run: PluginRunPresentation["run"]): QueryResult {
   const query = projectParquetLegacyResult(run.privateResult);
-  if (query.runId !== run.runId || query.sql !== run.sql || query.status !== run.status) {
-    throw new Error("Parquet Run page disagrees with its immutable envelope");
+  if (query.runId !== run.runId || query.sql !== run.sql || query.status !== run.status
+    || query.durationMs !== run.durationMs) {
+    throw new Error("Parquet Run result disagrees with its immutable envelope");
   }
+  return query;
+}
+
+function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
+  const query = resultForRun(run);
   const key = page.key;
   const offeredPageKeys = run.offeredRunPageKeys;
   if (!PARQUET_RUN_PAGES.some(item => item.key === key)
@@ -88,6 +95,16 @@ function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
   }
 }
 
+function renderRunResult({ run, sourceName, tabId, scrollTop,
+  onScrollTopChange }: PluginRunResultPresentation) {
+  const query = resultForRun(run);
+  return {
+    rail: <RunResultContextRail sourceName={sourceName} query={query} />,
+    content: <ResultGrid key={`${tabId}:${run.runId}`} query={query} height="fill"
+      scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />,
+  };
+}
+
 export const parquetPluginCapabilities = Object.freeze({
   open: { decode: normalizeOverview, resultSchemaVersion: "prisena-parquet-open-result-v1",
     render: renderFile, renderLoading: ParquetOpenLoadingStatus },
@@ -97,7 +114,7 @@ export const parquetPluginCapabilities = Object.freeze({
   ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
     decode: decodeParquetQueryResult, projectLegacyResult: projectParquetLegacyResult,
     render: renderRun,
-    renderResult: ResultGrid, renderLoading: ParquetQueryLoadingStatus } } : {}),
+    renderResult: renderRunResult, renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
     decode: validateGenerationRequest, render: GenerationTabPage,
     renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,
