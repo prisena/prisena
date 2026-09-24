@@ -102,7 +102,7 @@ import {
 } from "./workspaceSelectors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
-import { readFilePageDetail } from "./pluginFileSlot";
+import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
 import { createParquetActionPublisher } from "./parquetActionPublisher";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
@@ -2122,11 +2122,12 @@ function createInspectionSessionIOCallbacks({
     const fileReference = addressedFileReference(route);
     const scopeKey = inspectionPreviewScopeKey(scope, fileReference);
     if (inspectionPreviewScopeKeyForRoute(route) !== scopeKey) return;
+    const retainedPreview = readFilePreview(tab);
     if (
-      tab.preview?.loading
-      && tab.preview.scopeKey === scopeKey
-      && tab.preview.offset === offset
-      && tab.preview.limit === INLINE_PREVIEW_PAGE_SIZE
+      retainedPreview?.loading
+      && retainedPreview.scopeKey === scopeKey
+      && retainedPreview.offset === offset
+      && retainedPreview.limit === INLINE_PREVIEW_PAGE_SIZE
     ) return;
     const admissionToken = ++nextPreviewAdmissionToken;
     previewAdmissionTokenByTab.set(tab, admissionToken);

@@ -283,6 +283,8 @@ describe("format frontend registry", () => {
 
     for (const fileState of [
       {},
+      { create: () => ({}), readPreview: () => null },
+      { create: () => ({}), transitionPreview: () => ({}) },
       { create: () => ({}), readPageDetail: () => null },
       { create: () => ({}), readPageDetail: "not-a-projector", withPageDetail: () => ({}) },
     ]) {

@@ -45,6 +45,28 @@ export function readFilePageDetail(tab: FileTab): InspectionPageDetailState | nu
     : tab.pageDetail;
 }
 
+export function readFilePreview(tab: FileTab): InspectionPreviewState | null {
+  const retained = retainedFileState(tab);
+  return retained?.contribution?.readPreview
+    ? retained.contribution.readPreview(retained.slot.value)
+    : tab.preview;
+}
+
+export function withFilePreview(
+  tab: FileTab,
+  preview: InspectionPreviewState | null,
+): FileTab {
+  const retained = retainedFileState(tab);
+  if (!retained?.contribution?.withPreview) {
+    return tab.preview === preview ? tab : { ...tab, preview };
+  }
+  const next = retained.contribution.withPreview(retained.slot.value, preview);
+  return next === retained.slot.value ? tab : {
+    ...tab,
+    pluginFileState: { ...retained.slot, value: next },
+  };
+}
+
 export function withFilePageDetail(
   tab: FileTab,
   pageDetail: InspectionPageDetailState | null,
@@ -79,9 +101,20 @@ export function transitionPluginPreview(
   tab: FileTab,
   action: unknown,
   busy: boolean,
-): { readonly next: InspectionPreviewState | null | undefined } | null {
-  const transition = retainedFileState(tab)?.contribution?.transitionPreview;
-  return transition
-    ? { next: transition(tab.preview, tab.route, action, busy) }
-    : null;
+): { readonly nextTab: FileTab | undefined } | null {
+  const retained = retainedFileState(tab);
+  const transition = retained?.contribution?.transitionPreview;
+  if (!retained || !transition) return null;
+  const next = transition(retained.slot.value, tab.route, action, busy);
+  return { nextTab: next === undefined ? undefined : next === retained.slot.value
+    ? tab : { ...tab, pluginFileState: { ...retained.slot, value: next } } };
+}
+
+export function discardPendingFileReadings(tab: FileTab): FileTab {
+  const detail = readFilePageDetail(tab);
+  const preview = readFilePreview(tab);
+  return withFilePreview(
+    withFilePageDetail(tab, detail?.loading ? null : detail),
+    preview?.loading ? null : preview,
+  );
 }

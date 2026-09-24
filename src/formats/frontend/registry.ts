@@ -95,6 +95,12 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null
         || typeof fileStateValue.create !== "function"
+        || (fileStateValue.readPreview === undefined)
+          !== (fileStateValue.withPreview === undefined)
+        || (fileStateValue.readPreview !== undefined
+          && typeof fileStateValue.readPreview !== "function")
+        || (fileStateValue.withPreview !== undefined
+          && typeof fileStateValue.withPreview !== "function")
         || (fileStateValue.readPageDetail === undefined)
           !== (fileStateValue.withPageDetail === undefined)
         || (fileStateValue.readPageDetail !== undefined
@@ -106,7 +112,9 @@ export function validateFormatFrontendRegistry(
             || fileStateValue.readPageDetail === undefined
             || fileStateValue.withPageDetail === undefined))
         || (fileStateValue.transitionPreview !== undefined
-          && typeof fileStateValue.transitionPreview !== "function")
+          && (typeof fileStateValue.transitionPreview !== "function"
+            || fileStateValue.readPreview === undefined
+            || fileStateValue.withPreview === undefined))
       ))
       || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
       || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
