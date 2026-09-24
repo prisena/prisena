@@ -74,6 +74,10 @@
 > producer-qualified, owner-held Session slot. The compiled plugin owns its
 > Revision/request transition and bounded filter retention; its local
 > checkpoint is [the Session-slot report](research/parquet-plugin-p04-session-slot-acceptance-20260924.md).
+> Structural Session readers now use one owner-side projection while their
+> existing legacy fields remain authoritative; see
+> [the P04 structural read seam](research/parquet-plugin-p04-structural-read-seam.md)
+> for the table-child boundary and next migration step.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

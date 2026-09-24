@@ -103,7 +103,7 @@ import {
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
 import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
-import { readSessionQuickLook } from "./pluginSessionSlot";
+import { readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
 import { createParquetActionPublisher } from "./parquetActionPublisher";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
@@ -1182,20 +1182,21 @@ function createInspectionSessionIOCallbacks({
     readSession: (sessionId) => {
       const session = scopedParquetSession(sessionId);
       if (!session) return null;
-      const pending = session.pendingMetadata;
+      const structure = readSessionStructure(session);
+      const pending = structure.pendingMetadata;
       return {
         overview: session.overview,
         metadata: {
-          parquetSubjectKey: session.metadata.parquetSubjectKey,
-          rowGroups: session.metadata.rowGroups,
-          columnChunks: session.metadata.columnChunks,
-          pages: session.metadata.pages,
+          parquetSubjectKey: structure.metadata.parquetSubjectKey,
+          rowGroups: structure.metadata.rowGroups,
+          columnChunks: structure.metadata.columnChunks,
+          pages: structure.metadata.pages,
         },
         pendingMetadata: pending?.kind === "rowGroups"
           || pending?.kind === "columnChunks"
           || pending?.kind === "pages" ? pending : null,
-        pendingOutlineColumn: session.pendingOutlineColumn,
-        pendingOutlinePage: session.pendingOutlinePage,
+        pendingOutlineColumn: structure.pendingOutlineColumn,
+        pendingOutlinePage: structure.pendingOutlinePage,
       };
     },
     readFileTab: (sessionId, tabId) => {
@@ -2114,7 +2115,7 @@ function createInspectionSessionIOCallbacks({
       !session
       || !sessionIsLive(session)
       || workspace.runningSessionId !== null
-      || session.pendingMetadata !== null
+      || readSessionStructure(session).pendingMetadata !== null
     ) return;
     const targetKind = session.overview.targetKind;
     const previewModule = route.root === "file"
@@ -2831,9 +2832,10 @@ function createInspectionSessionIOCallbacks({
         && paimonPage.within === null
       ) {
         const session = getSessionState(workspaceRef.current, sessionId);
+        const metadata = session ? readSessionStructure(session).metadata : null;
         if (
-          session?.metadata.parquetSubjectKey !== parquetSubjectKey(fileReference)
-          || session.metadata.rowGroups.length === 0
+          metadata?.parquetSubjectKey !== parquetSubjectKey(fileReference)
+          || metadata.rowGroups.length === 0
         ) {
           await loadRowGroupPage(sessionId, 0, fileReference);
         }
@@ -2850,8 +2852,9 @@ function createInspectionSessionIOCallbacks({
     if (!fileRoute || fileRoute.page === "overview" || fileRoute.page === "schema"
       || fileRoute.page === "schema-field" || fileRoute.page === "row-groups") {
       const held = getSessionState(workspaceRef.current, sessionId);
-      if (held?.metadata.parquetSubjectKey !== parquetSubjectKey(fileReference)
-        || held.metadata.rowGroups.length === 0) {
+      const metadata = held ? readSessionStructure(held).metadata : null;
+      if (metadata?.parquetSubjectKey !== parquetSubjectKey(fileReference)
+        || metadata.rowGroups.length === 0) {
         await loadRowGroupPage(sessionId, 0, fileReference);
       }
       return;
@@ -2870,8 +2873,9 @@ function createInspectionSessionIOCallbacks({
     const subjectKey = parquetSubjectKey(fileReference);
     const offset = Math.floor(fileRoute.rowGroup / structureWindowRows())
       * structureWindowRows();
-    const groupLoaded = session.metadata.parquetSubjectKey === subjectKey
-      && session.metadata.rowGroups.some(
+    let metadata = readSessionStructure(session).metadata;
+    const groupLoaded = metadata.parquetSubjectKey === subjectKey
+      && metadata.rowGroups.some(
         (group) => group.ordinal === fileRoute.rowGroup,
       );
     if (!groupLoaded) {
@@ -2880,7 +2884,7 @@ function createInspectionSessionIOCallbacks({
       session = getSessionState(workspaceRef.current, sessionId);
       if (
         !session
-        || !session.metadata.rowGroups.some(
+        || !readSessionStructure(session).metadata.rowGroups.some(
           (group) => group.ordinal === fileRoute.rowGroup,
         )
       ) return;
@@ -2890,8 +2894,9 @@ function createInspectionSessionIOCallbacks({
       || fileRoute.page === "page-stored-payload"
       ? fileRoute.column
       : null;
-    const loadedColumns = session.metadata.parquetSubjectKey === subjectKey
-      ? session.metadata.columnChunks[fileRoute.rowGroup]
+    metadata = readSessionStructure(session).metadata;
+    const loadedColumns = metadata.parquetSubjectKey === subjectKey
+      ? metadata.columnChunks[fileRoute.rowGroup]
       : undefined;
     const columnLoaded = requestedColumn === null
       ? Boolean(loadedColumns)
