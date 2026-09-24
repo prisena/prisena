@@ -104,6 +104,68 @@ test("disposing one owner aborts its frontend work without affecting another own
   expect(leaseB?.signal.aborted).toBe(true);
 });
 
+test("StrictMode effect cleanup revokes old work and a remount can mint fresh work", () => {
+  const state = opened();
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const beforeCleanup = lifetimes.acquireTab("session-a", "session-a");
+  expect(beforeCleanup?.current()).toBe(true);
+
+  lifetimes.deactivate();
+  expect(beforeCleanup?.signal.aborted).toBe(true);
+  expect(lifetimes.acquireTab("session-a", "session-a")).toBeNull();
+  lifetimes.activate();
+  const afterRemount = lifetimes.acquireTab("session-a", "session-a");
+  expect(afterRemount?.current()).toBe(true);
+  expect(beforeCleanup?.current()).toBe(false);
+
+  lifetimes.deactivate();
+  expect(afterRemount?.signal.aborted).toBe(true);
+  lifetimes.dispose();
+  lifetimes.activate();
+  expect(lifetimes.acquireTab("session-a", "session-a")).toBeNull();
+});
+
+test("owner cleanup drops an in-flight Preview and a new setup admits a fresh read", async () => {
+  let state = opened("session-a", { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const actions: string[] = [];
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    actions.push(action.type);
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  let releasePreview!: (value: ReturnType<typeof makeMockParquetPreview>) => void;
+  const heldPreview = new Promise<ReturnType<typeof makeMockParquetPreview>>(resolve => {
+    releasePreview = resolve;
+  });
+  const previewSpy = spyOn(inspectorApi, "previewParquetData")
+    .mockImplementation(async () => heldPreview);
+  try {
+    const stale = io.loadPreview("session-a", "session-a", { kind: "file" }, 0);
+    await Promise.resolve();
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    lifetimes.deactivate();
+    releasePreview(makeMockParquetPreview({ kind: "file" }, 0, 50));
+    await stale;
+    expect(actions).not.toContain("preview/loaded");
+
+    lifetimes.activate();
+    previewSpy.mockImplementation(async () => makeMockParquetPreview({ kind: "file" }, 50, 50));
+    await io.loadPreview("session-a", "session-a", { kind: "file" }, 50);
+    expect(actions).toContain("preview/loaded");
+  } finally {
+    previewSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
 test("a delayed Parquet Preview cannot publish after its exact Worker epoch is lost", async () => {
   const nativeProducer = { ...producer, entryReference: "worker-entry-test",
     epochReference: "worker-entry-test:1" };
