@@ -237,6 +237,8 @@ export interface FormatFrontendModule {
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"preview">;
   readPreview?(input: FormatPreviewReadInput): Promise<InspectionDataPreview>;
+  /** A complete plugin reads only through one Host-bound request, never a Session handle. */
+  readScopedPreview?(input: FormatScopedPreviewReadInput): Promise<InspectionDataPreview>;
   projectQuickLook?(
     route: FileRoute,
     capabilities: FormatCapabilities,
@@ -330,6 +332,11 @@ export interface FormatPreviewReadInput {
   readonly limit: number;
   /** Correlates diagnostics only; never authorizes a read or changes Preview semantics. */
   readonly diagnosticAttemptId?: string;
+}
+
+export interface FormatScopedPreviewReadInput extends Omit<FormatPreviewReadInput, "sessionId"> {
+  /** One pre-admitted, exact-Session native read; no arbitrary Session or source reference. */
+  readonly readRows: () => Promise<InspectionDataPreview>;
 }
 
 export interface FormatQuickLookProjection {

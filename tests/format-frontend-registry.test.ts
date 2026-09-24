@@ -132,7 +132,8 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").renderFile).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectData).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectPreview).toBeFunction();
-    expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").readScopedPreview).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").readPreview).toBeUndefined();
     expect(bundledFormatFrontendModule("parquetFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectPageIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectStreamIntrospect).toBeUndefined();
@@ -281,6 +282,7 @@ describe("format frontend registry", () => {
     for (const property of [
       "projectPreview",
       "readPreview",
+      "readScopedPreview",
       "projectQuickLook",
       "projectPageIntrospect",
       "projectStreamIntrospect",

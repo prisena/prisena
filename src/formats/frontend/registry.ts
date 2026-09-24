@@ -95,6 +95,7 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
       || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")
       || (moduleValue.readPreview !== undefined && typeof moduleValue.readPreview !== "function")
+      || (moduleValue.readScopedPreview !== undefined && typeof moduleValue.readScopedPreview !== "function")
       || (moduleValue.projectQuickLook !== undefined && typeof moduleValue.projectQuickLook !== "function")
       || (moduleValue.projectPageIntrospect !== undefined
         && typeof moduleValue.projectPageIntrospect !== "function")
@@ -156,7 +157,8 @@ export function validateFormatFrontendRegistry(
         "projectBreadcrumbs",
       ] as const;
       const groups = descriptorValue.capabilities as PluginCapabilityName[];
-      const missingDataRead = groups.includes("dataPreview") && typeof moduleValue.readPreview !== "function";
+      const missingDataRead = groups.includes("dataPreview")
+        && typeof moduleValue.readScopedPreview !== "function";
       const missingQueryPolicy = groups.includes("query")
         && (typeof moduleValue.defaultQuery !== "function"
           || typeof moduleValue.queryCompletionFields !== "function");
@@ -237,6 +239,7 @@ export function validateFormatFrontendRegistry(
       projectData: moduleValue.projectData as FormatFrontendModule["projectData"],
       projectPreview: moduleValue.projectPreview as FormatFrontendModule["projectPreview"],
       readPreview: moduleValue.readPreview as FormatFrontendModule["readPreview"],
+      readScopedPreview: moduleValue.readScopedPreview as FormatFrontendModule["readScopedPreview"],
       projectQuickLook: moduleValue.projectQuickLook as FormatFrontendModule["projectQuickLook"],
       projectPageIntrospect: moduleValue.projectPageIntrospect as FormatFrontendModule["projectPageIntrospect"],
       projectStreamIntrospect: moduleValue.projectStreamIntrospect as FormatFrontendModule["projectStreamIntrospect"],

@@ -3,6 +3,7 @@ import { inspectorApi } from "../src/api";
 import { makeMockParquetPreview, mockOverview, mockQueryResult } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
+import { parquetRoute } from "../src/workbench/inspectionRoute";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
@@ -151,6 +152,9 @@ test("owner cleanup drops an in-flight Preview and a new setup admits a fresh re
     const stale = io.loadPreview("session-a", "session-a", { kind: "file" }, 0);
     await Promise.resolve();
     expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(previewSpy).toHaveBeenCalledWith(
+      "session-a", { kind: "file" }, 0, 50, undefined, "preview-1",
+    );
     lifetimes.deactivate();
     releasePreview(makeMockParquetPreview({ kind: "file" }, 0, 50));
     await stale;
@@ -160,6 +164,42 @@ test("owner cleanup drops an in-flight Preview and a new setup admits a fresh re
     previewSpy.mockImplementation(async () => makeMockParquetPreview({ kind: "file" }, 50, 50));
     await io.loadPreview("session-a", "session-a", { kind: "file" }, 50);
     expect(actions).toContain("preview/loaded");
+  } finally {
+    previewSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
+test("a route change before the bound read refuses native I/O", async () => {
+  let state = opened("session-a", { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    if (action.type === "preview/started") {
+      state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
+        route: { root: "file", file: parquetRoute({ page: "schema" }) } });
+    }
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const previewSpy = spyOn(inspectorApi, "previewParquetData")
+    .mockImplementation(async () => makeMockParquetPreview({ kind: "file" }, 0, 50));
+  try {
+    await io.loadPreview("session-a", "session-a", { kind: "file" }, 0);
+    expect(previewSpy).not.toHaveBeenCalled();
+    expect(state.tabs["session-a"]?.kind).toBe("file");
+    const route = state.tabs["session-a"]?.kind === "file"
+      ? state.tabs["session-a"].route : null;
+    if (route?.root !== "file" || route.file.kind !== "parquetFile") {
+      throw new Error("Parquet File Tab did not retain its route");
+    }
+    expect(route.file.page.page).toBe("schema");
   } finally {
     previewSpy.mockRestore();
     lifetimes.dispose();

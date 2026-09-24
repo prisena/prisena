@@ -51,3 +51,23 @@ Its WKWebView opened the same wide Parquet fixture after StrictMode setup and
 showed native Preview rows 0–49; normal Quit returned exit code 0. The first
 unprivileged full-test/build attempt could not access macOS `time`/`sysctl` and
 CoreSimulatorService; rerunning with the required OS service access passed.
+
+The third slice changes the complete Parquet data Preview contribution to a
+single-use Host-bound read. Its plugin input has no Session handle or source
+reference; the Host captures the exact Session, scope, offset and attempt,
+checks the lease again when the read is invoked, and remains responsible for
+native transport and publication. The default Parquet frontend no longer
+imports the raw `inspectorApi` module, and P01's allowance for that import is
+removed. Development formats and table-owned child reads retain their legacy
+adapters. Structural metadata, page detail and Quick Look still need scoped
+contexts before P03 closes.
+
+This third candidate passed 1,986 frontend tests, typecheck, the production
+frontend build, plugin import/source-manifest checks, the default native
+development build and staged-package verification. Changing the checked
+Parquet frontend module changed its native/frontend contract digest, so both
+complete Parquet source declarations and generated catalogs were regenerated
+against the new digest. Application receipt:
+`b9480a7a629f7390b6d09166a854f122fec34a1aa7ea85a7c0a8f25b22f9f522`.
+WKWebView opened the 96,000-row fixture and read two actual Preview windows,
+rows 0–49 and 50–99, through the Worker; normal Quit returned exit code 0.
