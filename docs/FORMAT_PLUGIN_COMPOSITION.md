@@ -115,6 +115,9 @@
 > [The exact Parquet projection](research/parquet-plugin-p04-exact-projection-20260924.md)
 > also removes foreign legacy metadata from the runtime value delivered to a
 > complete plugin while preserving bounded projection identity.
+> [The Paimon-only package checkpoint](research/parquet-plugin-p04-paimon-without-standalone-20260924.md)
+> builds and verifies a development application with private Parquet child
+> Functions but without a standalone Parquet plugin.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
