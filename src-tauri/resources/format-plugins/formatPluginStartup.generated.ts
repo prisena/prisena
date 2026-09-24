@@ -214,6 +214,7 @@ export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze([
 ] as const);
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__: boolean;
 export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET__) ? [{
   "capabilities": [
@@ -236,6 +237,16 @@ export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
   "legacyDefault": false,
   "pluginId": "parquet-basic",
   "providerId": "prisena.plugin.parquet-basic.v1"
+}] : []),
+  ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__) ? [{
+  "capabilities": [
+    "open",
+    "query"
+  ],
+  "formatId": "parquet",
+  "legacyDefault": false,
+  "pluginId": "parquet-verifier",
+  "providerId": "prisena.plugin.parquet-verifier.v1"
 }] : []),
 ] as const);
 

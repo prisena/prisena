@@ -55,7 +55,7 @@ export function orderVirtualRows<T>({
   direction,
   hierarchy,
 }: {
-  rows: T[];
+  rows: readonly T[];
   rowKey(item: T, index: number): VirtualRowKey;
   sortValue?(item: T): VirtualSortValue;
   direction: VirtualSortDirection;

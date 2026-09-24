@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "id": "parquet-verifier",
+  "targetKind": "parquetFile",
+  "frontend": {
+    "entry": "src/formats/frontend/parquetVerifier.tsx",
+    "moduleExport": "parquetVerifierFrontendModule"
+  },
+  "native": {
+    "inspectionFeature": "format-parquet",
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
+      "factory": "ParquetVerifierAdapter"
+    },
+    "workerGroupId": "prisena.plugin.parquet-verifier.v1",
+    "queryFeature": "query"
+  },
+  "open": {
+    "order": 85,
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "hint": "app.parquetExtensions",
+    "picker": "file",
+    "apiMethod": "pickParquet",
+    "start": {
+      "label": "workspace.openFile",
+      "help": "workspace.openFileHelp"
+    }
+  },
+  "functions": [
+    "parquet.open",
+    "parquet.query",
+    "parquet.recognize"
+  ],
+  "formatId": "parquet",
+  "capabilities": [
+    "open",
+    "query"
+  ],
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v1",
+    "sha256": "5ae936e40bf694b10eedc9a0613224f9c8dc102186005dc596407d9914a84b7a"
+  },
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetVerifierCapabilities.tsx",
+    "moduleExport": "parquetVerifierCapabilities"
+  }
+}

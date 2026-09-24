@@ -89,6 +89,34 @@ const declaration1: ParquetPluginDeclaration = {
   "providerId": "prisena.plugin.parquet-basic.v1",
   "targetKind": "parquetFile"
 };
+import { parquetVerifierFrontendModule as frontend2 } from "./parquetVerifier";
+import { parquetVerifierCapabilities as capabilities2 } from "./parquetVerifierCapabilities";
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__: boolean;
+declare const __PRISENA_PLUGIN_QUERY_PARQUET_VERIFIER__: boolean;
+const QUERY_2 = typeof __PRISENA_PLUGIN_QUERY_PARQUET_VERIFIER__ === "undefined" ? BUILD_QUERY : __PRISENA_PLUGIN_QUERY_PARQUET_VERIFIER__;
+declare const __PRISENA_PLUGIN_GENERATE_PARQUET_VERIFIER__: boolean;
+const GENERATE_2 = typeof __PRISENA_PLUGIN_GENERATE_PARQUET_VERIFIER__ === "undefined" ? false : __PRISENA_PLUGIN_GENERATE_PARQUET_VERIFIER__;
+const selected2 = typeof __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__;
+const declaration2: ParquetPluginDeclaration = {
+  "capabilities": [
+    "open",
+    "query"
+  ],
+  "formatId": "parquet",
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v1",
+    "sha256": "5ae936e40bf694b10eedc9a0613224f9c8dc102186005dc596407d9914a84b7a"
+  },
+  "functionIds": [
+    "parquet.open",
+    "parquet.query",
+    "parquet.recognize"
+  ],
+  "legacyDefault": false,
+  "pluginId": "parquet-verifier",
+  "providerId": "prisena.plugin.parquet-verifier.v1",
+  "targetKind": "parquetFile"
+};
 export const BUNDLED_PARQUET_PLUGINS: readonly CompiledParquetPlugin[] = Object.freeze([
   ...(selected0 ? [defineParquetPlugin({ ...declaration0,
     functionIds: declaration0.functionIds.filter(id => (!id.endsWith(".query") || QUERY_0) && (!id.endsWith(".generate") || GENERATE_0)),
@@ -98,5 +126,9 @@ export const BUNDLED_PARQUET_PLUGINS: readonly CompiledParquetPlugin[] = Object.
     functionIds: declaration1.functionIds.filter(id => (!id.endsWith(".query") || QUERY_1) && (!id.endsWith(".generate") || GENERATE_1)),
     capabilities: declaration1.capabilities.filter(name => (name !== "query" || QUERY_1) && (name !== "generate" || GENERATE_1)),
   }, frontend1, { open: capabilities1.open })] : []),
+  ...(selected2 ? [defineParquetPlugin({ ...declaration2,
+    functionIds: declaration2.functionIds.filter(id => (!id.endsWith(".query") || QUERY_2) && (!id.endsWith(".generate") || GENERATE_2)),
+    capabilities: declaration2.capabilities.filter(name => (name !== "query" || QUERY_2) && (name !== "generate" || GENERATE_2)),
+  }, frontend2, { open: capabilities2.open, ...(QUERY_2 ? { query: capabilities2.query } : {}) })] : []),
 ]);
 

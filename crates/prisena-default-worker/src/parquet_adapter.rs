@@ -162,6 +162,165 @@ impl DefaultFormatAdapter for ParquetBasicAdapter {
     }
 }
 
+/** Non-shipping verifier: separate process and private Open/Query result profiles. */
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+pub(crate) struct ParquetVerifierAdapter {
+    inner: ParquetAdapter,
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+impl ParquetVerifierAdapter {
+    pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            inner: ParquetAdapter::new(admission),
+        }
+    }
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+impl DefaultFormatAdapter for ParquetVerifierAdapter {
+    fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
+        let mut contribution = parquet_contribution();
+        contribution.adapter_id = "adapter.parquet.verifier.v1".into();
+        for (function_id, profile_id) in [
+            ("parquet.open", "schema.parquet-verifier.open.v1.result"),
+            ("parquet.query", "schema.parquet-verifier.query.v1.result"),
+        ] {
+            let Some(operation) = contribution
+                .operations
+                .iter_mut()
+                .find(|declaration| declaration.operation.function_id == function_id)
+            else {
+                continue;
+            };
+            let replacement = profile(profile_id, PrivateProfileKind::ResultSchema);
+            let previous = std::mem::replace(
+                &mut operation.profiles.result_profile_id,
+                replacement.profile_id.clone(),
+            );
+            operation.operation.response_schema_sha256 = replacement.sha256.clone();
+            contribution
+                .profiles
+                .retain(|profile| profile.profile_id != previous);
+            contribution.profiles.push(replacement);
+        }
+        contribution
+    }
+
+    fn execute(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let operation = job.operation_key.clone();
+        if operation != "parquet.open.v1" && operation != "parquet.query.v1" {
+            return Err(AdapterFailure::new("unsupported", "verifier operation"));
+        }
+        let mut result = self.inner.execute(job, context)?;
+        let payload: serde_json::Value = serde_json::from_slice(&result.private_result)
+            .map_err(|_| AdapterFailure::new("privateResult", "verifier"))?;
+        if operation == "parquet.open.v1" {
+            let overview = payload
+                .get("overview")
+                .and_then(serde_json::Value::as_object)
+                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier overview"))?;
+            let field = |name: &str| {
+                overview
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier overview"))
+            };
+            result.private_result = encode(&serde_json::json!({
+                "schemaVersion": "prisena-parquet-verifier-open-result-v1",
+                "overview": {
+                    "verifierModel": "parquet-verifier-open-v1",
+                    "sessionId": field("sessionId")?,
+                    "sourceName": field("sourceName")?,
+                    "sourcePath": field("sourcePath")?,
+                    "sourceRevision": field("sourceRevision")?,
+                    "fileSize": field("fileSize")?,
+                    "modifiedAt": field("modifiedAt")?,
+                    "warnings": field("warnings")?,
+                },
+            }))?;
+            return Ok(result);
+        }
+        let execution = payload
+            .pointer("/output/execution")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier execution"))?;
+        let field = |name: &str| {
+            execution
+                .get(name)
+                .cloned()
+                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier execution"))
+        };
+        let columns = field("columns")?
+            .as_array()
+            .cloned()
+            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier fields"))?;
+        let fields = columns
+            .iter()
+            .map(|column| {
+                let name = column
+                    .get("name")
+                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier field name"))?;
+                let kind = column
+                    .get("type")
+                    .ok_or_else(|| AdapterFailure::new("privateResult", "verifier field type"))?;
+                Ok(serde_json::json!({ "label": name, "type": kind }))
+            })
+            .collect::<Result<Vec<_>, AdapterFailure>>()?;
+        let run_field = |name: &str| {
+            payload
+                .get(name)
+                .cloned()
+                .ok_or_else(|| AdapterFailure::new("privateResult", "verifier query"))
+        };
+        result.private_result = encode(&serde_json::json!({
+            "schemaVersion": "prisena-parquet-verifier-query-result-v1",
+            "runId": run_field("runId")?,
+            "sql": run_field("sql")?,
+            "targetRevision": run_field("targetRevision")?,
+            "result": {
+                "fields": fields,
+                "cells": field("rows")?,
+                "total": field("totalRows")?,
+            },
+        }))?;
+        let run = result
+            .query_run
+            .as_mut()
+            .ok_or_else(|| AdapterFailure::new("privateResult", "verifier Run envelope"))?;
+        run.result_coverage.result_payload_bytes = result.private_result.len() as u64;
+        run.result_coverage.retained_batch_summaries = 0;
+        run.result_coverage.retained_plan_artifacts = 0;
+        for evidence in &mut run.evidence {
+            evidence.availability = QueryEvidenceAvailabilityV1::NotRetained;
+            evidence.reason = Some("verifierProjection".into());
+        }
+        Ok(result)
+    }
+
+    fn project_retained(
+        &self,
+        _request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        Err(AdapterFailure::new(
+            "unsupported",
+            "verifier retained projection",
+        ))
+    }
+
+    fn release_session(&self, session_id: &str) {
+        self.inner.release_session(session_id);
+    }
+
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.inner.release_owner(owner);
+    }
+}
+
 #[derive(Clone)]
 struct ParquetSession {
     window_id: String,

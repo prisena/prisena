@@ -2,7 +2,8 @@
 #[cfg(any(
     not(prisena_plugin_selected),
     prisena_plugin = "parquet",
-    prisena_plugin = "parquet-basic"
+    prisena_plugin = "parquet-basic",
+    prisena_plugin = "parquet-verifier"
 ))]
 #[path = "parquet_adapter.rs"]
 pub(crate) mod implementation_0;
@@ -20,6 +21,10 @@ pub(crate) fn create(
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
         "parquet-basic" => Some(std::sync::Arc::new(
             implementation_0::ParquetBasicAdapter::new(admission),
+        )),
+        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+        "parquet-verifier" => Some(std::sync::Arc::new(
+            implementation_0::ParquetVerifierAdapter::new(admission),
         )),
         _ => None,
     }
@@ -42,6 +47,8 @@ pub(crate) fn functions(plugin_id: &str) -> Option<&'static [&'static str]> {
         ]),
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
         "parquet-basic" => Some(&["parquet.open", "parquet.recognize"]),
+        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+        "parquet-verifier" => Some(&["parquet.open", "parquet.query", "parquet.recognize"]),
         _ => None,
     }
 }
@@ -51,6 +58,8 @@ pub(crate) fn provider(plugin_id: &str) -> Option<&'static str> {
         "parquet" => Some("prisena.plugin.parquet.v1"),
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
         "parquet-basic" => Some("prisena.plugin.parquet-basic.v1"),
+        #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
+        "parquet-verifier" => Some("prisena.plugin.parquet-verifier.v1"),
         _ => None,
     }
 }
