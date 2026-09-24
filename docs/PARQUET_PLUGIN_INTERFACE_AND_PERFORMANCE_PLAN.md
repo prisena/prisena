@@ -3,10 +3,10 @@
 **Status:** Execution plan, 2026-09-23. [Map #422](https://github.com/prisena/prisena/issues/422)
 tracks the work. [P01 #423](https://github.com/prisena/prisena/issues/423)
 landed in [PR #424](https://github.com/prisena/prisena/pull/424).
-[P02 #425](https://github.com/prisena/prisena/issues/425) is in progress;
-its first WebView diagnostic slice is described in
-[diagnostics V1](research/plugin-performance-diagnostics-v1.md). Later
-work packages and their acceptance have not started. Starting baseline:
+[P02 #425](https://github.com/prisena/prisena/issues/425) has a completed
+[local acceptance record](research/parquet-plugin-p02-acceptance-20260924.md)
+and a [diagnostic contract](research/plugin-performance-diagnostics-v1.md).
+P03 and later work packages have not started. Starting baseline:
 `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
