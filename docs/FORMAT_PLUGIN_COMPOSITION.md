@@ -32,6 +32,8 @@
 > and its exact File Tab, with producer and epoch checks at each read.
 > Complete Parquet I/O receives a scoped port without a global Workspace
 > getter/dispatcher; the Host accepts only exact Session/Tab evidence actions.
+> Structure and Page Detail native reads also use that Host-bound port; the
+> complete structure module has no raw inspector API import.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

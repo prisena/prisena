@@ -137,3 +137,23 @@ In WKWebView, the wide fixture showed Row Groups 0–49/96, Column Chunks
 explicit Page #0 Introspect. A read-only `SELECT COUNT(*) AS row_count FROM
 data` produced an immutable Run with 96,000; normal Quit exited 0. This is
 focused development-build evidence, not the detached Editor or release gate.
+
+The seventh slice moves all four Parquet structural native reads from the
+complete frontend adapter to a Host-bound read port. The port checks live
+Session/producer identity, refuses a standalone File Reference, and requires
+the exact File Tab for Page Detail. Table-owned child reads still pass through
+their own Session and file-reference admission before native Host authority.
+The plugin module no longer imports `inspectorApi`, and P01's last raw
+`src/api/index.ts` allowance for it is removed. The remaining direct
+`dispatchFormatOperation` field on the complete module and detached Editor
+ingress still need their P03 review.
+
+The seventh candidate passed 1,995 frontend tests, typecheck, plugin import
+and source-manifest checks, the default native development build and
+staged-package verification. Application receipt:
+`159398172c7904e7703de82db0e3f04517a8eeb33be1859ebae4a23cf49c718d`.
+Native WKWebView opened the same wide fixture, loaded Row Groups 0–49/96,
+Column Chunks 0–49/128 and eight Pages in c023, then displayed 100/128
+bounded physical entries after explicit Page #0 Introspect. Normal Quit
+exited 0. Host-port tests also refused a different Session and File Tab before
+the raw native API was called.

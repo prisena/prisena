@@ -450,6 +450,7 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
   const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
     .mockResolvedValue({ status: "available", offset: 0, limit: structureWindowRows(),
       total: mockRowGroups.length, items: mockRowGroups.slice(0, 1) });
+  const detailSpy = spyOn(inspectorApi, "getParquetPageDetail");
   try {
     await io.loadRowGroupPage("session-a", 0);
     const port: unknown = received;
@@ -460,9 +461,16 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
     const scoped = port as ParquetScopedSessionIORuntime;
     expect(scoped.readSession("session-b")).toBeNull();
     expect(scoped.acquireParquetSessionLease("session-b")).toBeNull();
+    expect(() => scoped.readParquetRowGroups("session-b", 0, structureWindowRows()))
+      .toThrow("scope expired");
+    expect(() => scoped.readParquetPageDetail("session-a", "session-b", 0, 0, 0))
+      .toThrow("scope expired");
+    expect(rowGroupSpy).toHaveBeenCalledTimes(1);
+    expect(detailSpy).not.toHaveBeenCalled();
     expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
   } finally {
     rowGroupSpy.mockRestore();
+    detailSpy.mockRestore();
     lifetimes.dispose();
   }
 });

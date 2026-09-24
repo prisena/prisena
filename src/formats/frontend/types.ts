@@ -15,6 +15,8 @@ import type {
 } from "../../components/workbench/PaneNavigation";
 import type {
   AvroLevelActions,
+  BoundedPage,
+  ColumnChunkPage,
   DeltaLevelActions,
   FileOverview,
   FileRoute,
@@ -30,10 +32,13 @@ import type {
   InspectorData,
   OrcLevelActions,
   PaimonLevelActions,
+  ParquetPageDetail,
+  ParquetPagePage,
   ParquetLevelActions,
   QueryResult,
   QuickLookRequest,
   QuickLookState,
+  RowGroup,
   SectionKey,
   SharedInspectorActions,
   TargetKind,
@@ -382,6 +387,21 @@ export interface FormatSessionIORuntime {
   readonly dispatch: WorkspaceDispatch;
   /** Parquet actions pass through the owner Session/Tab/producer gate. */
   readonly publishParquet: (action: ParquetEvidenceAction) => boolean;
+  /** Native reads are admitted for the producing Session; Detail also binds its File Tab. */
+  readonly readParquetRowGroups: (
+    sessionId: string, offset: number, limit: number, fileReference?: string,
+  ) => Promise<BoundedPage<RowGroup>>;
+  readonly readParquetColumnChunks: (
+    sessionId: string, rowGroup: number, offset: number, limit: number, fileReference?: string,
+  ) => Promise<ColumnChunkPage>;
+  readonly readParquetPages: (
+    sessionId: string, rowGroup: number, column: number,
+    offset: number, limit: number, fileReference?: string,
+  ) => Promise<ParquetPagePage>;
+  readonly readParquetPageDetail: (
+    sessionId: string, tabId: string, rowGroup: number,
+    column: number, page: number, fileReference?: string,
+  ) => Promise<ParquetPageDetail>;
   readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: MetadataRequestCoordinator;
   readonly nextMetadataRequestId: () => string;
