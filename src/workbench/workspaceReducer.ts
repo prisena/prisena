@@ -57,7 +57,7 @@ import {
   withFilePageDetail,
   withFilePreview,
 } from "./pluginFileSlot";
-import { initialPluginRunRoute, pluginRunRouteIsAdmitted } from "./pluginRunRoute";
+import { offeredPluginRunPages, pluginRunRouteIsAdmitted } from "./pluginRunRoute";
 import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDetail";
 import {
   createPluginSessionSlot,
@@ -2662,8 +2662,11 @@ function navigateWorkspaceTab(
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {
-      if (requestedRoute.page === "plugin"
-        && !pluginRunRouteIsAdmitted(sourceTab.producer, requestedRoute)) return state;
+      if (sourceTab.offeredRunPageKeys !== null) {
+        if (requestedRoute.page !== "plugin"
+          || !pluginRunRouteIsAdmitted(sourceTab.producer, requestedRoute,
+            sourceTab.offeredRunPageKeys)) return state;
+      } else if (requestedRoute.page === "plugin") return state;
       return updateAndActivateTab(state, sourceTab.id, {
         ...sourceTab,
         route: requestedRoute,
@@ -2741,6 +2744,9 @@ function createRunTab(
     : findSessionPaneId(state, sessionId);
   if (!session || !paneId) return state;
 
+  const producer = session.overview.worker
+    ? Object.freeze({ ...session.overview.worker }) : null;
+  const offered = offeredPluginRunPages(producer, run);
   const tabId = `run-tab-${state.nextTabOrdinal}`;
   const tab: InspectionTabState = {
     id: tabId,
@@ -2749,11 +2755,11 @@ function createRunTab(
     quickLookHover: null,
     quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "run",
-    route: route ?? initialPluginRunRoute(session.overview.worker ?? null)
+    route: route ?? offered?.route
       ?? { root: "run", page: "summary" },
     run,
-    producer: session.overview.worker
-      ? Object.freeze({ ...session.overview.worker }) : null,
+    producer,
+    offeredRunPageKeys: offered?.keys ?? null,
     preview: null,
     pageDetail: null,
   };

@@ -538,7 +538,7 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
     route: { root: "file", file: parquetRoute({ page: "schema" }) } });
   state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "results" } });
+    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } });
   state = reduce(state, { type: "quick-look/hover", tabId: "session-a", key: "row:rowGroup:4" });
   expect(state.tabs["session-a"]?.kind).toBe("file");
   if (state.tabs["session-a"]?.kind === "file") {
@@ -549,7 +549,8 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   const runTab = state.tabs[run.id];
   expect(runTab?.kind).toBe("run");
   if (runTab?.kind === "run") {
-    expect(runTab.route).toEqual({ root: "run", page: "results" });
+    expect(runTab.route).toEqual({ root: "run", page: "plugin",
+      providerId: producer.workerGroupId, key: "plans" });
     expect(runTab.quickLookHover).toBeNull();
   }
   state = reduce(state, { type: "tab/close", tabId: "session-a" });
@@ -989,6 +990,26 @@ test("a Run Tab starts on its plugin page and refuses foreign or undeclared page
   if (navigated?.kind !== "run") throw new Error("Missing navigated Run Tab");
   expect(navigated.route).toEqual({ root: "run", page: "plugin",
     providerId: producer.workerGroupId, key: "plans" });
+});
+
+test("a Run without retained Plan or Arrow evidence offers only its Summary page", () => {
+  let state = opened();
+  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-bounded" } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    attemptId: "query-bounded", query: { ...mockQueryResult, runId: "job-bounded",
+      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
+      batches: [], totalBatches: 0 } });
+  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
+  if (!run) throw new Error("Missing bounded Run Tab");
+  expect(run.offeredRunPageKeys).toEqual(["summary"]);
+  expect(run.route).toEqual({ root: "run", page: "plugin",
+    providerId: producer.workerGroupId, key: "summary" });
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } }))
+    .toBe(state);
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+    route: { root: "run", page: "plans" } })).toBe(state);
 });
 
 test("a delayed Page Detail cannot publish into a closed File Tab", async () => {

@@ -131,6 +131,9 @@
 > [The P05 private-route checkpoint](research/parquet-plugin-p05-private-run-routes-20260925.md)
 > gives complete Query plugins bounded, producer-qualified Run page addresses;
 > the per-result evidence model remains P05 work.
+> [The P05 offered-page checkpoint](research/parquet-plugin-p05-offered-pages-20260925.md)
+> freezes the actual page subset with each Run and removes links to absent
+> Plan/Arrow evidence; the private result payload is still pending.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

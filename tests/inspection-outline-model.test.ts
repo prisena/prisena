@@ -614,6 +614,7 @@ describe("full Inspection Outline projection", () => {
         producer, route },
       route,
       runSnapshot: mockQueryResult,
+      runPages: ["summary", "plans", "query-scan-account", "arrow"],
       data: { ...base.data, query: mockQueryResult },
     };
     const rows = projectInspectionOutline(run, labels, new Set(["run"]));
@@ -624,6 +625,9 @@ describe("full Inspection Outline projection", () => {
     expect(rows[2]?.route).toEqual({ root: "run", page: "plugin",
       providerId: producer.workerGroupId, key: "plans" });
     expect(rows.some(row => row.id === "run:results")).toBe(false);
+    const summaryOnly = projectInspectionOutline({ ...run, runPages: ["summary"] },
+      labels, new Set(["run"]));
+    expect(summaryOnly.map(row => row.id)).toEqual(["run", "run:summary"]);
   });
 
   test("maps typed structural kinds to stable icons instead of coloring by depth", () => {

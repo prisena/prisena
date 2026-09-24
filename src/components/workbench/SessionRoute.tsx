@@ -269,7 +269,8 @@ function SessionRouteView({
     const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
     if (plugin) {
       if (!plugin.query) throw new Error("The Session plugin has no Run contribution");
-      return plugin.query.render({ page: route, query, tabId: session.tab.tabId, onNavigate });
+      return plugin.query.render({ page: route, query,
+        offeredPageKeys: session.runPages ?? [], tabId: session.tab.tabId, onNavigate });
     }
     if (route.page === "summary") {
       return <RunSummaryPage query={query} onNavigate={onNavigate} />;

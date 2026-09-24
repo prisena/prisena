@@ -924,7 +924,8 @@ function breadcrumbItems(
     const pages = formatCapabilities.frontendModule(session.data.targetKind)
       .pluginContributions?.query?.pages;
     if (producer && pages?.length && route.page === "plugin") {
-      const first = pages[0]!;
+      const first = pages.find(page => page.key === session.runPages?.[0]);
+      if (!first) throw new Error("The Run has no offered initial plugin page");
       const root: InspectionRoute = { root: "run", page: "plugin",
         providerId: producer.workerGroupId, key: first.key };
       const items: BreadcrumbItem[] = [{
@@ -932,7 +933,8 @@ function breadcrumbItems(
       }];
       if (route.key !== first.key) {
         const selected = pages.find(page => page.key === route.key);
-        if (!selected || route.providerId !== producer.workerGroupId) {
+        if (!selected || !session.runPages?.includes(route.key)
+          || route.providerId !== producer.workerGroupId) {
           throw new Error("The Run route has no producing plugin page");
         }
         items.push({ key: `plugin:${route.key}`,

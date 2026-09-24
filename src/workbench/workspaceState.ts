@@ -278,6 +278,8 @@ export type InspectionSessionTabState =
       run: QueryResult;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
+      /** Plugin-owned offered page keys frozen for this exact successful Run. */
+      offeredRunPageKeys: readonly string[] | null;
       preview: null;
       pageDetail: null;
     });

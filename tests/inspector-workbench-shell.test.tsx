@@ -15,6 +15,7 @@ import {
   mockRowGroups,
 } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
+import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
 import { idleGeneratorController } from "./generationFixtures";
 import {
   browserPaimonAccountPage,
@@ -1168,7 +1169,8 @@ describe("Inspector Workbench shell", () => {
 
     expect(metrics).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
     expect(metrics).toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
-    expect(metrics).toContain('aria-label="Open the Query Scan Account"');
+    expect(metrics).toContain("No Paimon scan");
+    expect(metrics).not.toContain('aria-label="Open the Query Scan Account"');
     expect(metrics).not.toContain("Results");
     // The strip carries exactly the four Overview readings, so a Results
     // destination cannot reappear as a fifth cell beside them.
@@ -3393,6 +3395,8 @@ function session(
     tab,
     route,
     runSnapshot: route.root === "run" ? query : null,
+    runPages: route.root === "run" && query
+      ? parquetPluginCapabilities.query?.offeredPages(query) ?? null : null,
     data: {
       quickLook: {},
       targetKind: "parquetFile",
