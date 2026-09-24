@@ -93,6 +93,8 @@ export function validateFormatFrontendRegistry(
       || !isManagedFormatTargetKind(descriptorValue.targetKind)
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
+      || (moduleValue.acceptPrivateFileRoute !== undefined
+        && typeof moduleValue.acceptPrivateFileRoute !== "function")
       || (moduleValue.sessionState !== undefined && (
         sessionStateValue === null
         || typeof sessionStateValue.create !== "function"

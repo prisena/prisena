@@ -3511,6 +3511,14 @@ export type ParquetFileRoute =
       parquetPage: number;
     };
 
+/** Only standalone Parquet Sessions admit a compiled plugin's private page. */
+export interface PluginParquetFileRoute {
+  page: "plugin";
+  providerId: string;
+  key: string;
+}
+export type StandaloneParquetFileRoute = ParquetFileRoute | PluginParquetFileRoute;
+
 /**
  * One Paimon Table Target's Overview, its revision-scoped metadata routes, and
  * the build-scoped capabilities peer. Partition and bucket are attributes of
@@ -3660,7 +3668,7 @@ export type HudiTableRoute={page:"overview"}|{page:"bound-instant"}|{page:"table
 
 
 export type FileRoute =
-  | { kind: "parquetFile"; page: ParquetFileRoute }
+  | { kind: "parquetFile"; page: StandaloneParquetFileRoute }
   | { kind: "orcFile"; page: OrcFileRoute }
   | { kind: "avroFile"; page: AvroFileRoute }
   | { kind: "csvFile"; page: CsvFileRoute }

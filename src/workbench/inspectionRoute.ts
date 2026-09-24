@@ -57,7 +57,8 @@ export function parquetRoute(page: ParquetFileRoute): FileRoute {
 
 /** The Parquet page inside a File Route, or null when the Route is Paimon-kind. */
 export function parquetRoutePage(route: FileRoute): ParquetFileRoute | null {
-  return route.kind === "parquetFile" ? route.page : null;
+  return route.kind === "parquetFile" && route.page.page !== "plugin"
+    ? route.page : null;
 }
 
 /** Wraps a Paimon page as a Paimon-kind File Route. */
@@ -581,7 +582,7 @@ export function addressedParquetPage(
   route: InspectionRoute,
 ): ParquetFileRoute | null {
   if (route.root !== "file") return null;
-  if (route.file.kind === "parquetFile") return route.file.page;
+  if (route.file.kind === "parquetFile") return parquetRoutePage(route.file);
   if (route.file.kind === "paimonTable") {
     return route.file.page.page === "data-file" ? route.file.page.within : null;
   }
@@ -1182,6 +1183,9 @@ export function inspectionRouteKey(route: InspectionRoute): string {
   }
   const csvPage = csvRoutePage(route.file);
   if (csvPage) return `file/${csvPage.page}`;
+  if (route.file.kind === "parquetFile" && route.file.page.page === "plugin") {
+    return `file/plugin/${encodeURIComponent(route.file.page.providerId)}/${encodeURIComponent(route.file.page.key)}`;
+  }
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return `file/${route.file.kind}`;
   return `file/${parquetPageKey(filePage)}`;
@@ -1197,6 +1201,15 @@ export function normalizeInspectionRoute(
   // artifact, so no reading of the overview can invalidate it (ADR-0109).
   if (route.root === "revision") return route;
   if (route.root === "run") return latestRun ? route : { root: "query" };
+  if (route.root === "file" && route.file.kind === "parquetFile"
+    && route.file.page.page === "plugin") {
+    const { providerId, key } = route.file.page;
+    return overview.targetKind === "parquetFile"
+      && overview.worker?.workerGroupId === providerId
+      && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(providerId)
+      && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(key)
+        ? route : { root: "file", file: overviewFileRoute(overview.targetKind) };
+  }
   // A Paimon Route is normalized against the table's own facts. Its nested
   // Parquet levels are validated when the data file is opened, not here, because
   // the counts that would validate them belong to the data file rather than to
@@ -1313,6 +1326,10 @@ export function routeForLatestRevision(
   sourceRoute: InspectionRoute,
   overview: FileOverview,
 ): InspectionRoute {
+  if (sourceRoute.root === "file" && sourceRoute.file.kind === "parquetFile"
+    && sourceRoute.file.page.page === "plugin") {
+    return { root: "file", file: overviewFileRoute(overview.targetKind) };
+  }
   // A manifest reference names a position in one snapshot's manifest set. The
   // next snapshot's manifests are different objects, so carrying the reference
   // across would show different evidence under the same Route. Landing on

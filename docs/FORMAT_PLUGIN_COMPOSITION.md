@@ -92,6 +92,10 @@
 > live beside those private windows. Other table formats keep their own
 > development adapter; see [the P04 request report](research/parquet-plugin-p04-structural-requests-20260924.md)
 > for local gates and remaining native checks.
+> One bounded, Provider-qualified standalone Parquet private File key now
+> permits a compiled plugin page without a new Host page variant; the
+> non-shipping Open-only adapter proves the route and renderer. See
+> [the P04 private-route report](research/parquet-plugin-p04-private-file-route-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

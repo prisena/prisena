@@ -129,6 +129,7 @@ export function inspectionOutlineRowVisual(
   if (route?.root === "file") {
     const target = route.file;
     if (target.kind === "parquetFile") {
+      if (target.page.page === "plugin") return { icon: "evidence", tone: "file" };
       return parquetOutlineVisual(target.page.page);
     }
     if (target.kind === "icebergTable") {

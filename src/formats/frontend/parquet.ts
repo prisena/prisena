@@ -96,6 +96,16 @@ function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
   }
 }
 
+function defaultParquetPage(route: FileRoute): ParquetFileRoute {
+  if (route.kind !== "parquetFile" || route.page.page === "plugin") {
+    throw new FormatFrontendError(
+      "routeTargetMismatch",
+      "The default Parquet frontend cannot claim another plugin's private File page",
+    );
+  }
+  return route.page;
+}
+
 export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
   descriptor: Object.freeze({
     targetKind: "parquetFile",
@@ -198,7 +208,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     }
     return freezeRouteProjection(
       "parquetFile",
-      projectedFunction(capabilities, requiredFunction(route.page)),
+      projectedFunction(capabilities, requiredFunction(defaultParquetPage(route))),
     );
   },
   renderFile(input: FormatFilePresentationInput) {
@@ -212,12 +222,13 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet presentation cannot render another format's File Route",
       );
     }
+    const page = defaultParquetPage(input.route);
     return createElement(ParquetFileRouteView, {
       tabId: input.session.tab.tabId,
       ui: input.session.ui,
       data: input.session.data,
       actions: input.session.actions,
-      page: input.route.page,
+      page,
       route: { root: "file", file: input.route },
       formatCapabilities: input.capabilities,
       tableScroll: input.tableScroll,
@@ -258,7 +269,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet Preview cannot project another format's File Route",
       );
     }
-    return projectParquetPreview(capabilities, route.page);
+    return projectParquetPreview(capabilities, defaultParquetPage(route));
   },
   readScopedPreview(input: FormatScopedPreviewReadInput) {
     if (input.route.kind !== "parquetFile" || input.scope.kind === "paimon") {
@@ -276,9 +287,10 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet Quick Look cannot project another format's File Route",
       );
     }
-    const subject = parquetQuickLookSubject(route.page);
+    const page = defaultParquetPage(route);
+    const subject = parquetQuickLookSubject(page);
     return Object.freeze({
-      action: projectParquetQuickLook(capabilities, route.page),
+      action: projectParquetQuickLook(capabilities, page),
       request: subject === null
         ? null
         : Object.freeze({ subject, detail: "folded" as const }),
@@ -291,14 +303,15 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet Page Introspect cannot project another format's File Route",
       );
     }
-    const page = route.page.page === "page-stored-payload"
+    const sourcePage = defaultParquetPage(route);
+    const page = sourcePage.page === "page-stored-payload"
       ? {
           page: "page" as const,
-          rowGroup: route.page.rowGroup,
-          column: route.page.column,
-          parquetPage: route.page.parquetPage,
+          rowGroup: sourcePage.rowGroup,
+          column: sourcePage.column,
+          parquetPage: sourcePage.parquetPage,
         }
-      : route.page;
+      : sourcePage;
     return projectParquetPageIntrospect(capabilities, page);
   },
   createScopedSessionIO: createParquetSessionIO,
@@ -323,7 +336,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         "Parquet route label cannot name another format's File Route",
       );
     }
-    return parquetLevelRouteLabel(route.page, t);
+    return parquetLevelRouteLabel(defaultParquetPage(route), t);
   },
   defaultQuery(overview: FileOverview) {
     if (overview.targetKind !== "parquetFile") {

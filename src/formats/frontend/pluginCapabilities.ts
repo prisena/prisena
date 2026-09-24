@@ -93,6 +93,14 @@ export function defineParquetPlugin(
     if (input.route.kind !== "parquetFile") {
       throw new Error("A Parquet plugin cannot render another format's File Route");
     }
+    if (input.route.page.page === "plugin") {
+      if (input.route.page.providerId !== declaration.providerId
+        || !frontend.acceptPrivateFileRoute?.(input.route.page.key)
+        || !frontend.renderFile) {
+        throw new Error("The Parquet plugin did not admit this private File Route");
+      }
+      return frontend.renderFile(input);
+    }
     const render = input.route.page.page === "overview"
       ? contributions.open.render
       : contributions.metadataPreview?.render;

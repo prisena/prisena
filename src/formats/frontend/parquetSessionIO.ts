@@ -471,6 +471,7 @@ export function createParquetSessionIO(
     ) return;
     if (tab.route.root !== "file") return;
     if (tab.route.file.kind === "parquetFile") {
+      if (tab.route.file.page.page === "plugin") return;
       const projected = projectParquetPageIntrospect(
         runtime.formatFunctions,
         tab.route.file.page,
