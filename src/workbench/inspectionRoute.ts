@@ -1157,7 +1157,9 @@ export function inspectionRouteKey(route: InspectionRoute): string {
   // whole subject here, so the key carries no coordinate to scope scroll or
   // busy state by (ADR-0109).
   if (route.root === "revision") return "revision";
-  if (route.root === "run") return `run/${route.page}`;
+  if (route.root === "run") return route.page === "plugin"
+    ? `run/plugin/${route.providerId}/${route.key}`
+    : `run/${route.page}`;
   const paimonPage = paimonRoutePage(route.file);
   if (paimonPage) return paimonRouteKey(paimonPage);
   const icebergPage = icebergRoutePage(route.file);

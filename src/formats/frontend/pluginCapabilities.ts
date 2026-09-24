@@ -4,9 +4,10 @@ import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
 import type { ResultGrid } from "../../components/query/QueryViews";
-import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, QueryExecutionProgress, QueryResult, RunRoutePage, RunTargetBinding } from "../../types";
+import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, QueryExecutionProgress, QueryResult, RunTargetBinding } from "../../types";
+import type { InspectionNavigationLabels } from "../../components/workbench/inspectionNavigationModel";
 import type { FormatGeneratorContribution } from "../generator/types";
-import type { FormatFilePresentationInput } from "./types";
+import type { FormatFilePresentationInput, Translate } from "./types";
 import type { FormatFrontendModule, FormatFunctionId } from "./types";
 import type { parquetMetadataDecoders } from "./parquetCapabilityDecoders";
 
@@ -16,10 +17,18 @@ export const PLUGIN_CAPABILITY_NAMES = Object.freeze([
 export type PluginCapabilityName = typeof PLUGIN_CAPABILITY_NAMES[number];
 
 export interface PluginRunPresentation {
-  page: RunRoutePage;
+  page: Extract<InspectionRoute, { root: "run" }>;
   query: QueryResult | null;
   tabId: string;
   onNavigate(route: InspectionRoute): void;
+}
+
+export interface PluginRunPageDeclaration {
+  /** Stable private key; the first page is the initial Run route. */
+  readonly key: string;
+  readonly label: (labels: InspectionNavigationLabels) => string;
+  readonly labelInQuickAccess: (t: Translate) => string;
+  readonly heightMode?: "flow" | "fill";
 }
 
 export interface PluginQueryDecodeContext {
@@ -54,6 +63,7 @@ export interface ParquetPluginCapabilities {
     renderLoading: ComponentType<{ scope: InspectionPreviewScope }>;
   };
   query?: {
+    readonly pages: readonly PluginRunPageDeclaration[];
     decode(payload: unknown, context: PluginQueryDecodeContext): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
     renderResult: typeof ResultGrid;
@@ -158,6 +168,16 @@ export function validatePluginCapabilities(
     if (name === "query" && (typeof implementation.query?.renderResult !== "function"
       || typeof implementation.query?.renderLoading !== "function")) {
       throw new Error("Plugin Query Tool or loading renderer is missing");
+    }
+    if (name === "query") {
+      const pages = implementation.query?.pages;
+      if (!Array.isArray(pages) || pages.length === 0 || pages.length > 16
+        || new Set(pages.map(page => page?.key)).size !== pages.length
+        || pages.some(page => !/^[a-z][a-z0-9-]{0,63}$/.test(page?.key)
+          || typeof page.label !== "function"
+          || typeof page.labelInQuickAccess !== "function")) {
+        throw new Error("Plugin Query Run pages are invalid");
+      }
     }
     if (name === "metadataPreview") {
       const decoders = implementation.metadataPreview?.decode;

@@ -601,6 +601,31 @@ describe("full Inspection Outline projection", () => {
     ]);
   });
 
+  test("a produced Run exposes only its plugin-qualified declared pages", () => {
+    const base = session();
+    const producer = { workerGroupId: "prisena.plugin.parquet.v1",
+      entryReference: "entry-a", epochReference: "entry-a:1" };
+    const route = { root: "run", page: "plugin", providerId: producer.workerGroupId,
+      key: "summary" } as const;
+    const run: InspectionSessionBinding = {
+      ...base,
+      producer,
+      tab: { ...base.tab, kind: "run", tabId: "run-tab", runId: mockQueryResult.runId,
+        producer, route },
+      route,
+      runSnapshot: mockQueryResult,
+      data: { ...base.data, query: mockQueryResult },
+    };
+    const rows = projectInspectionOutline(run, labels, new Set(["run"]));
+    expect(rows.map(row => row.id)).toEqual([
+      "run", "run:summary", "run:plans", "run:query-scan-account", "run:arrow",
+    ]);
+    expect(rows[1]?.route).toEqual(route);
+    expect(rows[2]?.route).toEqual({ root: "run", page: "plugin",
+      providerId: producer.workerGroupId, key: "plans" });
+    expect(rows.some(row => row.id === "run:results")).toBe(false);
+  });
+
   test("maps typed structural kinds to stable icons instead of coloring by depth", () => {
     const parquet = session();
     const rows = projectInspectionOutline(

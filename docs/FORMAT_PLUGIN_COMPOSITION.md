@@ -128,6 +128,9 @@
 > [The P05 Tab-snapshot report](research/parquet-plugin-p05-tab-snapshot-20260925.md)
 > moves Run page and Result Tool reads from Session data to the active Run Tab
 > without retaining a second copy of its result.
+> [The P05 private-route checkpoint](research/parquet-plugin-p05-private-run-routes-20260925.md)
+> gives complete Query plugins bounded, producer-qualified Run page addresses;
+> the per-result evidence model remains P05 work.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

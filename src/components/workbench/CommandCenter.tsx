@@ -15,6 +15,7 @@ import {
   bundledFormatFrontendModule,
   useFormatCapabilities,
 } from "../../formats/frontend";
+import { BUNDLED_PARQUET_PLUGINS } from "../../formats/frontend/plugins.generated";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import type {
@@ -706,10 +707,15 @@ const groupLabels: Record<CommandGroup, MessageKey> = {
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-function commandRouteLabel(route: InspectionRoute, t: Translate): string {
+export function commandRouteLabel(route: InspectionRoute, t: Translate): string {
   if (route.root === "query") return t("nav.query");
   if (route.root === "revision") return t("nav.revision");
   if (route.root === "run") {
+    if (route.page === "plugin") {
+      return BUNDLED_PARQUET_PLUGINS.find(plugin => plugin.declaration.providerId === route.providerId)
+        ?.contributions.query?.pages.find(page => page.key === route.key)
+        ?.labelInQuickAccess(t) ?? t("workspace.rootRun");
+    }
     if (route.page === "summary") return t("workspace.outlineRunSummary");
     if (route.page === "plans") return t("nav.plans");
     if (route.page === "query-scan-account") return t("nav.queryScanAccount");

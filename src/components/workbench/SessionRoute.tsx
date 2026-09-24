@@ -96,7 +96,12 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     workspaceActions,
   ]);
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
-  const heightMode = routeHeightMode(session.route);
+  const privatePage = session.route.root === "run" && session.route.page === "plugin"
+    ? session.route : null;
+  const heightMode = privatePage
+    ? formatCapabilities.frontendModule(session.data.targetKind).pluginContributions?.query?.pages
+      .find(page => page.key === privatePage.key)?.heightMode ?? "flow"
+    : routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
   const LoadingStatus = pendingQuery
     ? formatCapabilities.frontendModule(session.data.targetKind).pluginContributions?.query?.renderLoading
@@ -264,7 +269,7 @@ function SessionRouteView({
     const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
     if (plugin) {
       if (!plugin.query) throw new Error("The Session plugin has no Run contribution");
-      return plugin.query.render({ page: route.page, query, tabId: session.tab.tabId, onNavigate });
+      return plugin.query.render({ page: route, query, tabId: session.tab.tabId, onNavigate });
     }
     if (route.page === "summary") {
       return <RunSummaryPage query={query} onNavigate={onNavigate} />;

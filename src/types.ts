@@ -3722,6 +3722,14 @@ export type RunRoutePage =
   | "results"
   | "arrow";
 
+/** A complete plugin's own Run page; the host owns only producer-qualified addressing. */
+export interface PluginRunRoute {
+  root: "run";
+  page: "plugin";
+  providerId: string;
+  key: string;
+}
+
 export type InspectionRoute =
   | { root: "file"; file: FileRoute }
   /**
@@ -3734,7 +3742,8 @@ export type InspectionRoute =
    */
   | { root: "revision" }
   | { root: "query" }
-  | { root: "run"; page: RunRoutePage };
+  | { root: "run"; page: RunRoutePage }
+  | PluginRunRoute;
 
 export interface InspectionSessionReference {
   sessionId: string;

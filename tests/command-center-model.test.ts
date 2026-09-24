@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
+  commandRouteLabel,
   isCommandCenterShortcut,
   nextCommandCenterIndex,
 } from "../src/components/workbench/CommandCenter";
 import { nextStructuralNavigationIndex } from "../src/components/workbench/StructuralQuickNavigation";
 
 describe("bounded Command Center keyboard model", () => {
+  test("uses a plugin Run page label instead of treating it as Arrow", () => {
+    const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
+    expect(commandRouteLabel({ root: "run", page: "plugin",
+      providerId: "prisena.plugin.parquet.v1", key: "summary" }, t))
+      .toBe("workspace.outlineRunSummary");
+  });
+
   test("admits exactly the fixed macOS Quick Access shortcut", () => {
     expect(isCommandCenterShortcut({
       key: "p",
