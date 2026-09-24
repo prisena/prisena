@@ -1180,10 +1180,18 @@ function createInspectionSessionIOCallbacks({
     readSession: (sessionId) => {
       const session = scopedParquetSession(sessionId);
       if (!session) return null;
+      const pending = session.pendingMetadata;
       return {
         overview: session.overview,
-        metadata: session.metadata,
-        pendingMetadata: session.pendingMetadata,
+        metadata: {
+          parquetSubjectKey: session.metadata.parquetSubjectKey,
+          rowGroups: session.metadata.rowGroups,
+          columnChunks: session.metadata.columnChunks,
+          pages: session.metadata.pages,
+        },
+        pendingMetadata: pending?.kind === "rowGroups"
+          || pending?.kind === "columnChunks"
+          || pending?.kind === "pages" ? pending : null,
         pendingOutlineColumn: session.pendingOutlineColumn,
         pendingOutlinePage: session.pendingOutlinePage,
       };
@@ -1270,7 +1278,7 @@ function createInspectionSessionIOCallbacks({
       );
     },
   };
-  const parquetScopedRuntime: ParquetScopedSessionIORuntime = Object.freeze({
+  const parquetScopedRuntime = Object.freeze({
     readSession: formatIORuntime.readSession,
     readFileTab: formatIORuntime.readFileTab,
     publishParquet: formatIORuntime.publishParquet,
@@ -1294,7 +1302,7 @@ function createInspectionSessionIOCallbacks({
       ? formatIORuntime.admitPrivateFileReference(sessionId, fileReference) : Promise.resolve(false),
     admitNestedDetail: (sessionId, route) => scopedSessionId === sessionId
       ? formatIORuntime.admitNestedDetail(sessionId, route) : Promise.resolve(false),
-  });
+  } satisfies ParquetScopedSessionIORuntime);
   const selectedParquetModule = BUILD_FORMAT_PARQUET && targetKind === "parquetFile"
     ? formatFunctions.frontendModule("parquetFile") : null;
   const selectedParquetIO = selectedParquetModule?.createScopedSessionIO?.(parquetScopedRuntime);

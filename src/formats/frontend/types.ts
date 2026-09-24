@@ -48,9 +48,13 @@ import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
 import type {
   InspectionSessionMetadataState,
   InspectionSessionState,
-  InspectionSessionTabState,
   InspectorWorkspaceState,
 } from "../../workbench/workspaceState";
+import type {
+  ParquetEvidenceAction,
+  ParquetFileTabEvidenceSnapshot,
+  ParquetSessionEvidenceSnapshot,
+} from "./parquetEvidenceContract";
 import type {
   FormatFunctionId,
   ManagedFormatId,
@@ -361,27 +365,14 @@ export interface FrontendScopeLease {
   release(): void;
 }
 
-type ParquetEvidenceActionType =
-  | `metadata/${"row-groups" | "column-chunks" | "outline-column-chunks" | "pages" | "outline-pages"}-${"started" | "loaded" | "failed"}`
-  | `page-detail/${"started" | "loaded" | "failed"}`;
+export type { ParquetEvidenceAction } from "./parquetEvidenceContract";
 
-export type ParquetEvidenceAction = Extract<
-  Parameters<WorkspaceDispatch>[0], { type: ParquetEvidenceActionType }
->;
-
-export interface FormatSessionIORuntime {
-  readonly getWorkspace: () => InspectorWorkspaceState;
+/** Complete Parquet contributions see only the evidence used by their reader. */
+export interface ParquetScopedSessionIORuntime {
   /** Live, producer-checked Session evidence; never the Workspace collection. */
-  readonly readSession: (sessionId: string) => Readonly<Pick<
-    InspectionSessionState,
-    "overview" | "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
-  >> | null;
+  readonly readSession: (sessionId: string) => ParquetSessionEvidenceSnapshot | null;
   /** The exact File Tab of that Session, for Tab-owned Page Detail only. */
-  readonly readFileTab: (sessionId: string, tabId: string) => Readonly<Pick<
-    Extract<InspectionSessionTabState, { kind: "file" }>,
-    "kind" | "sessionId" | "route" | "pageDetail"
-  >> | null;
-  readonly dispatch: WorkspaceDispatch;
+  readonly readFileTab: (sessionId: string, tabId: string) => ParquetFileTabEvidenceSnapshot | null;
   /** Parquet actions pass through the owner Session/Tab/producer gate. */
   readonly publishParquet: (action: ParquetEvidenceAction) => boolean;
   /** Native reads are admitted for the producing Session; Detail also binds its File Tab. */
@@ -408,8 +399,6 @@ export interface FormatSessionIORuntime {
   readonly acquireParquetTabLease: (sessionId: string, tabId: string) => FrontendScopeLease | null;
   readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
   readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
-  /** Hydrate a table-owned Parquet member using its opaque File Reference. */
-  readonly ensurePrivateParquetRoute: (sessionId: string, route: InspectionRoute) => Promise<void>;
   readonly admitPrivateFileReference: (
     sessionId: string,
     fileReference: string | undefined,
@@ -420,9 +409,13 @@ export interface FormatSessionIORuntime {
   ) => Promise<boolean>;
 }
 
-export type ParquetScopedSessionIORuntime = Omit<
-  FormatSessionIORuntime, "getWorkspace" | "dispatch" | "ensurePrivateParquetRoute"
->;
+/** Development-format adapter; complete plugins never receive these global handles. */
+export interface FormatSessionIORuntime extends ParquetScopedSessionIORuntime {
+  readonly getWorkspace: () => InspectorWorkspaceState;
+  readonly dispatch: WorkspaceDispatch;
+  /** Hydrate a table-owned Parquet member using its opaque File Reference. */
+  readonly ensurePrivateParquetRoute: (sessionId: string, route: InspectionRoute) => Promise<void>;
+}
 
 export interface FormatSessionIOContribution {
   ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;
