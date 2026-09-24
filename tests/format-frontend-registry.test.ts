@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { dispatchFormatOperation } from "../src/api/formatOperation";
 import {
   ALL_FORMAT_FUNCTION_IDS,
   BUNDLED_FORMAT_FRONTEND_MODULES,
@@ -564,6 +565,7 @@ describe("format frontend registry", () => {
       projectRoute: FormatFrontendModule["projectRoute"],
     ): FormatFrontendModule => ({
       ...parquetFrontendModule,
+      dispatchOperation: dispatchFormatOperation,
       projectRoute,
     });
     const wrongTarget = createReducedFormatFrontendsForTest({

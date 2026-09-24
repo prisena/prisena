@@ -45,8 +45,8 @@ describe("Worker Job protocol primitives", () => {
     expect(failure.code).toBe("paimonManifestEntryLimitExceeded");
   });
 
-  test("each bundled format module owns the same bounded dispatch seam", () => {
-    expect(parquetFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);
+  test("complete plugins receive no raw operation transport while legacy modules retain theirs", () => {
+    expect(parquetFrontendModule.dispatchOperation).toBeUndefined();
     expect(paimonFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);
   });
 

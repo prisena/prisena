@@ -148,6 +148,13 @@ The plugin module no longer imports `inspectorApi`, and P01's last raw
 `dispatchFormatOperation` field on the complete module and detached Editor
 ingress still need their P03 review.
 
+The eighth candidate passed 1,995 frontend tests, typecheck, plugin import
+and source-manifest checks, default native development build and staged-package
+verification. Application receipt:
+`81f94e7c71a59ffc8878a005b505a5bf3aed5da1ed53c2d0d012b2752b87bd8e`.
+WKWebView registered the complete plugin, opened the same 96,000-row fixture,
+showed Row Groups 0–49/96 with its Worker ready, and exited normally.
+
 The seventh candidate passed 1,995 frontend tests, typecheck, plugin import
 and source-manifest checks, the default native development build and
 staged-package verification. Application receipt:
@@ -157,3 +164,11 @@ Column Chunks 0–49/128 and eight Pages in c023, then displayed 100/128
 bounded physical entries after explicit Page #0 Introspect. Normal Quit
 exited 0. Host-port tests also refused a different Session and File Tab before
 the raw native API was called.
+
+The eighth slice removes the unused `dispatchFormatOperation` field from
+complete Parquet modules. The registry rejects that field for complete
+plugins while preserving it on the seven development modules, and P01's last
+complete-module raw native import exception is removed. Standalone Parquet
+Open/Preview/Query/Generate still use their existing Host/Worker operations;
+the removed field was not a production caller. Detached Editor ingress and
+the public legacy `FormatSessionIORuntime` contract remain P03 follow-ups.

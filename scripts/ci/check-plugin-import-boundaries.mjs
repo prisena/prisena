@@ -64,9 +64,7 @@ const temporaryWorkspaceImports = new Map([
   ])],
   ['src/formats/frontend/parquet.ts', new Set(['src/workbench/workspaceState.ts'])],
 ]);
-const temporaryNativeApiImports = new Map([
-  ['src/formats/frontend/parquet.ts', new Set(['src/api/formatOperation.ts'])],
-]);
+const temporaryNativeApiImports = new Map();
 
 // The existing Open-only smoke and disposable asset probe deliberately alias
 // the default frontend. P06 replaces this with an independently modeled
