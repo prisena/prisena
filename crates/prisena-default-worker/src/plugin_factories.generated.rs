@@ -48,7 +48,12 @@ pub(crate) fn functions(plugin_id: &str) -> Option<&'static [&'static str]> {
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
         "parquet-basic" => Some(&["parquet.open", "parquet.recognize"]),
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
-        "parquet-verifier" => Some(&["parquet.open", "parquet.query", "parquet.recognize"]),
+        "parquet-verifier" => Some(&[
+            "parquet.generate",
+            "parquet.open",
+            "parquet.query",
+            "parquet.recognize",
+        ]),
         _ => None,
     }
 }

@@ -76,6 +76,10 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
         .supervisor
         .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1");
     assert_eq!(b_query.is_ok(), b_plugin == "parquet-verifier");
+    let b_generate = harness
+        .supervisor
+        .resolve_operation_for_provider(b.worker_group_id(), "parquet.generate.v1");
+    assert_eq!(b_generate.is_ok(), b_plugin == "parquet-verifier");
     let a_generate = harness
         .supervisor
         .resolve_operation_for_provider(a.worker_group_id(), "parquet.generate.v1")
@@ -175,7 +179,16 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
             "B cannot query A's Session"
         );
     }
-    generate_and_read_back(&window_b, &a_generate, &b, b_plugin == "parquet-verifier");
+    generate_and_read_back(
+        &window_b,
+        &a_generate,
+        &b,
+        "a",
+        b_plugin == "parquet-verifier",
+    );
+    if let Ok(b_generate) = b_generate {
+        generate_and_read_back(&window_b, &b_generate, &b, "b", true);
+    }
     assert!(
         window_b
             .project_retained(
@@ -477,6 +490,7 @@ fn generate_and_read_back(
     window: &Workbench,
     generator: &ValidatedOperationSelection,
     opener: &ValidatedOperationSelection,
+    suffix: &str,
     verifier_query: bool,
 ) {
     let parent = tempfile::tempdir().unwrap();
@@ -486,11 +500,11 @@ fn generate_and_read_back(
     let sequence = window
         .prepare_generation_qualified(
             generator,
-            "generation-conformance",
+            &format!("generation-conformance-{suffix}"),
             &SelectedGenerationDestination::Selected {
                 directory_id: directory.directory_id,
             },
-            "generated-parquet",
+            &format!("generated-parquet-{suffix}"),
             payload(br#"{"scaleFactor":"0.001","tables":["region"],"formats":["parquet"]}"#),
             job_policy(window),
         )
@@ -510,7 +524,14 @@ fn generate_and_read_back(
             }
         }
     };
-    window.fetch_result(&job_id).unwrap().unwrap();
+    let fetched = window.fetch_result(&job_id).unwrap().unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
+    if suffix == "b" {
+        assert_eq!(
+            private["schemaVersion"],
+            "prisena-parquet-verifier-generation-result-v1"
+        );
+    }
     let published = window
         .accept_decoded_result(&job_id, reference)
         .unwrap()
@@ -524,15 +545,15 @@ fn generate_and_read_back(
         .unwrap();
     assert!(resolved.path.metadata().unwrap().len() > 0);
 
-    let open_id = "open-generated-conformance";
+    let open_id = format!("open-generated-conformance-{suffix}");
     window
-        .accept_published_output_source_qualified(opener, open_id, &output.output_reference)
+        .accept_published_output_source_qualified(opener, &open_id, &output.output_reference)
         .unwrap();
     let submitted = window
         .submit_job(
             "parquet.open.v1",
             &FormatJobTarget::Opening {
-                open_request_id: open_id.into(),
+                open_request_id: open_id,
             },
             payload(b"{}"),
             job_policy(window),

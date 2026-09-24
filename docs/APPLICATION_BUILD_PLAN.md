@@ -26,11 +26,11 @@ the Parquet reader and current presentation library, with only Open exposed.
 It is not a new supported format or an independently accepted renderer.
 
 `build-configs/parquet-verifier-development.json` selects the full plugin and
-the non-shipping `parquet-verifier` Open/Query contribution. The verifier has
+the non-shipping `parquet-verifier` Open/Query/Generate contribution. The verifier has
 its own minimum Open schema, frontend state and routes, and private Summary/Rows
 result without Plans or Arrow. Its Worker package and process are distinct;
-it reuses the audited Parquet reader and DataFusion execution mechanics inside
-its own adapter. The default product selection remains unchanged. This staged
+its adapter owns local-file Sessions and uses the audited Parquet leaf reader,
+DataFusion and Parquet writer. The default product selection remains unchanged. This staged
 package is a P06 interface proof; the full native conformance gate is separate.
 
 The explicit conformance lane checks the private frontend interface and native
@@ -43,12 +43,17 @@ bun run plugin-conformance
 
 The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. It
 opens the tracked 6,000-row fixture under distinct Window owners, observes
-different PIDs/process groups, and checks Open-only versus verifier Query
-capabilities. A generates a new Parquet output in a test-owned temporary tree;
-B opens it, and verifier B also queries its five rows. The test kills only its
+different PIDs/process groups, and checks Open-only versus verifier Query and
+Generate capabilities. A generates a new Parquet output in a test-owned temporary
+tree; B opens it, and verifier B also queries its five rows and separately
+generates, opens and queries its own output. The test kills only its
 own A process, confirms B still serves, retries A without replay and verifies
 complete process reaping. It does not substitute for WKWebView interaction,
 performance or release acceptance.
+The final prepared profile selects the full Parquet reader with Preview but no
+public Query or Generate; its operation catalog and replacement of unselected
+packages are checked. Together with the Open-only, verifier and full profiles,
+these are representative real packages for the 16 capability declarations.
 
 > **Next composition design:**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
-import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities,
+  type ParquetPluginCapabilities, type PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
 import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
@@ -28,6 +29,38 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("all 16 Open plus optional-capability declarations have one exact implementation", () => {
+    const optional = ["metadataPreview", "dataPreview", "query", "generate"] as const;
+    for (let mask = 0; mask < 16; mask += 1) {
+      const names: PluginCapabilityName[] = ["open"];
+      const implementations: ParquetPluginCapabilities = { open: full.contributions.open };
+      for (let index = 0; index < optional.length; index += 1) {
+        if (!(mask & (1 << index))) continue;
+        const name = optional[index]!;
+        names.push(name);
+        Object.assign(implementations, { [name]: full.contributions[name] });
+      }
+      validatePluginCapabilities(names, implementations);
+      const plugin = defineParquetPlugin({ ...full.declaration,
+        pluginId: `capability-mask-${mask}`,
+        providerId: `prisena.plugin.capability-mask-${mask}.v1`,
+        legacyDefault: false, capabilities: names,
+        functionIds: full.declaration.functionIds.filter(id =>
+          (names.includes("query") || id !== "parquet.query")
+          && (names.includes("generate") || id !== "parquet.generate")),
+      }, full.frontend, implementations);
+      expect(plugin.frontend.descriptor.capabilities).toEqual(names);
+      expect(Boolean(plugin.contributions.query)).toBe(Boolean(mask & 4));
+      expect(Boolean(plugin.contributions.generate)).toBe(Boolean(mask & 8));
+      const missing = optional.find(name => !names.includes(name));
+      if (missing) {
+        expect(() => validatePluginCapabilities(names,
+          { ...implementations, [missing]: full.contributions[missing] }))
+          .toThrow("no matching implementation");
+      }
+    }
+  });
+
   test("a Run page renders the producer's private result without a shared QueryResult", () => {
     const providerId = "prisena.plugin.private-run-test.v1";
     const plugin = defineParquetPlugin({ ...full.declaration,

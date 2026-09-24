@@ -13,7 +13,8 @@
       "factory": "ParquetVerifierAdapter"
     },
     "workerGroupId": "prisena.plugin.parquet-verifier.v1",
-    "queryFeature": "query"
+    "queryFeature": "query",
+    "generateFeature": "generate-parquet"
   },
   "open": {
     "order": 85,
@@ -28,6 +29,7 @@
     }
   },
   "functions": [
+    "parquet.generate",
     "parquet.open",
     "parquet.query",
     "parquet.recognize"
@@ -35,7 +37,8 @@
   "formatId": "parquet",
   "capabilities": [
     "open",
-    "query"
+    "query",
+    "generate"
   ],
   "frontendProfile": {
     "profileId": "frontend.parquet.v1",
@@ -44,5 +47,9 @@
   "frontendCapabilities": {
     "entry": "src/formats/frontend/parquetVerifierCapabilities.tsx",
     "moduleExport": "parquetVerifierCapabilities"
+  },
+  "generator": {
+    "entry": "src/formats/generator/parquet.ts",
+    "moduleExport": "parquetGeneratorContribution"
   }
 }

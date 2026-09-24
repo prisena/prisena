@@ -1,6 +1,10 @@
 import { normalizeOverview } from "../../api/decode";
+import { BUILD_GENERATE_PARQUET } from "../../buildSelection";
+import { validateGenerationRequest } from "../../api/generatorDecode";
+import { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import { VirtualTable, type VirtualColumn } from "../../components/table/VirtualTable";
 import type { ParquetMinimumOverview, PluginRunSnapshot } from "../../types";
+import { parquetGeneratorContribution } from "../generator/parquet";
 import { parquetVerifierFrontendModule, PARQUET_VERIFIER_PROVIDER_ID } from "./parquetVerifier";
 import type { ParquetPluginCapabilities, PluginQueryDecodeContext,
   PluginRunPresentation, PluginRunResultPresentation } from "./pluginCapabilities";
@@ -164,6 +168,10 @@ function VerifierQueryLoading() {
   return <p role="status" className="parquet-verifier-loading">Running verifier query…</p>;
 }
 
+function VerifierGenerationLoading() {
+  return <p role="status" className="parquet-verifier-loading">Generating verifier Parquet…</p>;
+}
+
 export const parquetVerifierCapabilities = Object.freeze({
   open: {
     decode: decodeOpen,
@@ -186,4 +194,10 @@ export const parquetVerifierCapabilities = Object.freeze({
       value: { kind: "count", value: verifierResult(run).total } }],
     renderLoading: VerifierQueryLoading,
   },
+  ...(BUILD_GENERATE_PARQUET ? { generate: {
+    decode: validateGenerationRequest,
+    render: GenerationTabPage,
+    renderLoading: VerifierGenerationLoading,
+    options: parquetGeneratorContribution,
+  } } : {}),
 } satisfies ParquetPluginCapabilities);
