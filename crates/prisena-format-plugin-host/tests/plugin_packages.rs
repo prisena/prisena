@@ -1,6 +1,7 @@
 //! Real compiled Parquet packages, separate from the synthetic protocol peers.
-//! Prepare build-configs/parquet-plugins-development.json, then explicitly run
-//! this ignored test with PRISENA_PLUGIN_TEST_ROOT naming its platform root.
+//! Prepare either two-plugin development config, then explicitly run this
+//! ignored test with PRISENA_PLUGIN_TEST_ROOT naming its platform root and
+//! PRISENA_PLUGIN_TEST_B set to parquet-basic or parquet-verifier.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -9,11 +10,12 @@ use std::time::{Duration, Instant};
 
 use prisena_core::{
     FormatJobTarget, FormatWorkerRegistry, HostSessionAttachment, LocalSourceSelection,
-    PrivateFormatPayload, ProcessWorkbenchRuntime, Workbench,
+    PrivateFormatPayload, ProcessWorkbenchRuntime, SelectedGenerationDestination, Workbench,
 };
 use prisena_format_plugin_host::contract::{
     FormatCapabilityDirectoryV1, PlatformIdentity, WorkerAvailabilityStatusV1, WorkerJobSettingsV1,
-    WorkerOpenReadPolicyV1, WorkerRecoveryStateV1, grpc_wire::JobState,
+    WorkerOpenReadPolicyV1, WorkerRecoveryStateV1,
+    grpc_wire::{AckDisposition, JobState},
 };
 use prisena_format_plugin_host::{
     ExplicitInventoryProvider, FormatCapabilitySupervisor, FrozenHostJobPolicy, HostCatalog,
@@ -36,6 +38,13 @@ impl Drop for Harness {
 #[ignore = "requires an explicitly prepared two-plugin native package tree"]
 fn compiled_parquet_packages_share_only_their_own_process_and_recover_independently() {
     let root = std::env::var_os("PRISENA_PLUGIN_TEST_ROOT").expect("prepared platform root");
+    let b_plugin =
+        std::env::var("PRISENA_PLUGIN_TEST_B").unwrap_or_else(|_| "parquet-basic".into());
+    let b_provider = match b_plugin.as_str() {
+        "parquet-basic" => "prisena.plugin.parquet-basic.v1",
+        "parquet-verifier" => "prisena.plugin.parquet-verifier.v1",
+        _ => panic!("unknown verification plugin"),
+    };
     let platform = PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
@@ -61,14 +70,16 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
         .unwrap();
     let b = harness
         .supervisor
-        .resolve_operation_for_provider("prisena.plugin.parquet-basic.v1", "parquet.open.v1")
+        .resolve_operation_for_provider(b_provider, "parquet.open.v1")
         .unwrap();
-    assert!(
-        harness
-            .supervisor
-            .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1")
-            .is_err()
-    );
+    let b_query = harness
+        .supervisor
+        .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1");
+    assert_eq!(b_query.is_ok(), b_plugin == "parquet-verifier");
+    let a_generate = harness
+        .supervisor
+        .resolve_operation_for_provider(a.worker_group_id(), "parquet.generate.v1")
+        .unwrap();
     assert!(harness.supervisor.ready_connections().is_empty());
     assert!(worker_pids().is_empty());
     harness.supervisor.start();
@@ -148,6 +159,23 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     }
     let session_b = open(&window_b, &b, "open-b");
     assert_eq!(session_b.worker.worker_group_id, b.worker_group_id());
+    if b_plugin == "parquet-verifier" {
+        query_verifier(&window_b, &session_b, "6000");
+        cancel_query_race(&window_b, &session_b);
+        query_verifier(&window_b, &session_b, "6000");
+        assert!(
+            window_b
+                .submit_session_query(
+                    "parquet.query",
+                    &session_peer.session_handle,
+                    payload(br#"{"sql":"select count(*) from data"}"#),
+                    job_policy(&window_b),
+                )
+                .is_err(),
+            "B cannot query A's Session"
+        );
+    }
+    generate_and_read_back(&window_b, &a_generate, &b, b_plugin == "parquet-verifier");
     assert!(
         window_b
             .project_retained(
@@ -191,6 +219,9 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
             .epoch_reference,
         ready_b.epoch_reference
     );
+    if b_plugin == "parquet-verifier" {
+        query_verifier(&window_b, &session_b, "6000");
+    }
     assert!(
         window_peer
             .project_retained(
@@ -304,9 +335,17 @@ fn open(
         )
         .unwrap();
     let job_id = submitted.job_id.unwrap();
+    finish_open(window, selected, &job_id)
+}
+
+fn finish_open(
+    window: &Workbench,
+    selected: &ValidatedOperationSelection,
+    job_id: &str,
+) -> HostSessionAttachment {
     let deadline = Instant::now() + Duration::from_secs(30);
     let receipt = loop {
-        let snapshot = window.poll_job(&job_id).unwrap().unwrap();
+        let snapshot = window.poll_job(job_id).unwrap().unwrap();
         match JobState::try_from(snapshot.state).unwrap() {
             JobState::Succeeded => break snapshot.result.unwrap(),
             JobState::Failed | JobState::Canceled => panic!("Open failed: {:?}", snapshot.failure),
@@ -316,14 +355,193 @@ fn open(
             }
         }
     };
-    let result = window.fetch_result(&job_id).unwrap().unwrap();
+    let result = window.fetch_result(job_id).unwrap().unwrap();
     let result: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
-    assert_eq!(result["overview"]["rowCount"], 6000);
+    match selected.worker_group_id() {
+        "prisena.plugin.parquet.v1" => assert_eq!(result["overview"]["rowCount"], 6000),
+        "prisena.plugin.parquet-basic.v1" => {
+            assert_eq!(
+                result["schemaVersion"],
+                "prisena-parquet-basic-open-result-v1"
+            );
+            assert!(result["overview"].get("rowCount").is_none());
+        }
+        "prisena.plugin.parquet-verifier.v1" => {
+            assert_eq!(
+                result["schemaVersion"],
+                "prisena-parquet-verifier-open-result-v1"
+            );
+            assert_eq!(
+                result["overview"]["verifierModel"],
+                "parquet-verifier-open-v1"
+            );
+            assert!(result["overview"].get("rowCount").is_none());
+        }
+        _ => panic!("unknown package producer"),
+    }
     window
-        .accept_decoded_result(&job_id, receipt)
+        .accept_decoded_result(job_id, receipt)
         .unwrap()
         .attachment
         .unwrap()
+}
+
+fn job_policy(window: &Workbench) -> FrozenHostJobPolicy {
+    FrozenHostJobPolicy::new(
+        window
+            .process_worker_registry()
+            .worker_policy_status()
+            .unwrap()
+            .committed_revision,
+        WorkerJobSettingsV1::default(),
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap()
+}
+
+fn query_verifier(window: &Workbench, session: &HostSessionAttachment, expected_count: &str) {
+    let submitted = window
+        .submit_session_query(
+            "parquet.query",
+            &session.session_handle,
+            payload(br#"{"sql":"select count(*) as total from data"}"#),
+            job_policy(window),
+        )
+        .unwrap();
+    let job_id = submitted.job_id.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let receipt = loop {
+        let snapshot = window.poll_job(&job_id).unwrap().unwrap();
+        match JobState::try_from(snapshot.state).unwrap() {
+            JobState::Succeeded => break snapshot.result.unwrap(),
+            JobState::Failed | JobState::Canceled => {
+                panic!("Verifier Query failed: {:?}", snapshot.failure)
+            }
+            _ => {
+                assert!(Instant::now() < deadline, "Verifier Query timed out");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+    assert!(receipt.query_run_envelope_json.is_some());
+    let result = window.fetch_result(&job_id).unwrap().unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
+    assert_eq!(
+        private["schemaVersion"],
+        "prisena-parquet-verifier-query-result-v1"
+    );
+    assert_eq!(private["result"]["total"], 1);
+    assert_eq!(private["result"]["cells"][0][0], expected_count);
+    assert!(private.get("output").is_none());
+    window.accept_decoded_result(&job_id, receipt).unwrap();
+}
+
+fn cancel_query_race(window: &Workbench, session: &HostSessionAttachment) {
+    let sequence = window
+        .prepare_session_query(
+            "parquet.query",
+            &session.session_handle,
+            payload(br#"{"sql":"select count(*) as total from data"}"#),
+            job_policy(window),
+        )
+        .unwrap();
+    let job_id = window.submit_prepared(sequence).unwrap().job_id.unwrap();
+    let disposition = window.cancel_job(&job_id).unwrap();
+    assert!(matches!(
+        disposition,
+        AckDisposition::Fenced | AckDisposition::Accepted | AckDisposition::AlreadyApplied
+    ));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let snapshot = window.poll_job(&job_id).unwrap().unwrap();
+        match JobState::try_from(snapshot.state).unwrap() {
+            JobState::Canceled => break,
+            JobState::Succeeded => {
+                let reference = snapshot.result.unwrap();
+                window.fetch_result(&job_id).unwrap().unwrap();
+                window.accept_decoded_result(&job_id, reference).unwrap();
+                break;
+            }
+            JobState::Failed => {
+                panic!("Canceled Query failed unexpectedly: {:?}", snapshot.failure)
+            }
+            _ => {
+                assert!(Instant::now() < deadline, "Query cancel did not settle");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+fn generate_and_read_back(
+    window: &Workbench,
+    generator: &ValidatedOperationSelection,
+    opener: &ValidatedOperationSelection,
+    verifier_query: bool,
+) {
+    let parent = tempfile::tempdir().unwrap();
+    let directory = window
+        .select_generation_directory(parent.path().to_path_buf())
+        .unwrap();
+    let sequence = window
+        .prepare_generation_qualified(
+            generator,
+            "generation-conformance",
+            &SelectedGenerationDestination::Selected {
+                directory_id: directory.directory_id,
+            },
+            "generated-parquet",
+            payload(br#"{"scaleFactor":"0.001","tables":["region"],"formats":["parquet"]}"#),
+            job_policy(window),
+        )
+        .unwrap();
+    let job_id = window.submit_prepared(sequence).unwrap().job_id.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let reference = loop {
+        let snapshot = window.poll_job(&job_id).unwrap().unwrap();
+        match JobState::try_from(snapshot.state).unwrap() {
+            JobState::Succeeded => break snapshot.result.unwrap(),
+            JobState::Failed | JobState::Canceled => {
+                panic!("Generate failed: {:?}", snapshot.failure)
+            }
+            _ => {
+                assert!(Instant::now() < deadline, "Generate timed out");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+    window.fetch_result(&job_id).unwrap().unwrap();
+    let published = window
+        .accept_decoded_result(&job_id, reference)
+        .unwrap()
+        .published_generation
+        .unwrap();
+    assert_eq!(published.outputs.len(), 1);
+    let output = &published.outputs[0];
+    assert_eq!(output.format, "parquet");
+    let resolved = window
+        .resolve_published_output(&output.output_reference)
+        .unwrap();
+    assert!(resolved.path.metadata().unwrap().len() > 0);
+
+    let open_id = "open-generated-conformance";
+    window
+        .accept_published_output_source_qualified(opener, open_id, &output.output_reference)
+        .unwrap();
+    let submitted = window
+        .submit_job(
+            "parquet.open.v1",
+            &FormatJobTarget::Opening {
+                open_request_id: open_id.into(),
+            },
+            payload(b"{}"),
+            job_policy(window),
+        )
+        .unwrap();
+    let opened = finish_open(window, opener, &submitted.job_id.unwrap());
+    if verifier_query {
+        query_verifier(window, &opened, "5");
+    }
 }
 
 fn wait_directory(
