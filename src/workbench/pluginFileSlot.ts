@@ -52,6 +52,28 @@ function retainedFileState(tab: FileTab) {
   return { slot, contribution: plugin.frontend.fileState };
 }
 
+export function readFileQuickLookUi(tab: FileTab): Readonly<{
+  expanded: readonly string[];
+  hoverKey: string | null;
+  rowFilter: Readonly<Record<string, string>>;
+}> {
+  const retained = retainedFileState(tab);
+  return retained?.contribution?.readQuickLookUi
+    ? retained.contribution.readQuickLookUi(retained.slot.value)
+    : { expanded: tab.quickLookExpanded, hoverKey: tab.quickLookHover,
+        rowFilter: tab.quickLookRowFilter };
+}
+
+export function transitionPluginQuickLookUi(tab: FileTab, action: unknown): FileTab | null {
+  const retained = retainedFileState(tab);
+  const transition = retained?.contribution?.transitionQuickLookUi;
+  if (!retained || !transition) return null;
+  const next = transition(retained.slot.value, action);
+  return next === retained.slot.value ? tab : {
+    ...tab, pluginFileState: { ...retained.slot, value: next },
+  };
+}
+
 export function readFilePageDetail(tab: FileTab): InspectionPageDetailState | null {
   const retained = retainedFileState(tab);
   return retained?.contribution?.readPageDetail

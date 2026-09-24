@@ -4,7 +4,7 @@ import { quickLookKey } from "../src/api/quickLookDecode";
 import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPages, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
-import { readFilePageDetail, readFilePreview } from "../src/workbench/pluginFileSlot";
+import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "../src/workbench/pluginFileSlot";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
 import { inspectionPreviewScopeKey, parquetPageCollectionKey } from "../src/workbench/previewScope";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
@@ -108,7 +108,8 @@ test("a delivered private Page Detail survives producer loss", () => {
 });
 
 test("private File state rejects malformed retained Page Detail before projection", () => {
-  expect(() => readParquetFileState({ preview: null, pageDetail: {
+  expect(() => readParquetFileState({ preview: null,
+    quickLookUi: { expanded: [], hoverKey: null, rowFilter: {} }, pageDetail: {
     requestId: "detail-a", subjectKey: "session", rowGroup: -1,
     column: 0, page: 0, data: null, loading: true, error: null,
   } })).toThrow("Invalid retained Parquet Page Detail");
@@ -147,6 +148,40 @@ test("the producer's Preview is private to its File Tab and late pages stay disc
     requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50, data,
   });
   expect(late).toBe(state);
+});
+
+test("Quick Look interaction stays in the exact producer File Tab across a Pane move", () => {
+  let state = reduce(opened(), { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: producer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  state = reduce(state, { type: "quick-look/expand", tabId: "session-a", key: "target" });
+  state = reduce(state, { type: "quick-look/hover", tabId: "session-a", key: "row:0" });
+  state = reduce(state, { type: "quick-look/row-filter", tabId: "session-a",
+    key: "target", text: "vendor" });
+  const file = state.tabs["session-a"];
+  const peer = state.tabs["session-b"];
+  if (file?.kind !== "file" || peer?.kind !== "file") throw new Error("Missing File Tabs");
+  expect(file.quickLookExpanded).toEqual([]);
+  expect(file.quickLookHover).toBeNull();
+  expect(file.quickLookRowFilter).toEqual({});
+  expect(readFileQuickLookUi(file)).toEqual({
+    expanded: ["target"], hoverKey: "row:0", rowFilter: { target: "vendor" },
+  });
+  expect(readFileQuickLookUi(peer).hoverKey).toBeNull();
+  const unchanged = reduce(state, { type: "quick-look/hover", tabId: "session-a", key: "row:0" });
+  expect(unchanged).toBe(state);
+  expect(reduce(state, { type: "quick-look/hover", tabId: "session-a",
+    key: "x".repeat(1_025) })).toBe(state);
+  state = reduce(state, { type: "tab/split", tabId: "session-a",
+    targetPaneId: "pane-1", direction: "right" });
+  const moved = state.tabs["session-a"];
+  if (moved?.kind !== "file") throw new Error("Missing moved File Tab");
+  expect(readFileQuickLookUi(moved).rowFilter.target).toBe("vendor");
+  const otherOwner = opened();
+  const other = otherOwner.tabs["session-a"];
+  if (other?.kind !== "file") throw new Error("Missing other owner's File Tab");
+  expect(readFileQuickLookUi(other).expanded).toEqual([]);
 });
 
 test("the producer's Quick Look account lives in its private Session slot", async () => {
@@ -508,7 +543,8 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   expect(state.tabs["session-a"]?.kind).toBe("file");
   if (state.tabs["session-a"]?.kind === "file") {
     expect(state.tabs["session-a"].route).toEqual({ root: "file", file: parquetRoute({ page: "schema" }) });
-    expect(state.tabs["session-a"].quickLookHover).toBe("row:rowGroup:4");
+    expect(state.tabs["session-a"].quickLookHover).toBeNull();
+    expect(projectSessionState(state, "session-a")?.ui.quickLookHover).toBe("row:rowGroup:4");
   }
   const runTab = state.tabs[run.id];
   expect(runTab?.kind).toBe("run");

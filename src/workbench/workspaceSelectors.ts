@@ -29,7 +29,7 @@ import {
   paimonRoutePage
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
-import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
+import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
 import { readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -226,6 +226,11 @@ export function projectSessionState(
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? readFilePreview(tab) : null;
   const pageDetail = tab.kind === "file" ? readFilePageDetail(tab) : null;
+  const quickLookUi = tab.kind === "file" ? readFileQuickLookUi(tab) : {
+    expanded: tab.quickLookExpanded,
+    hoverKey: tab.quickLookHover,
+    rowFilter: tab.quickLookRowFilter,
+  };
   const query = tab.kind === "run" ? tab.run : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
@@ -290,9 +295,9 @@ export function projectSessionState(
       busy: inspectionSessionBusy(state, tabId),
       error: session.error,
       errorCategory: session.errorCategory,
-      quickLookExpanded: tab.quickLookExpanded,
-      quickLookHover: tab.quickLookHover,
-      quickLookRowFilter: tab.quickLookRowFilter,
+      quickLookExpanded: quickLookUi.expanded as string[],
+      quickLookHover: quickLookUi.hoverKey,
+      quickLookRowFilter: quickLookUi.rowFilter as Record<string, string>,
     },
   };
 }

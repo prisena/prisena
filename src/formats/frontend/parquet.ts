@@ -24,8 +24,10 @@ import { reduceParquetPreview, type ParquetPreviewAction } from "./parquetPrevie
 import {
   createParquetFileState,
   readParquetFileState,
+  transitionParquetQuickLookUi,
   withParquetPageDetail,
   withParquetPreview,
+  type ParquetQuickLookUiAction,
 } from "./parquetFileState";
 import { projectParquetNavigation } from "./parquetNavigation";
 import {
@@ -164,6 +166,11 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
   }),
   fileState: Object.freeze({
     create: createParquetFileState,
+    readQuickLookUi: (value: unknown) => readParquetFileState(value).quickLookUi,
+    transitionQuickLookUi: (value: unknown, action: unknown) =>
+      transitionParquetQuickLookUi(
+        readParquetFileState(value), action as ParquetQuickLookUiAction,
+      ),
     readPreview: (value: unknown) => readParquetFileState(value).preview,
     withPreview: (value: unknown, preview: Parameters<typeof withParquetPreview>[1]) =>
       withParquetPreview(readParquetFileState(value), preview),

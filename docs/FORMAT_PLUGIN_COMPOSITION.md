@@ -103,6 +103,9 @@
 > The retained Basic Session no longer synthesizes structural metadata:
 > [the P04 Open evidence model](research/parquet-plugin-p04-open-evidence-model-20260924.md)
 > separates minimum and full Parquet Overviews without changing table children.
+> Default Parquet File-Tab Quick Look posture now uses the same private Tab
+> slot as Preview and Page Detail; [the P04 Tab-interaction report](research/parquet-plugin-p04-tab-interaction-20260924.md)
+> records owner isolation, package verification and the pending native gate.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

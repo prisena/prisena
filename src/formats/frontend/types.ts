@@ -372,6 +372,12 @@ export interface FormatStructureTransitionOutcome {
 
 export interface FormatFileStateContribution {
   create(): unknown;
+  readQuickLookUi?(value: unknown): Readonly<{
+    expanded: readonly string[];
+    hoverKey: string | null;
+    rowFilter: Readonly<Record<string, string>>;
+  }>;
+  transitionQuickLookUi?(value: unknown, action: unknown): unknown;
   /** Shared Preview Tool projection is optional for a plugin. */
   readPreview?(value: unknown): InspectionPreviewState | null;
   withPreview?(value: unknown, preview: InspectionPreviewState | null): unknown;

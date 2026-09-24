@@ -283,6 +283,7 @@ describe("format frontend registry", () => {
 
     for (const fileState of [
       {},
+      { create: () => ({}), readQuickLookUi: () => ({ expanded: [], hoverKey: null, rowFilter: {} }) },
       { create: () => ({}), readPreview: () => null },
       { create: () => ({}), transitionPreview: () => ({}) },
       { create: () => ({}), readPageDetail: () => null },
