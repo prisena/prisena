@@ -66,7 +66,9 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const { runningSessionId, scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
   const workspaceActions = useWorkbenchActions();
-  const formatCapabilities = useFormatCapabilities();
+  const currentCapabilities = useFormatCapabilities();
+  const formatCapabilities = session.producer
+    ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
   const lost = session.tab.presentation.state === "lost";
   const fileRenderKey = session.tab.kind === "file" && session.data.targetKind === "parquetFile"
     ? session.tab.sessionId : undefined;
@@ -312,7 +314,7 @@ function LostSessionBanner({ session }: { session: InspectionSessionBinding }) {
   const formatCapabilities = useFormatCapabilities();
   const presentation = session.tab.presentation;
   if (presentation.state !== "lost") return null;
-  const producer = session.data.overview?.worker;
+  const producer = session.producer ?? session.data.overview?.worker;
   // Reopen may start the same provider's new epoch; retained reads keep the old epoch fence.
   const reopenCapabilities = producer
     ? formatCapabilities.forProvider({ workerGroupId: producer.workerGroupId })

@@ -53,6 +53,7 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  producer: InspectionSessionBinding["producer"];
   outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
   ui: InspectorUiState;
@@ -288,6 +289,7 @@ export function projectSessionState(
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
+    producer: session.overview.worker,
     outline,
     latestRun: session.latestRun,
     ui: {

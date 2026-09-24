@@ -115,6 +115,8 @@ export function projectInspectionOutline(
   expandedIds: ReadonlySet<string>,
   formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
+  const producer = session.producer ?? session.data.overview?.worker;
+  const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
   const rows: InspectionOutlineRow[] = [];
   const currentKey = inspectionRouteKey(session.route);
   const append = (
@@ -140,20 +142,19 @@ export function projectInspectionOutline(
   };
 
   if (session.tab.kind === "run") {
-    for (const node of projectInspectionNavigation(session, labels, formatCapabilities)) {
+    for (const node of projectInspectionNavigation(session, labels, scoped)) {
       appendNavigationNode(node, 0, expandedIds, append);
     }
     return rows;
   }
 
-  const moduleRows = bundledFormatFrontendModule(
-    session.data.targetKind,
-  ).projectOutline?.(session, labels, expandedIds);
+  const moduleRows = scoped.frontendModule(session.data.targetKind)
+    .projectOutline?.(session, labels, expandedIds);
   if (moduleRows) {
     return admitManagedOutlineRows(
       [...moduleRows],
       session,
-      formatCapabilities,
+      scoped,
     );
   }
   throw new Error(`Selected ${session.data.targetKind} frontend has no full Outline projection`);
@@ -175,7 +176,7 @@ function admitManagedOutlineRows(
   formatCapabilities: FormatCapabilities,
 ): readonly InspectionOutlineRow[] {
   const targetKind = session.data.targetKind;
-  const moduleOwnsOutline = bundledFormatFrontendModule(targetKind).projectOutline !== undefined;
+  const moduleOwnsOutline = formatCapabilities.frontendModule(targetKind).projectOutline !== undefined;
   if (!moduleOwnsOutline) return rows;
 
   const roots: OutlineRowTreeNode[] = [];
@@ -286,9 +287,8 @@ function outlineLoadIsAvailable(
   targetKind: ManagedFormatTargetKind,
   formatCapabilities: FormatCapabilities,
 ): boolean {
-  const moduleDecision = bundledFormatFrontendModule(
-    targetKind,
-  ).outlineLoadIsAvailable?.(load, formatCapabilities);
+  const moduleDecision = formatCapabilities.frontendModule(targetKind)
+    .outlineLoadIsAvailable?.(load, formatCapabilities);
   if (moduleDecision !== undefined) return moduleDecision;
   return true;
 }
@@ -298,9 +298,8 @@ function managedRouteAllowsExpansion(
   session: InspectionSessionBinding,
   formatCapabilities: FormatCapabilities,
 ): boolean {
-  const moduleDecision = bundledFormatFrontendModule(
-    session.data.targetKind,
-  ).outlineRouteAllowsExpansion?.(route, formatCapabilities, session);
+  const moduleDecision = formatCapabilities.frontendModule(session.data.targetKind)
+    .outlineRouteAllowsExpansion?.(route, formatCapabilities, session);
   if (moduleDecision !== undefined) return moduleDecision;
   return true;
 }
@@ -313,6 +312,7 @@ export function inspectionOutlineAncestorIds(
   }
   const moduleAncestors = bundledFormatFrontendModule(
     session.data.targetKind,
+    session.producer ?? session.data.overview?.worker ?? undefined,
   ).outlineAncestorIds?.(session);
   if (moduleAncestors) return moduleAncestors;
   throw new Error(`Selected ${session.data.targetKind} frontend has no Outline ancestor projection`);

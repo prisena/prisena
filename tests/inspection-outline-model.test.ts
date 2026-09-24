@@ -47,6 +47,7 @@ import {
   createReducedFormatFrontendsForTest,
   createCompleteFormatFrontendsForTest,
   createFixedFormatCapabilityStore,
+  type FormatCapabilities,
 } from "../src/formats/frontend";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
@@ -479,6 +480,28 @@ function entryAt(ordinal: number) {
 }
 
 describe("full Inspection Outline projection", () => {
+  test("Quick Access routes use the retained Session producer when the mutable default is unavailable", () => {
+    const current = {
+      ...session(),
+      producer: {
+        workerGroupId: "prisena.plugin.parquet.v1",
+        entryReference: "parquet-entry",
+        epochReference: "parquet-entry:1",
+      },
+    };
+    const unscoped = {
+      forProvider: (provider: { workerGroupId: string }) => {
+        expect(provider.workerGroupId).toBe("prisena.plugin.parquet.v1");
+        return completeFormatFrontends;
+      },
+      projectRoute: () => { throw new Error("No frontend module for parquetFile"); },
+    } as unknown as FormatCapabilities;
+    expect(projectQuickInspectionNavigation(current, labels, unscoped).map((item) => item.id))
+      .toContain("file");
+    expect(projectInspectionOutline(current, labels, new Set(), unscoped).map((item) => item.id))
+      .toContain("file");
+  });
+
   test("filters Parquet routes and Query through a reduced function snapshot", () => {
     const admitted = createReducedFormatFrontendsForTest({
       declared: [
