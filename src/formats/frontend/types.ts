@@ -343,6 +343,29 @@ export interface FormatSessionStateContribution {
     outlinePages: Readonly<Record<string, ParquetPagePage>>;
   }>;
   transitionPages?(value: unknown, event: unknown): unknown;
+  readStructuralPending?(value: unknown): Readonly<{
+    pendingMetadata: unknown;
+    pendingOutlineColumn: unknown;
+    pendingOutlinePage: unknown;
+  }>;
+  transitionStructure?(
+    value: unknown,
+    action: unknown,
+    context: FormatStructureTransitionContext,
+  ): FormatStructureTransitionOutcome | undefined;
+  navigateStructure?(value: unknown, route: InspectionRoute): unknown;
+}
+
+export interface FormatStructureTransitionContext {
+  readonly closing: boolean;
+  readonly running: boolean;
+  readonly previewBusy: boolean;
+  readonly routeIsOpen: boolean;
+}
+
+export interface FormatStructureTransitionOutcome {
+  readonly value: unknown;
+  readonly error?: "clear" | { readonly message: string };
 }
 
 export interface FormatFileStateContribution {

@@ -17,12 +17,13 @@ import {
   readParquetSessionState,
   transitionParquetColumns,
   transitionParquetPages,
+  transitionParquetStructure,
   transitionParquetQuickLook,
   withParquetRowGroupWindow,
 } from "../src/formats/frontend/parquetSessionState";
 import type { FormatCapabilities, ParquetScopedSessionIORuntime } from "../src/formats/frontend";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
-import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { projectSessionState, sessionHasPendingActivity } from "../src/workbench/workspaceSelectors";
 import { readSessionQuickLook, readSessionStructure } from "../src/workbench/pluginSessionSlot";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
@@ -177,7 +178,8 @@ test("the producer's Quick Look account lives in its private Session slot", asyn
   expect(() => readParquetSessionState({ sourceRevision: "x", quickLook: {
     bad: { requestId: "x", loading: "yes" },
   }, rowGroupWindow: { items: [], offset: 0, limit: 0, total: 0 },
-    columnPaths: {}, columnChunks: {}, pages: {}, outlinePages: {} }))
+    columnPaths: {}, columnChunks: {}, pages: {}, outlinePages: {},
+    pendingMetadata: null, pendingOutlineColumn: null, pendingOutlinePage: null }))
     .toThrow("Invalid retained Parquet Quick Look state");
 });
 
@@ -338,6 +340,93 @@ test("private Outline Pages remain bounded across route window replacement", () 
   expect(Object.keys(state.outlinePages)).toHaveLength(4);
   state = transitionParquetPages(state, { kind: "rowGroupsLoaded" });
   expect(state.outlinePages).toEqual({});
+});
+
+test("private Page admission is canceled by navigation and rejects its late completion", () => {
+  const route = { root: "file" as const, file: parquetRoute({
+    page: "column-chunk", rowGroup: 0, column: 0,
+  }) };
+  let state = reduce(opened(), {
+    type: "tab/navigate", sourceTabId: "session-a", route,
+  });
+  state = reduce(state, {
+    type: "metadata/pages-started", sessionId: "session-a", route,
+    requestId: "private-pages", rowGroup: 0, column: 0,
+    offset: 0, limit: structureWindowRows(),
+  });
+  expect(state.sessions["session-a"].pendingMetadata).toBeNull();
+  expect(readSessionStructure(state.sessions["session-a"]).pendingMetadata?.kind).toBe("pages");
+  expect(sessionHasPendingActivity(state, "session-a")).toBe(true);
+  state = reduce(state, {
+    type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
+  });
+  expect(readSessionStructure(state.sessions["session-a"]).pendingMetadata).toBeNull();
+  const items = makeMockParquetPages(0, 0);
+  const late = reduce(state, {
+    type: "metadata/pages-loaded", sessionId: "session-a", route,
+    requestId: "private-pages",
+    page: { status: "available", rowGroup: 0, column: 0,
+      offset: 0, limit: structureWindowRows(), total: items.length, items, warnings: [] },
+  });
+  expect(late).toBe(state);
+});
+
+test("private Page admission freezes its exact route identity", () => {
+  const route = { root: "file" as const, file: parquetRoute({
+    page: "column-chunk", rowGroup: 0, column: 0,
+  }) };
+  const outcome = transitionParquetStructure(createParquetSessionState(mockOverview), {
+    type: "metadata/pages-started", sessionId: "session-a", route,
+    requestId: "pages-frozen", rowGroup: 0, column: 0,
+    offset: 0, limit: structureWindowRows(),
+  }, { closing: false, running: false, previewBusy: false, routeIsOpen: true });
+  const pending = outcome.value.pendingMetadata;
+  if (pending?.kind !== "pages") throw new Error("Missing private Page request");
+  expect(pending.route).not.toBe(route);
+  expect(Object.isFrozen(pending.route)).toBe(true);
+  if (pending.route.root === "file") expect(Object.isFrozen(pending.route.file.page)).toBe(true);
+});
+
+test("a lost producer cannot start a new private structural request", () => {
+  const lost = reduce(opened(), {
+    type: "workers/directory-applied", directoryRevision: "lost", workers: [],
+  });
+  expect(reduce(lost, {
+    type: "metadata/row-groups-started", sessionId: "session-a",
+    requestId: "late-groups", subjectKey: "session", offset: 0,
+    limit: structureWindowRows(),
+  })).toBe(lost);
+});
+
+test("the complete Parquet producer does not fall through to table metadata actions", () => {
+  const state = opened();
+  expect(reduce(state, {
+    type: "metadata/manifests-started", sessionId: "session-a",
+    requestId: "foreign-manifests", offset: 0, limit: 50,
+  })).toBe(state);
+});
+
+test("private structural terminals require the exact admitted request", () => {
+  const limit = structureWindowRows();
+  let state = reduce(opened(), {
+    type: "metadata/row-groups-started", sessionId: "session-a",
+    requestId: "groups-current", subjectKey: "session", offset: 0, limit,
+  });
+  const stale = reduce(state, {
+    type: "metadata/row-groups-loaded", sessionId: "session-a",
+    requestId: "groups-old", subjectKey: "session",
+    page: { items: mockRowGroups.slice(0, 1), offset: 0, limit, total: mockRowGroups.length },
+  });
+  expect(stale).toBe(state);
+  state = reduce(state, {
+    type: "metadata/row-groups-failed", sessionId: "session-a",
+    requestId: "groups-current", subjectKey: "session",
+    offset: 0, limit, error: "bounded read failed",
+  });
+  expect(readSessionStructure(state.sessions["session-a"]).pendingMetadata).toBeNull();
+  expect(state.sessions["session-a"].error).toBe("bounded read failed");
+  expect(state.sessions["session-a"].errorCategory).toBe("metadata");
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {
@@ -675,6 +764,9 @@ test("a live standalone Row Group page publishes through its Session lease", asy
     expect(rowGroupSpy).toHaveBeenCalledTimes(1);
     expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
     expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(readSessionStructure(state.sessions["session-a"]!)).toBe(
+      readSessionStructure(state.sessions["session-a"]!),
+    );
     expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroupTotal).toBe(mockRowGroups.length);
   } finally {
     rowGroupSpy.mockRestore();
