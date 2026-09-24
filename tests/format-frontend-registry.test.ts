@@ -281,6 +281,18 @@ describe("format frontend registry", () => {
       invalidDataProjection,
     ]))).toBe("invalidModule");
 
+    for (const fileState of [
+      {},
+      { create: () => ({}), readPageDetail: () => null },
+      { create: () => ({}), readPageDetail: "not-a-projector", withPageDetail: () => ({}) },
+    ]) {
+      const invalidFileState = { ...parquetFrontendModule, fileState } as unknown as FormatFrontendModule;
+      expect(errorCode(() => validateFormatFrontendRegistry([
+        ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((module) => module.descriptor.targetKind !== "parquetFile"),
+        invalidFileState,
+      ]))).toBe("invalidModule");
+    }
+
     for (const property of [
       "projectPreview",
       "readPreview",

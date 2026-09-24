@@ -3,13 +3,16 @@ import { inspectorApi } from "../src/api";
 import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
+import { readFilePageDetail } from "../src/workbench/pluginFileSlot";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { parquetFrontendModule } from "../src/formats/frontend/parquet";
 import { createParquetSessionIO } from "../src/formats/frontend/parquetSessionIO";
+import { readParquetFileState } from "../src/formats/frontend/parquetFileState";
 import type { FormatCapabilities, ParquetScopedSessionIORuntime } from "../src/formats/frontend";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
+import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
@@ -30,6 +33,74 @@ function opened(sessionId = "session-a", worker = producer): InspectorWorkspaceS
     },
   });
 }
+
+test("the producer's File Tab retains Page Detail only in its private slot", () => {
+  const pageRoute = { root: "file" as const, file: parquetRoute({
+    page: "page", rowGroup: 0, column: 0, parquetPage: 0,
+  }) };
+  let state = reduce(opened(), {
+    type: "tab/navigate", sourceTabId: "session-a", route: pageRoute,
+  });
+  state = reduce(state, {
+    type: "page-detail/started", sessionId: "session-a", tabId: "session-a",
+    requestId: "detail-a", subjectKey: "session", rowGroup: 0, column: 0, page: 0,
+  });
+  const tab = state.tabs["session-a"];
+  if (tab?.kind !== "file") throw new Error("Missing Parquet File Tab");
+  expect(tab.pageDetail).toBeNull();
+  expect(tab.pluginFileState?.providerId).toBe(producer.workerGroupId);
+  expect(readFilePageDetail(tab)?.loading).toBe(true);
+  expect(projectSessionState(state, tab.id)?.data.pageDetail?.loading).toBe(true);
+
+  state = reduce(state, {
+    type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
+  });
+  const navigated = state.tabs["session-a"];
+  if (navigated?.kind !== "file") throw new Error("Missing navigated File Tab");
+  expect(readFilePageDetail(navigated)).toBeNull();
+  const late = reduce(state, {
+    type: "page-detail/loaded", sessionId: "session-a", tabId: "session-a",
+    requestId: "detail-a", subjectKey: "session", rowGroup: 0, column: 0, page: 0,
+    data: makeMockParquetPageDetail(0, 0, 0),
+  });
+  expect(late).toBe(state);
+});
+
+test("a delivered private Page Detail survives producer loss", () => {
+  let state = reduce(opened(), {
+    type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({
+      page: "page", rowGroup: 0, column: 0, parquetPage: 0,
+    }) },
+  });
+  state = reduce(state, {
+    type: "page-detail/started", sessionId: "session-a", tabId: "session-a",
+    requestId: "detail-a", subjectKey: "session", rowGroup: 0, column: 0, page: 0,
+  });
+  state = reduce(state, {
+    type: "page-detail/loaded", sessionId: "session-a", tabId: "session-a",
+    requestId: "detail-a", subjectKey: "session", rowGroup: 0, column: 0, page: 0,
+    data: makeMockParquetPageDetail(0, 0, 0),
+  });
+  const before = state.tabs["session-a"];
+  if (before?.kind !== "file") throw new Error("Missing Parquet File Tab");
+  expect(readFilePageDetail(before)?.data).not.toBeNull();
+  state = reduce(state, {
+    type: "workers/directory-applied", directoryRevision: "lost", workers: [],
+  });
+  const after = state.tabs["session-a"];
+  if (after?.kind !== "file") throw new Error("Missing lost File Tab");
+  expect(after.pageDetail).toBeNull();
+  expect(readFilePageDetail(after)?.data).toEqual(readFilePageDetail(before)?.data);
+});
+
+test("private File state rejects malformed retained Page Detail before projection", () => {
+  expect(() => readParquetFileState({ pageDetail: {
+    requestId: "detail-a", subjectKey: "session", rowGroup: -1,
+    column: 0, page: 0, data: null, loading: true, error: null,
+  } })).toThrow("Invalid retained Parquet Page Detail");
+});
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {
   let state = opened();
