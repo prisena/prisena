@@ -1,8 +1,9 @@
 # Plugin performance diagnostics V1: WebView and native Host slices
 
-**Status:** P02 implementation slices, 2026-09-24. This is a safe, opt-in
-WebView Query, native Host and Worker timing contract. It is not the P02 native
-baseline or a release performance acceptance report. Track the complete task in
+**Status:** P02 implementation and local native baseline, 2026-09-24. This is
+the safe, opt-in WebView, native Host and Worker timing contract. The
+[acceptance index](parquet-plugin-p02-acceptance-20260924.md) states exactly
+what the baseline proves; it is not a release performance SLA. Track the task in
 [#425](https://github.com/prisena/prisena/issues/425) and the
 [execution plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
 
