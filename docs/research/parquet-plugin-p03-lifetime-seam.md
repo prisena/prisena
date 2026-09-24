@@ -71,3 +71,30 @@ against the new digest. Application receipt:
 `b9480a7a629f7390b6d09166a854f122fec34a1aa7ea85a7c0a8f25b22f9f522`.
 WKWebView opened the 96,000-row fixture and read two actual Preview windows,
 rows 0–49 and 50–99, through the Worker; normal Quit returned exit code 0.
+
+The fourth slice fences standalone Parquet Row Group, Column Chunk and Page
+windows with a producer-bound Session lease held through the native read. The
+explicit Page Detail request instead holds an exact File-Tab lease. A late
+completion after Worker loss or Tab close cannot publish, and the lease is
+released whether the read succeeds or fails. Table-owned Parquet child reads
+retain their existing table authority. This is still a temporary bridge over
+the global `FormatSessionIORuntime`; replacing that interface with bound
+Session/Tab operations remains necessary for P03.
+
+A same-fixture native control on `main@53bfa6c` (application receipt
+`8f520f1fb9c7da8e9d2f38f0656c56a420723585876feaca0c2b4242b6c98a30`)
+also showed an empty Row Groups page when navigation overtook Open's pending
+Quick Look. That is a pre-existing route admission race, not a lease
+regression. The Row Groups route now requests its own first bounded window
+when a nonempty file has no retained Row Group page. A test holds Open's Quick
+Look, navigates away, then checks that the route fetches the missing page.
+
+The final fourth candidate passed 1,990 frontend tests, typecheck, plugin
+import/source-manifest checks, the default native development build and
+staged-package verification. Application receipt:
+`dc683d7d45ac12733bbd8d9af18ba03fd80a2772ff40d1290e20c6791bda4801`.
+In WKWebView the same wide fixture showed Row Groups 0–49/96, Row Group #0
+Column Chunks 0–49/128, eight physical Pages in Column Chunk #23, and 100/128
+bounded physical entries after an explicit Page #0 Introspect. Normal Quit
+returned exit code 0. This is focused native evidence, not the final P03
+multi-owner or P09 release gate.

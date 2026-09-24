@@ -19,6 +19,7 @@ import { projectParquetPageIntrospect } from "./parquetActions";
 import {
   FormatFrontendError,
   type FormatCapabilities,
+  type FrontendScopeLease,
   type FormatSessionIOContribution,
   type FormatSessionIORuntime,
 } from "./types";
@@ -116,6 +117,18 @@ export function createParquetSessionIO(
     return true;
   };
 
+  // Temporary adapter: a standalone request holds its producing Session/epoch
+  // until native completion; table-owned children keep their table authority.
+  const acquireStructureLease = (
+    sessionId: string,
+    fileReference: string | undefined,
+  ): FrontendScopeLease | null | undefined => {
+    const session = getSessionState(runtime.getWorkspace(), sessionId);
+    if (session?.overview.targetKind !== "parquetFile") return undefined;
+    return fileReference === undefined
+      ? runtime.acquireParquetSessionLease(sessionId) : null;
+  };
+
   const loadRowGroupPage = async (
     sessionId: string,
     offset: number,
@@ -132,6 +145,8 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
+    const lease = acquireStructureLease(sessionId, fileReference);
+    if (lease === null) return;
     await runtime.metadataRequests.run(
       sessionId,
       key,
@@ -160,6 +175,7 @@ export function createParquetSessionIO(
             limit,
             fileReference,
           );
+          if (lease && !lease.current()) return;
           runtime.dispatch({
             type: "metadata/row-groups-loaded",
             sessionId,
@@ -168,6 +184,7 @@ export function createParquetSessionIO(
             page,
           });
         } catch (error) {
+          if (lease && !lease.current()) return;
           runtime.dispatch({
             type: "metadata/row-groups-failed",
             sessionId,
@@ -179,7 +196,7 @@ export function createParquetSessionIO(
           });
         }
       },
-    );
+    ).finally(() => lease?.release());
   };
 
   const loadColumnChunkPage = async (
@@ -207,6 +224,8 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
+    const lease = acquireStructureLease(sessionId, fileReference);
+    if (lease === null) return;
     await runtime.metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline-columns`,
       key,
@@ -261,6 +280,7 @@ export function createParquetSessionIO(
             limit,
             fileReference,
           );
+          if (lease && !lease.current()) return;
           runtime.dispatch(routeOwned
             ? {
                 type: "metadata/column-chunks-loaded",
@@ -279,6 +299,7 @@ export function createParquetSessionIO(
                 page,
               });
         } catch (error) {
+          if (lease && !lease.current()) return;
           runtime.dispatch(routeOwned
             ? {
                 type: "metadata/column-chunks-failed",
@@ -302,7 +323,7 @@ export function createParquetSessionIO(
               });
         }
       },
-    );
+    ).finally(() => lease?.release());
   };
 
   const loadParquetPagePage = async (
@@ -336,6 +357,8 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
+    const lease = acquireStructureLease(sessionId, fileReference);
+    if (lease === null) return;
     await runtime.metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline`,
       key,
@@ -396,6 +419,7 @@ export function createParquetSessionIO(
             limit,
             fileReference,
           );
+          if (lease && !lease.current()) return;
           runtime.dispatch(routeOwned
             ? { type: "metadata/pages-loaded", sessionId, requestId, route, page }
             : {
@@ -406,6 +430,7 @@ export function createParquetSessionIO(
                 page,
               });
         } catch (error) {
+          if (lease && !lease.current()) return;
           runtime.dispatch(routeOwned
             ? {
                 type: "metadata/pages-failed",
@@ -431,7 +456,7 @@ export function createParquetSessionIO(
               });
         }
       },
-    );
+    ).finally(() => lease?.release());
   };
 
   const loadParquetPageDetail = async (
@@ -502,6 +527,9 @@ export function createParquetSessionIO(
         return;
       }
     }
+    const lease = tab.route.file.kind === "parquetFile"
+      ? runtime.acquireParquetTabLease(sessionId, tabId) : undefined;
+    if (lease === null) return;
     const requestId = runtime.nextDetailRequestId();
     if (!runtime.dispatch({
       type: "page-detail/started",
@@ -512,7 +540,10 @@ export function createParquetSessionIO(
       rowGroup,
       column,
       page,
-    })) return;
+    })) {
+      lease?.release();
+      return;
+    }
     try {
       const data = await inspectorApi.getParquetPageDetail(
         sessionId,
@@ -521,6 +552,7 @@ export function createParquetSessionIO(
         page,
         fileReference,
       );
+      if (lease && !lease.current()) return;
       runtime.dispatch({
         type: "page-detail/loaded",
         sessionId,
@@ -533,6 +565,7 @@ export function createParquetSessionIO(
         data,
       });
     } catch (error) {
+      if (lease && !lease.current()) return;
       runtime.dispatch({
         type: "page-detail/failed",
         sessionId,
@@ -544,6 +577,8 @@ export function createParquetSessionIO(
         page,
         error: errorMessage(error),
       });
+    } finally {
+      lease?.release();
     }
   };
 
@@ -565,6 +600,15 @@ export function createParquetSessionIO(
     await runtime.ensureQuickLook(sessionId, route);
     if (!runtime.routeIsOpen(sessionId, route)) return;
     const fileRoute = route.file.page;
+    if (fileRoute.page === "row-groups") {
+      // A fast navigation can leave Overview while Open's initial Quick Look
+      // is pending. The Row Groups route must acquire its own first window.
+      const current = getSessionState(runtime.getWorkspace(), sessionId);
+      if (session.overview.rowGroupCount > 0 && current?.metadata.rowGroups.length === 0) {
+        await loadRowGroupPage(sessionId, 0);
+      }
+      return;
+    }
     if (
       fileRoute.page !== "row-group"
       && fileRoute.page !== "column-chunk"
