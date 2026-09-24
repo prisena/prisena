@@ -3328,6 +3328,9 @@ function nextDuplicateOrdinal(
 
 function cloneOverview(overview: FileOverview): FileOverview {
   if (overview.targetKind === "parquetFile") {
+    if (overview.openEvidence === "minimum") {
+      return { ...overview, warnings: [...overview.warnings] };
+    }
     return {
       ...overview,
       codecSummary: [...overview.codecSummary],

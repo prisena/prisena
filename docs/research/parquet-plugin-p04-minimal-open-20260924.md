@@ -33,6 +33,8 @@ improvement or an independent implementation. The existing shared
 omitted metadata when this minimum payload is normalized; the Basic
 renderer exposes only the validated common fields. Removing those
 placeholders from shared format state remains P04 migration work.
+The follow-up [Open evidence model](parquet-plugin-p04-open-evidence-model-20260924.md)
+removes those placeholders from the retained Basic Session.
 Native WKWebView navigation
 and the final multi-Session/Editor matrix remain pending while macOS
 accessibility is unavailable. The P05/P06 independent Run and plugin

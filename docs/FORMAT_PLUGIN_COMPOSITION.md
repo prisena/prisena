@@ -100,6 +100,9 @@
 > minimum source/Revision payload through its own native adapter factory;
 > [the P04 minimum Open report](research/parquet-plugin-p04-minimal-open-20260924.md)
 > records its real readback, package receipts and remaining cost/native gates.
+> The retained Basic Session no longer synthesizes structural metadata:
+> [the P04 Open evidence model](research/parquet-plugin-p04-open-evidence-model-20260924.md)
+> separates minimum and full Parquet Overviews without changing table children.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

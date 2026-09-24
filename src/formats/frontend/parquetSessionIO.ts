@@ -585,6 +585,7 @@ export function createParquetSessionIO(
     const session = runtime.readSession(sessionId);
     if (
       session?.overview.targetKind !== "parquetFile"
+      || session.overview.openEvidence === "minimum"
       || route.root !== "file"
       || route.file.kind !== "parquetFile"
       || !runtime.routeIsOpen(sessionId, route)

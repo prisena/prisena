@@ -170,6 +170,9 @@ export function browserParquetFixture(
 ): MockParquetStructureFixture {
   const { overview } = browserSession(sessionId);
   if (overview.targetKind === "parquetFile") {
+    if (overview.openEvidence === "minimum") {
+      throw new Error("Browser Mock Parquet fixture has no structural Open evidence");
+    }
     if (fileReference !== undefined) {
       throw new Error("Standalone Browser Mock Parquet subjects accept no File Reference");
     }

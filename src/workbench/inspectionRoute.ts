@@ -1257,6 +1257,10 @@ export function normalizeInspectionRoute(
   if(overview.targetKind==="hudiTable")return route.root==="file"&&route.file.kind==="hudiTable"?route:{root:"file",file:hudiRoute({page:"overview"})};
   const filePage = parquetRoutePage(route.file);
   if (!filePage) return route;
+  if (overview.openEvidence === "minimum") {
+    return filePage.page === "overview"
+      ? route : { root: "file", file: parquetRoute({ page: "overview" }) };
+  }
 
   switch (filePage.page) {
     case "schema-field":
