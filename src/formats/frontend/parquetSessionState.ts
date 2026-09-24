@@ -1,14 +1,17 @@
 import type {
   ColumnChunkPage,
   FileOverview,
+  ParquetPagePage,
   QuickLookAccount,
   QuickLookRequest,
   QuickLookState,
   RowGroup,
 } from "../../types";
 import { mergeParquetColumnPaths } from "../../workbench/parquetColumnPaths";
+import { parquetPageCollectionKey } from "../../workbench/previewScope";
 
 const FILTERED_ACCOUNT_CAP = 8;
+const OUTLINE_PAGE_WINDOW_LIMIT = 4;
 const validatedStates = new WeakSet<object>();
 
 export interface ParquetSessionState {
@@ -17,6 +20,8 @@ export interface ParquetSessionState {
   readonly rowGroupWindow: ParquetRowGroupWindow;
   readonly columnPaths: Readonly<Record<number, string>>;
   readonly columnChunks: Readonly<Record<number, ColumnChunkPage>>;
+  readonly pages: Readonly<Record<string, ParquetPagePage>>;
+  readonly outlinePages: Readonly<Record<string, ParquetPagePage>>;
 }
 
 export interface ParquetRowGroupWindow {
@@ -38,6 +43,8 @@ export function createParquetSessionState(overview: FileOverview): ParquetSessio
     rowGroupWindow: Object.freeze({ items: Object.freeze([]), offset: 0, limit: 0, total: 0 }),
     columnPaths: Object.freeze({}),
     columnChunks: Object.freeze({}),
+    pages: Object.freeze({}),
+    outlinePages: Object.freeze({}),
   });
 }
 
@@ -50,7 +57,7 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
   // number of unfiltered subjects the Session visited.
   if (validatedStates.has(value)) return value as ParquetSessionState;
   if (
-    Object.keys(value).length !== 5
+    Object.keys(value).length !== 7
     || !("sourceRevision" in value) || typeof value.sourceRevision !== "string"
     || !("quickLook" in value) || typeof value.quickLook !== "object"
     || value.quickLook === null || Array.isArray(value.quickLook)
@@ -60,6 +67,10 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
     || value.columnPaths === null || Array.isArray(value.columnPaths)
     || !("columnChunks" in value) || typeof value.columnChunks !== "object"
     || value.columnChunks === null || Array.isArray(value.columnChunks)
+    || !("pages" in value) || typeof value.pages !== "object"
+    || value.pages === null || Array.isArray(value.pages)
+    || !("outlinePages" in value) || typeof value.outlinePages !== "object"
+    || value.outlinePages === null || Array.isArray(value.outlinePages)
   ) throw new Error("Invalid retained Parquet Session state");
   const window = value.rowGroupWindow;
   if (
@@ -86,6 +97,24 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
       || page.items.length > page.limit
     ) throw new Error("Invalid retained Parquet Column Chunk window");
   }
+  for (const page of [
+    ...Object.values(value.pages),
+    ...Object.values(value.outlinePages),
+  ]) {
+    if (
+      typeof page !== "object" || page === null
+      || !("status" in page) || page.status !== "available"
+      || !("items" in page) || !Array.isArray(page.items)
+      || !("warnings" in page) || !Array.isArray(page.warnings)
+      || !("offset" in page) || typeof page.offset !== "number"
+      || !Number.isSafeInteger(page.offset) || page.offset < 0
+      || !("limit" in page) || typeof page.limit !== "number"
+      || !Number.isSafeInteger(page.limit) || page.limit < 0
+      || !("total" in page) || typeof page.total !== "number"
+      || !Number.isSafeInteger(page.total) || page.total < 0
+      || page.items.length > page.limit
+    ) throw new Error("Invalid retained Parquet Page window");
+  }
   const entries = Object.values(value.quickLook);
   for (const entry of entries) {
     if (
@@ -103,6 +132,12 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
     && Object.values(value.columnChunks).every((page) => Object.isFrozen(page)
       && typeof page === "object" && page !== null && "items" in page
       && Object.isFrozen(page.items))
+    && Object.isFrozen(value.pages) && Object.isFrozen(value.outlinePages)
+    && [...Object.values(value.pages), ...Object.values(value.outlinePages)]
+      .every((page) => Object.isFrozen(page)
+        && typeof page === "object" && page !== null
+        && "items" in page && "warnings" in page
+        && Object.isFrozen(page.items) && Object.isFrozen(page.warnings))
     && entries.every(Object.isFrozen)) validatedStates.add(value);
   return value as ParquetSessionState;
 }
@@ -174,6 +209,48 @@ export function transitionParquetColumns(
     columnPaths,
     columnChunks: Object.freeze({ [event.rowGroup]: page }),
   });
+}
+
+export type ParquetPagesTransition =
+  | { readonly kind: "rowGroupsLoaded" }
+  | { readonly kind: "columnsLoaded" }
+  | { readonly kind: "routeLoaded" | "outlineLoaded"; readonly page: ParquetPagePage };
+
+function retainPage(page: ParquetPagePage): ParquetPagePage {
+  if (
+    page.status !== "available"
+    || !Number.isSafeInteger(page.rowGroup) || page.rowGroup < 0
+    || !Number.isSafeInteger(page.column) || page.column < 0
+    || !Number.isSafeInteger(page.offset) || page.offset < 0
+    || !Number.isSafeInteger(page.limit) || page.limit < 0
+    || !Number.isSafeInteger(page.total) || page.total < 0
+    || page.items.length > page.limit
+  ) throw new Error("Invalid Parquet Page window");
+  return Object.freeze({
+    ...page,
+    items: Object.freeze([...page.items]) as ParquetPagePage["items"],
+    warnings: Object.freeze([...page.warnings]) as ParquetPagePage["warnings"],
+  });
+}
+
+export function transitionParquetPages(
+  state: ParquetSessionState,
+  event: ParquetPagesTransition,
+): ParquetSessionState {
+  if (event.kind === "rowGroupsLoaded") {
+    return Object.freeze({ ...state, pages: Object.freeze({}), outlinePages: Object.freeze({}) });
+  }
+  if (event.kind === "columnsLoaded") {
+    return Object.freeze({ ...state, pages: Object.freeze({}) });
+  }
+  const page = retainPage(event.page);
+  const key = parquetPageCollectionKey(page.rowGroup, page.column);
+  if (event.kind === "routeLoaded") {
+    return Object.freeze({ ...state, pages: Object.freeze({ [key]: page }) });
+  }
+  const entries = Object.entries(state.outlinePages).filter(([candidate]) => candidate !== key);
+  const outlinePages = Object.fromEntries([...entries, [key, page] as const].slice(-OUTLINE_PAGE_WINDOW_LIMIT));
+  return Object.freeze({ ...state, outlinePages: Object.freeze(outlinePages) });
 }
 
 function withinFilteredCap(

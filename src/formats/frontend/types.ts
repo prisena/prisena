@@ -338,6 +338,11 @@ export interface FormatSessionStateContribution {
     columnChunks: Readonly<Record<number, ColumnChunkPage>>;
   }>;
   transitionColumns?(value: unknown, event: unknown): unknown;
+  readPages?(value: unknown): Readonly<{
+    pages: Readonly<Record<string, ParquetPagePage>>;
+    outlinePages: Readonly<Record<string, ParquetPagePage>>;
+  }>;
+  transitionPages?(value: unknown, event: unknown): unknown;
 }
 
 export interface FormatFileStateContribution {

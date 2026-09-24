@@ -85,6 +85,9 @@
 > The standalone Column Chunk window and Outline column paths now follow
 > that same private Session ownership; see
 > [the P04 Column Chunk report](research/parquet-plugin-p04-column-window-20260924.md).
+> The physical Page route window and four-window Outline cache now follow
+> the same private owner; see
+> [the P04 Page report](research/parquet-plugin-p04-page-window-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

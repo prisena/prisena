@@ -43,7 +43,7 @@ const declaration0: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v1",
-    "sha256": "06d03b159d601e0a2339fec5224f40a2701ad9acb1826105eafcd35680d6bdf3"
+    "sha256": "679fffac304f8a5e839bd46445d4268777bad22f9194c266374444a7f6ba1584"
   },
   "functionIds": [
     "parquet.column-chunks",
@@ -78,7 +78,7 @@ const declaration1: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v1",
-    "sha256": "06d03b159d601e0a2339fec5224f40a2701ad9acb1826105eafcd35680d6bdf3"
+    "sha256": "679fffac304f8a5e839bd46445d4268777bad22f9194c266374444a7f6ba1584"
   },
   "functionIds": [
     "parquet.open",

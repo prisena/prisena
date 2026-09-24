@@ -1,4 +1,4 @@
-import type { BoundedPage, ColumnChunkPage, FileOverview, QuickLookState, RowGroup } from "../types";
+import type { BoundedPage, ColumnChunkPage, FileOverview, ParquetPagePage, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { InspectionSessionState } from "./workspaceState";
 
@@ -43,8 +43,9 @@ export function readSessionStructure(session: InspectionSessionState): Readonly<
   const retained = retainedSessionState(session);
   const rowGroups = retained?.contribution?.readRowGroups?.(retained.slot.value);
   const columns = retained?.contribution?.readColumns?.(retained.slot.value);
+  const pages = retained?.contribution?.readPages?.(retained.slot.value);
   return {
-    metadata: rowGroups || columns ? {
+    metadata: rowGroups || columns || pages ? {
       ...session.metadata,
       ...(rowGroups ? {
         rowGroups: rowGroups.items as RowGroup[],
@@ -56,10 +57,33 @@ export function readSessionStructure(session: InspectionSessionState): Readonly<
         columnPaths: columns.columnPaths as Record<number, string>,
         columnChunks: columns.columnChunks as Record<number, ColumnChunkPage>,
       } : {}),
+      ...(pages ? {
+        pages: pages.pages as Record<string, ParquetPagePage>,
+        outlinePages: pages.outlinePages as Record<string, ParquetPagePage>,
+      } : {}),
     } : session.metadata,
     pendingMetadata: session.pendingMetadata,
     pendingOutlineColumn: session.pendingOutlineColumn,
     pendingOutlinePage: session.pendingOutlinePage,
+  };
+}
+
+type PagesTransition =
+  | { readonly kind: "rowGroupsLoaded" | "columnsLoaded" }
+  | { readonly kind: "routeLoaded" | "outlineLoaded"; readonly page: ParquetPagePage };
+
+/** Null means the table/development adapter keeps its shared Page windows. */
+export function transitionPluginPages(
+  session: InspectionSessionState,
+  event: PagesTransition,
+): InspectionSessionState | null {
+  const retained = retainedSessionState(session);
+  const transition = retained?.contribution?.transitionPages;
+  if (!retained || !transition) return null;
+  const next = transition(retained.slot.value, event);
+  return next === retained.slot.value ? session : {
+    ...session,
+    pluginSessionState: { ...retained.slot, value: next },
   };
 }
 
