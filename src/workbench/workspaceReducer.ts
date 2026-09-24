@@ -60,6 +60,7 @@ import {
   createPluginSessionSlot,
   discardPendingPluginSession,
   readSessionStructure,
+  retainPluginRowGroups,
   transitionPluginQuickLook,
 } from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -1545,8 +1546,10 @@ function reduceInspectorWorkspace(
           limit: action.page.limit,
         })) return session;
         const sameSubject = session.metadata.parquetSubjectKey === action.subjectKey;
+        const pluginSession = retainPluginRowGroups(session, action.page);
+        const privateWindow = pluginSession !== null;
         return {
-          ...session,
+          ...(pluginSession ?? session),
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             action.subjectKey,
@@ -1562,10 +1565,10 @@ function reduceInspectorWorkspace(
           metadata: {
             ...session.metadata,
             parquetSubjectKey: action.subjectKey,
-            rowGroups: action.page.items,
-            rowGroupOffset: action.page.offset,
-            rowGroupLimit: action.page.limit,
-            rowGroupTotal: action.page.total,
+            rowGroups: privateWindow ? [] : action.page.items,
+            rowGroupOffset: privateWindow ? 0 : action.page.offset,
+            rowGroupLimit: privateWindow ? 0 : action.page.limit,
+            rowGroupTotal: privateWindow ? 0 : action.page.total,
             columnPaths: sameSubject ? session.metadata.columnPaths : {},
             columnChunks: {},
             pages: {},

@@ -80,6 +80,7 @@ import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag
 import { parquetPageCollectionKey } from "./workbench/previewScope";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
+import { readSessionStructure } from "./workbench/pluginSessionSlot";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
@@ -1221,7 +1222,10 @@ function routeForSection(
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
   const moduleRoute = scoped
     .frontendModule(session.overview.targetKind)
-    .projectSectionRoute?.(session, route, section);
+    .projectSectionRoute?.({
+      ...session,
+      metadata: readSessionStructure(session).metadata,
+    }, route, section);
   if (moduleRoute) return moduleRoute;
   if (session.overview.targetKind === "avroFile") {
     throw new Error("Selected Avro frontend has no Section navigation projection");

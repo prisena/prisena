@@ -3,6 +3,7 @@ import type {
   QuickLookAccount,
   QuickLookRequest,
   QuickLookState,
+  RowGroup,
 } from "../../types";
 
 const FILTERED_ACCOUNT_CAP = 8;
@@ -11,6 +12,14 @@ const validatedStates = new WeakSet<object>();
 export interface ParquetSessionState {
   readonly sourceRevision: string;
   readonly quickLook: Readonly<Record<string, QuickLookState>>;
+  readonly rowGroupWindow: ParquetRowGroupWindow;
+}
+
+export interface ParquetRowGroupWindow {
+  readonly items: readonly RowGroup[];
+  readonly offset: number;
+  readonly limit: number;
+  readonly total: number;
 }
 
 type QuickLookAction =
@@ -19,7 +28,11 @@ type QuickLookAction =
   | { readonly type: "quick-look/failed"; readonly targetRevision: string; readonly key: string; readonly requestId: string; readonly error: string };
 
 export function createParquetSessionState(overview: FileOverview): ParquetSessionState {
-  return Object.freeze({ sourceRevision: overview.sourceRevision, quickLook: Object.freeze({}) });
+  return Object.freeze({
+    sourceRevision: overview.sourceRevision,
+    quickLook: Object.freeze({}),
+    rowGroupWindow: Object.freeze({ items: Object.freeze([]), offset: 0, limit: 0, total: 0 }),
+  });
 }
 
 export function readParquetSessionState(value: unknown): ParquetSessionState {
@@ -31,11 +44,24 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
   // number of unfiltered subjects the Session visited.
   if (validatedStates.has(value)) return value as ParquetSessionState;
   if (
-    Object.keys(value).length !== 2
+    Object.keys(value).length !== 3
     || !("sourceRevision" in value) || typeof value.sourceRevision !== "string"
     || !("quickLook" in value) || typeof value.quickLook !== "object"
     || value.quickLook === null || Array.isArray(value.quickLook)
+    || !("rowGroupWindow" in value) || typeof value.rowGroupWindow !== "object"
+    || value.rowGroupWindow === null || Array.isArray(value.rowGroupWindow)
   ) throw new Error("Invalid retained Parquet Session state");
+  const window = value.rowGroupWindow;
+  if (
+    !("items" in window) || !Array.isArray(window.items)
+    || !("offset" in window) || typeof window.offset !== "number"
+    || !Number.isSafeInteger(window.offset) || window.offset < 0
+    || !("limit" in window) || typeof window.limit !== "number"
+    || !Number.isSafeInteger(window.limit) || window.limit < 0
+    || !("total" in window) || typeof window.total !== "number"
+    || !Number.isSafeInteger(window.total) || window.total < 0
+    || window.items.length > window.limit
+  ) throw new Error("Invalid retained Parquet Row Group window");
   const entries = Object.values(value.quickLook);
   for (const entry of entries) {
     if (
@@ -48,6 +74,7 @@ export function readParquetSessionState(value: unknown): ParquetSessionState {
     ) throw new Error("Invalid retained Parquet Quick Look state");
   }
   if (Object.isFrozen(value) && Object.isFrozen(value.quickLook)
+    && Object.isFrozen(window) && Object.isFrozen(window.items)
     && entries.every(Object.isFrozen)) validatedStates.add(value);
   return value as ParquetSessionState;
 }
@@ -57,6 +84,27 @@ function retainQuickLook(
   quickLook: Record<string, QuickLookState>,
 ): ParquetSessionState {
   return Object.freeze({ ...state, quickLook: Object.freeze(quickLook) });
+}
+
+export function withParquetRowGroupWindow(
+  state: ParquetSessionState,
+  page: ParquetRowGroupWindow,
+): ParquetSessionState {
+  if (
+    !Number.isSafeInteger(page.offset) || page.offset < 0
+    || !Number.isSafeInteger(page.limit) || page.limit < 0
+    || !Number.isSafeInteger(page.total) || page.total < 0
+    || page.items.length > page.limit
+  ) throw new Error("Invalid Parquet Row Group page");
+  return Object.freeze({
+    ...state,
+    rowGroupWindow: Object.freeze({
+      items: Object.freeze([...page.items]),
+      offset: page.offset,
+      limit: page.limit,
+      total: page.total,
+    }),
+  });
 }
 
 function withinFilteredCap(

@@ -1,4 +1,4 @@
-import type { FileOverview, QuickLookState } from "../types";
+import type { BoundedPage, FileOverview, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { InspectionSessionState } from "./workspaceState";
 
@@ -40,11 +40,34 @@ export function readSessionStructure(session: InspectionSessionState): Readonly<
   InspectionSessionState,
   "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
 >> {
+  const retained = retainedSessionState(session);
+  const rowGroups = retained?.contribution?.readRowGroups?.(retained.slot.value);
   return {
-    metadata: session.metadata,
+    metadata: rowGroups ? {
+      ...session.metadata,
+      rowGroups: rowGroups.items as RowGroup[],
+      rowGroupOffset: rowGroups.offset,
+      rowGroupLimit: rowGroups.limit,
+      rowGroupTotal: rowGroups.total,
+    } : session.metadata,
     pendingMetadata: session.pendingMetadata,
     pendingOutlineColumn: session.pendingOutlineColumn,
     pendingOutlinePage: session.pendingOutlinePage,
+  };
+}
+
+/** Null means the table/development adapter remains the sole writer. */
+export function retainPluginRowGroups(
+  session: InspectionSessionState,
+  page: BoundedPage<RowGroup>,
+): InspectionSessionState | null {
+  const retained = retainedSessionState(session);
+  const retain = retained?.contribution?.withRowGroups;
+  if (!retained || !retain) return null;
+  const next = retain(retained.slot.value, page);
+  return next === retained.slot.value ? session : {
+    ...session,
+    pluginSessionState: { ...retained.slot, value: next },
   };
 }
 

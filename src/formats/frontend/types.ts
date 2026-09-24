@@ -325,6 +325,14 @@ export interface FormatSessionStateContribution {
   readQuickLook?(value: unknown): Readonly<Record<string, QuickLookState>>;
   transitionQuickLook?(value: unknown, action: unknown, closing: boolean): unknown;
   discardPending?(value: unknown): unknown;
+  /** Temporary bounded structural projection for the Parquet-first cutover. */
+  readRowGroups?(value: unknown): Readonly<{
+    items: readonly RowGroup[];
+    offset: number;
+    limit: number;
+    total: number;
+  }>;
+  withRowGroups?(value: unknown, page: BoundedPage<RowGroup>): unknown;
 }
 
 export interface FormatFileStateContribution {
