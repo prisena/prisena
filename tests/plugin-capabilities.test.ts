@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
-import { renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
+import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
@@ -35,7 +35,6 @@ describe("complete plugin capability contracts", () => {
     }, full.frontend, { ...full.contributions, query: {
       ...full.contributions.query!,
       pages: [{ key: "facts", label: () => "Facts", labelInQuickAccess: () => "Facts" }],
-      projectLegacyResult: () => { throw new Error("shared projection must not run"); },
       render: ({ run }) => createElement("strong", null,
         (run.privateResult as { answer: number }).answer),
       renderResult: ({ run, scrollTop }) => ({
@@ -43,6 +42,10 @@ describe("complete plugin capability contracts", () => {
         content: createElement("output", null,
           (run.privateResult as { answer: number }).answer),
       }),
+      evidenceRows: (run) => [{ term: "answer", value: { kind: "count",
+        value: (run.privateResult as { answer: number }).answer } }],
+      renderOutlineDetail: (run) => createElement("em", null,
+        (run.privateResult as { answer: number }).answer),
     } });
     const run: PluginRunSnapshot = {
       kind: "plugin", providerId, runId: "run-private", status: "completed",
@@ -56,6 +59,11 @@ describe("complete plugin capability contracts", () => {
       [plugin]);
     expect(renderToStaticMarkup(result.rail)).toBe("<aside>scroll 12</aside>");
     expect(renderToStaticMarkup(result.content)).toBe("<output>7</output>");
+    expect(pluginRunEvidenceRows(run, () => "", [plugin])).toEqual([
+      { term: "answer", value: { kind: "count", value: 7 } },
+    ]);
+    expect(renderToStaticMarkup(renderPluginRunOutlineDetail(run, page, null, [plugin])))
+      .toBe("<em>7</em>");
     expect(() => renderPluginRunPage(run, { ...page, providerId: "other" },
       "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
     expect(() => renderPluginRunPage(run, { ...page, key: "missing" },
@@ -64,6 +72,8 @@ describe("complete plugin capability contracts", () => {
       .toThrow("no compiled producing plugin");
     expect(() => renderPluginRunResult(run, "demo.parquet", "tab-private", 0,
       () => {}, [full])).toThrow("no compiled producing plugin");
+    expect(() => renderPluginRunOutlineDetail(run, { ...page, providerId: "other" },
+      null, [plugin])).toThrow("outside its producing snapshot");
   });
 
   test("the decoded Run admits one immutable subset of declared pages", () => {
@@ -222,6 +232,9 @@ describe("complete plugin capability contracts", () => {
     }
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, query: { ...full.contributions.query!, renderResult: undefined } } as unknown as ParquetPluginCapabilities))
+      .toThrow("Tool or loading renderer");
+    expect(() => validatePluginCapabilities(full.declaration.capabilities,
+      { ...full.contributions, query: { ...full.contributions.query!, evidenceRows: undefined } } as unknown as ParquetPluginCapabilities))
       .toThrow("Tool or loading renderer");
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
       { ...full.contributions, query: { ...full.contributions.query!, renderLoading: undefined } } as unknown as ParquetPluginCapabilities))

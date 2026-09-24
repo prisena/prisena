@@ -25,7 +25,8 @@ import {
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { projectActiveRunContext } from "./activeRunContext";
-import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
+import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
+import { pluginRunEvidenceRows } from "../../formats/frontend/pluginRunPresentation";
 import { useFormatCapabilities } from "../../formats/frontend";
 
 /**
@@ -77,7 +78,7 @@ export function ActiveEvidenceView() {
   // existing fact, but it never turns that Run into the File Tab's output
   // Tool. Only a Run Tab is admitted to Run Result.
   const runTab = session.tab.kind === "run";
-  const query = runTab ? projectLegacyRunResult(runContext?.run ?? null) : session.latestRun;
+  const run = runTab ? runContext?.run ?? null : session.latestRun;
 
   const icon = targetKindIcon[session.tab.targetKind];
   const tone = targetKindTone(session.tab.targetKind);
@@ -120,23 +121,21 @@ export function ActiveEvidenceView() {
     },
   ];
 
-  const runRows: EvidenceRow[] | null = query
+  const runRows: EvidenceRow[] | null = run
     ? [
         {
           term: t("run.summaryTitle"),
-          value: { kind: "code", value: query.runId },
+          value: { kind: "code", value: run.runId },
         },
-        {
-          term: t("evidence.outputRows"),
-          value: { kind: "count", value: query.totalRows },
-        },
-        {
-          term: t("evidence.outputBatches"),
-          value: { kind: "count", value: query.totalBatches },
-        },
+        ...(isPluginRunSnapshot(run) ? pluginRunEvidenceRows(run, t) : [
+          { term: t("evidence.outputRows"),
+            value: { kind: "count" as const, value: run.totalRows } },
+          { term: t("evidence.outputBatches"),
+            value: { kind: "count" as const, value: run.totalBatches } },
+        ]),
         {
           term: t("run.duration"),
-          value: { kind: "text", value: formats.duration(query.durationMs) },
+          value: { kind: "text", value: formats.duration(run.durationMs) },
         },
       ]
     : null;

@@ -3,7 +3,9 @@ import type { normalizeOverview, normalizeParquetPreview } from "../../api/decod
 import type { validateGenerationRequest } from "../../api/generatorDecode";
 import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
-import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, PluginRunRoute, PluginRunSnapshot, QueryExecutionProgress, QueryResult, RunTargetBinding } from "../../types";
+import type { EvidenceRow } from "../../components/primitives/structureEvidence";
+import type { PlanInspectorProjection } from "../../components/plan/PlanInspectorProjectionContext";
+import type { GenerationSnapshot, InspectionPreviewScope, InspectionRoute, PluginRunRoute, PluginRunSnapshot, QueryExecutionProgress, RunTargetBinding } from "../../types";
 import type { InspectionNavigationLabels } from "../../components/workbench/inspectionNavigationModel";
 import type { FormatGeneratorContribution } from "../generator/types";
 import type { FormatFilePresentationInput, Translate } from "./types";
@@ -79,10 +81,11 @@ export interface ParquetPluginCapabilities {
     /** Exact subset this immutable result actually offers, in presentation order. */
     offeredPages(result: unknown): readonly string[];
     decode(payload: unknown, context: PluginQueryDecodeContext): unknown;
-    /** Temporary V1 presentation adapter; removed when private Run views migrate. */
-    projectLegacyResult(result: unknown): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
     renderResult(input: PluginRunResultPresentation): PluginRunResultView;
+    evidenceRows(run: PluginRunSnapshot, t: Translate): readonly EvidenceRow[];
+    renderOutlineDetail?(run: PluginRunSnapshot, page: PluginRunRoute,
+      selection: PlanInspectorProjection | null): ReactNode;
     renderLoading: ComponentType<{ progress: QueryExecutionProgress }>;
   };
   generate?: {
@@ -210,8 +213,8 @@ export function validatePluginCapabilities(
       throw new Error("Plugin Generate loading renderer is missing");
     }
     if (name === "query" && (typeof implementation.query?.offeredPages !== "function"
-      || typeof implementation.query?.projectLegacyResult !== "function"
       || typeof implementation.query?.renderResult !== "function"
+      || typeof implementation.query?.evidenceRows !== "function"
       || typeof implementation.query?.renderLoading !== "function")) {
       throw new Error("Plugin Query pages, Tool or loading renderer is missing");
     }

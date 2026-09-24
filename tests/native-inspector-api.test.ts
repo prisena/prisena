@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+import { readParquetPrivateResult } from "../src/formats/frontend/parquetCapabilities";
 import { isPluginRunSnapshot } from "../src/workbench/pluginRunSlot";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript } from "./nativeHostFake";
@@ -272,7 +272,7 @@ describe("native inspector data layer", () => {
     expect(result.runId).toBe("job-2");
     expect(result.status).toBe("completed");
     expect("rows" in result).toBe(false);
-    const privateResult = parquetPluginCapabilities.query!.projectLegacyResult(result.privateResult);
+    const privateResult = readParquetPrivateResult(result.privateResult);
     expect(privateResult.rows).toEqual([[1]]);
     expect(result.targetBinding).toEqual({
       targetKind: "parquetFile", sourceName: "orders.parquet", sourceRevision: "mtime·1", sourceAccess: { kind: "local" },

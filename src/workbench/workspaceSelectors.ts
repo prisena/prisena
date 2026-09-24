@@ -34,7 +34,7 @@ import {
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
 import { projectParquetLevels, readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
-import { projectLegacyRunResult } from "./pluginRunSlot";
+import { isPluginRunSnapshot } from "./pluginRunSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -238,7 +238,7 @@ export function projectSessionState(
     hoverKey: tab.quickLookHover,
     rowFilter: tab.quickLookRowFilter,
   };
-  const query = tab.kind === "run" ? projectLegacyRunResult(tab.run) : null;
+  const query = tab.kind === "run" && !isPluginRunSnapshot(tab.run) ? tab.run : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
     : session.overview.targetKind === "paimonTable"
@@ -298,7 +298,7 @@ export function projectSessionState(
     runPages: tab.kind === "run" ? tab.offeredRunPageKeys : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
-    latestRun: projectLegacyRunResult(session.latestRun),
+    latestRun: session.latestRun,
     ui: {
       activeSection: sectionFromRoute(tab.route),
       selectedRowGroup,

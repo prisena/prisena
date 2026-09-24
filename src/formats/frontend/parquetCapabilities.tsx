@@ -11,6 +11,8 @@ import { ResultGrid } from "../../components/query/QueryViews";
 import { PlanPane } from "../../components/plan/PlanPane";
 import { ArrowAccountPage, QueryScanAccountPage, RunSummaryPage } from "../../components/run/RunAccountPages";
 import { RunResultContextRail } from "../../components/run/RunResultContextRail";
+import { PlanNodeInspector } from "../../components/plan/PlanNodeInspector";
+import { resolvePlanInspectorEvidence } from "../../components/plan/PlanInspectorProjectionContext";
 import { parquetGeneratorContribution } from "../generator/parquet";
 import { parquetFrontendModule } from "./parquet";
 import { parquetMetadataDecoders } from "./parquetCapabilityDecoders";
@@ -31,7 +33,7 @@ const PARQUET_RUN_PAGES = Object.freeze([
 ]);
 
 /** The decoder supplies this private shape; the Workbench sees only `unknown`. */
-export function projectParquetLegacyResult(result: unknown): QueryResult {
+export function readParquetPrivateResult(result: unknown): QueryResult {
   if (typeof result !== "object" || result === null || Array.isArray(result)) {
     throw new Error("Parquet Run result is not an object");
   }
@@ -45,7 +47,7 @@ export function projectParquetLegacyResult(result: unknown): QueryResult {
 }
 
 function offeredParquetRunPages(result: unknown): readonly string[] {
-  const decoded = projectParquetLegacyResult(result);
+  const decoded = readParquetPrivateResult(result);
   return Object.freeze([
     "summary",
     ...(decoded.planEvidence.artifacts.length > 0 ? ["plans"] : []),
@@ -60,7 +62,7 @@ function renderFile(input: FormatFilePresentationInput) {
 }
 
 function resultForRun(run: PluginRunPresentation["run"]): QueryResult {
-  const query = projectParquetLegacyResult(run.privateResult);
+  const query = readParquetPrivateResult(run.privateResult);
   if (query.runId !== run.runId || query.sql !== run.sql || query.status !== run.status
     || query.durationMs !== run.durationMs) {
     throw new Error("Parquet Run result disagrees with its immutable envelope");
@@ -105,6 +107,22 @@ function renderRunResult({ run, sourceName, tabId, scrollTop,
   };
 }
 
+function evidenceRows(run: PluginRunPresentation["run"], t: Translate) {
+  const query = resultForRun(run);
+  return [
+    { term: t("evidence.outputRows"), value: { kind: "count" as const, value: query.totalRows } },
+    { term: t("evidence.outputBatches"), value: { kind: "count" as const, value: query.totalBatches } },
+  ];
+}
+
+function renderOutlineDetail(run: PluginRunPresentation["run"],
+  page: PluginRunPresentation["page"],
+  selection: Parameters<typeof resolvePlanInspectorEvidence>[1]) {
+  if (page.key !== "plans") return null;
+  const plan = resolvePlanInspectorEvidence(resultForRun(run), selection);
+  return plan ? <PlanNodeInspector artifact={plan.artifact} node={plan.node} tabIndex={0} /> : null;
+}
+
 export const parquetPluginCapabilities = Object.freeze({
   open: { decode: normalizeOverview, resultSchemaVersion: "prisena-parquet-open-result-v1",
     render: renderFile, renderLoading: ParquetOpenLoadingStatus },
@@ -112,9 +130,10 @@ export const parquetPluginCapabilities = Object.freeze({
   dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
     renderLoading: ParquetPreviewLoadingStatus },
   ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
-    decode: decodeParquetQueryResult, projectLegacyResult: projectParquetLegacyResult,
+    decode: decodeParquetQueryResult,
     render: renderRun,
-    renderResult: renderRunResult, renderLoading: ParquetQueryLoadingStatus } } : {}),
+    renderResult: renderRunResult, evidenceRows, renderOutlineDetail,
+    renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
     decode: validateGenerationRequest, render: GenerationTabPage,
     renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,

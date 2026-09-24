@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mockOverview, mockPaimonOverview, mockQueryResult } from "../src/mockData";
-import type { InspectorActions, PaimonAccountPageRequest } from "../src/types";
+import type { InspectorActions, PaimonAccountPageRequest, PluginRunSnapshot } from "../src/types";
+import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
@@ -30,6 +31,29 @@ const inspectorActions: InspectorActions = {
 };
 
 describe("Workspace Pane binding projector", () => {
+  test("keeps a private Run and Latest Run opaque in the Workbench projection", () => {
+    const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
+    const run: PluginRunSnapshot = { kind: "plugin", providerId,
+      runId: "run-private", status: "completed", durationMs: 3,
+      sql: "SELECT 7", targetBinding: null,
+      privateResult: { answer: 7 }, offeredRunPageKeys: ["summary"] };
+    const state = [
+      { type: "session/opened" as const, placement: "current" as const,
+        session: { overview: { ...mockOverview, sessionId: "session-private",
+          worker: { workerGroupId: providerId,
+            entryReference: "entry-private", epochReference: "entry-private:1" } },
+          openedAt: "2026-08-05T09:00:00Z" } },
+      { type: "run/started" as const, sessionId: "session-private", tabId: "session-private" },
+      { type: "run/succeeded" as const, sessionId: "session-private",
+        tabId: "session-private", query: run },
+    ].reduce(inspectorWorkspaceReducer, createInspectorWorkspaceState());
+    const active = createWorkspacePaneBindingsProjector(() => inspectorActions)(state)[0]
+      ?.activeSession;
+    expect(active?.runSnapshot).toBe(run);
+    expect(active?.latestRun).toBe(run);
+    expect(active?.data.query).toBeNull();
+  });
+
   test("preserves unaffected Pane projections across reducer changes", () => {
     let state = createInspectorWorkspaceState();
     state = inspectorWorkspaceReducer(state, {
