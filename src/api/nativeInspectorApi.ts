@@ -595,6 +595,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         throw new Error("The selected plugin has no Open decoder");
       }
       const decodeOverview = pluginOpen ?? normalizeOverview;
+      const openSchemaVersion = frontend.pluginContributions?.open.resultSchemaVersion
+        ?? `prisena-${formatId}-open-result-v1`;
       if (impl.class !== "open") throw new Error(`${formatId}.open is not an Open operation`);
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
@@ -630,7 +632,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       );
       const claimed = await claimFormatJobResult(
         outcome.jobId,
-        (payload) => decodeOpenResult(formatId, payload, origin, decodeOverview),
+        (payload) => decodeOpenResult(formatId, payload, origin, decodeOverview, openSchemaVersion),
         transport,
         performanceContext,
       );
@@ -1927,9 +1929,10 @@ function decodeOpenResult(
   payload: unknown,
   origin: SourceOrigin,
   decodeOverview: typeof normalizeOverview,
+  resultSchemaVersion: string,
 ): { overview: FileOverview; rawOverview: Record<string, unknown> } {
   const result = record(payload);
-  if (result.schemaVersion !== `prisena-${formatId}-open-result-v1`) {
+  if (result.schemaVersion !== resultSchemaVersion) {
     throw new Error(`${formatId} Open returned an unsupported result`);
   }
   const published = record(result.overview);

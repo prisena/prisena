@@ -40,6 +40,7 @@ export interface PluginOpenLoadingPresentation {
 export interface ParquetPluginCapabilities {
   open: {
     decode: typeof normalizeOverview;
+    readonly resultSchemaVersion: string;
     render(input: FormatFilePresentationInput): ReactNode;
     renderLoading: ComponentType<PluginOpenLoadingPresentation>;
   };
@@ -142,6 +143,11 @@ export function validatePluginCapabilities(
     }
     if (name === "open" && typeof implementation.open.renderLoading !== "function") {
       throw new Error("Plugin Open loading renderer is missing");
+    }
+    if (name === "open" && !/^prisena-[a-z0-9-]+-open-result-v[1-9][0-9]*$/.test(
+      implementation.open.resultSchemaVersion,
+    )) {
+      throw new Error("Plugin Open result schema version is invalid");
     }
     if (name === "dataPreview" && typeof implementation.dataPreview?.renderLoading !== "function") {
       throw new Error("Plugin data Preview loading renderer is missing");

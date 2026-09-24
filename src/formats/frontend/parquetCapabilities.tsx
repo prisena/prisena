@@ -33,7 +33,8 @@ function renderRun({ page, query, tabId, onNavigate }: PluginRunPresentation) {
 }
 
 export const parquetPluginCapabilities = Object.freeze({
-  open: { decode: normalizeOverview, render: renderFile, renderLoading: ParquetOpenLoadingStatus },
+  open: { decode: normalizeOverview, resultSchemaVersion: "prisena-parquet-open-result-v1",
+    render: renderFile, renderLoading: ParquetOpenLoadingStatus },
   metadataPreview: { decode: parquetMetadataDecoders, render: renderFile },
   dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
     renderLoading: ParquetPreviewLoadingStatus },

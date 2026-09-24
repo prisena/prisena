@@ -874,6 +874,35 @@ pub fn parquet_adapter_runtime_for_tests(
     ))
 }
 
+/// Exercises the separately selected Open-only Parquet response profile.
+#[cfg(feature = "format-parquet")]
+#[cfg(not(prisena_plugin_selected))]
+#[doc(hidden)]
+pub fn parquet_basic_adapter_runtime_for_tests(
+    platform: &PlatformIdentity,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
+    let compiled = CompiledFormatSet::current();
+    let admission = Arc::new(SessionAdmission::default());
+    let assembly = assemble_worker(
+        platform,
+        CatalogMode::AdapterTest,
+        &compiled,
+        vec![Arc::new(parquet_adapter::ParquetBasicAdapter::new(
+            admission,
+        ))],
+    )?;
+    Ok((
+        assembly.catalog().operation_catalog().clone(),
+        assembly.runtime_adapter(),
+    ))
+}
+
 fn native_platform() -> PlatformIdentity {
     PlatformIdentity {
         operating_system: std::env::consts::OS.into(),

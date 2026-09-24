@@ -5,10 +5,10 @@ import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generat
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
-import { parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
+import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
-import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
 import type { FormatFilePresentationInput } from "../src/formats/frontend/types";
 import type { ParquetFileRoute } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
@@ -26,6 +26,51 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("Open-only plugin publishes a minimal result without claiming absent metadata", async () => {
+    const basic = defineParquetPlugin({ ...full.declaration,
+      pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
+      legacyDefault: false, capabilities: ["open"],
+      functionIds: ["parquet.recognize", "parquet.open"],
+    }, parquetBasicFrontendModule, parquetBasicCapabilities);
+    const functions = ["parquet.recognize", "parquet.open"] as const;
+    const wire = directoryWire({ implementations: functions.map(functionId => implementationWire({
+      workerGroupId: PARQUET_BASIC_PROVIDER_ID, functionId,
+      operationKey: `${functionId}.v1`, class: functionClass(functionId),
+    })) }, [formatWorkerWire("parquet", { verifiedWorkerGroupId: PARQUET_BASIC_PROVIDER_ID })]);
+    const capabilities = createFormatCapabilitiesFromDirectory(wire,
+      [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
+    const host = createFakeHost({
+      workerBindings: { [PARQUET_BASIC_PROVIDER_ID]: {
+        workerGroupId: PARQUET_BASIC_PROVIDER_ID,
+        entryReference: ENTRY, epochReference: EPOCH,
+      } },
+      command: (command) => {
+        if (command === "pick_local_open_source") return {
+          kind: "accepted", formatId: "parquet", displayName: "orders.parquet",
+        };
+        throw new Error(`Unexpected command ${command}`);
+      },
+      job: () => ({ privatePayload: parquetBasicOpenResult() }),
+    });
+    const api = createNativeInspectorApi({ capabilities: () => capabilities,
+      transport: host.transport, wait: async () => {} });
+    const opened = await api.pickSource("minimal-basic", "file", ["parquet"], undefined,
+      PARQUET_BASIC_PROVIDER_ID);
+    expect(opened.file?.sourceName).toBe("orders.parquet");
+    expect(opened.file?.sourceRevision).toBe("mtime·1");
+    expect(opened.file?.worker?.workerGroupId).toBe(PARQUET_BASIC_PROVIDER_ID);
+    if (!opened.file) throw new Error("Minimal Open attached no Session");
+    const input = { route: { kind: "parquetFile", page: { page: "overview" } },
+      session: { tab: opened.file } } as unknown as FormatFilePresentationInput;
+    const html = renderToStaticMarkup(createElement("div", null, basic.frontend.renderFile?.(input)));
+    expect(html).toContain("orders.parquet");
+    expect(html).toContain("mtime·1");
+    expect(html).not.toContain("0 declared logical rows");
+    expect(() => decodeParquetBasicOpenSummary({ ...parquetOpenResult().overview,
+      targetKind: "parquetFile" })).toThrow("unsupported fields");
+    expect(() => decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
+      targetKind: "parquetFile", sourceRevision: undefined })).toThrow("sourceRevision");
+  });
   test("an Open-only plugin owns an opaque File page without another Host page variant", () => {
     const basic = defineParquetPlugin({ ...full.declaration,
       pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
@@ -96,6 +141,9 @@ describe("complete plugin capability contracts", () => {
 
   test("missing Open, decoder, renderer and generator options fail before activation", () => {
     expect(() => validatePluginCapabilities([], { open: full.contributions.open })).toThrow("include Open");
+    expect(() => validatePluginCapabilities(["open"], {
+      open: { ...full.contributions.open, resultSchemaVersion: "invalid" },
+    })).toThrow("schema version");
     for (const name of full.declaration.capabilities) {
       const source = full.contributions[name]!;
       for (const missing of ["decode", "render"] as const) {

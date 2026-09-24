@@ -1,31 +1,49 @@
-import { createElement, Fragment } from "react";
 import { normalizeOverview } from "../../api/decode";
-import {
-  PARQUET_BASIC_PRIVATE_KEY,
-  PARQUET_BASIC_PROVIDER_ID,
-  parquetBasicFrontendModule,
-} from "./parquetBasic";
+import type { FileOverview } from "../../types";
+import { parquetBasicFrontendModule } from "./parquetBasic";
 import { ParquetBasicOpenLoadingStatus } from "../../components/parquet/ParquetBasicOpenLoadingStatus";
 import type { ParquetPluginCapabilities } from "./pluginCapabilities";
 
+export const PARQUET_BASIC_OPEN_RESULT_SCHEMA = "prisena-parquet-basic-open-result-v1";
+
+/** Only source identity and Revision are needed to publish an Open-only Session. */
+export function decodeParquetBasicOpenSummary(value: unknown): FileOverview | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Open-only Parquet result has no summary");
+  }
+  const raw = value as Record<string, unknown>;
+  const allowed = new Set([
+    "targetKind", "sessionId", "sourceName", "sourcePath", "sourceRevision",
+    "fileSize", "modifiedAt", "warnings", "sourceAccess", "remoteReadSummary", "worker",
+  ]);
+  if (Object.keys(raw).some((key) => !allowed.has(key)) || raw.targetKind !== "parquetFile") {
+    throw new Error("Open-only Parquet result contains unsupported fields");
+  }
+  for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision", "modifiedAt"] as const) {
+    const field = raw[key];
+    if (typeof field !== "string" || field.length === 0 || field.length > 4_096) {
+      throw new Error(`Open-only Parquet result has invalid ${key}`);
+    }
+  }
+  if (typeof raw.fileSize !== "number" || !Number.isSafeInteger(raw.fileSize) || raw.fileSize < 0) {
+    throw new Error("Open-only Parquet result has invalid fileSize");
+  }
+  if (raw.warnings !== undefined && (
+    !Array.isArray(raw.warnings) || raw.warnings.length > 64
+    || raw.warnings.some((warning) => typeof warning !== "string" || warning.length > 1_024)
+  )) throw new Error("Open-only Parquet result has invalid warnings");
+  return normalizeOverview(raw);
+}
+
 export const parquetBasicCapabilities = Object.freeze({
   open: {
-    decode: normalizeOverview,
+    decode: decodeParquetBasicOpenSummary,
+    resultSchemaVersion: PARQUET_BASIC_OPEN_RESULT_SCHEMA,
     renderLoading: ParquetBasicOpenLoadingStatus,
     render(input) {
       const render = parquetBasicFrontendModule.renderFile;
       if (!render) throw new Error("Parquet File renderer is missing");
-      const content = render(input);
-      if (input.route.kind !== "parquetFile" || input.route.page.page !== "overview") return content;
-      return createElement(Fragment, null,
-        createElement("button", { type: "button", onClick: () => input.onNavigate({
-          root: "file", file: { kind: "parquetFile", page: {
-            page: "plugin", providerId: PARQUET_BASIC_PROVIDER_ID,
-            key: PARQUET_BASIC_PRIVATE_KEY,
-          } },
-        }) }, "Open proof"),
-        content,
-      );
+      return render(input);
     },
   },
 } satisfies ParquetPluginCapabilities);

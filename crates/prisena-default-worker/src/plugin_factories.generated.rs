@@ -18,9 +18,9 @@ pub(crate) fn create(
             admission,
         ))),
         #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
-        "parquet-basic" => Some(std::sync::Arc::new(implementation_0::ParquetAdapter::new(
-            admission,
-        ))),
+        "parquet-basic" => Some(std::sync::Arc::new(
+            implementation_0::ParquetBasicAdapter::new(admission),
+        )),
         _ => None,
     }
 }
