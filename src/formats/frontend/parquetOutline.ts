@@ -197,6 +197,8 @@ export function parquetOutlineRouteAllowsExpansion(
 ): boolean {
   if (route?.root !== "file" || route.file.kind !== "parquetFile") return true;
   switch (route.file.page.page) {
+    case "plugin":
+      return false;
     case "overview":
       return formatFunctionIsRequestable(capabilities, "parquet.schema")
         || formatFunctionIsRequestable(capabilities, "parquet.row-groups");

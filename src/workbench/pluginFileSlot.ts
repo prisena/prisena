@@ -1,5 +1,6 @@
-import type { FileOverview, InspectionPageDetailState, InspectionPreviewState } from "../types";
+import type { FileOverview, InspectionPageDetailState, InspectionPreviewState, PluginParquetFileRoute } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
+import type { CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
 import type { InspectionSessionTabState } from "./workspaceState";
 
 type FileTab = Extract<InspectionSessionTabState, { kind: "file" }>;
@@ -8,6 +9,19 @@ export type PluginFileSlot = NonNullable<FileTab["pluginFileState"]>;
 const DEFAULT_PARQUET_PROVIDER_ID = BUNDLED_PARQUET_PLUGINS.find(
   (plugin) => plugin.declaration.pluginId === "parquet",
 )?.declaration.providerId;
+
+export function pluginFileRouteIsAdmitted(
+  overview: FileOverview,
+  route: PluginParquetFileRoute,
+  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+): boolean {
+  if (overview.targetKind !== "parquetFile"
+    || overview.worker?.workerGroupId !== route.providerId) return false;
+  const plugin = plugins.find(
+    ({ declaration }) => declaration.providerId === route.providerId,
+  );
+  return plugin?.frontend.acceptPrivateFileRoute?.(route.key) === true;
+}
 
 /** The generated producer identity selects the only payload this adapter decodes. */
 export function isDefaultParquetProducer(overview: FileOverview): boolean {

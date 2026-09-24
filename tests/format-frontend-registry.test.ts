@@ -311,6 +311,7 @@ describe("format frontend registry", () => {
     }
 
     for (const property of [
+      "acceptPrivateFileRoute",
       "projectPreview",
       "readPreview",
       "readScopedPreview",

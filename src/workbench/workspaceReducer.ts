@@ -48,6 +48,7 @@ import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import {
   createPluginFileSlot,
   discardPendingFileReadings,
+  pluginFileRouteIsAdmitted,
   readFilePageDetail,
   readFilePreview,
   transitionPluginPageDetail,
@@ -2364,6 +2365,12 @@ function openSession(
               ? csvRoute({ page: "overview" })
           : parquetRoute({ page: "overview" }),
     };
+  const admittedRoute = candidateRoute.root === "file"
+    && candidateRoute.file.kind === "parquetFile"
+    && candidateRoute.file.page.page === "plugin"
+    && !pluginFileRouteIsAdmitted(action.session.overview, candidateRoute.file.page)
+      ? { root: "file" as const, file: parquetRoute({ page: "overview" }) }
+      : candidateRoute;
   const metadata = cloneMetadata(action.session.metadata ?? emptyMetadata());
   if (
     action.session.overview.targetKind === "parquetFile"
@@ -2383,7 +2390,7 @@ function openSession(
     paimonCurrentRevision: createPaimonCurrentRevisionState(),
     paimonOutlineStructure: retainPaimonOutlineRoute(
       createPaimonOutlineStructureState(),
-      normalizeFileTabRoute(candidateRoute, action.session.overview),
+      normalizeFileTabRoute(admittedRoute, action.session.overview),
     ),
     icebergRevision: createIcebergRevisionState(),
     deltaRevision: createDeltaRevisionState(),
@@ -2410,7 +2417,7 @@ function openSession(
     kind: "file",
     pluginFileState: createPluginFileSlot(action.session.overview),
     route: normalizeFileTabRoute(
-      candidateRoute,
+      admittedRoute,
       action.session.overview,
     ),
     preview: null,
@@ -2634,6 +2641,10 @@ function navigateWorkspaceTab(
   if (!sourceTab || !isSessionTab(sourceTab)) return state;
   const session = state.sessions[sourceTab.sessionId];
   if (!session || session.closeRequest) return state;
+  if (requestedRoute.root === "file"
+    && requestedRoute.file.kind === "parquetFile"
+    && requestedRoute.file.page.page === "plugin"
+    && !pluginFileRouteIsAdmitted(session.overview, requestedRoute.file.page)) return state;
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {

@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
+import { parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
 import type { FormatFilePresentationInput } from "../src/formats/frontend/types";
 import type { ParquetFileRoute } from "../src/types";
+import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
+import { pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
+import { mockOverview } from "../src/mockData";
 
 const full = BUNDLED_PARQUET_PLUGINS[0]!;
 const basicProvider = "prisena.parquet.basic";
@@ -19,6 +26,40 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("an Open-only plugin owns an opaque File page without another Host page variant", () => {
+    const basic = defineParquetPlugin({ ...full.declaration,
+      pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
+      legacyDefault: false, capabilities: ["open"],
+      functionIds: ["parquet.recognize", "parquet.open"],
+    }, parquetBasicFrontendModule, parquetBasicCapabilities);
+    expect(() => validateFormatFrontendRegistry([
+      ...BUNDLED_FORMAT_FRONTEND_MODULES,
+      basic.frontend,
+    ])).not.toThrow();
+    const overview = { ...mockOverview, worker: {
+      workerGroupId: PARQUET_BASIC_PROVIDER_ID,
+      entryReference: "basic-entry", epochReference: "basic-entry:1",
+    } };
+    const route = { root: "file" as const, file: { kind: "parquetFile" as const,
+      page: { page: "plugin" as const, providerId: PARQUET_BASIC_PROVIDER_ID,
+        key: PARQUET_BASIC_PRIVATE_KEY } } };
+    expect(pluginFileRouteIsAdmitted(overview, route.file.page, [basic])).toBe(true);
+    expect(normalizeInspectionRoute(route, overview, null)).toEqual(route);
+    expect(inspectionRouteKey(route)).toContain("open-proof");
+    expect(routeForLatestRevision(route, overview)).toEqual({
+      root: "file", file: { kind: "parquetFile", page: { page: "overview" } },
+    });
+    const input = { route: route.file, session: { tab: {
+      sourceName: "basic.parquet", sourceRevision: "rev-basic",
+    } } } as FormatFilePresentationInput;
+    const html = renderToStaticMarkup(createElement("div", null, basic.frontend.renderFile?.(input)));
+    expect(html).toContain("basic.parquet");
+    expect(html).toContain("rev-basic");
+    expect(pluginFileRouteIsAdmitted(overview, { ...route.file.page, providerId: "another" }, [basic])).toBe(false);
+    expect(normalizeInspectionRoute({ ...route, file: { ...route.file,
+      page: { ...route.file.page, key: "../escape" },
+    } }, overview, null)).toEqual({ root: "file", file: { kind: "parquetFile", page: { page: "overview" } } });
+  });
   test("the plugin selects its own Open and metadata File renderers", () => {
     const input = (page: ParquetFileRoute) => ({
       route: { kind: "parquetFile", page },

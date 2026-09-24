@@ -225,6 +225,8 @@ export interface FormatCapabilities {
 export interface FormatFrontendModule {
   readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
+  /** Stable private File keys are admitted by the producing compiled plugin. */
+  acceptPrivateFileRoute?(key: string): boolean;
   /** Opaque Session evidence retained by the owner Workbench. */
   readonly sessionState?: FormatSessionStateContribution;
   /** Opaque File-Tab payload; the owner Workbench retains it by producer. */

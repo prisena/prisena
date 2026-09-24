@@ -28,7 +28,7 @@ export function projectParquetBreadcrumbs(
   const file = session.route.file.kind === "parquetFile"
     ? session.route.file.page
     : null;
-  if (!file || file.page === "overview") return [...items];
+  if (!file || file.page === "overview" || file.page === "plugin") return [...items];
   if (file.page === "schema" || file.page === "schema-field") {
     return [...items, ...schemaBreadcrumbItems(
       file,

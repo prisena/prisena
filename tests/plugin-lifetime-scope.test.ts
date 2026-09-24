@@ -919,6 +919,18 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
   }
 });
 
+test("a File Tab refuses a private page from another or undeclared producer", () => {
+  const state = opened();
+  const foreign = { root: "file" as const, file: { kind: "parquetFile" as const,
+    page: { page: "plugin" as const, providerId: "prisena.plugin.parquet-basic.v1",
+      key: "open-proof" } } };
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: foreign })).toBe(state);
+  const undeclared = { root: "file" as const, file: { kind: "parquetFile" as const,
+    page: { page: "plugin" as const, providerId: producer.workerGroupId,
+      key: "open-proof" } } };
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: undeclared })).toBe(state);
+});
+
 test("a delayed Page Detail cannot publish into a closed File Tab", async () => {
   const nativeProducer = { ...producer, entryReference: "worker-entry-test",
     epochReference: "worker-entry-test:1" };
