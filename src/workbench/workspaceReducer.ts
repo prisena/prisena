@@ -62,6 +62,7 @@ import {
   readSessionStructure,
   retainPluginRowGroups,
   transitionPluginColumns,
+  transitionPluginPages,
   transitionPluginQuickLook,
 } from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -1551,10 +1552,14 @@ function reduceInspectorWorkspace(
         const columnSession = transitionPluginColumns(pluginSession ?? session, {
           kind: "rowGroupsLoaded", sameSubject,
         });
+        const pageSession = transitionPluginPages(
+          columnSession ?? pluginSession ?? session,
+          { kind: "rowGroupsLoaded" },
+        );
         const privateWindow = pluginSession !== null;
         const privateColumns = columnSession !== null;
         return {
-          ...(columnSession ?? pluginSession ?? session),
+          ...(pageSession ?? columnSession ?? pluginSession ?? session),
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             action.subjectKey,
@@ -1714,8 +1719,11 @@ function reduceInspectorWorkspace(
         const pluginSession = transitionPluginColumns(session, {
           kind: "routeLoaded", rowGroup: action.rowGroup, page: action.page,
         });
+        const pageSession = transitionPluginPages(pluginSession ?? session, {
+          kind: "columnsLoaded",
+        });
         return {
-          ...(pluginSession ?? session),
+          ...(pageSession ?? pluginSession ?? session),
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             action.subjectKey,
@@ -1866,8 +1874,11 @@ function reduceInspectorWorkspace(
         const retainWindow = routeIsOpen
           && isCurrentColumn
           && containsCurrentPage;
+        const pluginSession = retainWindow
+          ? transitionPluginPages(session, { kind: "routeLoaded", page: action.page })
+          : null;
         return {
-          ...session,
+          ...(pluginSession ?? session),
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             addressedParquetSubjectKey(action.route) ?? "",
@@ -1879,7 +1890,7 @@ function reduceInspectorWorkspace(
           metadata: retainWindow
             ? {
                 ...session.metadata,
-                pages: {
+                pages: pluginSession ? {} : {
                   [parquetPageCollectionKey(
                     action.page.rowGroup,
                     action.page.column,
@@ -1953,14 +1964,17 @@ function reduceInspectorWorkspace(
           action.page.rowGroup,
           action.page.column,
         );
+        const pluginSession = transitionPluginPages(session, {
+          kind: "outlineLoaded", page: action.page,
+        });
         return {
-          ...session,
+          ...(pluginSession ?? session),
           pendingOutlinePage: null,
           error: null,
           errorCategory: null,
           metadata: {
             ...session.metadata,
-            outlinePages: retainOutlinePageWindow(
+            outlinePages: pluginSession ? {} : retainOutlinePageWindow(
               session.metadata.outlinePages,
               key,
               action.page,

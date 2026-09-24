@@ -1,12 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { quickLookKey } from "../src/api/quickLookDecode";
-import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
+import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPages, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { readFilePageDetail, readFilePreview } from "../src/workbench/pluginFileSlot";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
-import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
+import { inspectionPreviewScopeKey, parquetPageCollectionKey } from "../src/workbench/previewScope";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { parquetFrontendModule } from "../src/formats/frontend/parquet";
@@ -16,6 +16,7 @@ import {
   createParquetSessionState,
   readParquetSessionState,
   transitionParquetColumns,
+  transitionParquetPages,
   transitionParquetQuickLook,
   withParquetRowGroupWindow,
 } from "../src/formats/frontend/parquetSessionState";
@@ -176,7 +177,7 @@ test("the producer's Quick Look account lives in its private Session slot", asyn
   expect(() => readParquetSessionState({ sourceRevision: "x", quickLook: {
     bad: { requestId: "x", loading: "yes" },
   }, rowGroupWindow: { items: [], offset: 0, limit: 0, total: 0 },
-    columnPaths: {}, columnChunks: {} }))
+    columnPaths: {}, columnChunks: {}, pages: {}, outlinePages: {} }))
     .toThrow("Invalid retained Parquet Quick Look state");
 });
 
@@ -265,6 +266,78 @@ test("private Column Chunk state rejects an oversized page", () => {
     page: { status: "available", items: makeMockColumnChunks(0).slice(0, 2),
       offset: 0, limit: 1, total: 2 },
   })).toThrow("Invalid Parquet Column Chunk page");
+});
+
+test("private physical Page windows keep route and Outline evidence independent", () => {
+  const limit = structureWindowRows();
+  const route = { root: "file" as const, file: parquetRoute({
+    page: "column-chunk", rowGroup: 0, column: 0,
+  }) };
+  let state = reduce(opened(), {
+    type: "tab/navigate", sourceTabId: "session-a", route,
+  });
+  const routeItems = makeMockParquetPages(0, 0);
+  state = reduce(state, {
+    type: "metadata/pages-started", sessionId: "session-a", route,
+    requestId: "pages-route", rowGroup: 0, column: 0, offset: 0, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/pages-loaded", sessionId: "session-a", route,
+    requestId: "pages-route",
+    page: { status: "available", rowGroup: 0, column: 0,
+      offset: 0, limit, total: routeItems.length, items: routeItems, warnings: [] },
+  });
+  const routeKey = parquetPageCollectionKey(0, 0);
+  expect(state.sessions["session-a"].metadata.pages).toEqual({});
+  expect(readSessionStructure(state.sessions["session-a"]).metadata.pages[routeKey]?.items).toHaveLength(routeItems.length);
+
+  const outlineItems = makeMockParquetPages(0, 1);
+  state = reduce(state, {
+    type: "metadata/outline-pages-started", sessionId: "session-a",
+    requestId: "pages-outline", subjectKey: "session",
+    rowGroup: 0, column: 1, offset: 0, limit,
+  });
+  state = reduce(state, {
+    type: "metadata/outline-pages-loaded", sessionId: "session-a",
+    requestId: "pages-outline", subjectKey: "session",
+    page: { status: "available", rowGroup: 0, column: 1,
+      offset: 0, limit, total: outlineItems.length, items: outlineItems, warnings: [] },
+  });
+  const session = state.sessions["session-a"];
+  const outlineKey = parquetPageCollectionKey(0, 1);
+  expect(session.metadata.outlinePages).toEqual({});
+  expect(readSessionStructure(session).metadata.pages[routeKey]?.items).toHaveLength(routeItems.length);
+  expect(readSessionStructure(session).metadata.outlinePages[outlineKey]?.items).toHaveLength(outlineItems.length);
+});
+
+test("private Page state rejects an oversized window", () => {
+  expect(() => transitionParquetPages(createParquetSessionState(mockOverview), {
+    kind: "routeLoaded", page: { status: "available", rowGroup: 0, column: 0,
+      offset: 0, limit: 1, total: 2, items: makeMockParquetPages(0, 0).slice(0, 2), warnings: [] },
+  })).toThrow("Invalid Parquet Page window");
+});
+
+test("private Outline Pages remain bounded across route window replacement", () => {
+  let state = createParquetSessionState(mockOverview);
+  for (let column = 0; column < 5; column += 1) {
+    const items = makeMockParquetPages(0, column);
+    state = transitionParquetPages(state, {
+      kind: "outlineLoaded", page: { status: "available", rowGroup: 0, column,
+        offset: 0, limit: structureWindowRows(), total: items.length, items, warnings: [] },
+    });
+  }
+  expect(Object.keys(state.outlinePages)).toHaveLength(4);
+  expect(state.outlinePages[parquetPageCollectionKey(0, 0)]).toBeUndefined();
+  const items = makeMockParquetPages(0, 0);
+  state = transitionParquetPages(state, {
+    kind: "routeLoaded", page: { status: "available", rowGroup: 0, column: 0,
+      offset: 0, limit: structureWindowRows(), total: items.length, items, warnings: [] },
+  });
+  state = transitionParquetPages(state, { kind: "columnsLoaded" });
+  expect(state.pages).toEqual({});
+  expect(Object.keys(state.outlinePages)).toHaveLength(4);
+  state = transitionParquetPages(state, { kind: "rowGroupsLoaded" });
+  expect(state.outlinePages).toEqual({});
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {

@@ -40,6 +40,7 @@ import {
   discardPendingParquetQuickLook,
   readParquetSessionState,
   transitionParquetColumns,
+  transitionParquetPages,
   transitionParquetQuickLook,
   withParquetRowGroupWindow,
 } from "./parquetSessionState";
@@ -121,6 +122,15 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       transitionParquetColumns(
         readParquetSessionState(value),
         event as Parameters<typeof transitionParquetColumns>[1],
+      ),
+    readPages: (value: unknown) => {
+      const state = readParquetSessionState(value);
+      return { pages: state.pages, outlinePages: state.outlinePages };
+    },
+    transitionPages: (value: unknown, event: unknown) =>
+      transitionParquetPages(
+        readParquetSessionState(value),
+        event as Parameters<typeof transitionParquetPages>[1],
       ),
   }),
   fileState: Object.freeze({

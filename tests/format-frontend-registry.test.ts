@@ -297,6 +297,7 @@ describe("format frontend registry", () => {
 
     for (const sessionState of [
       {},
+      { create: () => ({}), readPages: () => ({ pages: {}, outlinePages: {} }) },
       { create: () => ({}), readRowGroups: () => ({ items: [], offset: 0, limit: 0, total: 0 }) },
       { create: () => ({}), transitionQuickLook: () => ({}) },
       { create: () => ({}), readQuickLook: () => ({}), discardPending: () => ({}), transitionQuickLook: "not-a-transition" },
