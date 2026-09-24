@@ -20,6 +20,7 @@ function context(log: PluginPerformanceLog): PluginPerformanceContext {
     log,
     operation: "query",
     providerId: "prisena.plugin.parquet.v1",
+    epochReference: "plugin-parquet:epoch-1",
     attemptId: "query-attempt-1",
     now: () => ++tick,
   };
@@ -31,8 +32,10 @@ describe("opt-in plugin performance evidence", () => {
     expect(enabledPluginPerformanceContext("query", "prisena.plugin.parquet.v1")).toBeUndefined();
     try {
       pluginPerformanceLog.setEnabled(true);
-      expect(enabledPluginPerformanceContext("query", "prisena.plugin.parquet.v1"))
-        .toMatchObject({ operation: "query", providerId: "prisena.plugin.parquet.v1" });
+      expect(enabledPluginPerformanceContext("query", "prisena.plugin.parquet.v1",
+        "query-attempt-1", "plugin-parquet:epoch-1"))
+        .toMatchObject({ operation: "query", providerId: "prisena.plugin.parquet.v1",
+          epochReference: "plugin-parquet:epoch-1" });
     } finally {
       pluginPerformanceLog.setEnabled(false);
     }
@@ -46,6 +49,7 @@ describe("opt-in plugin performance evidence", () => {
       operation: "query",
       stage: "dispatch",
       providerId: "prisena.plugin.parquet.v1",
+      epochReference: "plugin-parquet:epoch-1",
       durationMs: 3,
       calls: 1,
     };
@@ -55,6 +59,7 @@ describe("opt-in plugin performance evidence", () => {
       { ...valid, sql: "SELECT secret FROM data" },
       { ...valid, sourcePath: "/private/secret.parquet" },
       { ...valid, providerId: "secret/path" },
+      { ...valid, epochReference: "/private/secret" },
       { ...valid, durationMs: Number.NaN },
       { ...valid, bytes: 2 ** 40 },
       { ...valid, stage: "source-payload" },
@@ -66,6 +71,7 @@ describe("opt-in plugin performance evidence", () => {
     expect(log.snapshot().records.map(item => item.stage)).toEqual(["jobRead", "terminalObserved"]);
     expect(log.snapshot().dropped).toBe(1);
     expect(Object.isFrozen(log.snapshot().records)).toBe(true);
+    expect(log.snapshot().records[0]?.epochReference).toBe("plugin-parquet:epoch-1");
     expect(JSON.stringify(log.snapshot())).not.toContain("secret");
     expect(safePluginPerformanceCode("sourceChanged")).toBe("sourceChanged");
     expect(safePluginPerformanceCode("source/secret")).toBeUndefined();

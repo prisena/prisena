@@ -12,7 +12,7 @@ const ID = /^[A-Za-z][A-Za-z0-9._:-]{0,95}$/;
 const SAFE_CODE = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 const allowedFields = new Set([
   "schemaVersion", "realm", "operation", "stage", "providerId", "attemptId",
-  "jobId", "durationMs", "bytes", "calls", "outcome", "safeCode",
+  "jobId", "epochReference", "durationMs", "bytes", "calls", "outcome", "safeCode",
 ]);
 
 export type PluginPerformanceRealm = "webview" | "nativeHost" | "worker";
@@ -38,6 +38,7 @@ export interface PluginPerformanceRecord {
   readonly stage: PluginPerformanceStage;
   readonly durationMs: number;
   readonly providerId?: string;
+  readonly epochReference?: string;
   readonly attemptId?: string;
   readonly jobId?: string;
   readonly bytes?: number;
@@ -93,6 +94,7 @@ function validRecord(value: unknown): value is PluginPerformanceRecord {
     && typeof record.stage === "string" && stages.has(record.stage)
     && boundedNumber(record.durationMs, MAX_DURATION_MS)
     && optionalId(record.providerId)
+    && optionalId(record.epochReference)
     && optionalId(record.attemptId)
     && optionalId(record.jobId)
     && (record.bytes === undefined || (boundedNumber(record.bytes, MAX_OBSERVED_BYTES)
@@ -138,6 +140,7 @@ export class PluginPerformanceLog {
       stage: source.stage,
       durationMs: source.durationMs,
       ...(source.providerId === undefined ? {} : { providerId: source.providerId }),
+      ...(source.epochReference === undefined ? {} : { epochReference: source.epochReference }),
       ...(source.attemptId === undefined ? {} : { attemptId: source.attemptId }),
       ...(source.jobId === undefined ? {} : { jobId: source.jobId }),
       ...(source.bytes === undefined ? {} : { bytes: source.bytes }),
@@ -171,6 +174,7 @@ export interface PluginPerformanceContext {
   readonly log: Pick<PluginPerformanceLog, "record">;
   readonly operation: PluginPerformanceOperation;
   readonly providerId?: string;
+  readonly epochReference?: string;
   readonly attemptId?: string;
   readonly now?: () => number;
 }
@@ -190,9 +194,10 @@ export function enabledPluginPerformanceContext(
   operation: PluginPerformanceOperation,
   providerId?: string,
   attemptId?: string,
+  epochReference?: string,
 ): PluginPerformanceContext | undefined {
   return pluginPerformanceLog.enabled
-    ? { log: pluginPerformanceLog, operation, providerId, attemptId }
+    ? { log: pluginPerformanceLog, operation, providerId, attemptId, epochReference }
     : undefined;
 }
 
@@ -225,6 +230,7 @@ export function recordPluginPerformanceDuration(
       stage,
       durationMs,
       ...(context.providerId === undefined ? {} : { providerId: context.providerId }),
+      ...(context.epochReference === undefined ? {} : { epochReference: context.epochReference }),
       ...(context.attemptId === undefined ? {} : { attemptId: context.attemptId }),
       ...values,
     });

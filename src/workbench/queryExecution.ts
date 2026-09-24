@@ -56,7 +56,7 @@ export async function executeSessionQuery(
   const attemptId = `query-attempt-${++nextQueryAttempt}`;
   const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
   const performanceContext = enabledPluginPerformanceContext(
-    "query", overview.worker?.workerGroupId, attemptId,
+    "query", overview.worker?.workerGroupId, attemptId, overview.worker?.epochReference,
   );
   const queryStartedAt = pluginPerformanceNow(performanceContext);
   const feedbackKey = `feedback:${attemptId}`;
@@ -112,6 +112,7 @@ export async function cancelSessionQuery(
   const session = getSessionState(workspaceRef.current, sessionId);
   const performanceContext = enabledPluginPerformanceContext(
     "query", session?.overview.worker?.workerGroupId, attemptId,
+    session?.overview.worker?.epochReference,
   );
   const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
   pluginRenderPerformance.arm(performanceContext,

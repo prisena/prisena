@@ -17,6 +17,16 @@ data values and raw exceptions are not admitted. The log copies and freezes
 accepted fields so its caller cannot rewrite an earlier observation. A dropped
 counter exposes ring-buffer truncation.
 
+Records may include an optional `epochReference` from an already attached,
+trusted Worker binding. It follows the same short safe-identifier grammar as
+provider/attempt/Job references. Query, Preview, File publication and Open
+Latest feedback carry that exact epoch; a first cold Open cannot name one
+before the Worker has started, so its early records omit it. The provider
+identity names the complete selected plugin. The final application receipt
+is bound in the local capture/report envelope: its hash is calculated after
+the app bundle is assembled and cannot be embedded in that same bundle
+without a circular hash.
+
 The V1 source contract permits `webview`, `nativeHost` and `worker` realm
 labels. All three now produce bounded observations. All `durationMs`
 values are measured within one realm from its monotonic clock; absolute
@@ -635,3 +645,25 @@ feedback, cancellation and process-resource observations above, this is a
 reproducible local P02 diagnostic baseline before P03 changes frontend state
 ownership. A numerical release regression budget, broader dual-plugin
 execution and distribution remain separate acceptance work.
+
+## Exact Worker epoch in bounded records, 2026-09-24
+
+The default native app passed `prisena:verify` with receipt
+`d6e413f57c96a47c255da882a66b8f48157eef43710a67636f5ba46a569e2d56`.
+On the fixed wide fixture, a cold Open created the first Session; `Open
+Latest` created a second one; standalone data Preview and a completed count
+Query used the retained producer. The
+[142 sanitized records](parquet-plugin-p02-20260924/epoch-correlation-stages.csv)
+replace the opaque epoch with one local ordinal, while the
+[report envelope](parquet-plugin-p02-20260924/epoch-correlation.json)
+binds the sample to the exact application receipt and fixture hash.
+
+Early cold/Open-Latest Job readings have no epoch field because their
+selected Worker is not yet attached to that Open result. All File-publication
+readings carried the one observed attached epoch. Every WebView data Preview
+record (15/15) and Query record (16/16) carried that same epoch, with no
+trace truncation. Normal Quit reaped the app. A focused probe test separately
+unmounts an old owner/epoch while a new one is pending; the old probe expires
+and cannot publish a frame under the new epoch. This field is diagnostic
+correlation only; native source, Session and Worker epoch admission remains
+the authority.

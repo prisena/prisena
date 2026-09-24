@@ -31,6 +31,8 @@ struct Record {
     #[serde(skip_serializing_if = "Option::is_none")]
     provider_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    epoch_reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     attempt_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     job_id: Option<String>,
@@ -124,6 +126,7 @@ fn valid(record: &Record, expected_realm: &str) -> bool {
         && record.duration_ms.is_finite()
         && (0.0..=MAX_DURATION_MS).contains(&record.duration_ms)
         && record.provider_id.as_deref().is_none_or(safe_id)
+        && record.epoch_reference.as_deref().is_none_or(safe_id)
         && record.attempt_id.as_deref().is_none_or(safe_id)
         && record.job_id.as_deref().is_none_or(safe_id)
         && record.bytes.is_none_or(|bytes| bytes <= MAX_OBSERVED_BYTES)
@@ -149,6 +152,7 @@ fn emit(record: &Record) {
             operation: "job".into(),
             duration_ms: 0.0,
             provider_id: None,
+            epoch_reference: None,
             attempt_id: None,
             job_id: None,
             bytes: None,
@@ -183,6 +187,7 @@ pub(crate) fn observe(
         stage: stage.into(),
         duration_ms: started.elapsed().as_secs_f64() * 1000.0,
         provider_id: None,
+        epoch_reference: None,
         attempt_id: None,
         job_id: job_id.map(str::to_owned),
         bytes,
@@ -225,6 +230,7 @@ pub(crate) fn observe_worker_timing(
             stage: stage.into(),
             duration_ms: micros as f64 / 1000.0,
             provider_id: None,
+            epoch_reference: None,
             attempt_id: None,
             job_id: Some(host_job_id.into()),
             bytes: if stage == "workerFinalize" {
@@ -269,6 +275,7 @@ pub(crate) fn observe_wire_counts(
             stage: stage.into(),
             duration_ms: 0.0,
             provider_id: Some(provider_id.into()),
+            epoch_reference: None,
             attempt_id: None,
             job_id: Some(host_job_id.into()),
             bytes: Some(bytes),
@@ -322,6 +329,7 @@ pub(crate) fn submit_plugin_performance_snapshot(snapshot_json: String) -> Resul
             stage: "truncated".into(),
             duration_ms: 0.0,
             provider_id: None,
+            epoch_reference: None,
             attempt_id: None,
             job_id: None,
             bytes: None,
@@ -346,6 +354,7 @@ mod tests {
             "stage": "jsonDecode",
             "durationMs": 4.0,
             "providerId": "prisena.plugin.parquet.v1",
+            "epochReference": "plugin-parquet:epoch-1",
             "jobId": "job-1",
             "bytes": 32,
         });
@@ -366,6 +375,23 @@ mod tests {
         let mut invalid = good;
         invalid["providerId"] = serde_json::json!("secret/path");
         assert!(!valid(&serde_json::from_value(invalid).unwrap(), "webview"));
+        let mut invalid_epoch = serde_json::json!({
+            "schemaVersion": SCHEMA,
+            "realm": "webview",
+            "operation": "query",
+            "stage": "jsonDecode",
+            "durationMs": 4.0,
+            "epochReference": "/private/secret",
+        });
+        assert!(!valid(
+            &serde_json::from_value(invalid_epoch.clone()).unwrap(),
+            "webview"
+        ));
+        invalid_epoch["epochReference"] = serde_json::json!("plugin-parquet:epoch-2");
+        assert!(valid(
+            &serde_json::from_value(invalid_epoch).unwrap(),
+            "webview"
+        ));
 
         let baseline = serde_json::json!({
             "schemaVersion": SCHEMA,

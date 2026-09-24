@@ -20,6 +20,7 @@ function fixture(visible = true) {
     operation: "query",
     attemptId: "query-attempt-1",
     providerId: "prisena.plugin.parquet.v1",
+    epochReference: "plugin-parquet:epoch-1",
     now: () => ++clock,
   };
   const probe = new PluginRenderPerformance({
@@ -201,4 +202,28 @@ test("cancel-requested UI uses a distinct feedback stage pair", () => {
     .toEqual(["cancelFeedbackCommit", "firstCancelFeedbackFrame"]);
   expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
     && record.jobId === undefined)).toBe(true);
+});
+
+test("old owner cleanup cannot publish into a fresh Worker epoch probe", () => {
+  const f = fixture();
+  const next: PluginPerformanceContext = {
+    ...f.context,
+    attemptId: "query-attempt-2",
+    epochReference: "plugin-parquet:epoch-2",
+  };
+  f.probe.arm(f.context, { key: "job-old", jobId: "job-old" }, 0);
+  f.probe.committed("job-old")?.();
+  f.probe.arm(next, { key: "job-new", jobId: "job-new" }, 0);
+  f.probe.committed("job-new");
+  f.nextFrame();
+  f.nextFrame();
+  f.nextFrame();
+  f.nextFrame();
+  const old = f.log.snapshot().records.filter(record => record.jobId === "job-old");
+  const fresh = f.log.snapshot().records.filter(record => record.jobId === "job-new");
+  expect(old.map(record => record.stage)).toEqual(["renderCommit", "renderProbeExpired"]);
+  expect(old.every(record => record.epochReference === "plugin-parquet:epoch-1")).toBe(true);
+  expect(fresh.map(record => record.stage)).toEqual(["renderCommit", "firstFrameOpportunity"]);
+  expect(fresh.every(record => record.epochReference === "plugin-parquet:epoch-2")).toBe(true);
+  expect(f.frames.size).toBe(0);
 });
