@@ -29,12 +29,27 @@ const PARQUET_RUN_PAGES = Object.freeze([
     labelInQuickAccess: (t: Translate) => t("nav.arrow") },
 ]);
 
-function offeredParquetRunPages(result: QueryResult): readonly string[] {
+/** The decoder supplies this private shape; the Workbench sees only `unknown`. */
+export function projectParquetLegacyResult(result: unknown): QueryResult {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    throw new Error("Parquet Run result is not an object");
+  }
+  const value = result as Partial<QueryResult>;
+  if (typeof value.runId !== "string" || !Array.isArray(value.rows)
+    || !Array.isArray(value.batches) || !Array.isArray(value.columns)
+    || typeof value.totalRows !== "number" || !value.planEvidence) {
+    throw new Error("Parquet Run result lost its decoded evidence");
+  }
+  return value as QueryResult;
+}
+
+function offeredParquetRunPages(result: unknown): readonly string[] {
+  const decoded = projectParquetLegacyResult(result);
   return Object.freeze([
     "summary",
-    ...(result.planEvidence.artifacts.length > 0 ? ["plans"] : []),
-    ...(result.queryScanAccountAvailability.status === "available" ? ["query-scan-account"] : []),
-    ...(result.batches.length > 0 ? ["arrow"] : []),
+    ...(decoded.planEvidence.artifacts.length > 0 ? ["plans"] : []),
+    ...(decoded.queryScanAccountAvailability.status === "available" ? ["query-scan-account"] : []),
+    ...(decoded.batches.length > 0 ? ["arrow"] : []),
   ]);
 }
 
@@ -76,7 +91,8 @@ export const parquetPluginCapabilities = Object.freeze({
   dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
     renderLoading: ParquetPreviewLoadingStatus },
   ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
-    decode: decodeParquetQueryResult, render: renderRun,
+    decode: decodeParquetQueryResult, projectLegacyResult: projectParquetLegacyResult,
+    render: renderRun,
     renderResult: ResultGrid, renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
     decode: validateGenerationRequest, render: GenerationTabPage,

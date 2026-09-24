@@ -1,4 +1,5 @@
 import type { InspectionSessionBinding, QueryResult, WorkerPresentationBinding } from "../../types";
+import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
 
 export interface ActiveRunContext {
   readonly kind: "runSnapshot";
@@ -17,10 +18,11 @@ export interface ActiveRunContext {
 export function projectActiveRunContext(
   session: InspectionSessionBinding | null,
 ): ActiveRunContext | null {
+  const query = projectLegacyRunResult(session?.runSnapshot ?? null);
   if (
     session?.tab.kind !== "run"
-    || session.runSnapshot == null
-    || session.runSnapshot.runId !== session.tab.runId
+    || query === null
+    || query.runId !== session.tab.runId
   ) return null;
   return {
     kind: "runSnapshot",
@@ -28,6 +30,6 @@ export function projectActiveRunContext(
     tabId: session.tab.tabId,
     sourceName: session.tab.sourceName,
     producer: session.tab.producer,
-    query: session.runSnapshot,
+    query,
   };
 }

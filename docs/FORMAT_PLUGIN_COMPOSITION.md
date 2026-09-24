@@ -134,6 +134,9 @@
 > [The P05 offered-page checkpoint](research/parquet-plugin-p05-offered-pages-20260925.md)
 > freezes the actual page subset with each Run and removes links to absent
 > Plan/Arrow evidence; the private result payload is still pending.
+> [The P05 private-envelope checkpoint](research/parquet-plugin-p05-private-envelope-20260925.md)
+> now retains a common Run envelope plus one opaque decoded plugin result;
+> temporary legacy UI projection is the remaining P05 migration seam.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

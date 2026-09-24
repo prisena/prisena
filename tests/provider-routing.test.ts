@@ -13,10 +13,12 @@ import {
 } from "../src/formats/frontend";
 import type { FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import { inspectorApi } from "../src/api";
+import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { mockOverview } from "../src/mockData";
 import type { InspectionSessionBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import { isPluginRunSnapshot } from "../src/workbench/pluginRunSlot";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer, type InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
@@ -55,7 +57,8 @@ function createFormatCapabilitiesFromDirectory(
         ? { pluginContributions: { ...base.pluginContributions, query: {
             ...base.pluginContributions.query,
             decode: (payload: unknown, context: Parameters<typeof base.pluginContributions.query.decode>[1]) => ({
-              ...base.pluginContributions!.query!.decode(payload, context), rows: [[99]],
+              ...base.pluginContributions!.query!.projectLegacyResult(
+                base.pluginContributions!.query!.decode(payload, context)), rows: [[99]],
             }),
           } } } : {}),
       descriptor: { ...base.descriptor,
@@ -244,10 +247,13 @@ describe("producer-qualified frontend routing", () => {
     expect((await native.previewParquetData(first.sessionId, { kind: "file" }, 0, 2)).kind).toBe("rows");
     const runA = await native.runQuery(first.sessionId, "select 1");
     const runB = await native.runQuery(second.sessionId, "select 1");
+    expect(runA).toMatchObject({ kind: "plugin", providerId: producerA.workerGroupId });
+    expect("rows" in runA).toBe(false);
     expect(runA.runId).not.toBe(runB.runId);
     expect(runA.runId).not.toBe("same-private-query");
-    expect(runA.rows).toEqual([[1]]);
-    expect(runB.rows).toEqual([[99]]);
+    if (!isPluginRunSnapshot(runA) || !isPluginRunSnapshot(runB)) throw new Error("Expected private plugin Runs");
+    expect(parquetPluginCapabilities.query!.projectLegacyResult(runA.privateResult).rows).toEqual([[1]]);
+    expect(parquetPluginCapabilities.query!.projectLegacyResult(runB.privateResult).rows).toEqual([[99]]);
     expect(host.calls.filter(({ command }) => command === "dispatch_format_query").map(({ args }) => (args!.request as { sessionHandle: string }).sessionHandle))
       .toEqual([first.sessionId, second.sessionId]);
     tamperPrivateRun = true;

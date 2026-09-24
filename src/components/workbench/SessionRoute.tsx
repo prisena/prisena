@@ -26,6 +26,7 @@ import {
   inspectionRouteKey,
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
+import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
 import { PlanPane } from "../plan/PlanPane";
 import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
@@ -265,7 +266,7 @@ function SessionRouteView({
     );
   }
   if (route.root === "run") {
-    const query = session.runSnapshot ?? null;
+    const query = projectLegacyRunResult(session.runSnapshot ?? null);
     const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
     if (plugin) {
       if (!plugin.query) throw new Error("The Session plugin has no Run contribution");

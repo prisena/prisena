@@ -14,6 +14,7 @@ import type {
   InspectorUiState,
   PaneId,
   QueryResult,
+  RetainedRun,
   SectionKey,
   TargetKind,
   WorkspaceEntryBinding,
@@ -33,6 +34,7 @@ import {
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
 import { projectParquetLevels, readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
+import { projectLegacyRunResult } from "./pluginRunSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -54,7 +56,7 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
-  runSnapshot: QueryResult | null;
+  runSnapshot: RetainedRun | null;
   runPages: readonly string[] | null;
   producer: InspectionSessionBinding["producer"];
   outline?: InspectionSessionBinding["outline"];
@@ -236,7 +238,7 @@ export function projectSessionState(
     hoverKey: tab.quickLookHover,
     rowFilter: tab.quickLookRowFilter,
   };
-  const query = tab.kind === "run" ? tab.run : null;
+  const query = tab.kind === "run" ? projectLegacyRunResult(tab.run) : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
     : session.overview.targetKind === "paimonTable"
@@ -296,7 +298,7 @@ export function projectSessionState(
     runPages: tab.kind === "run" ? tab.offeredRunPageKeys : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
-    latestRun: session.latestRun,
+    latestRun: projectLegacyRunResult(session.latestRun),
     ui: {
       activeSection: sectionFromRoute(tab.route),
       selectedRowGroup,

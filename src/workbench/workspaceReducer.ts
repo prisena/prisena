@@ -8,7 +8,7 @@ import type {
   OpenAttemptSnapshot,
   OpeningPhaseUnits,
   PaneId,
-  QueryResult,
+  RetainedRun,
   QuickLookRequest,
   QuickLookState,
   RunTabRoute,
@@ -2729,7 +2729,7 @@ function navigateWorkspaceTab(
 function createRunTab(
   state: InspectorWorkspaceState,
   sessionId: string,
-  run: QueryResult,
+  run: RetainedRun,
   activate: boolean,
   sourceTabId?: string,
   route?: RunTabRoute,

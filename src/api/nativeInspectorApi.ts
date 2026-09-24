@@ -71,6 +71,7 @@ import type {
   ParquetPagePage,
   ParquetPreviewScope,
   QueryResult,
+  RetainedRun,
   QuickLookAccount,
   QuickLookRequest,
   RowGroup,
@@ -1690,7 +1691,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       deltaQuery?: DeltaCapabilityStatus,
       hudiQuery?: HudiQueryAvailability,
       observer?: QueryOperationObserver,
-    ): Promise<QueryResult> {
+    ): Promise<RetainedRun> {
       if (icebergQuery?.status === "disabled") throw new Error(icebergQuery.reason);
       if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
       if (hudiQuery?.status === "disabled") throw new Error(hudiQuery.reason);
@@ -1749,15 +1750,25 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           }
           if (plugin) {
             if (!plugin.query) throw new Error("This plugin does not provide Query results");
-            const decoded = plugin.query.decode(payload, {
+            const privateResult = plugin.query.decode(payload, {
               runId: outcome.jobId,
               workerJobId: result.workerJobId,
               durationMs,
               sql,
               targetBinding,
             });
-            admitOfferedRunPages(plugin.query, decoded);
-            return decoded;
+            const offeredRunPageKeys = admitOfferedRunPages(plugin.query, privateResult);
+            return Object.freeze({
+              kind: "plugin" as const,
+              providerId: owner.worker.workerGroupId,
+              runId: outcome.jobId,
+              status: "completed" as const,
+              durationMs,
+              sql,
+              targetBinding,
+              privateResult,
+              offeredRunPageKeys,
+            });
           }
           // Legacy development formats retain their existing DataFusion adapter
           // until their own complete frontend contributions are migrated.

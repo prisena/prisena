@@ -26,7 +26,7 @@ import type {
   OrcStripe,
   PaneId,
   ParquetPagePage,
-  QueryResult,
+  RetainedRun,
   QueryExecutionProgress,
   QuickLookState,
   RowGroup,
@@ -191,7 +191,7 @@ export interface InspectionSessionState {
   pluginSessionState?: { readonly providerId: string; readonly value: unknown } | null;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
-  latestRun: QueryResult | null;
+  latestRun: RetainedRun | null;
   /**
    * One bounded, zero-I/O Quick Look Account per requested subject, keyed by
    * `quickLookKey(request, fileReference)` (ADR-0087). Session state rather
@@ -275,7 +275,7 @@ export type InspectionSessionTabState =
       kind: "run";
       route: RunTabRoute;
       /** Immutable frontend snapshot for this one successful execution. */
-      run: QueryResult;
+      run: RetainedRun;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
       /** Plugin-owned offered page keys frozen for this exact successful Run. */
@@ -419,7 +419,7 @@ export interface InspectionSessionSeed {
   metadata?: InspectionSessionMetadataState;
   route?: InspectionRoute;
   queryDraft?: string;
-  latestRun?: QueryResult | null;
+  latestRun?: RetainedRun | null;
 }
 
 export type SessionOpenPlacement =

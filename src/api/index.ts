@@ -236,6 +236,7 @@ import type {
   ParquetPagePage,
   ParquetPreviewScope,
   QueryResult,
+  RetainedRun,
   QuickLookAccount,
   QuickLookRequest,
   RowGroup,
@@ -1971,7 +1972,7 @@ export const inspectorApi = {
     deltaQuery?: DeltaCapabilityStatus,
     hudiQuery?: HudiQueryAvailability,
     observer?: QueryOperationObserver,
-  ): Promise<QueryResult> {
+  ): Promise<RetainedRun> {
     if (icebergQuery?.status === "disabled") {
       throw new Error(icebergQuery.reason);
     }
