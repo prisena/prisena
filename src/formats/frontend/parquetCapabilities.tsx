@@ -16,6 +16,7 @@ import { parquetMetadataDecoders } from "./parquetCapabilityDecoders";
 import { decodeParquetQueryResult } from "./parquetQueryResult";
 import type { ParquetPluginCapabilities, PluginRunPresentation } from "./pluginCapabilities";
 import type { FormatFilePresentationInput, Translate } from "./types";
+import type { QueryResult } from "../../types";
 
 const PARQUET_RUN_PAGES = Object.freeze([
   { key: "summary", label: (labels: { runSummary: string }) => labels.runSummary,
@@ -28,26 +29,38 @@ const PARQUET_RUN_PAGES = Object.freeze([
     labelInQuickAccess: (t: Translate) => t("nav.arrow") },
 ]);
 
+function offeredParquetRunPages(result: QueryResult): readonly string[] {
+  return Object.freeze([
+    "summary",
+    ...(result.planEvidence.artifacts.length > 0 ? ["plans"] : []),
+    ...(result.queryScanAccountAvailability.status === "available" ? ["query-scan-account"] : []),
+    ...(result.batches.length > 0 ? ["arrow"] : []),
+  ]);
+}
+
 function renderFile(input: FormatFilePresentationInput) {
   if (!parquetFrontendModule.renderFile) throw new Error("Parquet File contribution is missing");
   return parquetFrontendModule.renderFile(input);
 }
 
-function renderRun({ page, query, tabId, onNavigate }: PluginRunPresentation) {
+function renderRun({ page, query, tabId, offeredPageKeys, onNavigate }: PluginRunPresentation) {
   const key = page.page === "plugin" ? page.key : page.page;
-  if (page.page === "plugin" && !PARQUET_RUN_PAGES.some(item => item.key === key)) {
+  if (page.page === "plugin" && (!PARQUET_RUN_PAGES.some(item => item.key === key)
+    || !offeredPageKeys.includes(key))) {
     throw new Error("The Parquet plugin did not admit this Run page");
   }
   const navigate = (route: Parameters<typeof onNavigate>[0]) => {
-    if (page.page === "plugin" && route.root === "run" && route.page !== "plugin"
-      && PARQUET_RUN_PAGES.some(item => item.key === route.page)) {
-      onNavigate({ root: "run", page: "plugin", providerId: page.providerId, key: route.page });
+    if (page.page === "plugin" && route.root === "run" && route.page !== "plugin") {
+      if (offeredPageKeys.includes(route.page)) {
+        onNavigate({ root: "run", page: "plugin", providerId: page.providerId, key: route.page });
+      }
       return;
     }
     onNavigate(route);
   };
   switch (key) {
-    case "summary": return <RunSummaryPage query={query} onNavigate={navigate} />;
+    case "summary": return <RunSummaryPage query={query} onNavigate={navigate}
+      canNavigate={(target) => offeredPageKeys.includes(target)} />;
     case "plans": return <PlanPane query={query} height="fill" tabId={tabId} />;
     case "query-scan-account": return <QueryScanAccountPage query={query} />;
     case "results": return <RunResultsPage query={query} />;
@@ -62,7 +75,8 @@ export const parquetPluginCapabilities = Object.freeze({
   metadataPreview: { decode: parquetMetadataDecoders, render: renderFile },
   dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
     renderLoading: ParquetPreviewLoadingStatus },
-  ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, decode: decodeParquetQueryResult, render: renderRun,
+  ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
+    decode: decodeParquetQueryResult, render: renderRun,
     renderResult: ResultGrid, renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
     decode: validateGenerationRequest, render: GenerationTabPage,

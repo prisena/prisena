@@ -6,7 +6,7 @@ import {
 } from "../src/components/run/RunAccountPages";
 import { I18nProvider } from "../src/i18n";
 import { mockQueryResult } from "../src/mockData";
-import type { QueryResult, QueryScanAccountAvailability } from "../src/types";
+import type { QueryResult, QueryScanAccountAvailability, RunRoutePage } from "../src/types";
 
 function withAvailability(availability: QueryScanAccountAvailability): QueryResult {
   return { ...mockQueryResult, queryScanAccountAvailability: availability };
@@ -20,15 +20,27 @@ function renderScan(availability: QueryScanAccountAvailability) {
   );
 }
 
-function renderSummary(query: QueryResult | null) {
+function renderSummary(query: QueryResult | null, canNavigate?: (page: RunRoutePage) => boolean) {
   return renderToStaticMarkup(
     <I18nProvider>
-      <RunSummaryPage query={query} onNavigate={() => {}} />
+      <RunSummaryPage query={query} onNavigate={() => {}} canNavigate={canNavigate} />
     </I18nProvider>,
   );
 }
 
 describe("Run pages under the Account Grid", () => {
+  test("missing per-Run Plan and Arrow evidence keeps claims but removes empty-page actions", () => {
+    const limited = { ...mockQueryResult,
+      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
+      batches: [], totalBatches: 0,
+      queryScanAccountAvailability: { status: "noPaimonScan" as const } };
+    const markup = renderSummary(limited, () => false);
+    expect(markup).toContain("Plan artifacts");
+    expect(markup).not.toContain("Open 0 Plan artifacts");
+    expect(markup).not.toContain("Open 0 retained Arrow batches");
+    expect(markup).not.toContain("Open the Query Scan Account");
+  });
+
   test("composes the Run summary as one Account Grid page", () => {
     const markup = renderSummary(mockQueryResult);
 

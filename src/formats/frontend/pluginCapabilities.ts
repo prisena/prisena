@@ -19,6 +19,7 @@ export type PluginCapabilityName = typeof PLUGIN_CAPABILITY_NAMES[number];
 export interface PluginRunPresentation {
   page: Extract<InspectionRoute, { root: "run" }>;
   query: QueryResult | null;
+  offeredPageKeys: readonly string[];
   tabId: string;
   onNavigate(route: InspectionRoute): void;
 }
@@ -64,6 +65,8 @@ export interface ParquetPluginCapabilities {
   };
   query?: {
     readonly pages: readonly PluginRunPageDeclaration[];
+    /** Exact subset this immutable result actually offers, in presentation order. */
+    offeredPages(result: QueryResult): readonly string[];
     decode(payload: unknown, context: PluginQueryDecodeContext): QueryResult;
     render(input: PluginRunPresentation): ReactNode;
     renderResult: typeof ResultGrid;
@@ -92,6 +95,33 @@ export interface CompiledParquetPlugin {
   readonly declaration: ParquetPluginDeclaration;
   readonly frontend: FormatFrontendModule;
   readonly contributions: ParquetPluginCapabilities;
+}
+
+const admittedRunPages = new WeakMap<QueryResult, {
+  readonly contribution: NonNullable<ParquetPluginCapabilities["query"]>;
+  readonly keys: readonly string[];
+}>();
+
+/** Decode-time admission and one immutable page decision per delivered result. */
+export function admitOfferedRunPages(
+  contribution: NonNullable<ParquetPluginCapabilities["query"]>,
+  result: QueryResult,
+): readonly string[] {
+  const cached = admittedRunPages.get(result);
+  if (cached) {
+    if (cached.contribution !== contribution) throw new Error("Run pages changed producer");
+    return cached.keys;
+  }
+  const offered = contribution.offeredPages(result);
+  const declared = new Set(contribution.pages.map(page => page.key));
+  if (!Array.isArray(offered) || offered.length === 0 || offered.length > 16
+    || new Set(offered).size !== offered.length
+    || offered.some(key => typeof key !== "string" || !declared.has(key))) {
+    throw new Error("Plugin Query offered an invalid Run page list");
+  }
+  const keys = Object.freeze([...offered]);
+  admittedRunPages.set(result, { contribution, keys });
+  return keys;
 }
 
 /** The generator binds source facts to typed code; it never creates capabilities. */
@@ -165,9 +195,10 @@ export function validatePluginCapabilities(
     if (name === "generate" && typeof implementation.generate?.renderLoading !== "function") {
       throw new Error("Plugin Generate loading renderer is missing");
     }
-    if (name === "query" && (typeof implementation.query?.renderResult !== "function"
+    if (name === "query" && (typeof implementation.query?.offeredPages !== "function"
+      || typeof implementation.query?.renderResult !== "function"
       || typeof implementation.query?.renderLoading !== "function")) {
-      throw new Error("Plugin Query Tool or loading renderer is missing");
+      throw new Error("Plugin Query pages, Tool or loading renderer is missing");
     }
     if (name === "query") {
       const pages = implementation.query?.pages;

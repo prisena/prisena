@@ -194,9 +194,12 @@ export function projectInspectionNavigation(
     const plugin = module.pluginContributions;
     const children = plugin && producer
       ? plugin.query
-        ? plugin.query.pages.map(page => leaf(`run:${page.key}`, page.label(labels), {
-            root: "run", page: "plugin", providerId: producer.workerGroupId, key: page.key,
-          }))
+        ? (session.runPages ?? []).flatMap(key => {
+            const page = plugin.query?.pages.find(item => item.key === key);
+            return page ? [leaf(`run:${key}`, page.label(labels), {
+              root: "run", page: "plugin", providerId: producer.workerGroupId, key,
+            })] : [];
+          })
         : []
       : [
           leaf("run:summary", labels.runSummary, { root: "run", page: "summary" }),

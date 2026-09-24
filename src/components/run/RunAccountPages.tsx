@@ -6,6 +6,7 @@ import type {
   InspectionRoute,
   QueryResult,
   RemoteReadSummary,
+  RunRoutePage,
 } from "../../types";
 import { AccountCard } from "../primitives/AccountCard";
 import {
@@ -44,11 +45,13 @@ function runClaims({
   formats,
   t,
   onNavigate,
+  canNavigate,
 }: {
   query: QueryResult;
   formats: ReturnType<typeof useI18n>["formats"];
   t: ReturnType<typeof useI18n>["t"];
   onNavigate?(route: InspectionRoute): void;
+  canNavigate?(page: RunRoutePage): boolean;
 }): AccountClaim[] {
   const artifacts = query.planEvidence.artifacts.length;
   return [
@@ -70,10 +73,10 @@ function runClaims({
         captured: formats.number(query.batches.length),
         total: formats.number(query.totalBatches),
       }),
-      action: onNavigate && {
+      action: onNavigate && (canNavigate?.("arrow") ?? true) ? {
         label: t("run.openArrow", { count: formats.number(query.batches.length) }),
         onActivate: () => onNavigate({ root: "run", page: "arrow" }),
-      },
+      } : undefined,
     },
     {
       id: "artifacts",
@@ -82,10 +85,10 @@ function runClaims({
       label: t("run.artifacts"),
       value: formats.compact(artifacts),
       of: t("run.planSummary", { count: formats.number(artifacts) }),
-      action: onNavigate && {
+      action: onNavigate && (canNavigate?.("plans") ?? true) ? {
         label: t("run.openPlans", { count: formats.number(artifacts) }),
         onActivate: () => onNavigate({ root: "run", page: "plans" }),
-      },
+      } : undefined,
     },
     {
       id: "query-scan-account",
@@ -94,10 +97,10 @@ function runClaims({
       label: t("nav.queryScanAccount"),
       value: t(queryScanAccountStateKey(query)),
       of: queryScanAccountSummary(query, t),
-      action: onNavigate && {
+      action: onNavigate && (canNavigate?.("query-scan-account") ?? true) ? {
         label: t("run.openQueryScanAccount"),
         onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
-      },
+      } : undefined,
     },
   ];
 }
@@ -105,9 +108,11 @@ function runClaims({
 export function RunSummaryPage({
   query,
   onNavigate,
+  canNavigate,
 }: {
   query: QueryResult | null;
   onNavigate(route: InspectionRoute): void;
+  canNavigate?(page: RunRoutePage): boolean;
 }) {
   const { formats, t } = useI18n();
   const runId = query?.runId;
@@ -146,7 +151,7 @@ export function RunSummaryPage({
     );
   }
 
-  const claims = runClaims({ query, formats, t, onNavigate });
+  const claims = runClaims({ query, formats, t, onNavigate, canNavigate });
 
   return (
     <AccountGridPage

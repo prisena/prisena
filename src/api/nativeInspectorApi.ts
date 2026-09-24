@@ -9,6 +9,7 @@ import {
   type FormatFunctionId,
 } from "../formats/frontend/types";
 import type { QualifiedFunctionImplementation } from "../formats/frontend/directory";
+import { admitOfferedRunPages } from "../formats/frontend/pluginCapabilities";
 import {
   DEFAULT_INSPECTION_PREVIEW_LIMIT,
   MAX_INSPECTION_PREVIEW_LIMIT,
@@ -1748,13 +1749,15 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           }
           if (plugin) {
             if (!plugin.query) throw new Error("This plugin does not provide Query results");
-            return plugin.query.decode(payload, {
+            const decoded = plugin.query.decode(payload, {
               runId: outcome.jobId,
               workerJobId: result.workerJobId,
               durationMs,
               sql,
               targetBinding,
             });
+            admitOfferedRunPages(plugin.query, decoded);
+            return decoded;
           }
           // Legacy development formats retain their existing DataFusion adapter
           // until their own complete frontend contributions are migrated.

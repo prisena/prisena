@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
-import { defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities, type ParquetPluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
@@ -14,7 +14,7 @@ import type { ParquetFileRoute } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
 import { pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
 import { emptyMetadata } from "../src/workbench/workspaceReducer";
-import { mockOverview } from "../src/mockData";
+import { mockOverview, mockQueryResult } from "../src/mockData";
 
 const full = BUNDLED_PARQUET_PLUGINS[0]!;
 const basicProvider = "prisena.parquet.basic";
@@ -27,6 +27,19 @@ function openOnly() {
 }
 
 describe("complete plugin capability contracts", () => {
+  test("the decoded Run admits one immutable subset of declared pages", () => {
+    const query = full.contributions.query!;
+    const result = { ...mockQueryResult, runId: "run-no-plan",
+      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
+      batches: [], totalBatches: 0 };
+    const pages = admitOfferedRunPages(query, result);
+    expect(pages).toEqual(["summary"]);
+    expect(Object.isFrozen(pages)).toBe(true);
+    expect(admitOfferedRunPages(query, result)).toBe(pages);
+    expect(() => admitOfferedRunPages({ ...query, offeredPages: () => ["summary", "../foreign"] },
+      { ...result, runId: "run-invalid" })).toThrow("invalid Run page list");
+  });
+
   test("Open-only plugin publishes a minimal result without claiming absent metadata", async () => {
     const basic = defineParquetPlugin({ ...full.declaration,
       pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,

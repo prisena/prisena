@@ -55,6 +55,7 @@ export interface ProjectedInspectionSession {
   route: InspectionRoute;
   data: InspectorData;
   runSnapshot: QueryResult | null;
+  runPages: readonly string[] | null;
   producer: InspectionSessionBinding["producer"];
   outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
@@ -292,6 +293,7 @@ export function projectSessionState(
     route: tab.route,
     data,
     runSnapshot: tab.kind === "run" ? tab.run : null,
+    runPages: tab.kind === "run" ? tab.offeredRunPageKeys : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
     latestRun: session.latestRun,
