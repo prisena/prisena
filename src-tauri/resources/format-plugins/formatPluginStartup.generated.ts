@@ -2,17 +2,17 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "36cba7a7a65d53eb1a6121ed7c80b2bdce3c3184e37d9c76188d03e61381c464" as const;
+  "94e3a589daece16dd14b821b0f388f23a425ef2787e71ef47330b2b828a97e1a" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "36cba7a7a65d53eb1a6121ed7c80b2bdce3c3184e37d9c76188d03e61381c464",
-    "startupContractDigestSha256": "f5d05cd7225c464e3a9bcac9d007d984c6b6d68623b3db605720d8dc8ff37d2d",
+    "functionCatalogSha256": "94e3a589daece16dd14b821b0f388f23a425ef2787e71ef47330b2b828a97e1a",
+    "startupContractDigestSha256": "ae6e7060470a242278e64ce4fb22d9ca8ca69e39f23a5bd11742bde4bfe6ed5a",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "36cba7a7a65d53eb1a6121ed7c80b2bdce3c3184e37d9c76188d03e61381c464",
-    "startupContractDigestSha256": "a726de9d0572a81cb32a5f7b9aac1f389f762eba865943c697cceee5c8ed47a4",
+    "functionCatalogSha256": "94e3a589daece16dd14b821b0f388f23a425ef2787e71ef47330b2b828a97e1a",
+    "startupContractDigestSha256": "bde8a542bb36758de193b56b6e8e693ea9eaed87f00a8d3e0b2a3c6a3f691023",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -72,7 +72,7 @@ export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
   },
   {
     "formatId": "parquet",
-    "frontendContractSha256": "8611f08647f5a2b81a3f1888e2253a3b8a938a964febf4529603063308f54430",
+    "frontendContractSha256": "2211c379649b739e7b8726e3ba9fe29430b26da9fd47c96103457be2f2613fb2",
     "recognitionFunctionId": "parquet.recognize",
     "targetKind": "parquetFile"
   }

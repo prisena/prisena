@@ -49,6 +49,7 @@ import {
   createPluginFileSlot,
   discardPendingFileReadings,
   pluginFileRouteIsAdmitted,
+  transitionPluginQuickLookUi,
   readFilePageDetail,
   readFilePreview,
   transitionPluginPageDetail,
@@ -209,6 +210,18 @@ function reduceInspectorWorkspace(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
+  if (
+    action.type === "quick-look/expand"
+    || action.type === "quick-look/hover"
+    || action.type === "quick-look/row-filter"
+  ) {
+    const tab = state.tabs[action.tabId];
+    if (tab?.kind === "file") {
+      const next = transitionPluginQuickLookUi(tab, action);
+      if (next !== null) return next === tab ? state
+        : updateTab(state, action.tabId, () => next);
+    }
+  }
   if (
     action.type === "quick-look/started"
     || action.type === "quick-look/loaded"

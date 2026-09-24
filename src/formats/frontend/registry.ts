@@ -137,6 +137,12 @@ export function validateFormatFrontendRegistry(
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null
         || typeof fileStateValue.create !== "function"
+        || (fileStateValue.readQuickLookUi === undefined)
+          !== (fileStateValue.transitionQuickLookUi === undefined)
+        || (fileStateValue.readQuickLookUi !== undefined
+          && typeof fileStateValue.readQuickLookUi !== "function")
+        || (fileStateValue.transitionQuickLookUi !== undefined
+          && typeof fileStateValue.transitionQuickLookUi !== "function")
         || (fileStateValue.readPreview === undefined)
           !== (fileStateValue.withPreview === undefined)
         || (fileStateValue.readPreview !== undefined
