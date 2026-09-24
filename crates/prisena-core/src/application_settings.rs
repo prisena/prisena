@@ -842,6 +842,43 @@ pub struct SettingsSnapshot {
 }
 
 impl NativeSettings {
+    /// Reads one committed primary mirror for local-only work in a second
+    /// process. This path does not take the lifetime lock, repair permissions,
+    /// recover a backup, or grant Connection/credential authority. A primary
+    /// opened before an atomic replacement remains a coherent old revision.
+    pub fn read_secondary_local_snapshot(
+        app_config_directory: impl AsRef<Path>,
+    ) -> io::Result<SettingsSnapshot> {
+        let directory = File::from(
+            rustix::fs::open(
+                app_config_directory.as_ref(),
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(io::Error::from)?,
+        );
+        let Some(mut primary) =
+            open_optional_settings_mirror_readonly(&directory, PRIMARY_FILE_NAME)?
+        else {
+            if open_optional_settings_mirror_readonly(&directory, BACKUP_FILE_NAME)?.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "application settings primary is missing",
+                ));
+            }
+            return Ok(SettingsSnapshot::empty());
+        };
+        match classify_settings_mirror(&mut primary)? {
+            SettingsMirrorClassification::Ready(snapshot) => Ok(*snapshot),
+            SettingsMirrorClassification::Future(_) | SettingsMirrorClassification::Damaged => {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "application settings primary is not a supported committed snapshot",
+                ))
+            }
+        }
+    }
+
     /// Classifies the two fixed settings mirrors without creating settings,
     /// acquiring credentials, performing recovery, or doing remote I/O.
     pub fn open(app_config_directory: impl AsRef<Path>) -> io::Result<SettingsStartup> {
@@ -1899,6 +1936,17 @@ fn open_optional_settings_mirror(
     app_config_directory: &File,
     name: &str,
 ) -> io::Result<Option<File>> {
+    let mirror = open_optional_settings_mirror_readonly(app_config_directory, name)?;
+    if let Some(ref mirror) = mirror {
+        rustix::fs::fchmod(mirror, Mode::RUSR | Mode::WUSR).map_err(io::Error::from)?;
+    }
+    Ok(mirror)
+}
+
+fn open_optional_settings_mirror_readonly(
+    app_config_directory: &File,
+    name: &str,
+) -> io::Result<Option<File>> {
     let mirror = match rustix::fs::openat(
         app_config_directory,
         name,
@@ -1923,7 +1971,6 @@ fn open_optional_settings_mirror(
             format!("application settings child {name} exceeds the 8 MiB limit"),
         ));
     }
-    rustix::fs::fchmod(&mirror, Mode::RUSR | Mode::WUSR).map_err(io::Error::from)?;
     Ok(Some(mirror))
 }
 

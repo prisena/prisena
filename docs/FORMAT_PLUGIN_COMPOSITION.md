@@ -118,6 +118,9 @@
 > [The Paimon-only package checkpoint](research/parquet-plugin-p04-paimon-without-standalone-20260924.md)
 > builds and verifies a development application with private Parquet child
 > Functions but without a standalone Parquet plugin.
+> [The P04 second-process native checkpoint](research/parquet-plugin-p04-second-process-native-acceptance-20260925.md)
+> records local Open recovery, producer-qualified File/Tool navigation and
+> the same-fixture WKWebView timing comparison against P02.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

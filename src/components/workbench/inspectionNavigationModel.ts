@@ -1,6 +1,5 @@
 import { BUILD_FORMAT_PAIMON, BUILD_QUERY } from "../../buildSelection";
 import {
-  bundledFormatFrontendModule,
   isRequestableCallability,
   type FormatCapabilities,
   type ManagedFormatTargetKind,
@@ -205,7 +204,9 @@ export function projectInspectionNavigation(
     }];
   }
 
-  const formatModule = bundledFormatFrontendModule(session.data.targetKind);
+  const producer = session.producer ?? session.data.overview?.worker;
+  const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
+  const formatModule = scoped.frontendModule(session.data.targetKind);
   const moduleNavigation = formatModule.projectNavigation?.(session, labels);
   if (!moduleNavigation) {
     throw new Error(`Selected ${session.data.targetKind} frontend has no navigation projection`);
@@ -221,7 +222,7 @@ export function projectInspectionNavigation(
   return filterManagedFormatNavigation(
     navigation,
     session.data.targetKind,
-    formatCapabilities,
+    scoped,
     session.tab.presentation.state === "lost",
   );
 }

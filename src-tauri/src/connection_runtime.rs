@@ -6,13 +6,14 @@
 //! this module.
 
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveQueryEngine, EvidenceSetting,
-    OpenBudgetSetting, QueryEngineSetting, SettingsDomain, WorkerJobSetting,
+    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
+    EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
+    WorkerJobSetting,
 };
 use prisena_core::application_settings::{
     Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES,
-    RecoverableSettings, RegionBinding, SettingsRecoveryError, SettingsStartup, TransportSecurity,
-    UnsupportedSettings,
+    RecoverableSettings, RegionBinding, SettingsRecoveryError, SettingsSnapshot, SettingsStartup,
+    TransportSecurity, UnsupportedSettings,
 };
 use prisena_core::connection_registry::{
     ConnectionAuthority, ConnectionAuthorityError, ConnectionChangeIntent, ConnectionCheckOutcome,
@@ -44,7 +45,9 @@ pub(crate) struct ApplicationRegistryState {
 
 enum ApplicationRegistryRuntime {
     Ready(ConnectionAuthority),
-    SecondProcessLock,
+    SecondProcessLock {
+        directory: PathBuf,
+    },
     UnsupportedVersion(UnsupportedSettings),
     RecoveryRequired {
         settings: RecoverableSettings,
@@ -55,6 +58,55 @@ enum ApplicationRegistryRuntime {
         _owner: DamagedSettings,
     },
     Unavailable,
+}
+
+/** A read-only, coherent preference snapshot for local Jobs only. */
+struct LocalExecutionSettings {
+    document_revision: u64,
+    default_parquet_plugin: String,
+    worker_jobs: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
+    open: EffectiveOpenBudget,
+    evidence: EffectiveEvidence,
+    query_engine: EffectiveQueryEngine,
+}
+
+impl LocalExecutionSettings {
+    fn from_authority(authority: &ConnectionAuthority) -> Self {
+        Self {
+            document_revision: authority.snapshot().document_revision,
+            default_parquet_plugin: authority.default_parquet_plugin().to_owned(),
+            worker_jobs: authority.worker_job_settings(),
+            open: authority.open_budget_settings(),
+            evidence: authority.evidence_settings(),
+            query_engine: authority.query_engine_settings(),
+        }
+    }
+
+    fn from_snapshot(snapshot: &SettingsSnapshot) -> Self {
+        Self {
+            document_revision: snapshot.document_revision(),
+            default_parquet_plugin: snapshot.plugin_defaults().effective_parquet().to_owned(),
+            worker_jobs: snapshot.worker_jobs().effective(),
+            open: snapshot.open_budget().effective(),
+            evidence: snapshot.evidence().effective(),
+            query_engine: snapshot.query_engine().effective(),
+        }
+    }
+
+    fn frozen_job_policy(self) -> Result<FrozenHostJobPolicy, String> {
+        FrozenHostJobPolicy::new(
+            self.document_revision,
+            self.worker_jobs,
+            WorkerOpenReadPolicyV1 {
+                session_retained_mib: self.open.session_retained_mib,
+                process_retained_mib: self.open.process_retained_mib,
+                process_sessions: u64::from(self.open.process_sessions),
+                open_deadline_seconds: self.open.open_deadline_seconds,
+                evidence_window_rows: u64::from(self.evidence.window_rows),
+            },
+        )
+        .map_err(|_| "workerJobPolicyInvalid".to_owned())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -261,7 +313,9 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
                     ApplicationRegistryRuntime::Ready(ConnectionAuthority::new(settings))
                 }
             }
-            Ok(SettingsStartup::SecondProcessLock) => ApplicationRegistryRuntime::SecondProcessLock,
+            Ok(SettingsStartup::SecondProcessLock) => {
+                ApplicationRegistryRuntime::SecondProcessLock { directory }
+            }
             Ok(SettingsStartup::UnsupportedVersion(settings)) => {
                 ApplicationRegistryRuntime::UnsupportedVersion(settings)
             }
@@ -322,11 +376,31 @@ impl ApplicationRegistryState {
         Ok(())
     }
 
+    async fn local_execution_settings(&self) -> Result<LocalExecutionSettings, String> {
+        let directory = {
+            let runtime = self.runtime.lock().await;
+            match &*runtime {
+                ApplicationRegistryRuntime::Ready(authority) => {
+                    return Ok(LocalExecutionSettings::from_authority(authority));
+                }
+                ApplicationRegistryRuntime::SecondProcessLock { directory } => directory.clone(),
+                _ => return Err("localSettingsUnavailable".to_owned()),
+            }
+        };
+        tauri::async_runtime::spawn_blocking(move || {
+            NativeSettings::read_secondary_local_snapshot(directory)
+                .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
+        })
+        .await
+        .map_err(|_| "localSettingsUnavailable".to_owned())?
+        .map_err(|_| "localSettingsUnavailable".to_owned())
+    }
+
     pub(crate) async fn default_parquet_plugin(&self) -> Result<String, String> {
-        let runtime = self.runtime.lock().await;
-        Ok(ready_authority_ref(&runtime)?
-            .default_parquet_plugin()
-            .to_owned())
+        Ok(self
+            .local_execution_settings()
+            .await?
+            .default_parquet_plugin)
     }
 
     pub(crate) async fn application_settings_view(
@@ -345,53 +419,20 @@ impl ApplicationRegistryState {
         ),
         String,
     > {
-        let runtime = self.runtime.lock().await;
-        let authority = ready_authority_ref(&runtime)?;
-        Ok((
-            authority.snapshot().document_revision,
-            authority.worker_job_settings(),
-        ))
+        let local = self.local_execution_settings().await?;
+        Ok((local.document_revision, local.worker_jobs))
     }
 
     pub(crate) async fn frozen_worker_job_policy(&self) -> Result<FrozenHostJobPolicy, String> {
-        let runtime = self.runtime.lock().await;
-        let authority = ready_authority_ref(&runtime)?;
-        let open = authority.open_budget_settings();
-        let evidence = authority.evidence_settings();
-        FrozenHostJobPolicy::new(
-            authority.snapshot().document_revision,
-            authority.worker_job_settings(),
-            WorkerOpenReadPolicyV1 {
-                session_retained_mib: open.session_retained_mib,
-                process_retained_mib: open.process_retained_mib,
-                process_sessions: u64::from(open.process_sessions),
-                open_deadline_seconds: open.open_deadline_seconds,
-                evidence_window_rows: u64::from(evidence.window_rows),
-            },
-        )
-        .map_err(|_| "workerJobPolicyInvalid".to_owned())
+        self.local_execution_settings().await?.frozen_job_policy()
     }
 
     pub(crate) async fn frozen_query_configuration(
         &self,
     ) -> Result<(EffectiveQueryEngine, FrozenHostJobPolicy), String> {
-        let runtime = self.runtime.lock().await;
-        let authority = ready_authority_ref(&runtime)?;
-        let open = authority.open_budget_settings();
-        let evidence = authority.evidence_settings();
-        let policy = FrozenHostJobPolicy::new(
-            authority.snapshot().document_revision,
-            authority.worker_job_settings(),
-            WorkerOpenReadPolicyV1 {
-                session_retained_mib: open.session_retained_mib,
-                process_retained_mib: open.process_retained_mib,
-                process_sessions: u64::from(open.process_sessions),
-                open_deadline_seconds: open.open_deadline_seconds,
-                evidence_window_rows: u64::from(evidence.window_rows),
-            },
-        )
-        .map_err(|_| "workerJobPolicyInvalid".to_owned())?;
-        Ok((authority.query_engine_settings(), policy))
+        let local = self.local_execution_settings().await?;
+        let query = local.query_engine;
+        Ok((query, local.frozen_job_policy()?))
     }
 
     /// The durable Mounted Root Specification and its Connection, for one
@@ -981,7 +1022,7 @@ fn project_runtime(runtime: &ApplicationRegistryRuntime) -> ConnectionRegistryRu
                 registry: authority.snapshot(),
             }
         }
-        ApplicationRegistryRuntime::SecondProcessLock => {
+        ApplicationRegistryRuntime::SecondProcessLock { .. } => {
             ConnectionRegistryRuntimeProjection::SecondProcessLock
         }
         ApplicationRegistryRuntime::UnsupportedVersion(settings) => {
@@ -1400,6 +1441,36 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn second_process_keeps_local_open_selection_and_policy_available() {
+        let directory = tempfile::tempdir().expect("isolated settings directory");
+        let mut owner = match NativeSettings::open(directory.path()).expect("first owner") {
+            SettingsStartup::FirstRun(settings) => settings,
+            _ => panic!("first owner must acquire the settings lock"),
+        };
+        owner
+            .apply(
+                0,
+                prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
+                    plugin_id: Some("parquet-basic".to_owned()),
+                },
+            )
+            .expect("commit the selected plugin");
+        let state = ApplicationRegistryState {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::SecondProcessLock {
+                directory: directory.path().to_path_buf(),
+            })),
+        };
+        let plugin = tauri::async_runtime::block_on(state.default_parquet_plugin());
+        let policy = tauri::async_runtime::block_on(state.frozen_worker_job_policy());
+        assert_eq!(plugin.as_deref(), Ok("parquet-basic"));
+        assert!(policy.is_ok(), "local Open needs a Job policy: {policy:?}");
+        let (revision, _) = tauri::async_runtime::block_on(state.worker_job_policy())
+            .expect("local Job policy follows the committed settings revision");
+        assert_eq!(revision, 1);
+        assert!(tauri::async_runtime::block_on(state.frozen_query_configuration()).is_ok());
+    }
 
     #[test]
     fn renderer_mutations_are_closed_and_never_accept_secret_fields() {

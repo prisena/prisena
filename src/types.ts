@@ -3853,6 +3853,8 @@ export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  /** Frozen producer, including minimum-Open plugins without a data overview. */
+  producer?: WorkerPresentationBinding | null;
   /** Bounded Session evidence loaded lazily by the shared Outline. */
   outline?: {
     pages: Record<string, ParquetPagePage>;

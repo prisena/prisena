@@ -780,7 +780,9 @@ function Breadcrumbs({
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
-  const formatCapabilities = useFormatCapabilities();
+  const currentCapabilities = useFormatCapabilities();
+  const formatCapabilities = session.producer
+    ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
   const items = breadcrumbItems(session, t, formatCapabilities);
   const currentRouteAvailable = breadcrumbRouteAvailable(
     session,

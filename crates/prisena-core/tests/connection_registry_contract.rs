@@ -150,6 +150,64 @@ fn a_second_settings_owner_gets_an_explicit_lock_state() {
 }
 
 #[test]
+fn second_process_reads_only_the_committed_local_settings_snapshot() {
+    let directory = tempfile::tempdir().expect("create isolated app config directory");
+    let mut owner = match NativeSettings::open(directory.path()).expect("first owner") {
+        SettingsStartup::FirstRun(settings) => settings,
+        _ => panic!("first owner must acquire the settings lock"),
+    };
+    let initial = NativeSettings::read_secondary_local_snapshot(directory.path())
+        .expect("second process reads empty first-run preferences");
+    assert_eq!(initial.document_revision(), 0);
+    assert_eq!(initial.plugin_defaults().effective_parquet(), "parquet");
+
+    owner
+        .apply(
+            0,
+            SettingsMutation::SetParquetPlugin {
+                plugin_id: Some("parquet-basic".to_owned()),
+            },
+        )
+        .expect("commit a non-default plugin choice");
+    assert!(matches!(
+        NativeSettings::open(directory.path()).expect("lock remains owned"),
+        SettingsStartup::SecondProcessLock
+    ));
+    let primary = directory.path().join("application-settings.json");
+    std::fs::set_permissions(&primary, std::fs::Permissions::from_mode(0o400))
+        .expect("make the committed mirror read-only");
+    let committed = NativeSettings::read_secondary_local_snapshot(directory.path())
+        .expect("second process reads the exact committed preference");
+    assert_eq!(committed.document_revision(), 1);
+    assert_eq!(
+        committed.plugin_defaults().effective_parquet(),
+        "parquet-basic"
+    );
+    assert_eq!(owner.snapshot().document_revision(), 1);
+    assert_eq!(
+        std::fs::metadata(primary)
+            .expect("primary remains readable")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o400,
+        "the secondary reader must not repair permissions or mutate owner state"
+    );
+}
+
+#[test]
+fn second_process_local_reader_refuses_a_symlinked_primary() {
+    let directory = tempfile::tempdir().expect("isolated settings directory");
+    let outside = tempfile::NamedTempFile::new().expect("outside file");
+    std::os::unix::fs::symlink(
+        outside.path(),
+        directory.path().join("application-settings.json"),
+    )
+    .expect("symlink primary");
+    assert!(NativeSettings::read_secondary_local_snapshot(directory.path()).is_err());
+}
+
+#[test]
 fn settings_lock_refuses_a_symbolic_link() {
     let app_config_directory = tempfile::tempdir().expect("create isolated app config directory");
     let unrelated_file = app_config_directory.path().join("unrelated-file");
