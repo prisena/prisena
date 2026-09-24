@@ -135,6 +135,9 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     await build({
       root: repositoryRoot,
       configFile: join(repositoryRoot, "vite.config.ts"),
+      // Repeated builds from a worktree may share a symlinked node_modules;
+      // the bundle loader's temporary config path can vanish between profiles.
+      configLoader: "runner",
       logLevel: "error",
       plugins: [auditPlugin],
       build: {

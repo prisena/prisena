@@ -262,6 +262,8 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
+      /** Owner-held, producer-qualified private payload; only its plugin decodes it. */
+      pluginFileState?: { readonly providerId: string; readonly value: unknown } | null;
       queryProgress?: QueryExecutionProgress;
       preview: InspectorData["preview"];
       /** One replaceable, route-local detail request for a physical Page. */

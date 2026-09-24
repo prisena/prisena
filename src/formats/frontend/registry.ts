@@ -85,12 +85,29 @@ export function validateFormatFrontendRegistry(
   for (const rawModule of modules as readonly unknown[]) {
     const moduleValue = objectRecord(rawModule);
     const descriptorValue = objectRecord(moduleValue?.descriptor);
+    const fileStateValue = objectRecord(moduleValue?.fileState);
     if (
       moduleValue === null
       || descriptorValue === null
       || !isManagedFormatTargetKind(descriptorValue.targetKind)
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
+      || (moduleValue.fileState !== undefined && (
+        fileStateValue === null
+        || typeof fileStateValue.create !== "function"
+        || (fileStateValue.readPageDetail === undefined)
+          !== (fileStateValue.withPageDetail === undefined)
+        || (fileStateValue.readPageDetail !== undefined
+          && typeof fileStateValue.readPageDetail !== "function")
+        || (fileStateValue.withPageDetail !== undefined
+          && typeof fileStateValue.withPageDetail !== "function")
+        || (fileStateValue.transitionPageDetail !== undefined
+          && (typeof fileStateValue.transitionPageDetail !== "function"
+            || fileStateValue.readPageDetail === undefined
+            || fileStateValue.withPageDetail === undefined))
+        || (fileStateValue.transitionPreview !== undefined
+          && typeof fileStateValue.transitionPreview !== "function")
+      ))
       || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
       || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
       || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")

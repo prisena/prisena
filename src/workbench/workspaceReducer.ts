@@ -45,9 +45,14 @@ import {
   recordInspectionPreviewOffset,
 } from "./previewScope";
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
-import { reduceParquetPageDetail } from "../formats/frontend/parquetPageDetailState";
-import { reduceParquetPreview } from "../formats/frontend/parquetPreviewState";
-import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
+import {
+  createPluginFileSlot,
+  readFilePageDetail,
+  transitionPluginPageDetail,
+  transitionPluginPreview,
+  withFilePageDetail,
+} from "./pluginFileSlot";
+import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDetail";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
@@ -115,9 +120,6 @@ import { createHudiRevisionState, retainHudiOutlinePage, sameHudiPageRequest } f
 
 const INITIAL_PANE_ID = "pane-1";
 const OUTLINE_PAGE_WINDOW_LIMIT = 4;
-const DEFAULT_PARQUET_PROVIDER_ID = BUNDLED_PARQUET_PLUGINS.find(
-  (plugin) => plugin.declaration.pluginId === "parquet",
-)?.declaration.providerId;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
@@ -2063,15 +2065,22 @@ function reduceInspectorWorkspace(
       const tab = state.tabs[action.tabId];
       if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
       const session = state.sessions[action.sessionId];
-      const next = reduceParquetPageDetail(
-        tab.pageDetail,
+      const closing = !session || session.closeRequest !== null;
+      const pluginTab = transitionPluginPageDetail(tab, action, closing);
+      if (pluginTab !== null) {
+        return pluginTab === tab ? state
+          : updateTab(state, action.tabId, () => pluginTab);
+      }
+      const previous = readFilePageDetail(tab);
+      const next = reduceLegacyTableParquetPageDetail(
+        previous,
         tab.route,
         action,
-        !session || session.closeRequest !== null,
+        closing,
       );
-      if (next === tab.pageDetail) return state;
+      if (next === previous) return state;
       return updateTab(state, action.tabId, (current) => current.kind === "file"
-        ? { ...current, pageDetail: next } : current);
+        ? withFilePageDetail(current, next) : current);
     }
     case "run/started": {
       if (
@@ -2147,7 +2156,7 @@ function reduceInspectorWorkspace(
           errorCategory: "query",
         }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
+        ? { ...withFilePageDetail(tab, null), route: { root: "query" }, preview: null }
         : tab), action.tabId);
     case "run/canceled":
       if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
@@ -2156,7 +2165,7 @@ function reduceInspectorWorkspace(
         action.sessionId,
         (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...tab, route: { root: "query" }, preview: null, pageDetail: null }
+        ? { ...withFilePageDetail(tab, null), route: { root: "query" }, preview: null }
         : tab), action.tabId);
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
@@ -2315,6 +2324,7 @@ function openSession(
     quickLookHover: null,
     quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "file",
+    pluginFileState: createPluginFileSlot(action.session.overview),
     route: normalizeFileTabRoute(
       candidateRoute,
       action.session.overview,
@@ -2558,17 +2568,15 @@ function navigateWorkspaceTab(
   const route = normalizeFileTabRoute(requestedRoute, session.overview);
   const previousScope = inspectionPreviewScopeKeyForRoute(fileTab.route);
   const nextScope = inspectionPreviewScopeKeyForRoute(route);
+  const currentDetail = readFilePageDetail(fileTab);
+  const retainedDetail = pageDetailRoutesMatch(fileTab.route, route)
+    && (currentDetail?.loading !== true
+      || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route))
+    ? currentDetail : null;
   const withNavigatedTab = updateAndActivateTab(state, fileTab.id, {
-    ...fileTab,
+    ...withFilePageDetail(fileTab, retainedDetail),
     route,
     preview: previousScope === nextScope ? fileTab.preview : null,
-    pageDetail: pageDetailRoutesMatch(fileTab.route, route)
-      && (
-        fileTab.pageDetail?.loading !== true
-        || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route)
-      )
-      ? fileTab.pageDetail
-      : null,
   });
   const navigated = session.overview.targetKind === "paimonTable"
     ? updateSession(withNavigatedTab, session.id, (current) => {
@@ -3093,9 +3101,11 @@ function applyWorkerDirectory(
       next = updateTab(clearQueryProgress(next, tab.id), tab.id, (current) => (
         current.kind === "file"
           ? {
-              ...current,
+              ...withFilePageDetail(
+                current,
+                readFilePageDetail(current)?.loading ? null : readFilePageDetail(current),
+              ),
               preview: current.preview?.loading ? null : current.preview,
-              pageDetail: current.pageDetail?.loading ? null : current.pageDetail,
             }
           : current
       ));
@@ -3478,7 +3488,7 @@ function startSessionClose(
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
     current.kind === "file"
-      ? { ...current, preview: null, pageDetail: null }
+      ? { ...withFilePageDetail(current, null), preview: null }
       : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
@@ -3657,22 +3667,18 @@ function reduceStandaloneParquetPreview(
   action: PreviewAction,
 ): InspectorWorkspaceState | null {
   const session = state.sessions[action.sessionId];
-  const producer = session?.worker ?? session?.overview.worker;
-  if (
-    DEFAULT_PARQUET_PROVIDER_ID === undefined
-    || session?.overview.targetKind !== "parquetFile"
-    || producer?.workerGroupId !== DEFAULT_PARQUET_PROVIDER_ID
-  ) return null;
+  if (!session) return null;
   const tab = state.tabs[action.tabId];
-  if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
-  const next = reduceParquetPreview(
-    tab.preview,
-    tab.route,
+  if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return null;
+  const transition = transitionPluginPreview(
+    tab,
     action,
     state.runningSessionId !== null
       || session.pendingMetadata !== null
       || session.closeRequest !== null,
   );
+  if (transition === null) return null;
+  const { next } = transition;
   if (next === undefined) return state;
   const accepted = action.type === "preview/started"
     ? updateSession(state, action.sessionId, (current) => ({

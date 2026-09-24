@@ -57,6 +57,16 @@
 > selected by the generated Provider Identity. The Workbench still owns the
 > File-Tab slot and common admission; other providers retain their existing
 > adapter until their own Preview models are migrated.
+> A producer-qualified, Workbench-owned private File-Tab slot now retains the
+> default Parquet Page Detail content. The shared `pageDetail` field stays empty
+> for that producer; the plugin projects its content through the existing
+> File/Tool and Editor-window bindings. Table-owned children and development
+> formats continue to use the legacy field during P04 migration. The generated
+> plugin registration is the state type-erasure seam; the legacy table-child
+> transition stays in a named Workbench adapter. The selected-bundle matrix
+> confirms other format packages do not retain standalone Parquet state code.
+> The focused default-package and native File/Tool check is in
+> [the P04 private-slot report](research/parquet-plugin-p04-file-slot-acceptance-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

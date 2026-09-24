@@ -20,6 +20,7 @@ import type {
   DeltaLevelActions,
   FileOverview,
   FileRoute,
+  FileTabRoute,
   HudiLevelActions,
   IcebergLevelActions,
   InspectionDataPreview,
@@ -224,6 +225,8 @@ export interface FormatCapabilities {
 export interface FormatFrontendModule {
   readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
+  /** Opaque File-Tab payload; the owner Workbench retains it by producer. */
+  readonly fileState?: FormatFileStateContribution;
   /** Legacy development modules retain their bounded operation transport. */
   readonly dispatchOperation?: typeof dispatchFormatOperation;
   /**
@@ -313,6 +316,30 @@ export interface FormatFrontendModule {
     items: readonly BreadcrumbItem[],
     t: Translate,
   ): BreadcrumbItem[];
+}
+
+export interface FormatFileStateContribution {
+  create(): unknown;
+  /** Shared Page Detail Tool projection is optional for a plugin. */
+  readPageDetail?(value: unknown): InspectionPageDetailState | null;
+  withPageDetail?(
+    value: unknown,
+    pageDetail: InspectionPageDetailState | null,
+  ): unknown;
+  /** Plugin-private transition; the Workbench has already checked Tab ownership. */
+  transitionPageDetail?(
+    value: unknown,
+    route: FileTabRoute,
+    action: unknown,
+    sessionClosing: boolean,
+  ): unknown;
+  /** Undefined means the Preview action was not accepted. */
+  transitionPreview?(
+    current: InspectionPreviewState | null,
+    route: FileTabRoute,
+    action: unknown,
+    busy: boolean,
+  ): InspectionPreviewState | null | undefined;
 }
 
 export interface FormatFilePresentationInput {

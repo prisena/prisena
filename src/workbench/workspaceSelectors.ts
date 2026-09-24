@@ -29,6 +29,7 @@ import {
   paimonRoutePage
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
+import { readFilePageDetail } from "./pluginFileSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -222,7 +223,7 @@ export function projectSessionState(
   const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
   const selectedColumn = selectedColumnFromRoute(session, tab.route);
   const preview = tab.kind === "file" ? tab.preview : null;
-  const pageDetail = tab.kind === "file" ? tab.pageDetail : null;
+  const pageDetail = tab.kind === "file" ? readFilePageDetail(tab) : null;
   const query = tab.kind === "run" ? tab.run : null;
   const outlineSubjectKey = session.overview.targetKind === "parquetFile"
     ? "session"
@@ -527,7 +528,7 @@ export function sessionHasPendingActivity(
   return Object.values(state.tabs).some(
     (tab) => tab.kind === "file"
       && tab.sessionId === sessionId
-      && (tab.preview?.loading || tab.pageDetail?.loading),
+      && (tab.preview?.loading || readFilePageDetail(tab)?.loading),
   );
 }
 

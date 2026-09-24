@@ -19,6 +19,13 @@ import {
   projectParquetQuickLook,
 } from "./parquetActions";
 import { parquetLevelRouteLabel, projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
+import { reduceParquetPageDetail } from "./parquetPageDetailState";
+import { reduceParquetPreview, type ParquetPreviewAction } from "./parquetPreviewState";
+import {
+  createParquetFileState,
+  readParquetFileState,
+  withParquetPageDetail,
+} from "./parquetFileState";
 import { projectParquetNavigation } from "./parquetNavigation";
 import {
   parquetOutlineAncestorIds,
@@ -82,6 +89,33 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     formatId: "parquet",
     functionIds: PARQUET_FUNCTION_IDS,
     queryFunctionId: "parquet.query",
+  }),
+  fileState: Object.freeze({
+    create: createParquetFileState,
+    readPageDetail: (value: unknown) => readParquetFileState(value).pageDetail,
+    withPageDetail: (value: unknown, detail: Parameters<typeof withParquetPageDetail>[1]) =>
+      withParquetPageDetail(readParquetFileState(value), detail),
+    transitionPageDetail: (
+      value: unknown,
+      route: Parameters<typeof reduceParquetPageDetail>[1],
+      action: unknown,
+      closing: boolean,
+    ) => {
+      const state = readParquetFileState(value);
+      const next = reduceParquetPageDetail(
+        state.pageDetail,
+        route,
+        action as Parameters<typeof reduceParquetPageDetail>[2],
+        closing,
+      );
+      return withParquetPageDetail(state, next);
+    },
+    transitionPreview: (
+      current: Parameters<typeof reduceParquetPreview>[0],
+      route: Parameters<typeof reduceParquetPreview>[1],
+      action: unknown,
+      busy: boolean,
+    ) => reduceParquetPreview(current, route, action as ParquetPreviewAction, busy),
   }),
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],

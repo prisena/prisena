@@ -102,6 +102,7 @@ import {
 } from "./workspaceSelectors";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
+import { readFilePageDetail } from "./pluginFileSlot";
 import { createParquetActionPublisher } from "./parquetActionPublisher";
 
 type PaimonDataFileRoute = Extract<PaimonTableRoute, { page: "data-file" }>;
@@ -1201,7 +1202,7 @@ function createInspectionSessionIOCallbacks({
       const tab = getTabState(workspaceRef.current, tabId);
       if (tab?.kind !== "file" || tab.sessionId !== sessionId) return null;
       return { kind: tab.kind, sessionId: tab.sessionId,
-        route: tab.route, pageDetail: tab.pageDetail };
+        route: tab.route, pageDetail: readFilePageDetail(tab) };
     },
     dispatch,
     publishParquet: (action) => {
