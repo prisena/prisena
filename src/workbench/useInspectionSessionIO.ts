@@ -2148,7 +2148,44 @@ function createInspectionSessionIOCallbacks({
           "Selected CSV frontend has no Preview reader",
         );
       }
-      const data = previewModule?.readPreview && route.root === "file"
+      if (targetKind === "parquetFile" && !previewModule?.readScopedPreview) {
+        throw new FormatFrontendError(
+          "incompleteModuleOwnership",
+          "Selected Parquet frontend has no scoped Preview reader",
+        );
+      }
+      if (targetKind === "parquetFile" && route.root !== "file") {
+        throw new FormatFrontendError("projectionTargetMismatch", "Parquet Preview needs a File route");
+      }
+      let readRowsIssued = false;
+      const data = targetKind === "parquetFile" && previewModule?.readScopedPreview
+        && route.root === "file" && lifetime
+        ? await previewModule.readScopedPreview({
+            route: route.file,
+            scope,
+            offset,
+            limit: INLINE_PREVIEW_PAGE_SIZE,
+            diagnosticAttemptId: requestId,
+            readRows: () => {
+              if (readRowsIssued) {
+                throw new FormatFrontendError("invalidModule", "Parquet Preview read was repeated");
+              }
+              readRowsIssued = true;
+              if (!lifetime.current()) throw new Error("Parquet Preview lease expired");
+              const currentTab = getTabState(workspaceRef.current, tabId);
+              if (currentTab?.kind !== "file" || currentTab.sessionId !== sessionId
+                || inspectionRouteKey(currentTab.route) !== requestedRouteKey) {
+                throw new Error("Parquet Preview route changed");
+              }
+              if (scope.kind === "paimon") {
+                throw new FormatFrontendError("projectionTargetMismatch", "Parquet Preview scope is invalid");
+              }
+              return inspectorApi.previewParquetData(
+                sessionId, scope, offset, INLINE_PREVIEW_PAGE_SIZE, undefined, requestId,
+              );
+            },
+          })
+        : previewModule?.readPreview && route.root === "file"
         ? await previewModule.readPreview({
             sessionId,
             route: route.file,

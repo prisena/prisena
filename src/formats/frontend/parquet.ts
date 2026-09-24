@@ -1,5 +1,4 @@
 import { createElement } from "react";
-import { inspectorApi } from "../../api";
 import { dispatchFormatOperation } from "../../api/formatOperation";
 import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
 import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
@@ -37,7 +36,7 @@ import {
   type FormatCapabilities,
   type FormatFilePresentationInput,
   type FormatFrontendModule,
-  type FormatPreviewReadInput,
+  type FormatScopedPreviewReadInput,
   type FormatSessionActionBindingInput,
   type FormatSessionDataProjectionInput,
   type ParquetFunctionId,
@@ -159,21 +158,14 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     }
     return projectParquetPreview(capabilities, route.page);
   },
-  readPreview(input: FormatPreviewReadInput) {
+  readScopedPreview(input: FormatScopedPreviewReadInput) {
     if (input.route.kind !== "parquetFile" || input.scope.kind === "paimon") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
         "Parquet Preview cannot read another format's scope",
       );
     }
-    return inspectorApi.previewParquetData(
-      input.sessionId,
-      input.scope,
-      input.offset,
-      input.limit,
-      undefined,
-      input.diagnosticAttemptId,
-    );
+    return input.readRows();
   },
   projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
     if (route.kind !== "parquetFile") {

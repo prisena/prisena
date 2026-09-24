@@ -22,6 +22,8 @@
 > the temporary global `FormatSessionIORuntime`; owner-unmount cleanup and its
 > removal remain P03 work. See
 > [the lifetime seam record](research/parquet-plugin-p03-lifetime-seam.md).
+> The owner cleanup and complete Parquet data Preview read now use that seam;
+> the latter receives one bound native read instead of a raw API import.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

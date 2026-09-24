@@ -66,9 +66,7 @@ const temporaryWorkspaceImports = new Map([
   ['src/formats/frontend/parquetSessionIO.ts', new Set(['src/workbench/workspaceState.ts'])],
 ]);
 const temporaryNativeApiImports = new Map([
-  ['src/formats/frontend/parquet.ts', new Set([
-    'src/api/index.ts', 'src/api/formatOperation.ts',
-  ])],
+  ['src/formats/frontend/parquet.ts', new Set(['src/api/formatOperation.ts'])],
   ['src/formats/frontend/parquetSessionIO.ts', new Set(['src/api/index.ts'])],
 ]);
 
