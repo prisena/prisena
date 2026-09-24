@@ -406,7 +406,7 @@ export interface FormatFilePresentationInput {
 export interface FormatSessionDataProjectionInput {
   readonly overview: FileOverview;
   /** Bounded structural evidence for the current Parquet-first complete-plugin contract. */
-  readonly parquet: ParquetLevels;
+  readonly parquet: Readonly<ParquetLevels>;
   readonly quickLook: Record<string, QuickLookState>;
   readonly preview: InspectionPreviewState | null;
   readonly pageDetail: InspectionPageDetailState | null;
