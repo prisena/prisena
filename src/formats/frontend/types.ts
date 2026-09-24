@@ -260,6 +260,10 @@ export interface FormatFrontendModule {
   createSessionIO?(
     runtime: FormatSessionIORuntime,
   ): FormatSessionIOContribution;
+  /** Complete Parquet plugins receive no Workspace reader or global dispatcher. */
+  createScopedSessionIO?(
+    runtime: ParquetScopedSessionIORuntime,
+  ): FormatSessionIOContribution;
   /** Optional during migration; complete modules bind their typed File actions. */
   bindActions?(input: FormatSessionActionBindingInput): InspectorActions;
   /** Optional during migration; complete modules name their Quick Access routes. */
@@ -355,6 +359,14 @@ export interface FrontendScopeLease {
   release(): void;
 }
 
+type ParquetEvidenceActionType =
+  | `metadata/${"row-groups" | "column-chunks" | "outline-column-chunks" | "pages" | "outline-pages"}-${"started" | "loaded" | "failed"}`
+  | `page-detail/${"started" | "loaded" | "failed"}`;
+
+export type ParquetEvidenceAction = Extract<
+  Parameters<WorkspaceDispatch>[0], { type: ParquetEvidenceActionType }
+>;
+
 export interface FormatSessionIORuntime {
   readonly getWorkspace: () => InspectorWorkspaceState;
   /** Live, producer-checked Session evidence; never the Workspace collection. */
@@ -368,6 +380,8 @@ export interface FormatSessionIORuntime {
     "kind" | "sessionId" | "route" | "pageDetail"
   >> | null;
   readonly dispatch: WorkspaceDispatch;
+  /** Parquet actions pass through the owner Session/Tab/producer gate. */
+  readonly publishParquet: (action: ParquetEvidenceAction) => boolean;
   readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: MetadataRequestCoordinator;
   readonly nextMetadataRequestId: () => string;
@@ -388,6 +402,10 @@ export interface FormatSessionIORuntime {
     route: InspectionRoute,
   ) => Promise<boolean>;
 }
+
+export type ParquetScopedSessionIORuntime = Omit<
+  FormatSessionIORuntime, "getWorkspace" | "dispatch" | "ensurePrivateParquetRoute"
+>;
 
 export interface FormatSessionIOContribution {
   ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;

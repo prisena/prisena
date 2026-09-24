@@ -6,6 +6,9 @@ import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import { parquetFrontendModule } from "../src/formats/frontend/parquet";
+import { createParquetSessionIO } from "../src/formats/frontend/parquetSessionIO";
+import type { FormatCapabilities, ParquetScopedSessionIORuntime } from "../src/formats/frontend";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
@@ -361,6 +364,103 @@ test("a producer drift cannot expose Session evidence to the old Parquet reader"
     await io.loadRowGroupPage("session-a", 0);
     expect(rowGroupSpy).not.toHaveBeenCalled();
     expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+  } finally {
+    rowGroupSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
+test("two Parquet Sessions on one producer publish independent Row Group windows", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  state = reduce(state, { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: nativeProducer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+    .mockImplementation(async (sessionId) => ({
+      status: "available", offset: 0, limit: structureWindowRows(),
+      total: mockRowGroups.length,
+      items: sessionId === "session-a" ? mockRowGroups.slice(0, 1) : mockRowGroups.slice(1, 2),
+    }));
+  try {
+    await Promise.all([
+      io.loadRowGroupPage("session-a", 0),
+      io.loadRowGroupPage("session-b", 0),
+    ]);
+    expect(rowGroupSpy).toHaveBeenCalledTimes(2);
+    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(state.sessions["session-b"]?.metadata.rowGroups[0]?.ordinal).toBe(1);
+  } finally {
+    rowGroupSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
+test("the complete Parquet contribution receives no global Workspace or dispatch authority", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  state = reduce(state, { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "session-b", worker: nativeProducer },
+    openedAt: "2026-09-24T00:00:00Z",
+  } });
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  let received: ParquetScopedSessionIORuntime | null = null;
+  const module = { ...parquetFrontendModule,
+    createScopedSessionIO(runtime: ParquetScopedSessionIORuntime) {
+      received = runtime;
+      return createParquetSessionIO(runtime);
+    },
+  };
+  const complete = completeNativeCapabilities();
+  const capabilities: FormatCapabilities = {
+    phase: complete.phase,
+    directory: complete.directory,
+    forProvider: () => capabilities,
+    frontendModule: (kind) => kind === "parquetFile" ? module : complete.frontendModule(kind),
+    capability: (id) => complete.capability(id),
+    requireRequestable: (id) => complete.requireRequestable(id),
+    projectRoute: (route) => complete.projectRoute(route),
+    projectQuery: (kind) => complete.projectQuery(kind),
+    projectGeneration: (kind) => complete.projectGeneration(kind),
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: capabilities, lifetimes });
+  const rowGroupSpy = spyOn(inspectorApi, "getRowGroups")
+    .mockResolvedValue({ status: "available", offset: 0, limit: structureWindowRows(),
+      total: mockRowGroups.length, items: mockRowGroups.slice(0, 1) });
+  try {
+    await io.loadRowGroupPage("session-a", 0);
+    const port: unknown = received;
+    if (typeof port !== "object" || port === null) throw new Error("Missing scoped port");
+    expect(Object.isFrozen(port)).toBe(true);
+    expect("getWorkspace" in port).toBe(false);
+    expect("dispatch" in port).toBe(false);
+    const scoped = port as ParquetScopedSessionIORuntime;
+    expect(scoped.readSession("session-b")).toBeNull();
+    expect(scoped.acquireParquetSessionLease("session-b")).toBeNull();
+    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
   } finally {
     rowGroupSpy.mockRestore();
     lifetimes.dispose();

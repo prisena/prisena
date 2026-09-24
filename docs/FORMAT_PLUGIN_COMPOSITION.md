@@ -30,6 +30,8 @@
 > initial Open reading.
 > The Parquet structure adapter now reads only Host-projected Session evidence
 > and its exact File Tab, with producer and epoch checks at each read.
+> Complete Parquet I/O receives a scoped port without a global Workspace
+> getter/dispatcher; the Host accepts only exact Session/Tab evidence actions.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

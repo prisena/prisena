@@ -137,7 +137,8 @@ describe("format frontend registry", () => {
     expect(bundledFormatFrontendModule("parquetFile").projectQuickLook).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectPageIntrospect).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").projectStreamIntrospect).toBeUndefined();
-    expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").createScopedSessionIO).toBeFunction();
+    expect(bundledFormatFrontendModule("parquetFile").createSessionIO).toBeUndefined();
     expect(bundledFormatFrontendModule("parquetFile").bindActions).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").routeLabel).toBeFunction();
     expect(bundledFormatFrontendModule("parquetFile").defaultQuery).toBeFunction();
@@ -288,6 +289,7 @@ describe("format frontend registry", () => {
       "projectStreamIntrospect",
       "projectBlockDetail",
       "createSessionIO",
+      "createScopedSessionIO",
       "bindActions",
       "routeLabel",
       "defaultQuery",

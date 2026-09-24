@@ -16,7 +16,7 @@ import {
   type FormatCapabilities,
   type FrontendScopeLease,
   type FormatSessionIOContribution,
-  type FormatSessionIORuntime,
+  type ParquetScopedSessionIORuntime,
 } from "./types";
 
 export interface ParquetSessionIO extends FormatSessionIOContribution {
@@ -80,7 +80,7 @@ function requireSelectedFormatFunction(
  * checks; this adapter owns request identity, native calls and publication.
  */
 export function createParquetSessionIO(
-  runtime: FormatSessionIORuntime,
+  runtime: ParquetScopedSessionIORuntime,
 ): ParquetSessionIO {
   const requireStructure = (
     sessionId: string,
@@ -155,7 +155,7 @@ export function createParquetSessionIO(
       },
       async () => {
         const requestId = runtime.nextMetadataRequestId();
-        if (!runtime.dispatch({
+        if (!runtime.publishParquet({
           type: "metadata/row-groups-started",
           sessionId,
           requestId,
@@ -171,7 +171,7 @@ export function createParquetSessionIO(
             fileReference,
           );
           if (lease && !lease.current()) return;
-          runtime.dispatch({
+          runtime.publishParquet({
             type: "metadata/row-groups-loaded",
             sessionId,
             requestId,
@@ -180,7 +180,7 @@ export function createParquetSessionIO(
           });
         } catch (error) {
           if (lease && !lease.current()) return;
-          runtime.dispatch({
+          runtime.publishParquet({
             type: "metadata/row-groups-failed",
             sessionId,
             requestId,
@@ -247,7 +247,7 @@ export function createParquetSessionIO(
             !== subjectKey
         ) return;
         const requestId = runtime.nextMetadataRequestId();
-        const started = runtime.dispatch(routeOwned
+        const started = runtime.publishParquet(routeOwned
           ? {
               type: "metadata/column-chunks-started",
               sessionId,
@@ -276,7 +276,7 @@ export function createParquetSessionIO(
             fileReference,
           );
           if (lease && !lease.current()) return;
-          runtime.dispatch(routeOwned
+          runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/column-chunks-loaded",
                 sessionId,
@@ -295,7 +295,7 @@ export function createParquetSessionIO(
               });
         } catch (error) {
           if (lease && !lease.current()) return;
-          runtime.dispatch(routeOwned
+          runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/column-chunks-failed",
                 sessionId,
@@ -383,7 +383,7 @@ export function createParquetSessionIO(
                 !== subjectKey
         ) return;
         const requestId = runtime.nextMetadataRequestId();
-        const started = runtime.dispatch(routeOwned
+        const started = runtime.publishParquet(routeOwned
           ? {
               type: "metadata/pages-started",
               sessionId,
@@ -415,7 +415,7 @@ export function createParquetSessionIO(
             fileReference,
           );
           if (lease && !lease.current()) return;
-          runtime.dispatch(routeOwned
+          runtime.publishParquet(routeOwned
             ? { type: "metadata/pages-loaded", sessionId, requestId, route, page }
             : {
                 type: "metadata/outline-pages-loaded",
@@ -426,7 +426,7 @@ export function createParquetSessionIO(
               });
         } catch (error) {
           if (lease && !lease.current()) return;
-          runtime.dispatch(routeOwned
+          runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/pages-failed",
                 sessionId,
@@ -498,7 +498,7 @@ export function createParquetSessionIO(
       if (retained.loading) return;
       if (retained.data !== null) {
         const requestId = runtime.nextDetailRequestId();
-        if (!runtime.dispatch({
+        if (!runtime.publishParquet({
           type: "page-detail/started",
           sessionId,
           tabId,
@@ -508,7 +508,7 @@ export function createParquetSessionIO(
           column,
           page,
         })) return;
-        runtime.dispatch({
+        runtime.publishParquet({
           type: "page-detail/loaded",
           sessionId,
           tabId,
@@ -526,7 +526,7 @@ export function createParquetSessionIO(
       ? runtime.acquireParquetTabLease(sessionId, tabId) : undefined;
     if (lease === null) return;
     const requestId = runtime.nextDetailRequestId();
-    if (!runtime.dispatch({
+    if (!runtime.publishParquet({
       type: "page-detail/started",
       sessionId,
       tabId,
@@ -548,7 +548,7 @@ export function createParquetSessionIO(
         fileReference,
       );
       if (lease && !lease.current()) return;
-      runtime.dispatch({
+      runtime.publishParquet({
         type: "page-detail/loaded",
         sessionId,
         tabId,
@@ -561,7 +561,7 @@ export function createParquetSessionIO(
       });
     } catch (error) {
       if (lease && !lease.current()) return;
-      runtime.dispatch({
+      runtime.publishParquet({
         type: "page-detail/failed",
         sessionId,
         tabId,
