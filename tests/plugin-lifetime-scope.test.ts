@@ -94,6 +94,38 @@ test("closing one Tab preserves its peer; Worker loss and epoch replacement abor
   expect(fresh?.producer?.epochReference).toBe("entry-a:epoch-2");
 });
 
+test("File and Run Tabs of one Session keep independent routes and interaction state", () => {
+  let state = opened();
+  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
+  if (!run) throw new Error("Missing Run Tab");
+  state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "schema" }) } });
+  state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+    route: { root: "run", page: "results" } });
+  state = reduce(state, { type: "quick-look/hover", tabId: "session-a", key: "row:rowGroup:4" });
+  expect(state.tabs["session-a"]?.kind).toBe("file");
+  if (state.tabs["session-a"]?.kind === "file") {
+    expect(state.tabs["session-a"].route).toEqual({ root: "file", file: parquetRoute({ page: "schema" }) });
+    expect(state.tabs["session-a"].quickLookHover).toBe("row:rowGroup:4");
+  }
+  const runTab = state.tabs[run.id];
+  expect(runTab?.kind).toBe("run");
+  if (runTab?.kind === "run") {
+    expect(runTab.route).toEqual({ root: "run", page: "results" });
+    expect(runTab.quickLookHover).toBeNull();
+  }
+  state = reduce(state, { type: "tab/close", tabId: "session-a" });
+  expect(state.sessions["session-a"]).toBeDefined();
+  expect(state.tabs[run.id]?.kind).toBe("run");
+  const stale = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "overview" }) } });
+  expect(stale).toBe(state);
+});
+
 test("disposing one owner aborts its frontend work without affecting another owner", () => {
   const a = opened();
   const b = opened();

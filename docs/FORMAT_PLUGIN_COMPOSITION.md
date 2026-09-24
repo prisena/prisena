@@ -38,6 +38,8 @@
 > dispatcher; legacy development modules retain theirs.
 > A focused native detached Editor owner-ingress check is recorded in
 > [the P03 Editor report](research/parquet-plugin-p03-editor-acceptance-20260924.md).
+> The complete Parquet module and structural reader now have no direct
+> Workbench Workspace-state import; public legacy types remain for P04.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

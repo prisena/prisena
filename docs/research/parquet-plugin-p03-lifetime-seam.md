@@ -155,6 +155,24 @@ verification. Application receipt:
 WKWebView registered the complete plugin, opened the same 96,000-row fixture,
 showed Row Groups 0–49/96 with its Worker ready, and exited normally.
 
+After the focused detached-Editor gate, the Parquet frontend module's Section
+navigation now uses its public presentation Interface instead of importing
+`InspectionSessionState` directly from Workbench. A File and immutable Run Tab
+sharing one Session keep independent routes and Tab-local interaction state;
+closing File leaves Run, and a stale File navigation changes nothing. P01's
+complete Parquet module Workspace-import allowance is removed. Its remaining
+allowances live only in the public legacy frontend types and are assigned to
+P04's private File/Session state migration.
+
+This Tab Interface candidate passed 1,996 frontend tests, typecheck, plugin
+import/source-manifest checks, default native development build and staged
+package verification. Application receipt:
+`d4fd96bedc1fedd7360f8f759e9cc5dcb5ede79dd7a73d2740fbc4eea4002922`.
+Native WKWebView registered the plugin, opened the wide fixture, showed Row
+Groups 0–49/96 with its Worker ready, and quit normally. The earlier
+[Editor gate](parquet-plugin-p03-editor-acceptance-20260924.md) remains the
+native File/Tool/Run owner-ingress evidence for this type-only change.
+
 The seventh candidate passed 1,995 frontend tests, typecheck, plugin import
 and source-manifest checks, the default native development build and
 staged-package verification. Application receipt:

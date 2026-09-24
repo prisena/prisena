@@ -12,7 +12,6 @@ import type {
   ParquetInspectorData,
   SectionKey,
 } from "../../types";
-import type { InspectionSessionState } from "../../workbench/workspaceState";
 import { addressedParquetPage, parquetRoute } from "../../workbench/inspectionRoute";
 import {
   projectParquetPageIntrospect,
@@ -47,6 +46,8 @@ export {
   projectParquetPreview,
   projectParquetQuickLook
 } from "./parquetActions";
+
+type ParquetSectionSession = Parameters<NonNullable<FormatFrontendModule["projectSectionRoute"]>>[0];
 
 export const PARQUET_FUNCTION_IDS = Object.freeze([
   "parquet.recognize",
@@ -236,7 +237,7 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     }
     return sqlCompletionFields(data.overview?.schema ?? []);
   },
-  projectSectionRoute(session: InspectionSessionState, route: InspectionRoute, section: SectionKey): InspectionRoute {
+  projectSectionRoute(session: ParquetSectionSession, route: InspectionRoute, section: SectionKey): InspectionRoute {
     if (session.overview.targetKind !== "parquetFile") {
       throw new FormatFrontendError("projectionTargetMismatch", "Parquet Section navigation cannot use another target");
     }

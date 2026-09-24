@@ -62,7 +62,6 @@ const temporaryWorkspaceImports = new Map([
     'src/workbench/workspaceState.ts',
     'src/workbench/useWorkspaceReducer.ts',
   ])],
-  ['src/formats/frontend/parquet.ts', new Set(['src/workbench/workspaceState.ts'])],
 ]);
 const temporaryNativeApiImports = new Map();
 
