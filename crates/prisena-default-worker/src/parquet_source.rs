@@ -665,6 +665,44 @@ fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64) -> bool
     })
 }
 
+fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
+    match error {
+        AdapterSourceAccessError::Revoked => {
+            AdapterFailure::new("connectionRevisionRevoked", "source")
+        }
+        AdapterSourceAccessError::Released => AdapterFailure::new("sourceReleased", "source"),
+        AdapterSourceAccessError::OutsideScope => {
+            AdapterFailure::new("sourceOutsideScope", "source")
+        }
+        AdapterSourceAccessError::SourceChanged => AdapterFailure::new("sourceChanged", "source"),
+    }
+}
+
+fn object_store_failure(error: object_store::Error) -> AdapterFailure {
+    match error {
+        object_store::Error::NotFound { .. } => AdapterFailure::new("objectUnavailable", "source"),
+        object_store::Error::Precondition { .. } | object_store::Error::NotModified { .. } => {
+            AdapterFailure::new("sourceChanged", "revision")
+        }
+        _ => AdapterFailure::new("sourceReadFailed", "source"),
+    }
+}
+
+pub(crate) fn local_open_path(
+    source: &AdapterSourceAuthority,
+    table_member: Option<&str>,
+) -> Result<PathBuf, AdapterFailure> {
+    match table_member {
+        None => source
+            .local_standalone_file()
+            .map_err(source_access_failure),
+        Some(member) if valid_relative_member(member) => source
+            .authorize_local_table_member(Path::new(member))
+            .map_err(source_access_failure),
+        Some(_) => Err(AdapterFailure::new("invalidSource", "member")),
+    }
+}
+
 #[cfg(test)]
 mod bound_scan_tests {
     use super::*;
@@ -707,43 +745,5 @@ mod bound_scan_tests {
         file.object_meta.size = 4_096;
         file.object_meta.location = ObjectPath::from("another.parquet");
         assert!(!valid_bound_scan_identity(&file, 4_096));
-    }
-}
-
-fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
-    match error {
-        AdapterSourceAccessError::Revoked => {
-            AdapterFailure::new("connectionRevisionRevoked", "source")
-        }
-        AdapterSourceAccessError::Released => AdapterFailure::new("sourceReleased", "source"),
-        AdapterSourceAccessError::OutsideScope => {
-            AdapterFailure::new("sourceOutsideScope", "source")
-        }
-        AdapterSourceAccessError::SourceChanged => AdapterFailure::new("sourceChanged", "source"),
-    }
-}
-
-fn object_store_failure(error: object_store::Error) -> AdapterFailure {
-    match error {
-        object_store::Error::NotFound { .. } => AdapterFailure::new("objectUnavailable", "source"),
-        object_store::Error::Precondition { .. } | object_store::Error::NotModified { .. } => {
-            AdapterFailure::new("sourceChanged", "revision")
-        }
-        _ => AdapterFailure::new("sourceReadFailed", "source"),
-    }
-}
-
-pub(crate) fn local_open_path(
-    source: &AdapterSourceAuthority,
-    table_member: Option<&str>,
-) -> Result<PathBuf, AdapterFailure> {
-    match table_member {
-        None => source
-            .local_standalone_file()
-            .map_err(source_access_failure),
-        Some(member) if valid_relative_member(member) => source
-            .authorize_local_table_member(Path::new(member))
-            .map_err(source_access_failure),
-        Some(_) => Err(AdapterFailure::new("invalidSource", "member")),
     }
 }
