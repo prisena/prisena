@@ -90,11 +90,19 @@ fn cold_workbench_opens_orc_through_the_production_worker() {
         )
         .unwrap();
     let job_id = submitted.job_id.unwrap();
-    let terminal = connection
-        .wait_for_terminal(&prisena_format_plugin_contract::grpc_wire::JobReference {
-            job_id: Some(job_id.clone()),
-        })
-        .unwrap();
+    // Workbench publishes a Host Job ID. Poll through that owner so it can
+    // translate to the Worker Job ID it retained during submission.
+    let terminal = loop {
+        let snapshot = workbench.poll_job(&job_id).unwrap().unwrap();
+        let state = JobState::try_from(snapshot.state).unwrap();
+        if matches!(
+            state,
+            JobState::Succeeded | JobState::Failed | JobState::Canceled
+        ) {
+            break snapshot;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
     assert_succeeded(&terminal);
     let result = workbench.fetch_result(&job_id).unwrap().unwrap();
     let opened: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
