@@ -104,6 +104,12 @@ export function validateFormatFrontendRegistry(
             || typeof sessionStateValue.discardPending !== "function"))
         || (sessionStateValue.discardPending !== undefined
           && typeof sessionStateValue.discardPending !== "function")
+        || (sessionStateValue.readRowGroups === undefined)
+          !== (sessionStateValue.withRowGroups === undefined)
+        || (sessionStateValue.readRowGroups !== undefined
+          && typeof sessionStateValue.readRowGroups !== "function")
+        || (sessionStateValue.withRowGroups !== undefined
+          && typeof sessionStateValue.withRowGroups !== "function")
       ))
       || (moduleValue.fileState !== undefined && (
         fileStateValue === null

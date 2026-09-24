@@ -16,11 +16,12 @@ import {
   createParquetSessionState,
   readParquetSessionState,
   transitionParquetQuickLook,
+  withParquetRowGroupWindow,
 } from "../src/formats/frontend/parquetSessionState";
 import type { FormatCapabilities, ParquetScopedSessionIORuntime } from "../src/formats/frontend";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
-import { readSessionQuickLook } from "../src/workbench/pluginSessionSlot";
+import { readSessionQuickLook, readSessionStructure } from "../src/workbench/pluginSessionSlot";
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
@@ -173,7 +174,8 @@ test("the producer's Quick Look account lives in its private Session slot", asyn
   expect(readSessionQuickLook(state.sessions["session-a"])[key]?.data).toEqual(account);
   expect(() => readParquetSessionState({ sourceRevision: "x", quickLook: {
     bad: { requestId: "x", loading: "yes" },
-  } })).toThrow("Invalid retained Parquet Quick Look state");
+  }, rowGroupWindow: { items: [], offset: 0, limit: 0, total: 0 } }))
+    .toThrow("Invalid retained Parquet Quick Look state");
 });
 
 test("private Quick Look keeps unfiltered evidence while bounding typed filters", () => {
@@ -193,6 +195,12 @@ test("private Quick Look keeps unfiltered evidence while bounding typed filters"
   }
   expect(state.quickLook[quickLookKey(target)]?.loading).toBe(true);
   expect(Object.keys(state.quickLook).filter((key) => key.startsWith("-|target:"))).toHaveLength(8);
+});
+
+test("private Row Group window rejects an oversized page", () => {
+  expect(() => withParquetRowGroupWindow(createParquetSessionState(mockOverview), {
+    items: mockRowGroups.slice(0, 2), offset: 0, limit: 1, total: 2,
+  })).toThrow("Invalid Parquet Row Group page");
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {
@@ -528,8 +536,9 @@ test("a live standalone Row Group page publishes through its Session lease", asy
   try {
     await io.loadRowGroupPage("session-a", 0);
     expect(rowGroupSpy).toHaveBeenCalledTimes(1);
-    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
-    expect(state.sessions["session-a"]?.metadata.rowGroupTotal).toBe(mockRowGroups.length);
+    expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+    expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroupTotal).toBe(mockRowGroups.length);
   } finally {
     rowGroupSpy.mockRestore();
     lifetimes.dispose();
@@ -597,8 +606,10 @@ test("two Parquet Sessions on one producer publish independent Row Group windows
       io.loadRowGroupPage("session-b", 0),
     ]);
     expect(rowGroupSpy).toHaveBeenCalledTimes(2);
-    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
-    expect(state.sessions["session-b"]?.metadata.rowGroups[0]?.ordinal).toBe(1);
+    expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+    expect(state.sessions["session-b"]?.metadata.rowGroups).toEqual([]);
+    expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(readSessionStructure(state.sessions["session-b"]!).metadata.rowGroups[0]?.ordinal).toBe(1);
   } finally {
     rowGroupSpy.mockRestore();
     lifetimes.dispose();
@@ -670,7 +681,8 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
       .toThrow("scope expired");
     expect(rowGroupSpy).toHaveBeenCalledTimes(1);
     expect(detailSpy).not.toHaveBeenCalled();
-    expect(state.sessions["session-a"]?.metadata.rowGroups[0]?.ordinal).toBe(0);
+    expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+    expect(readSessionStructure(state.sessions["session-a"]!).metadata.rowGroups[0]?.ordinal).toBe(0);
   } finally {
     rowGroupSpy.mockRestore();
     detailSpy.mockRestore();

@@ -78,6 +78,10 @@
 > existing legacy fields remain authoritative; see
 > [the P04 structural read seam](research/parquet-plugin-p04-structural-read-seam.md)
 > for the table-child boundary and next migration step.
+> The standalone default Parquet Row Group window now has one private Session
+> owner while table-owned children retain the shared window. The local build
+> checkpoint and pending native gate are recorded in
+> [the P04 Row Group report](research/parquet-plugin-p04-row-group-window-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

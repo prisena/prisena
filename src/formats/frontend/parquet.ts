@@ -40,6 +40,7 @@ import {
   discardPendingParquetQuickLook,
   readParquetSessionState,
   transitionParquetQuickLook,
+  withParquetRowGroupWindow,
 } from "./parquetSessionState";
 import {
   FormatFrontendError,
@@ -108,6 +109,9 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       ),
     discardPending: (value: unknown) =>
       discardPendingParquetQuickLook(readParquetSessionState(value)),
+    readRowGroups: (value: unknown) => readParquetSessionState(value).rowGroupWindow,
+    withRowGroups: (value: unknown, page: Parameters<typeof withParquetRowGroupWindow>[1]) =>
+      withParquetRowGroupWindow(readParquetSessionState(value), page),
   }),
   fileState: Object.freeze({
     create: createParquetFileState,
