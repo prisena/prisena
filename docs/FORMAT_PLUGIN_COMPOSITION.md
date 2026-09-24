@@ -28,6 +28,8 @@
 > Session/Tab leases while their native reads are in flight.
 > Row Groups now fetches its own first window if fast navigation outruns the
 > initial Open reading.
+> The Parquet structure adapter now reads only Host-projected Session evidence
+> and its exact File Tab, with producer and epoch checks at each read.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

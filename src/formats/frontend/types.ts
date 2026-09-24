@@ -43,6 +43,7 @@ import type { WorkspaceDispatch } from "../../workbench/useWorkspaceReducer";
 import type {
   InspectionSessionMetadataState,
   InspectionSessionState,
+  InspectionSessionTabState,
   InspectorWorkspaceState,
 } from "../../workbench/workspaceState";
 import type {
@@ -356,6 +357,16 @@ export interface FrontendScopeLease {
 
 export interface FormatSessionIORuntime {
   readonly getWorkspace: () => InspectorWorkspaceState;
+  /** Live, producer-checked Session evidence; never the Workspace collection. */
+  readonly readSession: (sessionId: string) => Readonly<Pick<
+    InspectionSessionState,
+    "overview" | "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
+  >> | null;
+  /** The exact File Tab of that Session, for Tab-owned Page Detail only. */
+  readonly readFileTab: (sessionId: string, tabId: string) => Readonly<Pick<
+    Extract<InspectionSessionTabState, { kind: "file" }>,
+    "kind" | "sessionId" | "route" | "pageDetail"
+  >> | null;
   readonly dispatch: WorkspaceDispatch;
   readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: MetadataRequestCoordinator;
