@@ -1,5 +1,5 @@
 import { normalizeOverview } from "../../api/decode";
-import type { FileOverview } from "../../types";
+import type { ParquetMinimumOverview } from "../../types";
 import { parquetBasicFrontendModule } from "./parquetBasic";
 import { ParquetBasicOpenLoadingStatus } from "../../components/parquet/ParquetBasicOpenLoadingStatus";
 import type { ParquetPluginCapabilities } from "./pluginCapabilities";
@@ -7,7 +7,7 @@ import type { ParquetPluginCapabilities } from "./pluginCapabilities";
 export const PARQUET_BASIC_OPEN_RESULT_SCHEMA = "prisena-parquet-basic-open-result-v1";
 
 /** Only source identity and Revision are needed to publish an Open-only Session. */
-export function decodeParquetBasicOpenSummary(value: unknown): FileOverview | null {
+export function decodeParquetBasicOpenSummary(value: unknown): ParquetMinimumOverview {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Open-only Parquet result has no summary");
   }
@@ -32,7 +32,23 @@ export function decodeParquetBasicOpenSummary(value: unknown): FileOverview | nu
     !Array.isArray(raw.warnings) || raw.warnings.length > 64
     || raw.warnings.some((warning) => typeof warning !== "string" || warning.length > 1_024)
   )) throw new Error("Open-only Parquet result has invalid warnings");
-  return normalizeOverview(raw);
+  const normalized = normalizeOverview(raw);
+  if (normalized?.targetKind !== "parquetFile") {
+    throw new Error("Open-only Parquet result did not identify a Parquet Session");
+  }
+  return {
+    targetKind: "parquetFile",
+    openEvidence: "minimum",
+    sessionId: normalized.sessionId,
+    sourceName: normalized.sourceName,
+    sourcePath: normalized.sourcePath,
+    sourceRevision: normalized.sourceRevision,
+    fileSize: normalized.fileSize,
+    modifiedAt: normalized.modifiedAt,
+    warnings: normalized.warnings,
+    ...(normalized.sourceAccess ? { sourceAccess: normalized.sourceAccess } : {}),
+    ...(normalized.remoteReadSummary ? { remoteReadSummary: normalized.remoteReadSummary } : {}),
+  };
 }
 
 export const parquetBasicCapabilities = Object.freeze({

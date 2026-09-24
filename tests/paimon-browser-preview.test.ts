@@ -126,7 +126,9 @@ describe("Paimon in the browser preview", () => {
       "open-browser-child-axis",
     );
     expect(opened.targetKind).toBe("parquetFile");
-    if (opened.targetKind !== "parquetFile") throw new Error("Parquet child expected");
+    if (opened.targetKind !== "parquetFile" || opened.openEvidence === "minimum") {
+      throw new Error("Parquet child expected with full structural Open evidence");
+    }
     expect(opened.sourceName).toBe(identity.fileName);
     expect(opened.rowCount).toBe(Number(identity.physicalRecords));
     expect(opened.fileSize).toBe(Number(identity.fileBytes));

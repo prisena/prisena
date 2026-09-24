@@ -244,6 +244,7 @@ export interface InspectionTargetIdentity {
 
 export interface ParquetFileOverview extends InspectionTargetIdentity {
   targetKind: "parquetFile";
+  openEvidence?: "full";
   parquetVersion: string;
   createdBy: string;
   rowCount: number;
@@ -258,6 +259,12 @@ export interface ParquetFileOverview extends InspectionTargetIdentity {
   hasBloomFilter: boolean;
   schema: SchemaField[];
 }
+
+export interface ParquetMinimumOverview extends InspectionTargetIdentity {
+  targetKind: "parquetFile";
+  openEvidence: "minimum";
+}
+
 
 /**
  * What an ORC decoder read from one file, with no Target identity attached.
@@ -742,6 +749,7 @@ export interface HudiTableOverview extends InspectionTargetIdentity, HudiArenaRo
 
 export type FileOverview =
   | ParquetFileOverview
+  | ParquetMinimumOverview
   | OrcFileOverview
   | AvroFileOverview
   | CsvFileOverview

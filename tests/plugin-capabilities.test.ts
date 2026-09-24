@@ -9,10 +9,11 @@ import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
-import type { FormatFilePresentationInput } from "../src/formats/frontend/types";
+import type { FormatFilePresentationInput, FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import type { ParquetFileRoute } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
 import { pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
+import { emptyMetadata } from "../src/workbench/workspaceReducer";
 import { mockOverview } from "../src/mockData";
 
 const full = BUNDLED_PARQUET_PLUGINS[0]!;
@@ -60,6 +61,18 @@ describe("complete plugin capability contracts", () => {
     expect(opened.file?.sourceRevision).toBe("mtime·1");
     expect(opened.file?.worker?.workerGroupId).toBe(PARQUET_BASIC_PROVIDER_ID);
     if (!opened.file) throw new Error("Minimal Open attached no Session");
+    expect(opened.file.targetKind).toBe("parquetFile");
+    if (opened.file.targetKind !== "parquetFile") throw new Error("Wrong Open target");
+    expect(opened.file.openEvidence).toBe("minimum");
+    expect("rowCount" in opened.file).toBe(false);
+    const minimalData = basic.frontend.projectData?.({
+      session: { overview: opened.file },
+      route: { root: "file", file: { kind: "parquetFile", page: { page: "overview" } } },
+      overview: opened.file, metadata: emptyMetadata(), quickLook: {},
+      preview: null, pageDetail: null, query: null,
+    } as unknown as FormatSessionDataProjectionInput);
+    expect(minimalData?.targetKind).toBe("parquetFile");
+    if (minimalData?.targetKind === "parquetFile") expect(minimalData.overview).toBeNull();
     const input = { route: { kind: "parquetFile", page: { page: "overview" } },
       session: { tab: opened.file } } as unknown as FormatFilePresentationInput;
     const html = renderToStaticMarkup(createElement("div", null, basic.frontend.renderFile?.(input)));

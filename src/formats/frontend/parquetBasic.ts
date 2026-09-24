@@ -13,6 +13,31 @@ export const PARQUET_BASIC_PRIVATE_KEY = "open-proof";
 
 export const parquetBasicFrontendModule = Object.freeze({
   ...parquetFrontendModule,
+  projectData(input) {
+    if (input.overview.targetKind !== "parquetFile") {
+      throw new FormatFrontendError("projectionTargetMismatch", "Open-only plugin cannot project another target");
+    }
+    if (input.overview.openEvidence !== "minimum") {
+      const project = parquetFrontendModule.projectData;
+      if (!project) throw new Error("Full Parquet data projector is missing");
+      return project(input);
+    }
+    return {
+      targetKind: "parquetFile" as const,
+      overview: null,
+      quickLook: input.quickLook,
+      rowGroups: [],
+      rowGroupOffset: 0,
+      rowGroupLimit: 0,
+      rowGroupTotal: 0,
+      columnPaths: {},
+      columnChunks: {},
+      pages: {},
+      preview: null,
+      pageDetail: null,
+      query: null,
+    };
+  },
   acceptPrivateFileRoute: (key: string) => key === PARQUET_BASIC_PRIVATE_KEY,
   projectRoute(route, capabilities) {
     if (route.kind !== "parquetFile" || route.page.page !== "plugin") {

@@ -240,7 +240,8 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     });
   },
   projectData(input: FormatSessionDataProjectionInput): ParquetInspectorData {
-    if (input.overview.targetKind !== "parquetFile") {
+    if (input.overview.targetKind !== "parquetFile"
+      || input.overview.openEvidence === "minimum") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
         "Parquet data projection cannot own another target kind",
@@ -339,7 +340,8 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
     return parquetLevelRouteLabel(defaultParquetPage(route), t);
   },
   defaultQuery(overview: FileOverview) {
-    if (overview.targetKind !== "parquetFile") {
+    if (overview.targetKind !== "parquetFile"
+      || overview.openEvidence === "minimum") {
       throw new FormatFrontendError(
         "projectionTargetMismatch",
         "Parquet Query draft cannot use another target's overview",
