@@ -37,7 +37,7 @@ import type {
   PaimonPartitionReference,
   PaimonTableRoute,
   ParquetFileRoute,
-  QueryResult,
+  RetainedRun,
   SchemaField,
 } from "../types";
 import { evidenceWindowRows } from "../evidenceWindow";
@@ -1196,7 +1196,7 @@ export function inspectionRouteKey(route: InspectionRoute): string {
 export function normalizeInspectionRoute(
   route: InspectionRoute,
   overview: FileOverview,
-  latestRun: QueryResult | null,
+  latestRun: RetainedRun | null,
 ): InspectionRoute {
   if (route.root === "query") return route;
   // Nothing to validate: the Revision page addresses no ordinal and no

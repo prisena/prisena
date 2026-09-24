@@ -13,7 +13,7 @@ import {
 } from "../src/formats/frontend";
 import type { FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import { inspectorApi } from "../src/api";
-import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+import { readParquetPrivateResult } from "../src/formats/frontend/parquetCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { mockOverview } from "../src/mockData";
 import type { InspectionSessionBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
@@ -57,7 +57,7 @@ function createFormatCapabilitiesFromDirectory(
         ? { pluginContributions: { ...base.pluginContributions, query: {
             ...base.pluginContributions.query,
             decode: (payload: unknown, context: Parameters<typeof base.pluginContributions.query.decode>[1]) => ({
-              ...base.pluginContributions!.query!.projectLegacyResult(
+              ...readParquetPrivateResult(
                 base.pluginContributions!.query!.decode(payload, context)), rows: [[99]],
             }),
           } } } : {}),
@@ -252,8 +252,8 @@ describe("producer-qualified frontend routing", () => {
     expect(runA.runId).not.toBe(runB.runId);
     expect(runA.runId).not.toBe("same-private-query");
     if (!isPluginRunSnapshot(runA) || !isPluginRunSnapshot(runB)) throw new Error("Expected private plugin Runs");
-    expect(parquetPluginCapabilities.query!.projectLegacyResult(runA.privateResult).rows).toEqual([[1]]);
-    expect(parquetPluginCapabilities.query!.projectLegacyResult(runB.privateResult).rows).toEqual([[99]]);
+    expect(readParquetPrivateResult(runA.privateResult).rows).toEqual([[1]]);
+    expect(readParquetPrivateResult(runB.privateResult).rows).toEqual([[99]]);
     expect(host.calls.filter(({ command }) => command === "dispatch_format_query").map(({ args }) => (args!.request as { sessionHandle: string }).sessionHandle))
       .toEqual([first.sessionId, second.sessionId]);
     tamperPrivateRun = true;

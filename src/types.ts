@@ -3904,7 +3904,7 @@ export interface InspectionSessionBinding {
     } | null;
   };
   /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
-  latestRun: QueryResult | null;
+  latestRun: RetainedRun | null;
   ui: InspectorUiState;
   actions: InspectorActions;
 }

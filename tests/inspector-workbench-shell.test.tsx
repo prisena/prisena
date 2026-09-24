@@ -16,6 +16,7 @@ import {
 } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
 import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { idleGeneratorController } from "./generationFixtures";
 import {
   browserPaimonAccountPage,
@@ -31,6 +32,7 @@ import type {
   InspectorUiState,
   InspectorWorkspaceActions,
   OpenAttemptSnapshot,
+  PluginRunSnapshot,
   ParquetFileRoute,
   ParquetInspectorData,
   PaimonTableRoute,
@@ -1176,6 +1178,51 @@ describe("Inspector Workbench shell", () => {
     // destination cannot reappear as a fifth cell beside them.
     expect(metrics.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
+  });
+
+  test("renders a private Run's Plans and Tool without a Session QueryResult", () => {
+    const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
+    const producer = { workerGroupId: providerId,
+      entryReference: "entry-private", epochReference: "entry-private:1" };
+    const run: PluginRunSnapshot = {
+      kind: "plugin", providerId, runId: mockQueryResult.runId,
+      status: "completed", durationMs: mockQueryResult.durationMs,
+      sql: mockQueryResult.sql, targetBinding: mockQueryResult.targetBinding,
+      privateResult: mockQueryResult,
+      offeredRunPageKeys: parquetPluginCapabilities.query!.offeredPages(mockQueryResult),
+    };
+    const route = { root: "run" as const, page: "plugin" as const,
+      providerId, key: "plans" };
+    const current = session("run-private", { root: "run", page: "plans" }, mockQueryResult);
+    if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
+    current.tab = { ...current.tab, route, producer };
+    current.route = route;
+    current.runSnapshot = run;
+    current.runPages = run.offeredRunPageKeys;
+    current.latestRun = run;
+    current.data = { ...current.data, query: null };
+    const markup = renderWorkbench([pane("pane-private", current)],
+      { kind: "pane", paneId: "pane-private" });
+    expect(markup).toContain("Plan evidence");
+    expect(markup).toContain("shared-tab-outline__plan-inspector");
+    expect(markup).toContain("Run result context");
+    expect(markup).toContain('aria-label="Run result rows"');
+  });
+
+  test("reads a File Tab's Latest private Run evidence through its plugin", () => {
+    const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
+    const run: PluginRunSnapshot = { kind: "plugin", providerId,
+      runId: mockQueryResult.runId, status: "completed",
+      durationMs: mockQueryResult.durationMs, sql: mockQueryResult.sql,
+      targetBinding: mockQueryResult.targetBinding,
+      privateResult: mockQueryResult, offeredRunPageKeys: ["summary"] };
+    const current = session("file-private", { root: "query" });
+    current.latestRun = run;
+    const markup = renderWorkbench([pane("pane-private-file", current)],
+      { kind: "pane", paneId: "pane-private-file" });
+    expect(markup).toContain("Latest successful Run");
+    expect(markup).toContain(mockQueryResult.runId);
+    expect(markup).toContain("Output rows");
   });
 
   test("keeps Run navigation out of a File Tab while the separate Evidence Tool may restate its Latest Run", () => {
