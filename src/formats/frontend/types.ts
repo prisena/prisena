@@ -320,6 +320,9 @@ export interface FormatFrontendModule {
 
 export interface FormatFileStateContribution {
   create(): unknown;
+  /** Shared Preview Tool projection is optional for a plugin. */
+  readPreview?(value: unknown): InspectionPreviewState | null;
+  withPreview?(value: unknown, preview: InspectionPreviewState | null): unknown;
   /** Shared Page Detail Tool projection is optional for a plugin. */
   readPageDetail?(value: unknown): InspectionPageDetailState | null;
   withPageDetail?(
@@ -335,11 +338,11 @@ export interface FormatFileStateContribution {
   ): unknown;
   /** Undefined means the Preview action was not accepted. */
   transitionPreview?(
-    current: InspectionPreviewState | null,
+    value: unknown,
     route: FileTabRoute,
     action: unknown,
     busy: boolean,
-  ): InspectionPreviewState | null | undefined;
+  ): unknown;
 }
 
 export interface FormatFilePresentationInput {

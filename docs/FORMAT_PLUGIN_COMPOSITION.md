@@ -67,6 +67,9 @@
 > confirms other format packages do not retain standalone Parquet state code.
 > The focused default-package and native File/Tool check is in
 > [the P04 private-slot report](research/parquet-plugin-p04-file-slot-acceptance-20260924.md).
+> Preview content and navigation offsets now live in that same plugin-private
+> File-Tab slot for the default Parquet producer. The current focused native
+> acceptance is in [the Preview-slot report](research/parquet-plugin-p04-preview-slot-acceptance-20260924.md).
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

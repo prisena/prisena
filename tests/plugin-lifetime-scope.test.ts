@@ -3,8 +3,9 @@ import { inspectorApi } from "../src/api";
 import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
 import type { WorkerPresentationBinding } from "../src/types";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
-import { readFilePageDetail } from "../src/workbench/pluginFileSlot";
+import { readFilePageDetail, readFilePreview } from "../src/workbench/pluginFileSlot";
 import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { parquetFrontendModule } from "../src/formats/frontend/parquet";
@@ -54,7 +55,7 @@ test("the producer's File Tab retains Page Detail only in its private slot", () 
 
   state = reduce(state, {
     type: "tab/navigate", sourceTabId: "session-a",
-    route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
+    route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
   });
   const navigated = state.tabs["session-a"];
   if (navigated?.kind !== "file") throw new Error("Missing navigated File Tab");
@@ -96,10 +97,45 @@ test("a delivered private Page Detail survives producer loss", () => {
 });
 
 test("private File state rejects malformed retained Page Detail before projection", () => {
-  expect(() => readParquetFileState({ pageDetail: {
+  expect(() => readParquetFileState({ preview: null, pageDetail: {
     requestId: "detail-a", subjectKey: "session", rowGroup: -1,
     column: 0, page: 0, data: null, loading: true, error: null,
   } })).toThrow("Invalid retained Parquet Page Detail");
+});
+
+test("the producer's Preview is private to its File Tab and late pages stay discarded", () => {
+  const scope = { kind: "file" as const };
+  const scopeKey = inspectionPreviewScopeKey(scope);
+  let state = reduce(opened(), {
+    type: "preview/started", sessionId: "session-a", tabId: "session-a",
+    requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50,
+  });
+  const pending = state.tabs["session-a"];
+  if (pending?.kind !== "file") throw new Error("Missing Parquet File Tab");
+  expect(pending.preview).toBeNull();
+  expect(readFilePreview(pending)?.loading).toBe(true);
+  expect(projectSessionState(state, pending.id)?.data.preview?.loading).toBe(true);
+  const data = makeMockParquetPreview(scope, 0, 50);
+  state = reduce(state, {
+    type: "preview/loaded", sessionId: "session-a", tabId: "session-a",
+    requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50, data,
+  });
+  const loaded = state.tabs["session-a"];
+  if (loaded?.kind !== "file") throw new Error("Missing loaded File Tab");
+  expect(loaded.preview).toBeNull();
+  expect(readFilePreview(loaded)?.data).toEqual(data);
+  state = reduce(state, {
+    type: "tab/navigate", sourceTabId: "session-a",
+    route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
+  });
+  const navigated = state.tabs["session-a"];
+  if (navigated?.kind !== "file") throw new Error("Missing navigated File Tab");
+  expect(readFilePreview(navigated)).toBeNull();
+  const late = reduce(state, {
+    type: "preview/loaded", sessionId: "session-a", tabId: "session-a",
+    requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50, data,
+  });
+  expect(late).toBe(state);
 });
 
 test("one owner mints only exact Session and Tab leases; a Tab move preserves them", () => {

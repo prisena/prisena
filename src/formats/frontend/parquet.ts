@@ -25,6 +25,7 @@ import {
   createParquetFileState,
   readParquetFileState,
   withParquetPageDetail,
+  withParquetPreview,
 } from "./parquetFileState";
 import { projectParquetNavigation } from "./parquetNavigation";
 import {
@@ -92,6 +93,9 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
   }),
   fileState: Object.freeze({
     create: createParquetFileState,
+    readPreview: (value: unknown) => readParquetFileState(value).preview,
+    withPreview: (value: unknown, preview: Parameters<typeof withParquetPreview>[1]) =>
+      withParquetPreview(readParquetFileState(value), preview),
     readPageDetail: (value: unknown) => readParquetFileState(value).pageDetail,
     withPageDetail: (value: unknown, detail: Parameters<typeof withParquetPageDetail>[1]) =>
       withParquetPageDetail(readParquetFileState(value), detail),
@@ -111,11 +115,15 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
       return withParquetPageDetail(state, next);
     },
     transitionPreview: (
-      current: Parameters<typeof reduceParquetPreview>[0],
+      value: unknown,
       route: Parameters<typeof reduceParquetPreview>[1],
       action: unknown,
       busy: boolean,
-    ) => reduceParquetPreview(current, route, action as ParquetPreviewAction, busy),
+    ) => {
+      const state = readParquetFileState(value);
+      const next = reduceParquetPreview(state.preview, route, action as ParquetPreviewAction, busy);
+      return next === undefined ? undefined : withParquetPreview(state, next);
+    },
   }),
   projectRoute(
     route: Parameters<FormatFrontendModule["projectRoute"]>[0],

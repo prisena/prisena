@@ -47,10 +47,13 @@ import {
 import { mergeParquetColumnPaths } from "./parquetColumnPaths";
 import {
   createPluginFileSlot,
+  discardPendingFileReadings,
   readFilePageDetail,
+  readFilePreview,
   transitionPluginPageDetail,
   transitionPluginPreview,
   withFilePageDetail,
+  withFilePreview,
 } from "./pluginFileSlot";
 import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDetail";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
@@ -2156,7 +2159,7 @@ function reduceInspectorWorkspace(
           errorCategory: "query",
         }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...withFilePageDetail(tab, null), route: { root: "query" }, preview: null }
+        ? { ...withFilePreview(withFilePageDetail(tab, null), null), route: { root: "query" } }
         : tab), action.tabId);
     case "run/canceled":
       if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
@@ -2165,7 +2168,7 @@ function reduceInspectorWorkspace(
         action.sessionId,
         (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...withFilePageDetail(tab, null), route: { root: "query" }, preview: null }
+        ? { ...withFilePreview(withFilePageDetail(tab, null), null), route: { root: "query" } }
         : tab), action.tabId);
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
@@ -2574,9 +2577,11 @@ function navigateWorkspaceTab(
       || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route))
     ? currentDetail : null;
   const withNavigatedTab = updateAndActivateTab(state, fileTab.id, {
-    ...withFilePageDetail(fileTab, retainedDetail),
+    ...withFilePreview(
+      withFilePageDetail(fileTab, retainedDetail),
+      previousScope === nextScope ? readFilePreview(fileTab) : null,
+    ),
     route,
-    preview: previousScope === nextScope ? fileTab.preview : null,
   });
   const navigated = session.overview.targetKind === "paimonTable"
     ? updateSession(withNavigatedTab, session.id, (current) => {
@@ -3099,15 +3104,7 @@ function applyWorkerDirectory(
     for (const tab of Object.values(next.tabs)) {
       if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
       next = updateTab(clearQueryProgress(next, tab.id), tab.id, (current) => (
-        current.kind === "file"
-          ? {
-              ...withFilePageDetail(
-                current,
-                readFilePageDetail(current)?.loading ? null : readFilePageDetail(current),
-              ),
-              preview: current.preview?.loading ? null : current.preview,
-            }
-          : current
+        current.kind === "file" ? discardPendingFileReadings(current) : current
       ));
     }
   }
@@ -3460,7 +3457,7 @@ function startMetadataRequest(
     || Object.values(state.tabs).some(
       (tab) => tab.kind === "file"
         && tab.sessionId === sessionId
-        && tab.preview?.loading,
+        && readFilePreview(tab)?.loading,
     )
     || sameMetadataTarget(session.pendingMetadata, request)
   ) return state;
@@ -3488,7 +3485,7 @@ function startSessionClose(
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
     current.kind === "file"
-      ? { ...withFilePageDetail(current, null), preview: null }
+      ? withFilePreview(withFilePageDetail(current, null), null)
       : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
@@ -3678,16 +3675,15 @@ function reduceStandaloneParquetPreview(
       || session.closeRequest !== null,
   );
   if (transition === null) return null;
-  const { next } = transition;
-  if (next === undefined) return state;
+  const { nextTab } = transition;
+  if (nextTab === undefined || nextTab === tab) return state;
   const accepted = action.type === "preview/started"
     ? updateSession(state, action.sessionId, (current) => ({
         ...current,
         error: null,
         errorCategory: null,
       })) : state;
-  return updateTab(accepted, action.tabId, (current) => current.kind === "file"
-    ? { ...current, preview: next } : current);
+  return updateTab(accepted, action.tabId, () => nextTab);
 }
 
 type PreviewRequestAction = Extract<
