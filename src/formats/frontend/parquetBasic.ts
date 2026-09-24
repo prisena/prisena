@@ -25,10 +25,24 @@ export const parquetBasicFrontendModule = Object.freeze({
     return freezeRouteProjection("parquetFile", projectedFunction(capabilities, "parquet.open"));
   },
   renderFile(input) {
-    if (input.route.kind !== "parquetFile" || input.route.page.page !== "plugin") {
-      return parquetFrontendModule.renderFile?.(input);
+    if (input.route.kind !== "parquetFile") {
+      throw new FormatFrontendError("routeTargetMismatch", "Open-only plugin cannot render another target");
     }
-    if (input.route.page.providerId !== PARQUET_BASIC_PROVIDER_ID
+    if (input.route.page.page === "overview") {
+      return createElement("section", { className: "parquet-basic-private-file" },
+        createElement("h1", null, input.session.tab.sourceName),
+        createElement("p", null, input.session.tab.sourceRevision),
+        createElement("p", null, input.session.tab.sourcePath),
+        createElement("button", { type: "button", onClick: () => input.onNavigate({
+          root: "file", file: { kind: "parquetFile", page: {
+            page: "plugin", providerId: PARQUET_BASIC_PROVIDER_ID,
+            key: PARQUET_BASIC_PRIVATE_KEY,
+          } },
+        }) }, "Open proof"),
+      );
+    }
+    if (input.route.page.page !== "plugin"
+      || input.route.page.providerId !== PARQUET_BASIC_PROVIDER_ID
       || input.route.page.key !== PARQUET_BASIC_PRIVATE_KEY) {
       throw new FormatFrontendError("routeTargetMismatch", "Open-only plugin cannot render this private File Route");
     }

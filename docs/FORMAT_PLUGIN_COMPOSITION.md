@@ -96,6 +96,10 @@
 > permits a compiled plugin page without a new Host page variant; the
 > non-shipping Open-only adapter proves the route and renderer. See
 > [the P04 private-route report](research/parquet-plugin-p04-private-file-route-20260924.md).
+> The non-shipping Open-only plugin now publishes and decodes a separate
+> minimum source/Revision payload through its own native adapter factory;
+> [the P04 minimum Open report](research/parquet-plugin-p04-minimal-open-20260924.md)
+> records its real readback, package receipts and remaining cost/native gates.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

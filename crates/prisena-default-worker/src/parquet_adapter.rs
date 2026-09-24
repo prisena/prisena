@@ -68,6 +68,100 @@ impl ParquetAdapter {
     }
 }
 
+/** Open-only test plugin: share Parquet validation, publish only the common summary. */
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
+pub(crate) struct ParquetBasicAdapter {
+    inner: ParquetAdapter,
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
+impl ParquetBasicAdapter {
+    pub(crate) fn new(admission: Arc<SessionAdmission>) -> Self {
+        Self {
+            inner: ParquetAdapter::new(admission),
+        }
+    }
+}
+
+#[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-basic"))]
+impl DefaultFormatAdapter for ParquetBasicAdapter {
+    fn contribution(&self, _platform: &PlatformIdentity) -> AdapterContribution {
+        let mut contribution = parquet_contribution();
+        contribution.adapter_id = "adapter.parquet.basic.open.v1".into();
+        let minimal = profile(
+            "schema.parquet-basic.open.v1.result",
+            PrivateProfileKind::ResultSchema,
+        );
+        let open = contribution
+            .operations
+            .iter_mut()
+            .find(|declaration| declaration.operation.function_id == "parquet.open")
+            .expect("Parquet declares Open");
+        let previous = std::mem::replace(
+            &mut open.profiles.result_profile_id,
+            minimal.profile_id.clone(),
+        );
+        open.operation.response_schema_sha256 = minimal.sha256.clone();
+        contribution
+            .profiles
+            .retain(|profile| profile.profile_id != previous);
+        contribution.profiles.push(minimal);
+        contribution
+    }
+
+    fn execute(
+        &self,
+        job: AdapterJob,
+        context: JobExecutionContext,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        let open = job.operation_key == "parquet.open.v1";
+        let mut result = self.inner.execute(job, context)?;
+        if !open {
+            return Ok(result);
+        }
+        let payload: serde_json::Value = serde_json::from_slice(&result.private_result)
+            .map_err(|_| AdapterFailure::new("privateResult", "open"))?;
+        let overview = payload
+            .get("overview")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| AdapterFailure::new("privateResult", "overview"))?;
+        let field = |name: &str| {
+            overview
+                .get(name)
+                .cloned()
+                .ok_or_else(|| AdapterFailure::new("privateResult", "overview"))
+        };
+        result.private_result = encode(&serde_json::json!({
+            "schemaVersion": "prisena-parquet-basic-open-result-v1",
+            "overview": {
+                "sessionId": field("sessionId")?,
+                "sourceName": field("sourceName")?,
+                "sourcePath": field("sourcePath")?,
+                "sourceRevision": field("sourceRevision")?,
+                "fileSize": field("fileSize")?,
+                "modifiedAt": field("modifiedAt")?,
+                "warnings": field("warnings")?,
+            },
+        }))?;
+        Ok(result)
+    }
+
+    fn project_retained(
+        &self,
+        request: RetainedProjectionRequest,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        self.inner.project_retained(request)
+    }
+
+    fn release_session(&self, session_id: &str) {
+        self.inner.release_session(session_id);
+    }
+
+    fn release_owner(&self, owner: &OwnerReference) {
+        self.inner.release_owner(owner);
+    }
+}
+
 #[derive(Clone)]
 struct ParquetSession {
     window_id: String,

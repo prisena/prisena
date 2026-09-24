@@ -40,6 +40,80 @@ const WORKER_GROUP: &str = "prisena.default-worker.v1";
 const PROCESS_EPOCH: &str = "epoch-parquet-test-1";
 
 #[test]
+fn open_only_plugin_publishes_the_minimum_parquet_summary() {
+    let platform = PlatformIdentity {
+        operating_system: std::env::consts::OS.into(),
+        architecture: std::env::consts::ARCH.into(),
+    };
+    let full_catalog = prisena_default_worker::parquet_adapter_runtime_for_tests(&platform)
+        .unwrap()
+        .0;
+    let basic_catalog = prisena_default_worker::parquet_basic_adapter_runtime_for_tests(&platform)
+        .unwrap()
+        .0;
+    let open_schema = |catalog: &prisena_format_plugin_contract::OperationCatalogV1| {
+        catalog
+            .operations
+            .iter()
+            .find(|operation| operation.function_id == "parquet.open")
+            .unwrap()
+            .response_schema_sha256
+            .clone()
+    };
+    assert_ne!(open_schema(&full_catalog), open_schema(&basic_catalog));
+
+    let worker = ConnectedWorker::start_basic();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let terminal = submit(
+        &worker.connection,
+        HostJobRequest {
+            operation_key: "parquet.open.v1".into(),
+            owner: owner(OwnerKind::Open, "window-basic", "open-basic"),
+            session_id: None,
+            private_request: br#"{}"#.to_vec(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: Some(local_source("source-basic", &fixture.path)),
+            output_authority: None,
+        },
+        default_policy(),
+    );
+    assert_succeeded(&terminal);
+    let reference = terminal.result.unwrap();
+    assert!(reference.published_session.is_some());
+    let payload = worker.connection.fetch_result(reference.clone()).unwrap();
+    let payload: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(
+        payload["schemaVersion"],
+        "prisena-parquet-basic-open-result-v1"
+    );
+    let overview = payload["overview"].as_object().unwrap();
+    assert_eq!(overview["sourceName"], "region.parquet");
+    assert_eq!(
+        overview["fileSize"],
+        fs::metadata(&fixture.path).unwrap().len()
+    );
+    assert_eq!(
+        overview.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            "sessionId",
+            "sourceName",
+            "sourcePath",
+            "sourceRevision",
+            "fileSize",
+            "modifiedAt",
+            "warnings",
+        ]),
+    );
+    assert!(payload.get("structureCoverage").is_none());
+    assert_eq!(
+        worker.connection.acknowledge_result(reference).unwrap(),
+        AckDisposition::Claimed
+    );
+    worker.stop();
+}
+
+#[test]
 fn public_worker_runs_the_complete_local_parquet_session() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
@@ -1214,6 +1288,14 @@ struct ConnectedWorker {
 
 impl ConnectedWorker {
     fn start() -> Self {
+        Self::start_with(false)
+    }
+
+    fn start_basic() -> Self {
+        Self::start_with(true)
+    }
+
+    fn start_with(basic: bool) -> Self {
         let (host_control, worker_control) = UnixStream::pair().unwrap();
         let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
         let abort = worker_control.try_clone().unwrap();
@@ -1221,8 +1303,11 @@ impl ConnectedWorker {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
         };
-        let (catalog, adapter) =
-            prisena_default_worker::parquet_adapter_runtime_for_tests(&platform).unwrap();
+        let (catalog, adapter) = if basic {
+            prisena_default_worker::parquet_basic_adapter_runtime_for_tests(&platform).unwrap()
+        } else {
+            prisena_default_worker::parquet_adapter_runtime_for_tests(&platform).unwrap()
+        };
         let artifact = ArtifactIdentity {
             manifest_sha256: Sha256Digest("a".repeat(64)),
             content_sha256: Sha256Digest("b".repeat(64)),
