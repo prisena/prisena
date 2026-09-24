@@ -13,6 +13,7 @@ import type {
   InspectorData,
   InspectorUiState,
   PaneId,
+  QueryResult,
   SectionKey,
   TargetKind,
   WorkspaceEntryBinding,
@@ -53,6 +54,7 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
+  runSnapshot: QueryResult | null;
   producer: InspectionSessionBinding["producer"];
   outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
@@ -289,6 +291,7 @@ export function projectSessionState(
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
+    runSnapshot: tab.kind === "run" ? tab.run : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
     latestRun: session.latestRun,

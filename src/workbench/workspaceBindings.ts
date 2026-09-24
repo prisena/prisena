@@ -314,6 +314,7 @@ function sameSessionBinding(
     tab: leftTab,
     route: leftRoute,
     data: leftData,
+    runSnapshot: leftRunSnapshot,
     producer: leftProducer,
     outline: leftOutline,
     latestRun: leftLatestRun,
@@ -325,6 +326,7 @@ function sameSessionBinding(
     tab: rightTab,
     route: rightRoute,
     data: rightData,
+    runSnapshot: rightRunSnapshot,
     producer: rightProducer,
     outline: rightOutline,
     latestRun: rightLatestRun,
@@ -341,6 +343,7 @@ function sameSessionBinding(
   return sameTabBinding(leftTab, rightTab)
     && leftRoute === rightRoute
     && sameInspectorData(leftData, rightData)
+    && leftRunSnapshot === rightRunSnapshot
     && leftProducer === rightProducer
     && sameOutlineState(leftOutline, rightOutline)
     && leftLatestRun === rightLatestRun
