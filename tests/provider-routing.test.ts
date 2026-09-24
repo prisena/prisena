@@ -11,6 +11,7 @@ import {
   FormatFrontendProvider,
   useFormatCapabilities,
 } from "../src/formats/frontend";
+import type { FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import { inspectorApi } from "../src/api";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { mockOverview } from "../src/mockData";
@@ -27,7 +28,13 @@ const producerA = { workerGroupId: "parquet-a", entryReference: "entry-a", epoch
 const producerB = { workerGroupId: "parquet-b", entryReference: "entry-b", epochReference: "entry-b:1" };
 const producers = [producerA, producerB];
 
-function createFormatCapabilitiesFromDirectory(value: unknown, distinguishBQuery = false, ioOwners?: string[], dataOwners?: string[]) {
+function createFormatCapabilitiesFromDirectory(
+  value: unknown,
+  distinguishBQuery = false,
+  ioOwners?: string[],
+  dataOwners?: string[],
+  dataInputs?: FormatSessionDataProjectionInput[],
+) {
   const base = BUNDLED_FORMAT_FRONTEND_MODULES.find(module => module.descriptor.targetKind === "parquetFile")!;
   return createCapabilities(value, [
     ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module !== base),
@@ -41,6 +48,7 @@ function createFormatCapabilitiesFromDirectory(value: unknown, distinguishBQuery
       ...(index === 1 && dataOwners && base.projectData
         ? { projectData: (input: Parameters<NonNullable<typeof base.projectData>>[0]) => {
             dataOwners.push(producer.workerGroupId);
+            dataInputs?.push(input);
             return base.projectData!(input);
           } } : {}),
       ...(index === 1 && distinguishBQuery && base.pluginContributions?.query
@@ -97,11 +105,22 @@ function openedProviders() {
 describe("producer-qualified frontend routing", () => {
   test("typed Session data projection uses the producer's module", () => {
     const projectedBy: string[] = [];
-    const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(), false, undefined, projectedBy);
+    const inputs: FormatSessionDataProjectionInput[] = [];
+    const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(), false, undefined, projectedBy, inputs);
     const state = openedProviders();
     projectSessionState(state, producerA.workerGroupId, capabilities);
     projectSessionState(state, producerB.workerGroupId, capabilities);
-    expect(projectedBy).toEqual([producerB.workerGroupId]);
+    projectSessionState(state, producerB.workerGroupId, capabilities);
+    expect(projectedBy).toEqual([producerB.workerGroupId, producerB.workerGroupId]);
+    expect(Object.keys(inputs[0]!).sort()).toEqual([
+      "overview", "pageDetail", "parquet", "preview", "query", "quickLook",
+    ]);
+    expect(Object.keys(inputs[0]!.parquet).sort()).toEqual([
+      "columnChunks", "columnPaths", "pages", "rowGroupLimit", "rowGroupOffset",
+      "rowGroupTotal", "rowGroups",
+    ]);
+    expect(inputs[1]!.parquet).toBe(inputs[0]!.parquet);
+    expect(Object.isFrozen(inputs[0]!.parquet)).toBe(true);
   });
 
   test("same Function and operation names stay distinct, while bare lookup refuses ambiguity", () => {

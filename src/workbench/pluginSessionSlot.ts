@@ -1,7 +1,7 @@
-import type { BoundedPage, ColumnChunkPage, FileOverview, InspectionRoute, ParquetPagePage, QuickLookState, RowGroup } from "../types";
+import type { BoundedPage, ColumnChunkPage, FileOverview, InspectionRoute, ParquetLevels, ParquetPagePage, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { FormatStructureTransitionContext } from "../formats/frontend/types";
-import type { InspectionSessionState } from "./workspaceState";
+import type { InspectionSessionMetadataState, InspectionSessionState } from "./workspaceState";
 import { sessionIsLive } from "./workspaceState";
 
 export type PluginSessionSlot = NonNullable<InspectionSessionState["pluginSessionState"]>;
@@ -10,6 +10,24 @@ type StructureProjection = Readonly<Pick<
   "metadata" | "pendingMetadata" | "pendingOutlineColumn" | "pendingOutlinePage"
 >>;
 const structureProjections = new WeakMap<InspectionSessionState, StructureProjection>();
+const parquetProjections = new WeakMap<InspectionSessionMetadataState, Readonly<ParquetLevels>>();
+
+/** Give a complete Parquet plugin exactly its bounded structure, not the legacy table metadata. */
+export function projectParquetLevels(metadata: InspectionSessionMetadataState): Readonly<ParquetLevels> {
+  const cached = parquetProjections.get(metadata);
+  if (cached) return cached;
+  const projection = Object.freeze({
+    rowGroups: metadata.rowGroups,
+    rowGroupOffset: metadata.rowGroupOffset,
+    rowGroupLimit: metadata.rowGroupLimit,
+    rowGroupTotal: metadata.rowGroupTotal,
+    columnPaths: metadata.columnPaths,
+    columnChunks: metadata.columnChunks,
+    pages: metadata.pages,
+  });
+  parquetProjections.set(metadata, projection);
+  return projection;
+}
 
 export function createPluginSessionSlot(overview: FileOverview): PluginSessionSlot | null {
   if (overview.targetKind !== "parquetFile" || !overview.worker) return null;

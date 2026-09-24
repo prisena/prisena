@@ -112,6 +112,9 @@
 > [the P04 projection boundary](research/parquet-plugin-p04-projection-boundary-20260924.md)
 > removes the public data/Section Workspace-state import and keeps the V1
 > development projections on their named legacy methods.
+> [The exact Parquet projection](research/parquet-plugin-p04-exact-projection-20260924.md)
+> also removes foreign legacy metadata from the runtime value delivered to a
+> complete plugin while preserving bounded projection identity.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

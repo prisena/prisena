@@ -31,7 +31,7 @@ import {
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
-import { readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
+import { projectParquetLevels, readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -270,14 +270,13 @@ export function projectSessionState(
     ?? bundledFormatFrontendModule(session.overview.targetKind);
   const projection = {
     overview: session.overview,
-    parquet: structure.metadata,
     quickLook,
     preview,
     pageDetail,
     query,
   };
   const moduleData = module.descriptor.pluginId !== undefined
-    ? module.projectData?.(projection)
+    ? module.projectData?.({ ...projection, parquet: projectParquetLevels(structure.metadata) })
     : (module as LegacyFormatFrontendModule).projectLegacyData?.({
         ...projection, session, route: tab.route, metadata: structure.metadata,
       });
