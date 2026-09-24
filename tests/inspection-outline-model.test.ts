@@ -585,6 +585,7 @@ describe("full Inspection Outline projection", () => {
         kind: "run",
         route,
         runId: mockQueryResult.runId,
+        producer: null,
       },
       route,
       data: { ...base.data, query: mockQueryResult },

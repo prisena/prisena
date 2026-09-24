@@ -1,10 +1,11 @@
-import type { InspectionSessionBinding, QueryResult } from "../../types";
+import type { InspectionSessionBinding, QueryResult, WorkerPresentationBinding } from "../../types";
 
 export interface ActiveRunContext {
   readonly kind: "runSnapshot";
   readonly sessionId: string;
   readonly tabId: string;
   readonly sourceName: string;
+  readonly producer: WorkerPresentationBinding | null;
   readonly query: QueryResult;
 }
 
@@ -26,6 +27,7 @@ export function projectActiveRunContext(
     sessionId: session.tab.sessionId,
     tabId: session.tab.tabId,
     sourceName: session.tab.sourceName,
+    producer: session.tab.producer,
     query: session.data.query,
   };
 }

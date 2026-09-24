@@ -289,7 +289,7 @@ export function projectSessionState(
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
-    producer: session.overview.worker,
+    producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
     latestRun: session.latestRun,
     ui: {
@@ -608,6 +608,7 @@ export function projectInspectionTab(
         kind: "run",
         route: tab.route,
         runId: tab.run.runId,
+        producer: tab.producer,
       };
 }
 

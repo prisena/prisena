@@ -75,6 +75,7 @@ function runTab(tabId: string): WorkspaceTabBinding {
     kind: "run",
     route: { root: "run", page: "summary" },
     runId: "01JQ4Q7B",
+    producer: null,
   };
 }
 

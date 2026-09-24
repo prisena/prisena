@@ -3379,6 +3379,7 @@ function session(
         closing: false,
         route,
         runId: query?.runId ?? "run-test",
+        producer: null,
       }
     : {
         ...sessionReference,

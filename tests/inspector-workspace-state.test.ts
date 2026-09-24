@@ -2407,6 +2407,32 @@ describe("Inspector Workspace state", () => {
     expect(projectSessionState(state, "session-a")?.tab.hasError).toBe(false);
   });
 
+  test("a completed Run Tab freezes its producing Worker epoch", () => {
+    const producer = {
+      workerGroupId: "prisena.plugin.parquet.v1",
+      entryReference: "entry-a",
+      epochReference: "entry-a:1",
+    };
+    const state = reduce(
+      createInspectorWorkspaceState(),
+      opened(seed("session-a", "2026-08-01T10:00:00Z", {
+        overview: { worker: producer },
+      })),
+      { type: "tab/navigate", sourceTabId: "session-a", route: { root: "query" } },
+      { type: "run/started", sessionId: "session-a", tabId: "session-a" },
+      { type: "run/succeeded", sessionId: "session-a", tabId: "session-a", query: run("run-a") },
+    );
+    const tab = getSessionTabState(state, "run-tab-1");
+    expect(tab?.kind).toBe("run");
+    if (tab?.kind === "run") {
+      expect(tab.producer).toEqual(producer);
+      expect(tab.producer).not.toBe(producer);
+      expect(Object.isFrozen(tab.producer)).toBe(true);
+      producer.epochReference = "entry-a:2";
+      expect(tab.producer?.epochReference).toBe("entry-a:1");
+    }
+  });
+
   test("keeps a running Session open until its query reaches a terminal state", () => {
     let state = reduce(
       createInspectorWorkspaceState(),

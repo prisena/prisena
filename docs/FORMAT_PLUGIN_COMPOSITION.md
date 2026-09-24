@@ -121,6 +121,10 @@
 > [The P04 second-process native checkpoint](research/parquet-plugin-p04-second-process-native-acceptance-20260925.md)
 > records local Open recovery, producer-qualified File/Tool navigation and
 > the same-fixture WKWebView timing comparison against P02.
+> **P05 producer checkpoint (#479):** each successful Run now retains its own
+> frozen Worker producer for Run page and Result Tool presentation. See
+> [the P05 Run producer report](research/parquet-plugin-p05-run-producer-20260925.md);
+> private result/page ownership remains staged work.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
