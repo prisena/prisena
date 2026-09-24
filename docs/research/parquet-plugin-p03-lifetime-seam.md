@@ -98,3 +98,20 @@ Column Chunks 0–49/128, eight physical Pages in Column Chunk #23, and 100/128
 bounded physical entries after an explicit Page #0 Introspect. Normal Quit
 returned exit code 0. This is focused native evidence, not the final P03
 multi-owner or P09 release gate.
+
+The fifth slice replaces the Parquet structural reader's 16 global Workspace
+Session lookups and one global Tab lookup with bounded Host projections. Every
+read checks that the Session is live and still bound to the callback's exact
+Worker group, entry and epoch; the Tab read additionally checks File kind and
+Session membership. P01's direct `workspaceState` import allowance for
+`parquetSessionIO.ts` is removed. Global action dispatch and raw native reads
+remain temporary in that module, so this is not yet the complete P03
+interface. Development table child routes still use their own provider binding.
+
+The fifth candidate passed 1,991 frontend tests, typecheck, plugin import and
+source-manifest checks, default native development build and staged-package
+verification. Application receipt:
+`2f6740f447b489f3afb13424e5c991cd79b785cf9158a3be7d84ae103afc90ab`.
+The real WKWebView followed the wide fixture through Row Groups 0–49/96,
+Column Chunks 0–49/128, eight physical Pages in c023, and explicit Page #0
+Introspect yielding 100/128 bounded physical entries; normal Quit exited 0.

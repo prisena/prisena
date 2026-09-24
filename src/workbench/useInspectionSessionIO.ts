@@ -65,6 +65,7 @@ import type {
   PaimonOutlineStructureRequest,
   PaimonTableRoute,
   QuickLookRequest,
+  WorkerPresentationBinding,
 } from "../types";
 import { sameIcebergPageRequest } from "./icebergRevisionState";
 import {
@@ -165,6 +166,7 @@ interface InspectionSessionIOCallbackDependencies {
   readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
   readonly sequences: InspectionSessionIOSequences;
   readonly targetKind?: FileOverview["targetKind"];
+  readonly producer?: WorkerPresentationBinding;
 }
 
 function requireSelectedFormatFunction(
@@ -266,6 +268,7 @@ export function createInspectionSessionIO({
           ...dependencies,
           formatFunctions: formatFunctions.forProvider(producer),
           targetKind: owner!.overview.targetKind,
+          producer,
         }),
       };
       // Keep one cached closure per admitted provider, not one for every retry
@@ -356,6 +359,7 @@ function createInspectionSessionIOCallbacks({
   metadataRequests,
   sequences,
   targetKind,
+  producer,
 }: InspectionSessionIOCallbackDependencies) {
   let nextPreviewAdmissionToken = 0;
   const previewAdmissionTokenByTab = new WeakMap<object, number>();
@@ -1105,8 +1109,36 @@ function createInspectionSessionIOCallbacks({
       : false;
   };
 
+  const scopedParquetSession = (sessionId: string) => {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (!session || !sessionIsLive(session)) return null;
+    const binding = session.worker ?? session.overview.worker;
+    if (producer && (!binding
+      || binding.workerGroupId !== producer.workerGroupId
+      || binding.entryReference !== producer.entryReference
+      || binding.epochReference !== producer.epochReference)) return null;
+    return session;
+  };
   const formatIORuntime: FormatSessionIORuntime = {
     getWorkspace: () => workspaceRef.current,
+    readSession: (sessionId) => {
+      const session = scopedParquetSession(sessionId);
+      if (!session) return null;
+      return {
+        overview: session.overview,
+        metadata: session.metadata,
+        pendingMetadata: session.pendingMetadata,
+        pendingOutlineColumn: session.pendingOutlineColumn,
+        pendingOutlinePage: session.pendingOutlinePage,
+      };
+    },
+    readFileTab: (sessionId, tabId) => {
+      if (!scopedParquetSession(sessionId)) return null;
+      const tab = getTabState(workspaceRef.current, tabId);
+      if (tab?.kind !== "file" || tab.sessionId !== sessionId) return null;
+      return { kind: tab.kind, sessionId: tab.sessionId,
+        route: tab.route, pageDetail: tab.pageDetail };
+    },
     dispatch,
     formatFunctions,
     metadataRequests,

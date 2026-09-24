@@ -10,11 +10,6 @@ import {
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
-import {
-  getSessionState,
-  getTabState,
-} from "../../workbench/workspaceState";
-import { sessionIsLive } from "../../workbench/workspaceState";
 import { projectParquetPageIntrospect } from "./parquetActions";
 import {
   FormatFrontendError,
@@ -94,8 +89,8 @@ export function createParquetSessionIO(
       | "parquet.column-chunks"
       | "parquet.pages",
   ): boolean => {
-    const session = getSessionState(runtime.getWorkspace(), sessionId);
-    if (!session || !sessionIsLive(session)) return false;
+    const session = runtime.readSession(sessionId);
+    if (!session) return false;
     if (session.overview.targetKind === "parquetFile") {
       return requireSelectedFormatFunction(runtime.formatFunctions, standaloneFunctionId);
     }
@@ -123,7 +118,7 @@ export function createParquetSessionIO(
     sessionId: string,
     fileReference: string | undefined,
   ): FrontendScopeLease | null | undefined => {
-    const session = getSessionState(runtime.getWorkspace(), sessionId);
+    const session = runtime.readSession(sessionId);
     if (session?.overview.targetKind !== "parquetFile") return undefined;
     return fileReference === undefined
       ? runtime.acquireParquetSessionLease(sessionId) : null;
@@ -151,7 +146,7 @@ export function createParquetSessionIO(
       sessionId,
       key,
       () => {
-        const pending = getSessionState(runtime.getWorkspace(), sessionId)
+        const pending = runtime.readSession(sessionId)
           ?.pendingMetadata;
         return pending?.kind === "rowGroups"
           && pending.subjectKey === subjectKey
@@ -213,7 +208,7 @@ export function createParquetSessionIO(
     const limit = structureWindowRows();
     if (
       !routeOwned
-      && getSessionState(runtime.getWorkspace(), sessionId)?.metadata.parquetSubjectKey
+      && runtime.readSession(sessionId)?.metadata.parquetSubjectKey
         !== subjectKey
     ) return;
     const key = metadataRequestKey(
@@ -230,7 +225,7 @@ export function createParquetSessionIO(
       routeOwned ? sessionId : `${sessionId}:outline-columns`,
       key,
       () => {
-        const session = getSessionState(runtime.getWorkspace(), sessionId);
+        const session = runtime.readSession(sessionId);
         if (routeOwned) {
           const pending = session?.pendingMetadata;
           return pending?.kind === "columnChunks"
@@ -248,7 +243,7 @@ export function createParquetSessionIO(
       async () => {
         if (
           !routeOwned
-          && getSessionState(runtime.getWorkspace(), sessionId)?.metadata.parquetSubjectKey
+          && runtime.readSession(sessionId)?.metadata.parquetSubjectKey
             !== subjectKey
         ) return;
         const requestId = runtime.nextMetadataRequestId();
@@ -343,7 +338,7 @@ export function createParquetSessionIO(
     if (
       routeOwned
         ? !runtime.routeIsOpen(sessionId, route)
-        : getSessionState(runtime.getWorkspace(), sessionId)?.metadata.parquetSubjectKey
+        : runtime.readSession(sessionId)?.metadata.parquetSubjectKey
             !== subjectKey
     ) return;
     const routeKey = inspectionRouteKey(route);
@@ -363,7 +358,7 @@ export function createParquetSessionIO(
       routeOwned ? sessionId : `${sessionId}:outline`,
       key,
       () => {
-        const session = getSessionState(runtime.getWorkspace(), sessionId);
+        const session = runtime.readSession(sessionId);
         if (routeOwned) {
           const pending = session?.pendingMetadata;
           return pending?.kind === "pages"
@@ -384,7 +379,7 @@ export function createParquetSessionIO(
         if (
           routeOwned
             ? !runtime.routeIsOpen(sessionId, route)
-            : getSessionState(runtime.getWorkspace(), sessionId)?.metadata.parquetSubjectKey
+            : runtime.readSession(sessionId)?.metadata.parquetSubjectKey
                 !== subjectKey
         ) return;
         const requestId = runtime.nextMetadataRequestId();
@@ -466,7 +461,7 @@ export function createParquetSessionIO(
     column: number,
     page: number,
   ) => {
-    const tab = getTabState(runtime.getWorkspace(), tabId);
+    const tab = runtime.readFileTab(sessionId, tabId);
     if (tab?.kind !== "file" || tab.sessionId !== sessionId) return;
     const routePage = addressedParquetPage(tab.route);
     if (
@@ -586,7 +581,7 @@ export function createParquetSessionIO(
     sessionId: string,
     route: InspectionRoute,
   ) => {
-    const session = getSessionState(runtime.getWorkspace(), sessionId);
+    const session = runtime.readSession(sessionId);
     if (
       session?.overview.targetKind !== "parquetFile"
       || route.root !== "file"
@@ -603,7 +598,7 @@ export function createParquetSessionIO(
     if (fileRoute.page === "row-groups") {
       // A fast navigation can leave Overview while Open's initial Quick Look
       // is pending. The Row Groups route must acquire its own first window.
-      const current = getSessionState(runtime.getWorkspace(), sessionId);
+      const current = runtime.readSession(sessionId);
       if (session.overview.rowGroupCount > 0 && current?.metadata.rowGroups.length === 0) {
         await loadRowGroupPage(sessionId, 0);
       }
@@ -615,7 +610,7 @@ export function createParquetSessionIO(
       && fileRoute.page !== "page"
       && fileRoute.page !== "page-stored-payload"
     ) return;
-    let current = getSessionState(runtime.getWorkspace(), sessionId);
+    let current = runtime.readSession(sessionId);
     if (!current) return;
     const rowGroupOffset = windowOffsetFor(fileRoute.rowGroup, structureWindowRows());
     const groupLoaded = current.metadata.parquetSubjectKey === "session"
@@ -623,7 +618,7 @@ export function createParquetSessionIO(
     if (!groupLoaded) {
       await loadRowGroupPage(sessionId, rowGroupOffset);
       if (!runtime.routeIsOpen(sessionId, route)) return;
-      current = getSessionState(runtime.getWorkspace(), sessionId);
+      current = runtime.readSession(sessionId);
       if (!current?.metadata.rowGroups.some((group) => group.ordinal === fileRoute.rowGroup)) {
         return;
       }
@@ -645,7 +640,7 @@ export function createParquetSessionIO(
         : windowOffsetFor(requestedColumn, structureWindowRows());
       await loadColumnChunkPage(sessionId, fileRoute.rowGroup, columnOffset);
       if (!runtime.routeIsOpen(sessionId, route)) return;
-      const refreshed = getSessionState(runtime.getWorkspace(), sessionId)?.metadata;
+      const refreshed = runtime.readSession(sessionId)?.metadata;
       if (
         refreshed?.parquetSubjectKey !== "session"
         || (requestedColumn === null
@@ -661,7 +656,7 @@ export function createParquetSessionIO(
       && fileRoute.page !== "page-stored-payload"
     ) return;
     const pageKey = parquetPageCollectionKey(fileRoute.rowGroup, fileRoute.column);
-    const refreshedMetadata = getSessionState(runtime.getWorkspace(), sessionId)
+    const refreshedMetadata = runtime.readSession(sessionId)
       ?.metadata;
     const loaded = refreshedMetadata?.parquetSubjectKey === "session"
       ? refreshedMetadata.pages[pageKey]
@@ -685,7 +680,7 @@ export function createParquetSessionIO(
     sessionId: string,
     route: InspectionRoute,
   ) => {
-    const session = getSessionState(runtime.getWorkspace(), sessionId);
+    const session = runtime.readSession(sessionId);
     if (
       session?.overview.targetKind !== "parquetFile"
       || route.root !== "file"

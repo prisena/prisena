@@ -337,6 +337,36 @@ test("a live standalone Row Group page publishes through its Session lease", asy
   }
 });
 
+test("a producer drift cannot expose Session evidence to the old Parquet reader", async () => {
+  const nativeProducer = { ...producer, entryReference: "worker-entry-test",
+    epochReference: "worker-entry-test:1" };
+  let state = opened("session-a", nativeProducer);
+  const workspaceRef = { get current() { return state; } };
+  const lifetimes = new WorkbenchPluginLifetimes(() => state);
+  const dispatch = (action: InspectorWorkspaceAction) => {
+    const next = reduce(state, action);
+    if (next === state) return false;
+    state = next;
+    lifetimes.reconcile();
+    return true;
+  };
+  const io = createInspectionSessionIO({ workspaceRef, dispatch,
+    formatFunctions: completeNativeCapabilities(), lifetimes });
+  const current = state.sessions["session-a"]!;
+  state = { ...state, sessions: { ...state.sessions, "session-a": {
+    ...current, worker: { ...nativeProducer, epochReference: "worker-entry-test:2" },
+  } } };
+  const rowGroupSpy = spyOn(inspectorApi, "getRowGroups");
+  try {
+    await io.loadRowGroupPage("session-a", 0);
+    expect(rowGroupSpy).not.toHaveBeenCalled();
+    expect(state.sessions["session-a"]?.metadata.rowGroups).toEqual([]);
+  } finally {
+    rowGroupSpy.mockRestore();
+    lifetimes.dispose();
+  }
+});
+
 test("a delayed Page Detail cannot publish into a closed File Tab", async () => {
   const nativeProducer = { ...producer, entryReference: "worker-entry-test",
     epochReference: "worker-entry-test:1" };
