@@ -26,7 +26,8 @@ import {
   inspectionRouteKey,
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
-import { projectLegacyRunResult } from "../../workbench/pluginRunSlot";
+import { renderPluginRunPage } from "../../formats/frontend/pluginRunPresentation";
+import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
 import { PlanPane } from "../plan/PlanPane";
 import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
@@ -266,15 +267,18 @@ function SessionRouteView({
     );
   }
   if (route.root === "run") {
-    const query = projectLegacyRunResult(session.runSnapshot ?? null);
-    const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
-    if (plugin) {
-      if (!plugin.query) throw new Error("The Session plugin has no Run contribution");
-      return plugin.query.render({ page: route, query,
-        offeredPageKeys: session.runPages ?? [], tabId: session.tab.tabId, onNavigate });
+    const snapshot = session.runSnapshot ?? null;
+    if (snapshot && isPluginRunSnapshot(snapshot)) {
+      if (route.page !== "plugin") throw new Error("Private Run must use its producing plugin page");
+      return renderPluginRunPage(snapshot, route, session.tab.tabId, onNavigate);
     }
+    if (route.page === "plugin") throw new Error("Legacy Run cannot use a private plugin page");
+    const query = snapshot;
+    const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
+    if (plugin && !plugin.query) throw new Error("The Session plugin has no Run contribution");
     if (route.page === "summary") {
-      return <RunSummaryPage query={query} onNavigate={onNavigate} />;
+      return <RunSummaryPage query={query} onNavigate={onNavigate}
+        canNavigate={target => !session.runPages || session.runPages.includes(target)} />;
     }
     if (route.page === "plans") {
       return <PlanPane query={query} height="fill" tabId={session.tab.tabId} />;
