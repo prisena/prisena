@@ -107,3 +107,17 @@ The native matrix in #500 has not been run on these candidates:
 
 None of these is reported as passed, and P09 stays open until they run and
 pass.
+
+## Follow-up: #498, 2026-09-25
+
+[#498](https://github.com/prisena/prisena/issues/498) changed the Worker
+result policy after these candidates were built:
+
+- A Job's allowance is now the smaller of its operation's declaration and
+  its frozen `resultPayloadMib`.
+- Query operations declare the 64 MiB contract ceiling.
+
+The default Query result capacity is therefore 8 MiB, not the 2 MiB these
+candidates enforce. The native matrix must use candidates rebuilt from a
+commit that includes the fix. The P08 bridge share must be measured at the
+configured capacity; its linear extrapolation is about 240 ms at 8 MiB.

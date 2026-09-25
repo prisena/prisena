@@ -2346,7 +2346,7 @@ fn production_operation(
             request_schema_sha256: request.sha256.clone(),
             response_schema_sha256: response.sha256.clone(),
             max_request_bytes: 1024 * 1024,
-            max_response_bytes: 2 * 1024 * 1024,
+            max_response_bytes: crate::catalog::declared_response_bytes(class),
             cancellable: !matches!(
                 class,
                 OperationClassV1::RetainedProjection | OperationClassV1::Control

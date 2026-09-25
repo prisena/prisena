@@ -8,11 +8,12 @@
 > - `parquet_basic_adapter.rs` for the non-shipping Open-only plugin;
 > - `parquet_verifier_adapter.rs` for the non-shipping verifier.
 >
-> Plugin-neutral Worker glue lives in `parquet_plugin_support.rs`. Every
-> Parquet operation declares a 2 MiB maximum response. The Worker runtime
-> enforces that declaration ahead of `resultPayloadMib`, as filed in
-> [#498](https://github.com/prisena/prisena/issues/498). The checkpoints below
-> are dated history. Native acceptance remains open under P09
+> Plugin-neutral Worker glue lives in `parquet_plugin_support.rs`. A Job's
+> result allowance is the smaller of its operation's declared maximum and its
+> frozen `resultPayloadMib`. Query operations declare the 64 MiB contract
+> ceiling and every other operation 2 MiB
+> ([#498](https://github.com/prisena/prisena/issues/498)). The checkpoints
+> below are dated history. Native acceptance remains open under P09
 > ([#500](https://github.com/prisena/prisena/issues/500)).
 
 > **Parquet process checkpoint (#404):** the application build now gives each

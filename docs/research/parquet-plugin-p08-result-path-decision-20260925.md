@@ -111,3 +111,52 @@ bun run scripts/measure-query-result-decode.ts /tmp/p08-payload.json 20
 
 The synthetic payload contains only repeated letters and fixture identity. It
 is not committed.
+
+## Follow-up: the 8 MiB capacity after #498, 2026-09-25
+
+[#498](https://github.com/prisena/prisena/issues/498) made `resultPayloadMib`
+govern Query results, as ADR-0142 intended:
+
+- Query operations now declare the 64 MiB contract ceiling.
+- Each Job's allowance is the smaller of its declaration and its frozen
+  setting.
+
+The default near-capacity case is therefore 8 MiB, not 2 MiB. The same harness
+ran again on the same machine at release profile, with 3,930-character cells
+and one warm-up plus 20 pooled samples. The private payload was
+8,381,376–8,381,661 bytes, 99.9% of the cap
+([native samples](parquet-plugin-p08-20260925/native-result-path-samples-8mib.txt),
+[frontend samples](parquet-plugin-p08-20260925/frontend-decode-samples-8mib.txt)).
+
+| Native stage (n=20) | Median ms | p95 ms |
+| --- | ---: | ---: |
+| Worker adapter execution, including result encoding | 8.380 | 9.132 |
+| Worker finalization/validation | 15.474 | 16.010 |
+| Host fetch/reassembly/validation | 53.185 | 57.181 |
+| Host acknowledgement | 0.168 | 0.190 |
+
+| Frontend stage, Bun proxy (n=20) | Median ms | p95 ms |
+| --- | ---: | ---: |
+| JSON parse | 1.671 | 3.067 |
+| Plugin decode | 0.284 | 0.412 |
+| Page admission | 0.011 | 0.022 |
+| Total, warm | 1.955 | 3.586 |
+
+The first, cold decode took 7.4 ms. The harness's submit-to-terminal time
+stayed at about 255 ms for both payload sizes. It reflects the harness's own
+polling, not payload size.
+
+**Conclusion.** The measured stages total about 79 ms median. That is still
+below the fixed 150 ms Job-poll cadence, so P08 stays deferred on measured
+evidence.
+
+**The bridge is the open question.** The WKWebView bridge share scales with
+size, and scaling P02's share linearly (18 ms at 624 KB) suggests about 240 ms
+at 8 MiB. If a native measurement confirms that, it is material. This is an
+extrapolation, not a measurement. P09's native matrix must measure the bridge
+at the configured capacity.
+
+**What to reopen with.** At this size, plan evidence is only about 3% of the
+payload; the retained rows dominate. The earlier first candidate, deferring
+plan evidence, therefore no longer applies at capacity. If P08 reopens, the
+bridge transport of the rows is the target.

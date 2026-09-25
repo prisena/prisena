@@ -135,6 +135,13 @@ Jobs or results remain live.
 | `unclaimedResults` | 1..=1,024 |
 | `unclaimedResultMib` | 1..=1,024 MiB and ≥ `resultPayloadMib` |
 
+`resultPayloadMib` narrows each operation's fixed declared result maximum.
+A Job reserves, and may return, the smaller of the two. Query operations
+declare the 64 MiB contract ceiling, so the setting bounds the complete Run
+result. Every other operation keeps its own fixed 2 MiB maximum, which a lower
+setting narrows further but never refuses
+([#498](https://github.com/prisena/prisena/issues/498)).
+
 ## Engine-owned Query settings handoff (ADR-0143; foundation implemented)
 
 [ADR-0143](decisions/0143-route-query-by-target-kind-and-capability.md#declarative-engine-settings-and-the-sql-editor)

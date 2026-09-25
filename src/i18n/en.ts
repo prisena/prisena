@@ -855,7 +855,7 @@ export const en = {
   "settings.workerJobs.resultCellCharacters": "Result cell characters",
   "settings.workerJobs.resultCellCharactersDescription": "Maximum Unicode scalar values retained for one displayed result cell.",
   "settings.workerJobs.resultPayloadMib": "Result payload",
-  "settings.workerJobs.resultPayloadMibDescription": "Maximum complete encoded result payload reserved for one job.",
+  "settings.workerJobs.resultPayloadMibDescription": "Maximum complete encoded result for one job, including a query run's plans and summaries. Other operations stay within their own smaller fixed limit.",
   "settings.workerJobs.unclaimedResultSeconds": "Unclaimed result lifetime",
   "settings.workerJobs.unclaimedResultSecondsDescription": "How long an unclaimed terminal result remains available after completion.",
   "settings.workerJobs.unclaimedResults": "Unclaimed result records",
