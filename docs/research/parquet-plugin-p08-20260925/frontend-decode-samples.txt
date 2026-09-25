@@ -1,0 +1,6 @@
+warmup parseMs=0.736 decodeMs=8.692 admitMs=0.138
+payloadBytes=2096559 samples=20 engine=bun 1.4.0
+jsonParseMs median=0.751 p95=0.828 min=0.604 max=1.040
+pluginDecodeMs median=0.221 p95=0.951 min=0.177 max=2.064
+pageAdmissionMs median=0.005 p95=0.029 min=0.003 max=0.430
+totalMs median=0.994 p95=1.788 min=0.800 max=3.296
