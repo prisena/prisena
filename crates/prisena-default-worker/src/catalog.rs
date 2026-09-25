@@ -215,6 +215,28 @@ pub struct AdapterFunctionDeclaration {
     pub frontend_profile_id: String,
 }
 
+/// The fixed result ceiling a production operation declares. A Query's
+/// complete Run result is bounded by its Job's frozen `resultPayloadMib`, so
+/// its declaration is the contract maximum and that policy governs
+/// (ADR-0142). Every other operation keeps its own fixed 2 MiB bound.
+#[cfg(any(
+    feature = "format-parquet",
+    feature = "format-csv",
+    feature = "format-avro",
+    feature = "format-orc",
+    feature = "format-paimon",
+    feature = "format-iceberg",
+    feature = "format-delta",
+    feature = "format-hudi"
+))]
+pub(crate) fn declared_response_bytes(class: OperationClassV1) -> u32 {
+    if class == OperationClassV1::EngineExecution {
+        prisena_format_plugin_contract::MAX_OPERATION_PRIVATE_PAYLOAD_BYTES
+    } else {
+        2 * 1024 * 1024
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterOperationDeclaration {

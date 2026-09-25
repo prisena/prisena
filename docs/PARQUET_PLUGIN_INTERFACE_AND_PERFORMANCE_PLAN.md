@@ -22,9 +22,12 @@ has a [lazy-page record](research/parquet-plugin-p07-lazy-pages-20260925.md)
 with before/after bundle evidence. Its native cold/warm startup, first-use and
 WKWebView samples were waived by the owner and are unmeasured. P08 is
 [deferred on measured evidence](research/parquet-plugin-p08-result-path-decision-20260925.md).
-At the effective 2 MiB Parquet result capacity, the Worker, Host and frontend
-result stages total about 30 ms. The WKWebView bridge share joins P09's native
-matrix. P09 [#500](https://github.com/prisena/prisena/issues/500) has a
+At the then-effective 2 MiB Parquet result capacity, the Worker, Host and
+frontend result stages totalled about 30 ms. After
+[#498](https://github.com/prisena/prisena/issues/498) the default capacity is
+8 MiB. At that capacity the same stages total about 79 ms, while the unmeasured
+WKWebView bridge share extrapolates to about 240 ms. That bridge share joins
+P09's native matrix. P09 [#500](https://github.com/prisena/prisena/issues/500) has a
 [migration cleanup record](research/parquet-plugin-p09-migration-cleanup-20260925.md)
 and a [record of its exact candidates](research/parquet-plugin-p09-candidate-20260925.md)
 with passing automated gates. Its native matrix has not been measured, so P09

@@ -907,6 +907,104 @@ fn wide_parquet_fixture_supports_a_complete_worker_query() {
 }
 
 #[test]
+fn query_results_follow_the_frozen_result_payload_policy() {
+    let worker = ConnectedWorker::start();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let source = local_source("source-result-policy", &fixture.path);
+    // Four 1,500-character columns in 500 retained rows encode to about 3 MB:
+    // above the former fixed 2 MiB declaration and within the default 8 MiB
+    // `resultPayloadMib` (#498).
+    let sql = "select repeat('x', 1500) as a, repeat('x', 1500) as b, \
+        repeat('x', 1500) as c, repeat('x', 1500) as d \
+        from data a cross join data b cross join data c cross join data d";
+    let policy = default_policy();
+    let session_id = open_session(
+        &worker.connection,
+        "window-result-policy",
+        "open-result-policy",
+        source.clone(),
+        policy,
+    );
+    let within_default = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-result-policy",
+        &session_id,
+        &source,
+        serde_json::json!({"sql": sql}),
+        policy,
+    );
+    assert_succeeded(&within_default);
+    let reference = within_default.result.unwrap();
+    let run: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert!(run.result_coverage.result_payload_bytes > 2 * 1024 * 1024);
+    assert_eq!(
+        run.result_coverage.result_payload_limit_bytes,
+        8 * 1024 * 1024
+    );
+    worker.connection.fetch_result(reference.clone()).unwrap();
+    worker.connection.acknowledge_result(reference).unwrap();
+
+    // A 1 MiB policy narrows every declaration instead of refusing it: Open
+    // still publishes, and only a Query result above 1 MiB fails.
+    let narrow = FrozenHostJobPolicy::new(
+        0,
+        WorkerJobSettingsV1 {
+            result_payload_mib: 1,
+            ..WorkerJobSettingsV1::default()
+        },
+        WorkerOpenReadPolicyV1::default(),
+    )
+    .unwrap();
+    let narrow_source = local_source("source-result-policy-narrow", &fixture.path);
+    let narrow_session = open_session(
+        &worker.connection,
+        "window-result-policy",
+        "open-result-policy-narrow",
+        narrow_source.clone(),
+        narrow,
+    );
+    let oversized = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-result-policy",
+        &narrow_session,
+        &narrow_source,
+        serde_json::json!({"sql": sql}),
+        narrow,
+    );
+    assert_eq!(
+        JobState::try_from(oversized.state).unwrap(),
+        JobState::Failed
+    );
+    assert_eq!(
+        oversized
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.code.as_deref()),
+        Some("resultTooLarge")
+    );
+    let small = submit_session_job(
+        &worker.connection,
+        "parquet.query.v1",
+        "window-result-policy",
+        &narrow_session,
+        &narrow_source,
+        serde_json::json!({"sql": "select count(*) as n from data"}),
+        narrow,
+    );
+    assert_succeeded(&small);
+    let reference = small.result.unwrap();
+    let run: QueryRunEnvelopeV1 =
+        serde_json::from_slice(reference.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(run.result_coverage.result_payload_limit_bytes, 1024 * 1024);
+    worker.connection.fetch_result(reference.clone()).unwrap();
+    worker.connection.acknowledge_result(reference).unwrap();
+    worker.stop();
+}
+
+#[test]
 fn oversized_query_result_fails_only_its_job_and_keeps_the_session_usable() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());

@@ -1221,20 +1221,14 @@ impl JobRuntime {
                     "Job policy revision is not acknowledged",
                 ));
             }
-            let result_payload_bytes = policy
-                .values
-                .result_payload_mib
-                .checked_mul(MIB)
-                .ok_or_else(|| Status::invalid_argument("result payload policy overflows"))?;
-            if declaration.max_response_bytes as u64 > result_payload_bytes {
-                return Err(Status::resource_exhausted(
-                    "operation result maximum exceeds the selected policy",
-                ));
+            if policy.values.result_payload_mib.checked_mul(MIB).is_none() {
+                return Err(Status::invalid_argument("result payload policy overflows"));
             }
+            let result_allowance = result_allowance(&declaration, policy.values.result_payload_mib);
             if state.terminal_reservations >= state.policy.unclaimed_results
                 || state
                     .result_reserved_bytes
-                    .checked_add(declaration.max_response_bytes as u64)
+                    .checked_add(result_allowance)
                     .is_none_or(|bytes| bytes > state.policy.unclaimed_result_bytes)
             {
                 return Err(Status::resource_exhausted("result pool is full"));
@@ -1273,7 +1267,7 @@ impl JobRuntime {
             state.next_job = next_job;
             let cancellation = CancellationToken::new();
             state.terminal_reservations += 1;
-            state.result_reserved_bytes += declaration.max_response_bytes as u64;
+            state.result_reserved_bytes += result_allowance;
             state.queued_parameter_bytes += if was_staged {
                 query_settings_bytes
             } else {
@@ -1312,11 +1306,7 @@ impl JobRuntime {
                     private_request: Some(private_request),
                     query_settings,
                     parameter_bytes,
-                    result_reservation: request
-                        .operation_key
-                        .as_ref()
-                        .and_then(|key| self.declarations.get(key))
-                        .map_or(0, |declaration| declaration.max_response_bytes as u64),
+                    result_reservation: result_allowance,
                     policy,
                     state: JobState::Queued,
                     result_disposition: ResultDisposition::Unspecified,
@@ -2630,7 +2620,7 @@ impl JobRuntime {
                 job.class,
                 job.declaration.clone(),
                 job.result_reservation,
-                job.policy.values.result_payload_mib.saturating_mul(MIB),
+                result_allowance(&job.declaration, job.policy.values.result_payload_mib),
                 job.owner_key.window_id.clone(),
                 job.source.clone(),
                 Duration::from_secs(job.policy.values.unclaimed_result_seconds),
@@ -3658,6 +3648,13 @@ fn claim_staged_input(
     })
 }
 
+/// The result payload one Job reserves and may return. An operation declares
+/// its fixed ceiling; the Job's frozen `resultPayloadMib` narrows it but never
+/// refuses it (ADR-0142).
+fn result_allowance(declaration: &OperationDeclarationV1, result_payload_mib: u64) -> u64 {
+    u64::from(declaration.max_response_bytes).min(result_payload_mib.saturating_mul(MIB))
+}
+
 fn validate_job_policy(policy: Option<&JobPolicySnapshot>) -> Result<AcceptedJobPolicy, Status> {
     let policy = policy.ok_or_else(|| Status::invalid_argument("Job policy is required"))?;
     let revision = required_id(&policy.settings_revision, "settings revision")?;
@@ -3737,12 +3734,10 @@ fn take_execution_locked(
                 rows: job.policy.values.result_rows,
                 batch_summaries: job.policy.values.result_batch_summaries,
                 cell_characters: job.policy.values.result_cell_characters,
-                payload_bytes: job
-                    .policy
-                    .values
-                    .result_payload_mib
-                    .checked_mul(MIB)
-                    .ok_or_else(|| Status::invalid_argument("result payload policy overflows"))?,
+                payload_bytes: result_allowance(
+                    &job.declaration,
+                    job.policy.values.result_payload_mib,
+                ),
             },
             read_policy: AdapterReadPolicy {
                 session_retained_mib: job.policy.values.open_read.session_retained_mib,
@@ -4051,6 +4046,7 @@ mod tests {
         released: AtomicBool,
         ignore_cancel: AtomicBool,
         executions: AtomicUsize,
+        last_result_payload_bytes: AtomicU64,
         released_sessions: Mutex<Vec<String>>,
         revoked_revisions: Mutex<Vec<String>>,
         cleanup_delay_millis: AtomicUsize,
@@ -4062,6 +4058,7 @@ mod tests {
                 released: AtomicBool::new(false),
                 ignore_cancel: AtomicBool::new(false),
                 executions: AtomicUsize::new(0),
+                last_result_payload_bytes: AtomicU64::new(0),
                 released_sessions: Mutex::new(Vec::new()),
                 revoked_revisions: Mutex::new(Vec::new()),
                 cleanup_delay_millis: AtomicUsize::new(0),
@@ -4080,6 +4077,8 @@ mod tests {
             context: JobExecutionContext,
         ) -> Result<AdapterResult, AdapterFailure> {
             self.executions.fetch_add(1, Ordering::Relaxed);
+            self.last_result_payload_bytes
+                .store(job.result_policy.payload_bytes, Ordering::Release);
             context.report_progress("running", 1, Some(2));
             if matches!(
                 job.private_request.as_slice(),
@@ -4635,6 +4634,61 @@ mod tests {
                 Some(expected_code)
             );
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_job_policy_narrows_a_larger_declared_result_maximum() {
+        let adapter = TestAdapter::new();
+        let (runtime, _, catalog) = runtime(JobRuntimePolicy::default(), Arc::clone(&adapter));
+        let session_id = open_session(&runtime, &catalog, 1, "window-1").await;
+        // Every lifecycle operation declares 2 MiB; these Jobs' policy allows 1 MiB.
+        let narrow = |mut submit: SubmitJobRequest| {
+            let settings = WorkerJobSettingsV1 {
+                result_payload_mib: 1,
+                ..WorkerJobSettingsV1::default()
+            };
+            submit.policy.as_mut().unwrap().values =
+                prisena_format_plugin_contract::encode_worker_job_policy_v1(
+                    settings.job_policy(WorkerOpenReadPolicyV1::default()),
+                );
+            submit.submission.as_mut().unwrap().envelope_sha256 =
+                submission_envelope_sha256(&submit);
+            submit
+        };
+
+        let query = runtime
+            .submit(narrow(request(
+                &catalog,
+                2,
+                "lifecycle.query",
+                owner(OwnerKind::Session, "window-1", &session_id),
+                Some(&session_id),
+                b"echo",
+            )))
+            .unwrap();
+        let query = job_id(&query);
+        // The adapter and its Run envelope both see the narrowed allowance.
+        wait_for_state(&runtime, &query, JobState::Succeeded).await;
+        assert_eq!(
+            adapter.last_result_payload_bytes.load(Ordering::Acquire),
+            MIB
+        );
+
+        let open = runtime
+            .submit(narrow(request(
+                &catalog,
+                3,
+                "lifecycle.open",
+                owner(OwnerKind::Open, "window-2", "open-2"),
+                None,
+                b"block",
+            )))
+            .unwrap();
+        let open = job_id(&open);
+        wait_for_state(&runtime, &open, JobState::Running).await;
+        assert_eq!(runtime.lock().unwrap().jobs[&open].result_reservation, MIB);
+        adapter.release();
+        wait_for_state(&runtime, &open, JobState::Succeeded).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
