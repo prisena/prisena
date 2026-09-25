@@ -92,6 +92,7 @@ function twoProviders(failedGroup?: string, changedEpoch?: string) {
 
 function queryPayload(runId: string) {
   return { schemaVersion: "prisena-datafusion-query-result-v1", runId, sql: "select 1",
+    targetRevision: "mtime·1",
     output: { execution: { planEvidence: null, columns: [{ name: "one", type: "Int64", typeFamily: "integer" }],
       rows: [[1]], totalRows: 1, totalBatches: 1, batches: [] } } };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mockOverview, mockPaimonOverview, mockQueryResult } from "../src/mockData";
+import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type { InspectorActions, PaimonAccountPageRequest, PluginRunSnapshot } from "../src/types";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
@@ -33,10 +34,7 @@ const inspectorActions: InspectorActions = {
 describe("Workspace Pane binding projector", () => {
   test("keeps a private Run and Latest Run opaque in the Workbench projection", () => {
     const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
-    const run: PluginRunSnapshot = { kind: "plugin", providerId,
-      runId: "run-private", status: "completed", durationMs: 3,
-      sql: "SELECT 7", targetBinding: null,
-      privateResult: { answer: 7 }, offeredRunPageKeys: ["summary"] };
+    const run: PluginRunSnapshot = mockParquetPluginRun("run-private");
     const state = [
       { type: "session/opened" as const, placement: "current" as const,
         session: { overview: { ...mockOverview, sessionId: "session-private",

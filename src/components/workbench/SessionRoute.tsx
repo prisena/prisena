@@ -51,6 +51,17 @@ import { formatCallabilityMessageKey } from "./workerAvailabilityCopy";
 import { useWorkerAvailabilityPanel } from "./workerAvailabilityPanel";
 import { sessionPresentationResetKey, WorkbenchSurfaceBoundary } from "./WorkbenchSurfaceBoundary";
 
+/**
+ * A lost Session admits no source-reading route. An immutable Run needs no
+ * live Worker, so its Tab may still move between its own retained pages.
+ */
+export function lostSessionAllowsRoute(
+  tabKind: InspectionSessionBinding["tab"]["kind"],
+  route: InspectionRoute,
+): boolean {
+  return tabKind === "run" && route.root === "run";
+}
+
 export const SessionRoute = memo(function SessionRoute({
   session,
 }: {
@@ -72,14 +83,17 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const formatCapabilities = session.producer
     ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
   const lost = session.tab.presentation.state === "lost";
+  // Only File evidence becomes inert; a Run Tab stays readable as delivered.
+  const lostFileEvidence = lost && session.tab.kind === "file";
   const fileRenderKey = session.tab.kind === "file" && session.data.targetKind === "parquetFile"
     ? session.tab.sessionId : undefined;
   useLayoutEffect(() => fileRenderKey
     ? pluginRenderPerformance.committed(fileRenderKey) : undefined, [fileRenderKey]);
   const onNavigate = useCallback((route: InspectionRoute) => {
     // A lost Session keeps its last delivered evidence but no route action:
-    // Reopen is the only way forward (ADR-0145).
-    if (lost) return;
+    // Reopen is the only way forward (ADR-0145). A delivered Run is the
+    // exception: moving between its own retained pages reads no source.
+    if (lost && !lostSessionAllowsRoute(session.tab.kind, route)) return;
     if (
       route.root === "file"
       && !formatFileRouteIsRequestable(formatCapabilities, route.file)
@@ -94,6 +108,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     formatCapabilities,
     lost,
     session.data.targetKind,
+    session.tab.kind,
     session.tab.tabId,
     workspaceActions,
   ]);
@@ -124,8 +139,8 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
         * than printing it as an address. */}
       {lost && session.tab.kind === "file" && <LostSessionBanner session={session} />}
       <div
-        className={lost ? "session-lost__evidence" : undefined}
-        aria-disabled={lost || undefined}
+        className={lostFileEvidence ? "session-lost__evidence" : undefined}
+        aria-disabled={lostFileEvidence || undefined}
       >
       <RevisionLinkScope onOpen={openRevision}>
         <SessionRouteView
