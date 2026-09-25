@@ -1,7 +1,10 @@
 //! Real compiled Parquet packages, separate from the synthetic protocol peers.
-//! Prepare either two-plugin development config, then explicitly run this
-//! ignored test with PRISENA_PLUGIN_TEST_ROOT naming its platform root and
-//! PRISENA_PLUGIN_TEST_B set to parquet-basic or parquet-verifier.
+//! Prepare a two-plugin development config, then explicitly run this ignored
+//! test with PRISENA_PLUGIN_TEST_ROOT naming its platform root and
+//! PRISENA_PLUGIN_TEST_B naming the second plugin. The same conformance runs
+//! against any second plugin: expectations follow the capabilities its
+//! package actually advertises, and only a plugin that declares the
+//! non-shipping verifier controls receives the deterministic hold/fail checks.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -40,11 +43,12 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     let root = std::env::var_os("PRISENA_PLUGIN_TEST_ROOT").expect("prepared platform root");
     let b_plugin =
         std::env::var("PRISENA_PLUGIN_TEST_B").unwrap_or_else(|_| "parquet-basic".into());
-    let b_provider = match b_plugin.as_str() {
-        "parquet-basic" => "prisena.plugin.parquet-basic.v1",
-        "parquet-verifier" => "prisena.plugin.parquet-verifier.v1",
-        _ => panic!("unknown verification plugin"),
-    };
+    assert_ne!(
+        b_plugin, "parquet",
+        "B must be a second, independent plugin"
+    );
+    let b_provider = format!("prisena.plugin.{b_plugin}.v1");
+    let b_controls = b_plugin == VERIFIER_PLUGIN;
     let platform = PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
@@ -70,16 +74,30 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
         .unwrap();
     let b = harness
         .supervisor
-        .resolve_operation_for_provider(b_provider, "parquet.open.v1")
+        .resolve_operation_for_provider(&b_provider, "parquet.open.v1")
         .unwrap();
+    // Optional capabilities come from B's own package, never from A's.
     let b_query = harness
         .supervisor
-        .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1");
-    assert_eq!(b_query.is_ok(), b_plugin == "parquet-verifier");
+        .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1")
+        .is_ok();
     let b_generate = harness
         .supervisor
         .resolve_operation_for_provider(b.worker_group_id(), "parquet.generate.v1");
-    assert_eq!(b_generate.is_ok(), b_plugin == "parquet-verifier");
+    assert!(
+        !b_controls || (b_query && b_generate.is_ok()),
+        "the verifier declares Query and Generate"
+    );
+    for (function, operation) in [
+        ("parquet.schema", "parquet.schema.v1"),
+        ("parquet.preview", "parquet.preview.v1"),
+    ] {
+        let declared = harness
+            .supervisor
+            .resolve_operation_for_provider(b.worker_group_id(), operation)
+            .is_ok();
+        eprintln!("B {function}: {declared}");
+    }
     let a_generate = harness
         .supervisor
         .resolve_operation_for_provider(a.worker_group_id(), "parquet.generate.v1")
@@ -163,10 +181,8 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     }
     let session_b = open(&window_b, &b, "open-b");
     assert_eq!(session_b.worker.worker_group_id, b.worker_group_id());
-    if b_plugin == "parquet-verifier" {
-        query_verifier(&window_b, &session_b, "6000");
-        cancel_query_race(&window_b, &session_b);
-        query_verifier(&window_b, &session_b, "6000");
+    if b_query {
+        query_count(&window_b, &session_b, "6000");
         assert!(
             window_b
                 .submit_session_query(
@@ -178,16 +194,52 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
                 .is_err(),
             "B cannot query A's Session"
         );
+    } else {
+        assert!(
+            window_b
+                .submit_session_query(
+                    "parquet.query",
+                    &session_b.session_handle,
+                    payload(br#"{"sql":"select count(*) from data"}"#),
+                    job_policy(&window_b),
+                )
+                .is_err(),
+            "a Query-less plugin accepts no Query"
+        );
     }
-    generate_and_read_back(
-        &window_b,
-        &a_generate,
-        &b,
-        "a",
-        b_plugin == "parquet-verifier",
-    );
+    if b_controls {
+        // B provably runs while A executes a complete Query; then the exact
+        // cancel and failure land only on B's Jobs.
+        let held = submit_query(
+            &window_b,
+            &session_b,
+            br#"{"sql":"/* prisena-verifier:hold */ select count(*) from data"}"#,
+        );
+        wait_for_phase(&window_b, &held, "verifierHold");
+        query_count(&window_peer, &session_peer, "6000");
+        assert_eq!(job_state(&window_b, &held), JobState::Running);
+        assert!(matches!(
+            window_b.cancel_job(&held).unwrap(),
+            AckDisposition::Fenced | AckDisposition::Accepted
+        ));
+        assert_eq!(settle(&window_b, &held).0, JobState::Canceled);
+        let failed = submit_query(
+            &window_b,
+            &session_b,
+            br#"{"sql":"/* prisena-verifier:fail */ select 1"}"#,
+        );
+        let (state, failure) = settle(&window_b, &failed);
+        assert_eq!(state, JobState::Failed);
+        assert_eq!(failure.as_deref(), Some("verifierInjectedFailure"));
+        query_count(&window_b, &session_b, "6000");
+        query_count(&window_peer, &session_peer, "6000");
+    } else if b_query {
+        cancel_query_race(&window_b, &session_b);
+        query_count(&window_b, &session_b, "6000");
+    }
+    generate_and_read_back(&window_b, &a_generate, &b, "a", b_query);
     if let Ok(b_generate) = b_generate {
-        generate_and_read_back(&window_b, &b_generate, &b, "b", true);
+        generate_and_read_back(&window_b, &b_generate, &b, "b", b_query);
     }
     assert!(
         window_b
@@ -232,8 +284,8 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
             .epoch_reference,
         ready_b.epoch_reference
     );
-    if b_plugin == "parquet-verifier" {
-        query_verifier(&window_b, &session_b, "6000");
+    if b_query {
+        query_count(&window_b, &session_b, "6000");
     }
     assert!(
         window_peer
@@ -293,6 +345,68 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     assert_eq!(after_retry.len(), 2);
     assert!(after_retry.contains(&pid_b));
     assert!(!after_retry.contains(&pid_a));
+
+    // B fails independently as well: A's new epoch keeps serving, B's old
+    // Session is not reused, and only an explicit retry and Open restart B.
+    let pid_a_restarted = *after_retry.iter().find(|pid| **pid != pid_b).unwrap();
+    assert_eq!(unsafe { libc::kill(pid_b, libc::SIGKILL) }, 0);
+    let failed = wait_directory(&harness.supervisor, |directory| {
+        directory.workers.iter().any(|entry| {
+            entry.verified_worker_group_id.as_deref() == Some(b.worker_group_id())
+                && entry.status == WorkerAvailabilityStatusV1::Failed
+                && entry.recovery == WorkerRecoveryStateV1::Retryable
+        })
+    });
+    assert!(restarted.connection.is_live());
+    let a_after_b_loss = open(&window_peer, &a, "open-a-after-b-loss");
+    assert_eq!(
+        a_after_b_loss.worker.epoch_reference,
+        restarted.epoch_reference
+    );
+    query_count(&window_peer, &a_after_b_loss, "6000");
+    if b_query {
+        assert!(
+            query_refused(&window_b, &session_b),
+            "B's lost Session must not serve a Query"
+        );
+    }
+    assert!(
+        harness
+            .supervisor
+            .begin_validated_operation_request(&b, "no-auto-replay-b")
+            .is_err()
+    );
+    let failed_b = failed
+        .workers
+        .iter()
+        .find(|entry| entry.verified_worker_group_id.as_deref() == Some(b.worker_group_id()))
+        .unwrap();
+    harness
+        .supervisor
+        .retry_failed_entry(
+            &failed_b.entry_reference,
+            failed_b.state_revision.parse().unwrap(),
+        )
+        .unwrap();
+    let retry_b = harness
+        .supervisor
+        .begin_validated_operation_request(&b, window_b.window_id())
+        .unwrap();
+    let restarted_b = harness.supervisor.wait_for_request(&retry_b).unwrap();
+    register(&registry, &restarted_b);
+    assert_ne!(restarted_b.epoch_reference, ready_b.epoch_reference);
+    let reopened_b = open(&window_b, &b, "explicit-open-b-after-retry");
+    assert_eq!(
+        reopened_b.worker.epoch_reference,
+        restarted_b.epoch_reference
+    );
+    if b_query {
+        query_count(&window_b, &reopened_b, "6000");
+    }
+    let after_b_retry = worker_pids();
+    assert_eq!(after_b_retry.len(), 2);
+    assert!(after_b_retry.contains(&pid_a_restarted));
+    assert!(!after_b_retry.contains(&pid_b));
     harness.process.shutdown();
     harness.supervisor.shutdown();
     assert!(
@@ -390,7 +504,9 @@ fn finish_open(
             );
             assert!(result["overview"].get("rowCount").is_none());
         }
-        _ => panic!("unknown package producer"),
+        // Another plugin's Open result is private; every Open still names
+        // the Revision its Session binds.
+        _ => assert!(result["overview"]["sourceRevision"].is_string()),
     }
     window
         .accept_decoded_result(job_id, receipt)
@@ -412,40 +528,122 @@ fn job_policy(window: &Workbench) -> FrozenHostJobPolicy {
     .unwrap()
 }
 
-fn query_verifier(window: &Workbench, session: &HostSessionAttachment, expected_count: &str) {
-    let submitted = window
+const VERIFIER_PLUGIN: &str = "parquet-verifier";
+
+fn submit_query(window: &Workbench, session: &HostSessionAttachment, request: &[u8]) -> String {
+    window
         .submit_session_query(
             "parquet.query",
             &session.session_handle,
-            payload(br#"{"sql":"select count(*) as total from data"}"#),
+            payload(request),
             job_policy(window),
         )
-        .unwrap();
-    let job_id = submitted.job_id.unwrap();
+        .unwrap()
+        .job_id
+        .unwrap()
+}
+
+fn job_state(window: &Workbench, job_id: &str) -> JobState {
+    JobState::try_from(window.poll_job(job_id).unwrap().unwrap().state).unwrap()
+}
+
+/// Waits for a terminal state and returns it with any safe failure code.
+fn settle(window: &Workbench, job_id: &str) -> (JobState, Option<String>) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let snapshot = window.poll_job(job_id).unwrap().unwrap();
+        let state = JobState::try_from(snapshot.state).unwrap();
+        if matches!(
+            state,
+            JobState::Succeeded | JobState::Failed | JobState::Canceled
+        ) {
+            return (state, snapshot.failure.and_then(|failure| failure.code));
+        }
+        assert!(Instant::now() < deadline, "Job did not settle");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A deterministic phase acknowledgement, never a sleep, proves a running Job.
+fn wait_for_phase(window: &Workbench, job_id: &str, phase: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let snapshot = window.poll_job(job_id).unwrap().unwrap();
+        if snapshot
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.phase.as_deref())
+            == Some(phase)
+        {
+            assert_eq!(
+                JobState::try_from(snapshot.state).unwrap(),
+                JobState::Running
+            );
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Job never acknowledged {phase}: {:?}",
+            snapshot.failure
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn query_refused(window: &Workbench, session: &HostSessionAttachment) -> bool {
+    let Ok(submitted) = window.submit_session_query(
+        "parquet.query",
+        &session.session_handle,
+        payload(br#"{"sql":"select count(*) as total from data"}"#),
+        job_policy(window),
+    ) else {
+        return true;
+    };
+    let Some(job_id) = submitted.job_id else {
+        return true;
+    };
+    settle(window, &job_id).0 != JobState::Succeeded
+}
+
+/// One complete Query; the common envelope is checked for every plugin and
+/// the private value only for result profiles this harness knows.
+fn query_count(window: &Workbench, session: &HostSessionAttachment, expected_count: &str) {
+    let job_id = submit_query(
+        window,
+        session,
+        br#"{"sql":"select count(*) as total from data"}"#,
+    );
     let deadline = Instant::now() + Duration::from_secs(30);
     let receipt = loop {
         let snapshot = window.poll_job(&job_id).unwrap().unwrap();
         match JobState::try_from(snapshot.state).unwrap() {
             JobState::Succeeded => break snapshot.result.unwrap(),
             JobState::Failed | JobState::Canceled => {
-                panic!("Verifier Query failed: {:?}", snapshot.failure)
+                panic!("Query failed: {:?}", snapshot.failure)
             }
             _ => {
-                assert!(Instant::now() < deadline, "Verifier Query timed out");
+                assert!(Instant::now() < deadline, "Query timed out");
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
     };
-    assert!(receipt.query_run_envelope_json.is_some());
+    let envelope: serde_json::Value =
+        serde_json::from_slice(receipt.query_run_envelope_json.as_deref().unwrap()).unwrap();
+    assert_eq!(envelope["resultCoverage"]["totalRows"], 1);
+    assert_eq!(envelope["resultCoverage"]["completeExecution"], true);
     let result = window.fetch_result(&job_id).unwrap().unwrap();
     let private: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
-    assert_eq!(
-        private["schemaVersion"],
-        "prisena-parquet-verifier-query-result-v1"
-    );
-    assert_eq!(private["result"]["total"], 1);
-    assert_eq!(private["result"]["cells"][0][0], expected_count);
-    assert!(private.get("output").is_none());
+    match private["schemaVersion"].as_str() {
+        Some("prisena-parquet-verifier-query-result-v1") => {
+            assert_eq!(private["result"]["total"], 1);
+            assert_eq!(private["result"]["cells"][0][0], expected_count);
+            assert!(private.get("output").is_none());
+        }
+        Some("prisena-datafusion-query-result-v1") => {
+            assert_eq!(private["output"]["execution"]["rows"][0][0], expected_count);
+        }
+        other => eprintln!("private Query profile {other:?} is checked by its own plugin"),
+    }
     window.accept_decoded_result(&job_id, receipt).unwrap();
 }
 
@@ -491,7 +689,7 @@ fn generate_and_read_back(
     generator: &ValidatedOperationSelection,
     opener: &ValidatedOperationSelection,
     suffix: &str,
-    verifier_query: bool,
+    opener_queries: bool,
 ) {
     let parent = tempfile::tempdir().unwrap();
     let directory = window
@@ -526,11 +724,15 @@ fn generate_and_read_back(
     };
     let fetched = window.fetch_result(&job_id).unwrap().unwrap();
     let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
-    if suffix == "b" {
-        assert_eq!(
-            private["schemaVersion"],
-            "prisena-parquet-verifier-generation-result-v1"
-        );
+    let expected_schema = match generator.worker_group_id() {
+        "prisena.plugin.parquet.v1" => Some("prisena-parquet-generation-result-v1"),
+        "prisena.plugin.parquet-verifier.v1" => {
+            Some("prisena-parquet-verifier-generation-result-v1")
+        }
+        _ => None,
+    };
+    if let Some(expected) = expected_schema {
+        assert_eq!(private["schemaVersion"], expected);
     }
     let published = window
         .accept_decoded_result(&job_id, reference)
@@ -560,8 +762,8 @@ fn generate_and_read_back(
         )
         .unwrap();
     let opened = finish_open(window, opener, &submitted.job_id.unwrap());
-    if verifier_query {
-        query_verifier(window, &opened, "5");
+    if opener_queries {
+        query_count(window, &opened, "5");
     }
 }
 

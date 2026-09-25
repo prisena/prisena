@@ -21,6 +21,9 @@ mod query_engine;
     feature = "format-delta",
     feature = "format-hudi"
 ))]
+// A local-only non-shipping Parquet plugin package compiles this shared
+// remote glue without calling it.
+#[cfg_attr(prisena_plugin_selected, allow(dead_code))]
 mod remote_store;
 #[cfg(any(
     feature = "format-parquet",
@@ -70,6 +73,9 @@ mod plugin_factories;
 #[cfg(all(feature = "format-parquet", not(prisena_plugin_selected)))]
 use plugin_factories::primary_parquet as parquet_adapter;
 #[cfg(feature = "format-parquet")]
+mod parquet_plugin_support;
+#[cfg(feature = "format-parquet")]
+#[cfg_attr(prisena_plugin_selected, allow(dead_code))]
 mod parquet_source;
 
 #[cfg(feature = "lifecycle-test-adapter")]
@@ -887,20 +893,7 @@ pub fn parquet_basic_adapter_runtime_for_tests(
     ),
     NativeWorkerError,
 > {
-    let compiled = CompiledFormatSet::current();
-    let admission = Arc::new(SessionAdmission::default());
-    let assembly = assemble_worker(
-        platform,
-        CatalogMode::AdapterTest,
-        &compiled,
-        vec![Arc::new(parquet_adapter::ParquetBasicAdapter::new(
-            admission,
-        ))],
-    )?;
-    Ok((
-        assembly.catalog().operation_catalog().clone(),
-        assembly.runtime_adapter(),
-    ))
+    compiled_plugin_runtime_for_tests(platform, "parquet-basic")
 }
 
 /// Exercises the separately selected verifier's minimum Open and private Query profiles.
@@ -916,20 +909,33 @@ pub fn parquet_verifier_adapter_runtime_for_tests(
     ),
     NativeWorkerError,
 > {
+    compiled_plugin_runtime_for_tests(platform, "parquet-verifier")
+}
+
+/// One compiled Parquet plugin, built only through its generated factory and
+/// Function selection, never by naming its adapter type here.
+#[cfg(feature = "format-parquet")]
+#[cfg(not(prisena_plugin_selected))]
+fn compiled_plugin_runtime_for_tests(
+    platform: &PlatformIdentity,
+    plugin_id: &str,
+) -> Result<
+    (
+        prisena_format_plugin_contract::OperationCatalogV1,
+        Arc<dyn prisena_format_worker_runtime::FormatWorkerAdapter>,
+    ),
+    NativeWorkerError,
+> {
     let mut compiled = CompiledFormatSet::current();
     compiled.select_plugin_functions(
         catalog::FormatId::Parquet,
-        plugin_factories::functions("parquet-verifier").expect("verifier factory"),
+        plugin_factories::functions(plugin_id)
+            .ok_or_else(|| NativeWorkerError::new("unknownCompiledPlugin", plugin_id))?,
     );
     let admission = Arc::new(SessionAdmission::default());
-    let assembly = assemble_worker(
-        platform,
-        CatalogMode::AdapterTest,
-        &compiled,
-        vec![Arc::new(parquet_adapter::ParquetVerifierAdapter::new(
-            admission,
-        ))],
-    )?;
+    let adapter = plugin_factories::create(plugin_id, admission)
+        .ok_or_else(|| NativeWorkerError::new("unknownCompiledPlugin", plugin_id))?;
+    let assembly = assemble_worker(platform, CatalogMode::AdapterTest, &compiled, vec![adapter])?;
     Ok((
         assembly.catalog().operation_catalog().clone(),
         assembly.runtime_adapter(),

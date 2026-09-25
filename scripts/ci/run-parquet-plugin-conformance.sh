@@ -17,7 +17,8 @@ configs=(
 plugins=(parquet-basic parquet-verifier)
 package_root="$repo_root/.scratch/format-build/staging/active/format-plugins/$platform"
 
-bun test tests/parquet-verifier.test.tsx tests/plugin-capabilities.test.ts tests/provider-routing.test.ts
+bun test tests/parquet-verifier.test.tsx tests/plugin-capabilities.test.ts tests/provider-routing.test.ts \
+  tests/plugin-run-admission.test.tsx
 cargo test --locked -p prisena-default-worker --no-default-features \
   --features format-parquet,query,generate-parquet --test parquet_worker
 

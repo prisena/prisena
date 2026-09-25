@@ -37,6 +37,7 @@ function write(relative, content) {
 function renamedProbe(source) {
   return source
     .replaceAll('parquet-basic', 'parquet-probe')
+    .replaceAll('parquet.basic', 'parquet.probe')
     .replaceAll('ParquetBasic', 'ParquetProbe')
     .replaceAll('parquetBasic', 'parquetProbe')
     .replaceAll('PARQUET_BASIC', 'PARQUET_PROBE')
@@ -49,17 +50,22 @@ function addProbe() {
   source.id = 'parquet-probe';
   source.native.workerGroupId = 'prisena.plugin.parquet-probe.v1';
   source.open.order = 91;
+  source.native.adapter = {
+    entry: 'crates/prisena-default-worker/src/parquet_probe_adapter.rs',
+    factory: 'ParquetProbeAdapter',
+  };
   source.frontend = { entry: 'src/formats/frontend/parquetProbe.ts', moduleExport: 'parquetProbeFrontendModule' };
   source.frontendCapabilities = { entry: 'src/formats/frontend/parquetProbeCapabilities.ts', moduleExport: 'parquetProbeCapabilities' };
   write('plugins/formats/parquet-probe/plugin.json', `${JSON.stringify(source, null, 2)}\n`);
-  // The probe copies the Open-only plugin's own modules; it never aliases the
-  // default frontend, so the import gate needs no allowance for it.
+  // The probe copies the independent Open-only plugin's own frontend and
+  // native adapter; it aliases no default module, so neither the import gate
+  // nor the native build needs an allowance for it.
   write('src/formats/frontend/parquetProbe.ts', renamedProbe(readFileSync(
     join(checkout, 'src/formats/frontend/parquetBasic.ts'), 'utf8')));
   write('src/formats/frontend/parquetProbeCapabilities.ts', renamedProbe(readFileSync(
-    join(checkout, 'src/formats/frontend/parquetBasicCapabilities.ts'), 'utf8'))
-    // Its native factory still publishes the Open-only result profile.
-    .replaceAll('prisena-parquet-probe-open-result-v1', 'prisena-parquet-basic-open-result-v1'));
+    join(checkout, 'src/formats/frontend/parquetBasicCapabilities.ts'), 'utf8')));
+  write('crates/prisena-default-worker/src/parquet_probe_adapter.rs', renamedProbe(readFileSync(
+    join(checkout, 'crates/prisena-default-worker/src/parquet_basic_adapter.rs'), 'utf8')));
   write('src/components/parquet-probe/ParquetProbeOpenLoadingStatus.tsx', `import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
 import { Spinner } from "../primitives/Spinner";
 import "./parquet-probe-loading.css";
@@ -106,6 +112,7 @@ const probeFiles = [
   'src/formats/frontend/parquetProbe.ts',
   'src/formats/frontend/parquetProbeCapabilities.ts',
   'src/components/parquet-probe',
+  'crates/prisena-default-worker/src/parquet_probe_adapter.rs',
   'build-configs/parquet-extension-probe.json',
 ];
 const generatedFiles = new Set([
@@ -132,6 +139,10 @@ try {
   const factories = readFileSync(join(checkout,
     'crates/prisena-default-worker/src/plugin_factories.generated.rs'), 'utf8');
   assert(factories.includes('prisena.plugin.parquet-probe.v1'), 'native factory omitted the new process');
+  assert(factories.includes('#[path = "parquet_probe_adapter.rs"]')
+    && factories.includes('ParquetProbeAdapter::new'), 'native factory did not compile the probe adapter');
+  assert(!/prisena_plugin = "parquet-probe"[^\n]*\n[^\n]*parquet_adapter\.rs/.test(factories),
+    'probe package would compile the default adapter');
   const compiled = JSON.parse(readFileSync(join(checkout,
     'crates/prisena-format-plugin-host/src/compiled_plugins.generated.json')));
   assert(compiled.some(plugin => plugin.pluginId === 'parquet-probe'), 'native compiled inventory omitted the plugin');

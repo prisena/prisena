@@ -1112,6 +1112,9 @@ mod tests {
     #[test]
     fn open_only_source_generates_typed_capabilities_and_a_false_writer_constant() {
         let mut manifests = load_plugin_source_manifests(&repository_root()).unwrap();
+        // Only the default Parquet source is under test; another complete
+        // plugin may still declare its own writer contribution.
+        manifests.retain(|manifest| !manifest.is_complete_plugin() || manifest.id == "parquet");
         let parquet = manifests
             .iter_mut()
             .find(|manifest| manifest.id == "parquet")
@@ -1331,7 +1334,15 @@ mod tests {
                 .filter(|manifest| manifest.generator.is_some())
                 .map(|manifest| manifest.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["avro", "csv", "delta", "iceberg", "paimon", "parquet"])
+            BTreeSet::from([
+                "avro",
+                "csv",
+                "delta",
+                "iceberg",
+                "paimon",
+                "parquet",
+                "parquet-verifier",
+            ])
         );
     }
 

@@ -25,16 +25,37 @@ the non-shipping `parquet-basic` Open-only verification contribution. Its
 frontend is an independent minimum-Open model: its own File routes, state,
 navigation and loading status in `src/components/parquet-basic/`. The
 selected-bundle audit proves that model imports no default Parquet frontend
-module. Only Open is exposed. It is not a new supported format or an
-independently accepted renderer.
+module. Its native adapter, `parquet_basic_adapter.rs`, validates one local
+standalone file through the public leaf reader and retains only the published
+source identity and Revision. It keeps no structure arena and refuses remote
+sources and table members. Only Open is exposed. It is not a new supported
+format or an independently accepted renderer.
 
 `build-configs/parquet-verifier-development.json` selects the full plugin and
 the non-shipping `parquet-verifier` Open/Query/Generate contribution. The verifier has
 its own minimum Open schema, frontend state and routes, and private Summary/Rows
-result without Plans or Arrow. Its Worker package and process are distinct;
-its adapter owns local-file Sessions and uses the audited Parquet leaf reader,
-DataFusion and Parquet writer. The default product selection remains unchanged. This staged
-package is a P06 interface proof; the full native conformance gate is separate.
+result without Plans or Arrow. Its Worker package and process are distinct.
+Its adapter, `parquet_verifier_adapter.rs`, owns local-file Sessions and its
+request/result DTOs, and it uses the audited Parquet leaf reader, DataFusion
+and Parquet writer. Only this non-shipping plugin carries deterministic Query
+controls. A statement beginning `/* prisena-verifier:hold */` acknowledges the
+`verifierHold` phase and then waits for cancellation. One beginning
+`/* prisena-verifier:fail */` fails with `verifierInjectedFailure`. Neither
+reads the source or publishes a Run, and the default plugin treats both as
+ordinary SQL comments.
+
+Each Parquet plugin's native adapter is its own declared source file, compiled
+only into its own package. Plugin-neutral Worker glue lives in
+`parquet_plugin_support.rs`:
+
+- the Job-bound capture control for the leaf reader;
+- frozen Open-budget validation;
+- bounded payload encoding;
+- source-failure mapping;
+- generation progress;
+- catalog builders for the host-owned Parquet Function schemas.
+
+The default product selection remains unchanged.
 
 The explicit conformance lane checks the private frontend interface and native
 Parquet Worker, then runs both A+Open-only and A+verifier packages, rehashing
@@ -44,15 +65,27 @@ each prepared tree before starting its test-owned Workers:
 bun run plugin-conformance
 ```
 
-The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. It
-opens the tracked 6,000-row fixture under distinct Window owners, observes
-different PIDs/process groups, and checks Open-only versus verifier Query and
-Generate capabilities. A generates a new Parquet output in a test-owned temporary
-tree; B opens it, and verifier B also queries its five rows and separately
-generates, opens and queries its own output. The test kills only its
-own A process, confirms B still serves, retries A without replay and verifies
-complete process reaping. It does not substitute for WKWebView interaction,
-performance or release acceptance.
+The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. The
+same package conformance runs for any second plugin B. Its expectations follow
+the capabilities B's own package advertises.
+
+- **Isolation:** it opens the tracked 6,000-row fixture under distinct Window
+  owners and observes different PIDs and process groups.
+- **Refusals:** B cannot query A's Session. A Query-less B accepts no Query.
+- **Deterministic concurrency:** when B is the verifier, a held B Query is
+  observed running while A completes a full Query. The exact cancel ends only
+  that Job. The injected failure fails only its own Job, and both Sessions keep
+  serving.
+- **Generation:** A generates a new Parquet output in a test-owned temporary
+  tree. B opens it, and a Query-capable B also queries its five rows. A B that
+  declares Generate separately generates, opens and queries its own output.
+- **Crash and recovery:** the test kills its own A process, confirms B still
+  serves, and retries A without replay. It then kills B and confirms A's new
+  epoch serves, B's lost Session serves no Query, and B restarts only through
+  an explicit retry and Open. Every process is reaped.
+
+It does not substitute for WKWebView interaction, performance or release
+acceptance.
 The final prepared profile selects the full Parquet reader with Preview but no
 public Query or Generate; its operation catalog and replacement of unselected
 packages are checked. Together with the Open-only, verifier and full profiles,
