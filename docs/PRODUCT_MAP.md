@@ -42,10 +42,20 @@ Tool capability, Quick Access route labels, Query draft, bounded full-Outline
 and independently selected Generator options are module-owned. No complete
 extension or native acceptance claim follows from this foundation.
 
-The first implementation milestone is the complete Parquet frontend module.
-Architectural completion additionally requires different format structures,
-private table children, all existing development variants and an unknown-format
-insertion/removal test. Parquet remains the default supported product format.
+The first implementation milestone, complete Parquet plugins, landed under
+[map #422](https://github.com/prisena/prisena/issues/422). It includes
+plugin-owned File, Session, Tab and Run models, and two independently
+implemented non-shipping Parquet plugins. Its final native matrix remains
+open under [#500](https://github.com/prisena/prisena/issues/500).
+
+Architectural completion additionally requires four further things:
+
+- different format structures;
+- private table children;
+- all existing development variants;
+- an unknown-format insertion/removal test.
+
+Parquet remains the default supported product format.
 
 ## Format Worker redirect
 

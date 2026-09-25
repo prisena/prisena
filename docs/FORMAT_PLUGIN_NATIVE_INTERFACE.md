@@ -1,5 +1,20 @@
 # Format Worker native interface
 
+> **Current Parquet plugin packages (map #422, 2026-09-25):** each selected
+> Parquet plugin compiles only its own adapter source into its own package and
+> process:
+>
+> - `parquet_adapter.rs` for the default plugin;
+> - `parquet_basic_adapter.rs` for the non-shipping Open-only plugin;
+> - `parquet_verifier_adapter.rs` for the non-shipping verifier.
+>
+> Plugin-neutral Worker glue lives in `parquet_plugin_support.rs`. Every
+> Parquet operation declares a 2 MiB maximum response. The Worker runtime
+> enforces that declaration ahead of `resultPayloadMib`, as filed in
+> [#498](https://github.com/prisena/prisena/issues/498). The checkpoints below
+> are dated history. Native acceptance remains open under P09
+> ([#500](https://github.com/prisena/prisena/issues/500)).
+
 > **Parquet process checkpoint (#404):** the application build now gives each
 > selected Parquet plugin its own immutable package identity and backend
 > process, compiled from the generated factory table. The existing Host owns

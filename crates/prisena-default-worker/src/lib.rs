@@ -1,14 +1,17 @@
-//! Prisena's single first-party Format Worker package.
+//! Prisena's first-party Format Worker crate.
 //!
-//! The public surface is deliberately one native-process entry point. Format
-//! adapters, their private schemas and their leaf-crate composition stay
-//! behind the common Worker runtime.
+//! Each staged Worker package compiles this crate with its own selection: one
+//! package per selected complete Parquet plugin, named by `PRISENA_PLUGIN_ID`,
+//! plus the aggregate development-format Worker. The public surface is
+//! deliberately one native-process entry point. Format adapters, their private
+//! schemas and their leaf-crate composition stay behind the common Worker
+//! runtime.
 
 mod adapter;
 mod catalog;
 mod process;
-// Production adapters connect this module during their ordered cutovers; the
-// current nonshipping lifecycle adapter is its first caller.
+// A package whose selected adapters run no Query, such as the Open-only
+// Parquet plugin, compiles this module unused.
 #[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
 mod query_engine;
 #[cfg(any(

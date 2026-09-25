@@ -25,48 +25,38 @@ source repository.
 
 ## Repository scope
 
-- **Parquet plugin process checkpoint (ADR-0151, #404):** V2 build selection
-  names complete Parquet Plugin Identities. V4 plans/receipts stage a separate
-  native package/process for each selected plugin, with generated factories
-  compiled by the orchestrator-owned `PRISENA_PLUGIN_ID` input. The default is
-  the full `parquet` plugin; `parquet-basic` is a non-shipping Open-only test
-  contribution selected only by its development configuration. V1 configs map
-  Parquet to the same-named plugin. Other formats keep their existing aggregate
-  development Worker. Read `docs/APPLICATION_BUILD_PLAN.md` for current commands
-  and real package acceptance; older single-Worker cutover statements below
-  remain baseline history. Parquet frontend ownership and focused native GUI
-  acceptance are recorded under #406/#410; quantitative release performance
-  and distribution gates remain separate.
+- **Parquet complete plugins (ADR-0151, ADR-0153, map #422):** read
+  `docs/FORMAT_PLUGIN_COMPOSITION.md` and
+  `docs/PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md` before changing any
+  of the following:
+  - plugin composition or Worker ownership;
+  - plugin frontend state or Run presentation;
+  - capability presentation or default selection.
 
-- **Parquet default-selection checkpoint (#405):** the schema-V5 application
-  settings document stores one whole-plugin default for new independent
-  Parquet Open/Generate. The host resolves that choice before picker/startup
-  work; existing Session, Run and accepted-Job bindings stay producer-scoped.
-  Settings presents selected plugins and their five capability groups, with
-  unavailable actions disabled and explained. Automated gates are recorded in
-  `docs/PARQUET_PLUGIN_REFACTOR.md`; focused native GUI acceptance is recorded
-  under #410, with quantitative release performance still outstanding.
+  Each selected Parquet plugin is a statically compiled frontend/backend pair,
+  with its own package, native adapter source and application-wide process.
+  `build-configs/default.json` selects the full `parquet` plugin. The
+  non-shipping `parquet-basic` (Open-only) and `parquet-verifier`
+  (Open/Query/Generate) plugins are independent implementations, selected only
+  by development configurations.
 
-- **Parquet frontend ownership checkpoint (#406):** complete Parquet plugins
-  select File, Preview, Run Result and Generate presentation, private Query
-  decoding, Session data/actions/reads and navigation through the producing
-  Plugin Identity. Workbench-owned Window/Tab/Job lifecycles and bounded shared
-  Parquet child-evidence state remain. Read `docs/FORMAT_PLUGIN_COMPOSITION.md`
-  for the exact implemented seam and #410 acceptance boundary.
+  Plugins receive Host-minted Session/Tab-scoped contexts and keep their
+  private File/Session/Tab state in Workbench-owned slots. Each Run is
+  published as a common envelope plus a private result that only its producer
+  renders. The schema-V5 settings store one whole-plugin default for new
+  independent Open/Generate; accepted Jobs, Sessions and Runs keep their
+  producer. Missing capabilities stay visible and explained.
 
-- **Accepted next Parquet plugin design:** read
-  `docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md`
-  and `docs/PARQUET_PLUGIN_REFACTOR.md` before changing plugin composition,
-  capability presentation, default selection, Worker ownership or Run rendering.
-  ADR-0151 selects statically compiled complete frontend/backend plugins with
-  distinct format/plugin identities, one application-wide process per plugin,
-  optional capabilities shown with explicit unavailable explanations, and frozen
-  existing Session/Run bindings. The Parquet runtime and focused native gate
-  are implemented; [the dated #410 report](docs/research/parquet-plugin-native-acceptance-20260923.md)
-  records performance limits. Scope is Parquet plus necessary shared interfaces;
-  preserve other formats' internal implementations. The older one-Worker
-  baseline below is historical. Resource limits
-  remain per plugin; do not add application-wide task concurrency limits.
+  Scope is Parquet plus shared interfaces. Development formats keep their
+  aggregate Worker. They, table-owned Parquet children and producer-less
+  Browser Mock/test Sessions keep named legacy adapters; the P09 cleanup
+  record in `docs/research/` says why. Resource limits and task concurrency
+  stay per plugin.
+
+  `bun run plugin-conformance` runs the real two-plugin package conformance
+  (`docs/APPLICATION_BUILD_PLAN.md`). P09 (#500) keeps the final native
+  WKWebView, performance and distribution matrix open. Present native
+  composition and performance acceptance as pending until it passes.
 - This directory is an independent Git repository under `~/Source`.
 - Run Git commands from this repository root. Before a commit, verify the root
   with `git rev-parse --show-toplevel`.
@@ -122,14 +112,12 @@ source repository.
   state, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`.
 - For new format contributions, frontend module ownership or generated
   registration, also read ADR-0150 and `docs/FORMAT_PLUGIN_COMPOSITION.md`.
-  Parquet's V2 source declaration and typed capability contributions now permit
+  Parquet's V2 source declaration and typed capability contributions permit
   multiple Plugin Identities and mandatory Open with optional metadata/data
   Preview, Query and Generate. Generated factories, frontend registration and
-  build-plan Function selection share those facts. Additional plugin process
-  packaging, defaults and complete private state/adapter migration remain the
-  staged ADR-0151 work in `docs/PARQUET_PLUGIN_REFACTOR.md`.
-  This is a partially implemented design: V1 Plugin Source Manifests generate
-  selection, frontend imports and Open presentation. All eight selected
+  build-plan Function selection share those facts. For the other seven
+  formats this is a partially implemented design: V1 Plugin Source Manifests
+  generate selection, frontend imports and Open presentation. All eight selected
   formats own File rendering, typed Session-data projection, navigation,
   full Outline and Breadcrumbs through their frontend module. Delta/Hudi own
   retained root/page/raw requests and member read plans, and use the common
@@ -138,12 +126,11 @@ source repository.
   All six Rust writers have generated, independently selected Generator option
   contributions. Shared typed state/actions and inactive Generator draft slots,
   remaining policy switches, native/Browser Mock adapters and private-child
-  composition still require migration. Thirteen selected-bundle profiles cover
-  default and development variants; they are not native acceptance.
-  Do not describe the complete extension interface or final composition proof
-  as implemented; V4 package receipts cover the process-selection slice only.
-  Preserve the existing native authority/lifetime contracts and
-  Parquet default while following its staged migration and acceptance gates.
+  composition still require migration for those formats. Eighteen
+  selected-bundle profiles cover default and development variants; they are
+  not native acceptance. Describe the unknown-format extension proof and the
+  final native composition proof as pending. Preserve the existing native
+  authority/lifetime contracts and the Parquet default.
 - For Application Build Plan/cache/receipt/staging work, read ADR-0144, ADR-0148, ADR-0149 and
   `docs/APPLICATION_BUILD_PLAN.md`.
   `docs/FORMAT_PLUGIN_BUILDS.md`, `docs/FORMAT_PLUGIN_MIGRATION.md` and
@@ -1239,8 +1226,8 @@ minimum `1080 x 700` window in both light and dark modes.
   `crates/prisena-default-worker/src/plugin_factories.generated.rs`.
   Change the declarations/contract, run `bun run format-plugins:write`, and
   commit all generated outputs together; `bun run format-plugins:check` fails
-  on drift. The complete page/state/I/O module migration remains pending under
-  ADR-0150.
+  on drift. The complete page/state/I/O module migration of the development
+  formats remains pending under ADR-0150.
 - `src/generated/semanticMarks.ts`, `src/generated/semanticMarks.css`,
   `design/icon-system/audit.json` and `design/icon-system/specimens.html` are
   tracked generated outputs of `scripts/semantic-marks/compile.ts`. Change the

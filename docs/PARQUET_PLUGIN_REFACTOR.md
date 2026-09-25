@@ -1,5 +1,12 @@
 # Parquet plugin refactor
 
+> **Status, 2026-09-25:** the #400 runtime round landed with the dated
+> [#410 report](research/parquet-plugin-native-acceptance-20260923.md). The
+> [#422 interface round](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md)
+> completed P01–P07 and deferred P08 on measured evidence. P09
+> ([#500](https://github.com/prisena/prisena/issues/500)) holds the final
+> native matrix. This plan below is the original record.
+
 > **Accepted implementation plan, 2026-09-22.**
 > [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
 > records the owner's decisions. Work starts from the existing one-Worker

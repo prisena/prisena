@@ -6,10 +6,6 @@ import type { InspectionSessionTabState } from "./workspaceState";
 type FileTab = Extract<InspectionSessionTabState, { kind: "file" }>;
 export type PluginFileSlot = NonNullable<FileTab["pluginFileState"]>;
 
-const DEFAULT_PARQUET_PROVIDER_ID = BUNDLED_PARQUET_PLUGINS.find(
-  (plugin) => plugin.declaration.pluginId === "parquet",
-)?.declaration.providerId;
-
 export function pluginFileRouteIsAdmitted(
   overview: FileOverview,
   route: PluginParquetFileRoute,
@@ -21,13 +17,6 @@ export function pluginFileRouteIsAdmitted(
     ({ declaration }) => declaration.providerId === route.providerId,
   );
   return plugin?.frontend.acceptPrivateFileRoute?.(route.key) === true;
-}
-
-/** The generated producer identity selects the only payload this adapter decodes. */
-export function isDefaultParquetProducer(overview: FileOverview): boolean {
-  return DEFAULT_PARQUET_PROVIDER_ID !== undefined
-    && overview.targetKind === "parquetFile"
-    && overview.worker?.workerGroupId === DEFAULT_PARQUET_PROVIDER_ID;
 }
 
 /** Every complete plugin that declares File-Tab state owns it, whatever its capabilities. */

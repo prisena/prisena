@@ -406,7 +406,7 @@ const SAFE_WORKER_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$/;
 
 /**
  * The safe Worker/epoch correlation a Worker-owned Session publishes with.
- * Absent from legacy in-process opens; never a handle or dispatch authority.
+ * Every native Open attaches one; it is never a handle or dispatch authority.
  */
 export function normalizeWorkerPresentationBinding(
   value: unknown,

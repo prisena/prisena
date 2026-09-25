@@ -318,24 +318,24 @@ export interface FormatSessionStateContribution {
   readQuickLook?(value: unknown): Readonly<Record<string, QuickLookState>>;
   transitionQuickLook?(value: unknown, action: unknown, closing: boolean): unknown;
   discardPending?(value: unknown): unknown;
-  /** Temporary bounded structural projection for the Parquet-first cutover. */
+  /**
+   * Bounded structural windows the owner Workbench projects to Outline,
+   * routes and I/O. `transitionStructure` is their only writer.
+   */
   readRowGroups?(value: unknown): Readonly<{
     items: readonly RowGroup[];
     offset: number;
     limit: number;
     total: number;
   }>;
-  withRowGroups?(value: unknown, page: BoundedPage<RowGroup>): unknown;
   readColumns?(value: unknown): Readonly<{
     columnPaths: Readonly<Record<number, string>>;
     columnChunks: Readonly<Record<number, ColumnChunkPage>>;
   }>;
-  transitionColumns?(value: unknown, event: unknown): unknown;
   readPages?(value: unknown): Readonly<{
     pages: Readonly<Record<string, ParquetPagePage>>;
     outlinePages: Readonly<Record<string, ParquetPagePage>>;
   }>;
-  transitionPages?(value: unknown, event: unknown): unknown;
   readStructuralPending?(value: unknown): Readonly<{
     pendingMetadata: unknown;
     pendingOutlineColumn: unknown;

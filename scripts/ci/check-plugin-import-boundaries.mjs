@@ -3,9 +3,10 @@
  * Dependency hygiene for V2 complete plugin frontend contributions.
  *
  * This is an implementation-interface check, not a source-authority or OS
- * security boundary. P03-P06 removed every migration allowance: no complete
- * plugin may alias another plugin's frontend or component. Existing V1
- * development formats keep their unchanged adapter path.
+ * security boundary. A complete plugin imports only its own frontend and
+ * components, public contract modules and the listed shared presentation;
+ * no plugin reads global Workspace state or raw native APIs. V1 development
+ * formats keep their named legacy adapter outside this gate.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -56,9 +57,6 @@ const rawNativeApiModules = new Set([
   'src/api/generatorApi.ts',
 ]);
 
-// No complete plugin or public contract may read global Workspace state.
-const temporaryWorkspaceImports = new Map();
-const temporaryNativeApiImports = new Map();
 
 function repositoryPath(root, file) {
   const path = relative(root, file).split(sep).join('/');
@@ -161,9 +159,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       // by this TypeScript dependency rule.
       if (!sourceExtensions.some(extension => targetPath.endsWith(extension))) continue;
       if (forbiddenWorkspaceModules.has(targetPath)) {
-        if (!temporaryWorkspaceImports.get(sourcePath)?.has(targetPath)) {
-          issues.push(`${pluginId}: ${sourcePath} imports global ${targetPath}`);
-        }
+        issues.push(`${pluginId}: ${sourcePath} imports global ${targetPath}`);
         continue;
       }
       if (targetPath.startsWith('src/workbench/') && !sharedWorkbenchHelpers.has(targetPath)) {
@@ -171,9 +167,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
         continue;
       }
       if (rawNativeApiModules.has(targetPath)) {
-        if (!temporaryNativeApiImports.get(sourcePath)?.has(targetPath)) {
-          issues.push(`${pluginId}: ${sourcePath} imports raw native API ${targetPath}`);
-        }
+        issues.push(`${pluginId}: ${sourcePath} imports raw native API ${targetPath}`);
         continue;
       }
       if (legacyFormatPrivateSource.test(targetPath)) {
@@ -183,8 +177,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       const componentDirectory = targetPath.match(/^src\/components\/([^/]+)\//)?.[1];
       if (componentDirectory && !sharedComponentDirectories.has(componentDirectory)
         && !sharedWorkbenchComponents.has(targetPath)
-        && componentDirectory !== pluginId
-        && !(pluginId === 'parquet' && componentDirectory === 'parquet')) {
+        && componentDirectory !== pluginId) {
         issues.push(`${pluginId}: ${sourcePath} imports unowned component ${targetPath}`);
         continue;
       }
@@ -205,8 +198,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
     const target = resolveLocalSource(root, publicTypes, specifier);
     if (target === null) continue;
     const targetPath = repositoryPath(root, target);
-    if (forbiddenWorkspaceModules.has(targetPath)
-      && !temporaryWorkspaceImports.get('src/formats/frontend/types.ts')?.has(targetPath)) {
+    if (forbiddenWorkspaceModules.has(targetPath)) {
       issues.push(`public frontend contract imports global ${targetPath}`);
     }
   }
@@ -233,6 +225,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const issue of issues) process.stderr.write(`${issue}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write('Complete plugin imports stay within the declared migration boundary\n');
+    process.stdout.write('Complete plugin imports stay within their plugin boundaries\n');
   }
 }

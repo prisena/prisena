@@ -1,5 +1,31 @@
 # Format Plugin composition
 
+> **Current Parquet plugin state (map [#422](https://github.com/prisena/prisena/issues/422), P01–P08, 2026-09-25).**
+> Each selected Parquet plugin is a statically compiled frontend/backend pair.
+> It has its own package, native adapter source and application-wide process.
+>
+> - **Scoped state.** The Workbench mints Session- and Tab-scoped contexts. A
+>   complete plugin owns its File, Session and Tab state and its private File
+>   routes in Workbench-owned slots.
+> - **Private Runs.** Each successful Run is published as a common envelope
+>   plus a private result. Only the producer renders its pages, Result Tool,
+>   Evidence and Outline detail. Admission follows the Session's frozen
+>   producer and target kind.
+> - **Independent second plugins.** The non-shipping `parquet-basic`
+>   (Open-only) and `parquet-verifier` (Open/Query/Generate) plugins implement
+>   the seam independently. The capability-driven package conformance lane and
+>   the insertion/removal gate exercise them.
+> - **Deferred pages.** The Plans and Generate pages load from deferred chunks.
+> - **Named legacy adapters.** Development formats and table-owned Parquet
+>   children keep them, as do producer-less Browser Mock and test Sessions.
+>   The [P09 cleanup record](research/parquet-plugin-p09-migration-cleanup-20260925.md)
+>   lists the removed migration paths and why each remaining one stays.
+>
+> P08 was deferred on measured evidence. P09
+> ([#500](https://github.com/prisena/prisena/issues/500)) keeps the final
+> native WKWebView, performance and distribution matrix open. The dated
+> checkpoints below are the implementation history.
+
 > **Accepted follow-up, 2026-09-22:**
 > [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
 > replaces this document's destination assumptions of one Default Format Worker,

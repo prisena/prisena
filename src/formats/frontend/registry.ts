@@ -107,24 +107,17 @@ export function validateFormatFrontendRegistry(
             || typeof sessionStateValue.discardPending !== "function"))
         || (sessionStateValue.discardPending !== undefined
           && typeof sessionStateValue.discardPending !== "function")
-        || (sessionStateValue.readRowGroups === undefined)
-          !== (sessionStateValue.withRowGroups === undefined)
+        // Structural windows are written only by the plugin's transition.
+        || ((sessionStateValue.readRowGroups !== undefined
+          || sessionStateValue.readColumns !== undefined
+          || sessionStateValue.readPages !== undefined)
+          && sessionStateValue.transitionStructure === undefined)
         || (sessionStateValue.readRowGroups !== undefined
           && typeof sessionStateValue.readRowGroups !== "function")
-        || (sessionStateValue.withRowGroups !== undefined
-          && typeof sessionStateValue.withRowGroups !== "function")
-        || (sessionStateValue.readColumns === undefined)
-          !== (sessionStateValue.transitionColumns === undefined)
         || (sessionStateValue.readColumns !== undefined
           && typeof sessionStateValue.readColumns !== "function")
-        || (sessionStateValue.transitionColumns !== undefined
-          && typeof sessionStateValue.transitionColumns !== "function")
-        || (sessionStateValue.readPages === undefined)
-          !== (sessionStateValue.transitionPages === undefined)
         || (sessionStateValue.readPages !== undefined
           && typeof sessionStateValue.readPages !== "function")
-        || (sessionStateValue.transitionPages !== undefined
-          && typeof sessionStateValue.transitionPages !== "function")
         || (sessionStateValue.readStructuralPending !== undefined
           && typeof sessionStateValue.readStructuralPending !== "function")
         || (sessionStateValue.transitionStructure !== undefined

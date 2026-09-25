@@ -220,7 +220,7 @@ export interface InspectionSessionState {
   openedAt: string;
   duplicateOrdinal: number;
   scrollByRoute: Record<string, ScrollPosition>;
-  /** Safe Worker/epoch correlation from publication; null for legacy opens. */
+  /** Safe Worker/epoch correlation from publication; null only for a producer-less Browser Mock or test seed. */
   worker: WorkerPresentationBinding | null;
   presentation: SessionPresentationState;
   resourceReport: SessionResourceReportState;
