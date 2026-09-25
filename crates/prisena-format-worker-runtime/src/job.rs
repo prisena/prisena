@@ -593,7 +593,7 @@ impl JobRecord {
         )
     }
 
-    fn snapshot(&self, context: &CallContext, admission_revision: u64) -> SubmissionSnapshot {
+    fn snapshot(&self, context: &CallContext) -> SubmissionSnapshot {
         let result = self.result.as_ref().map(|result| ResultReference {
             context: Some(context.clone()),
             job: Some(JobReference {
@@ -627,7 +627,7 @@ impl JobRecord {
             result,
             credential_request: self.credential_request.clone(),
             job_policy_revision: Some(self.policy.revision.clone()),
-            admission_policy_revision: Some(worker_policy_revision_v1(admission_revision)),
+            admission_policy_revision: Some(self.admission_policy_revision.clone()),
             generation_output_disposition: self.publication.as_ref().map_or(
                 GenerationOutputDisposition::Unspecified,
                 |publication| match publication.disposition() {
@@ -1378,7 +1378,7 @@ impl JobRuntime {
             .jobs
             .get(job_id)
             .ok_or_else(|| Status::not_found("Job was retired"))?;
-        Ok(job.snapshot(&self.context, state.admission_revision))
+        Ok(job.snapshot(&self.context))
     }
 
     pub(crate) fn poll(&self, request: PollJobsRequest) -> Result<PollJobsReply, Status> {
@@ -1392,7 +1392,7 @@ impl JobRuntime {
             .iter()
             .filter_map(|reference| reference.job_id.as_deref())
             .filter_map(|job_id| state.jobs.get(job_id))
-            .map(|job| job.snapshot(&self.context, state.admission_revision))
+            .map(|job| job.snapshot(&self.context))
             .collect();
         Ok(PollJobsReply { jobs })
     }
@@ -3840,9 +3840,21 @@ fn valid_generation_progress_transition(
         return false;
     }
     previous.is_none_or(|previous| {
-        previous
+        let rows_continue = previous
             .acknowledged_rows
-            .is_some_and(|value| acknowledged_rows >= value)
+            .is_some_and(|value| acknowledged_rows >= value);
+        // Rows are counted within the current output. The next writer starts
+        // at zero after the prior output has advanced the completed count.
+        let next_output_starts = acknowledged_rows == 0
+            && next.phase.as_deref() == Some("generating")
+            && previous.current_table.is_some()
+            && next.current_table.is_some()
+            && (previous.current_table != next.current_table
+                || previous.current_format != next.current_format)
+            && previous.completed_outputs.is_some_and(|value| {
+                value > 0 && value == completed_outputs && value < total_outputs
+            });
+        (rows_continue || next_output_starts)
             && previous
                 .completed_outputs
                 .is_some_and(|value| completed_outputs >= value)
@@ -4039,6 +4051,34 @@ mod tests {
         assert!(!valid_generation_progress_transition(
             None,
             &progress(0, 0, MAX_GENERATED_OUTPUTS as u32 + 1)
+        ));
+        let next_table = |rows: u64, complete: u32| JobProgress {
+            current_table: Some("nation".into()),
+            ..progress(rows, complete, 3)
+        };
+        assert!(valid_generation_progress_transition(
+            Some(&first),
+            &next_table(0, 1)
+        ));
+        assert!(valid_generation_progress_transition(
+            Some(&next_table(0, 1)),
+            &next_table(10, 1)
+        ));
+        assert!(!valid_generation_progress_transition(
+            Some(&first),
+            &next_table(0, 0)
+        ));
+        assert!(!valid_generation_progress_transition(
+            Some(&first),
+            &next_table(4, 1)
+        ));
+        let next_format = JobProgress {
+            current_format: Some("csv".into()),
+            ..progress(0, 1, 3)
+        };
+        assert!(valid_generation_progress_transition(
+            Some(&first),
+            &next_format
         ));
     }
 
@@ -6218,6 +6258,18 @@ mod tests {
             .unwrap();
         let id = job_id(&reply);
         wait_for_state(&runtime, &id, JobState::Running).await;
+        let accepted_admission_revision = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap()
+            .admission_policy_revision;
 
         let current = WorkerJobSettingsV1 {
             unclaimed_result_seconds: 5,
@@ -6232,8 +6284,38 @@ mod tests {
                 values: prisena_format_plugin_contract::encode_worker_job_settings_v1(&current),
             })
             .unwrap();
+        let running = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
         adapter.release();
         wait_for_state(&runtime, &id, JobState::Succeeded).await;
+        let completed = runtime
+            .poll(PollJobsRequest {
+                context: None,
+                jobs: vec![JobReference {
+                    job_id: Some(id.clone()),
+                }],
+            })
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        assert_eq!(
+            running.admission_policy_revision,
+            accepted_admission_revision
+        );
+        assert_eq!(
+            completed.admission_policy_revision,
+            accepted_admission_revision
+        );
         let state = runtime.state.lock().unwrap();
         let job = state.jobs.get(&id).unwrap();
         assert_eq!(job.policy.values, accepted_policy);

@@ -1312,6 +1312,42 @@ fn public_worker_generates_with_all_parquet_controls_and_never_replaces_output()
 }
 
 #[test]
+fn public_worker_generates_all_parquet_tables() {
+    let worker = ConnectedWorker::start();
+    let parent = tempfile::tempdir().unwrap();
+    let generation_id = "generation-parquet-all-tables";
+    let request = serde_json::json!({
+        "scaleFactor": "0.001",
+        "tables": ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"],
+        "formats": ["parquet"],
+    });
+    let terminal = submit(
+        &worker.connection,
+        HostJobRequest {
+            operation_key: "parquet.generate.v1".into(),
+            owner: owner(OwnerKind::Generation, "window-generation", generation_id),
+            session_id: None,
+            private_request: serde_json::to_vec(&request).unwrap(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: None,
+            output_authority: Some(output_authority(
+                parent.path(),
+                generation_id,
+                "generated-all-tables",
+            )),
+        },
+        default_policy(),
+    );
+    assert_succeeded(&terminal);
+    let reference = terminal.result.unwrap();
+    let result = worker.connection.fetch_result(reference.clone()).unwrap();
+    assert_eq!(result.generation_result.unwrap().outputs.len(), 8);
+    worker.connection.acknowledge_result(reference).unwrap();
+    worker.stop();
+}
+
+#[test]
 fn public_worker_cancels_parquet_generation_and_surfaces_worker_loss() {
     let mut worker = ConnectedWorker::start();
     let parent = tempfile::tempdir().unwrap();
