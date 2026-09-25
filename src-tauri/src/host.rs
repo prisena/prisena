@@ -2304,6 +2304,7 @@ pub fn run() {
                     close_workspace_path,
                     remote_roots::open_mounted_root,
                     connection_runtime::read_application_settings,
+                    connection_runtime::read_local_plugin_default,
                     connection_runtime::read_engine_options,
                     connection_runtime::apply_application_settings_mutation,
                     connection_runtime::get_connection_registry,
