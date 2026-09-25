@@ -1,6 +1,6 @@
 # Format Plugin composition
 
-> **Current Parquet plugin state (map [#422](https://github.com/prisena/prisena/issues/422), P01–P08, 2026-09-25).**
+> **Current Parquet plugin state (map [#422](https://github.com/prisena/prisena/issues/422), P01–P09, 2026-09-26).**
 > Each selected Parquet plugin is a statically compiled frontend/backend pair.
 > It has its own package, native adapter source and application-wide process.
 >
@@ -21,10 +21,11 @@
 >   The [P09 cleanup record](research/parquet-plugin-p09-migration-cleanup-20260925.md)
 >   lists the removed migration paths and why each remaining one stays.
 >
-> P08 was deferred on measured evidence. P09
-> ([#500](https://github.com/prisena/prisena/issues/500)) keeps the final
-> native WKWebView, performance and distribution matrix open. The dated
-> checkpoints below are the implementation history.
+> P08 was deferred on measured evidence. P09's
+> [local native WKWebView and performance matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
+> passed with exact default/A+B receipts. Distribution, remote-release and
+> an agreed performance SLA remain separate gates. The dated checkpoints
+> below are implementation history.
 
 > **Accepted follow-up, 2026-09-22:**
 > [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)

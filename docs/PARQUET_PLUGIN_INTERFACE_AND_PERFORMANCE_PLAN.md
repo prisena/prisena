@@ -25,13 +25,16 @@ WKWebView samples were waived by the owner and are unmeasured. P08 is
 At the then-effective 2 MiB Parquet result capacity, the Worker, Host and
 frontend result stages totalled about 30 ms. After
 [#498](https://github.com/prisena/prisena/issues/498) the default capacity is
-8 MiB. At that capacity the same stages total about 79 ms, while the unmeasured
-WKWebView bridge share extrapolates to about 240 ms. That bridge share joins
-P09's native matrix. P09 [#500](https://github.com/prisena/prisena/issues/500) has a
+8 MiB. At that capacity the previously measured Worker/Host/frontend stages
+totalled about 79 ms; the then-unmeasured WKWebView bridge share was
+extrapolated at 240 ms. P09 [#500](https://github.com/prisena/prisena/issues/500) has a
 [migration cleanup record](research/parquet-plugin-p09-migration-cleanup-20260925.md)
 and a [record of its exact candidates](research/parquet-plugin-p09-candidate-20260925.md)
-with passing automated gates. Its native matrix has not been measured, so P09
-remains open. Starting baseline: `main@2295e5e`.
+with passing automated gates. Its [final local native matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
+now measures the 8 MiB path: the complete WebView `resultBridge` median was
+63 ms across 20 warm samples, so the earlier bridge-only extrapolation was
+not confirmed. P08 remains deferred; distribution and an agreed release
+performance budget are separate. Starting baseline: `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
 interfaces and acceptance work under [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md),

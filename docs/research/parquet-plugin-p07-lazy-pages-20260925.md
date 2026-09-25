@@ -1,5 +1,10 @@
 # P07 deferred heavy Parquet pages, 2026-09-25
 
+> **Later result, 2026-09-26:** P09's [native matrix](parquet-plugin-p09-native-acceptance-20260926.md)
+> measured cold/warm startup and Open, and exercised Plan, Arrow and Generate
+> first use plus a separate one-shot Plan failure/Retry bundle. The unmeasured
+> statement below describes this dated P07 checkpoint.
+
 **Status:** [#492](https://github.com/prisena/prisena/issues/492) is
 implemented and accepted on ordinary automated tests and build evidence. On
 2026-09-25 the owner waived the native gates: the WKWebView
