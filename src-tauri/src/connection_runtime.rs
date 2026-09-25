@@ -70,6 +70,13 @@ struct LocalExecutionSettings {
     query_engine: EffectiveQueryEngine,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LocalPluginDefaultView {
+    document_revision: u64,
+    plugin_id: String,
+}
+
 impl LocalExecutionSettings {
     fn from_authority(authority: &ConnectionAuthority) -> Self {
         Self {
@@ -387,13 +394,9 @@ impl ApplicationRegistryState {
                 _ => return Err("localSettingsUnavailable".to_owned()),
             }
         };
-        tauri::async_runtime::spawn_blocking(move || {
-            NativeSettings::read_secondary_local_snapshot(directory)
-                .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
-        })
-        .await
-        .map_err(|_| "localSettingsUnavailable".to_owned())?
-        .map_err(|_| "localSettingsUnavailable".to_owned())
+        read_secondary_settings_snapshot(directory)
+            .await
+            .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
     }
 
     pub(crate) async fn default_parquet_plugin(&self) -> Result<String, String> {
@@ -401,6 +404,14 @@ impl ApplicationRegistryState {
             .local_execution_settings()
             .await?
             .default_parquet_plugin)
+    }
+
+    pub(crate) async fn local_plugin_default_view(&self) -> Result<LocalPluginDefaultView, String> {
+        let local = self.local_execution_settings().await?;
+        Ok(LocalPluginDefaultView {
+            document_revision: local.document_revision,
+            plugin_id: local.default_parquet_plugin,
+        })
     }
 
     pub(crate) async fn application_settings_view(
@@ -559,6 +570,15 @@ fn worker_credential_resolution_code(error: &ConnectionAuthorityError) -> &'stat
     }
 }
 
+async fn read_secondary_settings_snapshot(directory: PathBuf) -> Result<SettingsSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        NativeSettings::read_secondary_local_snapshot(directory)
+    })
+    .await
+    .map_err(|_| "localSettingsUnavailable".to_owned())?
+    .map_err(|_| "localSettingsUnavailable".to_owned())
+}
+
 async fn projected_application_settings(
     state: &ApplicationRegistryState,
     host: &crate::SelectedHostState,
@@ -640,6 +660,13 @@ pub(crate) async fn read_application_settings(
         let _ = host.apply_worker_job_settings(revision, settings).await;
     }
     projected_application_settings(&state, &host).await
+}
+
+#[tauri::command]
+pub(crate) async fn read_local_plugin_default(
+    state: State<'_, ApplicationRegistryState>,
+) -> Result<LocalPluginDefaultView, String> {
+    state.local_plugin_default_view().await
 }
 
 #[tauri::command]
@@ -1470,6 +1497,33 @@ mod tests {
             .expect("local Job policy follows the committed settings revision");
         assert_eq!(revision, 1);
         assert!(tauri::async_runtime::block_on(state.frozen_query_configuration()).is_ok());
+    }
+
+    #[test]
+    fn second_process_exposes_only_the_local_plugin_default() {
+        let directory = tempfile::tempdir().expect("isolated settings directory");
+        let mut owner = match NativeSettings::open(directory.path()).expect("first owner") {
+            SettingsStartup::FirstRun(settings) => settings,
+            _ => panic!("first owner must acquire the settings lock"),
+        };
+        owner
+            .apply(
+                0,
+                prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
+                    plugin_id: Some("parquet-basic".to_owned()),
+                },
+            )
+            .expect("commit the selected plugin");
+        let second = ApplicationRegistryState {
+            runtime: Arc::new(Mutex::new(ApplicationRegistryRuntime::SecondProcessLock {
+                directory: directory.path().to_path_buf(),
+            })),
+        };
+        assert!(tauri::async_runtime::block_on(second.application_settings_view()).is_err());
+        let view = tauri::async_runtime::block_on(second.local_plugin_default_view())
+            .expect("second process can read its local plugin selection");
+        assert_eq!(view.document_revision, 1);
+        assert_eq!(view.plugin_id, "parquet-basic");
     }
 
     #[test]

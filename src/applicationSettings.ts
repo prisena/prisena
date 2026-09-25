@@ -734,6 +734,25 @@ export async function readApplicationSettings(): Promise<ApplicationSettingsView
   return decodeApplicationSettingsView(await invoke<unknown>("read_application_settings"));
 }
 
+/** Narrow read-only fallback for local work in a second application process. */
+export interface LocalPluginDefaultView {
+  documentRevision: number;
+  pluginId: string;
+}
+
+export async function readLocalPluginDefault(): Promise<LocalPluginDefaultView> {
+  if (!isTauri()) return {
+    documentRevision: mockView.documentRevision,
+    pluginId: mockView.pluginDefaults.parquet.value,
+  };
+  const view = exactRecord(await invoke<unknown>("read_local_plugin_default"),
+    ["documentRevision", "pluginId"]);
+  return {
+    documentRevision: nonNegativeInteger(view.documentRevision),
+    pluginId: decodePluginId(view.pluginId),
+  };
+}
+
 export async function applyApplicationSettingsMutation(
   expectedDocumentRevision: number,
   mutation: SettingsMutation,
