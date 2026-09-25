@@ -158,7 +158,7 @@ export function createInspectorWorkspaceState(
     editorWindows: {},
     rootSelectionInFlight: false,
     openAttempts: {},
-    runningSessionId: null,
+    runningSessionIds: [],
     error: null,
     errorCategory: null,
     nextPaneOrdinal: 2,
@@ -253,7 +253,7 @@ function reduceInspectorWorkspace(
       );
       const outcome = transitionPluginStructure(session, action, {
         closing: !sessionIsLive(session),
-        running: state.runningSessionId === action.sessionId,
+        running: state.runningSessionIds.includes(action.sessionId),
         previewBusy: Object.values(state.tabs).some(
           (tab) => tab.kind === "file" && tab.sessionId === action.sessionId
             && readFilePreview(tab)?.loading === true,
@@ -2033,7 +2033,7 @@ function reduceInspectorWorkspace(
       if (
         !previewTab
         || previewTab.sessionId !== action.sessionId
-        || state.runningSessionId !== null
+        || state.runningSessionIds.includes(action.sessionId)
         || state.sessions[action.sessionId]?.pendingMetadata !== null
         || state.sessions[action.sessionId]?.closeRequest !== null
         || inspectionPreviewScopeKeyForRoute(previewTab.route) !== action.scopeKey
@@ -2165,7 +2165,7 @@ function reduceInspectorWorkspace(
       ) return state;
       const session = state.sessions[action.sessionId];
       if (
-        state.runningSessionId !== null
+        state.runningSessionIds.includes(action.sessionId)
         || Object.values(state.openAttempts).some(({ snapshot }) => snapshot?.status === "running" || snapshot?.status === "canceling")
         || !session
         || !sessionIsLive(session)
@@ -2177,7 +2177,7 @@ function reduceInspectorWorkspace(
         ||(session.overview.targetKind==="hudiTable"&&session.overview.query.status!=="available")
       ) return state;
       return updateTab(updateSession(
-        { ...state, runningSessionId: action.sessionId },
+        { ...state, runningSessionIds: [...state.runningSessionIds, action.sessionId] },
         action.sessionId,
         (session) => ({
           ...session,
@@ -2206,13 +2206,13 @@ function reduceInspectorWorkspace(
           } }
         : tab);
     case "run/succeeded": {
-      if (state.runningSessionId !== action.sessionId
+      if (!state.runningSessionIds.includes(action.sessionId)
         || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
       // Admission precedes every mutation: a refused Run replaces no Latest Run.
       const admission = runPublicationAdmission(state, action.sessionId, action.query);
       if (admission.kind === "refused") return state;
       const updated = updateSession(
-        { ...state, runningSessionId: null },
+        withoutRunningQuery(state, action.sessionId),
         action.sessionId,
         (session) => ({
           ...session,
@@ -2225,10 +2225,10 @@ function reduceInspectorWorkspace(
         admission, true, action.tabId);
     }
     case "run/failed":
-      if (state.runningSessionId !== action.sessionId
+      if (!state.runningSessionIds.includes(action.sessionId)
         || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
       return clearQueryProgress(updateTab(updateSession(
-        { ...state, runningSessionId: null },
+        withoutRunningQuery(state, action.sessionId),
         action.sessionId,
         (session) => ({
           ...session,
@@ -2241,7 +2241,7 @@ function reduceInspectorWorkspace(
     case "run/canceled":
       if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
       return clearQueryProgress(updateTab(updateSession(
-        { ...state, runningSessionId: null },
+        withoutRunningQuery(state, action.sessionId),
         action.sessionId,
         (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
       ), action.tabId, (tab) => tab.kind === "file"
@@ -2272,7 +2272,7 @@ function reduceInspectorWorkspace(
         return tab.failure !== null ? closeWorkspaceTab(state, action.tabId) : state;
       }
       if (tab.kind === "generation") return closeWorkspaceTab(state, action.tabId);
-      return state.runningSessionId === tab.sessionId
+      return state.runningSessionIds.includes(tab.sessionId)
         || state.sessions[tab.sessionId]?.closeRequest !== null
         || sessionTabReferenceCount(state, tab.sessionId) <= 1
         ? state
@@ -2299,6 +2299,13 @@ function reduceInspectorWorkspace(
   }
 }
 
+function withoutRunningQuery(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+): InspectorWorkspaceState {
+  return { ...state, runningSessionIds: state.runningSessionIds.filter(id => id !== sessionId) };
+}
+
 function clearQueryProgress(state: InspectorWorkspaceState, tabId: string): InspectorWorkspaceState {
   return updateTab(state, tabId, (tab) => {
     if (tab.kind !== "file" || !tab.queryProgress) return tab;
@@ -2314,7 +2321,7 @@ function queryAttemptMatches(
   attemptId: string,
 ): boolean {
   const tab = state.tabs[tabId];
-  return state.runningSessionId === sessionId
+  return state.runningSessionIds.includes(sessionId)
     && tab?.kind === "file"
     && tab.sessionId === sessionId
     && tab.queryProgress?.attemptId === attemptId;
@@ -3075,9 +3082,7 @@ function removeTabRecord(
     ...state,
     tabs,
     sessions,
-    runningSessionId: state.runningSessionId === tab.sessionId
-      ? null
-      : state.runningSessionId,
+    runningSessionIds: state.runningSessionIds.filter(id => id !== tab.sessionId),
   };
 }
 
@@ -3209,7 +3214,7 @@ function applyWorkerDirectory(
     next = {
       ...next,
       sessions: { ...next.sessions, [session.id]: lost },
-      runningSessionId: next.runningSessionId === session.id ? null : next.runningSessionId,
+      runningSessionIds: next.runningSessionIds.filter(id => id !== session.id),
     };
     for (const tab of Object.values(next.tabs)) {
       if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
@@ -3567,7 +3572,7 @@ function startMetadataRequest(
   if (
     !session
     || session.closeRequest !== null
-    || state.runningSessionId === sessionId
+    || state.runningSessionIds.includes(sessionId)
     || Object.values(state.tabs).some(
       (tab) => tab.kind === "file"
         && tab.sessionId === sessionId
@@ -3594,7 +3599,7 @@ function startSessionClose(
     || tabSessionId(tab) !== action.sessionId
     || !session
     || session.closeRequest !== null
-    || state.runningSessionId === action.sessionId
+    || state.runningSessionIds.includes(action.sessionId)
     || sessionTabReferenceCount(state, action.sessionId) !== 1
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
@@ -3697,7 +3702,7 @@ function startOutlineColumnRequest(
   if (
     !session
     || session.closeRequest !== null
-    || state.runningSessionId === sessionId
+    || state.runningSessionIds.includes(sessionId)
     || outlineColumnRequestHasTarget(readSessionStructure(session).pendingOutlineColumn, request)
   ) return state;
   return updateSession(state, sessionId, (current) => ({
@@ -3736,7 +3741,7 @@ function startOutlinePageRequest(
   if (
     !session
     || session.closeRequest !== null
-    || state.runningSessionId === sessionId
+    || state.runningSessionIds.includes(sessionId)
     || outlinePageRequestHasTarget(readSessionStructure(session).pendingOutlinePage, request)
   ) return state;
   return updateSession(state, sessionId, (current) => ({
@@ -3784,7 +3789,7 @@ function reduceStandaloneParquetPreview(
   const transition = transitionPluginPreview(
     tab,
     action,
-    state.runningSessionId !== null
+    state.runningSessionIds.includes(action.sessionId)
       || readSessionStructure(session).pendingMetadata !== null
       || session.closeRequest !== null,
   );

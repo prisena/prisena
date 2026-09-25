@@ -74,7 +74,7 @@ export const PaneNavigation = memo(function PaneNavigation({
   const {
     pane,
     paneIndex,
-    runningSessionId,
+    runningSessionIds,
     otherPaneId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
@@ -87,7 +87,7 @@ export const PaneNavigation = memo(function PaneNavigation({
   const holdFocusedTab = useTabReplacementFocus(pane.tabs, pane.activeTabId);
   const showContextMenu = useContextMenu();
   const canCloseTab = (candidate: WorkspaceTabBinding) => (
-    !workbenchTabCloseDisabled(candidate, runningSessionId)
+    !workbenchTabCloseDisabled(candidate, runningSessionIds)
   );
   // Upstream's `onTabContextMenu` (editorTabsControl.ts): the menu is the Tab's
   // own, and `onHide` refocuses the active group — here the Tab that was asked
@@ -160,7 +160,7 @@ export const PaneNavigation = memo(function PaneNavigation({
               tabs={pane.tabs}
               index={index}
               active={tab.tabId === pane.activeTabId}
-              closeDisabled={workbenchTabCloseDisabled(tab, runningSessionId)}
+              closeDisabled={workbenchTabCloseDisabled(tab, runningSessionIds)}
               paneId={pane.id}
               onActivate={() => workspaceActions.activateTab(pane.id, tab.tabId)}
               onMove={(targetIndex) => (
@@ -636,10 +636,10 @@ function WorkbenchTab({
  */
 export function workbenchTabCloseDisabled(
   tab: WorkspaceTabBinding,
-  runningSessionId: string | null,
+  runningSessionIds: readonly string[],
 ): boolean {
   return tab.closing
-    || ((tab.kind === "file" || tab.kind === "run") && tab.sessionId === runningSessionId)
+    || ((tab.kind === "file" || tab.kind === "run") && runningSessionIds.includes(tab.sessionId))
     || (tab.kind === "opening" && tab.failure === null && !tab.cancellable);
 }
 

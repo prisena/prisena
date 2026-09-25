@@ -404,7 +404,7 @@ export interface InspectorWorkspaceState {
    */
   rootSelectionInFlight: boolean;
   openAttempts: Record<string, WorkspaceOpenAttempt>;
-  runningSessionId: string | null;
+  runningSessionIds: readonly string[];
   error: string | null;
   errorCategory: InspectorErrorCategory | null;
   /** Monotonic identifiers keep reducer-created layout deterministic. */

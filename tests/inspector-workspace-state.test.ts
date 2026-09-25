@@ -392,7 +392,7 @@ describe("Inspector Workspace state", () => {
       },
     );
     expect(getSessionTabState(state, "session-a")?.route).toEqual(routeBefore);
-    expect(state.runningSessionId).toBeNull();
+    expect(state.runningSessionIds).toEqual([]);
     expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
 
     state = reduce(state, {
@@ -2324,7 +2324,7 @@ describe("Inspector Workspace state", () => {
       "run-a-new",
     );
     expect(getSessionState(state, "session-b")?.latestRun?.runId).toBe("run-b");
-    expect(state.runningSessionId).toBeNull();
+    expect(state.runningSessionIds).toEqual([]);
 
     state = reduce(
       state,
@@ -2444,7 +2444,7 @@ describe("Inspector Workspace state", () => {
     );
 
     expect(getSessionState(state, "session-a")).not.toBeNull();
-    expect(state.runningSessionId).toBe("session-a");
+    expect(state.runningSessionIds).toEqual(["session-a"]);
 
     state = reduce(
       state,
@@ -2464,7 +2464,7 @@ describe("Inspector Workspace state", () => {
 
     state = reduce(state, ...closeFinal("session-a", "run-tab-1", "close-run-a"));
     expect(getSessionState(state, "session-a")).toBeNull();
-    expect(state.runningSessionId).toBeNull();
+    expect(state.runningSessionIds).toEqual([]);
   });
 
   test("moves one existing Tab without cloning or changing Session-owned state", () => {

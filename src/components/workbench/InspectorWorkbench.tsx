@@ -145,7 +145,7 @@ export function InspectorWorkbench({
   layout,
   activePaneId,
   rootSelectionInFlight,
-  runningSessionId,
+  runningSessionIds,
   error,
   errorCategory,
   browserPreview = false,
@@ -169,7 +169,7 @@ export function InspectorWorkbench({
       panes={panes}
       activePaneId={activePaneId}
       rootSelectionInFlight={rootSelectionInFlight}
-      runningSessionId={runningSessionId}
+      runningSessionIds={runningSessionIds}
       scrollMemory={scrollMemory}
       actions={workspaceActions}
     >
@@ -213,7 +213,7 @@ function InspectorWorkbenchLayout({
     paneCount,
     activePaneId,
     rootSelectionInFlight,
-    runningSessionId,
+    runningSessionIds,
   } = useWorkbenchLayout();
   const workspaceActions = useWorkbenchActions();
   // ADR-0121: the Workspace owner runs the one generation controller and every
@@ -401,17 +401,14 @@ function InspectorWorkbenchLayout({
       unlisten?.();
     };
   }, []);
-  const previousRunningSessionId = useRef(runningSessionId);
+  const previousRunningSessionIds = useRef(runningSessionIds);
   useEffect(() => {
-    const previous = previousRunningSessionId.current;
-    previousRunningSessionId.current = runningSessionId;
-    if (
-      previous === null
-      || runningSessionId !== null
-      || activeRunResult === null
-    ) return;
+    const previous = previousRunningSessionIds.current;
+    previousRunningSessionIds.current = runningSessionIds;
+    if (activeRunResult === null
+      || !previous.some(id => !runningSessionIds.includes(id))) return;
     applyDockTransition({ type: "view.reveal", view: "runResult" });
-  }, [activeRunResult, applyDockTransition, runningSessionId]);
+  }, [activeRunResult, applyDockTransition, runningSessionIds]);
   const resultsRouteActive = activeSession?.route.root === "run"
     && activeSession.route.page === "results";
   useEffect(() => {
@@ -540,7 +537,7 @@ function InspectorWorkbenchLayout({
                   // makes this Explorer's Open Folder button agree with the
                   // Shell's own copy of it above.
                   rootSelectionInFlight={rootSelectionInFlight}
-                  queryBusy={runningSessionId !== null || [...paneMap.values()].some((pane) => (
+                  queryBusy={[...paneMap.values()].some((pane) => (
                     pane.tabs.some((tab) => tab.kind === "opening" && tab.failure === null)
                   ))}
                   openSourcePaths={openSourcePaths}
@@ -675,7 +672,7 @@ function InspectorWorkbenchLayout({
       <StatusBar
         overview={activeSession?.data.overview ?? null}
         openingTab={activeOpeningTab?.kind === "opening" ? activeOpeningTab : null}
-        queryRunning={runningSessionId !== null}
+        queryRunning={runningSessionIds.length > 0}
         generating={generating}
         browserPreview={browserPreview ?? false}
       />
@@ -762,7 +759,6 @@ const WorkspacePane = memo(function WorkspacePane() {
     paneIndex,
     active,
     rootSelectionInFlight,
-    runningSessionId,
   } = useWorkbenchPane();
   const workspaceActions = useWorkbenchActions();
   const openFromConnection = useOpenConnectionQuickPick();
@@ -941,7 +937,7 @@ const WorkspacePane = memo(function WorkspacePane() {
         </div>
       ) : (
         <WorkspaceWelcome
-          busy={runningSessionId !== null}
+          busy={rootSelectionInFlight}
           onOpenFormat={(formatId) => void workspaceActions.openFormat(formatId)}
           onOpenWorkspaceRoot={() => void workspaceActions.pickWorkspaceRoot()}
           onOpenConnection={openFromConnection}

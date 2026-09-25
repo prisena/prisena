@@ -76,7 +76,7 @@ export const SessionRoute = memo(function SessionRoute({
 
 function SessionRouteContent({ session }: { session: InspectionSessionBinding }) {
   const { t } = useI18n();
-  const { runningSessionId, scrollMemory } = useWorkbenchPane();
+  const { scrollMemory } = useWorkbenchPane();
   const openReadersBusy = useOpenReadersBusy();
   const workspaceActions = useWorkbenchActions();
   const currentCapabilities = useFormatCapabilities();
@@ -147,17 +147,13 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
           session={session}
           formatCapabilities={formatCapabilities}
           scrollMemory={scrollMemory}
-          // Native arbitrates Query start against Open dispatch at one Window
-          // gate and *refuses* rather than queues, so this is a real wait with
-          // a real cause. Carrying the cause rather than a bare boolean is what
-          // stops the Run button from simply going dead with nothing to read.
+          // A conflicting Open or lost producer blocks this Session's Query.
+          // A Query in another Session does not occupy this plugin's UI lane.
           queryBlockedReason={lost
             ? t("workerAvailability.lostBody")
             : openReadersBusy
             ? t("query.blockedByOpen")
-            : runningSessionId && runningSessionId !== session.tab.sessionId
-              ? t("query.blockedByOtherRun")
-              : null}
+            : null}
           onNavigate={onNavigate}
         />
       </RevisionLinkScope>

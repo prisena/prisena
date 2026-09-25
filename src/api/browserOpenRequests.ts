@@ -31,14 +31,14 @@ const terminal: string[] = [];
  * running Query, so `waitReason: "query"` is a state a real run reaches. The
  * mock could not produce it, which left that copy renderable only in prose.
  */
-let queryRunning = false;
+let runningQueryCount = 0;
 export function setBrowserQueryRunning(running: boolean) {
-  queryRunning = running;
-  if (!running) advance();
+  runningQueryCount = Math.max(0, runningQueryCount + (running ? 1 : -1));
+  if (runningQueryCount === 0) advance();
 }
 
 function advance() {
-  if (queryRunning) return;
+  if (runningQueryCount > 0) return;
   let active = [...requests.values()].filter(r => r.status === "running" || r.status === "canceling").length;
   for (const request of requests.values()) {
     if (active >= MAX_ACTIVE_OPENS) break;
@@ -101,7 +101,7 @@ export function browserOpenSnapshots(ids: string[]): OpenAttemptSnapshot[] {
       ...(r.status === "queued"
         ? {
             queuePosition: queued.indexOf(r) + 1,
-            waitReason: queryRunning ? ("query" as const) : ("readers" as const),
+            waitReason: runningQueryCount > 0 ? ("query" as const) : ("readers" as const),
           }
         : {}),
     }];

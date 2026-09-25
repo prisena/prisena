@@ -445,7 +445,7 @@ export function useWorkspaceSources({
     options: WorkspaceEntryActivationOptions,
   ): Promise<void> => {
     const snapshot = workspaceRef.current;
-    if (options.query && (snapshot.runningSessionId !== null || snapshot.rootSelectionInFlight
+    if (options.query && (snapshot.rootSelectionInFlight
       || Object.keys(snapshot.openAttempts).length > 0)) {
       dispatch({ type: "workspace/set-error", category: "query", error: t("query.quickRunBusy") });
       return;
@@ -903,7 +903,7 @@ export function useWorkspaceSources({
     }
     const sessionId = tab.sessionId;
     if (
-      snapshot.runningSessionId === sessionId
+      snapshot.runningSessionIds.includes(sessionId)
       || !getSessionState(snapshot, sessionId)
     ) return;
     if (sessionTabReferenceCount(snapshot, sessionId) > 1) {

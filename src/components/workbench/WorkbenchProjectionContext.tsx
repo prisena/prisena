@@ -22,7 +22,7 @@ interface WorkbenchLayoutProjection {
   paneCount: number;
   activePaneId: PaneId;
   rootSelectionInFlight: boolean;
-  runningSessionId: string | null;
+  runningSessionIds: readonly string[];
   scrollMemory: WorkbenchScrollMemory;
 }
 
@@ -33,7 +33,7 @@ interface WorkbenchPaneProjection {
   otherPaneId: PaneId | null;
   paneCount: number;
   rootSelectionInFlight: boolean;
-  runningSessionId: string | null;
+  runningSessionIds: readonly string[];
   scrollMemory: WorkbenchScrollMemory;
 }
 
@@ -52,7 +52,7 @@ export function WorkbenchProjectionProvider({
   panes,
   activePaneId,
   rootSelectionInFlight,
-  runningSessionId,
+  runningSessionIds,
   scrollMemory,
   actions,
   children,
@@ -60,7 +60,7 @@ export function WorkbenchProjectionProvider({
   panes: readonly WorkspacePaneBinding[];
   activePaneId: PaneId;
   rootSelectionInFlight: boolean;
-  runningSessionId: string | null;
+  runningSessionIds: readonly string[];
   scrollMemory: WorkbenchScrollMemory;
   actions: InspectorWorkspaceActions;
   children: ReactNode;
@@ -76,7 +76,7 @@ export function WorkbenchProjectionProvider({
     paneCount: panes.length,
     activePaneId,
     rootSelectionInFlight,
-    runningSessionId,
+    runningSessionIds,
     scrollMemory,
   }), [
     activePaneId,
@@ -84,7 +84,7 @@ export function WorkbenchProjectionProvider({
     paneIds,
     paneMap,
     panes.length,
-    runningSessionId,
+    runningSessionIds,
     scrollMemory,
   ]);
 
@@ -119,13 +119,13 @@ export function WorkbenchPaneProjectionProvider({
     otherPaneId,
     paneCount: layout.paneCount,
     rootSelectionInFlight: layout.rootSelectionInFlight,
-    runningSessionId: layout.runningSessionId,
+    runningSessionIds: layout.runningSessionIds,
     scrollMemory: layout.scrollMemory,
   }) : null, [
     layout.activePaneId,
     layout.rootSelectionInFlight,
     layout.paneCount,
-    layout.runningSessionId,
+    layout.runningSessionIds,
     layout.scrollMemory,
     otherPaneId,
     pane,

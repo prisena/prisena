@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
 import { mockOverview } from "../src/mockData";
-import { browserOpen, browserOpenSnapshots, cancelBrowserRequest } from "../src/api/browserOpenRequests";
+import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "../src/api/browserOpenRequests";
 import { normalizeOpenAttempt } from "../src/api/decode";
 import { monitorOpenRequests } from "../src/workbench/openAttemptMonitor";
 import { MAX_WINDOW_PENDING_OPENS } from "../src/shared/openPolicy";
@@ -98,4 +98,24 @@ test("Browser Mock executes two Opens, queues a third and can cancel it without 
   releaseB(); await b;
   expect(browserOpenSnapshots(["parallel-A"])[0].status).toBe("running");
   releaseA(); await a;
+});
+
+test("Browser Mock keeps Open queued until both concurrent Queries finish", async () => {
+  setBrowserQueryRunning(true);
+  setBrowserQueryRunning(true);
+  const opened = browserOpen("parallel-query-hold", () => "opened", 0);
+  try {
+    expect(browserOpenSnapshots(["parallel-query-hold"])[0]).toMatchObject({
+      status: "queued", waitReason: "query",
+    });
+    setBrowserQueryRunning(false);
+    expect(browserOpenSnapshots(["parallel-query-hold"])[0]?.status).toBe("queued");
+    setBrowserQueryRunning(false);
+    expect(await opened).toBe("opened");
+  } finally {
+    // Balance any interrupted assertion before the next Browser Mock test.
+    setBrowserQueryRunning(false);
+    setBrowserQueryRunning(false);
+    await opened;
+  }
 });

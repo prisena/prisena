@@ -164,6 +164,21 @@ describe("Inspector Workbench shell", () => {
       .not.toContain('query-loading-page');
   });
 
+  test("keeps another Session's Query action available while one Query runs", () => {
+    const first = session("session-first", { root: "query" });
+    const second = session("session-second", { root: "query" });
+    const markup = renderWorkbench(
+      [pane("pane-1", first), pane("pane-2", second)],
+      { kind: "split", id: "split-query", orientation: "vertical", ratio: 50,
+        first: { kind: "pane", paneId: "pane-1" },
+        second: { kind: "pane", paneId: "pane-2" } },
+      "pane-2", "session-first",
+    );
+    expect(markup).toContain("Run &amp; Observe");
+    expect(markup).not.toContain("Another Session’s query is running");
+    expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>Run &amp; Observe<\/button>/);
+  });
+
   test("renders a true Welcome workspace with every Tool Region closed", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
@@ -238,7 +253,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Running query…");
   });
 
-  test("disables every Welcome command while another Run owns admission", () => {
+  test("keeps Welcome Open commands available while another Session runs Query", () => {
     const pane: WorkspacePaneBinding = {
       id: "pane-1",
       tabs: [],
@@ -257,12 +272,9 @@ describe("Inspector Workbench shell", () => {
       /<div class="workspace-welcome__container">[\s\S]*?<\/div>/,
     )?.[0] ?? "";
 
-    // Both lists announce the wait, and no row can start a second Open.
-    expect(welcome.match(/<ul class="workspace-welcome__list" aria-busy="true">/g) ?? [])
-      .toHaveLength(2);
-    expect(welcome.match(/ disabled=""/g) ?? []).toHaveLength(11);
-    // The spinner marks the one command whose attempt is running, not all.
-    expect(welcome.match(/class="spinner"/g) ?? []).toHaveLength(1);
+    expect(welcome).toContain("Open File…");
+    expect(welcome).not.toContain('aria-busy="true"');
+    expect(welcome).not.toContain(' disabled=""');
   });
 
   test("shows one central busy status while a Workspace Root is being chosen", () => {
@@ -3360,7 +3372,7 @@ function renderWorkbench(
             layout={layout}
             activePaneId={activePaneId}
             rootSelectionInFlight={rootSelectionInFlight}
-            runningSessionId={runningSessionId}
+            runningSessionIds={runningSessionId ? [runningSessionId] : []}
             error={null}
             errorCategory={null}
             browserPreview={browserPreview}

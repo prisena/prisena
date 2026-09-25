@@ -402,7 +402,6 @@ export function workspaceBusy(
   state: InspectorWorkspaceState,
 ): InspectorUiState["busy"] {
   if (state.rootSelectionInFlight) return "opening";
-  if (state.runningSessionId) return "query";
   const pane = state.panes[state.activePaneId];
   return pane?.activeTabId
     ? inspectionSessionBusy(state, pane.activeTabId)
@@ -415,7 +414,7 @@ export function inspectionSessionBusy(
 ): InspectionSessionBusy {
   const tab = state.tabs[tabId];
   if (!tab || !isSessionTab(tab)) return null;
-  if (state.runningSessionId === tab.sessionId) return "query";
+  if (state.runningSessionIds.includes(tab.sessionId)) return "query";
   const session = state.sessions[tab.sessionId];
   if (!session) return null;
   const metadataBusy = routeMetadataBusy(session, tab.route);
@@ -537,7 +536,7 @@ export function sessionHasPendingActivity(
   state: InspectorWorkspaceState,
   sessionId: string,
 ): boolean {
-  if (state.runningSessionId === sessionId) return true;
+  if (state.runningSessionIds.includes(sessionId)) return true;
   const session = state.sessions[sessionId];
   const structure = session ? readSessionStructure(session) : null;
   if (

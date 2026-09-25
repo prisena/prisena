@@ -1067,7 +1067,7 @@ export function App() {
     layout: workspace.layout,
     activePaneId: workspace.mainActivePaneId,
     rootSelectionInFlight: workspace.rootSelectionInFlight,
-    runningSessionId: workspace.runningSessionId,
+    runningSessionIds: workspace.runningSessionIds,
     error: workspace.error,
     errorCategory: workspace.errorCategory,
     workspaceActions,
@@ -1079,7 +1079,7 @@ export function App() {
     workspace.layout,
     workspace.mainActivePaneId,
     workspace.rootSelectionInFlight,
-    workspace.runningSessionId,
+    workspace.runningSessionIds,
     workspaceActions,
     workspaceRoot,
   ]);

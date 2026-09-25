@@ -98,7 +98,7 @@ describe("generation Tab in the Workbench shell", () => {
               workspaceRoot={null}
               panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab }]}
               layout={{ kind: "pane", paneId: "pane-1" }} activePaneId="pane-1"
-              rootSelectionInFlight={false} runningSessionId={null} error={null} errorCategory={null}
+              rootSelectionInFlight={false} runningSessionIds={[]} error={null} errorCategory={null}
               browserPreview workspaceActions={workspaceActions} />
           </ThemeProvider>
         </FormatFrontendProvider>
@@ -122,7 +122,7 @@ describe("generation Tab in the Workbench shell", () => {
               layout={{ kind: "pane", paneId: "pane-1" }}
               activePaneId="pane-1"
               rootSelectionInFlight={false}
-              runningSessionId={null}
+              runningSessionIds={[]}
               error={null}
               errorCategory={null}
               browserPreview

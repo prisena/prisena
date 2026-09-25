@@ -56,7 +56,7 @@ describe("generation Tabs (ADR-0092)", () => {
     state = inspectorWorkspaceReducer(state, { type: "tab/move", tabId: "generation-tab-1", targetPaneId: "pane-1", targetIndex: 0 });
     expect(state.panes["pane-1"].tabIds).toEqual(["generation-tab-1", mockOverview.sessionId]);
     expect(Object.keys(state.panes)).toEqual(["pane-1"]);
-    const running = { ...state, runningSessionId: mockOverview.sessionId };
+    const running = { ...state, runningSessionIds: [mockOverview.sessionId] };
     const closed = inspectorWorkspaceReducer(running, { type: "tab/close", tabId: "generation-tab-1" });
     expect(closed.panes["pane-1"].tabIds).toEqual([mockOverview.sessionId]);
     expect(closed.tabs["generation-tab-1"]).toBeUndefined();

@@ -1861,7 +1861,6 @@ export const en = {
   // outright while this Window reads a source, so the wait is real and the
   // reader is entitled to know which of the two it is.
   "query.blockedByOpen": "A source is opening in this Window. Run returns when its reader finishes.",
-  "query.blockedByOtherRun": "Another Session’s query is running. One query runs at a time.",
   "query.title": "Single-file query",
   "query.subtitle": "Read-only SQL · fully drained for final metrics · bounded result capture",
   "query.tableBinding": "Table binding",

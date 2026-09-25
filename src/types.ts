@@ -4044,7 +4044,7 @@ export interface WorkbenchProps {
   activePaneId: PaneId;
   /** Root discovery is in flight; see `InspectorWorkspaceState`. */
   rootSelectionInFlight: boolean;
-  runningSessionId: string | null;
+  runningSessionIds: readonly string[];
   error: string | null;
   errorCategory: InspectorErrorCategory | null;
   workspaceActions: InspectorWorkspaceActions;

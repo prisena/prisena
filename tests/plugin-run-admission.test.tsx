@@ -187,6 +187,30 @@ describe("complete plugin Query results cross only their accepted Run binding", 
 });
 
 describe("the Workbench admits a Run only from its Session's frozen producer", () => {
+  test("a waiting Session Query does not block another Session's Query or consume its completion", () => {
+    let state = reduce(opened(), { type: "session/opened", placement: "current", session: {
+      overview: { ...mockOverview, sessionId: "session-b", worker: producer },
+      openedAt: "2026-09-25T00:01:00Z" } });
+    state = running(state, "session-b", "attempt-b");
+    const both = running(state, "session-a", "attempt-a");
+    expect(both).not.toBe(state);
+    expect(both.tabs["session-a"]?.kind === "file"
+      && both.tabs["session-a"].queryProgress?.attemptId).toBe("attempt-a");
+    expect(both.tabs["session-b"]?.kind === "file"
+      && both.tabs["session-b"].queryProgress?.attemptId).toBe("attempt-b");
+
+    const completed = reduce(both, { type: "run/succeeded", sessionId: "session-a",
+      tabId: "session-a", attemptId: "attempt-a", query: mockParquetPluginRun("run-a") });
+    expect(completed.sessions["session-a"]?.latestRun?.runId).toBe("run-a");
+    expect(completed.tabs["session-b"]?.kind === "file"
+      && completed.tabs["session-b"].queryProgress?.attemptId).toBe("attempt-b");
+    const canceled = reduce(completed, { type: "run/canceled", sessionId: "session-b",
+      tabId: "session-b", attemptId: "attempt-b" });
+    expect(canceled.sessions["session-a"]?.latestRun?.runId).toBe("run-a");
+    expect(canceled.tabs["session-b"]?.kind === "file"
+      && canceled.tabs["session-b"].queryProgress).toBeUndefined();
+  });
+
   test("a matching private snapshot starts on its producer's first offered page", () => {
     const run = mockParquetPluginRun("run-admitted");
     const state = reduce(running(opened()), { type: "run/succeeded", sessionId: "session-a",
@@ -285,7 +309,7 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
 
     const canceled = reduce(state, { type: "run/canceled", sessionId: "session-a",
       tabId: "session-a", attemptId: "attempt-a" });
-    expect(canceled.runningSessionId).toBeNull();
+    expect(canceled.runningSessionIds).toEqual([]);
     expect(reduce(canceled, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
       attemptId: "attempt-a", query: run })).toBe(canceled);
 

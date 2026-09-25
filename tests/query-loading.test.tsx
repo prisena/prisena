@@ -100,7 +100,7 @@ test("exact Query readings and cancellation cannot publish a stale Run", () => {
   expect(canceling.tabs.source.queryProgress?.cancelRequested).toBe(true);
   expect(reduce(canceling, { type: "run/succeeded", sessionId: "source", tabId: "source", attemptId: "stale", query: mockQueryResult })).toBe(canceling);
   const canceled = reduce(canceling, { type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "attempt-1" });
-  expect(canceled.runningSessionId).toBeNull();
+  expect(canceled.runningSessionIds).toEqual([]);
   expect(canceled.tabs.source).not.toHaveProperty("queryProgress");
   expect(Object.values(canceled.tabs).some(tab => tab.kind === "run")).toBe(false);
   expect(canceled.sessions.source.latestRun).toBeNull();
@@ -174,7 +174,7 @@ test("the File Tab cancels its exact native Query without creating a Run", async
     rejectQuery(new QueryCanceledError());
     expect(await running).toBe("canceled");
     expect(Object.values(state.tabs).some(tab => tab.kind === "run")).toBe(false);
-    expect(state.runningSessionId).toBeNull();
+    expect(state.runningSessionIds).toEqual([]);
   } finally {
     run.mockRestore();
     cancel.mockRestore();
@@ -203,7 +203,7 @@ test("a Run its Session's producer does not admit fails the attempt instead of p
       store.getSnapshot().capabilities);
     expect(outcome).toBe("failed");
     expect(Object.values(state.tabs).some(tab => tab.kind === "run")).toBe(false);
-    expect(state.runningSessionId).toBeNull();
+    expect(state.runningSessionIds).toEqual([]);
     expect(state.sessions.source?.latestRun ?? null).toBeNull();
     expect(state.sessions.source?.error).toContain("did not admit this Run");
     if (state.tabs.source?.kind !== "file") throw Error("Missing File Tab");

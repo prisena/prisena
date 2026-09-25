@@ -251,7 +251,7 @@ function renderPhysicalEntries(
         panes={[pane]}
         activePaneId={pane.id}
         rootSelectionInFlight={false}
-        runningSessionId={null}
+        runningSessionIds={[]}
         scrollMemory={{ read: () => 0, write() {} }}
         actions={workspaceActions}
       >

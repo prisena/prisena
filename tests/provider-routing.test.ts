@@ -175,7 +175,7 @@ describe("producer-qualified frontend routing", () => {
     const markup = renderToStaticMarkup(createElement(FormatFrontendProvider, {
       store: createFixedFormatCapabilityStore(capabilities),
       children: createElement(WorkbenchProjectionProvider, {
-        panes: [pane], activePaneId: pane.id, rootSelectionInFlight: false, runningSessionId: null,
+        panes: [pane], activePaneId: pane.id, rootSelectionInFlight: false, runningSessionIds: [],
         scrollMemory: { read: () => 0, write() {} }, actions: {} as InspectorWorkspaceActions,
         children: createElement(WorkbenchPaneProjectionProvider, { paneId: pane.id, children: createElement(Probe) }),
       }),

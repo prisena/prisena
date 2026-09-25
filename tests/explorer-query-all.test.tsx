@@ -151,7 +151,7 @@ test("query failure keeps prior results and reports a Query error without publis
     expect(h.state().sessions.source.latestRun).toBe(mockQueryResult);
     expect(h.state().sessions.source.error).toBe("source revision changed");
     expect(h.state().sessions.source.errorCategory).toBe("query");
-    expect(h.state().runningSessionId).toBeNull();
+    expect(h.state().runningSessionIds).toEqual([]);
     expect(Object.keys(h.state().openAttempts)).toEqual([]);
   } finally { activate.mockRestore(); query.mockRestore(); }
 });
@@ -218,21 +218,21 @@ test("an unselected format Query never enters reducer or native execution", asyn
     )).toBe("unavailable");
     expect(query).not.toHaveBeenCalled();
     expect(runs(h.state())).toHaveLength(0);
-    expect(h.state().runningSessionId).toBeNull();
+    expect(h.state().runningSessionIds).toEqual([]);
     expect(h.state().sessions.source.error).toBeNull();
   } finally {
     query.mockRestore();
   }
 });
 
-test("serial query admission refuses another quick query before doing any Open or SQL", async () => {
+test("a second quick Query for the same Session is refused without running SQL", async () => {
   const h = harness();
   h.dispatch({ type: "run/started", sessionId: "source", tabId: "source" });
-  const activate = spyOn(inspectorApi, "activateWorkspaceEntry");
+  const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue(existing);
   const query = spyOn(inspectorApi, "runQuery");
   try {
     await h.actions.activateWorkspaceEntry("root", "entry", options);
-    expect(activate).not.toHaveBeenCalled();
+    expect(activate).toHaveBeenCalledTimes(1);
     expect(query).not.toHaveBeenCalled();
     expect(h.state().error).toContain("another query or source operation");
     expect(await executeSessionQuery(h.workspaceRef, h.dispatch, "source", "source", SELECT_ALL_SQL, completeFormatFrontends)).toBe("busy");
