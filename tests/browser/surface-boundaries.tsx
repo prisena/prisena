@@ -99,7 +99,7 @@ function Harness() {
     <I18nProvider>
       <FormatFrontendProvider store={store}>
         <WorkbenchProjectionProvider panes={panes} activePaneId="pane-test"
-          rootSelectionInFlight={false} runningSessionId={null}
+          rootSelectionInFlight={false} runningSessionIds={[]}
           scrollMemory={{ read: () => 0, write() {} }} actions={workspaceActions}>
           <WorkbenchDockHost state={effectiveLayout} projection={projectedLayout.projection}
             activity={null}

@@ -162,7 +162,7 @@ describe("Session-owned Iceberg revision state", () => {
       sessionId: availableOverview.sessionId,
       tabId: availableOverview.sessionId,
     });
-    expect(running.runningSessionId).toBe(availableOverview.sessionId);
+    expect(running.runningSessionIds).toEqual([availableOverview.sessionId]);
     expect(Object.values(running.tabs).filter((tab) => tab.kind === "run")).toHaveLength(0);
     const completed = inspectorWorkspaceReducer(running, {
       type: "run/succeeded",

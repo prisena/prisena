@@ -94,7 +94,7 @@ describe("Session epoch loss", () => {
       tabId,
       execution: { sql: "SELECT 1", startedAtMillis: 1 },
     });
-    expect(state.runningSessionId).toBe("session-parquet");
+    expect(state.runningSessionIds).toEqual(["session-parquet"]);
     state = reduce(state, {
       type: "run/succeeded",
       sessionId: "session-parquet",
@@ -120,7 +120,7 @@ describe("Session epoch loss", () => {
     expect(readSessionQuickLook(getSessionState(state, "session-parquet")!)["quick-look-key"]?.loading).toBe(true);
 
     const lost = reduce(state, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
-    expect(lost.runningSessionId).toBeNull();
+    expect(lost.runningSessionIds).toEqual([]);
     const fileTab = getTabState(lost, tabId);
     expect(fileTab?.kind === "file" && fileTab.queryProgress).toBeFalsy();
     const session = getSessionState(lost, "session-parquet")!;

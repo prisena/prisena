@@ -139,7 +139,7 @@ function render(current: InspectionSessionBinding, capabilities: FormatCapabilit
             layout={{ kind: "pane", paneId: "pane-1" }}
             activePaneId="pane-1"
             rootSelectionInFlight={false}
-            runningSessionId={null}
+            runningSessionIds={[]}
             error={null}
             errorCategory={null}
             browserPreview={false}

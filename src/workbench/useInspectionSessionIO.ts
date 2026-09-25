@@ -2114,7 +2114,7 @@ function createInspectionSessionIOCallbacks({
     if (
       !session
       || !sessionIsLive(session)
-      || workspace.runningSessionId !== null
+      || workspace.runningSessionIds.includes(sessionId)
       || readSessionStructure(session).pendingMetadata !== null
     ) return;
     const targetKind = session.overview.targetKind;

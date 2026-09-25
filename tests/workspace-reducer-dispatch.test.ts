@@ -45,7 +45,7 @@ describe("Workspace reducer admission", () => {
     });
 
     expect(first.accepted).toBe(true);
-    expect(first.state.runningSessionId).toBe("session-single-flight");
+    expect(first.state.runningSessionIds).toEqual(["session-single-flight"]);
 
     const duplicate = reduceWorkspaceAction(first.state, {
       type: "run/started",

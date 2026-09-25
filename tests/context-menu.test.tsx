@@ -295,11 +295,11 @@ describe("Tab context menu", () => {
   });
 
   test("reads the strip's own close rule", () => {
-    expect(workbenchTabCloseDisabled(fileTab("a", "running"), "running")).toBe(true);
-    expect(workbenchTabCloseDisabled(fileTab("a", "idle"), "running")).toBe(false);
-    expect(workbenchTabCloseDisabled({ ...fileTab("a"), closing: true }, null)).toBe(true);
-    expect(workbenchTabCloseDisabled(openingTab("o", null, false), null)).toBe(true);
-    expect(workbenchTabCloseDisabled(openingTab("o", null, true), null)).toBe(false);
+    expect(workbenchTabCloseDisabled(fileTab("a", "running"), ["running"])).toBe(true);
+    expect(workbenchTabCloseDisabled(fileTab("a", "idle"), ["running"])).toBe(false);
+    expect(workbenchTabCloseDisabled({ ...fileTab("a"), closing: true }, [])).toBe(true);
+    expect(workbenchTabCloseDisabled(openingTab("o", null, false), [])).toBe(true);
+    expect(workbenchTabCloseDisabled(openingTab("o", null, true), [])).toBe(false);
   });
 });
 
