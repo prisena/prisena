@@ -54,9 +54,11 @@ source repository.
   stay per plugin.
 
   `bun run plugin-conformance` runs the real two-plugin package conformance
-  (`docs/APPLICATION_BUILD_PLAN.md`). P09 (#500) keeps the final native
-  WKWebView, performance and distribution matrix open. Present native
-  composition and performance acceptance as pending until it passes.
+  (`docs/APPLICATION_BUILD_PLAN.md`). The local P09 (#500) native WKWebView
+  and performance matrix passed on 2026-09-26; read
+  `docs/research/parquet-plugin-p09-native-acceptance-20260926.md` for exact
+  receipts, raw samples and limits. No release latency budget, signing,
+  notarization, remote-release or other-format acceptance follows from it.
 - This directory is an independent Git repository under `~/Source`.
 - Run Git commands from this repository root. Before a commit, verify the root
   with `git rev-parse --show-toplevel`.

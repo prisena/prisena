@@ -13,8 +13,9 @@
 > frozen `resultPayloadMib`. Query operations declare the 64 MiB contract
 > ceiling and every other operation 2 MiB
 > ([#498](https://github.com/prisena/prisena/issues/498)). The checkpoints
-> below are dated history. Native acceptance remains open under P09
-> ([#500](https://github.com/prisena/prisena/issues/500)).
+> below are dated history. P09's [local native matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
+> covers the final default/A+B packages, independent process failure/retry,
+> simultaneous Jobs and bounded readback; distribution remains separate.
 
 > **Parquet process checkpoint (#404):** the application build now gives each
 > selected Parquet plugin its own immutable package identity and backend

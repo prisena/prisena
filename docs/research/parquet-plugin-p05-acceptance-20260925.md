@@ -1,5 +1,9 @@
 # P05 private Run acceptance, 2026-09-25
 
+> **Later result, 2026-09-26:** P09's [native matrix](parquet-plugin-p09-native-acceptance-20260926.md)
+> exercised the real plugin-owned Run and Result Tool. The waiver and
+> unmeasured statement below describe this dated P05 checkpoint.
+
 **Status:** [#479](https://github.com/prisena/prisena/issues/479) is accepted
 on ordinary automated tests. The owner waived the focused native WKWebView
 Run/Result Tool check on 2026-09-25 because macOS accessibility was

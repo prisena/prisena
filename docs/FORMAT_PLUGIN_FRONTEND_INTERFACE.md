@@ -6,8 +6,9 @@
 > result, and load their Plans and Generate pages from deferred chunks.
 > [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) describes the
 > current seam. The checkpoint notes below that call these later tasks are
-> dated history. Native acceptance remains open under P09
-> ([#500](https://github.com/prisena/prisena/issues/500)).
+> dated history. P09's [local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
+> now covers File/Run/Tool, lazy first use and one-shot failure/Retry; its
+> fault-injected bundle is explicitly separate from the ordinary candidate.
 
 > **Provider-routing checkpoint (ADR-0151 / #402):** the live directory retains
 > multiple Parquet providers and exposes provider-scoped capability projections.

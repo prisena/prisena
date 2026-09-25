@@ -9,8 +9,9 @@
 > Unselected factories are compiled out. The featureless Host and RPC protocol
 > are unchanged. The dated V3 baseline below describes the preceding cutover.
 > Private frontend ownership for Parquet plugins landed under map #422
-> (P03–P07). Final native composition acceptance remains open under P09
-> ([#500](https://github.com/prisena/prisena/issues/500)).
+> (P03–P07). P09's [final local native matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
+> passed with exact default/A+B release-profile receipts. Signing,
+> notarization and remote-release acceptance remain separate.
 
 `build-configs/default.json` now uses `prisena-build-selection-v2`, with
 `plugins: ["parquet"]`, `formats: []`, public Query and `generate: ["parquet"]`.

@@ -1,0 +1,9 @@
+table,parquet_rows,parquet_verifier_rows,duckdb_schema_equal
+region,5,5,true
+nation,25,25,true
+supplier,10000,10000,true
+customer,150000,150000,true
+part,200000,200000,true
+partsupp,800000,800000,true
+orders,1500000,1500000,true
+lineitem,6001215,6001215,true

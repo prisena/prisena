@@ -1,5 +1,9 @@
 # P09 release candidates and automated gates, 2026-09-25
 
+> **Later result, 2026-09-26:** the [final local native matrix](parquet-plugin-p09-native-acceptance-20260926.md)
+> passed on newer candidates containing #504–#508. The receipts and pending
+> statements below describe this dated pre-native checkpoint only.
+
 **Status:** this records the exact default and A+B release candidates for
 [P09 #500](https://github.com/prisena/prisena/issues/500) and the automated
 gates the plan requires of a final candidate. All of those gates passed.

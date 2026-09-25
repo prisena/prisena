@@ -45,8 +45,9 @@ extension or native acceptance claim follows from this foundation.
 The first implementation milestone, complete Parquet plugins, landed under
 [map #422](https://github.com/prisena/prisena/issues/422). It includes
 plugin-owned File, Session, Tab and Run models, and two independently
-implemented non-shipping Parquet plugins. Its final native matrix remains
-open under [#500](https://github.com/prisena/prisena/issues/500).
+implemented non-shipping Parquet plugins. Its local native matrix passed under
+[#500](https://github.com/prisena/prisena/issues/500), with
+[dated evidence](research/parquet-plugin-p09-native-acceptance-20260926.md).
 
 Architectural completion additionally requires four further things:
 

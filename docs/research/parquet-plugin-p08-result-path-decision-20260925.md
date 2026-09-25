@@ -160,3 +160,14 @@ at the configured capacity.
 payload; the retained rows dominate. The earlier first candidate, deferring
 plan evidence, therefore no longer applies at capacity. If P08 reopens, the
 bridge transport of the rows is the target.
+
+## Native 8 MiB follow-up, 2026-09-26
+
+The [P09 local native report](parquet-plugin-p09-native-acceptance-20260926.md)
+measured one warm-up plus 20 real WKWebView Queries at 8,381,358–8,381,666
+private-result bytes. `resultBridge`, which includes Host fetch and the Tauri
+return path, had a 63 ms median and 67 ms p95. Host fetch alone had a 45.9 ms
+median; the paired difference was 16.4 ms median, but includes command and
+JavaScript overhead and is not a pure bridge measurement. The earlier 240 ms
+bridge-only linear extrapolation was therefore not confirmed. P08 stays
+deferred; any new optimization needs a measured bottleneck and agreed budget.

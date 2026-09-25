@@ -1,5 +1,9 @@
 # P06 independent Parquet plugin acceptance, 2026-09-25
 
+> **Later result, 2026-09-26:** P09's [native matrix](parquet-plugin-p09-native-acceptance-20260926.md)
+> exercised the verifier's File, Query, Result and Generate paths. The waiver
+> below describes this dated P06 checkpoint.
+
 **Status:** [#488](https://github.com/prisena/prisena/issues/488) is accepted
 on ordinary automated tests and the real staged-package conformance lane. The
 owner waived the focused native WKWebView File/Run/Result Tool/Generate check
