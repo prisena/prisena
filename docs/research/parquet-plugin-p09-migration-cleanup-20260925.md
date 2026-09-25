@@ -71,6 +71,9 @@ that edit.
 
 ## Verification
 
-The results are listed in the change's pull request. They are ordinary
+The results are listed in pull request
+[#502](https://github.com/prisena/prisena/pull/502). They are ordinary
 automated gates plus the Browser Mock check above. Browser Mock is
-presentation evidence only. It is not native evidence.
+presentation evidence only. It is not native evidence. The final-candidate
+gates on the merged commit are in the
+[candidate record](parquet-plugin-p09-candidate-20260925.md).
