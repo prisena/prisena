@@ -1,14 +1,14 @@
 import { BUILD_GENERATE_PARQUET, BUILD_QUERY } from "../../buildSelection";
 import { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import { validateGenerationRequest } from "../../api/generatorDecode";
-import { GenerationTabPage } from "../../components/generator/GenerationTabPage";
+import { DeferredGenerationTabPage } from "../../components/generator/DeferredGenerationTabPage";
 import { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
 import { ParquetQueryLoadingStatus } from "../../components/parquet/ParquetQueryLoadingStatus";
 import { ParquetOpenLoadingStatus } from "../../components/parquet/ParquetOpenLoadingStatus";
 import { ParquetPreviewLoadingStatus } from "../../components/parquet/ParquetPreviewLoadingStatus";
 import { ParquetGenerationLoadingStatus } from "../../components/parquet/ParquetGenerationLoadingStatus";
 import { ResultGrid } from "../../components/query/QueryViews";
-import { PlanPane } from "../../components/plan/PlanPane";
+import { DeferredPlanPane } from "../../components/plan/DeferredPlanPane";
 import { ArrowAccountPage, QueryScanAccountPage, RunSummaryPage } from "../../components/run/RunAccountPages";
 import { RunResultContextRail } from "../../components/run/RunResultContextRail";
 import { PlanNodeInspector } from "../../components/plan/PlanNodeInspector";
@@ -90,7 +90,7 @@ function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
   switch (key) {
     case "summary": return <RunSummaryPage query={query} onNavigate={navigate}
       canNavigate={(target) => offeredPageKeys.includes(target)} />;
-    case "plans": return <PlanPane query={query} height="fill" tabId={tabId} />;
+    case "plans": return <DeferredPlanPane query={query} height="fill" tabId={tabId} />;
     case "query-scan-account": return <QueryScanAccountPage query={query} />;
     case "arrow": return <ArrowAccountPage query={query} />;
     default: throw new Error("The Parquet plugin cannot render this Run page");
@@ -135,7 +135,7 @@ export const parquetPluginCapabilities = Object.freeze({
     renderResult: renderRunResult, evidenceRows, renderOutlineDetail,
     renderLoading: ParquetQueryLoadingStatus } } : {}),
   ...(BUILD_GENERATE_PARQUET ? { generate: {
-    decode: validateGenerationRequest, render: GenerationTabPage,
+    decode: validateGenerationRequest, render: DeferredGenerationTabPage,
     renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,
   } } : {}),
 } satisfies ParquetPluginCapabilities);

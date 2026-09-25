@@ -155,6 +155,13 @@
 >
 > See [the P06 acceptance record](research/parquet-plugin-p06-acceptance-20260925.md).
 > Its native WKWebView check was also waived and remains unmeasured.
+> **P07 deferred-page checkpoint (#492):** the Plans page and the Generate Tab
+> page load from their own chunks after the first paint. Declarations,
+> admission and pending content stay synchronous, and a failed chunk is a
+> local, explicitly retryable failure. The initial JS chunk shrinks by 81 kB
+> minified (21 kB gzip) in both the default and A+B builds. See
+> [the P07 record](research/parquet-plugin-p07-lazy-pages-20260925.md); native
+> startup and first-use samples were waived and are unmeasured.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

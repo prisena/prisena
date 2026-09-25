@@ -18,7 +18,10 @@ on ordinary automated tests; the owner waived its native WKWebView check on
 [independent-plugin acceptance record](research/parquet-plugin-p06-acceptance-20260925.md)
 under the same waiver. Its conformance plugin is implemented as the
 non-shipping `parquet-verifier`. P07 [#492](https://github.com/prisena/prisena/issues/492)
-continues under the same waiver. Starting baseline: `main@2295e5e`.
+has a [lazy-page record](research/parquet-plugin-p07-lazy-pages-20260925.md)
+with before/after bundle evidence. Its native cold/warm startup, first-use and
+WKWebView samples were waived by the owner and are unmeasured. P08 has not
+started, and P09 remains open. Starting baseline: `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
 interfaces and acceptance work under [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md),

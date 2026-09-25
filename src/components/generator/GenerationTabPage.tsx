@@ -36,18 +36,20 @@ import {
  * operations that need the Window's live job. When the Window has moved on
  * to a later batch, this page keeps its record and says its actions have.
  */
-export function GenerationTabPage({
-  tab,
-  controller,
-  rootSelectionInFlight,
-  LoadingContent,
-}: {
+export interface GenerationTabPageProps {
   tab: GenerationTabBinding;
   controller: GeneratorController;
   /** A Workspace Root is being picked, which replaces the discovery tree. */
   rootSelectionInFlight: boolean;
   LoadingContent?: ComponentType<{ snapshot: GenerationSnapshot }>;
-}) {
+}
+
+export function GenerationTabPage({
+  tab,
+  controller,
+  rootSelectionInFlight,
+  LoadingContent,
+}: GenerationTabPageProps) {
   const { t, formats } = useI18n();
   const snapshot = tab.snapshot;
   const format = snapshot.formats[0];

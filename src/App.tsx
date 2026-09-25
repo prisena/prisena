@@ -13,6 +13,7 @@ import {
   releaseSqlEditorDocument,
 } from "./components/sql-editor/LazyCodeMirrorEditor";
 import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
+import { preloadDeferredPresentations } from "./components/workbench/deferredPresentations";
 import { createEditorWindowHost } from "./editorWindows";
 import {
   browserMockRun,
@@ -204,6 +205,7 @@ export function App() {
   const paimonRevealByTabRef = useRef(new Map<string, string>());
   useEffect(() => {
     preloadSqlEditor();
+    void preloadDeferredPresentations();
   }, []);
   useEffect(() => {
     const currentSessionIds = new Set(Object.keys(workspace.sessions));

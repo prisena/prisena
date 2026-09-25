@@ -2,7 +2,7 @@ import type { GeneratorController } from "../../generator/useGenerator";
 import { GENERATION_TARGET_KINDS } from "../../generator/generationModel";
 import type { GenerationTabBinding } from "../../types";
 import { useFormatCapabilities } from "../../formats/frontend";
-import { GenerationTabPage } from "../generator/GenerationTabPage";
+import { DeferredGenerationTabPage } from "../generator/DeferredGenerationTabPage";
 
 /** Mount the accepted writer's frontend without consulting the current default. */
 export function GenerationPluginPage({
@@ -17,7 +17,8 @@ export function GenerationPluginPage({
   const capabilities = useFormatCapabilities();
   const binding = tab.snapshot.plugin;
   if (!binding) {
-    return <GenerationTabPage tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight} />;
+    return <DeferredGenerationTabPage tab={tab} controller={controller}
+      rootSelectionInFlight={rootSelectionInFlight} />;
   }
   const format = tab.snapshot.formats[0];
   if (!format) throw new Error("The accepted generation has no format");

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 import type { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import type { validateGenerationRequest } from "../../api/generatorDecode";
-import type { GenerationTabPage } from "../../components/generator/GenerationTabPage";
+import type { GenerationTabPageProps } from "../../components/generator/GenerationTabPage";
 import type { DataInlinePreview } from "../../components/parquet/ParquetPageViews";
 import type { EvidenceRow } from "../../components/primitives/structureEvidence";
 import type { PlanInspectorProjection } from "../../components/plan/PlanInspectorProjectionContext";
@@ -90,7 +90,8 @@ export interface ParquetPluginCapabilities {
   };
   generate?: {
     decode: typeof validateGenerationRequest;
-    render: typeof GenerationTabPage;
+    /** May be a deferred wrapper; its declaration stays synchronous. */
+    render: ComponentType<GenerationTabPageProps>;
     renderLoading: ComponentType<{ snapshot: GenerationSnapshot }>;
     options: FormatGeneratorContribution<"parquet">;
   };

@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import { InspectorWorkbench } from "./InspectorWorkbench";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { preloadSqlEditor } from "../sql-editor/LazyCodeMirrorEditor";
+import { preloadDeferredPresentations } from "./deferredPresentations";
 
 /**
  * How long a window that is already on screen stays a bare themed surface. The
@@ -54,9 +55,12 @@ export function EditorWindowApp({ id }: { id: string }) {
     const label = nativeWindowLabel();
     const closing = () => host.returnToMain(id, window);
     window.addEventListener("beforeunload", closing);
-    // Preparation includes the child's editor module, not a second SQL
-    // document or query. A later Query route must not lazy-load after drop.
-    const ready = label ? preloadSqlEditor() : Promise.resolve();
+    // Preparation includes the child's editor and deferred view modules, not a
+    // second SQL document, query or Run read. A moved Query, Plans or Generate
+    // route must not lazy-load after the drop.
+    const ready = label
+      ? Promise.all([preloadSqlEditor(), preloadDeferredPresentations()])
+      : Promise.resolve();
     void ready.then(() => {
       if (disposed) return;
       disconnect = host.connect(id, window, (snapshot) => {

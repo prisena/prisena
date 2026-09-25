@@ -2,14 +2,16 @@ import { Component, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { InspectionSessionBinding } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import { retryFailedDeferredPresentations } from "../primitives/deferredPresentation";
 import "./workbenchSurfaceBoundary.css";
 
-type Surface = "file" | "run" | "tool";
+type Surface = "file" | "run" | "tool" | "generation";
 
 const FAILURE_TITLE: Record<Surface, MessageKey> = {
   file: "surfaceFailure.fileTitle",
   run: "surfaceFailure.runTitle",
   tool: "surfaceFailure.toolTitle",
+  generation: "surfaceFailure.generationTitle",
 };
 
 /** Presentation identity only: progress and hover updates must not retry a failed view. */
@@ -25,7 +27,11 @@ export function sessionPresentationResetKey(
   ]);
 }
 
-/** A local render retry owns no source, Job or Session actions. */
+/**
+ * A local render retry owns no source, Job or Session actions. It does reopen
+ * a failed deferred view import, so a chunk that failed to load is fetched
+ * again only when the reader explicitly asks.
+ */
 export function WorkbenchSurfaceBoundary({ surface, resetKey, children }: {
   surface: Surface;
   resetKey: string;
@@ -49,7 +55,8 @@ export function WorkbenchSurfaceBoundary({ surface, resetKey, children }: {
   );
 }
 
-class SurfaceBoundary extends Component<{
+/** Exported for tests; Workbench callers use `WorkbenchSurfaceBoundary`. */
+export class SurfaceBoundary extends Component<{
   resetKey: string;
   fallback(retry: () => void): ReactNode;
   children: ReactNode;
@@ -71,7 +78,10 @@ class SurfaceBoundary extends Component<{
 
   render() {
     return this.state.failed
-      ? this.props.fallback(() => this.setState({ failed: false }))
+      ? this.props.fallback(() => {
+        retryFailedDeferredPresentations();
+        this.setState({ failed: false });
+      })
       : this.props.children;
   }
 }

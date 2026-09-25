@@ -86,8 +86,18 @@ function sourceModule(path: string): string | null {
   return sourcePath.startsWith("src/") ? sourcePath : null;
 }
 
+/** Heavy views the Workbench fetches after its first paint (P07). */
+const deferredPresentationSources = [
+  "src/components/plan/PlanPane.tsx",
+  "src/components/plan/PlanComparePane.tsx",
+  "src/components/plan/MetricProfileView.tsx",
+  "src/components/plan/PlanMapView.tsx",
+  "src/components/generator/GenerationTabPage.tsx",
+];
+
 async function inspectProfile(profile: Profile, outputRoot: string): Promise<void> {
   const rendered = new Map<string, number>();
+  const initial = new Set<string>();
   const provenanceOnly = new Set<string>();
   let checkedConfig = false;
   const auditPlugin: Plugin = {
@@ -116,6 +126,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
           const source = sourceModule(path);
           if (source !== null) {
             rendered.set(source, (rendered.get(source) ?? 0) + module.renderedLength);
+            if (artifact.isEntry && module.renderedLength > 0) initial.add(source);
             // Shared Run evidence may retain the pinned provenance identifier.
             // Permit only that literal, never a Paimon decoder or other code.
             if (source === "src/api/paimonDecode.ts"
@@ -273,6 +284,17 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
         ];
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
+  }
+  for (const source of deferredPresentationSources) {
+    assert(!initial.has(source), `${profile.name}: deferred ${source} entered the initial chunk`);
+  }
+  if (profile.query) {
+    assert((rendered.get("src/components/plan/PlanPane.tsx") ?? 0) > 0,
+      `${profile.name}: the deferred Plan view was not emitted`);
+  }
+  if (profile.generate) {
+    assert((rendered.get("src/components/generator/GenerationTabPage.tsx") ?? 0) > 0,
+      `${profile.name}: the deferred Generate view was not emitted`);
   }
   if (profile.format === "parquet" && !plugins.includes("parquet")) {
     // Independent plugins share no module, state or renderer with the default.

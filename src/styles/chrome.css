@@ -46,6 +46,10 @@
 .primary-button:hover { background: var(--accent-strong); }
 .spinner { width: 13px; height: 13px; border: 1.5px solid currentColor; border-left-color: transparent; border-radius: 50%; opacity: .82; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* A deferred view's bounded pending line (P07): status text only, never evidence. */
+.deferred-presentation-pending { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 14px 18px; color: var(--text-muted); font-size: var(--font-size-md); }
+.deferred-presentation-pending > .spinner { flex: 0 0 auto; color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) { .deferred-presentation-pending > .spinner { animation: none; } }
 
 .appearance-menu { position: relative; -webkit-app-region: no-drag; }
 .appearance-menu > button { width: 30px; height: 29px; display: grid; place-items: center; color: var(--text-secondary); background: linear-gradient(var(--control-top), var(--control-bottom)); border: 1px solid var(--control-border); border-radius: var(--radius-inner); box-shadow: var(--shadow-control); }
