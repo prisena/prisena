@@ -1,7 +1,7 @@
 import { normalizeOverview } from "../../api/decode";
 import type { ParquetMinimumOverview } from "../../types";
 import { parquetBasicFrontendModule } from "./parquetBasic";
-import { ParquetBasicOpenLoadingStatus } from "../../components/parquet/ParquetBasicOpenLoadingStatus";
+import { ParquetBasicOpenLoadingStatus } from "../../components/parquet-basic/ParquetBasicOpenLoadingStatus";
 import type { ParquetPluginCapabilities } from "./pluginCapabilities";
 
 export const PARQUET_BASIC_OPEN_RESULT_SCHEMA = "prisena-parquet-basic-open-result-v1";

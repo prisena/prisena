@@ -187,8 +187,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
   const requiredSources = profile.format === "parquet"
     ? [
-        ...(plugins.some(plugin => plugin === "parquet" || plugin === "parquet-basic")
+        ...(plugins.includes("parquet")
           ? ["src/formats/frontend/parquet.ts", "src/components/parquet/ParquetStructureViews.tsx"] : []),
+        ...(plugins.includes("parquet-basic")
+          ? ["src/formats/frontend/parquetBasic.ts",
+            "src/components/parquet-basic/ParquetBasicOpenLoadingStatus.tsx"] : []),
         ...(plugins.includes("parquet-verifier")
           ? ["src/formats/frontend/parquetVerifier.tsx"] : []),
         ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
@@ -271,9 +274,13 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   for (const source of requiredSources) {
     assert((rendered.get(source) ?? 0) > 0, `${profile.name}: required ${source} was removed`);
   }
-  if (profile.name === "parquet-verifier-only") {
-    assert.equal(rendered.get("src/formats/frontend/parquet.ts") ?? 0, 0,
-      `${profile.name}: default Parquet implementation entered the independent plugin bundle`);
+  if (profile.format === "parquet" && !plugins.includes("parquet")) {
+    // Independent plugins share no module, state or renderer with the default.
+    for (const source of ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetCapabilities.tsx",
+      "src/components/parquet/ParquetStructureViews.tsx"]) {
+      assert.equal(rendered.get(source) ?? 0, 0,
+        `${profile.name}: default Parquet ${source} entered an independent plugin bundle`);
+    }
   }
   for (const plugin of COMPLETE_PLUGIN_SOURCE_CATALOG) {
     const manifest = JSON.parse(readFileSync(join(repositoryRoot,

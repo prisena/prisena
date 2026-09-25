@@ -8,6 +8,9 @@ import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities,
 import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
+import { PARQUET_VERIFIER_FILE_KEY, PARQUET_VERIFIER_PROVIDER_ID,
+  parquetVerifierFrontendModule } from "../src/formats/frontend/parquetVerifier";
+import { parquetVerifierCapabilities } from "../src/formats/frontend/parquetVerifierCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
@@ -177,6 +180,85 @@ describe("complete plugin capability contracts", () => {
     expect(() => decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
       targetKind: "parquetFile", sourceRevision: undefined })).toThrow("sourceRevision");
   });
+  test("the Open-only plugin shares no module, state or renderer with the default", () => {
+    const module = parquetBasicFrontendModule;
+    for (const member of ["sessionState", "fileState", "renderFile", "projectData", "projectPreview",
+      "createScopedSessionIO", "bindActions", "projectNavigation", "projectOutline",
+      "projectBreadcrumbs", "routeLabel", "projectRoute"] as const) {
+      expect(module[member]).toBeDefined();
+      expect(module[member]).not.toBe(full.frontend[member]);
+    }
+    expect("readScopedPreview" in module).toBe(false);
+    expect("defaultQuery" in module).toBe(false);
+    expect(module.sessionState.create(mockOverview)).toEqual({
+      sourceRevision: mockOverview.sourceRevision, basicModel: "parquet-basic-session-v1",
+    });
+    expect(module.fileState.create()).toEqual({ basicModel: "parquet-basic-file-v1" });
+    // A full structural Overview was never produced by this plugin's Open.
+    expect(() => module.projectData({ overview: mockOverview, parquet: emptyMetadata(),
+      quickLook: {}, preview: null, pageDetail: null, query: null }))
+      .toThrow("minimum Open result");
+    const schema = { kind: "parquetFile" as const, page: { page: "schema" as const } };
+    expect(() => module.projectRoute(schema, createFormatCapabilitiesFromDirectory(
+      directoryWire({ implementations: [] }, []), [...BUNDLED_FORMAT_FRONTEND_MODULES])))
+      .toThrow("cannot own this File Route");
+    expect(module.projectPreview({ kind: "parquetFile", page: { page: "overview" } }))
+      .toMatchObject({ kind: "notProvided", action: "preview" });
+    expect(module.acceptPrivateFileRoute(PARQUET_BASIC_PRIVATE_KEY)).toBe(true);
+    expect(module.acceptPrivateFileRoute("verification")).toBe(false);
+  });
+
+  test("the verifier owns its private File route and refuses foreign pages", () => {
+    const verifier = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-verifier",
+      providerId: PARQUET_VERIFIER_PROVIDER_ID, legacyDefault: false,
+      capabilities: ["open", "query", "generate"],
+      functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
+    }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
+    const overview = { ...mockOverview, worker: { workerGroupId: PARQUET_VERIFIER_PROVIDER_ID,
+      entryReference: "verifier-entry", epochReference: "verifier-entry:1" } };
+    const page = { page: "plugin" as const, providerId: PARQUET_VERIFIER_PROVIDER_ID,
+      key: PARQUET_VERIFIER_FILE_KEY };
+    const route = { root: "file" as const, file: { kind: "parquetFile" as const, page } };
+    expect(pluginFileRouteIsAdmitted(overview, page, [verifier])).toBe(true);
+    expect(pluginFileRouteIsAdmitted(overview, { ...page, key: PARQUET_BASIC_PRIVATE_KEY },
+      [verifier])).toBe(false);
+    expect(pluginFileRouteIsAdmitted(overview, { ...page, providerId: PARQUET_BASIC_PROVIDER_ID },
+      [verifier])).toBe(false);
+    expect(normalizeInspectionRoute(route, overview, null)).toEqual(route);
+    expect(routeForLatestRevision(route, overview)).toEqual({
+      root: "file", file: { kind: "parquetFile", page: { page: "overview" } },
+    });
+    const input = { route: route.file, session: { tab: {
+      sourceName: "verified.parquet", sourceRevision: "rev-verified",
+    } } } as FormatFilePresentationInput;
+    const html = renderToStaticMarkup(createElement("div", null, verifier.frontend.renderFile?.(input)));
+    expect(html).toContain("Open verification");
+    expect(html).toContain("verified.parquet");
+    expect(() => verifier.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
+      page: { ...page, key: "open-proof" } } } as FormatFilePresentationInput))
+      .toThrow("did not admit this private File Route");
+    expect(() => verifier.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
+      page: { page: "schema" } } } as FormatFilePresentationInput)).toThrow("no renderer");
+  });
+
+  test("the verifier's own contributions satisfy every declaration it can make", () => {
+    const own = parquetVerifierCapabilities;
+    for (const optional of [[], ["query"], ["generate"], ["query", "generate"]] as const) {
+      const names: PluginCapabilityName[] = ["open", ...optional];
+      const implementations: ParquetPluginCapabilities = { open: own.open,
+        ...(optional.includes("query" as never) ? { query: own.query } : {}),
+        ...(optional.includes("generate" as never) && own.generate ? { generate: own.generate } : {}) };
+      if (optional.includes("generate" as never) && !own.generate) continue;
+      validatePluginCapabilities(names, implementations);
+    }
+    // It has no metadata or data Preview implementation to declare.
+    for (const preview of ["metadataPreview", "dataPreview"] as const) {
+      expect(own[preview as keyof typeof own]).toBeUndefined();
+      expect(() => validatePluginCapabilities(["open", preview], { open: own.open }))
+        .toThrow("no matching implementation");
+    }
+  });
+
   test("an Open-only plugin owns an opaque File page without another Host page variant", () => {
     const basic = defineParquetPlugin({ ...full.declaration,
       pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
