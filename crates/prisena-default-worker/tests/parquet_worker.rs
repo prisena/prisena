@@ -453,6 +453,82 @@ fn verifier_controls_are_deterministic_and_leave_other_plugins_running() {
     full.stop();
 }
 
+/// P08 measurement harness, run explicitly: a Query whose retained result is
+/// close to the default 8 MiB payload limit, timed through the real Worker
+/// runtime and Host gRPC lanes. It prints bounded samples and writes one
+/// payload for the frontend decode measurement; it asserts no speed.
+#[test]
+#[ignore = "explicit P08 measurement of a near-capacity Query result path"]
+fn measure_near_capacity_query_result_path() {
+    let worker = ConnectedWorker::start();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let policy = default_policy();
+    let source = local_source("source-p08", &fixture.path);
+    let session = open_session(
+        &worker.connection,
+        "window-p08",
+        "open-p08",
+        source.clone(),
+        policy,
+    );
+    // Five Region rows joined four ways yield 625 rows; 500 are retained.
+    let width = std::env::var("PRISENA_P08_CELL_CHARACTERS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(3_000);
+    let sql = format!(
+        "select repeat('x', {width}) as c0, repeat('y', {width}) as c1, \
+         repeat('z', {width}) as c2, repeat('w', {width}) as c3 \
+         from data a, data b, data c, data d"
+    );
+    let samples = std::env::var("PRISENA_P08_SAMPLES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(20);
+    for sample in 0..=samples {
+        let started = Instant::now();
+        let terminal = submit_session_job(
+            &worker.connection,
+            "parquet.query.v1",
+            "window-p08",
+            &session,
+            &source,
+            serde_json::json!({ "sql": &sql }),
+            policy,
+        );
+        let terminal_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert_succeeded(&terminal);
+        let timing = terminal.worker_timing.unwrap_or_default();
+        let reference = terminal.result.unwrap();
+        let fetch_started = Instant::now();
+        let fetched = worker.connection.fetch_result(reference.clone()).unwrap();
+        let fetch_ms = fetch_started.elapsed().as_secs_f64() * 1000.0;
+        let ack_started = Instant::now();
+        worker.connection.acknowledge_result(reference).unwrap();
+        let ack_ms = ack_started.elapsed().as_secs_f64() * 1000.0;
+        let retained = fetched
+            .query_run
+            .as_ref()
+            .map(|run| run.result_coverage.retained_rows)
+            .unwrap_or_default();
+        // Sample 0 is the warm-up and is reported but not pooled.
+        println!(
+            "P08 sample={sample} bytes={} retainedRows={retained} \
+             workerExecuteMs={:.3} workerFinalizeMs={:.3} submitToTerminalMs={terminal_ms:.3} \
+             hostFetchMs={fetch_ms:.3} ackMs={ack_ms:.3}",
+            fetched.private_result.len(),
+            timing.execution_micros.unwrap_or_default() as f64 / 1000.0,
+            timing.finalization_micros.unwrap_or_default() as f64 / 1000.0,
+        );
+        if sample == samples
+            && let Ok(path) = std::env::var("PRISENA_P08_PAYLOAD")
+        {
+            fs::write(path, &fetched.private_result).unwrap();
+        }
+    }
+    worker.stop();
+}
+
 #[test]
 fn public_worker_runs_the_complete_local_parquet_session() {
     let worker = ConnectedWorker::start();
