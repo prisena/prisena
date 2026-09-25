@@ -144,6 +144,17 @@
 > checks the restated statement and Revision. A lost Session's Run Tab also
 > stays readable. The native WKWebView check was waived by the owner and
 > remains unmeasured.
+> **P06 independence checkpoint (#488):** the non-shipping `parquet-verifier`
+> and Open-only `parquet-basic` plugins are separate frontend models. Each
+> also has its own native adapter source compiled only into its own package.
+> They share plugin-neutral Worker glue with the default adapter, but no
+> Session, DTO, route or renderer. The import gate carries no alias allowance.
+> The real A+B package conformance is capability-driven:
+> - it holds a verifier Query while A runs, then cancels or fails only that Job;
+> - it crashes and restarts each plugin independently.
+>
+> See [the P06 acceptance record](research/parquet-plugin-p06-acceptance-20260925.md).
+> Its native WKWebView check was also waived and remains unmeasured.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

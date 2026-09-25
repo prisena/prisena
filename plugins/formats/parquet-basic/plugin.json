@@ -9,7 +9,7 @@
   "native": {
     "inspectionFeature": "format-parquet",
     "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
+      "entry": "crates/prisena-default-worker/src/parquet_basic_adapter.rs",
       "factory": "ParquetBasicAdapter"
     },
     "workerGroupId": "prisena.plugin.parquet-basic.v1"

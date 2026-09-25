@@ -299,6 +299,161 @@ fn independent_verifier_worker_returns_its_own_open_and_query_profiles() {
 }
 
 #[test]
+fn verifier_controls_are_deterministic_and_leave_other_plugins_running() {
+    let full = ConnectedWorker::start();
+    let verifier = ConnectedWorker::start_verifier();
+    let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
+    let policy = default_policy();
+    let source = local_source("source-controls", &fixture.path);
+    let session = open_session(
+        &verifier.connection,
+        "window-controls",
+        "open-controls",
+        source.clone(),
+        policy,
+    );
+    let query_request = |sql: &str| HostJobRequest {
+        operation_key: "parquet.query.v1".into(),
+        owner: owner(OwnerKind::Session, "window-controls", &session),
+        session_id: Some(session.clone()),
+        private_request: serde_json::to_vec(&serde_json::json!({ "sql": sql })).unwrap(),
+        source_reference: source.source_reference.clone(),
+        connection_revision: None,
+        source_authority: None,
+        output_authority: None,
+    };
+
+    // The held Job acknowledges its phase before any cancellation is sent, so
+    // the cancel below provably lands on running verifier work.
+    let prepared = verifier
+        .connection
+        .prepare_job_with_policy(
+            query_request("/* prisena-verifier:hold */ select count(*) from data"),
+            policy,
+        )
+        .unwrap();
+    let held = verifier
+        .connection
+        .submit_prepared(&prepared)
+        .unwrap()
+        .job
+        .unwrap();
+    wait_for_phase(&verifier.connection, &held, "verifierHold");
+
+    // Another plugin's Worker runs a complete Query and a Generate while the
+    // verifier Job is still running: a real overlap, not two fast completions.
+    let full_source = local_source("source-controls-full", &fixture.path);
+    let full_session = open_session(
+        &full.connection,
+        "window-controls-full",
+        "open-controls-full",
+        full_source.clone(),
+        policy,
+    );
+    let full_query = submit_session_job(
+        &full.connection,
+        "parquet.query.v1",
+        "window-controls-full",
+        &full_session,
+        &full_source,
+        serde_json::json!({"sql": "/* prisena-verifier:hold */ select count(*) as total from data"}),
+        policy,
+    );
+    assert_succeeded(&full_query);
+    let reference = full_query.result.unwrap();
+    let payload = full.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(private["output"]["execution"]["totalRows"], 1);
+    full.connection.acknowledge_result(reference).unwrap();
+    let output_parent = tempfile::tempdir().unwrap();
+    let generated = submit(
+        &full.connection,
+        HostJobRequest {
+            operation_key: "parquet.generate.v1".into(),
+            owner: owner(
+                OwnerKind::Generation,
+                "window-generation",
+                "generation-controls",
+            ),
+            session_id: None,
+            private_request: serde_json::to_vec(&serde_json::json!({
+                "scaleFactor": "0.001", "tables": ["region"], "formats": ["parquet"],
+            }))
+            .unwrap(),
+            source_reference: None,
+            connection_revision: None,
+            source_authority: None,
+            output_authority: Some(output_authority(
+                output_parent.path(),
+                "generation-controls",
+                "generated-during-hold",
+            )),
+        },
+        policy,
+    );
+    assert_succeeded(&generated);
+    let reference = generated.result.unwrap();
+    full.connection.fetch_result(reference.clone()).unwrap();
+    full.connection.acknowledge_result(reference).unwrap();
+    let still_held = verifier
+        .connection
+        .poll_jobs(vec![held.clone()])
+        .unwrap()
+        .jobs
+        .pop()
+        .unwrap();
+    assert_eq!(
+        JobState::try_from(still_held.state).unwrap(),
+        JobState::Running
+    );
+
+    assert_eq!(
+        verifier
+            .connection
+            .cancel_job(None, Some(held.clone()))
+            .unwrap(),
+        AckDisposition::Fenced
+    );
+    let canceled = verifier.connection.wait_for_terminal(&held).unwrap();
+    assert_eq!(
+        JobState::try_from(canceled.state).unwrap(),
+        JobState::Canceled
+    );
+    assert!(canceled.result.is_none());
+
+    // The deterministic failure fails only its own Job with a stable code.
+    let failed = submit(
+        &verifier.connection,
+        query_request("/* prisena-verifier:fail */ select 1"),
+        policy,
+    );
+    assert_eq!(JobState::try_from(failed.state).unwrap(), JobState::Failed);
+    assert_eq!(
+        failed
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.code.as_deref()),
+        Some("verifierInjectedFailure")
+    );
+    assert!(failed.result.is_none());
+
+    // The Session survives both controls and still executes a real Query.
+    let after = submit(
+        &verifier.connection,
+        query_request("select count(*) as total from data"),
+        policy,
+    );
+    assert_succeeded(&after);
+    let reference = after.result.unwrap();
+    let payload = verifier.connection.fetch_result(reference.clone()).unwrap();
+    let private: serde_json::Value = serde_json::from_slice(&payload.private_result).unwrap();
+    assert_eq!(private["result"]["cells"][0][0], "5");
+    verifier.connection.acknowledge_result(reference).unwrap();
+    verifier.stop();
+    full.stop();
+}
+
+#[test]
 fn public_worker_runs_the_complete_local_parquet_session() {
     let worker = ConnectedWorker::start();
     let fixture = ParquetFixture::new(TpchTable::Region, inspectable_options());
@@ -1770,6 +1925,44 @@ fn assert_succeeded(terminal: &prisena_format_plugin_contract::grpc_wire::Submis
         "{:?}",
         terminal.failure
     );
+}
+
+fn wait_for_phase(
+    connection: &WorkerConnection,
+    job: &prisena_format_plugin_contract::grpc_wire::JobReference,
+    phase: &str,
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let snapshot = connection
+            .poll_jobs(vec![job.clone()])
+            .unwrap()
+            .jobs
+            .pop()
+            .unwrap();
+        if snapshot
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.phase.as_deref())
+            == Some(phase)
+        {
+            assert_eq!(
+                JobState::try_from(snapshot.state).unwrap(),
+                JobState::Running
+            );
+            return;
+        }
+        assert!(
+            !matches!(
+                JobState::try_from(snapshot.state).unwrap(),
+                JobState::Succeeded | JobState::Failed | JobState::Canceled
+            ),
+            "Job ended before acknowledging {phase}: {:?}",
+            snapshot.failure
+        );
+        assert!(Instant::now() < deadline, "Job never acknowledged {phase}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 
 fn default_policy() -> FrozenHostJobPolicy {
