@@ -138,6 +138,9 @@ function renderRun({ page, run, onNavigate }: PluginRunPresentation) {
       <h1>Verified query</h1>
       <p>{run.sql}</p>
       <p>{result.total} output rows · {result.cells.length} captured</p>
+      <p className="parquet-verifier-run__absent">
+        This verifier retains no Plan or Arrow evidence, so its Run offers only Summary and Rows.
+      </p>
       <button type="button" onClick={() => onNavigate({ root: "run", page: "plugin",
         providerId: run.providerId, key: "rows" })}>Rows</button>
     </section>

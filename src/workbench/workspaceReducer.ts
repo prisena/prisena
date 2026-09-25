@@ -11,7 +11,6 @@ import type {
   RetainedRun,
   QuickLookRequest,
   QuickLookState,
-  RunTabRoute,
   SchemaField,
   WorkspaceSplitDirection,
   WorkspaceSplitNode,
@@ -57,7 +56,7 @@ import {
   withFilePageDetail,
   withFilePreview,
 } from "./pluginFileSlot";
-import { offeredPluginRunPages, pluginRunRouteIsAdmitted } from "./pluginRunRoute";
+import { admitRunPublication, pluginRunRouteIsAdmitted, type RunPublicationAdmission } from "./pluginRunRoute";
 import { reduceLegacyTableParquetPageDetail } from "./legacyTableParquetPageDetail";
 import {
   createPluginSessionSlot,
@@ -195,9 +194,11 @@ export function createInspectorWorkspaceState(
       },
     },
   });
-  return initialData.query
-    ? createRunTab(opened, initialData.overview.sessionId, initialData.query, false)
-    : opened;
+  if (!initialData.query) return opened;
+  const admission = runPublicationAdmission(opened, initialData.overview.sessionId, initialData.query);
+  return admission.kind === "refused"
+    ? opened
+    : createRunTab(opened, initialData.overview.sessionId, initialData.query, admission, false);
 }
 
 export function inspectorWorkspaceReducer(
@@ -2230,6 +2231,9 @@ function reduceInspectorWorkspace(
     case "run/succeeded": {
       if (state.runningSessionId !== action.sessionId
         || action.attemptId && !queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
+      // Admission precedes every mutation: a refused Run replaces no Latest Run.
+      const admission = runPublicationAdmission(state, action.sessionId, action.query);
+      if (admission.kind === "refused") return state;
       const updated = updateSession(
         { ...state, runningSessionId: null },
         action.sessionId,
@@ -2240,7 +2244,8 @@ function reduceInspectorWorkspace(
           errorCategory: null,
         }),
       );
-      return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query, true, action.tabId);
+      return createRunTab(clearQueryProgress(updated, action.tabId), action.sessionId, action.query,
+        admission, true, action.tabId);
     }
     case "run/failed":
       if (state.runningSessionId !== action.sessionId
@@ -2726,13 +2731,24 @@ function navigateWorkspaceTab(
   }));
 }
 
+/** The Session's frozen producer, never the new-request default, decides a Run's admission. */
+function runPublicationAdmission(
+  state: InspectorWorkspaceState,
+  sessionId: string,
+  run: RetainedRun,
+): RunPublicationAdmission {
+  const session = state.sessions[sessionId];
+  if (!session) return { kind: "refused" };
+  return admitRunPublication(session.overview.worker ?? null, run);
+}
+
 function createRunTab(
   state: InspectorWorkspaceState,
   sessionId: string,
   run: RetainedRun,
+  admission: Exclude<RunPublicationAdmission, { kind: "refused" }>,
   activate: boolean,
   sourceTabId?: string,
-  route?: RunTabRoute,
 ): InspectorWorkspaceState {
   const session = state.sessions[sessionId];
   const sourceTab = sourceTabId ? state.tabs[sourceTabId] : null;
@@ -2746,7 +2762,7 @@ function createRunTab(
 
   const producer = session.overview.worker
     ? Object.freeze({ ...session.overview.worker }) : null;
-  const offered = offeredPluginRunPages(producer, run);
+  const offered = admission.kind === "plugin" ? admission : null;
   const tabId = `run-tab-${state.nextTabOrdinal}`;
   const tab: InspectionTabState = {
     id: tabId,
@@ -2755,8 +2771,7 @@ function createRunTab(
     quickLookHover: null,
     quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "run",
-    route: route ?? offered?.route
-      ?? { root: "run", page: "summary" },
+    route: offered?.route ?? { root: "run", page: "summary" },
     run,
     producer,
     offeredRunPageKeys: offered?.keys ?? null,

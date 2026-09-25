@@ -137,6 +137,13 @@
 > [The P05 private-envelope checkpoint](research/parquet-plugin-p05-private-envelope-20260925.md)
 > now retains a common Run envelope plus one opaque decoded plugin result;
 > temporary legacy UI projection is the remaining P05 migration seam.
+> #485–#487 then moved Run pages, the Result Tool, Evidence and Outline
+> detail to the producing plugin. [P05's acceptance record](research/parquet-plugin-p05-acceptance-20260925.md)
+> closes the remaining admission gaps: a complete producer publishes only its
+> own snapshot with its exact offered pages, and the full Parquet decoder
+> checks the restated statement and Revision. A lost Session's Run Tab also
+> stays readable. The native WKWebView check was waived by the owner and
+> remains unmeasured.
 
 > **Accepted design; implementation in progress.**
 > [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)

@@ -70,6 +70,8 @@ import {
   createCompleteFormatFrontendsForTest,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+import { lostSessionAllowsRoute } from "../src/components/workbench/SessionRoute";
+import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 
@@ -2883,6 +2885,73 @@ describe("a Run's evidence projection", () => {
   });
 });
 
+describe("a delivered private Run stays readable through its own producer", () => {
+  test("an older Run Tab renders its snapshot while the Session's Latest Run is newer", () => {
+    const older = mockParquetPluginRun("run-older", { totalRows: 111 });
+    const newer = mockParquetPluginRun("run-newer", { totalRows: 222 });
+    const markup = renderWorkbench([pane("pane-older",
+      privateRunSession("session-older", older, "summary", newer))],
+    { kind: "pane", paneId: "pane-older" });
+    expect(markup).toContain("run-summary-page");
+    expect(markup).toContain("111 fully drained output rows");
+    expect(markup).not.toContain("222 fully drained output rows");
+    expect(markup).toContain("Run result context");
+    expect(markup).toContain('aria-label="Run result rows"');
+  });
+
+  test("the new-request default cannot redirect an existing Run Tab or its Result Tool", async () => {
+    const run = mockParquetPluginRun("run-before-default-change");
+    const { store, openOnlyProvider } = await twoParquetPluginStore();
+    store.setDefaultPlugins({ parquet: "parquet-basic" });
+    const capabilities = store.getSnapshot().capabilities;
+    expect(capabilities.frontendModule("parquetFile").descriptor.providerId).toBe(openOnlyProvider);
+    const plans = renderWorkbench([pane("pane-default",
+      privateRunSession("session-default", run, "plans"))],
+    { kind: "pane", paneId: "pane-default" }, undefined, null, null, false, false, capabilities);
+    expect(plans).toContain("Plan evidence");
+    expect(plans).toContain("Run result context");
+    expect(plans).toContain('aria-label="Run result rows"');
+    store.stop();
+  });
+
+  test("a lost Session keeps its Run Tab readable and navigable between retained pages", () => {
+    const run = mockParquetPluginRun("run-lost");
+    const current = privateRunSession("session-lost", run, "summary");
+    current.tab = { ...current.tab, presentation: { state: "lost",
+      entryReference: "entry-session-lost", epochReference: "entry-session-lost:1",
+      directoryRevision: "2" } };
+    const markup = renderWorkbench([pane("pane-lost", current)],
+      { kind: "pane", paneId: "pane-lost" });
+    expect(markup).toContain("run-summary-page");
+    expect(markup).not.toContain("session-lost__evidence");
+    expect(markup).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
+    expect(markup).toContain('aria-label="Run result rows"');
+    const plans = { root: "run" as const, page: "plugin" as const,
+      providerId: run.providerId, key: "plans" };
+    expect(lostSessionAllowsRoute("run", plans)).toBe(true);
+    expect(lostSessionAllowsRoute("run", { root: "query" })).toBe(false);
+    expect(lostSessionAllowsRoute("file", plans)).toBe(false);
+    expect(lostSessionAllowsRoute("file", { root: "file", file: parquetRoute({ page: "schema" }) }))
+      .toBe(false);
+  });
+
+  test("a Run without retained Plan or Arrow evidence explains its missing pages", () => {
+    const run = mockParquetPluginRun("run-bounded", {
+      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
+      batches: [], totalBatches: 2,
+    });
+    expect(run.offeredRunPageKeys).toEqual(["summary"]);
+    const markup = renderWorkbench([pane("pane-bounded",
+      privateRunSession("session-bounded", run, "summary"))],
+    { kind: "pane", paneId: "pane-bounded" });
+    expect(markup).toContain("this Run offers no Plans page");
+    expect(markup).toContain("this Run offers no Arrow page");
+    expect(markup).not.toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
+    expect(markup).not.toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
+  });
+
+});
+
 describe("Explorer indentation and open-path highlighting", () => {
   function twoEntryRoot(): WorkspaceRootBinding {
     const fileEntry: WorkspaceEntryBinding = {
@@ -3280,6 +3349,28 @@ function renderWorkbench(
       </FormatFrontendProvider>
     </I18nProvider>,
   );
+}
+
+/** A Run Tab binding for one delivered private plugin snapshot. */
+function privateRunSession(
+  sessionId: string,
+  run: PluginRunSnapshot,
+  key: string,
+  latestRun: PluginRunSnapshot = run,
+): ParquetSessionBinding {
+  const producer = { workerGroupId: run.providerId,
+    entryReference: `entry-${sessionId}`, epochReference: `entry-${sessionId}:1` };
+  const route = { root: "run" as const, page: "plugin" as const, providerId: run.providerId, key };
+  const current = session(sessionId, { root: "run", page: "summary" });
+  if (current.tab.kind !== "run") throw new Error("Expected a Run Tab");
+  current.tab = { ...current.tab, route, producer, runId: run.runId };
+  current.route = route;
+  current.producer = producer;
+  current.runSnapshot = run;
+  current.runPages = run.offeredRunPageKeys;
+  current.latestRun = latestRun;
+  current.data = { ...current.data, query: null };
+  return current;
 }
 
 function trackedOpenAttempt() {

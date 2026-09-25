@@ -54,6 +54,10 @@ function runClaims({
   canNavigate?(page: RunRoutePage): boolean;
 }): AccountClaim[] {
   const artifacts = query.planEvidence.artifacts.length;
+  // A page this Run did not retain keeps its reading and says why no
+  // destination is offered, rather than silently dropping the action.
+  const withheld = (page: RunRoutePage) => onNavigate !== undefined
+    && canNavigate?.(page) === false;
   return [
     {
       id: "rows",
@@ -69,7 +73,7 @@ function runClaims({
       tone: "data-file",
       label: t("run.batches"),
       value: formats.compact(query.totalBatches),
-      of: t("run.arrowSummary", {
+      of: t(withheld("arrow") ? "run.arrowSummaryNotOffered" : "run.arrowSummary", {
         captured: formats.number(query.batches.length),
         total: formats.number(query.totalBatches),
       }),
@@ -84,7 +88,8 @@ function runClaims({
       tone: "manifest",
       label: t("run.artifacts"),
       value: formats.compact(artifacts),
-      of: t("run.planSummary", { count: formats.number(artifacts) }),
+      of: t(withheld("plans") ? "run.planSummaryNotOffered" : "run.planSummary",
+        { count: formats.number(artifacts) }),
       action: onNavigate && (canNavigate?.("plans") ?? true) ? {
         label: t("run.openPlans", { count: formats.number(artifacts) }),
         onActivate: () => onNavigate({ root: "run", page: "plans" }),

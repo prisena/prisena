@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview, mockPaimonOverview, mockQueryResult } from "../src/mockData";
+import { mockOverview, mockPaimonOverview } from "../src/mockData";
+import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type { FileOverview, WorkerPresentationBinding } from "../src/types";
 import {
   createInspectorWorkspaceState,
@@ -98,7 +99,7 @@ describe("Session epoch loss", () => {
       type: "run/succeeded",
       sessionId: "session-parquet",
       tabId,
-      query: { ...mockQueryResult, runId: "run-1" },
+      query: mockParquetPluginRun("run-1"),
     });
     const runTab = Object.values(state.tabs).find((tab) => tab.kind === "run");
     expect(runTab).toBeDefined();
@@ -133,7 +134,7 @@ describe("Session epoch loss", () => {
       type: "run/succeeded",
       sessionId: "session-parquet",
       tabId,
-      query: { ...mockQueryResult, runId: "run-late" },
+      query: mockParquetPluginRun("run-late"),
     });
     expect(lateRun).toBe(lost);
     const lateQuickLook = reduce(lost, {

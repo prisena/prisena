@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mockParquetPluginRun } from "./pluginRunFixtures";
 import {
   makeMockColumnChunks,
   makeMockPaimonEntries,
@@ -2420,7 +2421,8 @@ describe("Inspector Workspace state", () => {
       })),
       { type: "tab/navigate", sourceTabId: "session-a", route: { root: "query" } },
       { type: "run/started", sessionId: "session-a", tabId: "session-a" },
-      { type: "run/succeeded", sessionId: "session-a", tabId: "session-a", query: run("run-a") },
+      { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
+        query: mockParquetPluginRun("run-a") },
     );
     const tab = getSessionTabState(state, "run-tab-1");
     expect(tab?.kind).toBe("run");

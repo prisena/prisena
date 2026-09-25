@@ -15,26 +15,48 @@ export function pluginRunRouteIsAdmitted(
   return plugin?.contributions.query?.pages.some(page => page.key === route.key) === true;
 }
 
-/** A complete Query plugin freezes only pages present in this delivered result. */
-export function offeredPluginRunPages(
+/**
+ * How one delivered Run may enter the Workspace. A complete plugin publishes
+ * only its own private snapshot with the exact page subset it offered for
+ * that result. Development formats and Browser Mock Sessions have no compiled
+ * complete plugin, so they keep the V1 result and fixed Run pages.
+ */
+export type RunPublicationAdmission =
+  | { readonly kind: "legacy" }
+  | { readonly kind: "plugin"; readonly route: RunTabRoute; readonly keys: readonly string[] }
+  | { readonly kind: "refused" };
+
+const LEGACY_RUN: RunPublicationAdmission = Object.freeze({ kind: "legacy" });
+const REFUSED_RUN: RunPublicationAdmission = Object.freeze({ kind: "refused" });
+
+export function admitRunPublication(
   producer: WorkerPresentationBinding | null,
-  result: RetainedRun,
+  run: RetainedRun,
   plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
-): { readonly route: RunTabRoute; readonly keys: readonly string[] } | null {
-  if (!producer) return null;
-  const plugin = plugins.find(item => item.declaration.providerId === producer.workerGroupId);
-  const query = plugin?.contributions.query;
-  if (!query) return null;
-  const keys = isPluginRunSnapshot(result)
-    ? result.providerId === producer.workerGroupId
-      ? result.offeredRunPageKeys
-      : null
-    : admitOfferedRunPages(query, result);
-  if (!keys?.length || keys.some(key => !query.pages.some(page => page.key === key))) {
-    throw new Error("Run pages disagree with their producing plugin");
+): RunPublicationAdmission {
+  const plugin = producer
+    ? plugins.find(item => item.declaration.providerId === producer.workerGroupId)
+    : undefined;
+  if (!producer || !plugin) return isPluginRunSnapshot(run) ? REFUSED_RUN : LEGACY_RUN;
+  // A Query-less plugin has no Run to show, and a complete plugin never hands
+  // the Workbench a shared result or another producer's snapshot.
+  const query = plugin.contributions.query;
+  if (!query || !isPluginRunSnapshot(run) || run.providerId !== producer.workerGroupId) {
+    return REFUSED_RUN;
   }
-  return {
-    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: keys[0]! },
+  let offered: readonly string[];
+  try {
+    offered = admitOfferedRunPages(query, run.privateResult);
+  } catch {
+    return REFUSED_RUN;
+  }
+  const keys = run.offeredRunPageKeys;
+  if (keys.length !== offered.length || keys.some((key, index) => key !== offered[index])) {
+    return REFUSED_RUN;
+  }
+  return Object.freeze({
+    kind: "plugin",
+    route: Object.freeze({ root: "run", page: "plugin", providerId: producer.workerGroupId, key: keys[0]! }),
     keys,
-  };
+  });
 }

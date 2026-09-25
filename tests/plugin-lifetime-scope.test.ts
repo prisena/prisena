@@ -28,6 +28,7 @@ import { readSessionQuickLook, readSessionStructure } from "../src/workbench/plu
 import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
+import { mockParquetPluginRun } from "./pluginRunFixtures";
 
 const producer: WorkerPresentationBinding = {
   workerGroupId: "prisena.plugin.parquet.v1",
@@ -496,7 +497,7 @@ test("closing one Tab preserves its peer; Worker loss and epoch replacement abor
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
   if (!run) throw new Error("Missing Run Tab");
   const lifetimes = new WorkbenchPluginLifetimes(() => state);
@@ -532,7 +533,7 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
   if (!run) throw new Error("Missing Run Tab");
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
@@ -973,7 +974,7 @@ test("a Run Tab starts on its plugin page and refuses foreign or undeclared page
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-private" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-private", query: { ...mockQueryResult, runId: "job-private" } });
+    attemptId: "query-private", query: mockParquetPluginRun("job-private") });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
   if (!run) throw new Error("Missing Run Tab");
   expect(run.route).toEqual({ root: "run", page: "plugin",
@@ -997,9 +998,9 @@ test("a Run without retained Plan or Arrow evidence offers only its Summary page
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-bounded" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-bounded", query: { ...mockQueryResult, runId: "job-bounded",
+    attemptId: "query-bounded", query: mockParquetPluginRun("job-bounded", {
       planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
-      batches: [], totalBatches: 0 } });
+      batches: [], totalBatches: 0 }) });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
   if (!run) throw new Error("Missing bounded Run Tab");
   expect(run.offeredRunPageKeys).toEqual(["summary"]);
@@ -1019,7 +1020,7 @@ test("a delayed Page Detail cannot publish into a closed File Tab", async () => 
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: { ...mockQueryResult, runId: "job-1" } });
+    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
     route: { root: "file", file: parquetRoute({ page: "page", rowGroup: 0,
       column: 1, parquetPage: 0 }) } });

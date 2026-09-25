@@ -11,6 +11,7 @@ import { inspectorApi } from "../src/api";
 import { QueryCanceledError } from "../src/api/queryOperation";
 import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
 import { cancelSessionQuery, executeSessionQuery } from "../src/workbench/queryExecution";
+import { PARQUET_PROVIDER_ID, twoParquetPluginStore } from "./pluginRunFixtures";
 
 const progress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
 function initialState() {
@@ -177,5 +178,38 @@ test("the File Tab cancels its exact native Query without creating a Run", async
   } finally {
     run.mockRestore();
     cancel.mockRestore();
+  }
+});
+
+test("a Run its Session's producer does not admit fails the attempt instead of publishing", async () => {
+  const { store } = await twoParquetPluginStore();
+  const producer = { workerGroupId: PARQUET_PROVIDER_ID,
+    entryReference: "plugin-entry-0", epochReference: "plugin-entry-0:1" };
+  let state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
+    overview: { ...mockOverview, sessionId: "source", worker: producer }, openedAt: mockOverview.modifiedAt,
+  } });
+  const workspaceRef = { current: state };
+  const dispatch = (action: Parameters<typeof reduce>[1]) => {
+    const next = reduce(state, action);
+    const changed = next !== state;
+    state = next;
+    workspaceRef.current = state;
+    return changed;
+  };
+  // A shared-shape result for a complete-plugin producer is not its private Run.
+  const run = spyOn(inspectorApi, "runQuery").mockResolvedValue({ ...mockQueryResult, runId: "run-shared-shape" });
+  try {
+    const outcome = await executeSessionQuery(workspaceRef, dispatch, "source", "source", "SELECT 1",
+      store.getSnapshot().capabilities);
+    expect(outcome).toBe("failed");
+    expect(Object.values(state.tabs).some(tab => tab.kind === "run")).toBe(false);
+    expect(state.runningSessionId).toBeNull();
+    expect(state.sessions.source?.latestRun ?? null).toBeNull();
+    expect(state.sessions.source?.error).toContain("did not admit this Run");
+    if (state.tabs.source?.kind !== "file") throw Error("Missing File Tab");
+    expect(state.tabs.source.queryProgress).toBeUndefined();
+  } finally {
+    run.mockRestore();
+    store.stop();
   }
 });

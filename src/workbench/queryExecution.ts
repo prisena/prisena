@@ -83,7 +83,14 @@ export async function executeSessionQuery(
     const published = dispatch({ type: "run/succeeded", sessionId, tabId, attemptId, query });
     observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
       { jobId: query.runId, outcome: published ? "observed" : "failed" });
-    if (!published) pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed");
+    if (!published) {
+      pluginRenderPerformance.expire(query.runId, "publicationRejected", "failed");
+      // A stale attempt is already settled and refuses this too; an exact
+      // attempt whose Run was not admitted must not keep its Tab running.
+      dispatch({ type: "run/failed", sessionId, tabId, attemptId,
+        error: "The producing plugin did not admit this Run for its Session." });
+      return "failed";
+    }
     return "succeeded";
   } catch (error) {
     pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");

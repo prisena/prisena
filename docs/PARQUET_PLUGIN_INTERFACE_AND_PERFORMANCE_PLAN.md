@@ -8,9 +8,15 @@ landed in [PR #424](https://github.com/prisena/prisena/pull/424).
 and a [diagnostic contract](research/plugin-performance-diagnostics-v1.md).
 [P03 #444](https://github.com/prisena/prisena/issues/444) has a completed
 [local scoped-runtime acceptance record](research/parquet-plugin-p03-acceptance-20260924.md).
-[P04 #455](https://github.com/prisena/prisena/issues/455) tracks the next
-private File/Session migration; later packages have not started. Starting baseline:
-`main@2295e5e`.
+[P04 #455](https://github.com/prisena/prisena/issues/455) landed with its
+[second-process native record](research/parquet-plugin-p04-second-process-native-acceptance-20260925.md).
+[P05 #479](https://github.com/prisena/prisena/issues/479) has a
+[private Run acceptance record](research/parquet-plugin-p05-acceptance-20260925.md)
+on ordinary automated tests; the owner waived its native WKWebView check on
+2026-09-25, so that check is unmeasured rather than passed. P06
+[#488](https://github.com/prisena/prisena/issues/488) and P07
+[#492](https://github.com/prisena/prisena/issues/492) continue under the same
+waiver. Starting baseline: `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
 interfaces and acceptance work under [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md),

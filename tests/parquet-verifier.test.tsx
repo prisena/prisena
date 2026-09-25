@@ -103,6 +103,7 @@ describe("independent non-shipping Parquet verifier", () => {
       "tab-verifier", () => {}, [verifier]));
     expect(summary).toContain("Verified query");
     expect(summary).toContain("1 output rows");
+    expect(summary).toContain("retains no Plan or Arrow evidence");
     const rows = markup(renderPluginRunPage(run, { ...page, key: "rows" },
       "tab-verifier", () => {}, [verifier]));
     expect(rows).toContain("Verifier result rows");
