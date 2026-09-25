@@ -21,9 +21,12 @@ each Parquet plugin has its own package and process. No global Job queue or
 task permit is introduced.
 
 `build-configs/parquet-plugins-development.json` selects the full plugin plus
-the non-shipping `parquet-basic` Open-only verification contribution. It reuses
-the Parquet reader and current presentation library, with only Open exposed.
-It is not a new supported format or an independently accepted renderer.
+the non-shipping `parquet-basic` Open-only verification contribution. Its
+frontend is an independent minimum-Open model: its own File routes, state,
+navigation and loading status in `src/components/parquet-basic/`. The
+selected-bundle audit proves that model imports no default Parquet frontend
+module. Only Open is exposed. It is not a new supported format or an
+independently accepted renderer.
 
 `build-configs/parquet-verifier-development.json` selects the full plugin and
 the non-shipping `parquet-verifier` Open/Query/Generate contribution. The verifier has

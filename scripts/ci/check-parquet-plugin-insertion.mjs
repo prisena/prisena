@@ -33,6 +33,17 @@ function write(relative, content) {
   writeFileSync(path, content);
 }
 
+/** A disposable plugin modeled on the independent Open-only contribution. */
+function renamedProbe(source) {
+  return source
+    .replaceAll('parquet-basic', 'parquet-probe')
+    .replaceAll('ParquetBasic', 'ParquetProbe')
+    .replaceAll('parquetBasic', 'parquetProbe')
+    .replaceAll('PARQUET_BASIC', 'PARQUET_PROBE')
+    .replaceAll('basicModel', 'probeModel')
+    .replaceAll('"basic-', '"probe-');
+}
+
 function addProbe() {
   const source = JSON.parse(readFileSync(join(checkout, 'plugins/formats/parquet-basic/plugin.json')));
   source.id = 'parquet-probe';
@@ -41,19 +52,15 @@ function addProbe() {
   source.frontend = { entry: 'src/formats/frontend/parquetProbe.ts', moduleExport: 'parquetProbeFrontendModule' };
   source.frontendCapabilities = { entry: 'src/formats/frontend/parquetProbeCapabilities.ts', moduleExport: 'parquetProbeCapabilities' };
   write('plugins/formats/parquet-probe/plugin.json', `${JSON.stringify(source, null, 2)}\n`);
-  write('src/formats/frontend/parquetProbe.ts', 'import { parquetFrontendModule } from "./parquet";\nexport const parquetProbeFrontendModule = parquetFrontendModule;\n');
-  write('src/formats/frontend/parquetProbeCapabilities.ts', `import { normalizeOverview } from "../../api/decode";
-import { parquetProbeFrontendModule } from "./parquetProbe";
-import { ParquetProbeOpenLoadingStatus } from "../../components/parquet/ParquetProbeOpenLoadingStatus";
-import type { ParquetPluginCapabilities } from "./pluginCapabilities";
-export const parquetProbeCapabilities = Object.freeze({
-  open: { decode: normalizeOverview, renderLoading: ParquetProbeOpenLoadingStatus,
-    render(input) { const render = parquetProbeFrontendModule.renderFile;
-      if (!render) throw new Error("Parquet File renderer is missing");
-      return render(input); } },
-} satisfies ParquetPluginCapabilities);
-`);
-  write('src/components/parquet/ParquetProbeOpenLoadingStatus.tsx', `import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
+  // The probe copies the Open-only plugin's own modules; it never aliases the
+  // default frontend, so the import gate needs no allowance for it.
+  write('src/formats/frontend/parquetProbe.ts', renamedProbe(readFileSync(
+    join(checkout, 'src/formats/frontend/parquetBasic.ts'), 'utf8')));
+  write('src/formats/frontend/parquetProbeCapabilities.ts', renamedProbe(readFileSync(
+    join(checkout, 'src/formats/frontend/parquetBasicCapabilities.ts'), 'utf8'))
+    // Its native factory still publishes the Open-only result profile.
+    .replaceAll('prisena-parquet-probe-open-result-v1', 'prisena-parquet-basic-open-result-v1'));
+  write('src/components/parquet-probe/ParquetProbeOpenLoadingStatus.tsx', `import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
 import { Spinner } from "../primitives/Spinner";
 import "./parquet-probe-loading.css";
 const badge = new URL("./parquet-probe-badge.svg", import.meta.url).href;
@@ -64,9 +71,9 @@ export function ParquetProbeOpenLoadingStatus({ phase, message, state }: PluginO
   </div>;
 }
 `);
-  write('src/components/parquet/parquet-probe-loading.css', '.parquet-probe-open-loading { display: flex; align-items: center; gap: 8px; border-left: 3px solid #6a55ee; }\n.parquet-probe-open-loading img { width: 18px; height: 18px; }\n');
+  write('src/components/parquet-probe/parquet-probe-loading.css', '.parquet-probe-open-loading { display: flex; align-items: center; gap: 8px; border-left: 3px solid #6a55ee; }\n.parquet-probe-open-loading img { width: 18px; height: 18px; }\n');
   const rects = Array.from({ length: 160 }, (_, i) => `<rect x="${i % 16}" y="${Math.floor(i / 16)}" width="1" height="1" fill="#6a55ee" />`).join('');
-  write('src/components/parquet/parquet-probe-badge.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${rects}</svg>`);
+  write('src/components/parquet-probe/parquet-probe-badge.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${rects}</svg>`);
   write('build-configs/parquet-extension-probe.json', `${JSON.stringify({
     schemaVersion: 'prisena-build-selection-v2', plugins: ['parquet', 'parquet-probe'],
     formats: [], query: true, generate: ['parquet'],
@@ -98,9 +105,7 @@ const probeFiles = [
   'plugins/formats/parquet-probe',
   'src/formats/frontend/parquetProbe.ts',
   'src/formats/frontend/parquetProbeCapabilities.ts',
-  'src/components/parquet/ParquetProbeOpenLoadingStatus.tsx',
-  'src/components/parquet/parquet-probe-loading.css',
-  'src/components/parquet/parquet-probe-badge.svg',
+  'src/components/parquet-probe',
   'build-configs/parquet-extension-probe.json',
 ];
 const generatedFiles = new Set([

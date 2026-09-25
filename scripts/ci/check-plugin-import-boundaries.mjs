@@ -3,8 +3,9 @@
  * Dependency hygiene for V2 complete plugin frontend contributions.
  *
  * This is an implementation-interface check, not a source-authority or OS
- * security boundary. P03-P05 replace the precise migration allowances below.
- * Existing V1 development formats keep their unchanged adapter path.
+ * security boundary. P03-P06 removed every migration allowance: no complete
+ * plugin may alias another plugin's frontend or component. Existing V1
+ * development formats keep their unchanged adapter path.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -58,26 +59,6 @@ const rawNativeApiModules = new Set([
 // No complete plugin or public contract may read global Workspace state.
 const temporaryWorkspaceImports = new Map();
 const temporaryNativeApiImports = new Map();
-
-// The existing Open-only smoke and disposable asset probe deliberately alias
-// the default frontend. P06 replaces this with an independently modeled
-// conformance plugin and removes these two allowances.
-const temporaryPrivateImports = new Map([
-  ['parquet-basic:src/formats/frontend/parquetBasic.ts', new Set([
-    'src/formats/frontend/parquet.ts',
-  ])],
-  ['parquet-probe:src/formats/frontend/parquetProbe.ts', new Set([
-    'src/formats/frontend/parquet.ts',
-  ])],
-]);
-const temporaryComponentImports = new Map([
-  ['parquet-basic', new Set([
-    'src/components/parquet/ParquetBasicOpenLoadingStatus.tsx',
-  ])],
-  ['parquet-probe', new Set([
-    'src/components/parquet/ParquetProbeOpenLoadingStatus.tsx',
-  ])],
-]);
 
 function repositoryPath(root, file) {
   const path = relative(root, file).split(sep).join('/');
@@ -203,17 +184,14 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       if (componentDirectory && !sharedComponentDirectories.has(componentDirectory)
         && !sharedWorkbenchComponents.has(targetPath)
         && componentDirectory !== pluginId
-        && !(pluginId === 'parquet' && componentDirectory === 'parquet')
-        && !temporaryComponentImports.get(pluginId)?.has(targetPath)) {
+        && !(pluginId === 'parquet' && componentDirectory === 'parquet')) {
         issues.push(`${pluginId}: ${sourcePath} imports unowned component ${targetPath}`);
         continue;
       }
       if (!isPluginImplementation(targetPath, pluginId)) continue;
       const targetOwner = owners.get(targetPath);
       if (targetOwner && targetOwner !== pluginId) {
-        if (!temporaryPrivateImports.get(`${pluginId}:${sourcePath}`)?.has(targetPath)) {
-          issues.push(`${pluginId}: ${sourcePath} imports ${targetOwner}'s private ${targetPath}`);
-        }
+        issues.push(`${pluginId}: ${sourcePath} imports ${targetOwner}'s private ${targetPath}`);
         continue;
       }
       inspect(target, pluginId, seen);
