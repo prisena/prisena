@@ -130,6 +130,26 @@ covering both its frontend and its native adapter. The gate passed in
 - Removing the probe restored a clean tree, an identical default emitted
   asset inventory and a staged tree without the probe package.
 
+## Correction, 2026-09-25
+
+The P09 migration inventory found two gaps behind the table's "own
+Session/File state" claim. Until the follow-up change for
+[#500](https://github.com/prisena/prisena/issues/500), that claim held only in
+unit tests.
+
+- **Unused state.** The Workbench instantiated a plugin's private Session and
+  File-Tab state only for plugins that declared metadata Preview. The
+  Open-only and verifier state contributions were therefore never used at
+  runtime.
+- **Wrong module.** Several provider-less module lookups chose the default
+  plugin for their Sessions: the first Query draft, Tool admission, Quick
+  Access labels and a selector fallback. In an A+B build, the Query draft
+  lookup made the reducer throw when an Open-only or verifier Session was
+  published.
+
+The follow-up instantiates every declared state contribution and resolves
+those lookups through the Session's producer. Automated tests cover both.
+
 ## Limits
 
 - The verifier has no Generate hold directive. Overlap is proven with a held

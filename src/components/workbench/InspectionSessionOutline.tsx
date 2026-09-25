@@ -441,7 +441,7 @@ function quickLookOutlineIdByNode(
 ): ReadonlyMap<string, string> {
   const route = session.route;
   const module = formatCapabilities?.frontendModule(session.data.targetKind)
-    ?? bundledFormatFrontendModule(session.data.targetKind);
+    ?? bundledFormatFrontendModule(session.data.targetKind, session.producer ?? undefined);
   const moduleIds = module.projectQuickLookOutlineIds?.(session);
   if (moduleIds !== undefined) return moduleIds;
   if (session.data.targetKind === "avroFile") {

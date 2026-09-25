@@ -1,6 +1,7 @@
 import type { BoundedPage, ColumnChunkPage, FileOverview, InspectionRoute, ParquetLevels, ParquetPagePage, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { FormatStructureTransitionContext } from "../formats/frontend/types";
+import type { CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
 import type { InspectionSessionMetadataState, InspectionSessionState } from "./workspaceState";
 import { sessionIsLive } from "./workspaceState";
 
@@ -29,13 +30,16 @@ export function projectParquetLevels(metadata: InspectionSessionMetadataState): 
   return projection;
 }
 
-export function createPluginSessionSlot(overview: FileOverview): PluginSessionSlot | null {
+/** Every complete plugin that declares Session state owns it, whatever its capabilities. */
+export function createPluginSessionSlot(
+  overview: FileOverview,
+  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+): PluginSessionSlot | null {
   if (overview.targetKind !== "parquetFile" || !overview.worker) return null;
-  const plugin = BUNDLED_PARQUET_PLUGINS.find(
+  const plugin = plugins.find(
     ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId,
   );
-  const contribution = plugin?.declaration.capabilities.includes("metadataPreview")
-    ? plugin.frontend.sessionState : undefined;
+  const contribution = plugin?.frontend.sessionState;
   return contribution
     ? { providerId: plugin!.declaration.providerId, value: contribution.create(overview) }
     : null;

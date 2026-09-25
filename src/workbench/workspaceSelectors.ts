@@ -273,7 +273,7 @@ export function projectSessionState(
   const scoped = session.overview.worker && formatCapabilities
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
   const module = scoped?.frontendModule(session.overview.targetKind)
-    ?? bundledFormatFrontendModule(session.overview.targetKind);
+    ?? bundledFormatFrontendModule(session.overview.targetKind, session.overview.worker);
   const projection = {
     overview: session.overview,
     quickLook,

@@ -368,12 +368,18 @@ export function validateFormatFrontendRegistry(
   return byTarget;
 }
 
-/** The selected presentation owner for one target; no runtime discovery occurs. */
+/**
+ * The selected presentation owner for one target; no runtime discovery occurs.
+ * Pass the Session's producer whenever one exists: with several compiled
+ * Parquet plugins only the producer may read its own Open evidence and routes.
+ * `modules` replaces the bundled registry in tests.
+ */
 export function bundledFormatFrontendModule(
   targetKind: ManagedFormatTargetKind,
   provider?: FormatProviderSelection,
+  modules?: readonly FormatFrontendModule[],
 ): FormatFrontendModule {
-  const module = selectFrontendModule(moduleMap(), targetKind, provider);
+  const module = selectFrontendModule(moduleMap(modules), targetKind, provider);
   if (!module) {
     throw new FormatFrontendError(
       "incompleteModuleOwnership",

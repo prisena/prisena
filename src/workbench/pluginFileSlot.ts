@@ -30,13 +30,16 @@ export function isDefaultParquetProducer(overview: FileOverview): boolean {
     && overview.worker?.workerGroupId === DEFAULT_PARQUET_PROVIDER_ID;
 }
 
-export function createPluginFileSlot(overview: FileOverview): PluginFileSlot | null {
+/** Every complete plugin that declares File-Tab state owns it, whatever its capabilities. */
+export function createPluginFileSlot(
+  overview: FileOverview,
+  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+): PluginFileSlot | null {
   if (overview.targetKind !== "parquetFile" || !overview.worker) return null;
-  const plugin = BUNDLED_PARQUET_PLUGINS.find(
+  const plugin = plugins.find(
     ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId,
   );
-  const contribution = plugin?.declaration.capabilities.includes("metadataPreview")
-    ? plugin.frontend.fileState : undefined;
+  const contribution = plugin?.frontend.fileState;
   return contribution
     ? { providerId: plugin!.declaration.providerId, value: contribution.create() }
     : null;

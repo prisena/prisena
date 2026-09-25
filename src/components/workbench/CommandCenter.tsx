@@ -14,6 +14,7 @@ import { isBuiltInspectionFormat } from "../../buildSelection";
 import {
   bundledFormatFrontendModule,
   useFormatCapabilities,
+  type FormatFrontendModule,
 } from "../../formats/frontend";
 import { BUNDLED_PARQUET_PLUGINS } from "../../formats/frontend/plugins.generated";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -707,7 +708,11 @@ const groupLabels: Record<CommandGroup, MessageKey> = {
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-export function commandRouteLabel(route: InspectionRoute, t: Translate): string {
+export function commandRouteLabel(
+  route: InspectionRoute,
+  t: Translate,
+  modules?: readonly FormatFrontendModule[],
+): string {
   if (route.root === "query") return t("nav.query");
   if (route.root === "revision") return t("nav.revision");
   if (route.root === "run") {
@@ -722,8 +727,11 @@ export function commandRouteLabel(route: InspectionRoute, t: Translate): string 
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
+  // A private File page names its producing plugin; only that plugin labels it.
+  const producer = route.file.kind === "parquetFile" && route.file.page.page === "plugin"
+    ? { workerGroupId: route.file.page.providerId } : undefined;
   const moduleLabel = bundledFormatFrontendModule(
-    route.file.kind,
+    route.file.kind, producer, modules,
   ).routeLabel?.(route.file, t);
   if (moduleLabel) return moduleLabel;
   throw new Error(`Selected ${route.file.kind} frontend has no Quick Access route labels`);
