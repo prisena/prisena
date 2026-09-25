@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   InspectorWorkbench,
@@ -72,6 +73,10 @@ import {
 } from "../src/formats/frontend";
 import { lostSessionAllowsRoute } from "../src/components/workbench/SessionRoute";
 import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
+
+// Deferred views load after the first paint in the app; these server renders
+// assert the loaded pages, so their modules are fetched first.
+beforeAll(() => preloadDeferredPresentations());
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 

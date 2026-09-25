@@ -1927,6 +1927,27 @@ native close success, `App.tsx` releases the transient editor state; a failed
 close keeps it. Suspense retains only a geometry-matched, read-only loading
 shell for unusually slow chunk startup; it never renders the former editor.
 
+P07 applies the same deferral to the two heaviest presentation subtrees. The
+Plans page (`PlanPane` with its Map, Profile, compare and Raw views) and the
+Generate Tab page each load from their own chunk
+(`src/components/primitives/deferredPresentation.tsx`). Plugin declarations,
+capability validation, Run page admission, Outline Plan inspection and the
+Generator sidebar stay synchronous in the initial bundle.
+
+- **Preloading.** The Workbench preloads the deferred chunks after its first
+  paint, and an Editor Window preloads them before it connects a moved Tab.
+- **Pending content.** Until a chunk arrives, the page shows one bounded,
+  reduced-motion-aware status line inside its File, Run or Generate
+  presentation boundary.
+- **Failure and retry.** A failed import is shown only as that boundary's
+  failure surface; the rejected value is never rendered. It stays failed
+  until the reader chooses *Retry display*, which reopens the import. Generate
+  Tabs now have their own local failure surface.
+- **Scope.** The module loader holds no Workspace, Session, Tab or Run scope:
+  a view closed or moved while loading publishes nothing, and a later mount
+  renders only its own current props.
+- **Styles.** Plan and Generator stylesheets remain global.
+
 Each File Tab independently owns:
 
 - one File-or-Query Route and its Structural Breadcrumb projection;

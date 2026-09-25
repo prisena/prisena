@@ -28,7 +28,7 @@ import {
 } from "../../workbench/inspectionRoute";
 import { renderPluginRunPage } from "../../formats/frontend/pluginRunPresentation";
 import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
-import { PlanPane } from "../plan/PlanPane";
+import { DeferredPlanPane } from "../plan/DeferredPlanPane";
 import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
 import {
@@ -296,7 +296,7 @@ function SessionRouteView({
         canNavigate={target => !session.runPages || session.runPages.includes(target)} />;
     }
     if (route.page === "plans") {
-      return <PlanPane query={query} height="fill" tabId={session.tab.tabId} />;
+      return <DeferredPlanPane query={query} height="fill" tabId={session.tab.tabId} />;
     }
     if (route.page === "query-scan-account") {
       return <QueryScanAccountPage query={query} />;

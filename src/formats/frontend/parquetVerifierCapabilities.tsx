@@ -1,7 +1,7 @@
 import { normalizeOverview } from "../../api/decode";
 import { BUILD_GENERATE_PARQUET } from "../../buildSelection";
 import { validateGenerationRequest } from "../../api/generatorDecode";
-import { GenerationTabPage } from "../../components/generator/GenerationTabPage";
+import { DeferredGenerationTabPage } from "../../components/generator/DeferredGenerationTabPage";
 import { VirtualTable, type VirtualColumn } from "../../components/table/VirtualTable";
 import type { ParquetMinimumOverview, PluginRunSnapshot } from "../../types";
 import { parquetGeneratorContribution } from "../generator/parquet";
@@ -199,7 +199,7 @@ export const parquetVerifierCapabilities = Object.freeze({
   },
   ...(BUILD_GENERATE_PARQUET ? { generate: {
     decode: validateGenerationRequest,
-    render: GenerationTabPage,
+    render: DeferredGenerationTabPage,
     renderLoading: VerifierGenerationLoading,
     options: parquetGeneratorContribution,
   } } : {}),

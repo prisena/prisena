@@ -71,7 +71,7 @@ import {
   PaneNavigation,
 } from "./PaneNavigation";
 import { SessionRoute } from "./SessionRoute";
-import { sessionPresentationResetKey } from "./WorkbenchSurfaceBoundary";
+import { sessionPresentationResetKey, WorkbenchSurfaceBoundary } from "./WorkbenchSurfaceBoundary";
 import { ErrorBanner } from "./ErrorBanner";
 import { WorkspaceDivider } from "./WorkspaceDivider";
 import { ActivityBar } from "./ActivityBar";
@@ -928,11 +928,13 @@ const WorkspacePane = memo(function WorkspacePane() {
           <div className="inspection-session-workarea">
             <div className="session-page-scroll is-flow">
               <div className="session-page-content is-flow">
-                <GenerationPluginPage
-                  tab={generation}
-                  controller={generator}
-                  rootSelectionInFlight={rootSelectionInFlight}
-                />
+                <WorkbenchSurfaceBoundary surface="generation" resetKey={generation.tabId}>
+                  <GenerationPluginPage
+                    tab={generation}
+                    controller={generator}
+                    rootSelectionInFlight={rootSelectionInFlight}
+                  />
+                </WorkbenchSurfaceBoundary>
               </div>
             </div>
           </div>

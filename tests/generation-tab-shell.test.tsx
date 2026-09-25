@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
 import { GenerationPluginPage } from "../src/components/workbench/GenerationPluginPage";
@@ -19,6 +20,10 @@ import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBind
 import { generationJob, idleGeneratorController } from "./generationFixtures";
 import { createGenerationDraft } from "../src/generator/generationModel";
 import type { GeneratorController } from "../src/generator/useGenerator";
+
+// Deferred views load after the first paint in the app; these server renders
+// assert the loaded pages, so their modules are fetched first.
+beforeAll(() => preloadDeferredPresentations());
 
 Object.defineProperty(globalThis, "window", {
   configurable: true,
