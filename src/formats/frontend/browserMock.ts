@@ -372,7 +372,6 @@ export function browserMockCapabilityDirectory(): BrowserMockCapabilityDirectory
   return sharedBrowserMockDirectory;
 }
 
-/** The Worker binding a Browser Mock Session receives when it is published. */
 /**
  * The Browser Mock's illustrative result, published as its producer would.
  * Only the default Parquet plugin's private Run model is the normalized
@@ -400,6 +399,7 @@ export function browserMockRun(overview: FileOverview, result: QueryResult): Ret
   });
 }
 
+/** The Worker binding a Browser Mock Session receives when it is published. */
 export function browserMockWorkerPresentationBinding(): {
   workerGroupId: string;
   entryReference: string;

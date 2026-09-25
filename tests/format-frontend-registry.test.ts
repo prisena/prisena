@@ -325,6 +325,7 @@ describe("format frontend registry", () => {
       {},
       { create: () => ({}), transitionStructure: () => ({ value: {} }) },
       { create: () => ({}), readPages: () => ({ pages: {}, outlinePages: {} }) },
+      { create: () => ({}), readColumns: () => ({ columnPaths: {}, columnChunks: {} }) },
       { create: () => ({}), readRowGroups: () => ({ items: [], offset: 0, limit: 0, total: 0 }) },
       { create: () => ({}), transitionQuickLook: () => ({}) },
       { create: () => ({}), readQuickLook: () => ({}), discardPending: () => ({}), transitionQuickLook: "not-a-transition" },
@@ -475,6 +476,17 @@ describe("format frontend registry", () => {
     });
     expect(module.queryCompletionFields?.({ targetKind: "avroFile" } as InspectorData))
       .toEqual([]);
+  });
+
+  test("keeps a default Parquet File Tab's Run Sections on its own Query page", () => {
+    const session = {
+      overview: { targetKind: "parquetFile" },
+      firstRowGroupOrdinal: 0,
+    } as Parameters<NonNullable<typeof parquetFrontendModule.projectSectionRoute>>[0];
+    const route = { root: "file" as const, file: { kind: "parquetFile" as const, page: { page: "overview" as const } } };
+    for (const section of ["query", "plan", "results", "arrow"] as const) {
+      expect(parquetFrontendModule.projectSectionRoute?.(session, route, section)).toEqual({ root: "query" });
+    }
   });
 
   test("owns Paimon account and child-request capability mappings in one module", () => {

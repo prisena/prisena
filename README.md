@@ -141,11 +141,16 @@ can be disabled independently; disabling Query does not guarantee removal of
 internal DataFusion dependencies.
 
 Format contributions are declared under `plugins/formats/`; selected frontend
-modules provide their pages, navigation, Outline and Breadcrumbs. The broader
-plugin migration is still in progress: adding an unknown format without
-editing shared code has not yet passed its acceptance gate. See
-[Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for implemented
-boundaries and remaining work.
+modules provide their pages, navigation, Outline and Breadcrumbs.
+
+- **Parquet plugins:** complete plugins own their private File, Session, Tab
+  and Run models. Two independently implemented non-shipping Parquet plugins
+  exercise that seam.
+- **Still pending:** final native acceptance, and adding an unknown format
+  without editing shared code.
+
+See [Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for
+implemented boundaries and remaining work.
 
 ## Demo Parquet file
 
@@ -202,8 +207,9 @@ change-specific checks.
 - [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) — configuration,
   compilation, packaging, and verification.
 - [Architecture](docs/ARCHITECTURE.md) — module boundaries and runtime contracts.
-- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — accepted
-  frontend extension design; implementation pending.
+- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — frontend
+  extension design; the Parquet plugin seam is implemented, while other
+  formats and final native acceptance are pending.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation and development
   writer contracts.

@@ -63,9 +63,6 @@ import {
   discardPendingPluginSession,
   navigatePluginStructure,
   readSessionStructure,
-  retainPluginRowGroups,
-  transitionPluginColumns,
-  transitionPluginPages,
   transitionPluginQuickLook,
   transitionPluginStructure,
 } from "./pluginSessionSlot";
@@ -1603,18 +1600,8 @@ function reduceInspectorWorkspace(
           limit: action.page.limit,
         })) return session;
         const sameSubject = session.metadata.parquetSubjectKey === action.subjectKey;
-        const pluginSession = retainPluginRowGroups(session, action.page);
-        const columnSession = transitionPluginColumns(pluginSession ?? session, {
-          kind: "rowGroupsLoaded", sameSubject,
-        });
-        const pageSession = transitionPluginPages(
-          columnSession ?? pluginSession ?? session,
-          { kind: "rowGroupsLoaded" },
-        );
-        const privateWindow = pluginSession !== null;
-        const privateColumns = columnSession !== null;
         return {
-          ...(pageSession ?? columnSession ?? pluginSession ?? session),
+          ...session,
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             action.subjectKey,
@@ -1630,11 +1617,11 @@ function reduceInspectorWorkspace(
           metadata: {
             ...session.metadata,
             parquetSubjectKey: action.subjectKey,
-            rowGroups: privateWindow ? [] : action.page.items,
-            rowGroupOffset: privateWindow ? 0 : action.page.offset,
-            rowGroupLimit: privateWindow ? 0 : action.page.limit,
-            rowGroupTotal: privateWindow ? 0 : action.page.total,
-            columnPaths: privateColumns ? {} : sameSubject ? session.metadata.columnPaths : {},
+            rowGroups: action.page.items,
+            rowGroupOffset: action.page.offset,
+            rowGroupLimit: action.page.limit,
+            rowGroupTotal: action.page.total,
+            columnPaths: sameSubject ? session.metadata.columnPaths : {},
             columnChunks: {},
             pages: {},
             outlinePages: {},
@@ -1771,14 +1758,8 @@ function reduceInspectorWorkspace(
           offset: action.page.offset,
           limit: action.page.limit,
         })) return session;
-        const pluginSession = transitionPluginColumns(session, {
-          kind: "routeLoaded", rowGroup: action.rowGroup, page: action.page,
-        });
-        const pageSession = transitionPluginPages(pluginSession ?? session, {
-          kind: "columnsLoaded",
-        });
         return {
-          ...(pageSession ?? pluginSession ?? session),
+          ...session,
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             action.subjectKey,
@@ -1793,11 +1774,11 @@ function reduceInspectorWorkspace(
           errorCategory: null,
           metadata: {
             ...session.metadata,
-            columnPaths: pluginSession ? {} : mergeParquetColumnPaths(
+            columnPaths: mergeParquetColumnPaths(
               session.metadata.columnPaths,
               action.page,
             ),
-            columnChunks: pluginSession ? {} : { [action.rowGroup]: action.page },
+            columnChunks: { [action.rowGroup]: action.page },
             pages: {},
           },
         };
@@ -1844,17 +1825,14 @@ function reduceInspectorWorkspace(
             limit: action.page.limit,
           })
         ) return session;
-        const pluginSession = transitionPluginColumns(session, {
-          kind: "outlineLoaded", page: action.page,
-        });
         return {
-          ...(pluginSession ?? session),
+          ...session,
           pendingOutlineColumn: null,
           error: null,
           errorCategory: null,
           metadata: {
             ...session.metadata,
-            columnPaths: pluginSession ? {} : mergeParquetColumnPaths(
+            columnPaths: mergeParquetColumnPaths(
               session.metadata.columnPaths,
               action.page,
             ),
@@ -1929,11 +1907,8 @@ function reduceInspectorWorkspace(
         const retainWindow = routeIsOpen
           && isCurrentColumn
           && containsCurrentPage;
-        const pluginSession = retainWindow
-          ? transitionPluginPages(session, { kind: "routeLoaded", page: action.page })
-          : null;
         return {
-          ...(pluginSession ?? session),
+          ...session,
           paimonOutlineStructure: retainPaimonOutlineStructureObservation(
             session.paimonOutlineStructure,
             addressedParquetSubjectKey(action.route) ?? "",
@@ -1945,7 +1920,7 @@ function reduceInspectorWorkspace(
           metadata: retainWindow
             ? {
                 ...session.metadata,
-                pages: pluginSession ? {} : {
+                pages: {
                   [parquetPageCollectionKey(
                     action.page.rowGroup,
                     action.page.column,
@@ -2019,17 +1994,14 @@ function reduceInspectorWorkspace(
           action.page.rowGroup,
           action.page.column,
         );
-        const pluginSession = transitionPluginPages(session, {
-          kind: "outlineLoaded", page: action.page,
-        });
         return {
-          ...(pluginSession ?? session),
+          ...session,
           pendingOutlinePage: null,
           error: null,
           errorCategory: null,
           metadata: {
             ...session.metadata,
-            outlinePages: pluginSession ? {} : retainOutlinePageWindow(
+            outlinePages: retainOutlinePageWindow(
               session.metadata.outlinePages,
               key,
               action.page,

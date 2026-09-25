@@ -291,9 +291,10 @@ function SessionRouteView({
     const query = snapshot;
     const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
     if (plugin && !plugin.query) throw new Error("The Session plugin has no Run contribution");
+    // A shared-result Run offers every fixed page; only a private plugin Run
+    // narrows its pages, and it returned above.
     if (route.page === "summary") {
-      return <RunSummaryPage query={query} onNavigate={onNavigate}
-        canNavigate={target => !session.runPages || session.runPages.includes(target)} />;
+      return <RunSummaryPage query={query} onNavigate={onNavigate} />;
     }
     if (route.page === "plans") {
       return <DeferredPlanPane query={query} height="fill" tabId={session.tab.tabId} />;

@@ -26,13 +26,7 @@ import {
 import type { LegacyFormatFrontendModule } from "./formats/frontend/legacySessionIO";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
-import {
-  makeMockColumnChunks,
-  makeMockParquetPages,
-  mockOverview,
-  mockQueryResult,
-  mockRowGroups,
-} from "./mockData";
+import { mockOverview, mockQueryResult } from "./mockData";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { errorMessage } from "./shared/errors";
 import type {
@@ -80,7 +74,6 @@ import {
   routeToParquetLevel
 } from "./workbench/inspectionRoute";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
-import { parquetPageCollectionKey } from "./workbench/previewScope";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
 import { readSessionStructure } from "./workbench/pluginSessionSlot";
@@ -100,48 +93,20 @@ import type {
 
 const browser = !isTauri();
 const browserParquet = browser && BUILD_FORMAT_PARQUET;
-const initialMockChunks = browserParquet ? makeMockColumnChunks(0) : [];
-const initialMockPages = browserParquet ? makeMockParquetPages(0, 0) : [];
 
+// Browser Mock seeds one published Parquet Session. Its producing plugin owns
+// every structural window and loads it through its own scoped I/O.
 const initialData: InspectorData = {
   targetKind: "parquetFile",
   overview: browserParquet ? { ...mockOverview, worker: browserMockWorkerPresentationBinding() ?? undefined } : null,
   quickLook: {},
-  rowGroups: browserParquet ? mockRowGroups.slice(0, structureWindowRows()) : [],
+  rowGroups: [],
   rowGroupOffset: 0,
   rowGroupLimit: structureWindowRows(),
-  rowGroupTotal: browserParquet ? mockRowGroups.length : 0,
-  columnPaths: browserParquet
-    ? Object.fromEntries(initialMockChunks.map((column) => [
-        column.ordinal,
-        column.path,
-      ]))
-    : {},
-  columnChunks: browserParquet
-    ? {
-        0: {
-          status: "available" as const,
-          offset: 0,
-          limit: structureWindowRows(),
-          total: initialMockChunks.length,
-          items: initialMockChunks.slice(0, structureWindowRows()),
-        },
-      }
-    : {},
-  pages: browserParquet
-    ? {
-        [parquetPageCollectionKey(0, 0)]: {
-          status: "available" as const,
-          rowGroup: 0,
-          column: 0,
-          offset: 0,
-          limit: structureWindowRows(),
-          total: initialMockPages.length,
-          items: initialMockPages.slice(0, structureWindowRows()),
-          warnings: ["Browser preview uses illustrative Page headers."],
-        },
-      }
-    : {},
+  rowGroupTotal: 0,
+  columnPaths: {},
+  columnChunks: {},
+  pages: {},
   preview: null,
   pageDetail: null,
   query: browserParquet && BUILD_QUERY ? mockQueryResult : null,

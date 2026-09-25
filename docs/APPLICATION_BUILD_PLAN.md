@@ -7,8 +7,10 @@
 > executable; ambient overrides are rejected and launch does not choose code.
 > Native declarations must reproduce the planned identity and Function set.
 > Unselected factories are compiled out. The featureless Host and RPC protocol
-> are unchanged. The dated V3 baseline below describes the preceding cutover;
-> full private frontend ownership and final composition acceptance remain open.
+> are unchanged. The dated V3 baseline below describes the preceding cutover.
+> Private frontend ownership for Parquet plugins landed under map #422
+> (P03–P07). Final native composition acceptance remains open under P09
+> ([#500](https://github.com/prisena/prisena/issues/500)).
 
 `build-configs/default.json` now uses `prisena-build-selection-v2`, with
 `plugins: ["parquet"]`, `formats: []`, public Query and `generate: ["parquet"]`.

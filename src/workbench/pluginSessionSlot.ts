@@ -1,4 +1,4 @@
-import type { BoundedPage, ColumnChunkPage, FileOverview, InspectionRoute, ParquetLevels, ParquetPagePage, QuickLookState, RowGroup } from "../types";
+import type { ColumnChunkPage, FileOverview, InspectionRoute, ParquetLevels, ParquetPagePage, QuickLookState, RowGroup } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { FormatStructureTransitionContext } from "../formats/frontend/types";
 import type { CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
@@ -140,59 +140,6 @@ export function navigatePluginStructure(
   return { ...session, pluginSessionState: { ...retained.slot, value: next } };
 }
 
-type PagesTransition =
-  | { readonly kind: "rowGroupsLoaded" | "columnsLoaded" }
-  | { readonly kind: "routeLoaded" | "outlineLoaded"; readonly page: ParquetPagePage };
-
-/** Null means the table/development adapter keeps its shared Page windows. */
-export function transitionPluginPages(
-  session: InspectionSessionState,
-  event: PagesTransition,
-): InspectionSessionState | null {
-  const retained = retainedSessionState(session);
-  const transition = retained?.contribution?.transitionPages;
-  if (!retained || !transition) return null;
-  const next = transition(retained.slot.value, event);
-  return next === retained.slot.value ? session : {
-    ...session,
-    pluginSessionState: { ...retained.slot, value: next },
-  };
-}
-
-type ColumnTransition =
-  | { readonly kind: "rowGroupsLoaded"; readonly sameSubject: boolean }
-  | { readonly kind: "routeLoaded"; readonly rowGroup: number; readonly page: ColumnChunkPage }
-  | { readonly kind: "outlineLoaded"; readonly page: ColumnChunkPage };
-
-/** Null means the table/development adapter keeps its shared columns. */
-export function transitionPluginColumns(
-  session: InspectionSessionState,
-  event: ColumnTransition,
-): InspectionSessionState | null {
-  const retained = retainedSessionState(session);
-  const transition = retained?.contribution?.transitionColumns;
-  if (!retained || !transition) return null;
-  const next = transition(retained.slot.value, event);
-  return next === retained.slot.value ? session : {
-    ...session,
-    pluginSessionState: { ...retained.slot, value: next },
-  };
-}
-
-/** Null means the table/development adapter remains the sole writer. */
-export function retainPluginRowGroups(
-  session: InspectionSessionState,
-  page: BoundedPage<RowGroup>,
-): InspectionSessionState | null {
-  const retained = retainedSessionState(session);
-  const retain = retained?.contribution?.withRowGroups;
-  if (!retained || !retain) return null;
-  const next = retain(retained.slot.value, page);
-  return next === retained.slot.value ? session : {
-    ...session,
-    pluginSessionState: { ...retained.slot, value: next },
-  };
-}
 
 export function transitionPluginQuickLook(
   session: InspectionSessionState,

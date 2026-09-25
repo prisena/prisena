@@ -1,5 +1,14 @@
 # Format-native frontend registration and live availability
 
+> **Current Parquet plugin interface (map #422, 2026-09-25):** complete Parquet
+> plugins register per Plugin Identity. They receive Host-minted Session- and
+> Tab-scoped contexts, own private File/Session/Tab state and a private Run
+> result, and load their Plans and Generate pages from deferred chunks.
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) describes the
+> current seam. The checkpoint notes below that call these later tasks are
+> dated history. Native acceptance remains open under P09
+> ([#500](https://github.com/prisena/prisena/issues/500)).
+
 > **Provider-routing checkpoint (ADR-0151 / #402):** the live directory retains
 > multiple Parquet providers and exposes provider-scoped capability projections.
 > File/Run content, Tool admission, Session I/O and Query use the producing

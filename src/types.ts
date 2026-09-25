@@ -238,7 +238,7 @@ export interface InspectionTargetIdentity {
   /** Older browser fixtures may omit this; normalized native payloads never do. */
   sourceAccess?: SourceAccess;
   remoteReadSummary?: RemoteReadSummary;
-  /** Present once a Worker-owned Session publishes; absent from legacy in-process opens. */
+  /** Every native publication carries it; only producer-less Browser Mock and test seeds omit it. */
   worker?: WorkerPresentationBinding;
 }
 

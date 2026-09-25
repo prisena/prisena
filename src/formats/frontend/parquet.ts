@@ -42,11 +42,8 @@ import {
   discardPendingParquetSession,
   navigateParquetStructure,
   readParquetSessionState,
-  transitionParquetColumns,
-  transitionParquetPages,
   transitionParquetStructure,
   transitionParquetQuickLook,
-  withParquetRowGroupWindow,
 } from "./parquetSessionState";
 import {
   FormatFrontendError,
@@ -143,26 +140,14 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
         context,
       ),
     readRowGroups: (value: unknown) => readParquetSessionState(value).rowGroupWindow,
-    withRowGroups: (value: unknown, page: Parameters<typeof withParquetRowGroupWindow>[1]) =>
-      withParquetRowGroupWindow(readParquetSessionState(value), page),
     readColumns: (value: unknown) => {
       const state = readParquetSessionState(value);
       return { columnPaths: state.columnPaths, columnChunks: state.columnChunks };
     },
-    transitionColumns: (value: unknown, event: unknown) =>
-      transitionParquetColumns(
-        readParquetSessionState(value),
-        event as Parameters<typeof transitionParquetColumns>[1],
-      ),
     readPages: (value: unknown) => {
       const state = readParquetSessionState(value);
       return { pages: state.pages, outlinePages: state.outlinePages };
     },
-    transitionPages: (value: unknown, event: unknown) =>
-      transitionParquetPages(
-        readParquetSessionState(value),
-        event as Parameters<typeof transitionParquetPages>[1],
-      ),
   }),
   fileState: Object.freeze({
     create: createParquetFileState,
@@ -382,10 +367,13 @@ export const parquetFrontendModule: FormatFrontendModule = Object.freeze({
           ? filePage.rowGroup : session.firstRowGroupOrdinal ?? 0;
         return { root: "file", file: parquetRoute({ page: "row-group", rowGroup }) };
       }
-      case "query": return { root: "query" };
-      case "plan": return { root: "run", page: "plans" };
-      case "results": return { root: "run", page: "results" };
-      case "arrow": return { root: "run", page: "arrow" };
+      // A File Tab holds no Run page: each Run lives in its own Run Tab, so a
+      // Run section leads to this File Tab's Query page instead.
+      case "query":
+      case "plan":
+      case "results":
+      case "arrow":
+        return { root: "query" };
     }
   },
   projectNavigation: projectParquetNavigation,

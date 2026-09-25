@@ -1160,12 +1160,28 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
+    // A Parquet Run is the producing plugin's private snapshot, and only the
+    // pages that Run offers are navigable from its Summary.
+    const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
+    const run: PluginRunSnapshot = {
+      kind: "plugin", providerId, runId: mockQueryResult.runId,
+      status: "completed", durationMs: mockQueryResult.durationMs,
+      sql: mockQueryResult.sql, targetBinding: mockQueryResult.targetBinding,
+      privateResult: mockQueryResult,
+      offeredRunPageKeys: parquetPluginCapabilities.query!.offeredPages(mockQueryResult),
+    };
+    const route = { root: "run" as const, page: "plugin" as const, providerId, key: "summary" };
+    const current = session("run-summary", { root: "run", page: "summary" }, mockQueryResult);
+    if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
+    current.tab = { ...current.tab, route, producer: { workerGroupId: providerId,
+      entryReference: "entry-summary", epochReference: "entry-summary:1" } };
+    current.route = route;
+    current.runSnapshot = run;
+    current.runPages = run.offeredRunPageKeys;
+    current.latestRun = run;
+    current.data = { ...current.data, query: null };
     const markup = renderWorkbench(
-      [pane("pane-summary", session(
-        "run-summary",
-        { root: "run", page: "summary" },
-        mockQueryResult,
-      ))],
+      [pane("pane-summary", current)],
       { kind: "pane", paneId: "pane-summary" },
     );
     // The Run's own readings carry the way in, so a destination is a metric
