@@ -16,6 +16,7 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
+import { browserMockRun } from "../formats/frontend/browserMock";
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
@@ -1999,7 +2000,7 @@ export const inspectorApi = {
         setBrowserQueryRunning(false);
       }
     }
-    async function browserRunQuery(): Promise<QueryResult> {
+    async function browserRunQuery(): Promise<RetainedRun> {
       const overview = browserSession(sessionId).overview;
       if (overview.targetKind === "icebergTable" && overview.query.status === "disabled") {
         throw new Error(overview.query.reason);
@@ -2044,7 +2045,7 @@ export const inspectorApi = {
           sourceAccess: overview.sourceAccess,
         };
       }
-      return mockDelay({
+      return mockDelay(browserMockRun(overview, {
         ...mockQueryResult,
         runId: `mock-run-${nextBrowserRun()} · ${sessionId}`,
         sql,
@@ -2056,7 +2057,7 @@ export const inspectorApi = {
               dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
             }
           : { status: "noPaimonScan" as const },
-      }, 880);
+      }), 880);
     }
     return native.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, observer);
   },

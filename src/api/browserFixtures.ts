@@ -116,8 +116,14 @@ const primaryMockEntryId = mockWorkspaceRootEntries.find(
   (entry) => entry.recognition.status === "candidate"
     && entry.recognition.targetKind === "parquet"
 )?.entryId ?? null;
+/** Every Browser Mock Session carries the same producer binding the Workbench sees. */
+function withBrowserMockProducer<T extends FileOverview>(overview: T): T {
+  const worker = browserMockWorkerPresentationBinding();
+  return worker === null ? overview : { ...overview, worker };
+}
+
 export const browserSessions = new Map<string, BrowserSessionRecord>([
-  [mockOverview.sessionId, { entryId: primaryMockEntryId, overview: mockOverview }],
+  [mockOverview.sessionId, { entryId: primaryMockEntryId, overview: withBrowserMockProducer(mockOverview) }],
 ]);
 export const browserWorkspaceRoots = new Set<string>();
 export const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
@@ -153,12 +159,10 @@ export function freshMockOverview<T extends FileOverview>(
   entryId: string | null = primaryMockEntryId,
 ): T {
   browserSessionSequence += 1;
-  const worker = browserMockWorkerPresentationBinding();
-  const overview = {
+  const overview = withBrowserMockProducer({
     ...template,
     sessionId: `${template.sessionId}-open-${browserSessionSequence}`,
-    ...(worker === null ? {} : { worker }),
-  };
+  });
   browserSessions.set(overview.sessionId, { entryId, overview });
   return overview;
 }

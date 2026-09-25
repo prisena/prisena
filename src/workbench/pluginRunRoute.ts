@@ -1,4 +1,4 @@
-import type { PluginRunRoute, RetainedRun, RunTabRoute, WorkerPresentationBinding } from "../types";
+import type { PluginRunRoute, RetainedRun, RunTabRoute, TargetKind, WorkerPresentationBinding } from "../types";
 import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
 import { admitOfferedRunPages, type CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
 import { isPluginRunSnapshot } from "./pluginRunSlot";
@@ -18,8 +18,8 @@ export function pluginRunRouteIsAdmitted(
 /**
  * How one delivered Run may enter the Workspace. A complete plugin publishes
  * only its own private snapshot with the exact page subset it offered for
- * that result. Development formats and Browser Mock Sessions have no compiled
- * complete plugin, so they keep the V1 result and fixed Run pages.
+ * that result. A development-format Session has no compiled complete plugin
+ * for its target kind, so it keeps the V1 result and fixed Run pages.
  */
 export type RunPublicationAdmission =
   | { readonly kind: "legacy" }
@@ -32,10 +32,14 @@ const REFUSED_RUN: RunPublicationAdmission = Object.freeze({ kind: "refused" });
 export function admitRunPublication(
   producer: WorkerPresentationBinding | null,
   run: RetainedRun,
+  targetKind: TargetKind,
   plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
 ): RunPublicationAdmission {
+  // A complete plugin owns Runs only for its own target kind; any other
+  // Session keeps its development-format result and fixed Run pages.
   const plugin = producer
-    ? plugins.find(item => item.declaration.providerId === producer.workerGroupId)
+    ? plugins.find(item => item.declaration.providerId === producer.workerGroupId
+      && item.declaration.targetKind === targetKind)
     : undefined;
   if (!producer || !plugin) return isPluginRunSnapshot(run) ? REFUSED_RUN : LEGACY_RUN;
   // A Query-less plugin has no Run to show, and a complete plugin never hands

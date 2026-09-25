@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { InspectorData } from "../types";
+import type { InspectorData, RetainedRun } from "../types";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
@@ -14,11 +14,11 @@ export type WorkspaceDispatch = (action: InspectorWorkspaceAction) => boolean;
  * Keeps the reducer as the only admission authority while making an accepted
  * transition visible synchronously to later callbacks in the same React batch.
  */
-export function useWorkspaceReducer(initialData: InspectorData) {
+export function useWorkspaceReducer(initialData: InspectorData, initialRun?: RetainedRun) {
   const [workspace, reactDispatch] = useReducer(
     inspectorWorkspaceReducer,
-    initialData,
-    createInspectorWorkspaceState,
+    { initialData, initialRun },
+    (seed) => createInspectorWorkspaceState(seed.initialData, seed.initialRun),
   );
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;

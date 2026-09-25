@@ -16,6 +16,9 @@ import {
   type WorkerRecoveryState,
 } from "./directory";
 import type { FormatCapabilityStoreDependencies } from "./store";
+import type { FileOverview, QueryResult, RetainedRun } from "../../types";
+import { BUNDLED_PARQUET_PLUGINS } from "./plugins.generated";
+import { admitOfferedRunPages } from "./pluginCapabilities";
 
 // Browser Mock uses the selected contribution's routing identity while its
 // package, epoch and displayed origin remain explicitly mocked.
@@ -370,6 +373,33 @@ export function browserMockCapabilityDirectory(): BrowserMockCapabilityDirectory
 }
 
 /** The Worker binding a Browser Mock Session receives when it is published. */
+/**
+ * The Browser Mock's illustrative result, published as its producer would.
+ * Only the default Parquet plugin's private Run model is the normalized
+ * DataFusion result, so only that producer receives a private snapshot.
+ * Every other Session keeps the development-format result and fixed pages.
+ */
+export function browserMockRun(overview: FileOverview, result: QueryResult): RetainedRun {
+  const producer = overview.worker;
+  const plugin = producer
+    ? BUNDLED_PARQUET_PLUGINS.find(item => item.declaration.providerId === producer.workerGroupId
+      && item.declaration.targetKind === overview.targetKind)
+    : undefined;
+  const query = plugin?.declaration.legacyDefault ? plugin.contributions.query : undefined;
+  if (!producer || !query) return result;
+  return Object.freeze({
+    kind: "plugin" as const,
+    providerId: producer.workerGroupId,
+    runId: result.runId,
+    status: "completed" as const,
+    durationMs: result.durationMs,
+    sql: result.sql,
+    targetBinding: result.targetBinding,
+    privateResult: result,
+    offeredRunPageKeys: admitOfferedRunPages(query, result),
+  });
+}
+
 export function browserMockWorkerPresentationBinding(): {
   workerGroupId: string;
   entryReference: string;
