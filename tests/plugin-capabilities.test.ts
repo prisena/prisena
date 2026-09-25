@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilitiesFromDirectory, validateFormatFrontendRegistry } from "../src/formats/frontend";
+import { BUNDLED_FORMAT_FRONTEND_MODULES, bundledFormatFrontendModule, createFormatCapabilitiesFromDirectory,
+  validateFormatFrontendRegistry } from "../src/formats/frontend";
+import { defaultQueryForOverview } from "../src/queryDraft";
+import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
+import { createPluginSessionSlot } from "../src/workbench/pluginSessionSlot";
 import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities,
   type ParquetPluginCapabilities, type PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
 import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
@@ -15,9 +19,9 @@ import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
 import type { FormatFilePresentationInput, FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
-import type { ParquetFileRoute, PluginRunSnapshot } from "../src/types";
+import type { InspectionRoute, ParquetFileRoute, PluginRunSnapshot } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
-import { pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
+import { createPluginFileSlot, pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
 import { emptyMetadata } from "../src/workbench/workspaceReducer";
 import { mockOverview, mockQueryResult } from "../src/mockData";
 
@@ -408,5 +412,65 @@ describe("complete plugin capability contracts", () => {
     await expect(api.getRowGroups(sessionId, 0, 50)).rejects.toThrow("unavailable");
     expect(host.commands()).toEqual(commands);
     expect(renderCalls).toBe(0);
+  });
+});
+
+describe("a Parquet Session is presented only by its producing plugin", () => {
+  const verifier = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-verifier",
+    providerId: PARQUET_VERIFIER_PROVIDER_ID, legacyDefault: false,
+    capabilities: ["open", "query", "generate"],
+    functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
+  }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
+  const basic = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-basic",
+    providerId: PARQUET_BASIC_PROVIDER_ID, legacyDefault: false,
+    capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
+  }, parquetBasicFrontendModule, parquetBasicCapabilities);
+  const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, verifier.frontend, basic.frontend];
+  const binding = (workerGroupId: string) => ({ workerGroupId,
+    entryReference: `${workerGroupId}-entry`, epochReference: `${workerGroupId}-entry:1` });
+  const minimum = (workerGroupId: string) => ({
+    ...decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
+      targetKind: "parquetFile", sourceAccess: { kind: "local" } }),
+    worker: binding(workerGroupId),
+  });
+
+  test("the first Query draft comes from the producer, never the default plugin", () => {
+    // Without the producer, a multi-plugin build selects the default module,
+    // which cannot read another plugin's minimum Open evidence.
+    expect(() => bundledFormatFrontendModule("parquetFile", undefined, modules)
+      .defaultQuery?.(minimum(PARQUET_VERIFIER_PROVIDER_ID))).toThrow("another target");
+    expect(defaultQueryForOverview(minimum(PARQUET_VERIFIER_PROVIDER_ID), modules))
+      .toBe("SELECT COUNT(*) AS total FROM data");
+    expect(defaultQueryForOverview(minimum(PARQUET_BASIC_PROVIDER_ID), modules))
+      .toBe("SELECT\n  *\nFROM data");
+    expect(defaultQueryForOverview({ ...mockOverview,
+      worker: binding(full.declaration.providerId) }, modules)).toContain("FROM data");
+  });
+
+  test("Quick Access labels a private File page through the plugin that owns it", () => {
+    const route = (providerId: string, key: string): InspectionRoute => ({ root: "file",
+      file: { kind: "parquetFile", page: { page: "plugin", providerId, key } } });
+    const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
+    expect(commandRouteLabel(route(PARQUET_VERIFIER_PROVIDER_ID, PARQUET_VERIFIER_FILE_KEY), t,
+      modules)).toBe("Open verification");
+    expect(commandRouteLabel(route(PARQUET_BASIC_PROVIDER_ID, PARQUET_BASIC_PRIVATE_KEY), t,
+      modules)).toBe("Open proof");
+  });
+
+  test("every complete plugin that declares Session and File state owns them", () => {
+    const plugins = [full, verifier, basic];
+    const session = createPluginSessionSlot(minimum(PARQUET_VERIFIER_PROVIDER_ID), plugins);
+    expect(session).toEqual({ providerId: PARQUET_VERIFIER_PROVIDER_ID, value: {
+      sourceRevision: "mtime·1", verifierModel: "parquet-verifier-session-v1" } });
+    expect(createPluginFileSlot(minimum(PARQUET_VERIFIER_PROVIDER_ID), plugins)).toEqual({
+      providerId: PARQUET_VERIFIER_PROVIDER_ID, value: { verifierModel: "parquet-verifier-file-v1" } });
+    expect(createPluginSessionSlot(minimum(PARQUET_BASIC_PROVIDER_ID), plugins)?.value)
+      .toEqual({ sourceRevision: "mtime·1", basicModel: "parquet-basic-session-v1" });
+    expect(createPluginFileSlot(minimum(PARQUET_BASIC_PROVIDER_ID), plugins)?.value)
+      .toEqual({ basicModel: "parquet-basic-file-v1" });
+    expect(createPluginSessionSlot({ ...mockOverview,
+      worker: binding("prisena.worker.development.v1") }, plugins)).toBeNull();
+    const { worker: _none, ...withoutProducer } = minimum(PARQUET_BASIC_PROVIDER_ID);
+    expect(createPluginFileSlot(withoutProducer, plugins)).toBeNull();
   });
 });

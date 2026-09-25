@@ -1,5 +1,5 @@
 import type { FileOverview } from "./types";
-import { bundledFormatFrontendModule } from "./formats/frontend";
+import { bundledFormatFrontendModule, type FormatFrontendModule } from "./formats/frontend";
 
 export {
   defaultQueryForColumns,
@@ -13,9 +13,14 @@ export {
  * File Rows, and putting them here would invite reading a file's rows as the
  * table's.
  */
-export function defaultQueryForOverview(overview: FileOverview): string {
+export function defaultQueryForOverview(
+  overview: FileOverview,
+  modules?: readonly FormatFrontendModule[],
+): string {
+  // The Session's producer writes its first draft; another plugin cannot read
+  // that producer's Open evidence.
   const moduleQuery = bundledFormatFrontendModule(
-    overview.targetKind,
+    overview.targetKind, overview.worker, modules,
   ).defaultQuery?.(overview);
   if (moduleQuery) return moduleQuery;
   if (overview.targetKind === "orcFile") {

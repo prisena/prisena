@@ -201,7 +201,8 @@ export function projectActivePageDetailContext(
   if (session.data.targetKind !== "paimonTable") {
     const action = session.route.root === "file"
       && session.route.file.kind === session.data.targetKind
-      ? bundledFormatFrontendModule(session.data.targetKind).projectPageIntrospect?.(
+      ? producerCapabilities(session, formatCapabilities)
+        .frontendModule(session.data.targetKind).projectPageIntrospect?.(
           session.route.file, formatCapabilities,
         ) : undefined;
     if (action?.kind !== "function" || !isRequestableCallability(action.callability)) return null;
@@ -354,11 +355,20 @@ function actionKeepsFixedPreviewTool(
   return action.kind === "notApplicable" || action.kind === "unresolved";
 }
 
+/** A Session's presentation, Tools and reads belong to its frozen producer. */
+function producerCapabilities(
+  session: InspectionSessionBinding,
+  formatCapabilities: FormatCapabilities,
+): FormatCapabilities {
+  return session.producer ? formatCapabilities.forProvider(session.producer) : formatCapabilities;
+}
+
 function projectFormatPreviewAvailability(
   session: InspectionSessionBinding,
   formatCapabilities: FormatCapabilities,
 ): boolean {
-  const formatModule = bundledFormatFrontendModule(session.data.targetKind);
+  const formatModule = producerCapabilities(session, formatCapabilities)
+    .frontendModule(session.data.targetKind);
   if (formatModule.projectPreview) {
     const route = session.route.root === "file"
       && session.route.file.kind === session.data.targetKind

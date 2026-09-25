@@ -98,10 +98,13 @@ function queryPayload(runId: string) {
 }
 
 function openedProviders() {
+  // These synthetic producers are not compiled into the bundled registry, so
+  // each Session carries its draft instead of asking a producer module for it.
   return producers.reduce((state, worker) => inspectorWorkspaceReducer(state, {
     type: "session/opened", placement: "current", session: {
       overview: { ...mockOverview, sessionId: worker.workerGroupId, worker },
       openedAt: mockOverview.modifiedAt,
+      queryDraft: "SELECT * FROM data",
     },
   }), createInspectorWorkspaceState());
 }
@@ -157,7 +160,7 @@ describe("producer-qualified frontend routing", () => {
     const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId)).forProvider(producerB);
     const state = openedProviders();
     const session = {
-      ...projectSessionState(state, producerA.workerGroupId)!,
+      ...projectSessionState(state, producerA.workerGroupId, capabilities)!,
       actions: { targetKind: "parquetFile" },
     } as InspectionSessionBinding;
     expect(projectActiveTabTools(session, capabilities).availableViews).toContain("preview");
