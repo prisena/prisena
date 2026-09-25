@@ -41,8 +41,8 @@ behavioural gaps. This change closes all five.
    complete-plugin producer produced a Run Tab that could not render. The
    pure admission `admitRunPublication` now distinguishes three cases, in
    this order:
-   - A Session without a compiled complete plugin keeps the legacy V1 path.
-     That covers development formats and Browser Mock.
+   - A Session without a compiled complete plugin for its target kind keeps
+     the legacy V1 path. That covers the development formats.
    - A Query-less complete producer offers no Run.
    - A complete Query producer publishes only its own snapshot, and only when
      the snapshot's page list equals the plugin's admitted offer for that
@@ -96,9 +96,15 @@ repository's Actions billing block is unchanged.
 
 These are deliberate and belong to later work, not to P05:
 
-- **Browser Mock and development formats** still publish a V1 `QueryResult`
-  on the fixed Run pages. A Browser Mock Parquet Session has no Worker
-  producer, so it cannot claim native plugin behaviour.
+- **Development formats** still publish a V1 `QueryResult` on the fixed Run
+  pages.
+- **Browser Mock correction.** This record originally said Browser Mock
+  Parquet Sessions had no producer and so kept the V1 path. That was wrong:
+  their seeded and opened Sessions carry the default plugin's routing
+  identity. Its illustrative Query therefore failed admission. The follow-up
+  change publishes Browser Mock Parquet results as the default plugin's
+  private snapshot, and admission now also requires the plugin's own target
+  kind. Browser Mock remains presentation evidence only.
 - **The shared `query` field.** The development-format data projection keeps
   it; complete plugins project `null`.
 - **Outline detail signature.** It still receives the shared Plan-inspector

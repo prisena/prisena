@@ -15,6 +15,7 @@ import {
 import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import { createEditorWindowHost } from "./editorWindows";
 import {
+  browserMockRun,
   browserMockWorkerPresentationBinding,
   useFormatCapabilities,
   useFormatCapabilityStore,
@@ -144,11 +145,15 @@ const initialData: InspectorData = {
   pageDetail: null,
   query: browserParquet && BUILD_QUERY ? mockQueryResult : null,
 };
+// Browser Mock seeds its illustrative Run as the Session's producer publishes it.
+const initialRun = initialData.overview && initialData.query
+  ? browserMockRun(initialData.overview, initialData.query)
+  : undefined;
 
 export function App() {
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
-  const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(initialData);
+  const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(initialData, initialRun);
   // The Workspace owner alone applies epoch loss (ADR-0145): each valid
   // directory snapshot marks every Session whose exact Worker epoch ended.
   // Editor Windows receive the resulting Tab state through the owner

@@ -141,6 +141,8 @@ export type { InspectorWorkspaceAction } from "./workspaceActions";
 
 export function createInspectorWorkspaceState(
   initialData?: InspectorData,
+  /** A retained Run shape the seeded Session's producer admits, if not `initialData.query`. */
+  initialRun?: RetainedRun,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
     workspaceRoot: null,
@@ -172,15 +174,15 @@ export function createInspectorWorkspaceState(
     return empty;
   }
 
+  const seededRun = initialRun ?? initialData.query;
   const opened = openSession(empty, {
     type: "session/opened",
     placement: "current",
     session: {
       overview: initialData.overview,
       openedAt: initialData.overview.modifiedAt,
-      queryDraft: initialData.query?.sql
+      queryDraft: seededRun?.sql
         ?? defaultQueryForOverview(initialData.overview),
-      latestRun: initialData.query,
       metadata: {
         ...emptyMetadata(),
         parquetSubjectKey: "session",
@@ -194,11 +196,14 @@ export function createInspectorWorkspaceState(
       },
     },
   });
-  if (!initialData.query) return opened;
-  const admission = runPublicationAdmission(opened, initialData.overview.sessionId, initialData.query);
-  return admission.kind === "refused"
-    ? opened
-    : createRunTab(opened, initialData.overview.sessionId, initialData.query, admission, false);
+  if (!seededRun) return opened;
+  // A seeded Run obeys the same admission as a published one: a refused Run
+  // becomes neither the Latest Run nor a Run Tab.
+  const sessionId = initialData.overview.sessionId;
+  const admission = runPublicationAdmission(opened, sessionId, seededRun);
+  if (admission.kind === "refused") return opened;
+  const withLatest = updateSession(opened, sessionId, (session) => ({ ...session, latestRun: seededRun }));
+  return createRunTab(withLatest, sessionId, seededRun, admission, false);
 }
 
 export function inspectorWorkspaceReducer(
@@ -2739,7 +2744,7 @@ function runPublicationAdmission(
 ): RunPublicationAdmission {
   const session = state.sessions[sessionId];
   if (!session) return { kind: "refused" };
-  return admitRunPublication(session.overview.worker ?? null, run);
+  return admitRunPublication(session.overview.worker ?? null, run, session.overview.targetKind);
 }
 
 function createRunTab(
