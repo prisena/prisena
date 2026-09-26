@@ -1,7 +1,8 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilityStore } from "../src/formats/frontend";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
+import {} from "../src/formats/frontend/pluginCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, formatWorkerWire, implementationWire } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";

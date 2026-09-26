@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for improving Prisena. The repository is an
+Thank you for improving Prisena. The repository is a
 macOS data engineering application under development. Parquet is the current
 supported format; other formats are under development and disabled by default.
 There is no supported public release yet, and
@@ -46,39 +46,37 @@ helpers are no longer prepared or bundled. See the
 [Generator contract and verification](docs/DATA_GENERATOR.md). Build caches
 stay in project scratch and generated bundle resources stay untracked.
 
-## Format Worker redirect
+## Plugin architecture and contracts
 
-Before adding a format or changing frontend module ownership, read the
-[Format Plugin composition design](docs/FORMAT_PLUGIN_COMPOSITION.md) and
-[ADR-0150](docs/decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md).
-They define the accepted destination and migration gates. The V1 source
-manifest and generated selection/registration foundation is implemented;
-complete frontend-module authoring is not. Existing commands and current
-module paths below remain authoritative during the staged migration.
+Before adding a contribution or changing frontend ownership, read the
+[composition contract](docs/FORMAT_PLUGIN_COMPOSITION.md) and
+[same-build SDK](docs/FORMAT_PLUGIN_SDK.md). Complete Parquet plugins use V2
+source declarations, generated native/frontend registration and typed private
+File/Session/Run contributions. Other development formats retain their V1
+source declarations and named adapters; unknown-format extension and complete
+private-child migration remain separate work.
 
-ADR-0139 through ADR-0146 are the accepted target, and the Application Worker
-Cutover ([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20)
-made it the shipped composition. `prisena-core` and the Tauri package
-`prisena` carry no Cargo features and link no format, engine, writer or helper
-crate; `crates/prisena-core/src/host.rs` is the single Workbench host. The
-default Worker package has one executable and catalog-validated adapter seam.
-[ADR-0148](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md)
-selects its public inspection formats, Query and six Rust writers at build
-time. Internal DataFusion remains when an Open path needs it. The non-shipping lifecycle
-adapter still covers the common published-Session handle and orphan cleanup.
-The schema-v3 `workerJobs` section and all 20 Opening & Resources controls are
-implemented: run `bun run default-worker:check`, the focused settings tests and
-the host graph gate when changing their catalog or effect timing.
-Read the [native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+The default selects `parquet`; basic, verifier and auditor are independent
+non-shipping development contributions. Each selected Parquet plugin has its
+own package, native adapter and application-wide Worker process. Other selected
+formats share the aggregate development Worker. The featureless `prisena-core`
+and Tauri Host link no format, engine, writer or Worker-runtime implementation.
+Internal DataFusion can remain in a Worker even when public Query is disabled.
+
+Current local Settings use V5 and retain all 20 Worker Job settings. Jobs/calls
+freeze their accepted policy and a default-plugin edit affects only new
+independent Open/Generate. Read the
+[native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
-[frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces before changing
-Worker code. New work extends the one Default Format Worker and the
-cut-over host. The archived
-[build](docs/FORMAT_PLUGIN_BUILDS.md),
+[frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) contracts before changing
+source/output authority, Session/Run lifetime or Worker code. Current credentials
+use the [native-entry vault](docs/CREDENTIAL_VAULT.md).
+
+The archived [build](docs/FORMAT_PLUGIN_BUILDS.md),
 [capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
-[migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve old evidence;
-do not reintroduce the old selection flags, migration cohorts, per-format cutovers, framed fallbacks,
-candidate commit or `available/notSelected` behavior.
+[migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve earlier evidence.
+They do not authorize retired selection flags, per-format migration providers,
+old credential paths or automatic fallback/replay.
 
 `bun run prisena:*` implement the configuration-bound
 [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) and are the only way
@@ -110,7 +108,7 @@ cargo test --locked -p prisena --lib
 `--config build-configs/<name>.json` after Bun's `--`; the default is
 `build-configs/default.json`. They resolve one Application Build Plan, use worktree-local
 host/Worker/frontend caches, hash closed current source, atomically
-stage the selected Worker Package and write
+stage the selected Worker packages and write
 phase-complete `prepared`/`development`/`application` receipts. A receipt
 proves only its named phase; the application receipt covers the host, the
 frontend and the assembled unsigned `.app`.
@@ -173,15 +171,15 @@ DataFusion checkout.
 
 | Command | Mode | Evidence |
 | --- | --- | --- |
-| `bun run dev` / `./run-dev.sh` | Native development app; runs `bun run prisena:dev` | Prepares the selected Worker and current app icon, then starts Vite and the native host for real local inspection and DataFusion execution |
+| `bun run dev` / `./run-dev.sh` | Native development app; runs `bun run prisena:dev` | Prepares the selected Workers and current app icon, then starts Vite and the native host for real local inspection and DataFusion execution |
 | `bun run prisena:plan` | Application Build Plan | Prints the deterministic configuration-bound plan for the current macOS target and profile without compiling |
-| `bun run prisena:prepare` | Prepared phase | Builds the selected Default Format Worker, validates its printed package declaration, renders and admits its package, then atomically replaces the active tree with a `prepared` receipt |
+| `bun run prisena:prepare` | Prepared phase | Builds the selected Worker packages, validates their declarations, renders and admits their inventory, then atomically replaces the active tree with a `prepared` receipt |
 | `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission against the `prepared` receipt |
 | `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the featureless host executable with a `development` receipt; arguments after a second `--` reach the host |
 | `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
 | `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
 | `bun run default-worker:check` | Default Worker package gate | Checks each inspection feature and child closure, inspection-only and full binaries, optional Query/writer combinations, catalog failures, Clippy and the shell-free dependency graph |
-| `bun run frontend-selection:check` | Selected frontend bundle gate | Builds the default Parquet frontend plus explicit Paimon inspection and generation development variants in temporary directories; checks absent unselected format modules and retained selected/private-child views |
+| `bun run frontend-selection:check` | Selected frontend bundle gate | Checks 20 default/development profiles, including complete-plugin capability combinations and table-private children; rejects retained unselected format roots |
 | `bun run dev:browser` | Browser-only Vite preview | Mock data only |
 | `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
 | `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |

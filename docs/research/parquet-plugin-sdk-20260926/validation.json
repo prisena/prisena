@@ -1,0 +1,186 @@
+{
+  "frontend": {
+    "passed": 2066,
+    "failed": 0,
+    "assertions": 13740,
+    "files": 182
+  },
+  "rust": {
+    "passed": 820,
+    "failed": 0,
+    "ignoredOrdinarySuite": 3
+  },
+  "selectionProfiles": 20,
+  "gates": [
+    {
+      "gate": "typecheck",
+      "command": "bun run typecheck",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-typecheck-accepted.log",
+        "bytes": 9,
+        "sha256": "faeaa94bcf7012d86f91ca647580449f56a263fb7eaf572c54789764f60a9b8f"
+      }
+    },
+    {
+      "gate": "frontend",
+      "command": "bun run test:frontend",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-frontend-accepted.log",
+        "bytes": 238582,
+        "sha256": "4370e5d2fccd7ae8f617cbb41aeb35e4d1d75bb5b35932568ed6a1ce9542627c"
+      }
+    },
+    {
+      "gate": "rust",
+      "command": "cargo test --workspace --locked --no-fail-fast",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-rust-accepted.log",
+        "bytes": 85865,
+        "sha256": "8076dbd88532f2962304801b12ebb794bdbca890e89fb991f73720539f9b2892"
+      }
+    },
+    {
+      "gate": "clippy",
+      "command": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-clippy-accepted.log",
+        "bytes": 72,
+        "sha256": "3dbebdfe57c58e155ac8a657a434094c1504a64a2cee500df8a6e14e483660d2"
+      }
+    },
+    {
+      "gate": "parquet-clippy",
+      "command": "Parquet/auditor selected native feature graph Clippy",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-parquet-clippy.log",
+        "bytes": 734,
+        "sha256": "b1ab5812caebbd37c441d64eae09f434ee490a25e7b59f578d2ab4b1088b7e90"
+      }
+    },
+    {
+      "gate": "imports-test",
+      "command": "bun run plugin-imports:test",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-import-tests-accepted.log",
+        "bytes": 894,
+        "sha256": "385137fcf2e9cd6ca511c1ee1b0cc31d6c78d202b10b35e5f5e5f96c7776599b"
+      }
+    },
+    {
+      "gate": "imports-check",
+      "command": "bun run plugin-imports:check",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-import-check-accepted.log",
+        "bytes": 113,
+        "sha256": "435d401ce751300235b851a5e52c6f648cefa1747d2bef14c153ea62a6a1cfb6"
+      }
+    },
+    {
+      "gate": "contract-check",
+      "command": "bun run format-plugins:check",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-format-check-accepted.log",
+        "bytes": 103,
+        "sha256": "f69a3760d2f5a21b7492f95c81fa0913c1b33ae310cb5914323d3fbc484b3861"
+      }
+    },
+    {
+      "gate": "contract-mutations",
+      "command": "node --test scripts/ci/plugin-sdk-contract.test.mjs",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-contract-mutations-accepted.log",
+        "bytes": 228,
+        "sha256": "a8cc43ef27e27a4c930b4979ce2a1e923488b6912396d1dbb2c2b6b17e0017ed"
+      }
+    },
+    {
+      "gate": "selection",
+      "command": "bun run frontend-selection:check",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-selection-accepted.log",
+        "bytes": 1597,
+        "sha256": "5547593de0c9e125f32107ce1de0b32b1262bb12bf427ccc76dc47826f02e626"
+      }
+    },
+    {
+      "gate": "host-graph",
+      "command": "bun run format-host:check",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-host-graph.log",
+        "bytes": 1764,
+        "sha256": "e3adbe6096032ff22582557b1e904470ec7e6b86addf8bd08f4d91f7ce61ad48"
+      }
+    },
+    {
+      "gate": "conformance",
+      "command": "bun run plugin-conformance",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-conformance-accepted.log",
+        "bytes": 48820,
+        "sha256": "55e513fa4f3f2a246cecbebe52858819ba31ffa12eb087afd3d1e7e8799f4f3d"
+      }
+    },
+    {
+      "gate": "insertion",
+      "command": "node scripts/ci/check-parquet-plugin-insertion.mjs /private/tmp/prisena-sdk-insertion-final.json --prepare --working-tree",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-insertion-final.log",
+        "bytes": 95,
+        "sha256": "fb9baa1dc789f3fb1727040f8fea909d1919ee5fa820487d8c4df629ce292588"
+      }
+    },
+    {
+      "gate": "default-build-verify",
+      "command": "ordinary prisena:build then prisena:verify --profile release with archived config",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-build-default.log",
+        "bytes": 15667,
+        "sha256": "9d072a821c52ced6f0c0d1e11d5630c0a76bab7a80ad013a2c7a7d2bd85bced2"
+      }
+    },
+    {
+      "gate": "basic-build-verify",
+      "command": "ordinary prisena:build then prisena:verify --profile release with archived config",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-build-basic.log",
+        "bytes": 29294,
+        "sha256": "ea4816beb2f2460fbc66b402b4a6546c0f590e8b55f3a9fe0b5a33d26a6bdfd6"
+      }
+    },
+    {
+      "gate": "verifier-build-verify",
+      "command": "ordinary prisena:build then prisena:verify --profile release with archived config",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-build-verifier.log",
+        "bytes": 18726,
+        "sha256": "8d3bd4bba6964a3fe34912faf79a795025233964c04855587aedb6ed63682fca"
+      }
+    },
+    {
+      "gate": "auditor-build-verify",
+      "command": "ordinary prisena:build then prisena:verify --profile release with archived config",
+      "outcome": "passed",
+      "log": {
+        "path": "/private/tmp/prisena-sdk-build-auditor.log",
+        "bytes": 29451,
+        "sha256": "9412b6627cf52b570d36878a873ef4c5a49dd6f9b97db46e7c89d6f95ce043c2"
+      }
+    }
+  ]
+}

@@ -1,45 +1,45 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v2",
-  "id": "parquet-basic",
-  "targetKind": "parquetFile",
+  "capabilities": [
+    "open"
+  ],
+  "formatId": "parquet",
   "frontend": {
     "entry": "src/formats/frontend/parquetBasic.ts",
     "moduleExport": "parquetBasicFrontendModule"
   },
-  "native": {
-    "inspectionFeature": "format-parquet",
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_basic_adapter.rs",
-      "factory": "ParquetBasicAdapter"
-    },
-    "workerGroupId": "prisena.plugin.parquet-basic.v1"
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetBasicCapabilities.ts",
+    "moduleExport": "parquetBasicCapabilities"
   },
-  "open": {
-    "order": 90,
-    "icon": "parquet",
-    "label": "app.parquetFile",
-    "hint": "app.parquetExtensions",
-    "picker": "file",
-    "apiMethod": "pickParquet",
-    "start": {
-      "label": "workspace.openFile",
-      "help": "workspace.openFileHelp"
-    }
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v2",
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functions": [
     "parquet.open",
     "parquet.recognize"
   ],
-  "formatId": "parquet",
-  "capabilities": [
-    "open"
-  ],
-  "frontendProfile": {
-    "profileId": "frontend.parquet.v1",
-    "sha256": "424e9af6556b921c91c05749242a7ab66341d29a153697dd8e7016c7339ee187"
+  "id": "parquet-basic",
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_basic_adapter.rs",
+      "factory": "ParquetBasicAdapter"
+    },
+    "inspectionFeature": "format-parquet",
+    "workerGroupId": "prisena.plugin.parquet-basic.v1"
   },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetBasicCapabilities.ts",
-    "moduleExport": "parquetBasicCapabilities"
-  }
+  "open": {
+    "apiMethod": "pickParquet",
+    "hint": "app.parquetExtensions",
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "order": 90,
+    "picker": "file",
+    "start": {
+      "help": "workspace.openFileHelp",
+      "label": "workspace.openFile"
+    }
+  },
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "targetKind": "parquetFile"
 }

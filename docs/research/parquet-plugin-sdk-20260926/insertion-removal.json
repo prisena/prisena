@@ -1,0 +1,153 @@
+{
+  "revision": "a9ff8a6adfb8672712cc40714abff4484066e526",
+  "workingTreeIncluded": true,
+  "baselineSourceSha256": "10f75a44cfdd595c419be47b41dbec6a52e1b2d371eddb07269d81fabba244d7",
+  "changedWhenInserted": [
+    "crates/prisena-default-worker/src/plugin_factories.generated.rs",
+    "crates/prisena-format-plugin-host/src/compiled_plugins.generated.json",
+    "src-tauri/resources/format-plugins/formatPluginStartup.generated.ts",
+    "src/buildSelection.ts",
+    "src/formats/frontend/plugins.generated.ts",
+    "build-configs/parquet-extension-probe.json",
+    "crates/prisena-default-worker/src/parquet_probe_adapter.rs",
+    "plugins/formats/parquet-probe/plugin.json",
+    "plugins/formats/parquet-probe/wire-contract.json",
+    "src/components/parquet-probe/ParquetProbeOpenLoadingStatus.tsx",
+    "src/components/parquet-probe/parquet-probe-badge.svg",
+    "src/components/parquet-probe/parquet-probe-loading.css",
+    "src/formats/frontend/parquetProbe.ts",
+    "src/formats/frontend/parquetProbeCapabilities.ts"
+  ],
+  "preparedNativePackage": true,
+  "default": [
+    {
+      "path": "codicon-BUuQoTP9.ttf",
+      "bytes": 150296,
+      "sha256": "edea3ecb23ff950de753d47676a6b758a7dfa6bdbc9d201dfc57d9946174cf7d"
+    },
+    {
+      "path": "GenerationTabPage-BHDj_HEr.js",
+      "bytes": 9593,
+      "sha256": "bc58003bd69d8ad0ba0a511854d93e6112a43aae8d556d6913fcfbb293b5ea20"
+    },
+    {
+      "path": "index-CezbQXbg.js",
+      "bytes": 322215,
+      "sha256": "aa2a2e775d6434785c2874cd4605a503cc218ff786da4f9229b722f8a48a8a6b"
+    },
+    {
+      "path": "index-Ck6MXqGh.js",
+      "bytes": 1757204,
+      "sha256": "58a053be7a4b7f58181d7d1a523bb44d376a90ce54abfc4760fd74940055b5d9"
+    },
+    {
+      "path": "index-DrEtk_hR.css",
+      "bytes": 358260,
+      "sha256": "ca7d0f2d7dd71416f037fae407d297314bf0b0f5f9b301559ef44b1a0149d0c7"
+    },
+    {
+      "path": "PlanPane-C4Ii2uKE.js",
+      "bytes": 73501,
+      "sha256": "809bb759615b4f00fb673a23bfd961debd408267f9a2621884cbbed7cda9af72"
+    },
+    {
+      "path": "ReadonlyJsonCodeMirror-DSXKG7mO.js",
+      "bytes": 5309,
+      "sha256": "c873bdd7ab9d1de42d8ca0a9a88bc0c066f5e66fb15df1f2edc7a6680e8052f7"
+    },
+    {
+      "path": "SessionCodeMirrorEditor-Cq5SxFop.js",
+      "bytes": 72682,
+      "sha256": "def13ba4b22a9e23087361fd6e94e13de1bf0f3d7f8bae60f7e70e03cd4243a1"
+    }
+  ],
+  "selected": [
+    {
+      "path": "codicon-BUuQoTP9.ttf",
+      "bytes": 150296,
+      "sha256": "edea3ecb23ff950de753d47676a6b758a7dfa6bdbc9d201dfc57d9946174cf7d"
+    },
+    {
+      "path": "GenerationTabPage-B9TrakP_.js",
+      "bytes": 9593,
+      "sha256": "eff41d81f83ada163aa156757acc2491cb4c6046041842513ebfd38217089d24"
+    },
+    {
+      "path": "index-BOmne0Jn.js",
+      "bytes": 1762129,
+      "sha256": "3082e8819492dc276d4b55b02bb57319d8b908259751283d1526b65c708efe53"
+    },
+    {
+      "path": "index-CezbQXbg.js",
+      "bytes": 322215,
+      "sha256": "aa2a2e775d6434785c2874cd4605a503cc218ff786da4f9229b722f8a48a8a6b"
+    },
+    {
+      "path": "index-D_f93KUT.css",
+      "bytes": 358413,
+      "sha256": "ad49c82ff403d4ff8767b0bf02ef5896173fb2bf74d6a8b875ebb821f545a165"
+    },
+    {
+      "path": "parquet-probe-badge-B01a5CJD.svg",
+      "bytes": 9086,
+      "sha256": "b301fd54041b27b684bbd09455e0e3a8df35badb25f97297f5f7d2dba40b765f"
+    },
+    {
+      "path": "PlanPane-B7x9rMas.js",
+      "bytes": 73501,
+      "sha256": "25475888cc63236eee8867b3fa3a5c8180f08517b7e0b603ce1244a00dbb3230"
+    },
+    {
+      "path": "ReadonlyJsonCodeMirror-CPhu3t4N.js",
+      "bytes": 5309,
+      "sha256": "40b6f7f6e89dc750d6073e16aee27632dfd2fe0da968608ced05ace7cb78be67"
+    },
+    {
+      "path": "SessionCodeMirrorEditor-llWKRkfp.js",
+      "bytes": 72682,
+      "sha256": "baa36adaeb8a4116a38a2251a91010f729d9b148c41852d0943e8deabc7a1cd9"
+    }
+  ],
+  "removed": [
+    {
+      "path": "codicon-BUuQoTP9.ttf",
+      "bytes": 150296,
+      "sha256": "edea3ecb23ff950de753d47676a6b758a7dfa6bdbc9d201dfc57d9946174cf7d"
+    },
+    {
+      "path": "GenerationTabPage-BHDj_HEr.js",
+      "bytes": 9593,
+      "sha256": "bc58003bd69d8ad0ba0a511854d93e6112a43aae8d556d6913fcfbb293b5ea20"
+    },
+    {
+      "path": "index-CezbQXbg.js",
+      "bytes": 322215,
+      "sha256": "aa2a2e775d6434785c2874cd4605a503cc218ff786da4f9229b722f8a48a8a6b"
+    },
+    {
+      "path": "index-Ck6MXqGh.js",
+      "bytes": 1757204,
+      "sha256": "58a053be7a4b7f58181d7d1a523bb44d376a90ce54abfc4760fd74940055b5d9"
+    },
+    {
+      "path": "index-DrEtk_hR.css",
+      "bytes": 358260,
+      "sha256": "ca7d0f2d7dd71416f037fae407d297314bf0b0f5f9b301559ef44b1a0149d0c7"
+    },
+    {
+      "path": "PlanPane-C4Ii2uKE.js",
+      "bytes": 73501,
+      "sha256": "809bb759615b4f00fb673a23bfd961debd408267f9a2621884cbbed7cda9af72"
+    },
+    {
+      "path": "ReadonlyJsonCodeMirror-DSXKG7mO.js",
+      "bytes": 5309,
+      "sha256": "c873bdd7ab9d1de42d8ca0a9a88bc0c066f5e66fb15df1f2edc7a6680e8052f7"
+    },
+    {
+      "path": "SessionCodeMirrorEditor-Cq5SxFop.js",
+      "bytes": 72682,
+      "sha256": "def13ba4b22a9e23087361fd6e94e13de1bf0f3d7f8bae60f7e70e03cd4243a1"
+    }
+  ]
+}

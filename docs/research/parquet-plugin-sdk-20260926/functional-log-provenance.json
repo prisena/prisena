@@ -1,0 +1,118 @@
+[
+  {
+    "run": "candidate-default-pilot",
+    "localLog": "<native-fixture-root>/candidate-default-pilot.log",
+    "sha256": "9b7c8ceadac8bfde7490b0b4fdcf41e743c8be1fb1cf57d995a5a11435e03e9f",
+    "performanceRecords": 187,
+    "truncatedMarkers": 0,
+    "queryTerminals": [
+      {
+        "jobId": "job-handle-15f1ac78aaa1c55690b21a9ebcdf58fec155",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet.v1",
+        "epoch": "worker-entry-080b022910431ee60b6c36079570fa20:epoch-1"
+      }
+    ]
+  },
+  {
+    "run": "basic-functional",
+    "localLog": "<native-fixture-root>/basic-functional.log",
+    "sha256": "fe40ce437a85b75ccc49443fcb04f9d3b360add0ea87420af694f002e866d963",
+    "performanceRecords": 111,
+    "truncatedMarkers": 0,
+    "queryTerminals": []
+  },
+  {
+    "run": "verifier-functional",
+    "localLog": "<native-fixture-root>/verifier-functional.log",
+    "sha256": "08f6dbffacedeb6cfcff945df9274a8b81dc123a9316743002d30e4833c7f811",
+    "performanceRecords": 1683,
+    "truncatedMarkers": 0,
+    "queryTerminals": [
+      {
+        "jobId": "job-handle-ef9c6887a1304cd813bd09076319cb49b444",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet-verifier.v1",
+        "epoch": "worker-entry-e6547375af5037354c7fa7ef3476f813:epoch-1"
+      },
+      {
+        "jobId": "job-handle-32504c7aaa0b8ad5a43825b09b5e34b4d3cd",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet.v1",
+        "epoch": "worker-entry-5657bbdd066841d034b12dc3db92d857:epoch-2"
+      },
+      {
+        "jobId": "job-handle-2878ee0f5d02918af59fdd20cd6e7860f20d",
+        "outcome": "canceled",
+        "providerId": "prisena.plugin.parquet-verifier.v1",
+        "epoch": "worker-entry-e6547375af5037354c7fa7ef3476f813:epoch-1"
+      },
+      {
+        "jobId": "job-handle-5d54e1202ab6abe7ca63321412bc3e45ab1e",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet.v1",
+        "epoch": "worker-entry-5657bbdd066841d034b12dc3db92d857:epoch-2"
+      }
+    ]
+  },
+  {
+    "run": "auditor-functional",
+    "localLog": "<native-fixture-root>/auditor-functional.log",
+    "sha256": "9b528faa81c5a3198c4dec2656f18b770b2d904fd5aecb693eef4b3d77587607",
+    "performanceRecords": 359,
+    "truncatedMarkers": 0,
+    "queryTerminals": [
+      {
+        "jobId": "job-handle-f511b2d66a8fc9d214b7a450538d87e70b6c",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet-auditor.v1",
+        "epoch": "worker-entry-ceec0c1a8f2b7505a0707759609ce2e4:epoch-1"
+      },
+      {
+        "jobId": "job-handle-aebd0d27b842178bca1c370e9fa2f200a940",
+        "outcome": "canceled",
+        "providerId": "prisena.plugin.parquet-auditor.v1",
+        "epoch": "worker-entry-ceec0c1a8f2b7505a0707759609ce2e4:epoch-1"
+      }
+    ]
+  },
+  {
+    "run": "verifier-failure-matrix",
+    "localLog": "<native-fixture-root>/verifier-failure-matrix.log",
+    "sha256": "41145fb058592ac123ea15c36a386175a63da5dc4ac991c03eb109be6fcc0505",
+    "performanceRecords": 383,
+    "truncatedMarkers": 0,
+    "queryTerminals": [
+      {
+        "jobId": "job-handle-970fbc5253c9af131186fafe639885657b1f",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet.v1",
+        "epoch": "worker-entry-e6ff4e821453029a1da949361686cac5:epoch-1"
+      },
+      {
+        "jobId": "job-handle-1a098f8d0db4a2b371df8641cf3577001655",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet-verifier.v1",
+        "epoch": "worker-entry-d2964e9e7cd37a62bd1457553a7cb175:epoch-2"
+      },
+      {
+        "jobId": "job-handle-79d2e07bc6373aa498b7a7fa8b887990ee71",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet.v1",
+        "epoch": "worker-entry-e6ff4e821453029a1da949361686cac5:epoch-1"
+      },
+      {
+        "jobId": "job-handle-fe036531c02d9185e7ccd840abef3c3a7355",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet-verifier.v1",
+        "epoch": "worker-entry-d2964e9e7cd37a62bd1457553a7cb175:epoch-3"
+      },
+      {
+        "jobId": "job-handle-01f38d387d78d81cd4877b9df54635e9af03",
+        "outcome": "observed",
+        "providerId": "prisena.plugin.parquet-verifier.v1",
+        "epoch": "worker-entry-d2964e9e7cd37a62bd1457553a7cb175:epoch-3"
+      }
+    ]
+  }
+]

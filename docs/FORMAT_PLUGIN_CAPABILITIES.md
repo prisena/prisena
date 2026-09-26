@@ -8,8 +8,9 @@
 > Preserve semantic Function IDs, prerequisites and format-native route meanings.
 > Do not follow the build/function selection, `available/notSelected`,
 > same-provider Query prerequisite or compiler-pruning instructions below. The
-> fixed Worker packages every current capability; live Callability comes from
-> its Worker and source applicability. The Application Worker Cutover landed on
+> current [composition](FORMAT_PLUGIN_COMPOSITION.md) packages only the selected
+> plugin/development capabilities; live Callability follows their own Worker
+> and source applicability. The Application Worker Cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322):
 > `compatibility-all`, `selected-worker`, the cohorts and `embeddedMigration`
 > no longer exist in the source tree. The body is historical design/evidence.
@@ -264,7 +265,8 @@ source validation and drain as today. The internal eligibility method currently
 named queryable remains logical-read admission; disabling public SQL does not
 disable that shared check or logical Preview.
 [Native reader](../crates/prisena-paimon/src/preview.rs),
-[host admission](../crates/prisena-core/src/paimon_preview.rs).
+[historical host admission](https://github.com/prisena/prisena/blob/470594b098ac62057ac8190ae0c834f8db8c9223/crates/prisena-core/src/paimon_preview.rs)
+(retired by the Worker cutover).
 
 Current engine dependency retention must be reported honestly:
 

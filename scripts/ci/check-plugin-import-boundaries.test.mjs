@@ -175,3 +175,19 @@ test('an Open-only plugin cannot alias the default frontend or its components', 
     f.close();
   }
 });
+
+test('a plugin owns its typed message catalog and cannot use it to import global state', () => {
+  const f = fixture();
+  try {
+    f.write('src/i18n/plugins/second.ts', 'export const messages = { title: "Second" };');
+    f.write('src/i18n/plugins/parquet.ts', 'export const messages = { title: "Parquet" };');
+    f.write('src/formats/frontend/second.ts', 'export { messages } from "../../i18n/plugins/second";');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+    f.write('src/formats/frontend/second.ts', 'export { messages } from "../../i18n/plugins/parquet";');
+    assert(inspectPluginImportBoundaries(f.root).some(issue => issue.includes('unowned message catalog')));
+    f.write('src/formats/frontend/second.ts', 'export { messages } from "../../i18n/plugins/second";');
+    // Resolve from the catalog's own directory, not from its caller.
+    f.write('src/i18n/plugins/second.ts', 'export type { Existing } from "../../workbench/workspaceState";');
+    assert(inspectPluginImportBoundaries(f.root).some(issue => issue.includes('global src/workbench/workspaceState.ts')));
+  } finally { f.close(); }
+});

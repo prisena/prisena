@@ -1,3 +1,4 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7,7 +8,7 @@ import { BUNDLED_FORMAT_FRONTEND_MODULES, bundledFormatFrontendModule, createFor
 import { defaultQueryForOverview } from "../src/queryDraft";
 import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
 import { createPluginSessionSlot } from "../src/workbench/pluginSessionSlot";
-import { admitOfferedRunPages, defineParquetPlugin, validatePluginCapabilities,
+import { admitOfferedRunPages, validatePluginCapabilities,
   type ParquetPluginCapabilities, type PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
 import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
@@ -184,32 +185,26 @@ describe("complete plugin capability contracts", () => {
     expect(() => decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
       targetKind: "parquetFile", sourceRevision: undefined })).toThrow("sourceRevision");
   });
-  test("the Open-only plugin shares no module, state or renderer with the default", () => {
+  test("the Open-only authoring interface has private state and no unavailable behavior", () => {
     const module = parquetBasicFrontendModule;
-    for (const member of ["sessionState", "fileState", "renderFile", "projectData", "projectPreview",
-      "createScopedSessionIO", "bindActions", "projectNavigation", "projectOutline",
-      "projectBreadcrumbs", "routeLabel", "projectRoute"] as const) {
-      expect(module[member]).toBeDefined();
-      expect(module[member]).not.toBe(full.frontend[member]);
-    }
-    expect("readScopedPreview" in module).toBe(false);
-    expect("defaultQuery" in module).toBe(false);
-    expect(module.sessionState.create(mockOverview)).toEqual({
+    expect(module.sessionState).not.toBe(full.frontend.sessionState);
+    expect(module.fileState).not.toBe(full.frontend.fileState);
+    expect(module.metadata).toBeUndefined();
+    expect(module.preview).toBeUndefined();
+    expect(module.query).toBeUndefined();
+    expect("projectData" in module).toBe(false);
+    expect("createScopedSessionIO" in module).toBe(false);
+    expect("bindActions" in module).toBe(false);
+    expect(module.sessionState!.create(mockOverview)).toEqual({
       sourceRevision: mockOverview.sourceRevision, basicModel: "parquet-basic-session-v1",
     });
-    expect(module.fileState.create()).toEqual({ basicModel: "parquet-basic-file-v1" });
-    // A full structural Overview was never produced by this plugin's Open.
-    expect(() => module.projectData({ overview: mockOverview, parquet: emptyMetadata(),
-      quickLook: {}, preview: null, pageDetail: null, query: null }))
-      .toThrow("minimum Open result");
+    expect(module.fileState!.create()).toEqual({ basicModel: "parquet-basic-file-v1" });
     const schema = { kind: "parquetFile" as const, page: { page: "schema" as const } };
-    expect(() => module.projectRoute(schema, createFormatCapabilitiesFromDirectory(
+    expect(() => module.file.projectRoute!(schema, createFormatCapabilitiesFromDirectory(
       directoryWire({ implementations: [] }, []), [...BUNDLED_FORMAT_FRONTEND_MODULES])))
       .toThrow("cannot own this File Route");
-    expect(module.projectPreview({ kind: "parquetFile", page: { page: "overview" } }))
-      .toMatchObject({ kind: "notProvided", action: "preview" });
-    expect(module.acceptPrivateFileRoute(PARQUET_BASIC_PRIVATE_KEY)).toBe(true);
-    expect(module.acceptPrivateFileRoute("verification")).toBe(false);
+    expect(module.file.acceptPrivateFileRoute!(PARQUET_BASIC_PRIVATE_KEY)).toBe(true);
+    expect(module.file.acceptPrivateFileRoute!("verification")).toBe(false);
   });
 
   test("the verifier owns its private File route and refuses foreign pages", () => {

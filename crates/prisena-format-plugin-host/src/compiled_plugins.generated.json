@@ -6,6 +6,11 @@
   },
   {
     "formatId": "parquet",
+    "pluginId": "parquet-auditor",
+    "providerId": "prisena.plugin.parquet-auditor.v1"
+  },
+  {
+    "formatId": "parquet",
     "pluginId": "parquet-basic",
     "providerId": "prisena.plugin.parquet-basic.v1"
   },

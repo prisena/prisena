@@ -1,0 +1,91 @@
+[
+  {
+    "name": "default",
+    "config": "default.json",
+    "app": "<repository>/.scratch/sdk-candidates/default/Prisena.app",
+    "applicationReceipt": "1903338a2639ddb3c1d9173d37fc1234fbef38c51cde9a5606a8d309527d9959",
+    "preparedReceipt": "dc63f44e6c4bc62bc25dccb7bfb4133c0c7338dc03d9f1830fe99d7981274d1e",
+    "sourceManifestSha256": "7d140919e7bc966639d37adbbefe4a44085994fe58970f8ae45af8cb80773a71",
+    "log": "/private/tmp/prisena-sdk-build-default.log",
+    "verifiedArchivedArtifacts": [
+      "Contents/Info.plist",
+      "Contents/MacOS/prisena",
+      "Contents/PkgInfo",
+      "Contents/Resources/AppIcon.icns",
+      "Contents/Resources/Assets.car",
+      "Contents/Resources/format-plugins/macos-aarch64/inventory.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker"
+    ]
+  },
+  {
+    "name": "basic",
+    "config": "parquet-plugins-development.json",
+    "app": "<repository>/.scratch/sdk-candidates/basic/Prisena.app",
+    "applicationReceipt": "a02e957a1e80175bca700ea228f4211e4fbfb40c5a588a76e28564d0e5e43f45",
+    "preparedReceipt": "5365fef07cde925d497b8536f048ff794578d4e99e9c9dd0505a3482d0151b88",
+    "sourceManifestSha256": "88f17d3eedd6e6cb2374cc2755cf28a65ec662eba32afcfa7a78e1e84ce66d3a",
+    "log": "/private/tmp/prisena-sdk-build-basic.log",
+    "verifiedArchivedArtifacts": [
+      "Contents/Info.plist",
+      "Contents/MacOS/prisena",
+      "Contents/PkgInfo",
+      "Contents/Resources/AppIcon.icns",
+      "Contents/Resources/Assets.car",
+      "Contents/Resources/format-plugins/macos-aarch64/inventory.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-basic/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-basic/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-basic/prisena-default-worker",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker"
+    ]
+  },
+  {
+    "name": "verifier",
+    "config": "parquet-verifier-development.json",
+    "app": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app",
+    "applicationReceipt": "440f6cf22dc67cbeaa23eed0def3c8ac4f7dc6f18f7458bc7c5b68eadd0f4567",
+    "preparedReceipt": "0a713d22ec19fa963397f4594a5053cedac70e952a21dd505b4e549fc3f17a26",
+    "sourceManifestSha256": "a8d1a70a93d3ca122ea02f7ed045605109c5ba06b6a09564ef19598ac87ec1a4",
+    "log": "/private/tmp/prisena-sdk-build-verifier.log",
+    "verifiedArchivedArtifacts": [
+      "Contents/Info.plist",
+      "Contents/MacOS/prisena",
+      "Contents/PkgInfo",
+      "Contents/Resources/AppIcon.icns",
+      "Contents/Resources/Assets.car",
+      "Contents/Resources/format-plugins/macos-aarch64/inventory.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/prisena-default-worker",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker"
+    ]
+  },
+  {
+    "name": "auditor",
+    "config": "parquet-auditor-development.json",
+    "app": "<repository>/.scratch/sdk-candidates/auditor/Prisena.app",
+    "applicationReceipt": "e9aaaac3467755f77c740969a5a8cf9653d93c76162ae9533c8e1f571d729ddb",
+    "preparedReceipt": "eaaf14ce52579ea37c401dc58f503e5266cbe24e9d7167bf6ff7ab782a1d0d9a",
+    "sourceManifestSha256": "66a47bddf1ac5fc49965c54a31fb3cb8bd1db8ebd74c44cb4af40443c0e012a5",
+    "log": "/private/tmp/prisena-sdk-build-auditor.log",
+    "verifiedArchivedArtifacts": [
+      "Contents/Info.plist",
+      "Contents/MacOS/prisena",
+      "Contents/PkgInfo",
+      "Contents/Resources/AppIcon.icns",
+      "Contents/Resources/Assets.car",
+      "Contents/Resources/format-plugins/macos-aarch64/inventory.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/prisena-default-worker",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker"
+    ]
+  }
+]

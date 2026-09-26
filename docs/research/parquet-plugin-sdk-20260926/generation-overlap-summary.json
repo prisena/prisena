@@ -1,0 +1,10 @@
+{
+  "pairedActiveSamples": 32,
+  "firstElapsedSeconds": 24.832,
+  "lastElapsedSeconds": 30.56,
+  "method": "ps sampled CPU is a recent-use indicator, not an exact start/end trace; UI also observed both accepted batches",
+  "excludedAttempts": [
+    "verifier-generation-overlap.json: no B activity",
+    "verifier-generation-overlap2.json: AX action did not start B until A finished"
+  ]
+}

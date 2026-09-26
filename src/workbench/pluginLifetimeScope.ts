@@ -46,6 +46,9 @@ export class WorkbenchPluginLifetimes {
     this.#readWorkspace = readWorkspace;
   }
 
+  /** Diagnostic count only; exposes neither handles nor state. */
+  get activeLeaseCount(): number { return this.#leases.size; }
+
   acquireSession(sessionId: string): PluginSessionLease | null {
     const state = this.#readWorkspace();
     const session = state.sessions[sessionId];

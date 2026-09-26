@@ -1309,7 +1309,7 @@ function createInspectionSessionIOCallbacks({
   const selectedParquetModule = BUILD_FORMAT_PARQUET && targetKind === "parquetFile"
     ? formatFunctions.frontendModule("parquetFile") : null;
   const selectedParquetIO = selectedParquetModule?.createScopedSessionIO?.(parquetScopedRuntime);
-  const privateParquetIO = !selectedParquetIO && (
+  const privateParquetIO = !selectedParquetModule && (
     BUILD_FORMAT_PAIMON
     || BUILD_FORMAT_ICEBERG
     || BUILD_FORMAT_DELTA

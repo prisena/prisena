@@ -1,32 +1,21 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v2",
-  "id": "parquet-verifier",
-  "targetKind": "parquetFile",
+  "capabilities": [
+    "open",
+    "query",
+    "generate"
+  ],
+  "formatId": "parquet",
   "frontend": {
     "entry": "src/formats/frontend/parquetVerifier.tsx",
     "moduleExport": "parquetVerifierFrontendModule"
   },
-  "native": {
-    "inspectionFeature": "format-parquet",
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_verifier_adapter.rs",
-      "factory": "ParquetVerifierAdapter"
-    },
-    "workerGroupId": "prisena.plugin.parquet-verifier.v1",
-    "queryFeature": "query",
-    "generateFeature": "generate-parquet"
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetVerifierCapabilities.tsx",
+    "moduleExport": "parquetVerifierCapabilities"
   },
-  "open": {
-    "order": 85,
-    "icon": "parquet",
-    "label": "app.parquetFile",
-    "hint": "app.parquetExtensions",
-    "picker": "file",
-    "apiMethod": "pickParquet",
-    "start": {
-      "label": "workspace.openFile",
-      "help": "workspace.openFileHelp"
-    }
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v2",
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functions": [
     "parquet.generate",
@@ -34,22 +23,33 @@
     "parquet.query",
     "parquet.recognize"
   ],
-  "formatId": "parquet",
-  "capabilities": [
-    "open",
-    "query",
-    "generate"
-  ],
-  "frontendProfile": {
-    "profileId": "frontend.parquet.v1",
-    "sha256": "424e9af6556b921c91c05749242a7ab66341d29a153697dd8e7016c7339ee187"
-  },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetVerifierCapabilities.tsx",
-    "moduleExport": "parquetVerifierCapabilities"
-  },
   "generator": {
     "entry": "src/formats/generator/parquet.ts",
     "moduleExport": "parquetGeneratorContribution"
-  }
+  },
+  "id": "parquet-verifier",
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_verifier_adapter.rs",
+      "factory": "ParquetVerifierAdapter"
+    },
+    "generateFeature": "generate-parquet",
+    "inspectionFeature": "format-parquet",
+    "queryFeature": "query",
+    "workerGroupId": "prisena.plugin.parquet-verifier.v1"
+  },
+  "open": {
+    "apiMethod": "pickParquet",
+    "hint": "app.parquetExtensions",
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "order": 85,
+    "picker": "file",
+    "start": {
+      "help": "workspace.openFileHelp",
+      "label": "workspace.openFile"
+    }
+  },
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "targetKind": "parquetFile"
 }

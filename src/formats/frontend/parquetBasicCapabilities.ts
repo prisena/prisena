@@ -1,3 +1,4 @@
+import { renderCompleteFile } from "./completePlugin";
 import { normalizeOverview } from "../../api/decode";
 import type { ParquetMinimumOverview } from "../../types";
 import { parquetBasicFrontendModule } from "./parquetBasic";
@@ -57,9 +58,7 @@ export const parquetBasicCapabilities = Object.freeze({
     resultSchemaVersion: PARQUET_BASIC_OPEN_RESULT_SCHEMA,
     renderLoading: ParquetBasicOpenLoadingStatus,
     render(input) {
-      const render = parquetBasicFrontendModule.renderFile;
-      if (!render) throw new Error("Parquet File renderer is missing");
-      return render(input);
+      return renderCompleteFile(parquetBasicFrontendModule, input);
     },
   },
 } satisfies ParquetPluginCapabilities);

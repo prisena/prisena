@@ -1,0 +1,18 @@
+{
+  "date": "2026-09-26",
+  "cpu": "Apple M4 Pro",
+  "logicalCpus": 12,
+  "memoryBytes": 25769803776,
+  "os": "macOS 27.0",
+  "architecture": "arm64",
+  "bun": "1.4.0",
+  "rust": "1.94.0",
+  "duckdb": "1.5.0",
+  "sdk": "MacOSX26.4.sdk",
+  "profile": "release",
+  "nativeTracing": true,
+  "defaultPluginRestored": "parquet",
+  "appearanceRestored": "System",
+  "reduceMotionRestored": false,
+  "gitHead": "a9ff8a6adfb8672712cc40714abff4484066e526"
+}

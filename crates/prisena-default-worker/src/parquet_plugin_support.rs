@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::{
     InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1,
-    PARQUET_FRONTEND_CONTRACT_REVISION_V1, QueryEvidenceBindingV1, QueryEvidenceDeclarationV1,
+    PARQUET_FRONTEND_CONTRACT_REVISION_V2, QueryEvidenceBindingV1, QueryEvidenceDeclarationV1,
     QueryEvidenceKindV1, QueryExecutionLocusV1, QueryImplementationDeclarationV1,
     QueryProfileIdentityV1, QuerySettingDescriptorV1, QuerySourceBindingKindV1, Sha256Digest,
     managed_frontend_contracts_v1,
@@ -28,8 +28,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::catalog::{
-    AdapterFunctionDeclaration, AdapterOperationDeclaration, InspectionTargetKind,
-    OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
+    AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
+    InspectionTargetKind, OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -43,12 +43,12 @@ pub(crate) fn parquet_frontend_profile() -> PrivateProfileDeclaration {
                 && contract
                     .semantic_inputs
                     .iter()
-                    .any(|input| input.revision == PARQUET_FRONTEND_CONTRACT_REVISION_V1)
+                    .any(|input| input.revision == PARQUET_FRONTEND_CONTRACT_REVISION_V2)
         })
         .expect("the managed catalog contains the Parquet frontend contract")
         .digest_sha256;
     PrivateProfileDeclaration {
-        profile_id: "frontend.parquet.v1".into(),
+        profile_id: "frontend.parquet.v2".into(),
         kind: PrivateProfileKind::Frontend,
         sha256: digest,
     }
@@ -529,9 +529,157 @@ pub(crate) fn query_revision(source_revision: &str) -> String {
     }
 }
 
+/// Each compiled adapter supplies only its own declaration-only wire contract.
+/// Artifact receipts still bind implementation bytes; shared engine profiles
+/// keep their separately versioned meanings.
+pub(crate) fn bind_parquet_wire_contract(
+    mut contribution: AdapterContribution,
+    plugin_id: &str,
+    document: &str,
+) -> AdapterContribution {
+    assert!(
+        document.len() <= 1024 * 1024,
+        "private contract exceeds its bound"
+    );
+    let contract: serde_json::Value =
+        serde_json::from_str(document).expect("compiled private schema JSON");
+    assert_eq!(contract["schemaVersion"], "prisena-plugin-wire-contract-v1");
+    assert_eq!(
+        contract["pluginId"], plugin_id,
+        "private schema has another producer"
+    );
+    for declaration in &mut contribution.operations {
+        let key = &declaration.operation.operation_key;
+        let definition = contract["operations"]
+            .get(key)
+            .expect("operation has a private wire contract");
+        for (direction, id, digest_slot) in [
+            (
+                "request",
+                &mut declaration.profiles.request_profile_id,
+                &mut declaration.operation.request_schema_sha256,
+            ),
+            (
+                "result",
+                &mut declaration.profiles.result_profile_id,
+                &mut declaration.operation.response_schema_sha256,
+            ),
+        ] {
+            let profile = contribution
+                .profiles
+                .iter_mut()
+                .find(|profile| &profile.profile_id == id)
+                .expect("private profile belongs to its adapter");
+            assert!(
+                definition.get(direction).is_some(),
+                "wire schema direction is missing"
+            );
+            let profile_id = format!("{}.schema2", profile.profile_id);
+            let canonical = canonical_schema_value(&serde_json::json!({
+                "schemaVersion": contract["schemaVersion"], "pluginId": plugin_id,
+                "profileId": profile_id, "semantics": contract["semantics"],
+                "semanticsRevision": definition["semanticsRevision"], "schema": definition[direction],
+            }));
+            let sha = digest(&serde_json::to_vec(&canonical).expect("canonical private schema"));
+            *id = profile_id.clone();
+            profile.profile_id = profile_id;
+            profile.sha256 = sha.clone();
+            *digest_slot = sha;
+        }
+    }
+    contribution
+}
+
+fn canonical_schema_value(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(object) => {
+            let mut entries = object.iter().collect::<Vec<_>>();
+            entries.sort_by_key(|(key, _)| *key);
+            serde_json::Value::Object(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| (key.clone(), canonical_schema_value(value)))
+                    .collect(),
+            )
+        }
+        serde_json::Value::Array(array) => {
+            serde_json::Value::Array(array.iter().map(canonical_schema_value).collect())
+        }
+        value => value.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_wire_identity_is_local_to_the_changed_profile() {
+        fn contribution() -> AdapterContribution {
+            let mut profiles = Vec::new();
+            let operations = ["parquet.open.v1", "parquet.preview.v1"]
+                .into_iter()
+                .map(|key| {
+                    production_operation(
+                        key,
+                        "parquet.open",
+                        OperationClassV1::Open,
+                        &[],
+                        vec![],
+                        None,
+                        &mut profiles,
+                    )
+                })
+                .collect();
+            AdapterContribution {
+                adapter_id: "test".into(),
+                format_id: "parquet".into(),
+                inspection_target_kinds: vec![],
+                functions: vec![],
+                profiles,
+                operations,
+                production_ready: false,
+            }
+        }
+        let document = serde_json::json!({"schemaVersion":"prisena-plugin-wire-contract-v1", "pluginId":"test",
+            "semantics":{"lifetime":"scoped"}, "operations":{
+                "parquet.open.v1":{"request":{"type":"object"},"result":{"type":"object"},"semanticsRevision":"one"},
+                "parquet.preview.v1":{"request":{"type":"object"},"result":{"type":"object"},"semanticsRevision":"one"}}});
+        let original = bind_parquet_wire_contract(contribution(), "test", &document.to_string());
+        let pretty = bind_parquet_wire_contract(
+            contribution(),
+            "test",
+            &serde_json::to_string_pretty(&document).unwrap(),
+        );
+        assert_eq!(original, pretty);
+        let mut changed = document.clone();
+        changed["operations"]["parquet.open.v1"]["result"]["properties"] =
+            serde_json::json!({"newField":{"type":"integer"}});
+        let changed = bind_parquet_wire_contract(contribution(), "test", &changed.to_string());
+        assert_eq!(
+            original.operations[0].operation.request_schema_sha256,
+            changed.operations[0].operation.request_schema_sha256
+        );
+        assert_ne!(
+            original.operations[0].operation.response_schema_sha256,
+            changed.operations[0].operation.response_schema_sha256
+        );
+        assert_eq!(original.operations[1], changed.operations[1]);
+        assert!(
+            original.operations[0]
+                .profiles
+                .result_profile_id
+                .ends_with(".schema2")
+        );
+        assert!(
+            std::panic::catch_unwind(|| bind_parquet_wire_contract(
+                contribution(),
+                "another",
+                &document.to_string()
+            ))
+            .is_err()
+        );
+    }
 
     #[test]
     fn query_payload_limit_counts_encoded_utf8_and_json_escaping() {

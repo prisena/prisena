@@ -1,0 +1,486 @@
+{
+  "baseline": {
+    "cold": {
+      "workerExecute": {
+        "n": 5,
+        "minMs": 9.273,
+        "p50Ms": 12.722,
+        "p95Ms": 26.353,
+        "maxMs": 26.353
+      },
+      "workerFinalize": {
+        "n": 5,
+        "minMs": 16.126,
+        "p50Ms": 19.006,
+        "p95Ms": 20.792,
+        "maxMs": 20.792
+      },
+      "terminalObserved": {
+        "n": 5,
+        "minMs": 34.0,
+        "p50Ms": 166.0,
+        "p95Ms": 167.0,
+        "maxMs": 167.0
+      },
+      "nativeFetch": {
+        "n": 5,
+        "minMs": 45.591375000000006,
+        "p50Ms": 47.112125,
+        "p95Ms": 48.736125,
+        "maxMs": 48.736125
+      },
+      "resultBridge": {
+        "n": 5,
+        "minMs": 67.0,
+        "p50Ms": 69.0,
+        "p95Ms": 72.0,
+        "maxMs": 72.0
+      },
+      "jsonDecode": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 3.0,
+        "p95Ms": 7.0,
+        "maxMs": 7.0
+      },
+      "pluginDecode": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "ack": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "statePublish": {
+        "n": 5,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 0.0,
+        "maxMs": 0.0
+      },
+      "renderCommit": {
+        "n": 5,
+        "minMs": 122.0,
+        "p50Ms": 256.0,
+        "p95Ms": 264.0,
+        "maxMs": 264.0
+      },
+      "firstFrameOpportunity": {
+        "n": 5,
+        "minMs": 192.0,
+        "p50Ms": 333.0,
+        "p95Ms": 347.0,
+        "maxMs": 347.0
+      }
+    },
+    "warm": {
+      "workerExecute": {
+        "n": 20,
+        "minMs": 8.063,
+        "p50Ms": 11.1095,
+        "p95Ms": 12.352,
+        "maxMs": 12.775
+      },
+      "workerFinalize": {
+        "n": 20,
+        "minMs": 15.442,
+        "p50Ms": 19.8615,
+        "p95Ms": 21.466,
+        "maxMs": 22.455
+      },
+      "terminalObserved": {
+        "n": 20,
+        "minMs": 27.0,
+        "p50Ms": 164.0,
+        "p95Ms": 166.0,
+        "maxMs": 169.0
+      },
+      "nativeFetch": {
+        "n": 20,
+        "minMs": 42.308167,
+        "p50Ms": 45.083437,
+        "p95Ms": 47.889,
+        "maxMs": 48.965416
+      },
+      "resultBridge": {
+        "n": 20,
+        "minMs": 57.0,
+        "p50Ms": 63.0,
+        "p95Ms": 69.0,
+        "maxMs": 69.0
+      },
+      "jsonDecode": {
+        "n": 20,
+        "minMs": 2.0,
+        "p50Ms": 3.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "pluginDecode": {
+        "n": 20,
+        "minMs": 1.0,
+        "p50Ms": 1.0,
+        "p95Ms": 1.0,
+        "maxMs": 2.0
+      },
+      "ack": {
+        "n": 20,
+        "minMs": 1.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 5.0
+      },
+      "statePublish": {
+        "n": 20,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 0.0,
+        "maxMs": 1.0
+      },
+      "renderCommit": {
+        "n": 20,
+        "minMs": 108.0,
+        "p50Ms": 243.0,
+        "p95Ms": 254.0,
+        "maxMs": 256.0
+      },
+      "firstFrameOpportunity": {
+        "n": 20,
+        "minMs": 171.0,
+        "p50Ms": 308.5,
+        "p95Ms": 324.0,
+        "maxMs": 324.0
+      }
+    },
+    "lifecycle": {
+      "workerExecute": {
+        "n": 11,
+        "minMs": 8.743,
+        "p50Ms": 11.804,
+        "p95Ms": 14.589,
+        "maxMs": 14.589
+      },
+      "workerFinalize": {
+        "n": 11,
+        "minMs": 16.168,
+        "p50Ms": 20.486,
+        "p95Ms": 22.374,
+        "maxMs": 22.374
+      },
+      "terminalObserved": {
+        "n": 11,
+        "minMs": 27.0,
+        "p50Ms": 163.0,
+        "p95Ms": 167.0,
+        "maxMs": 167.0
+      },
+      "nativeFetch": {
+        "n": 11,
+        "minMs": 42.621667,
+        "p50Ms": 45.06575,
+        "p95Ms": 49.110292,
+        "maxMs": 49.110292
+      },
+      "resultBridge": {
+        "n": 11,
+        "minMs": 60.0,
+        "p50Ms": 63.0,
+        "p95Ms": 69.0,
+        "maxMs": 69.0
+      },
+      "jsonDecode": {
+        "n": 11,
+        "minMs": 2.0,
+        "p50Ms": 3.0,
+        "p95Ms": 4.0,
+        "maxMs": 4.0
+      },
+      "pluginDecode": {
+        "n": 11,
+        "minMs": 1.0,
+        "p50Ms": 1.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "ack": {
+        "n": 11,
+        "minMs": 1.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "statePublish": {
+        "n": 11,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "renderCommit": {
+        "n": 11,
+        "minMs": 105.0,
+        "p50Ms": 245.0,
+        "p95Ms": 250.0,
+        "maxMs": 250.0
+      },
+      "firstFrameOpportunity": {
+        "n": 11,
+        "minMs": 173.0,
+        "p50Ms": 310.0,
+        "p95Ms": 327.0,
+        "maxMs": 327.0
+      }
+    }
+  },
+  "candidate": {
+    "cold": {
+      "workerExecute": {
+        "n": 5,
+        "minMs": 13.071,
+        "p50Ms": 14.655,
+        "p95Ms": 29.588,
+        "maxMs": 29.588
+      },
+      "workerFinalize": {
+        "n": 5,
+        "minMs": 17.201,
+        "p50Ms": 18.427,
+        "p95Ms": 20.428,
+        "maxMs": 20.428
+      },
+      "terminalObserved": {
+        "n": 5,
+        "minMs": 35.0,
+        "p50Ms": 165.0,
+        "p95Ms": 168.0,
+        "maxMs": 168.0
+      },
+      "nativeFetch": {
+        "n": 5,
+        "minMs": 44.279917000000005,
+        "p50Ms": 45.450833,
+        "p95Ms": 49.030375,
+        "maxMs": 49.030375
+      },
+      "resultBridge": {
+        "n": 5,
+        "minMs": 61.0,
+        "p50Ms": 69.0,
+        "p95Ms": 70.0,
+        "maxMs": 70.0
+      },
+      "jsonDecode": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "pluginDecode": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 3.0,
+        "p95Ms": 3.0,
+        "maxMs": 3.0
+      },
+      "ack": {
+        "n": 5,
+        "minMs": 2.0,
+        "p50Ms": 2.0,
+        "p95Ms": 2.0,
+        "maxMs": 2.0
+      },
+      "statePublish": {
+        "n": 5,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "renderCommit": {
+        "n": 5,
+        "minMs": 114.0,
+        "p50Ms": 255.0,
+        "p95Ms": 258.0,
+        "maxMs": 258.0
+      },
+      "firstFrameOpportunity": {
+        "n": 5,
+        "minMs": 184.0,
+        "p50Ms": 331.0,
+        "p95Ms": 342.0,
+        "maxMs": 342.0
+      }
+    },
+    "warm": {
+      "workerExecute": {
+        "n": 20,
+        "minMs": 9.42,
+        "p50Ms": 12.2775,
+        "p95Ms": 15.152,
+        "maxMs": 15.905
+      },
+      "workerFinalize": {
+        "n": 20,
+        "minMs": 14.946,
+        "p50Ms": 19.369,
+        "p95Ms": 21.277,
+        "maxMs": 21.849
+      },
+      "terminalObserved": {
+        "n": 20,
+        "minMs": 33.0,
+        "p50Ms": 164.5,
+        "p95Ms": 166.0,
+        "maxMs": 169.0
+      },
+      "nativeFetch": {
+        "n": 20,
+        "minMs": 42.378125000000004,
+        "p50Ms": 45.691771,
+        "p95Ms": 47.2575,
+        "maxMs": 48.6725
+      },
+      "resultBridge": {
+        "n": 20,
+        "minMs": 60.0,
+        "p50Ms": 62.5,
+        "p95Ms": 65.0,
+        "maxMs": 66.0
+      },
+      "jsonDecode": {
+        "n": 20,
+        "minMs": 2.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 4.0
+      },
+      "pluginDecode": {
+        "n": 20,
+        "minMs": 1.0,
+        "p50Ms": 1.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "ack": {
+        "n": 20,
+        "minMs": 1.0,
+        "p50Ms": 2.0,
+        "p95Ms": 3.0,
+        "maxMs": 5.0
+      },
+      "statePublish": {
+        "n": 20,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "renderCommit": {
+        "n": 20,
+        "minMs": 110.0,
+        "p50Ms": 245.0,
+        "p95Ms": 251.0,
+        "maxMs": 256.0
+      },
+      "firstFrameOpportunity": {
+        "n": 20,
+        "minMs": 173.0,
+        "p50Ms": 312.5,
+        "p95Ms": 323.0,
+        "maxMs": 328.0
+      }
+    },
+    "lifecycle": {
+      "workerExecute": {
+        "n": 11,
+        "minMs": 9.096,
+        "p50Ms": 12.395,
+        "p95Ms": 15.057,
+        "maxMs": 15.057
+      },
+      "workerFinalize": {
+        "n": 11,
+        "minMs": 15.519,
+        "p50Ms": 18.603,
+        "p95Ms": 21.275,
+        "maxMs": 21.275
+      },
+      "terminalObserved": {
+        "n": 11,
+        "minMs": 30.0,
+        "p50Ms": 163.0,
+        "p95Ms": 166.0,
+        "maxMs": 166.0
+      },
+      "nativeFetch": {
+        "n": 11,
+        "minMs": 43.977709,
+        "p50Ms": 45.463084,
+        "p95Ms": 47.82275,
+        "maxMs": 47.82275
+      },
+      "resultBridge": {
+        "n": 11,
+        "minMs": 61.0,
+        "p50Ms": 62.0,
+        "p95Ms": 65.0,
+        "maxMs": 65.0
+      },
+      "jsonDecode": {
+        "n": 11,
+        "minMs": 2.0,
+        "p50Ms": 3.0,
+        "p95Ms": 9.0,
+        "maxMs": 9.0
+      },
+      "pluginDecode": {
+        "n": 11,
+        "minMs": 0.0,
+        "p50Ms": 1.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "ack": {
+        "n": 11,
+        "minMs": 1.0,
+        "p50Ms": 2.0,
+        "p95Ms": 5.0,
+        "maxMs": 5.0
+      },
+      "statePublish": {
+        "n": 11,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 1.0,
+        "maxMs": 1.0
+      },
+      "renderCommit": {
+        "n": 11,
+        "minMs": 109.0,
+        "p50Ms": 246.0,
+        "p95Ms": 249.0,
+        "maxMs": 249.0
+      },
+      "firstFrameOpportunity": {
+        "n": 11,
+        "minMs": 171.0,
+        "p50Ms": 314.0,
+        "p95Ms": 322.0,
+        "maxMs": 322.0
+      }
+    }
+  },
+  "rejectedSamples": [],
+  "excludedPilots": [
+    "baseline-pilot: compilation active",
+    "candidate-default-pilot: functional/pilot only"
+  ],
+  "method": "nearest-rank p95; cold = first Query after independent app/Worker/Session startup, not cold OS page cache; no cross-process timestamp subtraction"
+}

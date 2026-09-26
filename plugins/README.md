@@ -1,35 +1,36 @@
 # Format plugin source declarations
 
-Each directory below `formats/` contains one `plugin.json` using the closed
-`prisena-format-plugin-source-v1` schema. These declarations are repository
-build inputs: they do not install code, grant source access, or load JavaScript
-at runtime.
+Repository-owned complete Parquet plugins use the closed
+`prisena-format-plugin-source-v2` declaration in `formats/<id>/plugin.json`.
+Each owns its native/frontend contribution and a canonical `wire-contract.json`.
+The seven development formats retain their named V1 declarations/adapters.
+These are build inputs, not runtime installers or source-access grants.
 
-The declaration currently supplies the managed format and target identities,
-the exact frontend module export, Cargo capability features, Open presentation
-metadata, and the complete Function ownership list. The Rust contract catalog
-and referenced frontend source are cross-checked before generation.
+The [SDK authoring guide](../docs/FORMAT_PLUGIN_SDK.md) explains the minimum
+Open/File definition, typed state and Run contributions, identity generation,
+conformance and cleanup. Generated facts supply Plugin/Format/Function identity;
+frontend authors do not repeat a descriptor or Function roster.
 
-After changing a declaration, run:
-
-```bash
+```sh
 bun run format-plugins:write
 bun run format-plugins:check
+bun run plugin-conformance
 ```
 
-The generator owns these tracked files:
+The writer owns the public declaration snapshot under `plugins/contracts/`,
+derived manifest frontend-profile bindings, frontend startup/build-selection/
+module/generator registrations, native factory assembly and compiled plugin
+inventory. Do not hand-edit those derived values. Source wire schemas and their
+semantic revisions are authored by their plugin; exact build receipts still
+bind all implementation bytes independently of contract fingerprints.
 
-- `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`;
-- `src/buildSelection.ts`;
-- `src/formats/frontend/bundled.generated.ts`.
+`build-configs/default.json` selects full `parquet`. `parquet-basic` is Open-only;
+`parquet-verifier` has Open/Query/Generate; `parquet-auditor` additionally exercises
+Metadata/Data Preview. The latter three are local-file development/conformance
+plugins and are excluded from the default product.
 
-Normal application builds check generated output and fail on drift. Do not
-hand-edit generated files. Build selection remains explicit in
-`build-configs/*.json`; merely adding a source declaration does not expose a
-format in an application.
-
-The complete destination and migration gates are in
-[`docs/FORMAT_PLUGIN_COMPOSITION.md`](../docs/FORMAT_PLUGIN_COMPOSITION.md).
-The present implementation covers declaration validation and generated
-selection/registration; complete plugin-owned pages, state, loading, Tools and
-generator controls are still being migrated.
+Normal builds check generated output and reject drift. Selection remains
+explicit in `build-configs/*.json`; adding a declaration does not expose a plugin
+in an application. Current execution/acceptance status is tracked in the
+[SDK plan](../docs/PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md) and
+[composition contract](../docs/FORMAT_PLUGIN_COMPOSITION.md).

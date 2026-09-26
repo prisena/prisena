@@ -52,7 +52,7 @@ export function useI18n() {
   return value;
 }
 
-function interpolate(template: string, params?: MessageParams) {
+export function interpolate(template: string, params?: MessageParams) {
   if (!params) return template;
   return template.replace(/\{([A-Za-z][A-Za-z0-9]*)\}/g, (match, key: string) => {
     const value = params[key];

@@ -19,9 +19,6 @@ use crate::{
 
 pub const OPERATION_CATALOG_SCHEMA_V1: &str = "prisena-format-operation-catalog-v1";
 pub const OPERATION_CONTRACT_VERSION_V2: &str = "prisena-format-operation-contract-v2";
-/// Source-compatible name retained until the Job catalog migration in the
-/// next ordered issue. Its value and digest identify only the V2 gRPC contract.
-pub const OPERATION_CONTRACT_VERSION_V1: &str = OPERATION_CONTRACT_VERSION_V2;
 /// Reserved artifact identity for the verified per-worker operation catalog.
 pub const OPERATION_CATALOG_ARTIFACT_ID_V1: &str = "worker.operation-catalog";
 
@@ -646,7 +643,7 @@ fn operation_contract_artifacts_with_policy_v1(
         semantic_revisions: &'a [NamedSemanticRevision],
     }
     let material = serde_json::to_vec(&DigestMaterial {
-        operation_contract_version: OPERATION_CONTRACT_VERSION_V1,
+        operation_contract_version: OPERATION_CONTRACT_VERSION_V2,
         platform,
         sdk: &sdk_identity,
         policy: &policy,
@@ -663,7 +660,7 @@ fn operation_contract_artifacts_with_policy_v1(
     })
     .expect("operation contract digest material is serializable");
     let operation_contract = OperationContractIdentity {
-        operation_contract_version: OPERATION_CONTRACT_VERSION_V1.into(),
+        operation_contract_version: OPERATION_CONTRACT_VERSION_V2.into(),
         operation_contract_digest_sha256: digest_bytes(&material),
         protobuf_descriptor_sha256: protobuf_descriptor_sha256.clone(),
         semantic_revisions_sha256,

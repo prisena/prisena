@@ -1,3 +1,4 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +12,7 @@ import {
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
+import {} from "../src/formats/frontend/pluginCapabilities";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { I18nProvider } from "../src/i18n";

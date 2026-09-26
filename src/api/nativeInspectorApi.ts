@@ -1767,6 +1767,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
               sql,
               targetBinding,
               privateResult,
+              encodedPayloadBytes: result.encodedPayloadBytes,
               offeredRunPageKeys,
             });
           }

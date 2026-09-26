@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "prisena-application-build-receipt-v4",
+  "phase": "prepared",
+  "receiptId": "eeb085b994872c1717f22b00816aa3952c355b984312716dd58f95e91c2f5832",
+  "workspaceSha256": "3a30f58b37f100fd761f02e79452f39c88e6303de15e28c073eec7c190170085",
+  "planSha256": "679f80141be735b5c67d724024ab31f9cb2d8cb120ff246f038774ffcb4bc6ae",
+  "sourceManifestSha256": "a73cc528ff1ca696cdfd43d987e885e3b49e92cf9619f171856cd7fe21dd0344",
+  "identities": {
+    "buildConfigPath": "build-configs/parquet-auditor-development.json",
+    "buildConfigSha256": "6a45be8f85d18b2204350132382e97740827095497f52447df2ebebfbb7e20a6",
+    "startupContract": {
+      "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
+      "startupContractDigestSha256": "6b3de285d2aeadc0f40cd1ea79867f109bcf94fdb939a4816882a5015a58ff88"
+    },
+    "functionCatalogSha256": "cb63764c74d4a2b75ca8748fc9251951ed488b7c7f0768099857d336d59a95ac",
+    "operationContract": {
+      "operationContractVersion": "prisena-format-operation-contract-v2",
+      "operationContractDigestSha256": "ee96f20d69b897fcffb098af331bbd2c8e44648e1800d0dcadc581e99304a7aa",
+      "protobufDescriptorSha256": "6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092",
+      "semanticRevisionsSha256": "4f03d4c73dead1b4c5dd2a9f32de1980d77711a3f633dcb43836a81254a5d9c1"
+    },
+    "workerOperationCatalogSha256": [
+      "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8",
+      "4d288d7e47a8e6c77b4f8b6cb0c0d1b3318c50696215bdb15358b36982567dd3"
+    ],
+    "frontendConstantsSha256": "0f331d37896cdf9c8ecf3a262696b9e16fc019f78f95dcae2c0b9de3da180110",
+    "frontendInputsSha256": "1de9f89780642f2ac014b4eb7f0e90c21cc2f6df9e448d98333a3e0d1a572913"
+  },
+  "artifacts": [
+    {
+      "role": "frontendConstants",
+      "path": ".scratch/format-build/staging/active/format-plugins/formatPluginStartup.generated.ts",
+      "bytes": "26589",
+      "unixMode": "0644",
+      "sha256": "0f331d37896cdf9c8ecf3a262696b9e16fc019f78f95dcae2c0b9de3da180110"
+    },
+    {
+      "role": "inventory",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/inventory.json",
+      "bytes": "7399",
+      "unixMode": "0644",
+      "sha256": "ea034b97cbc68d0a48ccc7cee11b2b0fef02b61a242e21627c06d1bfd1bea3b0"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/manifest.json",
+      "bytes": "3212",
+      "unixMode": "0644",
+      "sha256": "a00362e225789b4003d38ec13027b9c68b1441bda824dc1915c136c6acf0417a"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/operation-catalog.json",
+      "bytes": "10205",
+      "unixMode": "0644",
+      "sha256": "4d288d7e47a8e6c77b4f8b6cb0c0d1b3318c50696215bdb15358b36982567dd3"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-auditor/prisena-default-worker",
+      "bytes": "134259840",
+      "unixMode": "0700",
+      "sha256": "8a78e69ab6f6e7defc8df69e8ada48283308aa3199c4b10f3a6657ea202c6125"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "bytes": "3175",
+      "unixMode": "0644",
+      "sha256": "360c19c11a9cd64e172ff144b1a0d7e26fdeec8d5ce1d5a4bdf2169d51b1a996"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "bytes": "10405",
+      "unixMode": "0644",
+      "sha256": "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+      "bytes": "138510400",
+      "unixMode": "0700",
+      "sha256": "6e9047870927672f783cead658760b41a48eeff1d915498d115335eac472c786"
+    }
+  ]
+}

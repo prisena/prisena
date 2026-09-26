@@ -64,7 +64,7 @@ export function readSessionQuickLook(
     : session.quickLook;
 }
 
-/** One owner read seam for the structural fields still held by the legacy adapter. */
+/** Project plugin-owned structure, or the retained development/mock adapter fields. */
 export function readSessionStructure(session: InspectionSessionState): StructureProjection {
   const cached = structureProjections.get(session);
   if (cached) return cached;

@@ -17,7 +17,7 @@
 > The dated ORC C++ and Hudi Java verification below is historical evidence
 > for the earlier product. It does not establish current generation support.
 
-The Default Format Worker owns Generate Jobs, one create-only output grant,
+The selected producing Worker owns Generate Jobs, a create-only output grant,
 the selected Rust writers, staging, validation, cancellation/drain and no-replace
 publication. The host owns the picker, Window presentation, Finder Reveal
 and ordinary fresh Open. Existing Sessions and SQL remain read-only.
@@ -55,7 +55,10 @@ digits, dots, underscores or hyphens, beginning with a letter or digit. A
 collision fails without overwriting. A remote or absent Workspace requires the
 independent local folder picker; that picker does not change the open Root.
 
-One generation runs across the application at a time. The accepted attempt
+Each owner Window accepts at most one unfinished generation. Different Windows
+can generate concurrently under their producing Workers' admission limits;
+complete Parquet plugins have separate processes and limits. Changing the
+default plugin does not retarget an accepted generation. The accepted attempt
 opens a **generation Tab** in the active Pane, titled by the new folder's name
 (ADR-0092). The Tab is an Account Grid page: its identity band names the
 folder and destination and carries the Prepare → Generate → Finalize →
@@ -82,9 +85,12 @@ a normal independent File Tab. The current Root may refresh discovery;
 existing Sessions remain bound to their own Revisions. A failed or canceled
 batch stays in its Tab with an Outcome account and the failure in the page
 boundary; nothing is published. The Tab holds its own copy of the bounded
-snapshot, so a later batch never rewrites an older Tab; because the native
-runtime retains one job per Window, an older Tab's Open controls are disabled
-once a later batch starts and the page says so. A directory containing TPC-H
+snapshot, so a later batch never rewrites an older Tab. The frontend controller
+follows the Window's current request and disables older Tabs' actions once a
+later batch starts. Separately, the native Published Generation Binding is
+replaced only when a newer successful result is validated and attached, before
+its receipt; acceptance, failure or cancellation alone does not replace it.
+A directory containing TPC-H
 tables does not become a multi-table Query Context or a benchmark runner.
 
 ## Format-specific controls
@@ -151,7 +157,7 @@ memory bound.
 
 ## Runtime and build
 
-The default application bundles the Default Format Worker with the Parquet
+The default application bundles the full Parquet plugin Worker with the Parquet
 writer. ADR-0148 lets an explicit development build select any subset of the
 six Rust writers, each only alongside its public inspection format. A build with an
 empty Generate set has no public Generator entry point.

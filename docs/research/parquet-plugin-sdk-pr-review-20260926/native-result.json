@@ -1,0 +1,23 @@
+{
+  "receipt": "6393f233e0509d6258417bcae97bc38a1fd3cdc04baee66c696a9ff251fc009b",
+  "frontendProfile": "frontend.parquet.v2",
+  "frontendDigest": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5",
+  "config": "build-configs/parquet-auditor-development.json",
+  "fixture": "test-data/prisena-demo.parquet",
+  "metadataRows": 6000,
+  "physicalLeafColumns": 15,
+  "topLevelFields": 13,
+  "previewWindow": "0\u201349 of 6,000",
+  "previewKnownValue": "manual review: distance outlier",
+  "sql": "SELECT COUNT(*) AS total FROM data",
+  "count": 6000,
+  "runId": "job-handle-64610b4245394c9bf5be11bfc74801b1083f",
+  "summaryAndPrivateRows": true,
+  "systemLightAndDarkVisualCheck": true,
+  "nativeLeftTileVisualCheck": true,
+  "defaultPluginRestored": "parquet",
+  "appearanceRestored": "System",
+  "previousWindowSizeRestored": true,
+  "remainingTaskProcesses": [],
+  "scope": "focused SDK review follow-up; not a new performance or full four-variant native matrix"
+}

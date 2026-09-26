@@ -2,17 +2,17 @@
 // Run `cargo run -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write`.
 
 export const FORMAT_PLUGIN_FUNCTION_CATALOG_SHA256 =
-  "113da38d2030c28469410249566d0b3157c835174bb546abc0e35662866c7035" as const;
+  "cb63764c74d4a2b75ca8748fc9251951ed488b7c7f0768099857d336d59a95ac" as const;
 
 export const FORMAT_PLUGIN_STARTUP_IDENTITIES_BY_PLATFORM = Object.freeze({
   "macos/aarch64": {
-    "functionCatalogSha256": "113da38d2030c28469410249566d0b3157c835174bb546abc0e35662866c7035",
-    "startupContractDigestSha256": "b095c185006a9ce3df0ff15febb657432dc00052a32c8d34571ba81a005300b0",
+    "functionCatalogSha256": "cb63764c74d4a2b75ca8748fc9251951ed488b7c7f0768099857d336d59a95ac",
+    "startupContractDigestSha256": "6b3de285d2aeadc0f40cd1ea79867f109bcf94fdb939a4816882a5015a58ff88",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   },
   "macos/x86_64": {
-    "functionCatalogSha256": "113da38d2030c28469410249566d0b3157c835174bb546abc0e35662866c7035",
-    "startupContractDigestSha256": "f88aa3cd871dc2cb3cf9c37922417fb168a97e568be6753fbe17a05b21a1f657",
+    "functionCatalogSha256": "cb63764c74d4a2b75ca8748fc9251951ed488b7c7f0768099857d336d59a95ac",
+    "startupContractDigestSha256": "1b071a12c53667673d4d8dfaf77fb1723dfdd7d51efdc6416c34e40db62c744c",
     "startupContractVersion": "prisena-format-plugin-startup-contract-v1"
   }
 } as const);
@@ -26,7 +26,7 @@ export const FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION =
 export const FORMAT_PLUGIN_OPERATION_CONTRACT_VERSION =
   "prisena-format-operation-contract-v2" as const;
 
-/** The complete managed format catalog: one frontend owner per target kind. */
+/** Managed format identities; complete plugin ownership is declared separately. */
 export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
   {
     "formatId": "avro",
@@ -72,7 +72,7 @@ export const FORMAT_PLUGIN_FORMAT_CATALOG = Object.freeze([
   },
   {
     "formatId": "parquet",
-    "frontendContractSha256": "424e9af6556b921c91c05749242a7ab66341d29a153697dd8e7016c7339ee187",
+    "frontendContractSha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5",
     "recognitionFunctionId": "parquet.recognize",
     "targetKind": "parquetFile"
   }
@@ -213,6 +213,7 @@ export const FORMAT_PLUGIN_SOURCE_CATALOG = Object.freeze([
   }
 ] as const);
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__: boolean;
 export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
@@ -228,6 +229,19 @@ export const COMPLETE_PLUGIN_SOURCE_CATALOG = Object.freeze([
   "legacyDefault": true,
   "pluginId": "parquet",
   "providerId": "prisena.plugin.parquet.v1"
+}] : []),
+  ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__) ? [{
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query",
+    "generate"
+  ],
+  "formatId": "parquet",
+  "legacyDefault": false,
+  "pluginId": "parquet-auditor",
+  "providerId": "prisena.plugin.parquet-auditor.v1"
 }] : []),
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__ === "undefined" || __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__) ? [{
   "capabilities": [

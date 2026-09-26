@@ -2,10 +2,13 @@
 //! Prepare a two-plugin development config, then explicitly run this ignored
 //! test with PRISENA_PLUGIN_TEST_ROOT naming its platform root and
 //! PRISENA_PLUGIN_TEST_B naming the second plugin. The same conformance runs
-//! against any second plugin: expectations follow the capabilities its
-//! package actually advertises, and only a plugin that declares the
+//! against a second plugin with a registered test driver: expectations follow
+//! the capabilities its package actually advertises, and only a plugin that declares the
 //! non-shipping verifier controls receives the deterministic hold/fail checks.
 
+mod conformance;
+
+use conformance::{Capabilities, driver, driver_for_provider};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -47,8 +50,10 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
         b_plugin, "parquet",
         "B must be a second, independent plugin"
     );
-    let b_provider = format!("prisena.plugin.{b_plugin}.v1");
-    let b_controls = b_plugin == VERIFIER_PLUGIN;
+    let a_driver = driver("parquet").expect("A conformance driver");
+    let b_driver = driver(&b_plugin).expect("B conformance driver");
+    let a_provider = a_driver.provider_id();
+    let b_provider = b_driver.provider_id();
     let platform = PlatformIdentity {
         operating_system: std::env::consts::OS.into(),
         architecture: std::env::consts::ARCH.into(),
@@ -70,34 +75,23 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     };
     let a = harness
         .supervisor
-        .resolve_operation_for_provider("prisena.plugin.parquet.v1", "parquet.open.v1")
+        .resolve_operation_for_provider(&a_provider, "parquet.open.v1")
         .unwrap();
     let b = harness
         .supervisor
         .resolve_operation_for_provider(&b_provider, "parquet.open.v1")
         .unwrap();
-    // Optional capabilities come from B's own package, never from A's.
-    let b_query = harness
-        .supervisor
-        .resolve_operation_for_provider(b.worker_group_id(), "parquet.query.v1")
-        .is_ok();
+    // Resolve the source-manifest identities against the trusted inventory;
+    // optional behavior follows the admitted package, not its plugin name.
+    let a_capabilities = Capabilities::admitted(&harness.supervisor, a.worker_group_id());
+    let b_capabilities = Capabilities::admitted(&harness.supervisor, b.worker_group_id());
+    a_driver.check_capabilities(a_capabilities).unwrap();
+    b_driver.check_capabilities(b_capabilities).unwrap();
+    let b_query = b_capabilities.query;
     let b_generate = harness
         .supervisor
         .resolve_operation_for_provider(b.worker_group_id(), "parquet.generate.v1");
-    assert!(
-        !b_controls || (b_query && b_generate.is_ok()),
-        "the verifier declares Query and Generate"
-    );
-    for (function, operation) in [
-        ("parquet.schema", "parquet.schema.v1"),
-        ("parquet.preview", "parquet.preview.v1"),
-    ] {
-        let declared = harness
-            .supervisor
-            .resolve_operation_for_provider(b.worker_group_id(), operation)
-            .is_ok();
-        eprintln!("B {function}: {declared}");
-    }
+    assert_eq!(b_generate.is_ok(), b_capabilities.generate);
     let a_generate = harness
         .supervisor
         .resolve_operation_for_provider(a.worker_group_id(), "parquet.generate.v1")
@@ -155,15 +149,8 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     );
     window_a.fence();
     window_a.shutdown().unwrap();
-    assert!(
-        window_peer
-            .project_retained(
-                "parquet.schema.v1",
-                &session_peer.session_handle,
-                payload(b"{}")
-            )
-            .is_ok()
-    );
+    check_metadata(&window_peer, &session_peer, a_capabilities.metadata);
+    check_preview(&window_peer, &session_peer, a_capabilities.preview);
     assert_eq!(worker_pids(), a_pids);
 
     let waiting_b = harness
@@ -181,6 +168,8 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     }
     let session_b = open(&window_b, &b, "open-b");
     assert_eq!(session_b.worker.worker_group_id, b.worker_group_id());
+    check_metadata(&window_b, &session_b, b_capabilities.metadata);
+    check_preview(&window_b, &session_b, b_capabilities.preview);
     if b_query {
         query_count(&window_b, &session_b, "6000");
         assert!(
@@ -188,7 +177,7 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
                 .submit_session_query(
                     "parquet.query",
                     &session_peer.session_handle,
-                    payload(br#"{"sql":"select count(*) from data"}"#),
+                    payload(b_driver.query.unwrap().request),
                     job_policy(&window_b),
                 )
                 .is_err(),
@@ -200,22 +189,18 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
                 .submit_session_query(
                     "parquet.query",
                     &session_b.session_handle,
-                    payload(br#"{"sql":"select count(*) from data"}"#),
+                    payload(b"{}"),
                     job_policy(&window_b),
                 )
                 .is_err(),
             "a Query-less plugin accepts no Query"
         );
     }
-    if b_controls {
+    if let Some(controls) = b_driver.controls.filter(|_| b_query) {
         // B provably runs while A executes a complete Query; then the exact
         // cancel and failure land only on B's Jobs.
-        let held = submit_query(
-            &window_b,
-            &session_b,
-            br#"{"sql":"/* prisena-verifier:hold */ select count(*) from data"}"#,
-        );
-        wait_for_phase(&window_b, &held, "verifierHold");
+        let held = submit_query(&window_b, &session_b, controls.hold_request);
+        wait_for_phase(&window_b, &held, controls.hold_phase);
         query_count(&window_peer, &session_peer, "6000");
         assert_eq!(job_state(&window_b, &held), JobState::Running);
         assert!(matches!(
@@ -223,14 +208,10 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
             AckDisposition::Fenced | AckDisposition::Accepted
         ));
         assert_eq!(settle(&window_b, &held).0, JobState::Canceled);
-        let failed = submit_query(
-            &window_b,
-            &session_b,
-            br#"{"sql":"/* prisena-verifier:fail */ select 1"}"#,
-        );
+        let failed = submit_query(&window_b, &session_b, controls.fail_request);
         let (state, failure) = settle(&window_b, &failed);
         assert_eq!(state, JobState::Failed);
-        assert_eq!(failure.as_deref(), Some("verifierInjectedFailure"));
+        assert_eq!(failure.as_deref(), Some(controls.failure_code));
         query_count(&window_b, &session_b, "6000");
         query_count(&window_peer, &session_peer, "6000");
     } else if b_query {
@@ -241,15 +222,6 @@ fn compiled_parquet_packages_share_only_their_own_process_and_recover_independen
     if let Ok(b_generate) = b_generate {
         generate_and_read_back(&window_b, &b_generate, &b, "b", b_query);
     }
-    assert!(
-        window_b
-            .project_retained(
-                "parquet.schema.v1",
-                &session_b.session_handle,
-                payload(b"{}")
-            )
-            .is_err()
-    );
     eprintln!(
         "compiled plugins: A pid={pid_a} epoch={}, B pid={pid_b} epoch={}",
         ready_a.epoch_reference, ready_b.epoch_reference
@@ -436,7 +408,12 @@ fn open(
     id: &str,
 ) -> HostSessionAttachment {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-data/prisena-demo.parquet")
+        .join("../..")
+        .join(
+            driver_for_provider(selected.worker_group_id())
+                .unwrap()
+                .fixture,
+        )
         .canonicalize()
         .unwrap();
     window
@@ -448,7 +425,12 @@ fn open(
             &FormatJobTarget::Opening {
                 open_request_id: id.into(),
             },
-            payload(b"{}"),
+            payload(
+                driver_for_provider(selected.worker_group_id())
+                    .unwrap()
+                    .open
+                    .request,
+            ),
             FrozenHostJobPolicy::new(
                 window
                     .process_worker_registry()
@@ -462,13 +444,14 @@ fn open(
         )
         .unwrap();
     let job_id = submitted.job_id.unwrap();
-    finish_open(window, selected, &job_id)
+    finish_open(window, selected, &job_id, 6000)
 }
 
 fn finish_open(
     window: &Workbench,
     selected: &ValidatedOperationSelection,
     job_id: &str,
+    expected_rows: u64,
 ) -> HostSessionAttachment {
     let deadline = Instant::now() + Duration::from_secs(30);
     let receipt = loop {
@@ -484,30 +467,14 @@ fn finish_open(
     };
     let result = window.fetch_result(job_id).unwrap().unwrap();
     let result: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
-    match selected.worker_group_id() {
-        "prisena.plugin.parquet.v1" => assert_eq!(result["overview"]["rowCount"], 6000),
-        "prisena.plugin.parquet-basic.v1" => {
-            assert_eq!(
-                result["schemaVersion"],
-                "prisena-parquet-basic-open-result-v1"
-            );
-            assert!(result["overview"].get("rowCount").is_none());
-        }
-        "prisena.plugin.parquet-verifier.v1" => {
-            assert_eq!(
-                result["schemaVersion"],
-                "prisena-parquet-verifier-open-result-v1"
-            );
-            assert_eq!(
-                result["overview"]["verifierModel"],
-                "parquet-verifier-open-v1"
-            );
-            assert!(result["overview"].get("rowCount").is_none());
-        }
-        // Another plugin's Open result is private; every Open still names
-        // the Revision its Session binds.
-        _ => assert!(result["overview"]["sourceRevision"].is_string()),
-    }
+    let case = driver_for_provider(selected.worker_group_id())
+        .unwrap()
+        .open;
+    driver_for_provider(selected.worker_group_id())
+        .unwrap()
+        .validate_wire("parquet.open.v1", "result", &result)
+        .unwrap();
+    (case.verify)(&result, expected_rows).expect("plugin Open oracle");
     window
         .accept_decoded_result(job_id, receipt)
         .unwrap()
@@ -528,7 +495,54 @@ fn job_policy(window: &Workbench) -> FrozenHostJobPolicy {
     .unwrap()
 }
 
-const VERIFIER_PLUGIN: &str = "parquet-verifier";
+fn check_metadata(window: &Workbench, session: &HostSessionAttachment, admitted: bool) {
+    let driver = driver_for_provider(&session.worker.worker_group_id).unwrap();
+    let request = driver
+        .metadata
+        .map_or(b"{}".as_slice(), |case| case.request);
+    let result = window.project_retained(
+        "parquet.schema.v1",
+        &session.session_handle,
+        payload(request),
+    );
+    if admitted {
+        let result = result.expect("declared Metadata Preview succeeds");
+        let value = serde_json::from_slice(result.as_bytes()).unwrap();
+        driver
+            .validate_wire("parquet.schema.v1", "result", &value)
+            .unwrap();
+        (driver.metadata.unwrap().verify)(&value, 6000).expect("plugin Metadata Preview oracle");
+    } else {
+        assert!(result.is_err(), "absent Metadata Preview cannot succeed");
+    }
+}
+
+fn check_preview(window: &Workbench, session: &HostSessionAttachment, admitted: bool) {
+    let driver = driver_for_provider(&session.worker.worker_group_id).unwrap();
+    let request = driver.preview.map_or(b"{}".as_slice(), |case| case.request);
+    let submitted = window.submit_job(
+        "parquet.preview.v1",
+        &FormatJobTarget::Session {
+            session_handle: session.session_handle.clone(),
+        },
+        payload(request),
+        job_policy(window),
+    );
+    if !admitted {
+        assert!(submitted.is_err(), "absent Data Preview accepts no Job");
+        return;
+    }
+    let job_id = submitted.unwrap().job_id.unwrap();
+    assert_eq!(settle(window, &job_id).0, JobState::Succeeded);
+    let receipt = window.poll_job(&job_id).unwrap().unwrap().result.unwrap();
+    let result = window.fetch_result(&job_id).unwrap().unwrap();
+    let value = serde_json::from_slice(&result.private_result).unwrap();
+    driver
+        .validate_wire("parquet.preview.v1", "result", &value)
+        .unwrap();
+    (driver.preview.unwrap().verify)(&value, 6000).expect("plugin Data Preview oracle");
+    window.accept_decoded_result(&job_id, receipt).unwrap();
+}
 
 fn submit_query(window: &Workbench, session: &HostSessionAttachment, request: &[u8]) -> String {
     window
@@ -591,10 +605,14 @@ fn wait_for_phase(window: &Workbench, job_id: &str, phase: &str) {
 }
 
 fn query_refused(window: &Workbench, session: &HostSessionAttachment) -> bool {
+    let case = driver_for_provider(&session.worker.worker_group_id)
+        .unwrap()
+        .query
+        .unwrap();
     let Ok(submitted) = window.submit_session_query(
         "parquet.query",
         &session.session_handle,
-        payload(br#"{"sql":"select count(*) as total from data"}"#),
+        payload(case.request),
         job_policy(window),
     ) else {
         return true;
@@ -606,13 +624,13 @@ fn query_refused(window: &Workbench, session: &HostSessionAttachment) -> bool {
 }
 
 /// One complete Query; the common envelope is checked for every plugin and
-/// the private value only for result profiles this harness knows.
+/// its producer supplies the required private-value oracle.
 fn query_count(window: &Workbench, session: &HostSessionAttachment, expected_count: &str) {
-    let job_id = submit_query(
-        window,
-        session,
-        br#"{"sql":"select count(*) as total from data"}"#,
-    );
+    let case = driver_for_provider(&session.worker.worker_group_id)
+        .unwrap()
+        .query
+        .expect("admitted Query has a private oracle");
+    let job_id = submit_query(window, session, case.request);
     let deadline = Instant::now() + Duration::from_secs(30);
     let receipt = loop {
         let snapshot = window.poll_job(&job_id).unwrap().unwrap();
@@ -633,26 +651,24 @@ fn query_count(window: &Workbench, session: &HostSessionAttachment, expected_cou
     assert_eq!(envelope["resultCoverage"]["completeExecution"], true);
     let result = window.fetch_result(&job_id).unwrap().unwrap();
     let private: serde_json::Value = serde_json::from_slice(&result.private_result).unwrap();
-    match private["schemaVersion"].as_str() {
-        Some("prisena-parquet-verifier-query-result-v1") => {
-            assert_eq!(private["result"]["total"], 1);
-            assert_eq!(private["result"]["cells"][0][0], expected_count);
-            assert!(private.get("output").is_none());
-        }
-        Some("prisena-datafusion-query-result-v1") => {
-            assert_eq!(private["output"]["execution"]["rows"][0][0], expected_count);
-        }
-        other => eprintln!("private Query profile {other:?} is checked by its own plugin"),
-    }
+    driver_for_provider(&session.worker.worker_group_id)
+        .unwrap()
+        .validate_wire("parquet.query.v1", "result", &private)
+        .unwrap();
+    (case.verify)(&private, expected_count.parse().unwrap()).expect("plugin Query oracle");
     window.accept_decoded_result(&job_id, receipt).unwrap();
 }
 
 fn cancel_query_race(window: &Workbench, session: &HostSessionAttachment) {
+    let case = driver_for_provider(&session.worker.worker_group_id)
+        .unwrap()
+        .query
+        .unwrap();
     let sequence = window
         .prepare_session_query(
             "parquet.query",
             &session.session_handle,
-            payload(br#"{"sql":"select count(*) as total from data"}"#),
+            payload(case.request),
             job_policy(window),
         )
         .unwrap();
@@ -669,7 +685,9 @@ fn cancel_query_race(window: &Workbench, session: &HostSessionAttachment) {
             JobState::Canceled => break,
             JobState::Succeeded => {
                 let reference = snapshot.result.unwrap();
-                window.fetch_result(&job_id).unwrap().unwrap();
+                let fetched = window.fetch_result(&job_id).unwrap().unwrap();
+                let private = serde_json::from_slice(&fetched.private_result).unwrap();
+                (case.verify)(&private, 6000).expect("completed cancel-race Query oracle");
                 window.accept_decoded_result(&job_id, reference).unwrap();
                 break;
             }
@@ -691,6 +709,10 @@ fn generate_and_read_back(
     suffix: &str,
     opener_queries: bool,
 ) {
+    let case = driver_for_provider(generator.worker_group_id())
+        .unwrap()
+        .generate
+        .expect("admitted Generate has a private oracle");
     let parent = tempfile::tempdir().unwrap();
     let directory = window
         .select_generation_directory(parent.path().to_path_buf())
@@ -703,7 +725,7 @@ fn generate_and_read_back(
                 directory_id: directory.directory_id,
             },
             &format!("generated-parquet-{suffix}"),
-            payload(br#"{"scaleFactor":"0.001","tables":["region"],"formats":["parquet"]}"#),
+            payload(case.request),
             job_policy(window),
         )
         .unwrap();
@@ -724,16 +746,11 @@ fn generate_and_read_back(
     };
     let fetched = window.fetch_result(&job_id).unwrap().unwrap();
     let private: serde_json::Value = serde_json::from_slice(&fetched.private_result).unwrap();
-    let expected_schema = match generator.worker_group_id() {
-        "prisena.plugin.parquet.v1" => Some("prisena-parquet-generation-result-v1"),
-        "prisena.plugin.parquet-verifier.v1" => {
-            Some("prisena-parquet-verifier-generation-result-v1")
-        }
-        _ => None,
-    };
-    if let Some(expected) = expected_schema {
-        assert_eq!(private["schemaVersion"], expected);
-    }
+    driver_for_provider(generator.worker_group_id())
+        .unwrap()
+        .validate_wire("parquet.generate.v1", "result", &private)
+        .unwrap();
+    (case.verify)(&private, 5).expect("plugin Generate oracle");
     let published = window
         .accept_decoded_result(&job_id, reference)
         .unwrap()
@@ -742,10 +759,16 @@ fn generate_and_read_back(
     assert_eq!(published.outputs.len(), 1);
     let output = &published.outputs[0];
     assert_eq!(output.format, "parquet");
+    assert_eq!(output.row_count, 5);
     let resolved = window
         .resolve_published_output(&output.output_reference)
         .unwrap();
     assert!(resolved.path.metadata().unwrap().len() > 0);
+    (driver_for_provider(generator.worker_group_id())
+        .unwrap()
+        .read_generated
+        .unwrap())(&resolved.path)
+    .expect("independent generated-output oracle");
 
     let open_id = format!("open-generated-conformance-{suffix}");
     window
@@ -757,11 +780,16 @@ fn generate_and_read_back(
             &FormatJobTarget::Opening {
                 open_request_id: open_id,
             },
-            payload(b"{}"),
+            payload(
+                driver_for_provider(opener.worker_group_id())
+                    .unwrap()
+                    .open
+                    .request,
+            ),
             job_policy(window),
         )
         .unwrap();
-    let opened = finish_open(window, opener, &submitted.job_id.unwrap());
+    let opened = finish_open(window, opener, &submitted.job_id.unwrap(), 5);
     if opener_queries {
         query_count(window, &opened, "5");
     }

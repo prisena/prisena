@@ -1,0 +1,54 @@
+{
+  "frontendPassed": 2066,
+  "rustPassed": 823,
+  "rustIgnoredOrdinarySuite": 3,
+  "bundleProfiles": 20,
+  "contractMutationTests": 3,
+  "importTests": 9,
+  "standardsUnresolved": 0,
+  "specUnresolved": 0,
+  "logs": {
+    "frontend": {
+      "logFile": "prisena-pr-reviewed-frontend.log",
+      "sha256": "2f8d88bd8ed3246fc18f9a51224fe63d6b1f110310f08e93603ee239f427dfcf"
+    },
+    "rustWorkspace": {
+      "logFile": "prisena-pr-reviewed-rust.log",
+      "sha256": "d9f0525aec2f862e5a13c0a097c9e67d93be388aef1640701d4561b206dd0e81"
+    },
+    "nativeConformance": {
+      "logFile": "prisena-pr-review-conformance.log",
+      "sha256": "3fe3c2715b7c8ab2eee3b1bb81e43d44b3b6c465dcd0461954a01dfda9a7bde3"
+    },
+    "selection": {
+      "logFile": "prisena-pr-review-selection-final.log",
+      "sha256": "6a3b2c0e91fb229a9fd0547cb73244995a2d098e29bf82e6ce0165f8df44b794"
+    },
+    "contractMutations": {
+      "logFile": "prisena-pr-contract-mutations.log",
+      "sha256": "09e289d94e1b6f950e500fdf23e68abe85690a073b97f634f8b5aaafbfcff1cc"
+    },
+    "imports": {
+      "logFile": "prisena-pr-review-import-tests.log",
+      "sha256": "21ac2c8bee11257bbeb9f0f464364306184b6dc60173752c69b762e3ae6b5bea"
+    },
+    "typecheck": {
+      "logFile": "prisena-pr-review-typecheck.log",
+      "sha256": "faeaa94bcf7012d86f91ca647580449f56a263fb7eaf572c54789764f60a9b8f"
+    },
+    "clippy": {
+      "logFile": "prisena-pr-reviewed-clippy.log",
+      "sha256": "bee0222243c7b495dd476cc4d4c38a679c99bc834613725570b28f01263fc465"
+    },
+    "nativeBuild": {
+      "logFile": "prisena-pr-reviewed-native-build.log",
+      "sha256": "b25106ed678d0b680ecc2e0382d2a714559c72ec62b623c00e6ea60f31bb1969"
+    }
+  },
+  "remoteCI": {
+    "run": "https://github.com/prisena/prisena/actions/runs/36230678439",
+    "job": "Pinned Silo black-box gate",
+    "stepsExecuted": 0,
+    "disposition": "not started: GitHub account billing/spending-limit restriction"
+  }
+}

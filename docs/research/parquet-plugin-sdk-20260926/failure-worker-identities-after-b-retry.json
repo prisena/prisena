@@ -1,0 +1,10 @@
+[
+  {
+    "pid": 32490,
+    "path": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker"
+  },
+  {
+    "pid": 32913,
+    "path": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/prisena-default-worker"
+  }
+]

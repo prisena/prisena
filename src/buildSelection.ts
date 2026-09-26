@@ -17,6 +17,7 @@ declare const __PRISENA_GENERATE_ICEBERG__: boolean;
 declare const __PRISENA_GENERATE_DELTA__: boolean;
 declare const __PRISENA_QUERY__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
+declare const __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__: boolean;
 
@@ -85,6 +86,7 @@ export function isBuiltInspectionFormat(value: string): value is ManagedBuildFor
 }
 export const BUILT_PLUGIN_IDS: readonly string[] = Object.freeze([
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" ? BUILD_FORMAT_PARQUET : __PRISENA_PLUGIN_SELECTED_PARQUET__) ? ["parquet"] : []),
+  ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__) ? ["parquet-auditor"] : []),
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__) ? ["parquet-basic"] : []),
   ...((typeof __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__) ? ["parquet-verifier"] : []),
 ]);

@@ -1,17 +1,18 @@
 # Application Build Plan
 
-> **Parquet plugin packages, 2026-09-22 (#404 / ADR-0151):** the current plan,
-> receipt and execution report are V4. Each selected Parquet Plugin Identity
-> records its own provider, package, cache and compiled factory selection.
-> `PRISENA_PLUGIN_ID` is an orchestrator-owned Cargo input embedded in the
-> executable; ambient overrides are rejected and launch does not choose code.
-> Native declarations must reproduce the planned identity and Function set.
-> Unselected factories are compiled out. The featureless Host and RPC protocol
-> are unchanged. The dated V3 baseline below describes the preceding cutover.
-> Private frontend ownership for Parquet plugins landed under map #422
-> (P03–P07). P09's [final local native matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
-> passed with exact default/A+B release-profile receipts. Signing,
-> notarization and remote-release acceptance remain separate.
+This is the current build contract for ADR-0144 and ADR-0148–0154.
+The plan, receipt and execution report use V4. Build selection uses V2;
+V1 format-based configurations remain supported through their explicit mapping.
+The application has an engine-free Host, selected complete Parquet plugin
+packages and, when selected, one aggregate Worker for development formats.
+Every Parquet plugin has its own compiled adapter, provider and application-wide
+process. The [SDK](FORMAT_PLUGIN_SDK.md) defines authoring and contract identities;
+the [local acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+binds the tested four configurations to exact receipts. Signing, notarization
+and remote-release acceptance are separate.
+
+Earlier build/checkpoint descriptions are retained in the
+[build-plan history](research/application-build-plan-history-20260926.md).
 
 `build-configs/default.json` now uses `prisena-build-selection-v2`, with
 `plugins: ["parquet"]`, `formats: []`, public Query and `generate: ["parquet"]`.
@@ -40,12 +41,19 @@ its own minimum Open schema, frontend state and routes, and private Summary/Rows
 result without Plans or Arrow. Its Worker package and process are distinct.
 Its adapter, `parquet_verifier_adapter.rs`, owns local-file Sessions and its
 request/result DTOs, and it uses the audited Parquet leaf reader, DataFusion
-and Parquet writer. Only this non-shipping plugin carries deterministic Query
+and Parquet writer. This non-shipping plugin carries deterministic Query
 controls. A statement beginning `/* prisena-verifier:hold */` acknowledges the
 `verifierHold` phase and then waits for cancellation. One beginning
 `/* prisena-verifier:fail */` fails with `verifierInjectedFailure`. Neither
 reads the source or publishes a Run, and the default plugin treats both as
 ordinary SQL comments.
+
+`build-configs/parquet-auditor-development.json` selects the full plugin and
+the independent `parquet-auditor`, which also implements Metadata Preview and
+Data Preview. It owns its native adapter, bounded schema/rows and private
+frontend/Run decoder; it does not alias another plugin's private implementation.
+Its test-only hold/fail controls use the `prisena-auditor` comment prefix. The
+default plugin has neither verifier nor auditor control semantics.
 
 Each Parquet plugin's native adapter is its own declared source file, compiled
 only into its own package. Plugin-neutral Worker glue lives in
@@ -61,7 +69,7 @@ only into its own package. Plugin-neutral Worker glue lives in
 The default product selection remains unchanged.
 
 The explicit conformance lane checks the private frontend interface and native
-Parquet Worker, then runs both A+Open-only and A+verifier packages, rehashing
+Parquet Worker, then runs A+Open-only, A+verifier and A+auditor packages, rehashing
 each prepared tree before starting its test-owned Workers:
 
 ```sh
@@ -71,11 +79,17 @@ bun run plugin-conformance
 The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. The
 same package conformance runs for any second plugin B. Its expectations follow
 the capabilities B's own package advertises.
+Each contribution supplies a driver under `plugins/formats/<id>/tests/` with
+private request/result oracles. A declared capability without an executable
+oracle fails. Canonical wire-schema tests reject foreign profiles/fields;
+generated REGION files are read independently using DuckDB, in addition to
+being reopened by their producer. No private-schema switch lives in the shared
+process/lifetime matrix.
 
 - **Isolation:** it opens the tracked 6,000-row fixture under distinct Window
   owners and observes different PIDs and process groups.
 - **Refusals:** B cannot query A's Session. A Query-less B accepts no Query.
-- **Deterministic concurrency:** when B is the verifier, a held B Query is
+- **Deterministic concurrency:** when B declares test controls, a held B Query is
   observed running while A completes a full Query. The exact cancel ends only
   that Job. The injected failure fails only its own Job, and both Sessions keep
   serving.
@@ -94,41 +108,11 @@ public Query or Generate; its operation catalog and replacement of unselected
 packages are checked. Together with the Open-only, verifier and full profiles,
 these are representative real packages for the 16 capability declarations.
 
-> **Next composition design:**
-> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
-> specifies repository Plugin Source Manifests, generated native/frontend
-> assembly and V4 composition proof. V1 Plugin Source Manifests and generated
-> Vite/frontend composition became closed V3 source inputs. The V4 package
-> bindings above implement the backend selection slice; complete private
-> module ownership and final composition proof remain pending. See
-> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). The remaining V3
-> descriptions below record the preceding build baseline.
-
-> [!IMPORTANT]
-> **Implemented on 2026-09-19 by
-> [#321](https://github.com/prisena/prisena/issues/321) for
-> [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md);
-> the authoritative application build since the Application Worker Cutover
-> landed on 2026-09-20 by
-> [#322](https://github.com/prisena/prisena/issues/322).**
-> `bun run prisena:*` resolve one configuration-bound plan, stage the selected
-> Rust Default Format Worker, and write phase-complete
-> receipts. They are the only way to build or run the application: the host
-> carries no Cargo feature of its own, the `tauri` package script and
-> `@tauri-apps/cli` are removed, and `bun run dev` / `./run-dev.sh` execute
-> `bun run prisena:dev`. Signing, notarization and remote release acceptance
-> are not claimed.
-
-ADR-0148 adds strict build-time selection. Under
-[ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md), the default
-[`build-configs/default.json`](../build-configs/default.json) selects Parquet
-inspection, public Query and the Parquet Generate writer. Prisena's current
-product is a macOS data engineering application supporting Parquet; other
-formats are under development. An explicit development configuration changes
-the Worker, inventory and frontend bundle; there is still exactly one Worker
-process and no runtime plugin installation. Ordinary `bun run build` and
-`bun run dev:browser` also read the default configuration when the application
-planner has not supplied an explicit selection.
+The default product is local Parquet. Other formats require an explicit
+development configuration and retain their named adapters. Normal browser and
+native builds read the same default selection. Public Query/Generate may be
+omitted independently; DataFusion can remain an internal Open dependency.
+There is no runtime plugin installation or source-directory discovery.
 
 Read this document before changing `crates/prisena-format-plugin-build`,
 `scripts/check-host-graph.sh` or the `prisena:*` scripts. The
@@ -140,8 +124,8 @@ staged inventory at runtime; the
 
 | Command | Phase | Result |
 | --- | --- | --- |
-| `bun run prisena:plan` | none | Prints the deterministic `ApplicationBuildPlanV3` for the current macOS target and the `dev` profile without compiling |
-| `bun run prisena:prepare` | `prepared` | Builds the Worker, renders and admits its package, atomically replaces the active tree and prints the receipt |
+| `bun run prisena:plan` | none | Prints the deterministic `ApplicationBuildPlanV4` for the current macOS target and the `dev` profile without compiling |
+| `bun run prisena:prepare` | `prepared` | Builds every selected Worker package, renders and admits the inventory, atomically replaces the active tree and prints the receipt |
 | `bun run prisena:verify` | `prepared` | Rehashes current source and every active artifact, repeats startup admission, prints the active receipt |
 | `bun run prisena:dev` | `development` | `prepared` plus the frontend development server and the host executable; prints the receipt, then runs the host until it exits |
 | `bun run prisena:build` | `application` | `prepared` plus icon, frontend and host builds and the exact per-target `Prisena.app`; prints the receipt |
@@ -157,28 +141,32 @@ The default configuration uses this closed schema:
 
 ```json
 {
-  "schemaVersion": "prisena-build-selection-v1",
-  "formats": ["parquet"],
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": ["parquet"],
+  "formats": [],
   "query": true,
   "generate": ["parquet"]
 }
 ```
 
-The managed format roster is now authored once in closed V1 declarations at
-`plugins/formats/<id>/plugin.json`. `bun run format-plugins:write` validates
-them against the Rust Function catalog and referenced frontend exports, then
-generates the tracked build-selection constants, selected frontend import
-assembly and startup/frontend catalog. `bun run format-plugins:check` performs
-the same derivation without writing and rejects drift. Normal application
-planning includes `plugins/` in both its full source closure and frontend input
-identity, and the prepared phase runs the check before compiling the Worker.
+Complete Parquet contributions use V2 source manifests under
+`plugins/formats/<plugin-id>/plugin.json`; development formats retain V1
+manifests. `bun run format-plugins:write` derives the public declaration snapshot,
+frontend profile digests, selected registration, native factories and compiled
+plugin inventory. `bun run format-plugins:check` rejects drift. Generation never
+executes plugin JavaScript. The Rust Function catalog remains the managed
+semantic catalog, while complete-plugin adapter factories are generated.
 
-This is the implemented ADR-0150 foundation. The Rust Function catalog and
-Worker adapter assembly are still hand-authored and cross-checked rather than
-generated from the declarations, and V4 composition identity is still pending.
+The writer accepts only the current `frontend.parquet.v2` authoring profile;
+it updates derived digests rather than silently upgrading retired profiles.
+Each plugin owns its canonical `wire-contract.json` and semantic revisions.
+These public/private identities are independent of the exact source/artifact
+receipt, so a renderer-only edit need not change another plugin's contract
+identity even when it invalidates a broader build receipt.
 
-Unknown fields, duplicate or unsupported IDs, empty `formats`, and a writer
-outside the selected inspection formats fail during plan resolution. For
+Unknown fields, duplicate or unsupported identities, an empty total selection,
+and a Generate selection without a selected matching writer fail resolution.
+For
 example, `bun run prisena:build -- --config build-configs/paimon-inspect-only.json`
 compiles the exact selection in that file. Arguments after the second `--` are accepted only by
 `dev` and reach the host executable unchanged, so
@@ -192,13 +180,14 @@ host-graph` is the executable behind `format-host:check`.
 
 ## The configuration-bound plan
 
-`ApplicationBuildPlanV3` records the selected composition:
+`ApplicationBuildPlanV4` records the selected composition:
 
 | Role | Plan entry |
 | --- | --- |
 | Host | Cargo package `prisena`, executable `prisena`, no development features and application features `["tauri/custom-protocol"]`, because Tauri embeds `frontendDist` only behind `custom-protocol`; neither `prisena-core` nor `prisena` declares a Cargo feature of its own |
 | Frontend | `bun run build:native` (build) or `bun run dev:browser` (development server), output root `dist`, generated constants `src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`, the exact `packageManager` pin |
-| Default Worker | Cargo package/executable `prisena-default-worker` with `--no-default-features` and explicit `format-*`, `query`, and `generate-*` features selected by the configuration; worker group and package id `prisena.default-worker.v1`, entry `default-format-worker`, lazy launch. The default selects only `format-parquet`, `query`, and `generate-parquet`. Other inspection formats and Rust writers are development options; ORC and Hudi have no Generate Function. |
+| Complete Parquet Workers | One package per selected plugin, built from `prisena-default-worker` with its declared adapter factory, `PRISENA_PLUGIN_ID` and explicit inspection/Query/Generate features. Provider/package/entry identity is plugin-qualified; launch is lazy and application-wide. |
+| Development Worker | The selected non-Parquet formats share the aggregate `prisena.default-worker.v1` package and its selected Rust writers. ORC/Hudi have no Generate Function. A private child reader never grants a standalone target. |
 | Application | Bundle `Prisena.app`; product name, identifier, version and minimum system version read from `src-tauri/tauri.conf.json`; `src-tauri/Info.plist` template; `bun run icon` output `src-tauri/icons/AppIcon.icns` and `Assets.car` |
 
 Input identities include the exact configuration path, content digest and
@@ -259,36 +248,31 @@ during a build fails the phase instead of producing a receipt.
 2. The closed source manifest.
 3. The frontend-catalog lane: `prisena-format-plugin-assets check` built into
    the host target proves the tracked generated constants match the catalog.
-4. The Worker: `cargo build --locked -p prisena-default-worker --bin
+4. Each selected Worker: `cargo build --locked -p prisena-default-worker --bin
    prisena-default-worker --no-default-features --features <selected-features>` into
-   the Worker target with `--timings` and JSON diagnostics. The executable must
+   its own Worker target with `--timings` and JSON diagnostics. The executable must
    be a thin Mach-O object for the planned architecture. It is then run with
    `--print-package-declaration` in a cleared environment and must print a
-   `WorkerPackageDeclarationV1` that reproduces the plan exactly: schema,
+   `WorkerPackageDeclarationV1` that reproduces that package's plan exactly: schema,
    platform, startup contract, catalog digest, worker group, sorted format and
    Function ids, build groups, non-empty private roles and an operation
    catalog that validates against the planned operation contract. The
    executable is measured before and after so a rebuild during the declaration
    fails closed.
-5. Package rendering below `format-plugins/<platform>/`:
-   - `packages/prisena-default-worker-v1/prisena-default-worker` (mode `0700`,
-     artifact `worker.main`, role `worker`);
-   - `packages/prisena-default-worker-v1/operation-catalog.json` (artifact
-     `worker.operation-catalog`, role `privateSchema`);
-   - `packages/prisena-default-worker-v1/manifest.json`: the
-     `FormatPackageManifestV1` with exactly the selected inspection contributions
-     (owned Functions, `localFd` and `remoteProxy` source modes and the fixed
-     recognizers that mirror today's host discovery rules);
-   - `inventory.json`: one `PluginInventoryV1` entry with the manifest and
-     content identities, every Function selected and the trusted
-     `expectedWorker` declaration (formats, inspection target kinds, provided
-     Functions, operations, artifact paths/count/bytes and recognition counts).
-   The tracked generated frontend constants are copied to
+5. Package rendering below `format-plugins/<platform>/`: each selected package
+   contains its mode-`0700` executable, `operation-catalog.json` and
+   `FormatPackageManifestV1`. Complete plugins use `packages/plugin-<id>/`;
+   the aggregate development package uses `packages/prisena-default-worker-v1/`.
+   `inventory.json` contains one `PluginInventoryV1` entry per package with its
+   exact manifest/content identity, Functions and trusted Worker declaration.
+   `PRISENA_PLUGIN_ID` is an orchestrator-owned Cargo input; ambient overrides
+   fail and startup cannot select a different adapter. Unselected factories
+   are compiled out. The tracked frontend constants are copied to
    `format-plugins/formatPluginStartup.generated.ts`.
 6. Staging: the tree is written into a sibling `.active-stage-<pid>-<n>`, the
    `prepared` receipt is written as `receipt.json` (mode `0644`), the staged
    inventory is admitted through real startup (`start_inventory_with_operations`
-   launches the Worker, checks Hello and both lanes, then shuts it down), the source
+   launches each Worker, checks Hello and both lanes, then shuts it down), the source
    manifest is re-collected, and only then the sibling atomically replaces
    `staging/active` (`renameatx_np` swap) and the old tree is removed.
 7. The activated tree is verified again exactly like `verify`, and the report
@@ -299,7 +283,7 @@ change leaves the previous active tree untouched and removes the sibling.
 
 ## Receipts
 
-`ApplicationBuildReceiptV3` binds `phase`, the canonical worktree identity,
+`ApplicationBuildReceiptV4` binds `phase`, the canonical worktree identity,
 the plan digest, the source manifest digest, the startup/operation/catalog
 identities, the exact build configuration path and digest, every Worker
 operation-catalog digest, the generated frontend
@@ -400,7 +384,7 @@ and leave the host artifact identity unchanged.
 
 ## Reports and baseline
 
-Every operation archives a `BuildExecutionReportV3`: the plan, source
+Every operation archives a `BuildExecutionReportV4`: the plan, source
 manifest and receipt; cache observations (`created`/`existing` per role);
 every command with its argv and wall time; Cargo compiler units with their
 `fresh` flag and the `cargo --timings` unit table per role; work states per

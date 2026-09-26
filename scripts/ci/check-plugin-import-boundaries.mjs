@@ -17,6 +17,7 @@ const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sourceExtensions = ['.ts', '.tsx', '.mts', '.js', '.jsx'];
 const publicFrontendModules = new Set([
   'src/formats/frontend/types.ts',
+  'src/formats/frontend/completePlugin.ts',
   'src/formats/frontend/pluginCapabilities.ts',
   'src/formats/frontend/catalog.ts',
   'src/formats/frontend/directory.ts',
@@ -120,6 +121,7 @@ function isPluginImplementation(path, pluginId) {
   return sourceExtensions.some(extension => path.endsWith(extension))
     && ((path.startsWith('src/formats/frontend/') && !publicFrontendModules.has(path))
       || path.startsWith('src/components/parquet/')
+      || path.startsWith('src/i18n/plugins/')
       || path.startsWith(`src/components/${pluginId}/`));
 }
 
@@ -158,6 +160,11 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       // Styles and bitmap/vector resources are owned by the bundle audit, not
       // by this TypeScript dependency rule.
       if (!sourceExtensions.some(extension => targetPath.endsWith(extension))) continue;
+      const catalogOwner = targetPath.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
+      if (catalogOwner && catalogOwner !== pluginId) {
+        issues.push(`${pluginId}: ${sourcePath} imports unowned message catalog ${targetPath}`);
+        continue;
+      }
       if (forbiddenWorkspaceModules.has(targetPath)) {
         issues.push(`${pluginId}: ${sourcePath} imports global ${targetPath}`);
         continue;

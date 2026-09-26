@@ -1,3 +1,4 @@
+import { createPluginRetentionRecorder } from "./pluginRetention";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { InspectorData, RetainedRun } from "../types";
 import {
@@ -22,6 +23,7 @@ export function useWorkspaceReducer(initialData: InspectorData, initialRun?: Ret
   );
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const [recordRetention] = useState(() => createPluginRetentionRecorder());
   const [lifetimes] = useState(() => new WorkbenchPluginLifetimes(() => workspaceRef.current));
   useEffect(() => {
     lifetimes.activate();
@@ -33,9 +35,10 @@ export function useWorkspaceReducer(initialData: InspectorData, initialRun?: Ret
     if (!result.accepted) return false;
     workspaceRef.current = result.state;
     lifetimes.reconcile();
+    recordRetention(action.type, result.state, lifetimes.activeLeaseCount);
     reactDispatch(action);
     return true;
-  }, [lifetimes]);
+  }, [lifetimes, recordRetention]);
 
   return { workspace, workspaceRef, dispatch, lifetimes };
 }

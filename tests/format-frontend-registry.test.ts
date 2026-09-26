@@ -1,3 +1,5 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
+import { normalizeCompleteFrontendForTest } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { dispatchFormatOperation } from "../src/api/formatOperation";
 import {
@@ -19,7 +21,7 @@ import {
   paimonAccountFunctionId,
   paimonChildStructureAdmission,
   paimonFrontendModule,
-  parquetFrontendModule,
+  parquetFrontendModule as parquetDefinition,
   projectFormatNativeAction,
   projectPaimonAvroBlockDetail,
   projectPaimonOrcStreamIntrospect,
@@ -50,11 +52,13 @@ import type { InspectionSessionState } from "../src/workbench/workspaceState";
 import { mockAvroOverview } from "../src/api/formatBrowserFixtures";
 import { directoryWire, workerWire } from "./formatCapabilityFixtures";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
+import {} from "../src/formats/frontend/pluginCapabilities";
 import { createLegacySessionIO, type LegacyFormatFrontendModule, type LegacyFormatSessionIORuntime } from "../src/formats/frontend/legacySessionIO";
 
 const legacyModule = (kind: Parameters<typeof bundledFormatFrontendModule>[0]) =>
   bundledFormatFrontendModule(kind) as LegacyFormatFrontendModule;
+
+const parquetFrontendModule = normalizeCompleteFrontendForTest(parquetDefinition);
 
 const complete = createCompleteFormatFrontendsForTest();
 

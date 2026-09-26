@@ -179,7 +179,7 @@ One Window-owned intent to create selected tables with one Generation Profile un
 _Avoid_: Generation Attempt, Worker Job, output directory, saved job history
 
 **Generation Attempt**:
-The Worker-owned Generate Job execution for one accepted Generation Request, including writers, helper processes, staging, validation, publication and cleanup. It publishes the complete set together or reaches a drained terminal outcome and owns no Inspection Session or Execution Run.
+The Worker-owned Generate Job execution for one accepted Generation Request, including writers, staging, validation, publication and cleanup. It publishes the complete set together or reaches a drained terminal outcome and owns no Inspection Session or Execution Run.
 _Avoid_: Open Attempt, Query Run, saved job history, dataset Revision
 
 **Delegated Output Authority**:
@@ -187,7 +187,7 @@ The host's job-bound permission for a Format Worker to create one named child un
 _Avoid_: arbitrary directory path, Output Port, Access Lease, table write permission
 
 **Generator Helper**:
-One private one-shot ORC or Hudi writer process launched and reaped by the owning Format Worker for a single generated table output. It owns no Generation Attempt, publication, directory grant or reusable runtime Session.
+A retired term for an auxiliary writer process used by the former ORC/Hudi generation path. It is retained in historical records and is not part of the current Generator.
 _Avoid_: host helper proxy, daemon, installed JVM, Format Worker, shell command
 
 **Generation Publication Claim**:
@@ -527,8 +527,8 @@ The native execution owner of a Format Plugin's Inspection Sessions and declared
 _Avoid_: Per-Window worker, Per-Session process, plugin sandbox, host-owned Session arena
 
 **Default Format Worker**:
-The implemented first-party Rust Worker package for the application. Its build-selected inspection adapters and declared Query/Generate capabilities own their Sessions and execution inside one Worker process; lazy process start does not select or add capabilities.
-_Avoid_: fallback host, runtime plugin selection, one Worker per format, future external engine
+The aggregate Format Worker for selected development formats. Complete Parquet plugins have their own Format Workers and do not share this execution owner.
+_Avoid_: application-wide default provider, fallback host, runtime plugin selection, one Worker per format
 
 **Worker Package**:
 The exact platform-specific tree containing one Worker executable and its declared catalogs, schemas, resources and provenance. Inventory and artifact identity admit the whole tree; a cache entry or executable alone is not a package.

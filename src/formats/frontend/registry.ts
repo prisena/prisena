@@ -222,7 +222,7 @@ export function validateFormatFrontendRegistry(
       validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
         moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
       const required = [
-        "renderFile", "projectData", "projectPreview", "createScopedSessionIO", "bindActions",
+        "renderFile", "projectData", "projectPreview", "bindActions",
         "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
         "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
         "projectBreadcrumbs",
@@ -237,6 +237,9 @@ export function validateFormatFrontendRegistry(
         || moduleValue.projectLegacyData !== undefined
         || moduleValue.projectLegacySectionRoute !== undefined
         || required.some(name => typeof moduleValue[name] !== "function")
+        || (moduleValue.authoringVersion === undefined && typeof moduleValue.createScopedSessionIO !== "function")
+        || (moduleValue.authoringVersion !== undefined && moduleValue.authoringVersion !== "prisena-complete-frontend-v1")
+        || (sessionStateValue?.readStructuralPending !== undefined && typeof moduleValue.createScopedSessionIO !== "function")
         || missingDataRead || missingQueryPolicy) {
         throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
       }
@@ -313,6 +316,7 @@ export function validateFormatFrontendRegistry(
         functionIds: Object.freeze([...functionIds]),
         queryFunctionId,
       }),
+      authoringVersion: moduleValue.authoringVersion as FormatFrontendModule["authoringVersion"],
       pluginContributions: moduleValue.pluginContributions as FormatFrontendModule["pluginContributions"],
       ...(complete ? {} : { dispatchOperation: dispatchFormatOperation }),
       projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (

@@ -1,10 +1,9 @@
 //! Build the checked frontend identity constants.
 //!
-//! The tool is driven by the managed contract catalog alone. It renders the
-//! platform startup identities, the format/function catalog and the closed
-//! contract enums the frontend decoder shares. The native inventory itself is
-//! rendered by the Application Build Plan from the built Worker package; no
-//! tracked inventory or manifest exists any more (ADR-0144).
+//! Source declarations and the managed contract catalog generate frontend and
+//! native registration plus checked shared identities. The Application Build
+//! Plan renders runtime inventories/package manifests from the built Workers;
+//! repository-owned source manifests remain under plugins/formats.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -14,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use prisena_format_plugin_host::contract::{
-    CAPABILITY_DIRECTORY_SCHEMA_V1, FunctionCatalogV1, OPERATION_CONTRACT_VERSION_V1,
+    CAPABILITY_DIRECTORY_SCHEMA_V1, FunctionCatalogV1, OPERATION_CONTRACT_VERSION_V2,
     PlatformIdentity, managed_function_catalog_sha256, managed_function_catalog_v1,
     managed_startup_contract_artifacts_v1, managed_startup_contract_identity_v1,
 };
@@ -69,7 +68,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("usage: prisena-format-plugin-assets <check|write>".into()),
     };
     let repository_root = repository_root();
-    let generated = render_generated_files(&repository_root)?;
+    // Parsing/emitting declarations never evaluates plugin JavaScript. The
+    // build planner invokes this same check before admitting a source snapshot.
+    let status = std::process::Command::new("node")
+        .arg(repository_root.join("scripts/ci/plugin-sdk-contract.mjs"))
+        .arg("check")
+        .current_dir(&repository_root)
+        .status()?;
+    if !status.success() {
+        return Err("public SDK declaration snapshot is stale".into());
+    }
+    let generated = match mode {
+        Mode::Check => render_generated_files(&repository_root)?,
+        Mode::Write => render_authoring_files(&repository_root)?,
+    };
     match mode {
         Mode::Check => check_generated_files(&repository_root, &generated)?,
         Mode::Write => write_generated_files(&repository_root, &generated)?,
@@ -88,6 +100,54 @@ fn repository_root() -> PathBuf {
 fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
     let manifests = load_plugin_source_manifests(repository_root)?;
     validate_plugin_source_manifests(repository_root, &manifests)?;
+    render_from_validated_manifests(repository_root, &manifests)
+}
+
+fn render_authoring_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
+    let mut manifests = load_plugin_source_manifests(repository_root)?;
+    let digest = prisena_format_plugin_host::contract::managed_frontend_contracts_v1()
+        .into_iter()
+        .find(|entry| entry.format_id == "parquet")
+        .ok_or("missing Parquet SDK identity")?
+        .digest_sha256;
+    let mut derived = Vec::new();
+    for manifest in &mut manifests {
+        if !manifest.is_complete_plugin() {
+            continue;
+        }
+        let profile = manifest
+            .frontend_profile
+            .as_mut()
+            .ok_or("complete plugin lacks frontend profile")?;
+        if profile.profile_id != "frontend.parquet.v2" {
+            return Err("unknown authored frontend profile".into());
+        }
+        profile.sha256 = digest.clone();
+        let relative_path = PathBuf::from(format!("plugins/formats/{}/plugin.json", manifest.id));
+        let mut source: Value =
+            serde_json::from_slice(&fs::read(repository_root.join(&relative_path))?)?;
+        source["frontendProfile"] =
+            json!({ "profileId": profile.profile_id, "sha256": profile.sha256 });
+        let mut bytes = serde_json::to_vec_pretty(&source)?;
+        bytes.push(b'\n');
+        derived.push(GeneratedFile {
+            relative_path,
+            bytes,
+        });
+    }
+    // Validate the whole prospective set before writing any derived manifest.
+    validate_plugin_source_manifests(repository_root, &manifests)?;
+    derived.extend(render_from_validated_manifests(
+        repository_root,
+        &manifests,
+    )?);
+    Ok(derived)
+}
+
+fn render_from_validated_manifests(
+    _repository_root: &Path,
+    manifests: &[PluginSourceManifest],
+) -> Result<Vec<GeneratedFile>, Box<dyn Error>> {
     // V1 build files name formats. Their explicit migration mapping remains
     // the repository's same-named contribution; additional plugins are selected
     // by the plugin build composition rather than by directory order.
@@ -112,12 +172,12 @@ fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, 
     Ok(vec![
         GeneratedFile {
             relative_path: FRONTEND_CONSTANTS_PATH.into(),
-            bytes: render_frontend_constants(&expected_identities, &legacy, &manifests)?
+            bytes: render_frontend_constants(&expected_identities, &legacy, manifests)?
                 .into_bytes(),
         },
         GeneratedFile {
             relative_path: BUILD_SELECTION_PATH.into(),
-            bytes: render_build_selection(&manifests)?.into_bytes(),
+            bytes: render_build_selection(manifests)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: BUNDLED_FRONTENDS_PATH.into(),
@@ -129,11 +189,11 @@ fn render_generated_files(repository_root: &Path) -> Result<Vec<GeneratedFile>, 
         },
         GeneratedFile {
             relative_path: BUNDLED_PLUGINS_PATH.into(),
-            bytes: render_plugin_frontends(&manifests)?.into_bytes(),
+            bytes: render_plugin_frontends(manifests)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: NATIVE_PLUGINS_PATH.into(),
-            bytes: render_native_plugins(&manifests)?.into_bytes(),
+            bytes: render_native_plugins(manifests)?.into_bytes(),
         },
         GeneratedFile {
             relative_path: COMPILED_PLUGINS_PATH.into(),
@@ -476,11 +536,11 @@ fn render_frontend_constants(
         output,
         "export const FORMAT_PLUGIN_OPERATION_CONTRACT_VERSION ="
     )?;
-    writeln!(output, "  \"{OPERATION_CONTRACT_VERSION_V1}\" as const;")?;
+    writeln!(output, "  \"{OPERATION_CONTRACT_VERSION_V2}\" as const;")?;
     writeln!(output)?;
     writeln!(
         output,
-        "/** The complete managed format catalog: one frontend owner per target kind. */"
+        "/** Managed format identities; complete plugin ownership is declared separately. */"
     )?;
     writeln!(
         output,
@@ -1342,8 +1402,28 @@ mod tests {
                 "paimon",
                 "parquet",
                 "parquet-verifier",
+                "parquet-auditor",
             ])
         );
+    }
+
+    #[test]
+    fn authoring_rejects_retired_frontend_profile_without_rewriting_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("plugins/formats/parquet");
+        fs::create_dir_all(&directory).unwrap();
+        let mut manifest: Value = serde_json::from_slice(
+            &fs::read(repository_root().join("plugins/formats/parquet/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        manifest["frontendProfile"]["profileId"] = json!("frontend.parquet.v1");
+        let original = serde_json::to_vec_pretty(&manifest).unwrap();
+        let path = directory.join("plugin.json");
+        fs::write(&path, &original).unwrap();
+
+        let error = render_authoring_files(temp.path()).err().unwrap();
+        assert_eq!(error.to_string(), "unknown authored frontend profile");
+        assert_eq!(fs::read(path).unwrap(), original);
     }
 
     #[test]

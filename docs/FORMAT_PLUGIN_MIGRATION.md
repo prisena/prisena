@@ -3,8 +3,9 @@
 > [!WARNING]
 > **Archived and superseded on 2026-09-16 by
 > [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md).**
-> Do not follow this cohort/cutover sequence for new work. The target uses one
-> complete Default Format Worker and one Application Worker Cutover, with no
+> Do not follow this cohort/cutover sequence for new work. Current
+> [composition](FORMAT_PLUGIN_COMPOSITION.md) uses independent complete Parquet
+> plugin packages plus the selected aggregate development Worker, with no
 > Compatibility/Selected Worker cohorts, per-format product cutovers or static
 > fallback. That single Application Worker Cutover landed on 2026-09-20 by
 > [#322](https://github.com/prisena/prisena/issues/322): `compatibility-all`,

@@ -1,9 +1,10 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { mockQueryResult } from "../src/mockData";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
   createFormatCapabilityStore,
 } from "../src/formats/frontend";
-import { admitOfferedRunPages, defineParquetPlugin } from "../src/formats/frontend/pluginCapabilities";
+import { admitOfferedRunPages } from "../src/formats/frontend/pluginCapabilities";
 import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { PluginRunSnapshot, QueryResult } from "../src/types";

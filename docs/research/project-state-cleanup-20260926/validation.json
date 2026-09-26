@@ -1,0 +1,87 @@
+{
+  "frontendFocusedTests": 81,
+  "settingsTests": 45,
+  "contractRustTests": 24,
+  "writerRustTests": 9,
+  "nativeRegressionTests": 1,
+  "documentationAudit": {
+    "files": 36,
+    "localLinks": 595,
+    "anchors": 26,
+    "issues": 0
+  },
+  "logs": [
+    {
+      "gate": "generate-final",
+      "path": "/private/tmp/prisena-cleanup-generate-final.log",
+      "sha256": "a87e823514e7d5d5004084ba7a4ee71014bc47adb566ee9b89a1a61f7e1c3247",
+      "bytes": 43
+    },
+    {
+      "gate": "typecheck",
+      "path": "/private/tmp/prisena-cleanup-typecheck.log",
+      "sha256": "faeaa94bcf7012d86f91ca647580449f56a263fb7eaf572c54789764f60a9b8f",
+      "bytes": 9
+    },
+    {
+      "gate": "frontend-tests",
+      "path": "/private/tmp/prisena-cleanup-frontend-tests.log",
+      "sha256": "18bb028464b042a0b3f6a2e3eb39f812a48fab1a4c6d91c52324cfd161af5c51",
+      "bytes": 9312
+    },
+    {
+      "gate": "settings-tests",
+      "path": "/private/tmp/prisena-cleanup-settings-tests.log",
+      "sha256": "b6b08c7a782c61a6e1225ef818c8418a7c5a957aaf7b2c5d3eb0a706e37b1c2c",
+      "bytes": 4575
+    },
+    {
+      "gate": "contract-tests",
+      "path": "/private/tmp/prisena-cleanup-contract-tests.log",
+      "sha256": "b10b8f874c62dc040854f9c2df5b866fd3bf60d51ab89a4ec2c5ea1c0b1eb9bb",
+      "bytes": 2581
+    },
+    {
+      "gate": "writer-tests",
+      "path": "/private/tmp/prisena-cleanup-writer-tests.log",
+      "sha256": "54a2de0979c2d3f034c3f6f3695bdea93def86870476f73d0e9aafa9ab90e026",
+      "bytes": 1487
+    },
+    {
+      "gate": "engine-inventory-test",
+      "path": "/private/tmp/prisena-cleanup-engine-inventory-test.log",
+      "sha256": "04f9b60dc2eca57915e9c88437779693a45ac3f69b4cb249a69ecc6acb3eb62d",
+      "bytes": 907
+    },
+    {
+      "gate": "imports",
+      "path": "/private/tmp/prisena-cleanup-imports.log",
+      "sha256": "435d401ce751300235b851a5e52c6f648cefa1747d2bef14c153ea62a6a1cfb6",
+      "bytes": 113
+    },
+    {
+      "gate": "frontend-build",
+      "path": "/private/tmp/prisena-cleanup-frontend-build.log",
+      "sha256": "fb986f34204a455df2ebfac04b7c25f56b213cd1eab9c92c7899abfa768fb67a",
+      "bytes": 1378
+    },
+    {
+      "gate": "clippy",
+      "path": "/private/tmp/prisena-cleanup-clippy.log",
+      "sha256": "f04716d3823bd01bfbd16393a59a3ab2bf887d77541204d185d58535277554b8",
+      "bytes": 600
+    },
+    {
+      "gate": "fmt",
+      "path": "/private/tmp/prisena-cleanup-fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "gate": "native-build",
+      "path": "/private/tmp/prisena-cleanup-native-build.log",
+      "sha256": "ef6a056a97a018d569b880ee93056c96c9573f576b2f17da033fcffcef85216a",
+      "bytes": 15792
+    }
+  ]
+}

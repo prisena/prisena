@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, mkdirSync, cpSync, lstatSync, readlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const output = resolve(process.argv[2] ?? join(tmpdir(), 'prisena-parquet-plugin-insertion.json'));
 const prepare = process.argv.includes('--prepare');
+const includeWorkingTree = process.argv.includes('--working-tree');
 const checkout = mkdtempSync(join(tmpdir(), 'prisena-parquet-plugin-insertion-'));
 const cargoTarget = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
 
@@ -25,6 +26,29 @@ function run(command, args, cwd = checkout, extraEnv = {}) {
     throw new Error(`${command} ${args.join(' ')} failed in ${cwd}:\n${(result.stderr || result.stdout || String(result.error)).slice(-6000)}`);
   }
   return result.stdout;
+}
+
+function overlayWorkingTree() {
+  const patch = run('git', ['diff', '--binary', 'HEAD'], root);
+  const applied = spawnSync('git', ['apply', '--binary', '--allow-empty', '-'], {
+    cwd: checkout, input: patch, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  });
+  if (applied.status !== 0) throw new Error(`Cannot snapshot working-tree patch: ${applied.stderr}`);
+  for (const path of run('git', ['ls-files', '--others', '--exclude-standard', '-z'], root).split('\0').filter(Boolean)) {
+    mkdirSync(dirname(join(checkout, path)), { recursive: true });
+    cpSync(join(root, path), join(checkout, path), { dereference: false });
+  }
+}
+
+function sourceSnapshot() {
+  const paths = run('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+  return Object.fromEntries([...new Set(paths)].sort().flatMap(path => {
+    const full = join(checkout, path);
+    let stat;
+    try { stat = lstatSync(full); } catch { return []; }
+    const bytes = stat.isSymbolicLink() ? Buffer.from(readlinkSync(full)) : readFileSync(full);
+    return [[path, createHash('sha256').update(bytes).digest('hex')]];
+  }));
 }
 
 function write(relative, content) {
@@ -56,6 +80,7 @@ function addProbe() {
   };
   source.frontend = { entry: 'src/formats/frontend/parquetProbe.ts', moduleExport: 'parquetProbeFrontendModule' };
   source.frontendCapabilities = { entry: 'src/formats/frontend/parquetProbeCapabilities.ts', moduleExport: 'parquetProbeCapabilities' };
+  write('plugins/formats/parquet-probe/wire-contract.json', renamedProbe(readFileSync(join(checkout, 'plugins/formats/parquet-basic/wire-contract.json'), 'utf8')));
   write('plugins/formats/parquet-probe/plugin.json', `${JSON.stringify(source, null, 2)}\n`);
   // The probe copies the independent Open-only plugin's own frontend and
   // native adapter; it aliases no default module, so neither the import gate
@@ -126,14 +151,17 @@ try {
   const revision = run('git', ['rev-parse', 'HEAD'], root).trim();
   run('git', ['clone', '--shared', '--quiet', '--no-checkout', root, checkout], root);
   run('git', ['checkout', '--quiet', '--detach', revision]);
+  if (includeWorkingTree) overlayWorkingTree();
   symlinkSync(resolve(root, 'node_modules'), join(checkout, 'node_modules'));
+  const baseline = sourceSnapshot();
   addProbe();
   run('bun', ['run', 'format-plugins:write']);
   run('bun', ['run', 'format-plugins:check']);
   run('bun', ['run', 'plugin-imports:check']);
   run('bun', ['run', 'typecheck']);
-  const changed = run('git', ['status', '--porcelain', '-uall']).trimEnd().split('\n')
-    .filter(Boolean).map(line => line.slice(3));
+  const inserted = sourceSnapshot();
+  const changed = [...new Set([...Object.keys(baseline), ...Object.keys(inserted)])]
+    .filter(path => baseline[path] !== inserted[path]);
   assert(changed.every(path => generatedFiles.has(path) || probeFiles.some(file => path === file || path.startsWith(`${file}/`))),
     `adding a plugin edited hand-written host code: ${changed.join(', ')}`);
   const factories = readFileSync(join(checkout,
@@ -173,8 +201,8 @@ try {
   run('bun', ['run', 'format-plugins:write']);
   run('bun', ['run', 'format-plugins:check']);
   run('bun', ['run', 'plugin-imports:check']);
-  assert.equal(run('git', ['status', '--porcelain', '-uall']).trim(), '',
-    'removing the plugin did not restore all generated and hand-written source');
+  assert.deepEqual(sourceSnapshot(), baseline,
+    'removing the plugin did not restore its exact initial source snapshot');
   run(vite, ['build', '--outDir', '.scratch/extension-removed']);
   const removed = artifacts('extension-removed');
   assertClosure(removed, false);
@@ -186,7 +214,8 @@ try {
     assert(!existsSync(join(checkout, '.scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-probe')),
       'removed native probe package remained staged');
   }
-  const report = { revision, changedWhenInserted: changed, preparedNativePackage: prepare,
+  const report = { revision, workingTreeIncluded: includeWorkingTree,
+    baselineSourceSha256: createHash('sha256').update(JSON.stringify(baseline)).digest('hex'), changedWhenInserted: changed, preparedNativePackage: prepare,
     default: before.inventory, selected: selected.inventory, removed: removed.inventory };
   writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(`Parquet plugin insertion/removal passed; report: ${output}\n`);
