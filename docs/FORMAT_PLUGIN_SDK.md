@@ -149,46 +149,25 @@ schema shape. A schema hash is not a semantic-compatibility proof. Preserve
 bounded runtime decoding and producer checks; rebuild exact packages after a
 contract change. This SDK promises no independently distributed version range.
 
-## Conformance and exclusion
+## Checks and exclusion
 
-A test driver lives at `plugins/formats/<id>/tests/conformance.rs`. It supplies
-fixtures, valid private requests, response oracles, schema validation and
-independent generated-output readback. Register it in the integration test's
-conformance roster; the shared process/lifetime suite must not switch on the
-new private schema. An unknown plugin or missing oracle fails explicitly.
+Plugin-owned conformance drivers (`plugins/formats/<id>/tests/conformance.rs`),
+the package conformance lane, its DuckDB readback and the insertion/removal
+harness were removed on 2026-09-26 with the other integration tests. A
+contribution is checked by:
 
 ```sh
 bun run typecheck
 bun run plugin-imports:check
-bun run plugin-conformance
+bun run format-plugins:check
 bun run frontend-selection:check
 ```
 
-Generate readback uses an installed DuckDB CLI; set
-`PRISENA_PLUGIN_TEST_DUCKDB` when it is not named `duckdb` on PATH. It reads only
-test-owned local outputs and starts with an empty CLI initialization file.
-It verifies REGION schema access, row count, keys and names independently.
-The full and auditor Preview drivers additionally opt into the test-only demo
-oracle under `plugins/test-support/`: it verifies the first three rows' column
-order, scalar types, row width and deterministic values/nulls. Placeholder rows
-or a correct count with incorrect contents must fail.
-
-For an uncommitted candidate, run insertion/removal against the working tree:
-
-```sh
-node scripts/ci/check-parquet-plugin-insertion.mjs /private/tmp/prisena-sdk-insertion.json --prepare --working-tree
-```
-
-The disposable checkout includes tracked edits and non-ignored additions,
-without committing them. Insertion may change only the new contribution/build
-inputs and generated assembly; removal must restore the exact starting source
-and default frontend artifacts. The caller's checkout is untouched.
-
-Serialize workspace Cargo tests and native conformance commands that build the
-same package with different feature sets into the same target directory. Cargo's
-named executable can otherwise be replaced while another test is launching it.
-A prepared package pass is process/RPC evidence; WKWebView and distribution
-claims need their own gates.
+together with the unit tests of the crates and frontend modules it touches.
+Nothing automated now executes a plugin's private requests against its prepared
+package or independently reads back generated output; exercise a changed
+capability natively. A prepared package pass is admission evidence; WKWebView
+and distribution claims need their own gates.
 
 ## Retention and diagnostics
 
@@ -236,7 +215,5 @@ Tool identities and a global scheduler are outside this SDK slice.
 | --- | --- |
 | Stale public declaration snapshot or frontend binding | Run `format-plugins:write`, review the complete generated diff, then run `format-plugins:check` and rebuild packages |
 | Private wire/profile mismatch | Update the owning `wire-contract.json` and semantic revision together with its bounded decoder; do not borrow another producer's profile |
-| Advertised capability lacks a conformance oracle | Add an executable plugin-owned driver/oracle, or remove the capability declaration when it is genuinely absent |
 | Default frontend appears in an Open-only bundle | Check private-import violations and side-effect-free constructor annotations; rerun the actual selected-bundle gate |
-| Native package handshake unexpectedly ends during tests | Serialize commands that compile different feature sets into the same Cargo target directory; verify the exact package before blaming protocol code |
 | Worker Retry succeeds but File remains lost | Explicitly Reopen the File; Retry changes the Worker epoch and does not replay work or rebind old Sessions |

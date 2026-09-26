@@ -276,7 +276,8 @@ ORC and JVM Hudi helper trees are absent from staging and the bundle.
 `format-host:check` (`scripts/check-host-graph.sh`) proves that the
 featureless core/Tauri normal/build dependency graphs contain no Worker
 runtime, engine, format, Query, Generator or helper on both macOS targets. The
-lifecycle test Worker is a separate non-shipping verification lane. The old
+lifecycle test Worker sidecar lane was removed on 2026-09-26; the default
+Worker's non-shipping lifecycle adapter is covered only by unit tests. The old
 `--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
 and migration modes no longer exist; the build plan rejects the retired flags
 by name.

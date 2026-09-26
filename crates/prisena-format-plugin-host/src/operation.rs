@@ -41,7 +41,7 @@ use prisena_format_plugin_contract::{
         CancelJobRequest, ContractIdentity, ControlAck, DelegatedOutputAuthority,
         FetchResultRequest, GenerationOutputDisposition, JobPolicySnapshot, JobReference, JobState,
         Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest, OwnerKind, OwnerReference,
-        PolicyValue, PollJobsReply, PollJobsRequest, ProjectRetainedRequest, ReleaseOwnerRequest,
+        PollJobsReply, PollJobsRequest, ProjectRetainedRequest, ReleaseOwnerRequest,
         ReleaseSessionRequest, ResultDisposition, ResultReference, RetireSubmissionsRequest,
         RevokeConnectionRevisionRequest, SessionReference, ShutdownRequest, SourceAuthority,
         SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
@@ -143,16 +143,6 @@ impl PreparedHostJob {
             .as_deref()
             .expect("prepared Job has one operation key")
     }
-
-    #[doc(hidden)]
-    pub fn expire_staged_input_for_test(&self) {
-        if let Some(retryable) = &self.retryable_staged_input
-            && let Ok(mut staged_at) = retryable.staged_at.lock()
-            && let Some(expired) = Instant::now().checked_sub(STAGED_INPUT_TTL)
-        {
-            *staged_at = expired;
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -253,7 +243,6 @@ impl HostSubmissionRecord {
 
 #[derive(Default)]
 struct ConnectorCounts {
-    attempts: AtomicU32,
     supplied: AtomicU32,
     wire_enabled: bool,
     read_bytes: AtomicU64,
@@ -805,15 +794,7 @@ impl WorkerConnection {
         &self,
         prepared: &PreparedHostJob,
     ) -> Result<HostSubmission, WorkerConnectionError> {
-        self.submit_prepared_with_timeout(prepared, self.control_timeout()?)
-    }
-
-    #[doc(hidden)]
-    pub fn submit_prepared_with_timeout(
-        &self,
-        prepared: &PreparedHostJob,
-        timeout: Duration,
-    ) -> Result<HostSubmission, WorkerConnectionError> {
+        let timeout = self.control_timeout()?;
         self.refresh_staged_input(prepared)?;
         let mut request = prepared.request.clone();
         request.context = Some(self.inner.call_context.clone());
@@ -969,16 +950,7 @@ impl WorkerConnection {
         submission: Option<SubmissionReference>,
         job: Option<JobReference>,
     ) -> Result<AckDisposition, WorkerConnectionError> {
-        self.cancel_job_with_timeout(submission, job, self.control_timeout()?)
-    }
-
-    #[doc(hidden)]
-    pub fn cancel_job_with_timeout(
-        &self,
-        submission: Option<SubmissionReference>,
-        job: Option<JobReference>,
-        timeout: Duration,
-    ) -> Result<AckDisposition, WorkerConnectionError> {
+        let timeout = self.control_timeout()?;
         if submission.is_none() && job.is_none()
             || submission.as_ref().is_some_and(|submission| {
                 submission.sequence == 0 || submission.envelope_sha256.len() != 32
@@ -1068,16 +1040,6 @@ impl WorkerConnection {
         revocation_nonce: String,
     ) -> Result<AckDisposition, WorkerConnectionError> {
         let timeout = self.control_timeout()?;
-        self.revoke_connection_revision_with_timeout(connection_revision, revocation_nonce, timeout)
-    }
-
-    #[doc(hidden)]
-    pub fn revoke_connection_revision_with_timeout(
-        &self,
-        connection_revision: String,
-        revocation_nonce: String,
-        timeout: Duration,
-    ) -> Result<AckDisposition, WorkerConnectionError> {
         if !valid_wire_id(&connection_revision, 96) || !valid_wire_id(&revocation_nonce, 96) {
             return Err(WorkerConnectionError::InvalidRequest);
         }
@@ -1864,55 +1826,6 @@ impl WorkerConnection {
         self.inner.retire_lanes();
     }
 
-    #[doc(hidden)]
-    pub fn oversized_control_probe(&self) -> Result<Code, WorkerConnectionError> {
-        let mut control = self
-            .inner
-            .control
-            .lock()
-            .map_err(|_| WorkerConnectionError::ProtocolFailure)?
-            .clone()
-            .max_encoding_message_size(CONTROL_ENCODED_MESSAGE_BYTES * 2);
-        let result = self.inner.runtime.block_on(control.apply_admission_policy(
-            ApplyAdmissionPolicyRequest {
-                context: Some(self.inner.call_context.clone()),
-                policy_revision: Some("transport-oversized".into()),
-                values: vec![PolicyValue {
-                    key: Some("transport.payload".into()),
-                    value: Some(
-                        prisena_format_plugin_contract::grpc_wire::policy_value::Value::Text(
-                            "x".repeat(CONTROL_ENCODED_MESSAGE_BYTES),
-                        ),
-                    ),
-                }],
-            },
-        ));
-        result
-            .err()
-            .map(|status| status.code())
-            .ok_or(WorkerConnectionError::ProtocolFailure)
-    }
-
-    #[doc(hidden)]
-    pub fn connector_counts(&self) -> ((u32, u32), (u32, u32)) {
-        (
-            (
-                self.inner
-                    .control_connector
-                    .attempts
-                    .load(Ordering::Acquire),
-                self.inner
-                    .control_connector
-                    .supplied
-                    .load(Ordering::Acquire),
-            ),
-            (
-                self.inner.bulk_connector.attempts.load(Ordering::Acquire),
-                self.inner.bulk_connector.supplied.load(Ordering::Acquire),
-            ),
-        )
-    }
-
     pub fn wire_counts(&self) -> WorkerWireCounts {
         WorkerWireCounts {
             control_read_bytes: self
@@ -2013,7 +1926,6 @@ async fn inherited_channel(
         UnixStream::from_std(stream).map_err(|_| WorkerConnectionError::InvalidConfiguration)?,
     )));
     let connector = service_fn(move |_uri| {
-        counts.attempts.fetch_add(1, Ordering::Relaxed);
         let result = stream
             .lock()
             .map_err(|_| io::Error::other("connector lock poisoned"))

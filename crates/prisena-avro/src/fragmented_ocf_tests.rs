@@ -1,8 +1,12 @@
 //! Exercise the checked public reader at real OCF Header/Block sync boundaries.
+//!
+//! Unit-level port of the former `tests/fragmented_ocf.rs` integration target:
+//! the only workspace regressions for ADR-0090's audited Header/Block
+//! sync-fragment fixes and stored/decompressed block budgets.
 use std::io::{self, BufRead, Cursor, Read};
 
+use crate::checked_arrow_reader_from_bufread;
 use arrow_avro::reader::read_header_info;
-use prisena_avro::checked_arrow_reader_from_bufread;
 use prisena_model::AvroOpenBudget;
 
 const OCF: &[u8] = include_bytes!(concat!(

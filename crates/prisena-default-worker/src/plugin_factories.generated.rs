@@ -11,8 +11,6 @@ pub(crate) mod implementation_2;
 #[cfg(any(not(prisena_plugin_selected), prisena_plugin = "parquet-verifier"))]
 #[path = "parquet_verifier_adapter.rs"]
 pub(crate) mod implementation_3;
-#[cfg(not(prisena_plugin_selected))]
-pub(crate) use implementation_0 as primary_parquet;
 pub(crate) fn create(
     plugin_id: &str,
     admission: std::sync::Arc<crate::session_admission::SessionAdmission>,

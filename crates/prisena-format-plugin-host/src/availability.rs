@@ -40,10 +40,6 @@ type DirectoryListener = Arc<dyn Fn(CapabilityDirectoryInvalidationV1) + Send + 
 pub struct AvailabilitySupervisorConfig {
     pub attach_operation_lanes: bool,
     pub package_verification_timeout: Duration,
-    #[doc(hidden)]
-    pub verification_start_delay: Duration,
-    #[doc(hidden)]
-    pub verification_delay_entry_id: Option<&'static str>,
 }
 
 impl Default for AvailabilitySupervisorConfig {
@@ -53,8 +49,6 @@ impl Default for AvailabilitySupervisorConfig {
             package_verification_timeout: Duration::from_millis(
                 prisena_format_plugin_contract::PACKAGE_VERIFICATION_TIMEOUT_MILLIS,
             ),
-            verification_start_delay: Duration::ZERO,
-            verification_delay_entry_id: None,
         }
     }
 }
@@ -1209,14 +1203,6 @@ fn spawn_verification(
             }
         };
         let result = if let Some((root, selection, startup_contract, platform)) = inputs {
-            if !inner.config.verification_start_delay.is_zero()
-                && inner
-                    .config
-                    .verification_delay_entry_id
-                    .is_none_or(|entry_id| entry_id == selection.entry_id)
-            {
-                std::thread::sleep(inner.config.verification_start_delay);
-            }
             let (sender, receiver) = std::sync::mpsc::sync_channel(1);
             let catalog = inner.catalog.clone();
             let attach_operations = inner.config.attach_operation_lanes;

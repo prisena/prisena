@@ -2,6 +2,9 @@
 
 pub mod quick_look;
 
+#[cfg(test)]
+mod fragmented_ocf_tests;
+
 use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;

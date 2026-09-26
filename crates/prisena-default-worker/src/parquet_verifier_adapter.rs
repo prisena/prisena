@@ -6,8 +6,8 @@
 //! result encoding with the default Parquet adapter; it uses only the public
 //! Parquet leaf reader, DataFusion and the plugin-neutral Worker glue.
 //!
-//! Only this plugin carries deterministic Query controls for conformance
-//! tests: an accepted statement that starts with `HOLD_DIRECTIVE` acknowledges
+//! Only this plugin carries deterministic Query controls for cancellation and
+//! failure acceptance checks: an accepted statement that starts with `HOLD_DIRECTIVE` acknowledges
 //! `HOLD_PHASE` and then waits for cancellation, and one that starts with
 //! `FAIL_DIRECTIVE` fails with a stable code. Neither reads the source or
 //! publishes a Run. No shipping plugin interprets them.

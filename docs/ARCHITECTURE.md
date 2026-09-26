@@ -91,7 +91,7 @@ Three identities remain separate:
   bytes. Implementation edits can invalidate receipts without changing a public
   interface or private wire schema.
 
-The [SDK guide](FORMAT_PLUGIN_SDK.md) owns authoring, regeneration and conformance
+The [SDK guide](FORMAT_PLUGIN_SDK.md) owns authoring, regeneration and check
 instructions. There is no independently distributed plugin version-range promise,
 negotiation of mixed builds, hot replacement or arbitrary-format extension proof.
 
@@ -270,7 +270,7 @@ all current or future compositions.
 Signing/notarization, remote release, x86_64 native UI, the complete repeated
 theme/alignment matrix, unknown-format extension proof and release latency or
 footprint budgets remain unaccepted by the SDK work. Browser Mock proves
-presentation; prepared-package conformance proves the tested native process/RPC
-scenarios. Historical development-format acceptance does not expand the current
+presentation; the prepared-package conformance recorded there proved only its
+tested native process/RPC scenarios, and that lane was removed on 2026-09-26. Historical development-format acceptance does not expand the current
 supported product. [Domain glossary](../CONTEXT.md) and
 [decision records](../DESIGN_DECISION.md) define the vocabulary and policy history.

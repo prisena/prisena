@@ -488,9 +488,10 @@ The native contract is implemented: dual-lane/epoch admission, independently
 verified packages, source/credential/revocation fences, Session publication and
 receipt/expiry, cross-Window scheduling, cancellation, selected Query/Generate,
 availability/retry and owner/process teardown. Routine gates include the locked
-Rust tests, real prepared-package conformance, generated/import checks and the
-engine-free Host dependency graph on both macOS targets. Build or Browser Mock
-evidence alone does not establish native acceptance.
+Rust unit tests, generated/import checks and the engine-free Host dependency
+graph on both macOS targets. The prepared-package conformance lane and the Rust
+integration tests that started real Workers were removed on 2026-09-26. Build or
+Browser Mock evidence alone does not establish native acceptance.
 
 - [P09 local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
   records the default and A+B package matrix, independent process failure/retry,

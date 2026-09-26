@@ -1787,9 +1787,10 @@ thin route-specific projections over the new single retained arena.
 - A dependency change reruns lockfile review for one signer/data plane, no
   ambient provider/REST/dynamic-load route, Rust 1.94 on Apple Silicon, locked
   workspace tests, and artifact exclusion.
-- Remote workflow implementation must pass its deterministic and Silo lanes,
-  but remote release claims still wait for the separate signed/native/
-  notarized/artifact acceptance owner.
+- Remote workflow implementation must pass its deterministic tests and a real
+  S3-compatible integration lane (the Silo lane was removed on 2026-09-26 and
+  must be re-established), but remote release claims still wait for the
+  separate signed/native/notarized/artifact acceptance owner.
 
 ## 13. Acceptance matrix
 
@@ -1805,7 +1806,7 @@ Every item not explicitly evidenced as passed remains pending.
 | Browser Mock presentation | Required-size light/dark/four-Panel-Alignment interaction matrix, clean console, no overflow, explicit mock provenance | **Focused Phase 1 evidence passed; complete matrix pending**. Browser Mock remains presentation evidence only |
 | Native local | Real macOS WKWebView, reference fixtures, native pickers/Windows, actual local capture/query/detail, focus/keyboard, and source mutation/expiration | **Pending** |
 | Deterministic contained remote | Injected guarded transport/adversary matrix using the public Window/Session interfaces and exact safe DTOs | **Passed for Phase 0/1**: closure/adversary contracts and the Current Revision matrix use the public Workbench/account-page interface without source I/O |
-| Real remote compatibility | Digest-pinned explicit Silo lane, endpoint-stop/restart, history/detail/query cases, no application fallback | **Pending** |
+| Real remote compatibility | A real S3-compatible integration lane (the digest-pinned Silo lane was removed on 2026-09-26), endpoint-stop/restart, history/detail/query cases, no application fallback | **Pending** |
 | Shipping/release | Signed/notarized clean candidate, artifact inventory/sentinel/dependency audit, exact delivered hash, native credential gate | **Pending and owned outside this specification** |
 
 The complete working-tree gate currently passes 763 frontend tests across 82
@@ -2030,12 +2031,12 @@ replace this matrix.
 
 ### 13.8 Remote and shipping boundary
 
-Remote changes run the existing deterministic contract/adversary suites and
-`scripts/ci/run-silo-integration.sh` with the exact digest-pinned service. They
-exercise Open, History/selection, Query Scan, each enabled Detail family,
+Remote changes run the remaining deterministic contract/adversary unit tests.
+The digest-pinned Silo lane (`scripts/ci/run-silo-integration.sh`) that
+exercised Open, History/selection, Query Scan, each enabled Detail family,
 endpoint stop/restart, object drift, request/attempt/byte/deadline/closure
 limits, revocation, and no-write/unknown-object behavior through public
-interfaces.
+interfaces was removed on 2026-09-26.
 
 A release claim still requires the separate full provider/adversarial matrix,
 signed native multi-Window/WKWebView acceptance, real Keychain entitlement,

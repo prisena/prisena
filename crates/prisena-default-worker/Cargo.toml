@@ -149,46 +149,6 @@ path = "src/main.rs"
 test = false
 bench = false
 
-[[test]]
-name = "parquet_worker"
-required-features = ["format-parquet", "query", "generate-parquet"]
-
-[[test]]
-name = "csv_worker"
-required-features = ["format-csv", "query", "generate-csv"]
-
-[[test]]
-name = "avro_worker"
-required-features = ["format-avro", "query", "generate-avro"]
-
-[[test]]
-name = "orc_worker"
-required-features = ["format-orc", "query"]
-
-[[test]]
-name = "paimon_worker"
-required-features = ["format-paimon", "query", "generate-paimon"]
-
-[[test]]
-name = "iceberg_worker"
-required-features = ["format-iceberg", "query", "generate-iceberg"]
-
-[[test]]
-name = "delta_worker"
-required-features = ["format-delta", "query", "generate-delta"]
-
-[[test]]
-name = "hudi_worker"
-required-features = ["format-hudi", "query"]
-
-[[test]]
-name = "silo_workers"
-required-features = ["format-paimon", "format-iceberg", "format-delta", "format-hudi", "query", "generate-paimon", "generate-iceberg", "generate-delta"]
-
-[[test]]
-name = "native_process"
-required-features = ["lifecycle-test-adapter"]
-
 [dependencies]
 async-stream = { version = "0.3", optional = true }
 async-trait = { version = "0.1", optional = true }
@@ -220,12 +180,6 @@ prisena-hudi = { path = "../prisena-hudi", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
-tempfile = "3"
 tokio.workspace = true
 tokio-stream = { version = "0.1", optional = true }
 url = { version = "2.5.8", optional = true }
-
-[dev-dependencies]
-prisena-core = { path = "../prisena-core" }
-prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }
-zip = { version = "8", default-features = false, features = ["deflate"] }

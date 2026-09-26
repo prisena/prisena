@@ -174,8 +174,10 @@ writers.
 ## Verification and limits
 
 The following dated results are historical evidence for earlier Generator
-compositions. Re-run the relevant Rust writer, Worker, frontend and native
-application gates for the reduced six-writer build before claiming acceptance.
+compositions. Re-run the relevant Rust writer and Worker unit tests, frontend
+checks and native application smoke for the reduced six-writer build before
+claiming acceptance. The integration tests these records cite no longer exist;
+the last generator and Worker integration tests were removed on 2026-09-26.
 
 ## Verification and limits
 

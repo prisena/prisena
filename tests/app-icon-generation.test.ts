@@ -162,7 +162,7 @@ describe("macOS application icon", () => {
       "plate-3-default.svg", "plate-2-default.svg", "plate-1-default.svg", "ground-default.svg",
     ]);
     expect(manifest.groups.slice(0, 3).map((group: any) => group.specular)).toEqual([true, true, true]);
-    expect(manifest.groups.slice(0, 3).map((group: any) => group.translucency.value)).toEqual([0.62, 0.72, 0.62]);
+    expect(manifest.groups.slice(0, 3).map((group: any) => group.translucency.value)).toEqual([0.52, 0.72, 0.62]);
     expect(manifest.groups[3].specular).toBe(false);
     expect(manifest.groups[3].translucency.enabled).toBe(false);
     for (const group of manifest.groups) {

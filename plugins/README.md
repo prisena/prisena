@@ -8,13 +8,12 @@ These are build inputs, not runtime installers or source-access grants.
 
 The [SDK authoring guide](../docs/FORMAT_PLUGIN_SDK.md) explains the minimum
 Open/File definition, typed state and Run contributions, identity generation,
-conformance and cleanup. Generated facts supply Plugin/Format/Function identity;
+checks and cleanup. Generated facts supply Plugin/Format/Function identity;
 frontend authors do not repeat a descriptor or Function roster.
 
 ```sh
 bun run format-plugins:write
 bun run format-plugins:check
-bun run plugin-conformance
 ```
 
 The writer owns the public declaration snapshot under `plugins/contracts/`,
@@ -26,8 +25,9 @@ bind all implementation bytes independently of contract fingerprints.
 
 `build-configs/default.json` selects full `parquet`. `parquet-basic` is Open-only;
 `parquet-verifier` has Open/Query/Generate; `parquet-auditor` additionally exercises
-Metadata/Data Preview. The latter three are local-file development/conformance
-plugins and are excluded from the default product.
+Metadata/Data Preview. The latter three are local-file development plugins and
+are excluded from the default product. Their plugin-owned conformance drivers
+were removed on 2026-09-26 with the other integration tests.
 
 Normal builds check generated output and reject drift. Selection remains
 explicit in `build-configs/*.json`; adding a declaration does not expose a plugin

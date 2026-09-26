@@ -309,8 +309,8 @@ native Window propagation.
 - Selected complete-plugin and development modules/profiles, exact qualified
   Function/target/prerequisite/implementation identities and capability sets;
   strict unknown/duplicate/missing/cycle/bounds failures at the correct scope.
-- Associated SDK state/Run types, forbidden imports, bounded private decoding,
-  wrong-producer/Job/Revision negatives and plugin-owned conformance oracles.
+- Associated SDK state/Run types, forbidden imports, bounded private decoding
+  and wrong-producer/Job/Revision negatives.
 - One observable store with subscribe-before-read, revision/Stream ordering,
   coalesced resync, focus fallback and clean teardown in every main/Editor realm.
 - Every Callability/action/source combination, lazy-start request ownership,

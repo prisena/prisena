@@ -69,15 +69,21 @@ source. Missing, extra or modified source files fail. Generated `target/` and
 the standalone unit-test `Cargo.lock` are excluded; neither is source or an
 application dependency-policy override.
 
-Semantic verification runs the public `prisena-avro` fragmentation/budget
-tests, the core terminal-error handling regression, and the generated-format
-Open/Query gates under the application lock. The leaf tests exercise this
-same ReaderBuilder at all Header/Block interior sync boundaries and retain
-corruption and budget rejection checks. Cargo does not permit running this
-excluded dependency's dev-tests through the root workspace; its duplicate
-crate-local regressions have not been separately executed with another
-dependency graph. Source provenance alone is not evidence that the application
-semantic gates passed.
+Semantic verification runs the `prisena-avro` fragmentation/budget unit tests
+(`crates/prisena-avro/src/fragmented_ocf_tests.rs`, through the public
+`checked_arrow_reader_from_bufread`) and the Worker's terminal-error handling
+unit regression (`fatal_reader_error_is_forwarded_once_and_stops_polling` in
+`crates/prisena-default-worker/src/avro_source.rs`) under the application
+lock. The leaf tests exercise this same ReaderBuilder at all Header/Block
+interior sync boundaries and retain corruption and budget rejection checks.
+The Worker Avro Open/Query integration gates
+(`crates/prisena-default-worker/tests/avro_worker.rs`) were removed on
+2026-09-26 with the other Rust integration-test targets; no Worker-level Avro
+consumer gate currently runs. Cargo does not permit running this excluded
+dependency's dev-tests through the root workspace; its duplicate crate-local
+regressions have not been separately executed with another dependency graph.
+Source provenance alone is not evidence that the application semantic gates
+passed.
 
 ## Updating
 

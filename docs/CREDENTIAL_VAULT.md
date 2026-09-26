@@ -187,7 +187,10 @@ Verified on 2026-09-22:
   soft lock preserving already issued bytes.
 - The exact core modules and authority/settings contracts pass 107 tests through
   `spikes/credential-authority-gate`, including v1-v3 retirement and prepared
-  native handoff/OCC revalidation before secret staging.
+  native handoff/OCC revalidation before secret staging. The contract
+  integration tests were removed on 2026-09-26. The harness manifest still
+  names them, and the harness has not compiled since 2026-09-23 (`1a14da1f`),
+  so it is not a current gate.
 - The Tauri host passes 31 native unit/contract tests, including the actual
   SQLCipher adapter behind ConnectionAuthority and the lifecycle presentation
   lock. Host Clippy, rustfmt and the production frontend build pass.

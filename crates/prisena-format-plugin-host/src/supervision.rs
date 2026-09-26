@@ -898,8 +898,8 @@ fn spawn_worker(
 
 fn spawn_attribute_flags() -> libc::c_short {
     // CLOEXEC_DEFAULT is an Apple extension and is the shipping macOS path.
-    // Other Unix targets compile the host/runtime integration tests and rely
-    // on Rust-owned descriptors already carrying FD_CLOEXEC.
+    // Other Unix targets only build the host for workspace checks and unit
+    // tests; they rely on Rust-owned descriptors already carrying FD_CLOEXEC.
     #[cfg(target_vendor = "apple")]
     let flags = libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETPGROUP;
     #[cfg(not(target_vendor = "apple"))]

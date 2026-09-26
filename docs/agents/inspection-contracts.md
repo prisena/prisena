@@ -122,10 +122,10 @@ native command, PTY/Terminal, extension registry, or detached window.
   `AccessLease`, credential, bucket, endpoint, catalog, signer, or arbitrary
   object-key authority. Each Open freezes its complete admitted positive and
   negative closure, and every mutation or unknown read fails closed.
-- The exact digest-pinned Silo image and its bundled clients are external
-  test-only infrastructure. They may appear only in the explicit integration
-  lane and must never become a normal/build dependency, Tauri resource,
-  sidecar, application byte marker, or release input.
+- Test-only S3 services and their clients, such as the digest-pinned Silo
+  image whose integration lane was removed on 2026-09-26, must never become a
+  normal/build dependency, Tauri resource, sidecar, application byte marker, or
+  release input.
 - Ordinary Explorer activation is `focusOrOpen` for an exact canonical path and
   file stamp. Explicit fresh, fresh-to-side, and Explorer drag-to-Pane actions
   always read a new Session. Existing Tab drag remains layout-only with no read.

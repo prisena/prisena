@@ -56,8 +56,7 @@ source repository.
   record in `docs/research/` says why. Resource limits and task concurrency
   stay per plugin.
 
-  `bun run plugin-conformance` runs the real two-plugin package conformance
-  (`docs/APPLICATION_BUILD_PLAN.md`). The local P09 (#500) native WKWebView
+  The local P09 (#500) native WKWebView
   and performance matrix passed on 2026-09-26; read
   `docs/research/parquet-plugin-p09-native-acceptance-20260926.md` for exact
   receipts, raw samples and limits. No release latency budget, signing,
@@ -164,7 +163,7 @@ source repository.
   decompression and sync-validation bounds, and terminate core's reader after
   its first error. This source is distinct from the unrelated crates.io
   `arrow-avro` dependency. Source changes require the vendored verifier and the
-  focused checked-reader plus Worker Query gates.
+  `prisena-avro` checked-reader unit tests.
 - ADR-0022 originally accepted published `paimon` and `paimon-datafusion`
   `0.3`; remote Paimon now pins both to immutable community revision
   `403a2b2e9bfc4ea66cd7e633619f1460efd18bc8` (versioned `0.4.0`) for its
@@ -257,9 +256,9 @@ plugin changes also follow the SDK and native/frontend contracts named above.
   `rust-toolchain.toml`. ADR-0022 raised it from 1.88 to 1.91 for the `paimon`
   and `paimon-datafusion` crates; 1.94 is a further floor set by the mandatory
   transitive `paimon-vindex-core`, which uses aarch64 NEON f16 intrinsics that
-  were unstable through 1.91. Note that the CI gate runs x86_64, where that
-  code sits behind `#[cfg(target_arch = "aarch64")]` and never compiles — a
-  green CI run does not prove a toolchain works on Apple Silicon.
+  were unstable through 1.91. On x86_64 that code sits behind
+  `#[cfg(target_arch = "aarch64")]` and never compiles, so a green x86_64 build
+  does not prove a toolchain works on Apple Silicon.
 - Format with rustfmt and treat every Clippy warning as an error.
 - Tauri payload structs use `serde(rename_all = "camelCase")`.
 - Return contextual, actionable errors for user-controlled inputs. Do not panic
@@ -378,6 +377,13 @@ changes the canonical fixture.
 
 ## Verification matrix
 
+During rapid development the automated suite is unit-level: in-crate
+`#[cfg(test)]` modules and the Bun suite under `tests/`. Rust integration-test
+targets (`crates/*/tests/`, `src-tauri/tests/`), the plugin package conformance
+lane, the Silo lane and the GitHub Actions workflow were removed on 2026-09-26,
+and no check runs remotely. Add new coverage as unit tests unless the owner asks
+for an integration lane.
+
 | Change | Minimum verification |
 | --- | --- |
 | Documentation only | Check facts, commands, relative links, and `git diff --check` |
@@ -385,9 +391,9 @@ changes the canonical fixture.
 | Rust metadata or query code | Rust format, unit tests, and Clippy |
 | Tauri command, payload, or capability | All frontend and Rust checks plus native smoke test |
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
-| Offline Generator | Run the six Rust writer tests, Worker Job/cancellation/publication gates, frontend/native Generator checks, and offline `.app` smoke; verify ORC/Hudi Generate Functions and helper resources are absent while their Open/Query tests still pass |
+| Offline Generator | Run the Rust writer and Worker unit tests, frontend/native Generator checks, and offline `.app` smoke; verify ORC/Hudi Generate Functions and helper resources are absent while their Open/Query unit tests still pass |
 | Paimon table inspection, containment, or query code | Rust format, unit tests including the containment and adversarial-fixture cases, and Clippy; native smoke test (below) before any release claims Paimon support |
-| Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and Worker deterministic matrices, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require that format's real Silo, native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
+| Iceberg, Delta, or Hudi table inspection/query code | Format-leaf and Worker unit tests, Rust format/locked workspace tests/Clippy, strict frontend decoder and Account Grid tests, and Browser Mock; additionally require a real S3-compatible remote gate (the Silo lane was removed on 2026-09-26), native WKWebView, signing/notarization, and shipping-exclusion gates to pass before a remote or release claim |
 | Tracked fixtures under `test-data/paimon/` | Regenerate only through the reference Java Paimon/Spark pipeline in `docs/research/paimon-snapshot-correctness-verification.md`; do not hand-edit tracked Avro/ORC bytes |
 | Dependency or lockfile | Locked build/tests; review manifest and lockfile together |
 | Cross-stack behavior | All automated checks and the native workflow below |
