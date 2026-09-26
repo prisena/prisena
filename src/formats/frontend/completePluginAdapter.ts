@@ -57,7 +57,7 @@ export function bindCompleteFrontend<S, F>(definition: CompletePluginFrontend<S,
     projectPageIntrospect: definition.metadata?.projectPageIntrospect,
     defaultQuery: definition.query?.defaultQuery,
     queryCompletionFields: definition.query?.queryCompletionFields,
-    routeLabel: nav?.routeLabel ?? (() => "Overview"),
+    routeLabel: nav?.routeLabel ?? ((_route, t) => t("nav.overview")),
     projectSectionRoute: nav?.projectSectionRoute ?? (() => overviewRoute),
     projectNavigation: nav?.projectNavigation ?? (session => ({ id: "plugin-file", label: session.tab.sourceName, route: overviewRoute, children: [] })),
     projectOutline: nav?.projectOutline ?? (session => [{

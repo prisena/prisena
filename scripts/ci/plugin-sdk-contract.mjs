@@ -32,6 +32,11 @@ export function declarationClosure(declarations, entry) {
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const data = { source, definitions: new Map(), imports: new Map(), exports: new Map(), stars: [], selected: new Set(), imported: new Set(), forwarded: new Map() };
     parsed.set(path, data);
+    const define = (name, statement) => {
+      const statements = data.definitions.get(name) ?? new Set();
+      statements.add(statement);
+      data.definitions.set(name, statements);
+    };
     for (const statement of source.statements) {
       if (ts.isImportDeclaration(statement)) {
         const spec = statement.moduleSpecifier.text;
@@ -41,13 +46,17 @@ export function declarationClosure(declarations, entry) {
           if (ts.isNamespaceImport(clause.namedBindings)) data.imports.set(clause.namedBindings.name.text, { statement, spec, name: '*' });
           else for (const item of clause.namedBindings.elements) data.imports.set(item.name.text, { statement, spec, name: item.propertyName?.text ?? item.name.text });
         }
-      } else if (ts.isExportDeclaration(statement) && statement.moduleSpecifier) {
-        const spec = statement.moduleSpecifier.text;
+      } else if (ts.isExportDeclaration(statement)) {
+        const spec = statement.moduleSpecifier?.text ?? null;
         if (!statement.exportClause) data.stars.push(spec);
         else if (ts.isNamedExports(statement.exportClause)) for (const item of statement.exportClause.elements) data.exports.set(item.name.text, { spec, name: item.propertyName?.text ?? item.name.text });
+        else throw new Error(`Unsupported SDK namespace export in ${path}; use named exports`);
       } else if (ts.isVariableStatement(statement)) {
-        for (const item of statement.declarationList.declarations) if (ts.isIdentifier(item.name)) data.definitions.set(item.name.text, statement);
-      } else if (statement.name && ts.isIdentifier(statement.name)) data.definitions.set(statement.name.text, statement);
+        for (const item of statement.declarationList.declarations) if (ts.isIdentifier(item.name)) define(item.name.text, statement);
+      } else if (statement.name && ts.isIdentifier(statement.name)) define(statement.name.text, statement);
+      else if (ts.isExportAssignment(statement) || statement.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) {
+        throw new Error(`Unsupported anonymous SDK export in ${path}; use named declarations`);
+      }
     }
     return data;
   }
@@ -68,12 +77,27 @@ export function declarationClosure(declarations, entry) {
     visiting.add(key);
     const data = module(path);
     if (name === '*') {
-      for (const [symbol, statement] of data.definitions) {
-        if (statement.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword)) select(path, symbol);
+      for (const [symbol, statements] of data.definitions) {
+        if ([...statements].some(statement => statement.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword))) select(path, symbol);
       }
       for (const symbol of data.exports.keys()) select(path, symbol);
       if (data.stars.length) throw new Error(`SDK entry ${path} must explicitly name its public exports`);
       return;
+    }
+    const forwarded = data.exports.get(name);
+    let resolvedForward = false;
+    if (forwarded) {
+      data.forwarded.set(name, forwarded);
+      if (forwarded.spec !== null) {
+        const target = resolveImport(path, forwarded.spec);
+        if (target) select(target, forwarded.name);
+        resolvedForward = true;
+      } else if (forwarded.name !== name) {
+        select(path, forwarded.name);
+        resolvedForward = true;
+      }
+      // `export { Local }` retains its export statement and follows the local
+      // declaration/import below without recursively revisiting the same key.
     }
     if (data.imports.has(name)) {
       data.imported.add(name);
@@ -82,23 +106,15 @@ export function declarationClosure(declarations, entry) {
       if (target) select(target, imported.name);
       return;
     }
-    const forwarded = data.exports.get(name);
-    if (forwarded) {
-      data.forwarded.set(name, forwarded);
-      const target = resolveImport(path, forwarded.spec);
-      if (target) select(target, forwarded.name);
-      return;
-    }
-    const statement = data.definitions.get(name);
-    if (!statement) {
+    if (resolvedForward && !data.definitions.has(name)) return;
+    const definitions = data.definitions.get(name);
+    if (!definitions) {
       const spec = data.stars.find(spec => { const target = resolveImport(path, spec); return target && find(target, name); });
       if (!spec) throw new Error(`Missing exported declaration ${path}:${name}`);
       data.forwarded.set(name, { spec, name });
       select(resolveImport(path, spec), name);
       return;
     }
-    if (data.selected.has(statement)) return;
-    data.selected.add(statement);
     function visit(node) {
       if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
         const target = resolveImport(path, node.argument.literal.text);
@@ -107,7 +123,13 @@ export function declarationClosure(declarations, entry) {
       if (ts.isIdentifier(node) && (data.definitions.has(node.text) || data.imports.has(node.text))) select(path, node.text);
       ts.forEachChild(node, visit);
     }
-    visit(statement);
+    // Overloads and declaration merging share one symbol. Every declaration,
+    // and every type referenced only by an earlier declaration, is public.
+    for (const statement of definitions) {
+      if (data.selected.has(statement)) continue;
+      data.selected.add(statement);
+      visit(statement);
+    }
   }
   select(entry, '*');
   const result = {};
@@ -127,7 +149,7 @@ export function declarationClosure(declarations, entry) {
             ts.factory.updateImportClause(clause, clause.isTypeOnly, name, bindings), statement.moduleSpecifier, statement.attributes), data.source));
       } else if (data.selected.has(statement)) statements.push(printer.printNode(ts.EmitHint.Unspecified, statement, data.source));
     }
-    for (const [name, target] of data.forwarded) statements.push(`export { ${target.name}${target.name === name ? '' : ` as ${name}`} } from ${JSON.stringify(target.spec)};`);
+    for (const [name, target] of data.forwarded) statements.push(`export { ${target.name}${target.name === name ? '' : ` as ${name}`} }${target.spec === null ? '' : ` from ${JSON.stringify(target.spec)}`};`);
     if (statements.length) {
       const text = statements.join('\n');
       // Only generated artifact-binding literals are excluded. A genuine

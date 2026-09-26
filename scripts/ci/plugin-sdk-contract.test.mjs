@@ -3,7 +3,52 @@ import { test } from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicContractSnapshot, sha256 } from './plugin-sdk-contract.mjs';
+import { declarationClosure, publicContractSnapshot, sha256 } from './plugin-sdk-contract.mjs';
+
+test('public identity retains every overload and merged declaration with its dependencies', () => {
+  const entry = 'sdk.d.ts';
+  const declarations = new Map([
+    [entry, 'import type { Early } from "./early";\nexport declare function parse(value: Early): string;\nexport declare function parse(value: number): number;\nexport interface Options { first: Early; }\nexport interface Options { last: boolean; }'],
+    ['early.d.ts', 'export interface Early { kind: "first"; }'],
+  ]);
+  const original = declarationClosure(declarations, entry);
+  assert(original[entry].includes('parse(value: Early)'));
+  assert(original[entry].includes('parse(value: number)'));
+  assert(original[entry].includes('first: Early'));
+  assert(original[entry].includes('last: boolean'));
+  assert(original['early.d.ts'].includes('kind: "first"'));
+
+  const changedOverload = new Map(declarations);
+  changedOverload.set(entry, declarations.get(entry).replace('parse(value: Early): string', 'parse(value: Early): boolean'));
+  assert.notDeepEqual(declarationClosure(changedOverload, entry), original);
+  const changedMerge = new Map(declarations);
+  changedMerge.set(entry, declarations.get(entry).replace('first: Early;', 'first?: Early;'));
+  assert.notDeepEqual(declarationClosure(changedMerge, entry), original);
+  const changedDependency = new Map(declarations);
+  changedDependency.set('early.d.ts', 'export interface Early { kind: "changed"; }');
+  assert.notDeepEqual(declarationClosure(changedDependency, entry), original);
+});
+
+test('local export aliases retain their declarations and unsupported exports fail closed', () => {
+  const declarations = new Map([
+    ['sdk.d.ts', 'import type { Shape as Imported } from "./shape"; interface Local { value: Imported; } export { Local as Public, Imported };'],
+    ['shape.d.ts', 'export interface Shape { value: string; }'],
+  ]);
+  const original = declarationClosure(declarations, 'sdk.d.ts');
+  assert(original['sdk.d.ts'].includes('interface Local'));
+  assert(original['sdk.d.ts'].includes('export { Local as Public }'));
+  assert(original['sdk.d.ts'].includes('export { Imported }'));
+  declarations.set('shape.d.ts', 'export interface Shape { value: number; }');
+  assert.notDeepEqual(declarationClosure(declarations, 'sdk.d.ts'), original);
+  declarations.set('sdk.d.ts', 'import type { Shape } from "./shape"; export type { Shape } from "./shape"; export interface Port { input: Shape; }');
+  const reexport = declarationClosure(declarations, 'sdk.d.ts');
+  assert(reexport['sdk.d.ts'].includes('import type { Shape }'));
+  assert(reexport['sdk.d.ts'].includes('export { Shape } from "./shape"'));
+  for (const source of ['export default function(value: string): string;', 'export * as api from "./shape";']) {
+    declarations.set('sdk.d.ts', source);
+    assert.throws(() => declarationClosure(declarations, 'sdk.d.ts'), /Unsupported/);
+  }
+});
 
 test('public identity follows referenced declarations, not renderers, comments or build digests', () => {
   const root = mkdtempSync(join(tmpdir(), 'prisena-sdk-contract-'));

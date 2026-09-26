@@ -31,14 +31,7 @@ pub static DRIVER: Driver = Driver {
     }),
     preview: Some(Case {
         request: br#"{"scope":{"kind":"file"},"offset":0,"limit":3}"#,
-        verify: |value, rows| {
-            require(
-                value["kind"] == "rows"
-                    && value["total"] == rows
-                    && value["rows"].as_array().is_some_and(|rows| rows.len() == 3),
-                "invalid auditor Preview",
-            )
-        },
+        verify: super::parquet_preview::verify_demo_preview,
     }),
     query: Some(Case {
         request: br#"{"sql":"select count(*) as total from data"}"#,

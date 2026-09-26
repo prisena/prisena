@@ -43,7 +43,7 @@ const declaration0: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v2",
-    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functionIds": [
     "parquet.column-chunks",
@@ -82,7 +82,7 @@ const declaration1: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v2",
-    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functionIds": [
     "parquet.column-chunks",
@@ -117,7 +117,7 @@ const declaration2: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v2",
-    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functionIds": [
     "parquet.open",
@@ -145,7 +145,7 @@ const declaration3: ParquetPluginDeclaration = {
   "formatId": "parquet",
   "frontendProfile": {
     "profileId": "frontend.parquet.v2",
-    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
+    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
   },
   "functionIds": [
     "parquet.generate",

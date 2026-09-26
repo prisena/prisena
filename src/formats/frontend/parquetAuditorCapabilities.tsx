@@ -1,3 +1,5 @@
+import { useI18n } from "../../i18n";
+import { auditorText } from "../../i18n/plugins/parquet-auditor";
 import { definePluginQuery, type TypedPluginRun, type TypedRunPresentation, type TypedResultPresentation } from "./completePlugin";
 import { renderCompleteFile } from "./completePlugin";
 import { parquetAuditorMetadataDecoders } from "./parquetAuditorDecoders";
@@ -105,72 +107,96 @@ function auditorResult(run: TypedPluginRun<AuditorRunResult>): AuditorRunResult 
   return run.privateResult;
 }
 
-function resultTable(result: AuditorRunResult, scrollTop = 0,
-  onScrollTopChange?: (scrollTop: number) => void) {
+function AuditorResultTable({ result, scrollTop = 0, onScrollTopChange }: {
+  result: AuditorRunResult; scrollTop?: number; onScrollTopChange?: (scrollTop: number) => void;
+}) {
+  const { locale } = useI18n();
   const columns: VirtualColumn<readonly Cell[]>[] = result.fields.map((field, index) => ({
     key: `${index}-${field.label}`, label: <span>{field.label}<small>{field.type}</small></span>,
     accessibilityLabel: field.label, width: "180px", minWidth: 96,
-    render: (row) => String(row[index] ?? ""),
+    render: row => String(row[index] ?? ""),
   }));
-  return <VirtualTable ariaLabel="Auditor result rows" columns={columns}
+  return <VirtualTable ariaLabel={auditorText("resultRows", undefined, locale)} columns={columns}
     rows={result.cells} rowKey={(_, index) => index} height="fill"
     scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />;
 }
 
-function renderRun({ page, run, onNavigate }: TypedRunPresentation<AuditorRunResult>) {
+function AuditorRunPage({ page, run, onNavigate }: TypedRunPresentation<AuditorRunResult>) {
+  const { locale, formats } = useI18n();
   const result = auditorResult(run);
-  if (!run.offeredRunPageKeys.includes(page.key)) {
-    throw new Error("Auditor did not offer this Run page");
-  }
+  if (!run.offeredRunPageKeys.includes(page.key)) throw new Error("Auditor did not offer this Run page");
   if (page.key === "rows") return (
-    <section className="parquet-auditor-run" aria-label="Auditor Rows">
-      <h1>Captured rows</h1>
-      {resultTable(result)}
+    <section className="parquet-auditor-run" aria-label={auditorText("rowsLabel", undefined, locale)}>
+      <h1>{auditorText("rowsTitle", undefined, locale)}</h1>
+      <AuditorResultTable result={result} />
     </section>
   );
   if (page.key !== "summary") throw new Error("Auditor has no such Run page");
   return (
-    <section className="parquet-auditor-run" aria-label="Auditor Summary">
-      <h1>Verified query</h1>
+    <section className="parquet-auditor-run" aria-label={auditorText("summaryLabel", undefined, locale)}>
+      <h1>{auditorText("summaryTitle", undefined, locale)}</h1>
       <p>{run.sql}</p>
-      <p>{result.total} output rows · {result.cells.length} captured</p>
-      <p className="parquet-auditor-run__absent">
-        This auditor retains no Plan or Arrow evidence, so its Run offers only Summary and Rows.
-      </p>
+      <p>{auditorText("resultCounts", { total: formats.number(result.total), captured: formats.number(result.cells.length) }, locale)}</p>
+      <p className="parquet-auditor-run__absent">{auditorText("absentEvidence", undefined, locale)}</p>
       <button type="button" onClick={() => onNavigate({
-        root: "run", page: "plugin",
-        providerId: run.providerId, key: "rows"
-      })}>Rows</button>
+        root: "run", page: "plugin", providerId: run.providerId, key: "rows"
+      })}>{auditorText("rows", undefined, locale)}</button>
     </section>
   );
 }
 
-function renderResult({ run, sourceName, scrollTop,
-  onScrollTopChange }: TypedResultPresentation<AuditorRunResult>) {
+function AuditorResultRail({ run, sourceName }: Pick<TypedResultPresentation<AuditorRunResult>, "run" | "sourceName">) {
+  const { locale, formats } = useI18n();
   const result = auditorResult(run);
+  return <aside className="data-tool-view__context" aria-label={auditorText("resultContext", undefined, locale)}>
+    <h2>{sourceName}</h2>
+    <p>{run.runId}</p>
+    <p>{run.sql}</p>
+    <p>{run.targetBinding?.sourceRevision}</p>
+    <p>{formats.duration(run.durationMs)}</p>
+    <p>{auditorText("capturedRows", { captured: formats.number(result.cells.length), total: formats.number(result.total) }, locale)}</p>
+  </aside>;
+}
+
+function renderResult({ run, sourceName, scrollTop, onScrollTopChange }: TypedResultPresentation<AuditorRunResult>) {
   return {
-    rail: <aside className="data-tool-view__context" aria-label="Auditor result context">
-      <h2>{sourceName}</h2>
-      <p>{run.runId}</p>
-      <p>{run.sql}</p>
-      <p>{run.targetBinding?.sourceRevision}</p>
-      <p>{run.durationMs} ms</p>
-      <p>{result.cells.length} of {result.total} rows captured</p>
-    </aside>,
-    content: resultTable(result, scrollTop, onScrollTopChange),
+    rail: <AuditorResultRail run={run} sourceName={sourceName} />,
+    content: <AuditorResultTable result={auditorResult(run)} scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />,
   };
 }
 
 function AuditorOpenLoading({ message }: { message: string }) {
-  return <p role="status" className="parquet-auditor-loading">Verifying source · {message}</p>;
+  const { locale } = useI18n();
+  return <p role="status" className="parquet-auditor-loading">{auditorText("opening", { message }, locale)}</p>;
 }
 
 function AuditorQueryLoading() {
-  return <p role="status" className="parquet-auditor-loading">Running auditor query…</p>;
+  const { locale } = useI18n();
+  return <p role="status" className="parquet-auditor-loading">{auditorText("querying", undefined, locale)}</p>;
 }
 
 function AuditorGenerationLoading() {
-  return <p role="status" className="parquet-auditor-loading">Generating auditor Parquet…</p>;
+  const { locale } = useI18n();
+  return <p role="status" className="parquet-auditor-loading">{auditorText("generating", undefined, locale)}</p>;
+}
+
+function AuditorPreviewLoading() {
+  const { locale } = useI18n();
+  return <p role="status">{auditorText("previewLoading", undefined, locale)}</p>;
+}
+
+function AuditorPreview({ state, height }: Parameters<NonNullable<ParquetPluginCapabilities["dataPreview"]>["render"]>[0]) {
+  const { locale } = useI18n();
+  if (state.loading) return <AuditorPreviewLoading />;
+  if (state.error) return <p role="alert">{state.error}</p>;
+  const data = state.data;
+  if (!data || data.kind !== "rows") return <p>{auditorText("previewUnavailable", undefined, locale)}</p>;
+  const columns: VirtualColumn<(typeof data.rows)[number]>[] = data.columns.map((column, index) => ({
+    key: String(index), label: column.name, accessibilityLabel: column.name, width: "180px", minWidth: 96,
+    render: row => String(row[index] ?? ""),
+  }));
+  return <VirtualTable ariaLabel={auditorText("previewRows", undefined, locale)} columns={columns} rows={data.rows}
+    rowKey={(_, index) => index} height={height ?? "fill"} />;
 }
 
 export const parquetAuditorCapabilities = Object.freeze({
@@ -186,35 +212,24 @@ export const parquetAuditorCapabilities = Object.freeze({
   },
   dataPreview: {
     decode: normalizeParquetPreview,
-    renderLoading: () => <p role="status">Reading auditor Preview…</p>,
-    render: ({ state, height }) => {
-      if (state.loading) return <p role="status">Reading auditor Preview…</p>;
-      if (state.error) return <p role="alert">{state.error}</p>;
-      const data = state.data;
-      if (!data || data.kind !== "rows") return <p>Preview unavailable</p>;
-      const columns: VirtualColumn<(typeof data.rows)[number]>[] = data.columns.map((column, index) => ({
-        key: String(index), label: column.name, accessibilityLabel: column.name, width: "180px", minWidth: 96,
-        render: row => String(row[index] ?? ""),
-      }));
-      return <VirtualTable ariaLabel="Auditor Preview rows" columns={columns} rows={data.rows}
-        rowKey={(_, index) => index} height={height ?? "fill"} />;
-    },
+    renderLoading: AuditorPreviewLoading,
+    render: AuditorPreview,
   },
   query: /* @__PURE__ */ definePluginQuery({
     read: readAuditorResult,
     pages: [
       {
         key: "summary", label: (labels) => labels.runSummary,
-        labelInQuickAccess: () => "Auditor summary"
+        labelInQuickAccess: () => auditorText("summaryRoute")
       },
       {
-        key: "rows", label: () => "Rows", labelInQuickAccess: () => "Auditor rows",
+        key: "rows", label: () => auditorText("rows"), labelInQuickAccess: () => auditorText("rowsRoute"),
         heightMode: "fill" as const
       },
     ],
     offeredPages: () => ["summary", "rows"],
     decode: decodeQuery,
-    render: renderRun,
+    render: input => <AuditorRunPage {...input} />,
     renderResult,
     evidenceRows: (run, t) => [{
       term: t("evidence.outputRows"),

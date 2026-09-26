@@ -55,6 +55,11 @@ I/O or global registration. Omitting the annotation can retain an unselected
 module through a barrel export; the selected-bundle gate tests actual removal.
 Do not annotate arbitrary effectful plugin code as pure.
 
+Static UI copy belongs in typed i18n catalogs. A plugin-only catalog may live at
+`src/i18n/plugins/<plugin-id>.ts`; its producer imports it directly, and the import
+and selected-bundle gates reject foreign ownership or inclusion when unselected.
+Use the existing formatters for counts/durations and leave source values verbatim.
+
 ## Optional behavior and private types
 
 `defineCompleteFrontend<SessionState, FileState>` associates create/transition
@@ -112,6 +117,10 @@ There are three separate identities:
    Default renderer bodies and comments do not participate. Generated startup
    artifact-digest literals are normalized to avoid a self-hash; genuine public
    literal types remain part of the contract.
+   All overloads and merged declarations of a selected symbol participate,
+   including dependencies referenced only by an earlier declaration. Local
+   export aliases are followed. Unsupported anonymous/default-assignment and
+   namespace-export forms fail authoring explicitly instead of being omitted.
 2. Plugin-private wire profiles: each contribution owns `wire-contract.json`.
    Canonical request/result schemas and semantic revisions produce its versioned
    `.schema2` profile IDs/digests. Other plugins' private schemas do not participate.
@@ -156,6 +165,10 @@ Generate readback uses an installed DuckDB CLI; set
 `PRISENA_PLUGIN_TEST_DUCKDB` when it is not named `duckdb` on PATH. It reads only
 test-owned local outputs and starts with an empty CLI initialization file.
 It verifies REGION schema access, row count, keys and names independently.
+The full and auditor Preview drivers additionally opt into the test-only demo
+oracle under `plugins/test-support/`: it verifies the first three rows' column
+order, scalar types, row width and deterministic values/nulls. Placeholder rows
+or a correct count with incorrect contents must fail.
 
 For an uncommitted candidate, run insertion/removal against the working tree:
 

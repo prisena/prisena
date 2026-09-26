@@ -14,6 +14,9 @@ mod verifier;
 #[path = "../../../../plugins/formats/parquet-auditor/tests/conformance.rs"]
 mod auditor;
 
+#[path = "../../../../plugins/test-support/parquet-preview.rs"]
+mod parquet_preview;
+
 pub type Check = Result<(), String>;
 
 #[derive(Clone, Copy)]
@@ -311,6 +314,37 @@ mod tests {
                 .is_err()
         );
         assert!(driver("unregistered-plugin").is_err());
+    }
+
+    #[test]
+    fn preview_oracles_reject_placeholder_rows_wrong_columns_types_and_values() {
+        for driver in [&parquet::DRIVER, &auditor::DRIVER] {
+            let verify = driver.preview.unwrap().verify;
+            let valid = parquet_preview::demo_preview_fixture();
+            verify(&valid, 6000).unwrap();
+            assert!(
+                verify(
+                    &json!({"kind":"rows","total":6000,"rows":[null,null,null]}),
+                    6000
+                )
+                .is_err()
+            );
+            let mut wrong = valid.clone();
+            wrong["rows"][0][0] = json!("999");
+            assert!(verify(&wrong, 6000).is_err());
+            wrong = valid.clone();
+            wrong["columns"][0]["name"] = json!("foreign_column");
+            assert!(verify(&wrong, 6000).is_err());
+            wrong = valid.clone();
+            wrong["columns"][0]["type"] = json!("Utf8");
+            assert!(verify(&wrong, 6000).is_err());
+            wrong = valid.clone();
+            wrong["rows"][0] = json!([]);
+            assert!(verify(&wrong, 6000).is_err());
+            wrong = valid;
+            wrong["rows"][0][3] = json!("0");
+            assert!(verify(&wrong, 6000).is_err());
+        }
     }
 
     #[test]

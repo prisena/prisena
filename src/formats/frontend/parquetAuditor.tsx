@@ -1,3 +1,6 @@
+import { useI18n } from "../../i18n";
+import { auditorText } from "../../i18n/plugins/parquet-auditor";
+import type { FormatFilePresentationInput } from "./types";
 import { defineCompleteFrontend } from "./completePlugin";
 import { reduceAuditorPreview, type AuditorPreviewAction } from "./parquetAuditorPreviewState";
 import type { FileTabRoute, InspectionPreviewState } from "../../types";
@@ -44,6 +47,30 @@ function fileState(value: unknown): AuditorFileState {
   return value as AuditorFileState;
 }
 
+function AuditorFilePage({ session, route, onNavigate }: FormatFilePresentationInput) {
+  const { t, locale, formats } = useI18n();
+  const page = auditorFileRoute(route);
+  return (
+    <section className="parquet-auditor-file" aria-label={auditorText("fileLabel", undefined, locale)}>
+      <h1>{auditorText(page === "overview" ? "sourceTitle" : "verification", undefined, locale)}</h1>
+      <p>{session.tab.sourceName}</p>
+      <p>{session.tab.sourceRevision}</p>
+      {session.data.targetKind === "parquetFile" && session.data.overview && <>
+        <p>{auditorText("shape", { rows: formats.number(session.data.overview.rowCount), columns: formats.number(session.data.overview.leafColumnCount) }, locale)}</p>
+        <p>{auditorText("schemaFields", { captured: formats.number(Math.min(50, session.data.overview.schema.length)), total: formats.number(session.data.overview.schema.length) }, locale)}</p>
+        <ul aria-label={auditorText("schemaLabel", undefined, locale)} style={{ overflowWrap: "anywhere" }}>{session.data.overview.schema.slice(0, 50).map(field => <li key={field.name}>{field.name}</li>)}</ul>
+      </>}
+      <button type="button" disabled={page !== "overview"}
+        title={page === "overview" ? undefined : auditorText("previewFromOverview", undefined, locale)}
+        onClick={() => void session.actions.loadPreview({ kind: "file" }, 0)}>{t("preview.action")}</button>
+      <button type="button" onClick={() => onNavigate(page === "overview" ? verificationRoute : overviewRoute)}>
+        {page === "overview" ? auditorText("verification", undefined, locale) : t("nav.overview")}
+      </button>
+      <button type="button" onClick={() => onNavigate({ root: "query" })}>{t("nav.query")}</button>
+    </section>
+  );
+}
+
 /** A small, independent File model; no default Parquet module or private state is reused. */
 export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
   sessionState: Object.freeze({
@@ -64,29 +91,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
   }),
   file: {
     view: {
-      kind: "parquet", render({ session, route, onNavigate }) {
-        const page = auditorFileRoute(route);
-        return (
-          <section className="parquet-auditor-file" aria-label="Parquet auditor">
-            <h1>{page === "overview" ? "Verified Parquet source" : "Open verification"}</h1>
-            <p>{session.tab.sourceName}</p>
-            <p>{session.tab.sourceRevision}</p>
-            {session.data.targetKind === "parquetFile" && session.data.overview && <>
-              <p>{session.data.overview.rowCount} rows · {session.data.overview.leafColumnCount} columns</p>
-              <p>Top-level schema fields: {Math.min(50, session.data.overview.schema.length)} of {session.data.overview.schema.length}</p>
-              <ul aria-label="Auditor schema" style={{ overflowWrap: "anywhere" }}>{session.data.overview.schema.slice(0, 50).map(field => <li key={field.name}>{field.name}</li>)}</ul>
-            </>}
-            <button type="button" disabled={page !== "overview"}
-              title={page === "overview" ? undefined : "Open Overview to preview data"}
-              onClick={() => void session.actions.loadPreview({ kind: "file" }, 0)}>Preview data</button>
-            <button type="button" onClick={() => onNavigate(page === "overview"
-              ? verificationRoute : overviewRoute)}>
-              {page === "overview" ? "Open verification" : "Overview"}
-            </button>
-            <button type="button" onClick={() => onNavigate({ root: "query" })}>Query</button>
-          </section>
-        );
-      }
+      kind: "parquet", render: input => <AuditorFilePage {...input} />
     },
     projectRoute(route, capabilities) {
       auditorFileRoute(route);
@@ -95,7 +100,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
     acceptPrivateFileRoute: (key) => key === PARQUET_AUDITOR_FILE_KEY,
     navigation: {
       routeLabel(route) {
-        return auditorFileRoute(route) === "overview" ? "Verified source" : "Open verification";
+        return auditorText(auditorFileRoute(route) === "overview" ? "sourceRoute" : "verification");
       },
       projectSectionRoute(_session, _route, section) {
         return section === "query" ? { root: "query" } : overviewRoute;
@@ -112,7 +117,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
       projectOutline(session, labels) {
         const routes = [
           { id: "auditor-file", label: labels.fileOverview, route: overviewRoute },
-          { id: "auditor-verification", label: "Open verification", route: verificationRoute },
+          { id: "auditor-verification", label: auditorText("verification"), route: verificationRoute },
           { id: "auditor-query", label: labels.query, route: { root: "query" } as InspectionRoute },
         ];
         return routes.map(({ id, label, route }) => ({
@@ -129,7 +134,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
           && session.route.file.kind === "parquetFile"
           && session.route.file.page.page === "plugin"
           ? [...items, {
-            key: "auditor-verification", label: "Open verification",
+            key: "auditor-verification", label: auditorText("verification"),
             tone: "file" as const
           }]
           : [...items];

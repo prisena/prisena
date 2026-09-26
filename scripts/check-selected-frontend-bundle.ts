@@ -196,6 +196,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   }
 
   const plugins = profile.plugins ?? (profile.format === "parquet" ? ["parquet"] : []);
+  for (const [source, bytes] of rendered) {
+    const catalogOwner = source.match(/^src\/i18n\/plugins\/([^/.]+)(?:\/|\.)/)?.[1];
+    if (catalogOwner && bytes > 0) assert(plugins.includes(catalogOwner),
+      `${profile.name}: unselected plugin message catalog was rendered: ${source}`);
+  }
   const requiredSources = profile.format === "parquet"
     ? [
         ...(plugins.includes("parquet")
@@ -204,7 +209,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
           ? ["src/formats/frontend/parquetBasic.ts",
             "src/components/parquet-basic/ParquetBasicOpenLoadingStatus.tsx"] : []),
         ...(plugins.includes("parquet-auditor")
-          ? ["src/formats/frontend/parquetAuditor.tsx"] : []),
+          ? ["src/formats/frontend/parquetAuditor.tsx", "src/i18n/plugins/parquet-auditor.ts"] : []),
         ...(plugins.includes("parquet-verifier")
           ? ["src/formats/frontend/parquetVerifier.tsx"] : []),
         ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
