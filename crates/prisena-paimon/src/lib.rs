@@ -24,6 +24,8 @@
 //! resolves inside the root, and is read without complaint. The gate below is
 //! what refuses it.
 
+#[cfg(test)]
+mod adversarial_tests;
 mod current_revision;
 mod preview;
 mod quick_look;

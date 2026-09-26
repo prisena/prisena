@@ -213,7 +213,7 @@ change-specific checks.
 - [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — frontend
   and native plugin ownership, capabilities, lifetime and remaining format scope.
 - [Plugin SDK](docs/FORMAT_PLUGIN_SDK.md) — authoring, contract identities,
-  generated registration and conformance.
+  generated registration and checks.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation and development
   writer contracts.

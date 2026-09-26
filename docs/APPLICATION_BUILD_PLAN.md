@@ -68,45 +68,15 @@ only into its own package. Plugin-neutral Worker glue lives in
 
 The default product selection remains unchanged.
 
-The explicit conformance lane checks the private frontend interface and native
-Parquet Worker, then runs A+Open-only, A+verifier and A+auditor packages, rehashing
-each prepared tree before starting its test-owned Workers:
-
-```sh
-bun run plugin-conformance
-```
-
-The command selects `macos-aarch64` or `macos-x86_64` from the current Mac. The
-same package conformance runs for any second plugin B. Its expectations follow
-the capabilities B's own package advertises.
-Each contribution supplies a driver under `plugins/formats/<id>/tests/` with
-private request/result oracles. A declared capability without an executable
-oracle fails. Canonical wire-schema tests reject foreign profiles/fields;
-generated REGION files are read independently using DuckDB, in addition to
-being reopened by their producer. No private-schema switch lives in the shared
-process/lifetime matrix.
-
-- **Isolation:** it opens the tracked 6,000-row fixture under distinct Window
-  owners and observes different PIDs and process groups.
-- **Refusals:** B cannot query A's Session. A Query-less B accepts no Query.
-- **Deterministic concurrency:** when B declares test controls, a held B Query is
-  observed running while A completes a full Query. The exact cancel ends only
-  that Job. The injected failure fails only its own Job, and both Sessions keep
-  serving.
-- **Generation:** A generates a new Parquet output in a test-owned temporary
-  tree. B opens it, and a Query-capable B also queries its five rows. A B that
-  declares Generate separately generates, opens and queries its own output.
-- **Crash and recovery:** the test kills its own A process, confirms B still
-  serves, and retries A without replay. It then kills B and confirms A's new
-  epoch serves, B's lost Session serves no Query, and B restarts only through
-  an explicit retry and Open. Every process is reaped.
-
-It does not substitute for WKWebView interaction, performance or release
-acceptance.
-The final prepared profile selects the full Parquet reader with Preview but no
-public Query or Generate; its operation catalog and replacement of unselected
-packages are checked. Together with the Open-only, verifier and full profiles,
-these are representative real packages for the 16 capability declarations.
+The real two-plugin package conformance lane (`bun run plugin-conformance`),
+its plugin-owned drivers under `plugins/formats/<id>/tests/` and the Preview
+package check were removed on 2026-09-26 with the other integration tests. The
+[SDK](research/parquet-plugin-sdk-acceptance-20260926.md) and
+[P09](research/parquet-plugin-p09-native-acceptance-20260926.md) reports keep
+its last isolation, refusal, concurrency, generation and crash/recovery results
+for their own candidates. `prisena:verify` still rehashes and re-admits a
+prepared tree, but no command now starts test-owned Workers against it; those
+behaviors need a native check when they change.
 
 The default product is local Parquet. Other formats require an explicit
 development configuration and retain their named adapters. Normal browser and

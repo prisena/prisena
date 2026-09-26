@@ -108,21 +108,14 @@ pub(crate) fn trace_tear_off(line: impl FnOnce() -> String) {
     }
 }
 
-// The three items below report a *Window* event rather than a drag-source
-// callback, so the two drag harnesses that include this file reach none of
-// them. They are allowed to be dead there and nowhere else, which is how the
-// drag hooks themselves stay covered by those harnesses.
-
 /// How often at most one Window's movement is reported. AppKit delivers a
 /// `Moved` event for every step of a drag, so a single gesture would otherwise
 /// fill the terminal the trace is being read in.
-#[cfg_attr(test, allow(dead_code))]
 #[cfg(debug_assertions)]
 const MOVED_TRACE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// When each Window last had a movement line printed. Keyed by native label, so
 /// two Windows moved in turn each report; debug-only, like the trace itself.
-#[cfg_attr(test, allow(dead_code))]
 #[cfg(debug_assertions)]
 static TRACED_MOVES: std::sync::LazyLock<
     std::sync::Mutex<std::collections::BTreeMap<String, std::time::Instant>>,
@@ -133,7 +126,6 @@ static TRACED_MOVES: std::sync::LazyLock<
 /// the child the Workspace window's fused chrome and the one permission its
 /// drag region invokes; this is how a bundle started from a terminal shows
 /// whether that gesture reaches AppKit at all.
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn trace_editor_window_moved(label: &str, position: tauri::PhysicalPosition<i32>) {
     #[cfg(not(debug_assertions))]
     let _ = (label, position);
@@ -420,9 +412,8 @@ pub(crate) fn advertises_content(advertised: Vec<String>, content: &[&str]) -> b
 /// declares `selector` itself instead of inheriting it — the runtime answers an
 /// inherited lookup with the very same `Method`, so the two differ exactly
 /// where an implementation is declared. Whatever is executing this code is that
-/// deepest declaration, so the walk finds the class this module installed on:
-/// under a runtime subclass, which KVO mints, as well as in the dispatch
-/// harness, whose own installed class has a recorder for a superclass.
+/// deepest declaration, so the walk finds the class this module installed on,
+/// even under a runtime subclass, which KVO mints.
 fn forwarding_superclass(this: &AnyObject, selector: Sel) -> Option<&AnyClass> {
     let mut class = this.class();
     loop {
@@ -548,9 +539,6 @@ pub(crate) fn install<R: Runtime>(window: &WebviewWindow<R>) {
     });
 }
 
-// Everything this module tests lives inside the test function: the two drag
-// harnesses include this file with `cfg(test)` set but without a test harness,
-// which strips `#[test]` items and would leave anything beside them unused.
 #[cfg(test)]
 mod tests {
     /// S1's rule, read without a session, a pasteboard or a gesture.

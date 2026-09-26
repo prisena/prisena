@@ -14,7 +14,7 @@ under `testdata/table_metadata/`:
 | `metadata-only/v3.metadata.json` | `TableMetadataV3ValidMinimal.json` | `a510ff586277b298514e313cbfc29c6f558b542892b95d21c1ca522ecd2b46b7` | Retains the v3 admission fields while reducing schema, partition, and sort-order detail |
 
 The deterministic Rust generator creates the exact `native-v2` table used by
-the native and Silo smoke (Snapshot 41, rows 1/2/3). The independent Apache
+the native smoke (Snapshot 41, rows 1/2/3). The independent Apache
 Iceberg Java 1.6.1 observer additionally generates complete v1 and v2 tables
 with metadata JSON, manifest lists, Manifests, Parquet data, and v2
 position/equality deletes. Materialize and independently verify all three with:

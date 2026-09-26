@@ -190,8 +190,8 @@ pub struct WorkerPackageDeclarationV1 {
 }
 
 /// Catalog for the non-shipping lifecycle worker used before the first format
-/// cutover. Keeping this one description in the contract crate lets the build
-/// preparer and the test executable prove that the staged bytes match without
+/// cutover. Keeping this one description in the contract crate lets the
+/// build-staging, host, runtime and shell unit tests share one fixture without
 /// adding worker-runtime code to the application host graph.
 #[doc(hidden)]
 pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
@@ -311,8 +311,8 @@ fn lifecycle_query_implementation_v1() -> QueryImplementationDeclarationV1 {
     }
 }
 
-/// A second non-shipping catalog lets supervisor tests run two independent
-/// live process groups without manufacturing duplicate Function ownership.
+/// A second non-shipping catalog lets Host unit tests route two independent
+/// providers without manufacturing duplicate Function ownership.
 #[doc(hidden)]
 pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
     let mut catalog = lifecycle_test_operation_catalog_v1(platform);

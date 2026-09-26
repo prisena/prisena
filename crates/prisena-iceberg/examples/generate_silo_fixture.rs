@@ -1,9 +1,10 @@
-//! Generate the deterministic, all-Parquet Iceberg v2 fixture used only by the
-//! opt-in Silo black-box controller.
+//! Generate the deterministic, all-Parquet Iceberg v2 fixture that
+//! `test-data/materialize-table-fixtures.sh` materializes for native local QA.
+//! The opt-in Silo controller that also used it was removed on 2026-09-26.
 //!
-//! The controller supplies both a temporary output directory and the exact
-//! `s3://bucket/prefix/table` location that it will provision. A matching
-//! `file://<output-directory>` location is admitted only for native local QA.
+//! The caller supplies both an output directory and the table location: a
+//! matching `file://<output-directory>`, or the exact `s3://bucket/prefix/table`
+//! location that a remote test would provision.
 //! This example is not a runtime helper, catalog adapter, Tauri resource, or
 //! release input.
 

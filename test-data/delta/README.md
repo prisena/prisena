@@ -1,8 +1,8 @@
 # Delta test-data provenance
 
 This directory is the single repository-owned Delta fixture root. Leaf, core,
-spike, JVM-oracle, Silo, and manual native checks reference these tables rather
-than keeping private copies elsewhere.
+spike, JVM-oracle and manual native checks reference these tables rather than
+keeping private copies elsewhere.
 
 The bounded `table-with-dv-small`, `table_with_column_mapping`,
 `simple_table_with_checkpoint`, `simple_table_with_cdc`, and

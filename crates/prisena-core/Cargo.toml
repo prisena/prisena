@@ -31,8 +31,6 @@ zeroize = "1.9"
 
 [dev-dependencies]
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
-paimon = { workspace = true }
-parquet = { workspace = true, features = ["arrow"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "net"] }
 

@@ -2582,10 +2582,6 @@ mod tests {
                     launch_nonce: "c".repeat(64),
                     process_epoch: "epoch-1".into(),
                     connection_epoch: 1,
-                    submit_reply_delay: None,
-                    cancel_reply_delay: None,
-                    revoke_reply_delay: None,
-                    revoke_reply_nonce_override: None,
                 },
             )
             .unwrap();

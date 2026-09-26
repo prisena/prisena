@@ -1,8 +1,10 @@
 # Application Icon Specification
 
-**Status: implemented 2026-08-21.** The tracked Icon Composer document under
-`src-tauri/AppIcon.icon/` is the design source and the executable acceptance
-gate lives in `tests/app-icon-generation.test.ts`.
+**Status: implemented 2026-08-21; front plate recalibrated 2026-09-26 for the
+Xcode 27 rendition engine (see [Accepted weakness](#accepted-weakness)).** The
+tracked Icon Composer document under `src-tauri/AppIcon.icon/` is the design
+source and the executable acceptance gate lives in
+`tests/app-icon-generation.test.ts`.
 
 This replaces the beam-and-panes mark. [ADR-0058](decisions/0058-replace-the-beam-mark-with-a-fanned-glass-stack.md)
 records why, and the platform contract it inherits unchanged from
@@ -68,7 +70,7 @@ everything above it, silently and with no diagnostic.
 
 | # | Group | Material |
 | --- | --- | --- |
-| 1 | `plate 3` | glass, translucency 0.62 |
+| 1 | `plate 3` | glass, translucency 0.52 |
 | 2 | `plate 2` | glass, translucency 0.72 |
 | 3 | `plate 1` | glass, translucency 0.62 |
 | 4 | `ground` | no material |
@@ -86,8 +88,10 @@ Each is set for the job that plate does. Plate 1 sits on bare ground, and above
 about 0.7 the system's translucency ramp fades its lower half to near the ground
 colour and the blue stops existing below the midline. Plate 3 sits on plate 2,
 and it is the front plate: at 0.82 it was so transparent that its own outline
-measured 0.06 against a 0.10 requirement. Plate 2 can afford more because it has
-plate 1 beneath it to tint.
+measured 0.06 against a 0.10 requirement, and under the Xcode 27 rendition
+engine 0.62 failed the same way. It is now 0.52, together with a darker Default
+fill: 0.52 alone still measures 0.092 (see Accepted weakness). Plate 2 can
+afford more because it has plate 1 beneath it to tint.
 
 That system translucency ramp is worth stating outright, because it makes
 measurements taken near the top of a plate misleading: it fades a layer toward
@@ -114,7 +118,7 @@ Colours are hardcoded in the layer SVGs.
 | Ground | `#DCE5EE` | `#060B14` |
 | Plate 1 | `#2A50D8` | `#1B3690` |
 | Plate 2 | `#3FCFE4` | `#16A0D8` |
-| Plate 3 | `#21A79A` | `#0C7B74` |
+| Plate 3 | `#1D968A` | `#0C7B74` |
 
 **The plates form a luminance ladder, and that is the load-bearing property.**
 Tinted and clear renditions are derived from luminance alone, so hue does no work
@@ -123,12 +127,18 @@ ladder runs plate 1 → plate 3 → plate 2:
 
 | | Plate 1 | Plate 3 | Plate 2 |
 | --- | --- | --- | --- |
-| Default | 0.112 | 0.303 | 0.513 |
+| Default | 0.112 | 0.239 | 0.513 |
 | Dark | 0.049 | 0.155 | 0.303 |
 
 An earlier palette put plates 2 and 3 within **0.006** of each other in dark. It
 looked correct in Default and Dark and lost the front plate in all four derived
 renditions. The gate asserts each step at ≥ 0.08.
+
+Only the **Default** artwork feeds the four derived renditions: changing a Dark
+fill moves the Dark rendition and nothing else, as measured with Xcode 27's
+`ictool`. Plate 3's Default fill therefore carries the front-plate outline in
+every Clear and Tinted rendition, and was darkened from `#21A79A` (0.303) to
+`#1D968A` (0.239) on 2026-09-26 for that reason. Its Dark fill was left alone.
 
 ## Source and build
 
@@ -179,7 +189,7 @@ a deliberate regression and confirmed to fail it.
    2 and 3 are measured against the plate they cross, because that is the only
    place their outline exists.
 7. **Default versus Dark** mean-luminance separation ≥ 3%. This design measures
-   0.86.
+   0.85.
 
 Where a threshold here and the test disagree, **the test is authoritative** —
 it is the executable copy.
@@ -206,24 +216,70 @@ what it has is outline, not area.
 
 ## Accepted weakness
 
-**ClearLight's front-plate outline is the tightest cell in the gate**, measuring
-0.11 against a 0.10 threshold at 256px and 0.13 at 32px.
+**The front-plate outline in the derived light renditions is the tightest cell in
+the gate.** ClearLight is a low-contrast rendition by construction, and the front
+plate is the one with the least exclusive area and the smallest tilt difference
+from its neighbour. Every other outline has a wide margin.
 
-ClearLight is a low-contrast rendition by construction, and the front plate is
-the one with the least exclusive area and the smallest tilt difference from its
-neighbour. Lowering plate 3's translucency further widens it — 0.52 measures 0.14
-— at the cost of the front plate transmitting less, which is the property that
-makes the mark read as glass at all. 0.62 was chosen as the point where the
-outline clears the threshold and transmission is still visible.
+### Xcode 27 recalibration (2026-09-26)
 
-Anyone revisiting this should know the exchange rate rather than rediscover it:
+The artwork was unchanged from 2026-08-21 to 2026-09-25. With Xcode 27.0
+(27A266a, Icon Composer 27.0 build 129) on macOS 27.0, the same document measured
+0.070 for ClearLight's front-plate outline at 256px, and the front-plate outline
+also fell below 0.10 in ClearLight 32px (0.057), TintedLight (0.085, 0.068) and
+TintedDark (0.093, 0.088). Default, Dark and every plate 1 and plate 2 outline
+were unaffected. The derived-rendition engine changed, not the source.
+
+Two levers move that cell. Lowering plate 3's translucency alone needs about
+0.40 to clear 0.12 at 32px, and roughly halves how much of plate 1 shows through
+the front plate, which is the property that makes the mark read as glass.
+Darkening plate 3's Default fill alone runs into the luminance ladder's 0.08
+floor before it gets a margin. Together, the Default fill `#1D968A` and
+translucency 0.52 give the front-plate outline 0.139 at worst, keep the plate 1
+→ plate 3 ladder step at 0.127, and keep the Default appearance's plate 1
+transmission through the front plate where it was (Weber 0.244 between the
+plates 1+2+3 and plates 2+3 sample points, previously 0.250).
+
+Every outline under Xcode 27, Weber separation, front plate first:
+
+| Rendition | Plate 3, 256px | Plate 3, 32px | Plate 2, 256 / 32 | Plate 1, 256 / 32 |
+| --- | --- | --- | --- | --- |
+| Default | 0.352 | 0.341 | 0.748 / 0.736 | 0.841 / 0.839 |
+| Dark | 0.572 | 0.570 | 0.843 / 0.838 | 0.930 / 0.902 |
+| ClearLight | **0.153** | **0.139** | 0.387 / 0.368 | 0.527 / 0.521 |
+| ClearDark | 0.272 | 0.246 | 0.635 / 0.608 | 0.773 / 0.761 |
+| TintedLight | 0.185 | 0.168 | 0.452 / 0.431 | 0.600 / 0.593 |
+| TintedDark | 0.208 | 0.205 | 0.509 / 0.505 | 0.662 / 0.680 |
+
+Exchange rate of the worst front-plate outline, Xcode 27, over both sizes:
+
+| Plate 3 Default fill | Translucency | Worst outline |
+| --- | --- | --- |
+| `#21A79A` | 0.62 | 0.057 |
+| `#21A79A` | 0.52 | 0.092 |
+| `#21A79A` | 0.42 | 0.123 |
+| `#21A79A` | 0.32 | 0.150 |
+| `#1D968A` | 0.62 | 0.097 |
+| **`#1D968A`** | **0.52** | **0.139** |
+| `#1B9085` | 0.57 | 0.132 |
+
+### Original calibration (Xcode 26.4, Icon Composer 1.4)
+
+Recorded for history. With the original fill `#21A79A`, ClearLight's front
+plate measured 0.11 at 256px and 0.13 at 32px at translucency 0.62, which was
+chosen as the point where the outline cleared the threshold and transmission was
+still visible:
 
 | Plate 3 translucency | Worst outline, 256px | Worst outline, 32px |
 | --- | --- | --- |
 | 0.82 | 0.06 | 0.09 |
 | 0.72 | 0.09 | 0.11 |
-| **0.62** | **0.11** | **0.13** |
+| 0.62 | 0.11 | 0.13 |
 | 0.52 | 0.14 | 0.15 |
+
+A future toolchain can move these numbers again without any source change. When
+the outline gate fails with unchanged artwork, re-measure every cell before
+choosing a lever, and prefer one that preserves transmission.
 
 ## Deliberately not
 

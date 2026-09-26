@@ -40,7 +40,7 @@ from passing full-workspace tests or from another plugin's Parquet pass.
 | Gate | Current boundary |
 | --- | --- |
 | Complete repeated native layout matrix | Not accepted by the SDK work. Representative light/dark, reduced-motion, narrow-window and keyboard cases passed; the full required-size/four-alignment/pointer/title-drag/fullscreen matrix must be recorded when claiming that broader result. |
-| Remote candidate/release | Not accepted by SDK/P09 local results. The P09 GitHub Silo job did not start because of the account billing/spending limit; SDK did not rerun remote Silo/release. Earlier real-Silo passes remain bound to their older candidates. |
+| Remote candidate/release | Not accepted by SDK/P09 local results. The P09 GitHub Silo job did not start because of the account billing/spending limit; SDK did not rerun remote Silo/release. Earlier real-Silo passes remain bound to their older candidates. The Silo lane and its workflow were removed on 2026-09-26, so a remote claim first needs a real S3-compatible gate again. |
 | Distribution signing, notarization and final delivered-artifact audit | No completed distribution acceptance follows from the local unsigned/ad-hoc builds. Preserve separate signature, notarization, shipping-exclusion and exact-byte verification gates. |
 | x86_64 native UI | Not exercised by the SDK arm64 native matrix. Passing the engine-free Host graph on both macOS targets is dependency evidence, not x86_64 execution. |
 | Unknown-format extension and development-format complete composition | Pending. Parquet insertion/removal and selected-bundle checks do not prove arbitrary-format extension or the other formats' complete native ownership migration. |
@@ -70,8 +70,9 @@ Keep these evidence classes distinct:
   working native picker, Worker or WebView.
 - Browser Mock is labelled, source-free presentation evidence. It cannot prove
   native authority, AppKit sheets, process failure/reaping or remote reads.
-- Real-package conformance exercises native Worker/RPC semantics. WKWebView
-  rendering and macOS pointer/Window behavior require native interaction too.
+- Real-package conformance, recorded in the dated reports above, exercised
+  native Worker/RPC semantics; that lane was removed on 2026-09-26. WKWebView
+  rendering and macOS pointer/Window behavior require native interaction.
 - Native functional observations establish only the tested workflow. Independent
   readback verifies generated values; producer reopen alone is not an oracle.
 - Measurements name their clock, tracing state, sample count and role-labelled
@@ -97,8 +98,10 @@ From the repository root, the broad local gate is:
 The current script checks the pinned Bun version, builds TypeScript/frontend,
 runs frontend tests, checks rustfmt, runs locked Rust workspace tests and
 warnings-denied Clippy, generates a disposable Parquet fixture, then checks the
-diff. It does not open a GUI, run every opt-in native integration lane, perform
-Silo acceptance or verify a signed distribution.
+diff. It does not open a GUI, perform real S3-compatible acceptance or verify a
+signed distribution. The Rust workspace tests are unit tests: integration-test
+targets, the package conformance lane and the Silo lane were removed on
+2026-09-26.
 
 For plugin composition or SDK changes, include the relevant dedicated gates:
 
@@ -107,22 +110,20 @@ bun run format-plugins:check
 bun run plugin-imports:check
 bun run frontend-selection:check
 bun run format-host:check
-bun run plugin-conformance
 ```
 
-Follow the [SDK guide](FORMAT_PLUGIN_SDK.md#conformance-and-exclusion) for
-plugin-owned conformance oracles, DuckDB readback and working-tree
-insertion/removal. Build/verify the selected native candidates through
-`prisena:build` / `prisena:verify` as specified by the build plan. Serialize Cargo
-commands that build different feature sets into the same target directory;
-one test must not launch another build's replaced named executable.
+Build/verify the selected native candidates through `prisena:build` /
+`prisena:verify` as specified by the build plan.
 
-Vault changes require the credential crate, authority/settings and native host
-integration gates described in [vault acceptance](CREDENTIAL_VAULT.md#acceptance-evidence),
+Vault changes require the credential crate, core authority/settings and Tauri
+host unit tests plus the native checks described in
+[vault acceptance](CREDENTIAL_VAULT.md#acceptance-evidence),
 including the exact native adapter when its immutable dependency pin changes.
-Remote changes require the explicit Silo lane and applicable contained-provider
-matrices. Run the checks appropriate to the change; document omitted required
-checks rather than relabelling an older report as fresh.
+Remote changes require the applicable contained-provider unit matrices. They
+have no automated real S3-compatible lane; record such behavior as not run
+unless a native remote check exercises it. Run the checks
+appropriate to the change; document omitted required checks rather than
+relabelling an older report as fresh.
 
 ## Native GUI smoke gate
 
@@ -254,10 +255,13 @@ contracts for the changed slice. The full native matrix is still required for
 an expanded support claim; automated all-format tests are not a substitute.
 
 Remote work additionally needs current vault-backed or anonymous source
-admission, exact Connection/Revision/Mount leases, pinned real-Silo and applicable
-provider checks, positive/negative closure/range behavior, endpoint-stop/restart
-and bounded failure/cancellation. Follow the
-[Silo and shipping gate](research/silo-integration-and-shipping-gate.md) and
+admission, exact Connection/Revision/Mount leases, a real S3-compatible
+integration gate and applicable provider checks, positive/negative closure/range
+behavior, endpoint-stop/restart and bounded failure/cancellation. The pinned
+Silo lane that provided the real S3-compatible gate was removed on 2026-09-26
+and must be re-established before a remote claim; the
+[Silo and shipping gate](research/silo-integration-and-shipping-gate.md) is its
+historical procedure. Follow the
 [current remote contract](S3_REMOTE_READING.md); ADR-0152 supersedes historical
 Keychain/environment/profile instructions. Never publish credentials or broaden
 source/output authority to satisfy a test.

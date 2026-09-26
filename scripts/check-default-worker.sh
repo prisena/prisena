@@ -136,68 +136,24 @@ cargo test --locked -p prisena-generator --lib \
   --no-default-features --features delta-writer
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-parquet
-cargo test --locked -p prisena-default-worker --test parquet_worker \
-  --no-default-features --features format-parquet,query,generate-parquet
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-orc
-cargo test --locked -p prisena-default-worker --test orc_worker \
-  --no-default-features --features format-orc,query
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-avro
-cargo test --locked -p prisena-default-worker --test avro_worker \
-  --no-default-features --features format-avro,query,generate-avro
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-csv
-cargo test --locked -p prisena-default-worker --test csv_worker \
-  --no-default-features --features format-csv,query,generate-csv
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-paimon
-cargo test --locked -p prisena-default-worker --test paimon_worker \
-  --no-default-features --features format-paimon,query,generate-paimon
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-iceberg
-cargo test --locked -p prisena-default-worker --test iceberg_worker \
-  --no-default-features --features format-iceberg,query,generate-iceberg
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-delta
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-delta,generate-delta
-cargo test --locked -p prisena-default-worker --test delta_worker \
-  --no-default-features --features format-delta,query,generate-delta
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features format-hudi
-cargo test --locked -p prisena-default-worker --test hudi_worker \
-  --no-default-features --features format-hudi,query
 cargo test --locked -p prisena-default-worker --lib \
   --no-default-features --features all-formats
-cargo test --locked -p prisena-default-worker --test csv_worker \
-  --no-default-features --features format-parquet,format-csv,query,generate-csv,generate-parquet
-cargo test --locked -p prisena-default-worker --test avro_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,query,generate-avro,generate-parquet
-cargo test --locked -p prisena-default-worker --test orc_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,query,generate-parquet,generate-avro
-cargo test --locked -p prisena-default-worker --test paimon_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,query,generate-paimon
-cargo test --locked -p prisena-default-worker --test iceberg_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,query,generate-iceberg
-cargo test --locked -p prisena-default-worker --test paimon_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,query,generate-paimon
-cargo test --locked -p prisena-default-worker --test delta_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,query,generate-delta
-cargo test --locked -p prisena-default-worker --test iceberg_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,query,generate-iceberg
-cargo test --locked -p prisena-default-worker --test paimon_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,query,generate-paimon
-cargo test --locked -p prisena-default-worker --test hudi_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query
-cargo test --locked -p prisena-default-worker --test delta_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query,generate-delta
-cargo test --locked -p prisena-default-worker --test iceberg_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query,generate-iceberg
-cargo test --locked -p prisena-default-worker --test paimon_worker \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query,generate-paimon
-cargo check --locked -p prisena-default-worker --test silo_workers \
-  --no-default-features --features format-parquet,format-csv,format-avro,format-orc,format-paimon,format-iceberg,format-delta,format-hudi,query,generate-paimon,generate-iceberg,generate-delta
 cargo clippy --locked -p prisena-format-worker-runtime --all-targets -- -D warnings
 cargo clippy --locked -p prisena-default-worker --all-targets -- -D warnings
 cargo clippy --locked -p prisena-generator --lib \

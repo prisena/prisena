@@ -400,7 +400,7 @@ a remote release gate pass.
 | Missing/changed/unsupported Object Revision or invalid range | Reject unsafe live continuation, preserve prior evidence and require an explicit fresh source operation. No unconditioned/full-object fallback. |
 | Rejected/incomplete/conflicting table closure | Do not grant a provider or member reference outside the accepted closure; a format may retain its defined terminal structure, but not publish partial table rows as success. |
 | Worker loss | Fence its live Jobs/Session handles. Delivered Runs remain readable; Retry creates a new epoch without replay. |
-| Silo or final-package gate failure | Fail the required test/release lane. Never start an alternative runtime service or change the pin silently. |
+| Remote test or final-package gate failure | Fail the required test/release lane. Never start an alternative runtime service or change a pin silently. |
 
 Remote error/status projections are bounded and sanitized; no raw error chain,
 credential, signed header/query or native continuation leaks into a WebView.
@@ -414,24 +414,23 @@ this is not persistent source caching or saved Session history.
 Current code/test owners include:
 
 - [Native settings](../crates/prisena-core/src/application_settings.rs),
-  [Connection authority](../crates/prisena-core/src/connection_registry.rs),
-  [Host discovery](../crates/prisena-core/src/remote_discovery.rs) and
-  [migration tests](../crates/prisena-core/tests/settings_migration_contract.rs).
+  [Connection authority](../crates/prisena-core/src/connection_registry.rs) and
+  [Host discovery](../crates/prisena-core/src/remote_discovery.rs), with their
+  in-module unit tests.
 - [Worker S3 bootstrap](../crates/prisena-default-worker/src/remote_store.rs),
   [Parquet source guard](../crates/prisena-default-worker/src/parquet_source.rs),
   each table's `*_source.rs`/adapter and independent format-leaf contracts.
-- [Worker Silo lane](../crates/prisena-default-worker/tests/silo_workers.rs),
-  [discovery Silo lane](../crates/prisena-core/tests/silo_remote_discovery.rs),
-  [pinned service](../tests/silo/pin.toml) and
-  [controller](../scripts/ci/run-silo-integration.sh).
 
-Remote changes require deterministic source/protocol/lifetime tests, appropriate
-locked Rust/frontend/format gates, the explicit pinned Silo lane, current native
-interaction checks and the exact delivered-artifact audit for a release claim.
-Serialize Cargo commands that build different feature sets into a shared target
-so their named Worker executables cannot overwrite each other's test candidates.
-Browser Mock demonstrates presentation only, and package/RPC acceptance is not
-native WKWebView acceptance.
+The settings-migration and Connection contract integration tests, the Worker and
+discovery Silo lanes and their controller were removed on 2026-09-26.
+`tests/silo/pin.toml` remains only as input to the delivered-artifact audit.
+
+Remote changes require deterministic source/protocol/lifetime unit tests,
+appropriate locked Rust/frontend/format gates, current native interaction checks
+and the exact delivered-artifact audit for a release claim. A release claim also
+needs a real S3-compatible integration gate again; none exists in the repository
+now. Browser Mock demonstrates presentation only, and package/RPC acceptance is
+not native WKWebView acceptance.
 
 The archive retains the 2026-08-30 Silo discovery/format/stop/restart matrix, the
 2026-09-08 Paimon Query/Preview follow-ups, earlier local debug-bundle interactions

@@ -32,9 +32,8 @@ Required tools:
   the descriptor SHA-256 and rejects differing output;
 - registry access on the first build, or a populated local dependency cache.
 
-Remote-access changes additionally require Docker and the GitHub CLI for the
-explicit digest-pinned Silo lane. Ordinary local development and tests never
-start that service.
+Ordinary development and tests need no Docker, GitHub CLI or external service.
+The digest-pinned Silo lane that used them was removed on 2026-09-26.
 
 The default build selects Parquet inspection, public Query and the Parquet
 Generator writer under [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md).
@@ -89,8 +88,7 @@ cancellation and result receipt. Its focused Rust gates are:
 ```bash
 cargo test --locked -p prisena-format-plugin-contract
 cargo test --locked -p prisena-format-worker-runtime
-cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test grpc_handshake
-cargo test --locked -p prisena-format-plugin-host --features lifecycle-test-worker --test lifecycle_sidecar
+cargo test --locked -p prisena-format-plugin-host
 bun run default-worker:check
 bun run format-host:check
 ```
@@ -135,8 +133,8 @@ Those checks do not describe the default application's compiled capabilities.
 The [cutover evidence record](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
 links the exact #344, #353, #355, #356 and #357 gates, artifact identities and
 rollback record. [#323](https://github.com/prisena/prisena/issues/323)
-reconciles those dates and limits across the living documents. Browser Mock,
-isolated gRPC tests and CI Silo are distinct from a current real WKWebView
+reconciles those dates and limits across the living documents. Browser Mock
+and Rust unit tests are distinct from a current real WKWebView
 picker/Open/Query/Generate/teardown pass; signing and notarization remain
 separate.
 
@@ -186,7 +184,6 @@ DataFusion checkout.
 | `bun run icon` | Compile the tracked Icon Composer document | Generates ignored `Assets.car`, `AppIcon.icns`, and the derived `AppIcon.png` under `src-tauri/icons/`; dev and application builds run it before compiling the host and remove obsolete generated icons |
 | `./verify-local.sh` | Local automated checks | Frontend build/tests, Rust format/tests/Clippy, disposable Parquet fixture verification, and diff checks; native GUI acceptance remains separate |
 | `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
-| `bun run test:silo` | Explicit external integration lane | Verifies and runs the exact digest-pinned Silo service; never part of ordinary tests or application resources |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
@@ -235,6 +232,12 @@ for the profile/hook comparison and its limitations.
 
 ## Verification matrix
 
+The project is in rapid development, so automated tests are unit-level: in-crate
+`#[cfg(test)]` modules and the Bun suite under `tests/`. Rust integration-test
+targets (`crates/*/tests/`, `src-tauri/tests/`), the plugin package conformance
+lane, the Silo lane and the GitHub Actions workflow were removed on 2026-09-26.
+Every check below runs locally.
+
 | Change | Required checks |
 | --- | --- |
 | Documentation only | Validate facts and relative links; run `git diff --check` |
@@ -244,7 +247,7 @@ for the profile/hook comparison and its limitations.
 | Rust implementation | `cargo fmt`, `cargo test`, and Clippy commands below |
 | Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
-| S3 transport, Connection, or remote Session | All Rust/frontend checks plus `bun run test:silo` |
+| S3 transport, Connection, or remote Session | All Rust/frontend checks. No automated real S3-compatible lane exists; a remote release claim first needs one (see [Security](SECURITY.md)) |
 | Delivered macOS artifact | Clean `bun run prisena:build`, signing/notarization, then `scripts/ci/audit-release-artifact.sh <exact .app>` |
 | Fixture or generator | Generate a disposable file, run its smoke query, and run Rust checks |
 | Dependency or lockfile | Locked install/build/tests; review manifest and lockfile together |
@@ -300,8 +303,7 @@ Parquet metadata, read-only SQL rejection, command-state execution, terminal
 metrics, registered Tauri MockRuntime IPC command payloads, bounded Plan/Result
 serialization, and metadata paging. There is no browser end-to-end suite,
 automated browser accessibility check, frontend linter, or frontend formatter.
-The one remote CI workflow is deliberately isolated to the pinned Silo lane;
-do not generalize it into a complete CI claim. Use
+There is no CI workflow; the pinned Silo workflow was removed on 2026-09-26. Use
 [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) to distinguish
 automated checks from the required manual Tauri GUI smoke.
 
@@ -378,8 +380,8 @@ license and security posture, and use locked versions.
 
 The checked Avro reader uses the audited source under `third_party/arrow-avro`
 as recorded in [ADR-0090](docs/decisions/0090-fix-fragmented-avro-sync-markers.md).
-Changes there require its source verifier and the checked-reader/core Query
-regressions. Preserve its existing read bounds when replacing or updating that
+Changes there require its source verifier and the `prisena-avro` checked-reader
+unit tests. Preserve its existing read bounds when replacing or updating that
 snapshot.
 
 ## License

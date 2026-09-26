@@ -127,8 +127,7 @@ pub(crate) fn tab_band_start_frame(
 /// ordered front there. AppKit's own document-window materialisation would
 /// fight the growth that follows, so it is suspended until the growth ends.
 /// A programmatic frame is not subject to the Window's minimum size, which is
-/// what a reader's own resize is bounded by; the window harness proves that on
-/// a real Window whose minimum is larger than the band.
+/// what a reader's own resize is bounded by.
 pub(crate) fn begin_editor_window_growth(child: &NSWindow, start: NSRect) {
     child.setAnimationBehavior(NSWindowAnimationBehavior::None);
     child.setFrame_display(start, false);
@@ -168,8 +167,8 @@ pub(crate) fn native_pointer() -> NSPoint {
 /// withdrew the native slide-back's geometry gate — during a drag AppKit's own
 /// drag-image window is an application window under the pointer — so nothing in
 /// the shell reads this any more. It stays because the projection it describes
-/// is still what the host applies to real prepared frames, which the window
-/// harness and the release-rule unit test both exercise.
+/// is still what the host applies to real prepared frames, which the
+/// release-rule unit test exercises.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn point_within_any_frame(
     frames: impl IntoIterator<Item = NSRect>,

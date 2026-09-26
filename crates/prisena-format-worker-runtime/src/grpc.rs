@@ -58,14 +58,6 @@ pub struct GrpcWorkerRuntimeConfig {
     pub launch_nonce: String,
     pub process_epoch: String,
     pub connection_epoch: u64,
-    #[doc(hidden)]
-    pub submit_reply_delay: Option<std::time::Duration>,
-    #[doc(hidden)]
-    pub cancel_reply_delay: Option<std::time::Duration>,
-    #[doc(hidden)]
-    pub revoke_reply_delay: Option<std::time::Duration>,
-    #[doc(hidden)]
-    pub revoke_reply_nonce_override: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -216,10 +208,6 @@ impl GrpcWorkerRuntime {
             || !valid_digest(&config.artifact.content_sha256)
             || !valid_sha256_hex(&config.launch_nonce)
             || !valid_wire_id(&config.process_epoch, 96)
-            || config
-                .revoke_reply_nonce_override
-                .as_deref()
-                .is_some_and(|nonce| !valid_wire_id(nonce, 96))
             || config.connection_epoch == 0
             || policy.validate().is_err()
         {
@@ -588,11 +576,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<SubmitJobReply>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        let reply = self.0.jobs.submit(request)?;
-        if let Some(delay) = self.0.expected.submit_reply_delay {
-            tokio::time::sleep(delay).await;
-        }
-        Ok(Response::new(reply))
+        self.0.jobs.submit(request).map(Response::new)
     }
 
     async fn lookup_submission(
@@ -637,11 +621,7 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        let acknowledgement = self.0.jobs.cancel(request)?;
-        if let Some(delay) = self.0.expected.cancel_reply_delay {
-            tokio::time::sleep(delay).await;
-        }
-        Ok(Response::new(acknowledgement))
+        self.0.jobs.cancel(request).map(Response::new)
     }
 
     async fn acknowledge_result(
@@ -707,14 +687,10 @@ impl ControlLane for ControlService {
     ) -> Result<Response<ControlAck>, Status> {
         let request = request.into_inner();
         self.0.require_call(request.context.as_ref()).await?;
-        let mut acknowledgement = self.0.jobs.revoke_connection_revision(request)?;
-        if let Some(delay) = self.0.expected.revoke_reply_delay {
-            tokio::time::sleep(delay).await;
-        }
-        if let Some(nonce) = &self.0.expected.revoke_reply_nonce_override {
-            acknowledgement.state_revision = Some(nonce.clone());
-        }
-        Ok(Response::new(acknowledgement))
+        self.0
+            .jobs
+            .revoke_connection_revision(request)
+            .map(Response::new)
     }
 
     async fn apply_admission_policy(
@@ -1089,10 +1065,6 @@ mod tests {
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch".into(),
             connection_epoch: 1,
-            submit_reply_delay: None,
-            cancel_reply_delay: None,
-            revoke_reply_delay: None,
-            revoke_reply_nonce_override: None,
         }
     }
 

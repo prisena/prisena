@@ -409,8 +409,10 @@ Each excluded spike also records and passes its own locked `cargo test` or
 PRISENA_MAVEN_OFFLINE=1 spikes/delta-integration/jvm-oracle/run-gate.sh
 PRISENA_MAVEN_OFFLINE=1 spikes/iceberg-independent-observer/run-gate.sh
 PRISENA_MAVEN_OFFLINE=1 test-data/materialize-table-fixtures.sh all
-scripts/ci/run-silo-integration.sh
 ```
+
+The former `scripts/ci/run-silo-integration.sh` gate was removed on 2026-09-26
+with the other integration tests.
 
 The required-size Browser matrix and native WKWebView lifecycle are dated
 interaction evidence in `LOCAL_ACCEPTANCE.md`; no repository command

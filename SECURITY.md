@@ -283,9 +283,11 @@ contract for the Connection-based S3-compatible slice. Settings, credential,
 Window ownership, guarded transport, remote Root, complete remote Parquet
 Session, and contained remote Paimon/Iceberg/Delta/Hudi adapters are
 implemented. Remote Paimon freezes a positive/negative object closure and uses
-fresh purpose budgets for Preview and Query. The deterministic and pinned Silo
-lanes cover their stated compatible subsets; broader provider/adversarial,
-native and release gates are not complete. The supported application claim
+fresh purpose budgets for Preview and Query. Recorded deterministic and pinned
+Silo runs covered their stated compatible subsets; the Silo lane and the Rust
+integration tests that drove real Workers were removed on 2026-09-26, leaving
+unit-level deterministic coverage. Broader provider/adversarial, native and
+release gates are not complete. The supported application claim
 remains local-only until those gates pass.
 
 A Tauri-composed `prisena-core::application_settings` owner opens an owner-only
@@ -382,8 +384,10 @@ those job-bound credentials and performs the object-body network reads:
 
 The compatibility claim is limited to operations Prisena uses and tests; it is
 not complete S3 support. Deterministic HTTP adversaries remain authoritative.
-The digest-pinned Silo service is external development/CI infrastructure only,
-and final artifacts must pass the clean-job exclusion audit in #139. Browser
+The digest-pinned Silo service was external development/CI infrastructure only;
+its lane was removed on 2026-09-26, and `tests/silo/pin.toml` remains as input to
+the delivered-artifact audit. Final artifacts must pass the clean-job exclusion
+audit in #139. Browser
 Mock evidence never proves this trust boundary.
 
 ## Existing controls
@@ -672,13 +676,16 @@ for:
 - the vault storage and authority integration gates in
   [the vault contract](docs/CREDENTIAL_VAULT.md#acceptance-evidence), including the
   exact pinned engine/native source, authenticated schema and cleanup policy,
-  interrupted publication, private-file ownership and failed-unlock preservation;
+  interrupted publication, private-file ownership and failed-unlock preservation.
+  The authority/settings contract integration tests were removed on 2026-09-26;
+  restore or replace them before this gate can pass;
 - signed native macOS acceptance of the integrated release candidate: native
   vault sheets and lifecycle, multiple Windows, Connection revocation, remote
   unavailability, and WKWebView secret/network absence. Local synthetic vault
   acceptance does not substitute for this remote/distribution matrix;
-- rerun the digest-pinned Silo integration lane for the release candidate's
-  assigned compatible subset, with hermetic cleanup and no silent skip/fallback;
+- re-establish and run a real S3-compatible integration lane (the digest-pinned
+  Silo lane was removed on 2026-09-26) for the release candidate's assigned
+  compatible subset, with hermetic cleanup and no silent skip/fallback;
 - a separate clean macOS build and exact `.app`/archive inventory, signature,
   sentinel, dependency, resource, sidecar, and delivered-hash audit proving no
   Silo/client/image, test harness/binary, credential, fixture, data, or log is

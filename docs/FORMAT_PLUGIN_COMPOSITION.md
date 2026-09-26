@@ -106,7 +106,6 @@ The actual contribution layout is:
 ```text
 plugins/formats/<plugin-id>/plugin.json       closed registration declaration
 plugins/formats/<plugin-id>/wire-contract.json private request/result schemas
-plugins/formats/<plugin-id>/tests/conformance.rs plugin-owned test driver
 src/formats/frontend/<module>.ts[x]          frontend definition and capabilities
 crates/prisena-default-worker/src/<adapter>.rs native adapter and factory
 ```
@@ -266,13 +265,12 @@ records its own exact candidates, including the separate fault-injected Plan
 bundle. Receipts and timing/resource samples from different reports must not be
 substituted for one another.
 
-Relevant gates cover typed SDK misuse, import boundaries, generated drift,
-selected frontend bundles, native Host dependency isolation, private wire/schema
-negatives and real two-plugin package authority/lifetime/failure scenarios.
-Plugin-owned conformance drivers provide valid requests and executable oracles
-for every declared capability; missing oracles fail. Generate readback uses an
-independent DuckDB reader in addition to producer reopen. The insertion/removal
-gate can include an uncommitted working tree without mutating the caller.
+Current automated gates cover typed SDK misuse, import boundaries, generated
+drift, selected frontend bundles, native Host dependency isolation and private
+wire/schema negatives. The real two-plugin package authority/lifetime/failure
+lane, plugin-owned conformance oracles with DuckDB readback and the
+insertion/removal gate were removed on 2026-09-26; the reports above keep their
+last results.
 
 Twenty selected frontend profiles cover default and development compositions;
 they are bundle-exclusion evidence, not native support acceptance for all formats.

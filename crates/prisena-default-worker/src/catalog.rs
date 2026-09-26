@@ -262,19 +262,6 @@ pub struct AdapterContribution {
 pub enum CatalogMode {
     #[cfg(feature = "lifecycle-test-adapter")]
     LifecycleTest,
-    #[cfg(any(
-        feature = "format-parquet",
-        feature = "format-csv",
-        feature = "format-avro",
-        feature = "format-orc",
-        feature = "format-paimon",
-        feature = "format-iceberg",
-        feature = "format-delta",
-        feature = "format-hudi"
-    ))]
-    #[doc(hidden)]
-    #[cfg_attr(prisena_plugin_selected, allow(dead_code))]
-    AdapterTest,
     Production,
 }
 
@@ -519,23 +506,6 @@ pub fn validate_adapter_catalog(
     )?;
 
     match mode {
-        #[cfg(any(
-            feature = "format-parquet",
-            feature = "format-csv",
-            feature = "format-avro",
-            feature = "format-orc",
-            feature = "format-paimon",
-            feature = "format-iceberg",
-            feature = "format-delta",
-            feature = "format-hudi"
-        ))]
-        CatalogMode::AdapterTest => validate_adapter_test_closure(
-            compiled,
-            &formats,
-            &inspection_owners,
-            &functions,
-            &operations,
-        )?,
         CatalogMode::Production => validate_production_closure(
             compiled,
             &formats,
@@ -613,24 +583,6 @@ fn validate_feature_topology(
                 && compiled.formats.is_empty()
                 && !compiled.query
                 && compiled.generators.is_empty() =>
-        {
-            Ok(())
-        }
-        #[cfg(any(
-            feature = "format-parquet",
-            feature = "format-csv",
-            feature = "format-avro",
-            feature = "format-orc",
-            feature = "format-paimon",
-            feature = "format-iceberg",
-            feature = "format-delta",
-            feature = "format-hudi"
-        ))]
-        CatalogMode::AdapterTest
-            if !compiled.has_lifecycle_test_adapter()
-                && !compiled.all_formats_feature
-                && !compiled.formats.is_empty()
-                && compiled.generators.is_subset(&compiled.formats) =>
         {
             Ok(())
         }
@@ -1065,110 +1017,6 @@ fn validate_production_closure(
                 return Err(CatalogError::new(
                     CatalogErrorCode::IncompleteProductionClosure,
                     function_id,
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(any(
-    feature = "format-parquet",
-    feature = "format-csv",
-    feature = "format-avro",
-    feature = "format-orc",
-    feature = "format-paimon",
-    feature = "format-iceberg",
-    feature = "format-delta",
-    feature = "format-hudi"
-))]
-fn validate_adapter_test_closure(
-    compiled: &CompiledFormatSet,
-    formats: &BTreeMap<String, &AdapterContribution>,
-    inspection_owners: &BTreeMap<InspectionTargetKind, String>,
-    functions: &BTreeMap<String, (&AdapterContribution, &AdapterFunctionDeclaration)>,
-    operations: &BTreeMap<String, (&AdapterContribution, &AdapterOperationDeclaration)>,
-) -> Result<(), CatalogError> {
-    if formats.len() != compiled.formats().len() {
-        return Err(CatalogError::new(
-            CatalogErrorCode::IncompleteProductionClosure,
-            "adapter-test",
-        ));
-    }
-    let public_catalog = managed_function_catalog_v1();
-    for format in compiled.formats() {
-        let Some(contribution) = formats.get(format.as_str()) else {
-            return Err(CatalogError::new(
-                CatalogErrorCode::IncompleteProductionClosure,
-                format.as_str(),
-            ));
-        };
-        if !contribution.production_ready
-            || inspection_owners.get(&format.target_kind()) != Some(&contribution.adapter_id)
-        {
-            return Err(CatalogError::new(
-                CatalogErrorCode::IncompleteProductionClosure,
-                format.as_str(),
-            ));
-        }
-        let expected_functions = public_catalog
-            .functions
-            .iter()
-            .filter(|function| {
-                function.owner_format_id == format.as_str()
-                    && compiled.expected_function(&function.function_id)
-            })
-            .collect::<Vec<_>>();
-        let expected_ids = expected_functions
-            .iter()
-            .map(|function| function.function_id.as_str())
-            .collect::<BTreeSet<_>>();
-        let declared_ids = contribution
-            .functions
-            .iter()
-            .map(|function| function.function_id.as_str())
-            .collect::<BTreeSet<_>>();
-        let Some(public_format) = public_catalog
-            .formats
-            .iter()
-            .find(|entry| entry.format_id == format.as_str())
-        else {
-            return Err(CatalogError::new(
-                CatalogErrorCode::IncompleteProductionClosure,
-                format.as_str(),
-            ));
-        };
-        if expected_ids.is_empty() || expected_ids != declared_ids {
-            return Err(CatalogError::new(
-                CatalogErrorCode::IncompleteProductionClosure,
-                format.as_str(),
-            ));
-        }
-        for public_function in expected_functions {
-            let Some((owner, declared)) = functions.get(&public_function.function_id) else {
-                return Err(CatalogError::new(
-                    CatalogErrorCode::IncompleteProductionClosure,
-                    &public_function.function_id,
-                ));
-            };
-            let matching_operations = operations
-                .values()
-                .filter(|(operation_owner, operation)| {
-                    operation_owner.adapter_id == owner.adapter_id
-                        && operation.operation.function_id == public_function.function_id
-                })
-                .map(|(_, operation)| *operation)
-                .collect::<Vec<_>>();
-            if !managed_function_semantics_match(
-                public_function,
-                &public_format.frontend_contract_sha256,
-                declared,
-                contribution,
-                &matching_operations,
-            ) {
-                return Err(CatalogError::new(
-                    CatalogErrorCode::IncompleteProductionClosure,
-                    &public_function.function_id,
                 ));
             }
         }

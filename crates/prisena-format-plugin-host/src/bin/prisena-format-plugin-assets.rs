@@ -385,16 +385,11 @@ fn render_native_plugins(manifests: &[PluginSourceManifest]) -> Result<String, B
         .iter()
         .find(|plugin| plugin.id == "parquet")
         .ok_or("missing V1 Parquet build mapping")?;
-    let primary_adapter = primary
+    primary
         .native
         .adapter
         .as_ref()
         .ok_or("missing native adapter")?;
-    writeln!(
-        output,
-        "#[cfg(not(prisena_plugin_selected))]\npub(crate) use implementation_{} as primary_parquet;",
-        modules[primary_adapter.entry.as_str()]
-    )?;
     writeln!(
         output,
         "pub(crate) fn create(plugin_id: &str, admission: std::sync::Arc<crate::session_admission::SessionAdmission>) -> Option<std::sync::Arc<dyn crate::adapter::DefaultFormatAdapter>> {{\n    match plugin_id {{"

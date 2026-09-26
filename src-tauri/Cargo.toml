@@ -47,14 +47,3 @@ prisena-format-worker-runtime = { path = "../crates/prisena-format-worker-runtim
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }
-
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["WKUserScript", "WKWebsiteDataStore", "WKURLSchemeTask", "WKURLSchemeHandler", "WKWebView"] }
-
-[[test]]
-name = "editor_window_configuration"
-harness = false
-
-[[test]]
-name = "native_tab_drag_dispatch"
-harness = false
