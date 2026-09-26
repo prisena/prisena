@@ -6,6 +6,9 @@ records its ownership and identity rules. Complete plugins remain repository-own
 and statically compiled; the application is rebuilt when a contribution changes.
 The [2026-09-26 acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 records the implemented S00–S05/S07 gates and the evidence-based S06 deferral.
+The [PR review follow-up](research/parquet-plugin-sdk-pr-review-20260926.md)
+records stronger declaration/Preview gates and the rebuilt candidate for the
+corrected public fingerprint.
 
 ## Author a contribution
 
