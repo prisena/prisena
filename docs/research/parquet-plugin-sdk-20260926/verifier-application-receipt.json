@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "prisena-application-build-receipt-v4",
+  "phase": "application",
+  "receiptId": "440f6cf22dc67cbeaa23eed0def3c8ac4f7dc6f18f7458bc7c5b68eadd0f4567",
+  "workspaceSha256": "3a30f58b37f100fd761f02e79452f39c88e6303de15e28c073eec7c190170085",
+  "planSha256": "5dce7689a9ff24f815fc92cefab0e163ae61d8befbaf02d70c56b0753a8904f7",
+  "sourceManifestSha256": "a8d1a70a93d3ca122ea02f7ed045605109c5ba06b6a09564ef19598ac87ec1a4",
+  "identities": {
+    "buildConfigPath": "build-configs/parquet-verifier-development.json",
+    "buildConfigSha256": "24a2d9634e5cd1ca23dc5ca1c8eba2c94e885662a09a94a770f086b60249fca4",
+    "startupContract": {
+      "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
+      "startupContractDigestSha256": "c61a2329514106a974ad611fdf8526a91a8e50b651b2716a3e5ccd7fced26bf2"
+    },
+    "functionCatalogSha256": "3ef66238b95e3002d78b9c45473859e7d5dc4d079a801b7fd10fe62eafd10d10",
+    "operationContract": {
+      "operationContractVersion": "prisena-format-operation-contract-v2",
+      "operationContractDigestSha256": "ee96f20d69b897fcffb098af331bbd2c8e44648e1800d0dcadc581e99304a7aa",
+      "protobufDescriptorSha256": "6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092",
+      "semanticRevisionsSha256": "4f03d4c73dead1b4c5dd2a9f32de1980d77711a3f633dcb43836a81254a5d9c1"
+    },
+    "workerOperationCatalogSha256": [
+      "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8",
+      "ad15eadb88cdbf46481d3eba785969dc97bd22db56e5a93daf2be05a525637f5"
+    ],
+    "frontendConstantsSha256": "b78b26f1ee7d816c408a08327958bd99566574626d8744f759eb8375cf295120",
+    "frontendInputsSha256": "232b535b12574f9b42fdc03df1fde5abb083f52141cf03ea436cadd3b710c8dc"
+  },
+  "artifacts": [
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Info.plist",
+      "bytes": "1005",
+      "unixMode": "0644",
+      "sha256": "7836f7dddc0b084b6f74cf57e0624d623b0c912823ac0e02fdcdfe0c203c61fd"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/MacOS/prisena",
+      "bytes": "29894448",
+      "unixMode": "0755",
+      "sha256": "cd78d794380420ce5a356e6a43bf9c3244697769dc7ac154e61ec3602cb1dd4f"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/PkgInfo",
+      "bytes": "8",
+      "unixMode": "0644",
+      "sha256": "82502191c9484b04d685374f9879a0066069c49b8acae7a04b01d38d07e8eca0"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/AppIcon.icns",
+      "bytes": "54272",
+      "unixMode": "0644",
+      "sha256": "fee726c9ecec1e7116c2780f1120539b2d54c7718070dd0358888ba5d537b2b9"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/Assets.car",
+      "bytes": "1302888",
+      "unixMode": "0644",
+      "sha256": "ebcb6a6ed77c9ec93aa830ab3fcf2da41adb88fbea7d95369d5f202314c86040"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/inventory.json",
+      "bytes": "5832",
+      "unixMode": "0644",
+      "sha256": "311d0481d1c35825cd0cba23d3b9a7bf3cdbaf22f7d0364368013655c5db5298"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/manifest.json",
+      "bytes": "3011",
+      "unixMode": "0644",
+      "sha256": "93156b730dde5e9bcd0dc029ddcc79c0e664de1df9fa38fab45c31f9229bab7c"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/operation-catalog.json",
+      "bytes": "6296",
+      "unixMode": "0644",
+      "sha256": "ad15eadb88cdbf46481d3eba785969dc97bd22db56e5a93daf2be05a525637f5"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/prisena-default-worker",
+      "bytes": "133587664",
+      "unixMode": "0700",
+      "sha256": "74ed3c357041f6b72fd7ab67a103fa4f0a6d83caf44768fe43a02e162d2abc7d"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "bytes": "3175",
+      "unixMode": "0644",
+      "sha256": "d84d8ea56aaee166f81aa3f312ebe3f764b10d72d9eff38a1d67b631f8604543"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "bytes": "10405",
+      "unixMode": "0644",
+      "sha256": "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8"
+    },
+    {
+      "role": "application",
+      "path": ".scratch/format-build/application/macos-aarch64/release/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+      "bytes": "138510400",
+      "unixMode": "0700",
+      "sha256": "ff9953ed15c98750465c32efa05252731ec6d9d36871f30626614a5a2b99f45e"
+    },
+    {
+      "role": "hostExecutable",
+      "path": ".scratch/format-build/host/macos-aarch64/1789a6fe80a76a72/release/2fef69975af7381e/target/release/prisena",
+      "bytes": "29894448",
+      "unixMode": "0755",
+      "sha256": "cd78d794380420ce5a356e6a43bf9c3244697769dc7ac154e61ec3602cb1dd4f"
+    },
+    {
+      "role": "frontendConstants",
+      "path": ".scratch/format-build/staging/active/format-plugins/formatPluginStartup.generated.ts",
+      "bytes": "26585",
+      "unixMode": "0644",
+      "sha256": "b78b26f1ee7d816c408a08327958bd99566574626d8744f759eb8375cf295120"
+    },
+    {
+      "role": "inventory",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/inventory.json",
+      "bytes": "5832",
+      "unixMode": "0644",
+      "sha256": "311d0481d1c35825cd0cba23d3b9a7bf3cdbaf22f7d0364368013655c5db5298"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/manifest.json",
+      "bytes": "3011",
+      "unixMode": "0644",
+      "sha256": "93156b730dde5e9bcd0dc029ddcc79c0e664de1df9fa38fab45c31f9229bab7c"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/operation-catalog.json",
+      "bytes": "6296",
+      "unixMode": "0644",
+      "sha256": "ad15eadb88cdbf46481d3eba785969dc97bd22db56e5a93daf2be05a525637f5"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet-verifier/prisena-default-worker",
+      "bytes": "133587664",
+      "unixMode": "0700",
+      "sha256": "74ed3c357041f6b72fd7ab67a103fa4f0a6d83caf44768fe43a02e162d2abc7d"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "bytes": "3175",
+      "unixMode": "0644",
+      "sha256": "d84d8ea56aaee166f81aa3f312ebe3f764b10d72d9eff38a1d67b631f8604543"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "bytes": "10405",
+      "unixMode": "0644",
+      "sha256": "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+      "bytes": "138510400",
+      "unixMode": "0700",
+      "sha256": "ff9953ed15c98750465c32efa05252731ec6d9d36871f30626614a5a2b99f45e"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/GenerationTabPage-rjBzykms.js",
+      "bytes": "9593",
+      "unixMode": "0644",
+      "sha256": "f2139a6d1a7fdf6410c54620d1a6ee86205b279c4bebe51fd116f4b863864ff9"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/PlanPane-CxZZYIbC.js",
+      "bytes": "73501",
+      "unixMode": "0644",
+      "sha256": "cd0b994929f01bbedd1ce6a1e384eca71d822600e5c85bbc6a51c9d3c530e5c1"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/ReadonlyJsonCodeMirror-CjcBWay8.js",
+      "bytes": "5309",
+      "unixMode": "0644",
+      "sha256": "21fb2582f89e81b581a46fe5a956ecea7bc94af5c2c98ad029ce99f7dba7f23b"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/SessionCodeMirrorEditor-CHldHH2B.js",
+      "bytes": "72682",
+      "unixMode": "0644",
+      "sha256": "ce1c6001ee641ca2bef7bb2152d03078e59c250ac3d517ede0e055db6bea3f15"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/codicon-BUuQoTP9.ttf",
+      "bytes": "150296",
+      "unixMode": "0644",
+      "sha256": "edea3ecb23ff950de753d47676a6b758a7dfa6bdbc9d201dfc57d9946174cf7d"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/index-2yLIRSjp.js",
+      "bytes": "1766022",
+      "unixMode": "0644",
+      "sha256": "fada1c11335942d4366ce27a2b3b1086383a4318be8796bfdc6f325d243eb7e9"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/index-CezbQXbg.js",
+      "bytes": "322215",
+      "unixMode": "0644",
+      "sha256": "aa2a2e775d6434785c2874cd4605a503cc218ff786da4f9229b722f8a48a8a6b"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/assets/index-DrEtk_hR.css",
+      "bytes": "358260",
+      "unixMode": "0644",
+      "sha256": "ca7d0f2d7dd71416f037fae407d297314bf0b0f5f9b301559ef44b1a0149d0c7"
+    },
+    {
+      "role": "frontendOutput",
+      "path": "dist/index.html",
+      "bytes": "905",
+      "unixMode": "0644",
+      "sha256": "4bfecaacb386128a030dca1d37a4bb83257f80a4e6ee3e487ed38b745f196e91"
+    }
+  ]
+}

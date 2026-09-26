@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "prisena-application-build-receipt-v4",
+  "phase": "prepared",
+  "receiptId": "dc63f44e6c4bc62bc25dccb7bfb4133c0c7338dc03d9f1830fe99d7981274d1e",
+  "workspaceSha256": "3a30f58b37f100fd761f02e79452f39c88e6303de15e28c073eec7c190170085",
+  "planSha256": "b0031647509ff27ef0e979193ef4129b048b420ec0938dcdc95fe386e1748aba",
+  "sourceManifestSha256": "7d140919e7bc966639d37adbbefe4a44085994fe58970f8ae45af8cb80773a71",
+  "identities": {
+    "buildConfigPath": "build-configs/default.json",
+    "buildConfigSha256": "26405bc70a43e92e89d2a49088fa6af63a39bd238fe60273618c887881e9cce1",
+    "startupContract": {
+      "startupContractVersion": "prisena-format-plugin-startup-contract-v1",
+      "startupContractDigestSha256": "c61a2329514106a974ad611fdf8526a91a8e50b651b2716a3e5ccd7fced26bf2"
+    },
+    "functionCatalogSha256": "3ef66238b95e3002d78b9c45473859e7d5dc4d079a801b7fd10fe62eafd10d10",
+    "operationContract": {
+      "operationContractVersion": "prisena-format-operation-contract-v2",
+      "operationContractDigestSha256": "ee96f20d69b897fcffb098af331bbd2c8e44648e1800d0dcadc581e99304a7aa",
+      "protobufDescriptorSha256": "6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092",
+      "semanticRevisionsSha256": "4f03d4c73dead1b4c5dd2a9f32de1980d77711a3f633dcb43836a81254a5d9c1"
+    },
+    "workerOperationCatalogSha256": [
+      "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8"
+    ],
+    "frontendConstantsSha256": "b78b26f1ee7d816c408a08327958bd99566574626d8744f759eb8375cf295120",
+    "frontendInputsSha256": "1b61d1fa4d2091a52235fafa3538e8d4365916f81e1d1662e4842c746d1e9108"
+  },
+  "artifacts": [
+    {
+      "role": "frontendConstants",
+      "path": ".scratch/format-build/staging/active/format-plugins/formatPluginStartup.generated.ts",
+      "bytes": "26585",
+      "unixMode": "0644",
+      "sha256": "b78b26f1ee7d816c408a08327958bd99566574626d8744f759eb8375cf295120"
+    },
+    {
+      "role": "inventory",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/inventory.json",
+      "bytes": "3858",
+      "unixMode": "0644",
+      "sha256": "e72eb5a6b90794a35c88c9947860b71a7d0b78f60eb4e289075d340394d862b2"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/manifest.json",
+      "bytes": "3175",
+      "unixMode": "0644",
+      "sha256": "d84d8ea56aaee166f81aa3f312ebe3f764b10d72d9eff38a1d67b631f8604543"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/operation-catalog.json",
+      "bytes": "10405",
+      "unixMode": "0644",
+      "sha256": "59c6fbaadaecb6bc82218b2962ef3fdff606dac51cfea3ffe36045c03c48a8c8"
+    },
+    {
+      "role": "workerPackage",
+      "path": ".scratch/format-build/staging/active/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+      "bytes": "138510400",
+      "unixMode": "0700",
+      "sha256": "ff9953ed15c98750465c32efa05252731ec6d9d36871f30626614a5a2b99f45e"
+    }
+  ]
+}

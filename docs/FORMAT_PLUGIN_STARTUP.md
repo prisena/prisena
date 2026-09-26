@@ -1,46 +1,39 @@
 # Format Worker startup and availability
 
-> **Package/process checkpoint (#404):** build-selected Parquet plugins now
-> receive separately compiled packages and inventory entries. Each uses the
-> existing application-level lazy supervisor: concurrent first requests join
-> one process, Window-owned Sessions share only their plugin's connection,
-> and loss/retry/shutdown remain isolated by provider and epoch. The default
-> selects one full Parquet plugin; the explicit two-plugin development
-> configuration also selects an Open-only verification plugin. Other formats
-> retain one legacy development Worker. The real package test in
-> [Application Build Plan](APPLICATION_BUILD_PLAN.md) verifies process sharing,
-> loss isolation, explicit recovery and reaping; the complete GUI matrix
-> remains #410. Earlier one-Default-Worker statements below are cutover history.
+The featureless Host validates a fixed build-selected inventory before a
+renderer exists, verifies its packages independently, and owns one application
+supervisor shared by all Windows. Each selected complete Parquet plugin has its
+own inventory entry, package and lazy Worker process. Concurrent first requests
+for that entry join one start attempt; Sessions across Windows share only their
+plugin's connection. Failure, explicit Retry and resource limits stay scoped to
+that provider and epoch. Other selected development formats use their aggregate
+Worker.
 
-> **Provider-routing checkpoint (ADR-0151 / #402):** trusted inventory may name
-> multiple Parquet providers. Selection is qualified by the stable Worker group
-> and fixed inventory entry; `ValidatedOperationSelection` cannot be fabricated
-> by a renderer or reused across supervisor inventories. Selecting an operation
-> does not start its process. The accepted selection survives lazy startup;
-> starting another provider cannot capture the pending request. Unqualified
-> lookup rejects multiple candidates even when only one is healthy. The other
-> formats retain their existing single-owner admission rules. This is routing
-> infrastructure; the normal application build still packages one Default Worker.
+The default selects the full `parquet` plugin. Explicit development
+configurations can also select the independent `parquet-basic`,
+`parquet-verifier` or `parquet-auditor` plugins. The
+[composition](FORMAT_PLUGIN_COMPOSITION.md) and [SDK](FORMAT_PLUGIN_SDK.md)
+documents define their declared capabilities and generated registration.
+Frontend contributions share the Workbench; process isolation is native only.
 
-> [!IMPORTANT]
-> **Native availability and frontend implemented; product cutover landed on
-> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).**
-> The single featureless host validates the build-selected inventory before a
-> renderer exists, verifies entries independently, starts eager and first-use
-> lazy Workers, publishes the bounded revisioned capability directory, keeps
-> offline recognition, isolates epoch loss and supports exact-revision retry.
-> The inventory names exactly one provider for each selected public format:
-> one `prisena-default-worker` package with independently selected Rust Generate
-> Functions under [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md);
-> no `compatibility-all` or `selected-worker` composition and no
-> `embeddedMigration` entry exists in the source tree. The observable frontend
-> store, Status Bar recovery surface and lost-Session presentation exist in
-> the frontend.
+Trusted selection is qualified by stable Worker group and fixed inventory entry.
+A `ValidatedOperationSelection` cannot be fabricated by a renderer or reused
+across supervisor inventories. Selecting an operation does not start its
+process. The accepted selection survives lazy startup, and starting another
+provider cannot capture its request. Unqualified lookup rejects multiple
+candidates even when only one is healthy. New independent work uses the
+whole-plugin default; Sessions and accepted Jobs retain their original producer.
+Non-Parquet development formats retain their single-owner admission rules.
+
+The capability directory, observable frontend store, Status Bar recovery and
+lost-Session presentation are implemented. Dated migration checkpoints and
+one-aggregate-Worker cutover receipts are preserved in the
+[native/startup history](research/format-plugin-native-startup-history-20260926.md).
 
 Read this document for inventory admission, package verification, Worker
 Availability, lazy start/retry, recognition, frontend status publication and
 shutdown. Read [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) for
-Jobs/Sessions/authority and [the build decisions](decisions/0144-build-one-default-format-worker-with-the-application.md)
+Jobs/Sessions/authority and [Application Build Plan](APPLICATION_BUILD_PLAN.md)
 for staging/package assembly.
 
 ## Build-selected application inventory
@@ -51,9 +44,10 @@ Other formats are under development and enter an inventory only through an
 explicit build configuration.
 
 The Application Build Plan produces one platform-specific inventory with one
-production Default Format Worker in this effort. It declares exactly the
-selected formats and Functions, launch policy, expected Worker Package identity and
-exact startup/operation/catalog/frontend profile identities. There is no
+package per selected complete Parquet plugin, plus an aggregate package when
+development formats are selected. Each entry declares its selected formats and
+Functions, launch policy, expected Worker Package identity and exact
+startup/operation/catalog/frontend profile identities. There is no
 directory scan, PATH lookup, renderer selection, runtime install/update or
 `embeddedMigration` entry.
 
@@ -61,15 +55,6 @@ The host reads only its fixed development staging path or packaged Resources
 path. It never falls back from a packaged app to repository resources. macOS
 aarch64/x86_64 builds contain only their matching Worker artifacts; a
 universal app is outside the accepted contract.
-
-The 2026-09-20 [cutover PR #344](https://github.com/prisena/prisena/pull/344)
-passed prepared startup admission and wrote dev-profile prepared receipt
-`d4ab74e6…` and release-profile prepared receipt `b7be43c7…`; its arm64
-application receipt was `9dc91173…`. The
-subsequent [build-selection PR #355](https://github.com/prisena/prisena/pull/355)
-passed default and Paimon-only startup admission and application builds under
-the v3 plan/receipt schema. These are artifact and process checks, not proof
-of a current native WKWebView interaction matrix or x86_64 application receipt.
 
 The trusted inventory gives every Worker an entry identity independent from its
 manifest. Diagnostics can therefore name a rejected/missing package without
@@ -94,8 +79,9 @@ Verify every inventory entry independently before launch:
 - target platform and startup/operation/catalog identities;
 - exact declared regular-file tree, normalized paths, roles, modes, sizes and
   content digests;
-- unique Inspection ownership, semantic Function declarations, prerequisites,
-  Worker-qualified operations and private/frontend profile identities; and
+- unique Inspection ownership within a package, permitted explicit Parquet
+  provider overlap, semantic Functions, prerequisites, Worker-qualified
+  operations and private/frontend profile identities; and
 - complete resource/provenance/notice closure.
 
 Unverified manifest names, Functions, recognizers, paths and errors never enter
@@ -281,7 +267,7 @@ it on restart.
 
 `bun run prisena:prepare/dev/build/verify` implement the configuration-bound
 [Application Build Plan](APPLICATION_BUILD_PLAN.md). Preparation builds and
-admits one current-platform Worker Package with the selected Rust writers
+admits the current-platform packages and their selected capabilities together
 in an atomic worktree-local active tree. Unbundled development reads only that
 fixed tree. Application build copies exactly the matching Worker/resource
 subtree into the `.app` and writes a phase-complete receipt. The former C++
@@ -295,10 +281,13 @@ lifecycle test Worker is a separate non-shipping verification lane. The old
 and migration modes no longer exist; the build plan rejects the retired flags
 by name.
 
-The complete dated gate matrix, CI Silo result and rollback limit are in
-[Implementation and acceptance](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance).
+Current receipt-bound acceptance and the links to archived cutover evidence are
+in [Implementation and acceptance](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance).
+The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+records the four rebuilt local configurations. These checks do not add a release
+latency/footprint budget, x86_64 native UI or distribution acceptance.
 
-## Required implementation gates
+## Regression gates
 
 - Root/global versus package/ownership/closure failure scope, including
   untrusted manifest metadata and independently usable host/Worker entries.

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "recordedBeforeCandidateMeasurements": true,
+  "scope": "local unsigned arm64 near-8-MiB REGION Query; baseline and candidate A+B verifier compositions; tracing enabled",
+  "baseline": {"coldSamples":5,"warmSamples":20,"warmFirstFrameRangeMs":[171,324],"warmP95FirstFrameMs":324,"coldP95FirstFrameMs":347},
+  "latencyInvestigationLimits": {"warmP95FirstFrameMs":477,"coldP95FirstFrameMs":500,"absoluteP95FirstFrameMs":500,"basis":"one observed warm full-range allowance (153 ms), bounded by a local 500 ms interactive-result budget; engineering triage only, not a release SLA"},
+  "correctnessHardGates": ["625 drained rows / 500 retained", "exact Workbench unique Run counts and last-reference retirement", "no secret or payload diagnostic fields", "no missing required stage accepted", "owned Host and Worker processes reaped on Quit"],
+  "footprintPolicy": {"acceptance":"observations only; no flat-RSS or plateau claim", "triage":"compare corresponding per-role checkpoints and all three closure batches; a larger candidate footprint requires attribution before declaring the SDK gate complete", "reason":"baseline grows across closed batches; native delivered-result snapshots intentionally survive Session retirement until owner teardown, and WebContent collection is not forced"},
+  "retentionDecision": "Do not change native delivered-result retention or add eviction in SDK work. The existing host test explicitly requires repeatable Fetch and delivered Query envelope after final Session reference and Worker loss. S06 may be deferred if candidate Workbench counters retire and no new SDK-specific retention is demonstrated."
+}

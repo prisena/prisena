@@ -1,102 +1,49 @@
 # Format Worker native interface
 
-> **Current Parquet plugin packages (map #422, 2026-09-25):** each selected
-> Parquet plugin compiles only its own adapter source into its own package and
-> process:
->
-> - `parquet_adapter.rs` for the default plugin;
-> - `parquet_basic_adapter.rs` for the non-shipping Open-only plugin;
-> - `parquet_verifier_adapter.rs` for the non-shipping verifier.
->
-> Plugin-neutral Worker glue lives in `parquet_plugin_support.rs`. A Job's
-> result allowance is the smaller of its operation's declared maximum and its
-> frozen `resultPayloadMib`. Query operations declare the 64 MiB contract
-> ceiling and every other operation 2 MiB
-> ([#498](https://github.com/prisena/prisena/issues/498)). The checkpoints
-> below are dated history. P09's [local native matrix](research/parquet-plugin-p09-native-acceptance-20260926.md)
-> covers the final default/A+B packages, independent process failure/retry,
-> simultaneous Jobs and bounded readback; distribution remains separate.
+This is the implemented native contract for repository-owned, statically
+compiled plugins. [ADR-0151](decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+defines complete Parquet plugin ownership; the
+[same-build SDK](FORMAT_PLUGIN_SDK.md) and
+[ADR-0154](decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+define authoring and contract identity. The default application selects only
+`parquet` inspection, Query and Parquet Generate. Other formats and the three
+additional Parquet plugins remain explicit development selections.
 
-> **Parquet process checkpoint (#404):** the application build now gives each
-> selected Parquet plugin its own immutable package identity and backend
-> process, compiled from the generated factory table. The existing Host owns
-> one shared registry across Windows; each plugin separately owns scheduling,
-> retained state and its resource limits. Source/output authority, owner
-> checks, complete publication and exact epoch fences are unchanged. Legacy
-> development formats retain their aggregate Worker. Default settings and
-> complete frontend ownership are still subsequent ADR-0151 work.
+Each selected complete Parquet plugin has its own immutable package, native
+adapter and lazily started application-wide process. Windows share that
+plugin's process; its scheduling, retained Sessions and resource limits are
+independent of other plugins. `parquet`, `parquet-basic`, `parquet-verifier` and
+`parquet-auditor` compile their respective adapter sources through the generated
+factory table. Shared Worker machinery lives in `parquet_plugin_support.rs`
+and the common runtime; format/query/generator leaf crates remain reusable.
+Other development formats retain their aggregate Worker. Frontend plugins share the Workbench
+rendering environment; backend process isolation does not imply frontend or OS
+sandbox isolation.
 
-Worker Job settings retain the common committed document revision, but each
-registered plugin independently acknowledges it. Dispatch checks only that
-producer's acknowledged revision and exact epoch. Control acknowledgements run
-independently, and registration performs no RPC while holding the application
-registry lock. A failed or slow plugin can leave the aggregate Settings notice
-pending without blocking another plugin that has acknowledged the revision.
+The featureless Host in `crates/prisena-core/src/host.rs` owns the application
+Worker registry and Window-bound authority. Tauri exposes generic Job, Session,
+capability-directory and generation commands. It contains no format parser,
+query engine, writer, per-format dispatch or in-process fallback. The runtime
+uses two bounded tonic/prost gRPC lanes over private inherited Unix streams.
 
-> **Provider-routing checkpoint (ADR-0151 / #402):** the native Host can admit
-> explicitly selected Parquet providers with overlapping private operation,
-> Job, Session and Run identities. A validated inventory selection is frozen
-> before source acceptance and lazy startup. Session-derived operations retain
-> their original provider and exact live epoch. Public Job/Run handles are
-> Host-owned; Worker Job IDs remain private RPC/evidence identities. The Tauri
-> result envelope exposes a bounded `workerJobId` only to correlate its strictly
-> decoded private evidence; it is never accepted as dispatch authority.
-> Worker response correlation violations fence that connection, while an invalid
-> caller receipt is rejected without stopping a healthy Worker. Production
-> packaging still contains one Default Worker; independent plugin packages,
-> capability manifests and default-selection UI remain later ADR-0151 work.
+An accepted operation freezes its selected provider before source acceptance
+and lazy startup. Session-derived operations retain that provider and exact
+live epoch. Schema-V5 settings hold one whole-plugin Parquet default for new
+independent Open/Generate; changes never retarget accepted Jobs, Sessions or
+Runs. Public Job/Run handles are Host-owned. A bounded private `workerJobId`
+may correlate decoded evidence but never grants dispatch authority. Invalid
+caller receipts reject without stopping a healthy Worker; Worker correlation
+violations fence the affected connection.
 
-> [!IMPORTANT]
-> **Accepted target, implemented and cut over on 2026-09-20 by
-> [#322](https://github.com/prisena/prisena/issues/322).** ADR-0139 through
-> ADR-0146 define this interface. The single featureless host
-> (`crates/prisena-core/src/host.rs`) owns the independent per-entry
-> supervisor, bounded capability-directory read/retry commands, the
-> application-wide revision event and the generic Job/Session/generation
-> command surface; every per-format Tauri command, `embeddedMigration`
-> provider and static dispatch path is gone. The Worker uses the exact
-> Protobuf descriptor identity and two bounded tonic/prost gRPC connections
-> over inherited Unix streams; the non-shipping lifecycle adapter exercises the
-> bounded asynchronous Job scheduler, cancellation, result store and owner
-> release, and the build-selected production adapters of `prisena-default-worker` ship
-> on that runtime. The lifecycle adapter owns a complete retained Session
-> arena, enforces its frozen Open Budget, reports scoped retention, and
-> projects bounded Overview/Structure/Outline pages without source reads. The
-> host exposes only Window-owned opaque Session handles, combines strict
-> private decode acceptance with idempotent receipt/attachment, retains
-> File/Run references, and releases the Worker Session in the background after
-> the last reference.
-> Session Query resolves through that Session's Inspection owner, freezes
-> a declaration-validated engine settings snapshot in the gRPC Job, and
-> validates a bounded immutable Run envelope before attachment. When public
-> Query is selected, the Default Format Worker executes DataFusion against its
-> Session provider, fully drains results and reports independent native plan
-> and metric outcomes. DataFusion may remain an internal Open dependency when
-> public Query is absent.
-> Generate carries one native-path create-only grant into a Worker-owned
-> mode-0700 staging transaction, reports an honest publication disposition and
-> returns a bounded relative-path envelope. The host installs one current
-> Window binding before receipt and resolves its opaque Open/Reveal actions
-> after Worker loss. The non-shipping lifecycle adapter proves all eight fake
-> output shapes and sequential direct fake ORC/Hudi helpers as dated foundation
-> evidence. [ADR-0147](decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
-> retires the production ORC/Hudi Generate Functions and helper closures;
-> the default build includes only Parquet inspection, Query and the Parquet
-> writer under [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md).
-> Other format adapters and writers remain explicit development selections.
-> The host and runtime implement exact local/remote source grants,
-> post-capacity credential request/supply, expiry/read gates and correlated
-> Connection Revision revocation with epoch failure on a missing
-> acknowledgement; the host's own remote surface is engine-free S3 discovery
-> (ADR-0140), and object bodies are read only by the Worker.
-> `prisena-default-worker` owns one executable and exact internal format-feature
-> closures selected by [ADR-0148](decisions/0148-select-first-party-format-capabilities-at-build-time.md),
-> with Query and each Rust writer selected independently. Internal DataFusion
-> may remain for Open when public Query is disabled. Catalog validation occurs
-> before Hello; the built package is the one provider of each selected format.
-> The frontend capability store and availability presentation are implemented.
-> Signing, notarization and remote release acceptance are not claimed; the
-> dated routing evidence and limits are below.
+Worker Job settings retain one committed document revision, acknowledged
+independently by each registered plugin. Dispatch checks only its producer's
+acknowledged revision and exact epoch. Registration performs no RPC while
+holding the application registry lock. A failed or slow plugin can leave an
+aggregate Settings notice pending without blocking an acknowledged sibling.
+
+Dated migration checkpoints and early cutover receipts are preserved in the
+[native/startup history](research/format-plugin-native-startup-history-20260926.md).
+Current local acceptance and its limits are linked below.
 
 Read this document when changing the host/Worker contract, catalog, Sessions,
 Jobs, Query, generation, source/output authority, Worker loss or native
@@ -105,7 +52,7 @@ admission and process lifecycle, [frontend registration](FORMAT_PLUGIN_FRONTEND_
 for presentation, and [Application Settings](APPLICATION_SETTINGS.md) for the
 configurable Job policy.
 
-## Target modules and seams
+## Modules and seams
 
 | Module | Interface or seam | Responsibility |
 | --- | --- | --- |
@@ -114,7 +61,7 @@ configurable Job policy.
 | Format Plugin contract | Protobuf descriptors, catalog schemas and exact identities | Own common native messages, fixed safety bounds and semantic revisions. |
 | Format Plugin host | Package admission, supervision and the two gRPC connections | Own Worker Availability, epochs, process groups, request routing and failure fencing. |
 | Format Worker runtime | Common Worker-side Job/Session/authority machinery | Own bounded scheduling, result retention, cancellation/drain and adapter dispatch without format semantics. |
-| `prisena-default-worker` | Build-selected inspection adapters, Query and Rust writer features in one production binary | Own Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations. |
+| `prisena-default-worker` | Worker crate compiled separately for each complete Parquet plugin and for the selected aggregate development Worker | Own each package's Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations. |
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
 or universal Structure DTO. Private format evidence remains bounded JSON
@@ -123,15 +70,16 @@ carry only identity, lifecycle, authority, policy and bounded payload envelopes.
 
 ## Selected package and fixed process contract
 
-The [Application Build Plan](decisions/0144-build-one-default-format-worker-with-the-application.md)
-stages one platform-matched production Worker Package with the configured
-inspection formats, Query and Rust Generate Functions, plus the matching
-frontend. There is no runtime directory scan, format selection,
-`embeddedMigration` provider or host fallback.
-A later engine is a separate Worker package under a separate decision.
+The [Application Build Plan](APPLICATION_BUILD_PLAN.md) stages one
+platform-matched package for every selected complete Parquet plugin, plus the
+aggregate Worker when development formats are selected. The matching frontend
+contributions are compiled into the application. A source declaration supplies
+mandatory Open and optional metadata Preview, data Preview, Query and Generate;
+compiling an engine dependency does not implicitly enable a public capability.
+There is no runtime directory scan, installer, package update or host fallback.
 
-The implemented default package exposes no format adapter to the host. Its
-private catalog rejects duplicate format or Inspection ownership, unresolved or
+Packages expose no format adapter to the host. Each private catalog rejects
+duplicate format or Inspection ownership within that package, unresolved or
 cyclic prerequisites, wrong private-profile kind/digest, common operation-
 catalog mismatch, a Function without a callable operation, divergence from the
 selected public Function closure and an incomplete selected closure before
@@ -171,8 +119,27 @@ environment, `/` as the working directory, the exact three distinct inherited
 AF_UNIX stream descriptors and absence of any other open descriptor across the
 process descriptor table. It then requires the exact artifact/catalog/format/
 Function/private-role/build-group/nonce/epoch Request, echoes only that identity
-as Hello, and reports Stopped only after the gRPC runtime has drained. A default
-Worker adapter never reimplements this process protocol.
+as Hello, and reports Stopped only after the gRPC runtime has drained. A format
+adapter never reimplements this process protocol.
+
+<a id="exact-compatibility-and-artifact-identity"></a>
+
+## Public, private and artifact identities
+
+The common Protobuf/startup contract, public frontend interface, plugin-private
+wire schemas and exact build bytes have separate identities. Parquet's
+`frontend.parquet.v2` is computed from reachable SDK declarations and explicit
+semantics, without executing plugin JavaScript. Each plugin's canonical
+`wire-contract.json` produces its `.schema2` request/result profile identities;
+shared engine/settings/evidence/target profiles retain their own revisions.
+Exact source/package/application receipts still bind implementation bytes.
+
+The selected frontend declaration, native catalog and package receipt must agree
+before admission. Changing implementation can require rebuilt artifacts without
+changing the public SDK identity; changing a reachable type, private schema or
+semantic revision changes its corresponding contract identity. There is no
+mixed-build fallback or independently distributed version-compatibility promise.
+See [the SDK identity rules](FORMAT_PLUGIN_SDK.md#identity-and-generation).
 
 ## Operation catalog
 
@@ -188,11 +155,11 @@ The immutable artifact-bound catalog declares, for each qualified operation:
   policy ranges.
 
 Semantic Function IDs remain stable product vocabulary. Operation keys are
-qualified by Worker. Several future Query implementations may reference one
-Function, but the current Session route selects only its Inspection owner and
+qualified by Worker. Multiple Parquet implementations may reference one
+Function; the Session route selects only its frozen Inspection owner and
 never falls back by inventory order or failure.
 
-The default Worker's internal router records the private adapter that published
+Each Worker's internal router records the private adapter that published
 each Session. Every Session-bound Job and retained projection must resolve both
 its operation and Session to that same adapter instance. Session release,
 Session-owner release and process-owner release remove the matching route; an
@@ -339,6 +306,13 @@ Every accepted Job freezes a Job Policy Snapshot. Shared admission changes
 affect later admission and drain down without canceling, evicting or resizing
 accepted work; each RPC keeps its starting deadline.
 
+A Job's result allowance is the smaller of its operation's declared maximum and
+its frozen `resultPayloadMib`. Parquet Query operations declare the 64 MiB
+contract ceiling; their effective default is 8 MiB. Other Parquet operations
+declare a 2 MiB result ceiling. A valid Query that exceeds its encoded-result
+allowance fails only that Job with `resultTooLarge`, before a success envelope
+is constructed; the Worker and Session remain usable.
+
 The Worker schedules the oldest eligible Job under its class, Session and
 resource capacities. One Session has at most one unfinished Query; one Window
 has at most one unfinished Generation Request. Credential wait and cancel drain
@@ -349,8 +323,8 @@ The typed in-memory defaults admit four concurrent retained projections, retain
 at most 4,096 unretired submission/fence identities and expire unclaimed staged
 input after 30 seconds. A poll carries at most 256 Job IDs. Progress phase text
 is bounded to 64 ASCII bytes, and failure code/subject text to 96 ASCII bytes;
-invalid adapter text is replaced rather than truncated. Durable settings for
-the configurable values land in the Settings issue.
+invalid adapter text is replaced rather than truncated. Configurable values are
+persisted in the schema-V5 Settings document.
 
 Post-retirement result receipt reconciliation uses a separate bounded set of
 at most 4,096 lightweight records. A record carries no result bytes and is
@@ -367,27 +341,35 @@ responsibility before idempotent receipt. Expiry never renews on poll/fetch and
 only grants a bounded in-progress transfer/receipt allowance.
 
 An unclaimed Open expiry releases its already-published orphan Session. A
-claimed Session follows Tab references. Delivered Query Runs remain bounded,
-immutable host snapshots after Worker loss. Generation result expiry never
-deletes a filesystem output.
+claimed Session follows Tab references. Delivered Query Runs remain individually
+bounded, immutable host snapshots after Worker loss. The native Host retains
+`delivered_results` and Query snapshots until owner teardown, including after the
+last Session reference closes. Releasing Workbench slots therefore does not
+release all native result bytes, and an individual payload bound is not a
+constant-memory bound for a long-lived Window. The SDK retention diagnostics
+count Workbench references separately; automatic native result eviction remains
+outside this contract. Generation result expiry never deletes a filesystem
+output.
 
 ## Query contract
 
-The P02 diagnostic extension adds an optional Worker execution/finalization
-duration and retained private-result byte count to the exact gRPC
+The optional diagnostic fields report Worker execution/finalization
+duration and retained private-result byte count in the exact gRPC
 `SubmissionSnapshot`. The Host may print those bounded values under an
 explicit local trace mode, but they are not Job status, source authority,
 publication evidence or a frontend result field. The descriptor identity and
 all selected packages change together; no compatibility fallback accepts an
 older Worker. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
-for stage meanings and outstanding native measurements.
+for stage meanings and the [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+for receipt-bound native measurements and their limits.
 The Host's inherited control and bulk Unix streams additionally count actual
 HTTP2 transport bytes by direction. Their cumulative totals belong to one
 plugin process, even when concurrent Jobs share its lanes; no Job-level byte
 attribution or application-wide resource permit follows from the counters.
 
-DataFusion lives only in the Default Format Worker. The executing Worker owns
-read-only SQL admission, registers the exact Session provider as `data`, fully
+DataFusion lives only in Worker packages whose selected adapters need it,
+including internal Open dependencies when public Query is absent. The executing
+Worker owns read-only SQL admission, registers the exact Session provider as `data`, fully
 drains execution, performs final format-native Revision validation and captures
 real totals/terminal metrics. The host stores no provider or engine context.
 
@@ -409,16 +391,14 @@ is admitted.
 
 ## Worker-owned generation
 
-Issue #311 implements this section's common contract, runtime and host
-foundation. `DelegatedOutputAuthority` is native-only and carries the exact
+`DelegatedOutputAuthority` is native-only and carries the exact
 parent bytes and directory identity; Generate Jobs expose bounded progress and
 `notPublished`/`published`/`unknown`; the Worker runtime owns identity-safe
 staging cleanup and a no-replace publication claim; and the host validates the
 bounded result before installing its current binding. Tauri owns the picker,
 Finder command and conversion of an opaque output reference into an ordinary
-fresh Open source. The default lifecycle adapter is deliberately non-shipping:
-its historical fake writers and self-hosted fake helpers proved the common
-publication path, but do not represent the current six-writer composition.
+fresh Open source. The lifecycle adapter and its fake writers/helpers are
+non-shipping test infrastructure.
 
 The host turns an opaque local Root/picker selection into Delegated Output
 Authority for exactly one normal child name under a canonical parent. The
@@ -427,10 +407,11 @@ staging child, runs all selected writers, validates the exact complete output
 set and publishes once by same-parent no-replace rename. Output authority grants
 no opened-table write or remote credential access.
 
-The six retained writers execute inside the Rust Worker and obey the generic
-Job cancellation, drain, bounded result and publication rules. ORC/Hudi
-generation and their former one-shot C++/JVM children are absent. The historical
-helper protocol and fake-helper gates do not establish current capability.
+The selected writer executes inside its owning Rust Worker and obeys the generic
+Job cancellation, drain, bounded result and publication rules. The default
+selects only Parquet; five additional Rust writers are available through explicit
+development configurations. ORC/Hudi generation and their former one-shot C++/JVM
+children are absent. Test helpers do not establish a shipping capability.
 
 Cancellation/owner release and publication compete at one Worker-local claim.
 An accepted fence prevents later rename; a winning no-replace rename makes the
@@ -482,7 +463,7 @@ verified catalog-supported ranges. Invalid combinations reject without
 clamping. A configurable payload increase uses bounded chunking and cannot
 raise hidden parser/wire ceilings.
 
-The implemented schema-v3 `workerJobs` section carries all 20 registered
+The schema-V5 Settings document's `workerJobs` section carries all 20 registered
 values. `nextJob` values enter the immutable submission envelope before
 readiness/queue wait; `nextAdmission` values become callable only after an
 exact revision acknowledgement and reductions drain without resizing accepted
@@ -503,50 +484,29 @@ budgets plus the acknowledged control deadline.
 
 ## Implementation and acceptance
 
-The implemented Worker seams cover exact dual-lane/epoch admission, package
-and protocol faults, source/credential/revocation, Session publication and
-receipt/expiry, cross-Window scheduling and cancellation, selected Query and
-Generate, frontend availability/retry and owner/process teardown. Evidence
-for a build or Browser Mock does not imply a native acceptance pass.
+The native contract is implemented: dual-lane/epoch admission, independently
+verified packages, source/credential/revocation fences, Session publication and
+receipt/expiry, cross-Window scheduling, cancellation, selected Query/Generate,
+availability/retry and owner/process teardown. Routine gates include the locked
+Rust tests, real prepared-package conformance, generated/import checks and the
+engine-free Host dependency graph on both macOS targets. Build or Browser Mock
+evidence alone does not establish native acceptance.
 
-The [Application Worker Cutover](decisions/0144-build-one-default-format-worker-with-the-application.md)
-happened once, on 2026-09-20 by
-[#322](https://github.com/prisena/prisena/issues/322), after all eight
-adapters landed. It removed `compatibility-all`, `selected-worker`, static
-direct dispatch, `embeddedMigration` and host format/engine/writer/helper
-dependencies in the same product switch. No shipping format mixes providers
-or falls back to static execution; rollback is an exact source revert plus a
-rebuilt prior artifact/receipt through the build plan, never an in-process
-fallback.
+- [P09 local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
+  records the default and A+B package matrix, independent process failure/retry,
+  concurrent Jobs and bounded readback.
+- [SDK local acceptance](research/parquet-plugin-sdk-acceptance-20260926.md)
+  records four rebuilt receipt-bound applications, plugin-owned conformance,
+  native functional and latency checks, and Workbench/native retention evidence.
+  S06 is deferred: no SDK-specific orphan ownership was demonstrated, while
+  native delivered-result snapshots remain owner-lived.
+- [Native/startup history](research/format-plugin-native-startup-history-20260926.md)
+  preserves the earlier cutover, variant, rollback and focused native receipts
+  with their original limits. Old all-format defaults and helper tests do not
+  redefine the current Parquet product scope.
 
-| Dated evidence | What passed | Limit |
-| --- | --- | --- |
-| [Cutover PR #344](https://github.com/prisena/prisena/pull/344), merged as `cfc058d86664e585b28075a3fcdc2aef885c9e4c` on 2026-09-20 | 760 Rust tests (4 ignored), 1,849 frontend tests, fmt/Clippy/typecheck/build, engine-free Host graph on both macOS targets, dev-profile prepared receipt `d4ab74e6…`, release-profile prepared receipt `b7be43c7…`, arm64 application receipt `9dc91173…`, and the required-size light/dark four-alignment Browser Mock matrix. Its pinned Silo CI gate passed. | The author could not run Docker locally; the CI result is separate from that local environment. The then-bundled ORC/Hudi helpers were retired later by #353. |
-| [Cleanup PR #353](https://github.com/prisena/prisena/pull/353), 2026-09-20 | Removed production C++ ORC/JVM Hudi generation while retaining their Rust inspection and Query routes; six Rust writers remained. | Older fake/helper lifecycle tests are historical only. |
-| [Build-selection PR #355](https://github.com/prisena/prisena/pull/355) and [frontend-pruning PR #356](https://github.com/prisena/prisena/pull/356), 2026-09-20 | Default and Paimon-only development-profile `.app` builds and exact receipts, final default `prisena:verify`, 1,853 frontend tests, selected-format Rollup module audit, and #355's pinned Silo CI gate passed. | Paimon-only Inspect and Generate bundles prove selected frontend roots; they are not a full native interaction matrix. |
-| Focused current multi-owner and availability checks, 2026-09-20 ([test-fixture PR #357](https://github.com/prisena/prisena/pull/357), merge `90c5d36b0f055421e1bf7432c196ef8b0505420f`) | The complete `availability_supervisor` target passed 9/9 after aligning its fixture with current selected Functions; `parquet_worker::public_worker_keeps_windows_independent_and_rejects_revision_drift` passed 1/1 with `format-parquet,query,generate-parquet`. | These prove the tested Worker owner/revision isolation and supervisor recovery, not native multi-Window focus, picker or teardown behavior. |
-| [Parquet Preview PR #361](https://github.com/prisena/prisena/pull/361), 2026-09-20 | Random-access/local preview parity passed for File, Page, Column Chunk and Schema Field scopes; 62 Parquet, 7 Worker and 31 frontend tests passed. A rebuilt, verified arm64 release app (application receipt `359004a9e6efe4141904ca1668ff9eab84f68fe8f053fbaea4efec61c683ef3a`) showed 128 rows under one `vendor_id` column in native WKWebView for `prisena-demo.parquet` Data Page #1, after the prior row-width mismatch. | Focused Parquet Preview path only; other format routes and the full native interaction matrix are not established by this check. |
-| [Worker retry PR #362](https://github.com/prisena/prisena/pull/362), 2026-09-20 | 87 core tests passed. A verified local arm64 release integration build containing #361 and #362 (application receipt `cfa309e6be1eace7b4ae5c9d7ac69fccc08c0640f778d39e4816268c99a33271`) passed two native Worker-termination/Retry cycles: lost-Tab Reopen succeeded; ordinary Open succeeded as the first request after another Retry; the prior Session remained lost until explicit Reopen. | The integration build is focused native evidence, not a complete close/retry/quit matrix or a distribution artifact. |
-| Paimon inspection-only native smoke, 2026-09-20 | `build-configs/paimon-inspect-only.json` produced verified arm64 application receipt `0d29b64536138650e289c0c25cdb3369a5752ac43a118942879011431e6e4bca`. The inventory selected only Paimon and 20 Paimon-owned Functions, including private Parquet/ORC/Avro child readers; the frontend module audit retained Paimon and its child views while removing unselected standalone format roots. Native WKWebView opened `append_only` and previewed five logical rows; nested Parquet, ORC and Avro files exposed native structure and physical-row Preview. Two real Windows owned distinct Roots and Sessions with one unchanged Worker PID/epoch: selecting Window A's Root from B focused A, closing B left A's Preview callable, and application quit reaped the Worker. | This build still exposed a disabled Parquet `Open File…` menu action and ambiguous Query wording; those findings need a fixed-bundle recheck. The smoke does not cover the full interaction matrix or distribution. |
-| Paimon inspection-only entrypoint recheck, 2026-09-20 | The corrected arm64 release app (application receipt `ae023451c4380d37ba4f5f8c465e6dd0489ae08b566bd3003362256665297204`) passed `prisena:verify`. In native WKWebView, the File menu omitted unselected Parquet `Open File…`, Settings omitted Query Engine and returned no result for the Query-only `queryConcurrency` or Generate-only `generateConcurrency` controls while retaining `openConcurrency`, and `append_only` opened with five logical Preview rows. Bound Revision separately showed an eligible table Query provider and public Query omitted from this build. The earlier corrected receipt `dc72b3d8…` also showed that `⌘O` created no picker or error Tab. | This focused recheck does not repeat the full child-format or two-Window matrix on the final artifact; those paths were exercised on the preceding pre-fix receipt. It is neither an x86_64 nor a signed/distribution acceptance. |
-| Default composition regression, 2026-09-20 | The restored all-format arm64 release app (application receipt `92bf45d3137466a4b7d6366e07ae368c093abbf6e3297bd6e2124fb04f46a054`) passed `prisena:verify`. Native WKWebView listed eight inspection targets and Generator, retained Parquet `Open File…` in the File menu, and displayed the Query Engine Settings domain. | This is a focused entrypoint check, not a repeat of every format, Query or Generate interaction on the restored artifact. |
-| Default local cutover path, 2026-09-21 | On the same `92bf45d3…` arm64 release receipt, native folder and file pickers bound `test-data` and opened Parquet; Explorer independently opened CSV and ORC. All three exposed format-native structure and real Preview rows. Parquet Query returned 6,000 for `COUNT(*)` and 1 for `MIN(vendor_id)`; the old Run retained its SQL/result, with readable Raw Plan and Arrow batch. Generator published a five-row REGION Parquet file in a fresh `/private/tmp` tree, while an SF1 LINEITEM batch was canceled during preparation with no published child. Closing a CSV Tab, a Run Tab and a second Window left the first Window's ORC Stripe Preview callable on the same Worker PID/epoch. Terminating only that Worker made File Sessions lost but kept the delivered Run readable; explicit Retry started epoch 2, same-slot Reopen restored the Parquet File Tab and its SQL draft, and ordinary Open succeeded. Normal application Quit reaped the Worker. | The Published outputs table clipped its inline Open column at ordinary 1204px and zoomed 1396px widths, so the published REGION file was opened and previewed through the native File picker instead. This path does not cover every format, startup-phase fault, theme/alignment, x86_64 or distribution gate. |
-| Published output Open repair, 2026-09-21 | The corrected default arm64 release app (application receipt `9dfe91d5edece0405984446343e09278834c99942ae29a931283ec9a70ca1763`) passed `prisena:verify`. At the ordinary 1204px native window width, the Published outputs Open button was visible inside its card; clicking `Open region · Parquet` created a new File Tab for the published file, whose five declared rows and `0–4 of 5` Preview were readable. Normal Quit reaped the app and Worker. | This is a focused correction of the clipping seen on `92bf45d3…`, not a replay of that receipt's entire cutover path or the minimum-size/theme/fault matrix. |
-| Additional local format routes, 2026-09-21 | On the same `9dfe91d5…` arm64 receipt, native pickers opened a standalone Avro OCF file (one Header, one Block, one Preview row), Paimon `append_only` (Snapshot 2 and five logical Preview rows), Delta `table-with-dv-small` (Version 1, one active file, one Deletion Vector and ten physical file rows), Iceberg `native-v2` metadata JSON (Snapshot 41 and three physical file rows), and Hudi V6 COPY_ON_WRITE from an isolated extraction of the tracked archive (latest completed Instant, two `id IN (1, 4)` Query rows and four physical base-file rows). | Delta/Iceberg/Hudi physical file Preview reused a Paimon-specific note, and Hudi File Group/Slice listing rows advertised no-op Open actions. These findings need a corrected-bundle recheck. This pass is not an all-format or minimum-size/theme acceptance on one artifact. |
-| Table child presentation recheck, 2026-09-21 | The corrected default arm64 release app (application receipt `e3febeb48abf4a74319d1974d1cb46a7c59ced4ff9ce9bd3a58c11f0b6ee85e8`) passed `prisena:verify`. Native Delta active Parquet Preview still returned ten physical rows but now described file rows without Paimon terminology. Hudi File Groups and File Slices showed their retained identities without a no-op Open; the real Active Base Files link still reached Parquet Row Groups and a four-row physical Preview with the generic note. Paimon child Parquet Preview retained its format-specific system-column explanation. Normal Quit reaped the Worker. | This focused native recheck covers Delta, Hudi and Paimon presentation. Iceberg's same generic copy is covered by the shared rendering regression, not a repeated native Iceberg Open on this receipt; minimum-size/theme/fault and distribution gates remain separate. |
-| Forced narrow macOS tile, 2026-09-21 | On the same verified `e3febeb4…` arm64 app, Window → Move & Resize → Left produced an observed 768×845 window. Worker status opened before and after lazy start, showing eight selected formats and the ready epoch. A new REGION Parquet batch published in a disposable `/private/tmp` tree; its visibly rendered inline Open control created an independent five-row File Tab, whose Preview returned `0–4 of 5`. A Query in that Session returned `COUNT(*) = 5`. A native picker then opened `prisena-demo.parquet`; Row Group 0 → `vendor_id` Column Chunk 0 → physical Page #1 Preview reported one `vendor_id` column and `0–49 of 128` Page rows without a row-width error. The window returned to its previous size, normal Quit reaped the Worker, and the disposable output was removed. | macOS tiling forced the width below Tauri's configured 1080px minimum while height remained above its 700px minimum; this is a 768×845 stress check, not exact-minimum acceptance. Computer Use AX clicks on some visible table cells reported `cannotClickOffscreenElement`; pointer coordinates activated them. Keyboard/VoiceOver reachability, clean console, light/dark and four-alignment native matrices remain unproved. |
-
-The [source-revert and rebuilt-artifact rollback record](research/application-worker-cutover-rollback-20260920.md)
-compares the pre-cutover artifact with a cold rollback. Its one non-identical
-`Assets.car` is an unchanged `actool` reproducibility limit, not proof of a
-Worker byte drift. The dated arm64 checks above cover the local
-picker/Open/Query/Generate/cancel/close/retry/quit path and the repaired
-Published-output Open, but do not make a complete all-format, startup-fault,
-minimum-size/theme/alignment or accessibility matrix on one final artifact.
-There is no x86_64 application receipt or signed/notarized or remote-release
-acceptance.
-
-Browser Mock and isolated gRPC tests are supporting evidence only. Earlier
-helper tests are historical and do not prove current ORC/Hudi generation.
-Prisena remains a local macOS inspection application under development; signing, notarization and
-remote/distribution acceptance remain separate and unclaimed.
+Rollback requires an exact source revert and a rebuilt prior artifact/receipt
+through the build plan. It is never an in-process fallback. This local macOS
+contract does not establish signing/notarization, remote-release, x86_64 native
+UI, a complete repeated theme/alignment matrix, unknown-format extension proof,
+independent plugin version compatibility or a release latency/footprint budget.

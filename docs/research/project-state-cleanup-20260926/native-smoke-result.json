@@ -1,0 +1,21 @@
+{
+  "applicationReceipt": "3afe7f43a5bc2a032867003b2bb5de65c379c6b637f6673dc0e762a8aa947a37",
+  "hostPid": 59737,
+  "settingsInventoryUnavailable": true,
+  "falseZeroInventoryVisible": false,
+  "querySettingsPresent": [
+    "memoryLimitMib",
+    "diskSpill",
+    "targetPartitions",
+    "batchSize",
+    "parquetPushdownFilters"
+  ],
+  "settingsStartedNoWorker": true,
+  "fixture": "test-data/prisena-demo.parquet",
+  "sql": "SELECT COUNT(*) AS total FROM data",
+  "count": 6000,
+  "runId": "job-handle-c242a20dce447cff06b436a8ae4ae6d69099",
+  "querySucceeded": true,
+  "remainingTaskProcesses": [],
+  "scope": "focused native default-app Settings/Open/Query/Quit smoke; not a repeat of SDK variant/performance matrix"
+}

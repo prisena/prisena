@@ -26,117 +26,113 @@ protection. Mode changes use a verified staged database and durable manifest
 publication. File ownership, bounds, no-follow checks and the process lock are
 implemented for macOS/Unix; do not infer Windows filesystem acceptance.
 
-Settings v4 retires Keychain/environment/profile sources, preserving non-secret
-connection settings and minting missing vault Bindings. Existing Keychain items
-and external AWS files are untouched. Historical Keychain/signing discussions
-below refer to the retired backend. Application distribution and signed-artifact
-acceptance remain separate. See [current behavior and validation](docs/CREDENTIAL_VAULT.md).
+The current schema-V5 Settings document retains the credential migration
+introduced in v4: only vault-static and anonymous sources are admitted. Earlier
+non-secret Connections and Mounts are preserved, saved credentials require
+re-entry, and missing vault Bindings are minted. Existing Keychain items and
+external AWS files are neither read, imported nor deleted; no legacy resolver
+or default credential chain remains.
 
-## Implemented Worker delegation seam and Application Worker Cutover
+The immutable root Cargo patch pins the public `prisena/rusqlite` native adapter
+source. Preserve its local source-build, runtime engine/schema/integrity checks
+and no-system-SQLite fallback policy; dependency-pin changes require the vault
+and native integration gates. The vault protects stored credentials, not an
+already-compromised native process. See [current behavior and validation](docs/CREDENTIAL_VAULT.md)
+and [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md).
+Application distribution and signed-artifact acceptance remain separate.
 
-[ADR-0140](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
-defines the implemented source interface for trusted first-party Workers receiving
-explicit local paths or resolved remote scope and job-bound credentials. The
-host keeps Connection/vault authority and resolves each job through the
-Session's original binding; the Worker enforces read-only scope, expiry,
-revocation and format-native object/Revision checks.
+Superseded Worker/Keychain migration descriptions are preserved in the
+[security history](docs/research/security-history-20260926.md).
 
-The host immediately rejects new reading jobs and their late results after revocation and
-requires the Worker to confirm its read fence. Missing confirmation fails that
-Worker's epoch, including its other Sessions. Retained zero-I/O structure stays
-accessible in an acknowledging Worker. An ordinary Session/Window close
-instead removes host authority immediately and requests background release,
-without waiting for drain or killing a shared Worker solely for slow release.
+## Worker delegation and plugin boundaries
 
-This contract cannot retract copied credentials, path knowledge or requests
-already sent to a service. Secret transport is bounded and private to the
-native host/Worker channel; it remains forbidden in WebView messages,
-settings, logs and diagnostics. Zeroization is best effort, not proof that
-library copies are erased. Worker verification and process supervision do not
-provide an OS sandbox or cloud-side credential revocation.
+Each selected complete Parquet plugin is a repository-owned frontend/backend
+pair with its own immutable native package and lazy application-wide Worker
+process. Windows share their plugin's process; scheduling, resource limits and
+failure are per plugin. Other selected development formats retain their
+aggregate Worker. Frontend plugins share the Workbench, so this composition is
+neither frontend isolation nor an OS sandbox. The default selects only the full
+`parquet` plugin; extra Parquet implementations and formats require explicit
+development configurations. See [composition](docs/FORMAT_PLUGIN_COMPOSITION.md)
+and [the native contract](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md).
 
-The common contract, host and Worker runtime enforce this delegation seam,
-including post-capacity credential delivery and correlated Revision-revocation
-acknowledgement. The Application Worker Cutover
-([#322](https://github.com/prisena/prisena/issues/322), 2026-09-20) wired the
-production format adapters and Worker-owned Session publication into the
-application: the host keeps only engine-free S3 discovery
-(`crates/prisena-core/src/remote_discovery.rs`) with its own SigV4 signer,
-object bodies are read only by the Default Format Worker under a delegated
-`SessionSourceAuthority`, and remote Worker Sessions publish no in-process host
-read ledger. No remote or release acceptance follows from the cutover itself.
-The [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
-implementation reference; later sections preserve current controls and risks.
+The Host owns Window/Connection/vault authority and engine-free S3 discovery.
+Workers receive explicit local paths or resolved remote scope. Remote reading
+Jobs acquire fresh job-bound credentials after capacity is reserved, through the
+Session's original Binding/Connection Revision. The owning Worker alone reads object bodies,
+validates read-only scope, expiry, format-native Revision and object closure,
+and publishes its retained Session. The Host has no format arena, engine,
+writer, body-read ledger or static fallback. Accepted Jobs, Sessions, Reopen,
+Open Latest and immutable Runs retain their producer; a default change cannot
+supply a replacement provider for existing authority.
 
-[ADR-0141](docs/decisions/0141-own-inspection-sessions-in-format-workers.md)
-also moves native Session identity/publication and supported resource-limit
-enforcement into the Worker. The host still validates Window ownership,
-Worker epochs and bounded payloads, but does not independently audit Worker
-retention or enforce a cross-Worker structure-account ledger. Reported use is
-not RSS or verified total memory. Delivered bounded Run evidence may remain
-after epoch loss; it cannot authorize new reads or recover Worker state. The
-cut-over host follows these rules; resource-admission descriptions below that
-name the retired static kernel are historical evidence only.
+Connection revocation immediately rejects new reading Jobs and late results.
+The Worker must acknowledge its exact read fence; missing acknowledgement
+fails that Worker's epoch, including its other Sessions. Retained zero-I/O
+structure remains accessible in an acknowledging Worker. Ordinary Session/Window
+close instead removes host authority immediately and requests background
+release. Slow ordinary release alone does not terminate a shared Worker.
 
-[ADR-0142](docs/decisions/0142-run-worker-operations-as-asynchronous-jobs.md)
-accepts separate private gRPC control/bulk connections with explicit Protobuf
-validation and bounded private JSON. A method deadline never implies Job
-cancellation; explicit cancel/revoke acknowledgement or enforced drain failure
-fences the Worker epoch. Settings may adjust the declared Job/result limits,
-while fixed wire/parser bounds and read-only SQL remain mandatory. Secrets are
-absent from policy snapshots and result reports. Duplicate submission,
-receipt/expiry and owner-loss rules must prevent repeated execution and orphan
-Session retention. The cut-over application dispatches every format
-operation through this Job protocol; release acceptance of these enforcement
-rules is not claimed.
+This contract cannot retract copied credentials, path knowledge or service
+requests already sent. Secrets use bounded private native Host/Worker channels
+and never enter WebView messages, Settings, logs or diagnostics. Zeroization is
+best effort and cannot prove that library copies are erased. Vault lock denies
+new credential acquisition, while already-issued Generations continue; it is
+not Connection revocation or cloud-side credential revocation.
 
-[ADR-0143](docs/decisions/0143-route-query-by-target-kind-and-capability.md)
-keeps read-only SQL admission and exact source/Revision enforcement in the
-executing Worker. The host authorizes a Session-bound Query route and checks
-common ownership/schema/bounds without an engine parser. A second Query
-provider cannot inherit another Worker's Session or receive source authority
-through fallback. Reserved future compute-channel credentials are distinct from
-storage credentials; source names and local picker grants do not authorize
-uploads or prove cluster access. Killing a wrapper does not prove remote work
-stopped. The external compute-channel design remains reserved; the implemented
-S3-compatible storage reading is a separate read-only path and is not
-release-accepted.
+Private inherited Unix streams carry separate gRPC control and bulk lanes,
+with exact package/catalog/epoch correlation, explicit Protobuf validation and
+bounded private JSON. A method deadline does not cancel a Job. Missing explicit
+cancel/revoke acknowledgement or enforced cancel-drain failure fences that
+Worker's epoch. Duplicate submission, receipt/expiry and owner-loss rules
+prevent repeated execution and release unclaimed orphan Sessions. Fixed
+wire/parser bounds remain mandatory even when Settings change the admitted
+Job/result policy. Policy snapshots and reports contain no secrets.
 
-[ADR-0144](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
-requires the packaged application to contain one exact platform-matched Worker
-Package. A phase-complete build receipt binds current
-closed source to the assembled host/frontend/Worker/resource tree but does not
-replace runtime artifact/Hello checks, code signing, notarization or Gatekeeper.
-`format-host:check` must reject engine, format, Worker-runtime and helper
-dependencies through normal and build edges for both supported macOS target
-graphs. The cutover removed static fallback and mixed-provider paths, and
-`bun run prisena:build` is the only application build; signing, notarization
-and release acceptance remain unclaimed. ADR-0148 selects public formats,
-Query and Rust Generate capabilities at build time; the Host accepts no
-runtime plugin directory or fallback implementation.
+The Host checks native Window ownership, exact epochs and bounded results. It
+does not independently audit Worker retention or enforce a cross-Worker
+structure-account ledger. Reported retained use is not RSS or verified total
+memory. Delivered immutable Runs can survive Worker loss but cannot authorize
+new reads. Native delivered-result snapshots remain owner-lived after the last
+Session reference closes; zero Workbench references do not establish zero
+native bytes or a constant-memory guarantee for a long-lived Window.
 
-[ADR-0145](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
-exposes only bounded trusted Worker entry/function/profile identities, safe
-diagnostic codes and opaque retry references through the Format Capability
-Directory. It never sends paths, raw native failures, credentials, endpoints,
-process IDs or build state. Renderer Callability and Retry controls are
-presentation: native code rechecks Entry State Revision, Worker epoch, catalog,
-owner and source on every action. Invalid/stale directory state disables calls
-without erasing last-delivered evidence or falling back to compiled Functions.
-The cut-over frontend routes every native read through this directory; native
-and visual acceptance evidence is distinguished in
-[#323](https://github.com/prisena/prisena/issues/323) from the still-unpassed
-current native WKWebView matrix.
+Read-only SQL admission and exact source/Revision enforcement belong to the
+executing Worker. The Host validates the Session-bound Query route without an
+engine parser. A second Query provider cannot inherit another Worker's Session
+or receive authority by fallback. External compute-channel credentials remain
+reserved and distinct from storage credentials; source names and local picker
+grants authorize neither uploads nor cluster access. Killing a wrapper cannot
+prove remote work stopped. Implemented S3 storage reading remains a separate
+read-only path without release acceptance.
 
-[ADR-0146](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
-delegates one canonical local parent identity and create-only child name to the
-trusted Worker. It is cooperative path scope, not descriptor confinement; no
-Session, remote credential or existing-table write authority accompanies it.
-Host result receipt never authorizes publication/deletion, and
-ambiguous Worker loss never triggers automatic cleanup or overwrite. The
-cut-over Worker owns the six retained Rust writer implementations under
-ADR-0147, of which a build may select a subset under ADR-0148;
-release acceptance of these controls is not claimed.
+The [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) binds each selected
+platform-matched package and the matching Host/frontend/resources to exact
+source and phase-complete receipts. Runtime artifact and Hello verification
+remain required. Public SDK identity, plugin-private schemas and artifact bytes
+are separate checks; none accepts unverified or mixed-build code. There is no
+runtime plugin directory, installer or fallback implementation.
+`format-host:check` rejects engine, format, Worker-runtime and helper dependencies
+through normal/build edges on both macOS targets. These controls do not replace
+Developer ID signing, entitlements, notarization or Gatekeeper acceptance.
+
+The Format Capability Directory exposes only bounded trusted entry/Function/
+profile identities, safe diagnostic codes and opaque Retry references. It
+excludes paths, raw native failures, credentials, endpoints, PIDs and build
+state. Renderer Callability/Retry are presentation: native code rechecks Entry
+State Revision, epoch, catalog, owner and source on every action. Invalid/stale
+directory state disables new calls without erasing delivered evidence or
+falling back to compiled Functions. Local [SDK native acceptance](docs/research/parquet-plugin-sdk-acceptance-20260926.md)
+records its exact scope; it does not close the security gates below.
+
+Generate delegates one canonical local parent identity and create-only child
+name to the trusted Worker. This is cooperative path scope, not descriptor
+confinement; it conveys no existing-table write, Session or remote credential
+authority. Worker-local cancellation/publication and complete output validation
+precede no-replace publication. Host receipt does not authorize publication or
+deletion. Ambiguous Worker loss cannot trigger automatic adoption, retry,
+overwrite or cleanup. The selected Rust writers run in their owning Worker;
+ORC/Hudi generator helpers are retired. Distribution acceptance remains separate.
 
 ## Workspace-owned Editor Windows
 
@@ -234,10 +230,11 @@ Root and several revision-bound Inspection Sessions. The native Window
 directory derives ownership from the trusted WebviewWindow label and isolates
 Root, opaque handle and Open-attempt state between Windows. The Host owns
 Window/Connection/vault authority, engine-free discovery and bounded
-presentation records; one first-party Rust Worker owns selected format
-Sessions, source-body reads and Jobs. The default build selects eight
-Inspection formats, public Query and six Rust Generate writers; a strict
-build configuration may omit public formats or capabilities. The implemented
+presentation records. Each selected complete Parquet plugin's Worker owns its
+Sessions, source-body reads and Jobs; selected development formats use their
+aggregate Worker. The default build selects Parquet inspection, Query and the
+Parquet writer. Strict build configurations declare any development formats,
+additional Parquet plugins or omitted capabilities. The implemented
 S3-compatible data plane is not release-accepted. The application has no
 multi-user isolation, inbound server, telemetry or update channel.
 
@@ -267,9 +264,11 @@ Window's Workbench. Enumeration and activation accept only opaque Root, Entry,
 Cursor, and Session references retained by the invoking Window's native owner.
 The WebView is also not trusted with complete Arrow buffers. The Tauri
 capability is scoped to the exact `main` label and native-minted
-`prisena-window-*` labels; it grants default core permissions, the open dialog,
-and `core:window:allow-start-dragging` for the fused title bar. It does not use
-the unrestricted `*` Window pattern or grant another window-mutation command.
+`prisena-window-*` labels; its declared permissions are `core:default` and
+`core:window:allow-start-dragging` for the fused title bar. Native picker commands
+validate their own Window/source authority; the renderer has no generic dialog
+permission. The separate `prisena-editor-*` capability contains only
+`core:default`. Neither capability uses an unrestricted `*` Window pattern.
 
 An opened Paimon table directory's own metadata — snapshot JSON, manifest
 lists, manifests, manifest entries, and index manifests — is untrusted input,
@@ -293,12 +292,12 @@ A Tauri-composed `prisena-core::application_settings` owner opens an owner-only
 application-config directory descriptor, accesses fixed children relative to
 that descriptor, creates an owner-only lifetime lock, rejects lock/mirror
 symlinks and non-regular mirrors, enforces the 8 MiB bound before parsing,
-exposes second-process contention, and strictly classifies typed V1 mirrors as
-ready, recovery-required, unsupported-version, or damaged. It retains validated
+exposes second-process contention, and strictly classifies the current V5 mirror
+as ready, recovery-required, unsupported-version, or damaged. It retains validated
 non-secret Connection, Mount, and tombstone records in the native snapshot;
 checks exact discriminators, field grammars, identities, cross-record
 references, and the 256/32/1,024/256 limits; and runs no cleanup or remote
-operation. One internal cleanup-reconciliation transition now uses exact
+operation merely by parsing the document. Settings mutations use exact
 document-revision concurrency and an atomic backup-then-primary mirror commit;
 an indeterminate post-commit failure freezes that settings owner. Explicit
 backup recovery preserves the same revision, verifies the classified primary
@@ -306,8 +305,9 @@ identity, and quarantines its unreadable bytes before replacement. Typed
 Connection/Mount/cleanup mutations are validated as whole candidate documents
 before the same commit boundary. `ConnectionAuthority` owns native identities,
 revision gates, safe projections, and non-serializable leases. The macOS shell
-composes an owner-Window secure AppKit Sheet and exact device-local Keychain
-stage/read/update/delete operations. The Host's `remote_discovery` performs
+composes owner-Window secure AppKit sheets and the process-wide vault adapter.
+Credential staging, Settings commit compensation and deferred Binding cleanup
+remain native operations. The Host's `remote_discovery` performs
 engine-free, read-only S3 candidate discovery; the Worker alone reads object
 bodies through delegated source authority, freezes format-native positive and
 negative observations, retains structure arenas and serves guarded live reads
@@ -324,7 +324,7 @@ remote Session failures are composed through Tauri. The broader remote Paimon
 fixture/adversarial matrix, signed native, and signed/notarized delivery gates
 are not complete.
 
-The Host mediates Connection and Keychain authority, resolves fresh credentials
+The Host mediates Connection and vault authority, resolves fresh credentials
 for each reading Job and delegates only its accepted scope. The Worker holds
 those job-bound credentials and performs the object-body network reads:
 
@@ -392,9 +392,12 @@ Native pickers, canonicalization, bounded Workspace discovery, read-only SQL
 when Query is compiled, evidence limits, revision/object guards, opaque
 reference routing, Open Latest, Root removal and Session release are
 implemented across Host and Worker. Their automated and Browser Mock checks
-cover distinct scopes. The 2026-08-04 picker/GUI manual acceptance predates
-the Worker Cutover and does not accept the current native
-picker/Open/Query/Generate/cancel/close/retry/quit workflow.
+cover distinct scopes. The [SDK native record](docs/research/parquet-plugin-sdk-acceptance-20260926.md)
+covers receipt-bound local plugin workflows; the
+[vault native record](docs/CREDENTIAL_VAULT.md#acceptance-evidence) covers isolated
+synthetic credential entry and lifecycle. Neither is distribution or complete
+remote-service acceptance. Earlier checks retain their dated limits in the
+[security history](docs/research/security-history-20260926.md).
 
 - Native file, folder and output pickers plus an authorized Workspace Root are
   the interfaces that introduce local filesystem authority. Open Latest uses
@@ -505,9 +508,10 @@ a sandbox for hostile files or hostile SQL.
 
 - Connection-based S3 remote file and contained Paimon/Iceberg/Delta/Hudi
   adapters, Object Revision guards, native multi-Window one-path ownership and
-  Keychain credential handoff are implemented with deterministic coverage.
-  The pinned Silo compatible subset passes, including remote Open/Query and
-  restart paths; deterministic PK/DV/schema-evolution/ORC Query also passes.
+  delegated credential handoff have deterministic coverage. The recorded pinned
+  Silo compatible subset covers remote Open/Query and restart paths; deterministic
+  PK/DV/schema-evolution/ORC Query also passes. The vault's local synthetic native
+  checks are separate and do not reaccept that remote matrix with the new backend.
   Signed native interaction, broader provider/adversarial coverage,
   signing/notarization and exact delivered-artifact acceptance still block a
   supported remote data-plane claim.
@@ -523,7 +527,7 @@ a sandbox for hostile files or hostile SQL.
   accidental use but do not make cleartext safe.
 - Tauri Content Security Policy is currently disabled with `csp: null`.
 - The build plan assembles a non-distribution `Prisena.app` with a verified
-  Worker package and phase-complete receipts. The delivered artifact is not yet
+  set of selected Worker packages and phase-complete receipts. The delivered artifact is not yet
   Developer ID signed, entitled, notarized, Gatekeeper accepted or updated
   through a trusted channel. The arm64 application receipt does not prove an
   x86_64 application artifact.
@@ -542,8 +546,9 @@ a sandbox for hostile files or hostile SQL.
   bounded concurrent buffers, and at most 64 MiB/4,096 chunks per transferred
   object. Query Run results also have a configurable finite encoded-payload
   limit (8 MiB by default). These scoped limits do not form one aggregate
-  Host-plus-Worker-plus-WebView memory ceiling; multiple retained Sessions,
-  Run snapshots, source caches and rendered views can add memory.
+  Host-plus-Workers-plus-WebView memory ceiling. Native delivered-result snapshots
+  remain until owner teardown; retained Sessions, Runs, caches and rendered views
+  can add memory even after corresponding Workbench references close.
 - Twin Canvas can render two bounded Raw Artifacts or Projections at once. It
   does not increase IPC data, but WebView memory and rendering work remain
   dependent on both captured Artifacts.
@@ -580,7 +585,7 @@ a sandbox for hostile files or hostile SQL.
 - Paimon manifest decoding is an accepted denial-of-service exposure:
   decompressed size is unbounded and the decoder preallocates from an
   attacker-supplied entry count, so a malicious manifest can abort the
-  process and take other open Sessions with it. This is accepted, not a
+  aggregate development Worker and take its other open Sessions with it. This is accepted, not a
   release blocker, and is part of a recorded upstream report for
   apache/paimon-rust that has not been filed.
 - One property of the Paimon dependency is easy to mistake for a safeguard
@@ -604,11 +609,10 @@ a sandbox for hostile files or hostile SQL.
   registries. At runtime, explicit S3-compatible Connections perform native
   network requests for discovery and Worker reads; no arbitrary network
   destination is granted through a WebView command.
-- The selected application identifier is `app.prisena.desktop`, and the
-  retired Keychain service was `app.prisena.connection-credential.v1`. The new
-  vault does not require a developer signing identity. Distribution identity
-  and notarization remain separate gates; changing the application identifier
-  still requires an explicit settings/container migration.
+- The selected application identifier is `app.prisena.desktop`. The vault does
+  not require a developer signing identity. Distribution identity and notarization
+  remain separate gates; changing the application identifier still requires an
+  explicit settings/container migration.
 
 ## Safe use
 
@@ -659,9 +663,20 @@ for:
 - if Connection/remote access is present: the complete deterministic protocol,
   credential, Object Revision, range, retry/cache/budget, Paimon closure,
   Session/query, and secret-sentinel matrix from #139;
-- signed native macOS acceptance for owner-Window AppKit Sheet, Keychain lock/
-  replacement/cleanup, several native Windows, revocation, remote unavailability,
-  and WKWebView secret/network absence;
+- vault-native acceptance required by [ADR-0152](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md#acceptance-boundary):
+  owner-Window secure credential/password entry; explicit public-key warnings;
+  setup/unlock, protection changes, restart and recovery; multi-Window status;
+  and no secrets in WebView commands/events or logs. Verify soft lock preserves
+  issued Generations while blocking later acquisition, reset requires re-entry,
+  and failed old-copy cleanup cannot report complete stronger protection;
+- the vault storage and authority integration gates in
+  [the vault contract](docs/CREDENTIAL_VAULT.md#acceptance-evidence), including the
+  exact pinned engine/native source, authenticated schema and cleanup policy,
+  interrupted publication, private-file ownership and failed-unlock preservation;
+- signed native macOS acceptance of the integrated release candidate: native
+  vault sheets and lifecycle, multiple Windows, Connection revocation, remote
+  unavailability, and WKWebView secret/network absence. Local synthetic vault
+  acceptance does not substitute for this remote/distribution matrix;
 - rerun the digest-pinned Silo integration lane for the release candidate's
   assigned compatible subset, with hermetic cleanup and no silent skip/fallback;
 - a separate clean macOS build and exact `.app`/archive inventory, signature,

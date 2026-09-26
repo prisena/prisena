@@ -5,8 +5,9 @@
 > [ADR-0144](decisions/0144-build-one-default-format-worker-with-the-application.md)
 > and [ADR-0146](decisions/0146-own-generation-publication-and-helpers-in-the-worker.md).**
 > Do not use the selection flags, migration state, selected-vs-all numeric gates
-> or helper-selection rules below for new work. The fixed Application Build Plan
-> always packages one complete Default Format Worker and both helper closures.
+> or helper-selection rules below for new work. The current Application Build Plan
+> packages each selected complete Parquet plugin independently and selected
+> development formats in their aggregate Worker. ORC/Hudi helper closures are retired.
 > Closed source manifests, worktree-local cache separation, reports and atomic
 > staging survive through the phase-complete receipt design, implemented in
 > [APPLICATION_BUILD_PLAN.md](APPLICATION_BUILD_PLAN.md). The Application

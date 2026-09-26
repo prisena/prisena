@@ -1,0 +1,740 @@
+[
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "runs-1",
+    "date": "2026-09-26T14:20:36.834+08:00",
+    "durationNs": 31025125,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 165552,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 82036008,
+        "peak": 99042624
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 290048,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 187483312,
+        "peak": 302908592
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 60592,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 31474288,
+        "peak": 31605360
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 300993608
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "runs-5",
+    "date": "2026-09-26T14:21:01.779+08:00",
+    "durationNs": 28901375,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 233392,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 149161328,
+        "peak": 166053280
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 435568,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 252593448,
+        "peak": 302908592
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 86352,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 57541256,
+        "peak": 57541256
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 459296032
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "runs-10",
+    "date": "2026-09-26T14:21:30.890+08:00",
+    "durationNs": 28862666,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 314368,
+        "cpuPercent": 0.1,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 233342392,
+        "peak": 250332648
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 672528,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 341149184,
+        "peak": 393791000
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 119648,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 87573176,
+        "peak": 87720632
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 662064752
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "runs-20",
+    "date": "2026-09-26T14:22:09.899+08:00",
+    "durationNs": 30296292,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 448816,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 404080200,
+        "peak": 420660856
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 919056,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 567248672,
+        "peak": 703153952
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 173424,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 150864616,
+        "peak": 150864616
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1122193488
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "runs-21",
+    "date": "2026-09-26T14:22:23.122+08:00",
+    "durationNs": 30166042,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 418864,
+        "cpuPercent": 0.1,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 421217888,
+        "peak": 438142608
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 933552,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 594364216,
+        "peak": 703153952
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 181648,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 159302400,
+        "peak": 159302400
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1174884504
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "latest-only",
+    "date": "2026-09-26T14:23:12.790+08:00",
+    "durationNs": 30930875,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 372496,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 421201504,
+        "peak": 438142608
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 886848,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 579962680,
+        "peak": 703153952
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 164112,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 159154944,
+        "peak": 159302400
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1160319128
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "closed-batch-1",
+    "date": "2026-09-26T14:23:39.275+08:00",
+    "durationNs": 30471083,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 386864,
+        "cpuPercent": 0.1,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 437995104,
+        "peak": 454968976
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 932176,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 628066104,
+        "peak": 703727416
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 154448,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 129549056,
+        "peak": 159302400
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1195610264
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "closed-batch-2",
+    "date": "2026-09-26T14:24:29.502+08:00",
+    "durationNs": 30341292,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 371104,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 522749608,
+        "peak": 539707096
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 972272,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 945735600,
+        "peak": 991332272
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 119728,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 137954048,
+        "peak": 159302400
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1606439256
+  },
+  {
+    "run": "baseline-measure-1",
+    "checkpoint": "closed-batch-3",
+    "date": "2026-09-26T14:25:27.279+08:00",
+    "durationNs": 31986042,
+    "processes": [
+      {
+        "pid": 26270,
+        "ppid": 1,
+        "rssKiB": 432464,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 607471344,
+        "peak": 624477984
+      },
+      {
+        "pid": 26273,
+        "ppid": 1,
+        "rssKiB": 1157776,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 1174685880,
+        "peak": 1237747872
+      },
+      {
+        "pid": 26343,
+        "ppid": 26270,
+        "rssKiB": 134624,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-native-baseline-b2u4f9hl/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 146785024,
+        "peak": 159302400
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1928942248
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "runs-1",
+    "date": "2026-09-26T14:29:44.295+08:00",
+    "durationNs": 30012167,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 170064,
+        "cpuPercent": 0.1,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 78333272,
+        "peak": 95323504
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 291760,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 186795208,
+        "peak": 292242632
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 60256,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 30212672,
+        "peak": 30343744
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 295341152
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "runs-5",
+    "date": "2026-09-26T14:30:08.321+08:00",
+    "durationNs": 29608584,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 237728,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 147506568,
+        "peak": 164382112
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 411216,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 249038120,
+        "peak": 293209408
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 86768,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 56967768,
+        "peak": 56967768
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 453512456
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "runs-10",
+    "date": "2026-09-26T14:30:36.617+08:00",
+    "durationNs": 29790583,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 304672,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 232605136,
+        "peak": 249595368
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 642112,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 346687024,
+        "peak": 438601264
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 116880,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 83198600,
+        "peak": 83346056
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 662490760
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "runs-20",
+    "date": "2026-09-26T14:31:19.728+08:00",
+    "durationNs": 33045541,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 451072,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 402196088,
+        "peak": 419137168
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 983776,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 740689768,
+        "peak": 782239592
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 198304,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 175424208,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1318310064
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "runs-21",
+    "date": "2026-09-26T14:31:43.208+08:00",
+    "durationNs": 30858125,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 448896,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 418940536,
+        "peak": 435881616
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 1021872,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 776554392,
+        "peak": 817825688
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 165552,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 141656760,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 1337151688
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "latest-only",
+    "date": "2026-09-26T14:32:31.862+08:00",
+    "durationNs": 30386667,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 402160,
+        "cpuPercent": 0.1,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 418940536,
+        "peak": 435881616
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 1016000,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 381945752,
+        "peak": 861538200
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 140752,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 106611360,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 907497648
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "closed-batch-1",
+    "date": "2026-09-26T14:32:54.195+08:00",
+    "durationNs": 30229542,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 408560,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 435816080,
+        "peak": 452789928
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 1012416,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 391235480,
+        "peak": 861538200
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 124560,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 89997984,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 917049544
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "closed-batch-2",
+    "date": "2026-09-26T14:33:49.573+08:00",
+    "durationNs": 31687958,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 326624,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 520586968,
+        "peak": 537577176
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 672448,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 281937792,
+        "peak": 861538200
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 100704,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 63488648,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 866013408
+  },
+  {
+    "run": "candidate-measure-1",
+    "checkpoint": "closed-batch-3",
+    "date": "2026-09-26T14:34:49.703+08:00",
+    "durationNs": 31361625,
+    "processes": [
+      {
+        "pid": 29225,
+        "ppid": 1,
+        "rssKiB": 389952,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/MacOS/prisena",
+        "role": "host",
+        "footprint": 604997408,
+        "peak": 622069536
+      },
+      {
+        "pid": 29228,
+        "ppid": 1,
+        "rssKiB": 642768,
+        "cpuPercent": 0.0,
+        "command": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+        "role": "webContent",
+        "footprint": 207062936,
+        "peak": 861538200
+      },
+      {
+        "pid": 29340,
+        "ppid": 29225,
+        "rssKiB": 108928,
+        "cpuPercent": 0.0,
+        "command": "<repository>/.scratch/sdk-candidates/verifier/Prisena.app/Contents/Resources/format-plugins/macos-aarch64/packages/plugin-parquet/prisena-default-worker",
+        "role": "worker",
+        "footprint": 71877280,
+        "peak": 175571664
+      }
+    ],
+    "errors": [],
+    "warnings": [],
+    "sumCurrentFootprint": 883937624
+  }
+]

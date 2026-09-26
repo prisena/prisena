@@ -1,0 +1,34 @@
+[
+  {
+    "table": "customer",
+    "rows": 1500
+  },
+  {
+    "table": "lineitem",
+    "rows": 60175
+  },
+  {
+    "table": "nation",
+    "rows": 25
+  },
+  {
+    "table": "orders",
+    "rows": 15000
+  },
+  {
+    "table": "part",
+    "rows": 2000
+  },
+  {
+    "table": "partsupp",
+    "rows": 8000
+  },
+  {
+    "table": "region",
+    "rows": 5
+  },
+  {
+    "table": "supplier",
+    "rows": 100
+  }
+]

@@ -144,10 +144,13 @@ Format contributions are declared under `plugins/formats/`; selected frontend
 modules provide their pages, navigation, Outline and Breadcrumbs.
 
 - **Parquet plugins:** complete plugins own their private File, Session, Tab
-  and Run models. Two independently implemented non-shipping Parquet plugins
-  exercise that seam.
-- **Still pending:** final native acceptance, and adding an unknown format
-  without editing shared code.
+  and Run models through the typed same-build SDK. Three independent development
+  plugins exercise Open-only, Query/Generate and metadata/data Preview variants.
+  The [SDK local acceptance](docs/research/parquet-plugin-sdk-acceptance-20260926.md)
+  records exact default and development candidates.
+- **Deferred:** migration of the other formats' remaining shared state and
+  private-child composition, and adding an unknown format without shared edits.
+  Distribution and remote-release acceptance remain separate.
 
 See [Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for
 implemented boundaries and remaining work.
@@ -208,8 +211,9 @@ change-specific checks.
   compilation, packaging, and verification.
 - [Architecture](docs/ARCHITECTURE.md) — module boundaries and runtime contracts.
 - [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — frontend
-  extension design; the Parquet plugin seam is implemented, while other
-  formats and final native acceptance are pending.
+  and native plugin ownership, capabilities, lifetime and remaining format scope.
+- [Plugin SDK](docs/FORMAT_PLUGIN_SDK.md) — authoring, contract identities,
+  generated registration and conformance.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation and development
   writer contracts.

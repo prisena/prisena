@@ -1,134 +1,82 @@
 # Format-native frontend registration and live availability
 
-> **Current Parquet plugin interface (map #422, 2026-09-25):** complete Parquet
-> plugins register per Plugin Identity. They receive Host-minted Session- and
-> Tab-scoped contexts, own private File/Session/Tab state and a private Run
-> result, and load their Plans and Generate pages from deferred chunks.
-> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) describes the
-> current seam. The checkpoint notes below that call these later tasks are
-> dated history. P09's [local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
-> now covers File/Run/Tool, lazy first use and one-shot failure/Retry; its
-> fault-injected bundle is explicitly separate from the ordinary candidate.
+Complete Parquet plugins register by Plugin Identity, with generated declarations
+and the typed [same-build SDK](FORMAT_PLUGIN_SDK.md). Each plugin receives
+Host-minted Session/Tab contexts and owns private state, File routes and Run
+presentation inside Workbench-owned slots. Multiple providers for the same
+format coexist; existing Sessions and Runs always use their frozen producer.
 
-> **Provider-routing checkpoint (ADR-0151 / #402):** the live directory retains
-> multiple Parquet providers and exposes provider-scoped capability projections.
-> File/Run content, Tool admission, Session I/O and Query use the producing
-> Worker's binding and epoch, independently of a new-request selection. Bare
-> lookup is unavailable when ambiguous; it never selects another healthy
-> provider. The native client accepts an explicit provider for a new Open and
-> validates private Run identity against the Host-verified `workerJobId`, while
-> assigning the public Run the collision-free Host Job handle. The frontend
-> module registry is still format-keyed: separate complete plugin renderers,
-> optional capability composition and persisted defaults remain later tasks.
-
-> **Accepted next design, partially implemented:**
-> [ADR-0150](decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
-> and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the
-> current descriptor/route interface into complete typed frontend modules and
-> generated build composition. Source manifests now generate selection,
-> bundled module imports and Welcome/Open registration. All eight selected
-> formats own File render/data/navigation/Outline/Breadcrumb projections;
-> Delta/Hudi also own retained reads and member read plans. Shared typed state,
-> action composition, some policy switches and Paimon/Iceberg host hydration
-> remain in migration. The implemented live directory and native
-> operation behavior described below remain the baseline; the extension
-> acceptance gate has not passed.
-
-> **Default product:** Parquet inspection, Query and generation are enabled.
-> Other formats are under development and excluded from default registrations
-> ([ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md)). Ordinary
-> browser previews read the same default configuration as the native build;
-> the full managed catalog remains the development contract vocabulary.
-
-> [!IMPORTANT]
-> **Native directory and frontend implemented; product cutover landed on
-> 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322).** The
-> single featureless host publishes the bounded full-read directory,
-> application-wide revision event and exact-revision retry command described
-> below. The frontend generates its managed catalog from the Rust
-> contract (`src-tauri/resources/format-plugins/formatPluginStartup.generated.ts`),
-> cross-checks only build-selected modules under `src/formats/frontend/`, decodes
-> the directory strictly, keeps one observable store per realm, derives Function
-> Callability, publishes the Status Bar Worker Availability Summary/panel with
-> Retry, and marks Sessions lost on epoch loss with same-slot Reopen.
-> `src/api/nativeInspectorApi.ts` is the Worker Job protocol client behind
-> `src/api/index.ts`, with the Job primitives in `src/api/formatOperation.ts`
-> and generation delegated through `src/api/generatorApi.ts`: reads are routed
-> by capability class from the live directory, `retainedProjection` Functions
-> call the synchronous `project_retained_format_evidence` command and
-> `liveRead`/`engineExecution` Functions run as Jobs. No `embeddedMigration`
-> path or per-format native bridge remains; the Browser Mock branches in
-> `src/api/index.ts` exercise selected states through the same decoder and store.
+The default product enables the full Parquet plugin. Basic, verifier and auditor
+are explicit development selections. The seven other formats remain development
+contributions with named legacy adapters. [Composition](FORMAT_PLUGIN_COMPOSITION.md)
+defines that ownership and its remaining scope; unknown-format extension and
+complete native composition for those formats remain pending.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run
-presentation or Generator Function UI. Read [startup](FORMAT_PLUGIN_STARTUP.md)
-for native states/retry and [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-for authority and Job behavior.
+presentation or Generator UI. Read [startup](FORMAT_PLUGIN_STARTUP.md) for native
+states/retry and [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) for
+source/output authority and Jobs. Exact local gates are recorded in the
+[SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md) and
+[earlier P09 report](research/parquet-plugin-p09-native-acceptance-20260926.md).
+Dated implementation checkpoints are preserved in the
+[frontend/composition history](research/format-plugin-frontend-composition-history-20260926.md).
 
 ## One compiled Frontend Format Registry
 
-The Vite/React application statically imports one `FormatFrontendModule` for
-each selected public target kind and its required private child evidence
-modules. Query and Generate presentation follow the same build selection.
-Workers send data and exact profile identities, never executable
-frontend code. The registry owns:
+The application statically imports the selected complete plugins, development
+format modules and required private child presentations. Generated descriptors
+carry manifest identity, Function/profile references and selected capabilities.
+Complete Parquet definitions use `completePlugin.ts`; the internal mounting
+adapter lowers them to `FormatFrontendModule` without creating another state
+owner. Legacy modules remain explicitly separate.
 
-- semantic Function IDs and one frontend owner per Function;
-- target-kind/module ownership and format-native Route/action mappings;
-- prerequisite graph and honest child-format resolution;
+The registry owns:
+
+- qualified plugin/provider ownership of each declared semantic Function;
+- target-kind/module selection and admitted format-native/private routes;
+- prerequisite and child-format resolution;
 - strict private result/evidence decoders;
-- Query engine result, Plan/projection and SQL editor profiles; and
-- Browser Mock adapters using the same public interfaces.
+- Query engine, SQL editor and optional result presentation profiles; and
+- explicit Browser Mock adapters.
 
-Generate the Function/owner/prerequisite/profile catalog from one canonical
-source and cross-check every imported module. Reject unknown, duplicate,
-missing, misowned, cyclic or identity-mismatched values. Several qualified
-Query implementations may reference one semantic Function without becoming
-duplicate frontend owners.
+`registry.ts` stores a list of modules per target kind, then selects by producer.
+Complete plugins may share `parquetFile` and semantic Function IDs; duplicate
+plugin/provider identities and duplicate ownership within one plugin fail.
+A legacy format still has one module owner. Ambiguous bare lookup cannot pick
+another ready provider. Existing Session/Run content, Tools, reads and Query
+resolve through the exact producer/epoch; only new independent Open/Generate
+uses the persisted whole-plugin default.
 
-Format modules retain their native DTOs, routes, Outline/Breadcrumb, Preview,
-Introspect/Detail, Quick Look, declared Generator and copy semantics. ORC and
-Hudi have no Generate Function under ADR-0147. Shared Workbench
-code does not introduce a universal Structure/evidence/plan DTO. Every native
-payload begins as `unknown` and passes the exact compiled decoder selected by
-the verified profile identity.
+Registration cross-checks manifests, imported implementations and the managed
+catalog. Unknown, missing, misowned, cyclic, identity-mismatched or incomplete
+capability contributions fail before activation. Validation does not invoke a
+plugin decoder or renderer. Workers supply data and exact profiles, never
+executable frontend code.
 
-The implemented source declaration foundation lives under
-`plugins/formats/`. The generator validates exact Function ownership, Cargo
-feature conventions, target/Open metadata and a real named frontend export.
-It owns `src/buildSelection.ts`, the selected import module
-`src/formats/frontend/bundled.generated.ts`, and the startup/source catalog.
-Vite, the Generator format order, Welcome target rows, Workspace candidate
-mapping and generic picker lifecycle consume those outputs. The standalone
-Parquet File renderer now mounts through the Registry's optional `renderFile`
-interface. Its Session data, Preview/Quick Look admission and reading,
-module-created structure/Page Detail reader, initialization, Outline/Quick
-Navigation and Breadcrumbs use the same module. Its action binding, fixed Tool
-capability, Quick Access route labels and initial Query draft use that module
-too. A separately generated Parquet Generator entry owns its selected defaults,
-fields, labels, notes and cross-field validation. Bounded full-Outline expansion
-and ancestor/capability policy are module-owned too. Paimon private-child and
-all other format pages/Generator contributions have not yet crossed the
-complete module interface.
+`plugins/formats/` supplies source declarations; generated build selection,
+`bundled.generated.ts`, `plugins.generated.ts` and startup catalog bindings
+keep native/frontend assembly aligned. Vite, Welcome/Open dispatch, Workspace
+candidate mapping and authorized picker lifecycle consume that selection.
+All four complete Parquet plugins implement the narrow SDK. All eight format
+modules own File rendering, data projection, navigation, Outline and Breadcrumbs;
+other-format state/transport and table-child migration remains bounded as
+specified in the composition document. Six Rust writers have independently
+selected option contributions; ORC/Hudi have no Generate under ADR-0147.
 
-The `frontend-selection:check` build gate compiles the default Parquet frontend
-and Paimon-only inspection/generation development profiles, then inspects
-Rollup's rendered module graph. Unselected implementation roots must contribute
-zero bytes, with an explicit literal-only provenance exception. Paimon and its
-private ORC/Avro child views must remain, while their standalone frontend
-modules stay absent.
-The Browser Mock's initial Parquet Tab and Run exist only when those public
-capabilities are selected. The full managed catalog remains vocabulary, not
-proof that an unselected implementation entered the bundle.
+Wire payloads enter as `unknown` and pass the exact producer's bounded decoder.
+The Workbench preserves common identity/lifetime envelopes without replacing
+format-native evidence with one universal Structure or Plan DTO. Public
+`frontend.parquet.v2`, each plugin's private `.schema2` profiles and exact build
+receipts have separate inputs; see the SDK identity rules.
 
-The 2026-09-20 [cutover PR #344](https://github.com/prisena/prisena/pull/344)
-passed 1,849 frontend tests and the required-size light/dark four-alignment
-Browser Mock matrix. [PR #356](https://github.com/prisena/prisena/pull/356)
-passed 1,853 frontend tests and the two reduced Rollup profiles. Those checks
-are not a fresh real WKWebView picker/Open/Query/Generate/loss/retry pass;
-the [dated native gate record](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
-keeps them separate.
+The `frontend-selection:check` gate inspects Rollup's emitted module graph for
+20 default/development profiles, including optional Parquet capabilities and
+private table children. Unselected implementation roots contribute zero bytes,
+with explicit shared-literal exceptions. A private child view does not register
+its standalone format. Browser Mock's seeded Parquet Tab/Run appears only when
+those public capabilities are selected. The full managed catalog is vocabulary,
+not proof of an implementation in the selected bundle.
 
 ## Native Format Capability Directory
 
@@ -154,22 +102,17 @@ it does not fabricate a static selection or erase host-owned UI.
 ## One observable store per realm
 
 Each main and detached Editor realm constructs its own immutable decoded store.
-Consumers use one small interface:
+The actual `FormatCapabilityStore` in `src/formats/frontend/store.ts` exposes
+`getSnapshot`/`subscribe`, `start`/`stop`, coalesced `refresh`, exact-revision
+`retryWorker`, and `setDefaultPlugins`. A snapshot contains phase, admitted
+directory, synchronization fault, derived capabilities and the retrying entry.
+Consumers ask the capability facade for provider-scoped Function/action/route
+projections; they do not interpret Worker tables or event revisions themselves.
 
-```ts
-interface FormatCapabilityStore {
-  getSnapshot(): FormatCapabilitySnapshot;
-  subscribe(listener: () => void): () => void;
-  capability(functionId: FormatFunctionId): CapabilityProjection;
-  projectRoute(route: FileRoute): FormatFrontendRouteProjection;
-  projectQuery(targetKind: TargetKind): FormatNativeActionProjection<"query">;
-}
-```
-
-The actual TypeScript spelling may follow repository conventions; callers must
-not learn event/revision/Worker-table mechanics. React integrates through one
-observable-store hook. Do not mutate an old Context value, install listeners in
-individual routes/Tools or default native call sites to a bundled-all registry.
+React integrates through one observable-store hook. Do not mutate an old Context
+value, install listeners in individual routes/Tools or default native call sites
+to a bundled-all registry. Default changes refresh new-request projections
+without rebinding an existing Session, accepted Job or Run.
 
 Every realm:
 
@@ -198,7 +141,8 @@ failure because route meanings themselves cannot then be trusted.
 
 ## Capability and action projection
 
-Remove production `available/notSelected`. A real Function projection contains
+Production uses live Callability rather than the retired `available/notSelected`
+selection model. A real Function projection contains
 its semantic ID, selected qualified implementation/profile references and
 derived Function Callability. Worker status is stored once and referenced by
 Functions rather than duplicated into every entry.
@@ -296,15 +240,28 @@ uses the exact registered engine profile for hints/quoting/completion, while
 the Worker enforces read-only SQL and source/Revision rules. Syntax assistance
 never authorizes SQL or translates a draft automatically.
 
-Every delivered Run retains Target/Engine Binding, Worker/operation, observed
-engine version or unavailability, frozen settings and result/evidence coverage
-independently of optional Plan data. Raw, Map, Profile and metrics support are
-separate. A successful Query may honestly lack optional Plan evidence.
+A complete-plugin Run contains a common immutable envelope and one private
+result, decoded and rendered only by its producer. `definePluginQuery<Result>`
+associates decoding, retained-result validation and page/Result Tool/Evidence
+rendering with that private type. The envelope retains Target/Engine Binding,
+Worker/operation, observed engine version or unavailability, frozen settings and
+result/evidence coverage independently of optional Plan data. Its page list is
+plugin-owned: verifier/auditor offer Summary/Rows without Plan or Arrow. Shared
+Results/Plans/Arrow remain optional reusable modules; fixed shared-result pages
+remain only for development formats and producer-less Mock/test Sessions.
+
+Raw, Map, Profile and metrics support are separate. A successful Query may
+honestly lack optional Plan evidence. Default Parquet's Plan page is deferred;
+chunk failure is contained in that Run view and display Retry does not rerun SQL.
 
 Same-execution metrics cannot come from a separate Explain. PlanOnly evidence
 is labelled; Raw text is never parsed to invent topology. Once delivered, the
 complete bounded Run snapshot remains navigable after Worker loss without a
-native call. Any untransferred optional data remains unavailable.
+native call or live Session lease. Any untransferred optional data remains
+unavailable. Workbench Latest/Tab references and Host delivered-result retention
+are separate owners: closing the last Workbench reference does not evict the
+Host's owner-lived snapshot. The SDK adds bounded ownership diagnostics, not a
+native result eviction policy.
 
 ## Generation presentation
 
@@ -324,9 +281,14 @@ loss ends a nonterminal Tab with `workerLost`; Retry Worker never regenerates.
 New batch creates a fresh request, name and grant.
 
 A received current Published Generation Binding supplies opaque Open and Reveal
-actions even if the Worker later fails. A newer accepted batch replaces that
-native binding; older Tabs keep immutable readings and explicitly disabled
-doors. Closing a Tab does not cancel or delete; Window close releases the
+actions even if the Worker later fails. Validating and attaching a newer
+successful generation result replaces that native binding before its receipt;
+merely accepting, queueing, failing or canceling a newer request does not.
+Older Tabs keep immutable readings and expose actions only while their matching
+binding is current. The frontend also limits actions to its current controller
+request, so starting a later batch disables older Tabs' actions without implying
+that the older native publication was already removed.
+Closing a Tab does not cancel or delete; Window close releases the
 binding and requests background Job cancellation. Published files are never
 deleted through frontend result lifecycle.
 
@@ -342,11 +304,13 @@ Browser-only snapshots keep the visible Browser Mock label. They prove no
 package verification, process start/loss/reap, credential/output authority or
 native Window propagation.
 
-## Required implementation gates
+## Required regression gates
 
-- All eight generated modules/profiles and exact Function/target/prerequisite/
-  implementation identities; strict unknown/duplicate/missing/cycle/bounds
-  failures at correct scope.
+- Selected complete-plugin and development modules/profiles, exact qualified
+  Function/target/prerequisite/implementation identities and capability sets;
+  strict unknown/duplicate/missing/cycle/bounds failures at the correct scope.
+- Associated SDK state/Run types, forbidden imports, bounded private decoding,
+  wrong-producer/Job/Revision negatives and plugin-owned conformance oracles.
 - One observable store with subscribe-before-read, revision/Stream ordering,
   coalesced resync, focus fallback and clean teardown in every main/Editor realm.
 - Every Callability/action/source combination, lazy-start request ownership,
@@ -361,11 +325,14 @@ native Window propagation.
   availability.
 - Browser Mock matrices separated from native acceptance.
 
-The implementation chain must remove the old one-shot Ready/Blocked decoder,
-global `commands_are_ready`, production bundled-registry defaults and
-`available/notSelected` paths. Historical tests may remain only when labelled
-and unable to drive production behavior.
+The old one-shot Ready/Blocked and production `available/notSelected` model is
+retired. Do not reintroduce static readiness or bundled-all defaults as recovery.
+Native retained projections use `project_retained_format_evidence`; live reads,
+Query and Generate use Worker Jobs. There is no `embeddedMigration` runtime path
+or per-format native command fallback. Browser Mock remains an explicit test
+adapter through the same directory decoder/store.
 
-Prisena remains a local macOS inspection application under development. This interface adds no
-runtime remote frontend, extension marketplace, external engine, automatic
-Session recovery, telemetry or distribution acceptance.
+These gates preserve the current local macOS interface. Local Parquet acceptance
+does not extend to development-format support, signing/notarization,
+remote-release, independent plugin distribution or an agreed performance/memory
+budget. No automatic Session recovery or runtime frontend installation is added.
