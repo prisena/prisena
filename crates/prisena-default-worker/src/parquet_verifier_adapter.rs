@@ -686,22 +686,26 @@ fn verifier_contribution() -> AdapterContribution {
         profiles.retain(|profile| profile.profile_id != previous);
         profiles.push(replacement);
     }
-    AdapterContribution {
-        adapter_id: "adapter.parquet.verifier.v1".into(),
-        format_id: "parquet".into(),
-        inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-        functions: vec![
-            function("parquet.recognize", &[], &frontend.profile_id),
-            function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-            #[cfg(feature = "query")]
-            function("parquet.query", &[], &frontend.profile_id),
-            #[cfg(feature = "generate-parquet")]
-            function("parquet.generate", &[], &frontend.profile_id),
-        ],
-        profiles,
-        operations,
-        production_ready: true,
-    }
+    crate::parquet_plugin_support::bind_parquet_wire_contract(
+        AdapterContribution {
+            adapter_id: "adapter.parquet.verifier.v1".into(),
+            format_id: "parquet".into(),
+            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
+            functions: vec![
+                function("parquet.recognize", &[], &frontend.profile_id),
+                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
+                #[cfg(feature = "query")]
+                function("parquet.query", &[], &frontend.profile_id),
+                #[cfg(feature = "generate-parquet")]
+                function("parquet.generate", &[], &frontend.profile_id),
+            ],
+            profiles,
+            operations,
+            production_ready: true,
+        },
+        "parquet-verifier",
+        include_str!("../../../plugins/formats/parquet-verifier/wire-contract.json"),
+    )
 }
 
 #[cfg(test)]

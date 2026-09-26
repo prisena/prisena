@@ -1,10 +1,10 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockQueryResult } from "../src/mockData";
 import {
   admitOfferedRunPages,
-  defineParquetPlugin,
   type PluginQueryDecodeContext,
 } from "../src/formats/frontend/pluginCapabilities";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";

@@ -254,18 +254,22 @@ fn basic_contribution() -> AdapterContribution {
     open.operation.response_schema_sha256 = minimal.sha256.clone();
     profiles.retain(|profile| profile.profile_id != previous);
     profiles.push(minimal);
-    AdapterContribution {
-        adapter_id: "adapter.parquet.basic.open.v1".into(),
-        format_id: "parquet".into(),
-        inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-        functions: vec![
-            function("parquet.recognize", &[], &frontend.profile_id),
-            function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-        ],
-        profiles,
-        operations,
-        production_ready: true,
-    }
+    crate::parquet_plugin_support::bind_parquet_wire_contract(
+        AdapterContribution {
+            adapter_id: "adapter.parquet.basic.open.v1".into(),
+            format_id: "parquet".into(),
+            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
+            functions: vec![
+                function("parquet.recognize", &[], &frontend.profile_id),
+                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
+            ],
+            profiles,
+            operations,
+            production_ready: true,
+        },
+        "parquet-basic",
+        include_str!("../../../plugins/formats/parquet-basic/wire-contract.json"),
+    )
 }
 
 #[cfg(test)]
@@ -293,7 +297,7 @@ mod tests {
         );
         assert_eq!(
             open.profiles.result_profile_id,
-            "schema.parquet-basic.open.v1.result"
+            "schema.parquet-basic.open.v1.result.schema2"
         );
         assert!(
             contribution

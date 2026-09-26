@@ -28,6 +28,7 @@ export type PluginPerformanceStage =
   | "frameApiSupport" | "frameGapMax"
   | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
   | "workerExecute" | "workerFinalize" | "truncated"
+  | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases"
   | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal";
 export type PluginPerformanceOutcome = "observed" | "failed" | "canceled";
 
@@ -67,6 +68,7 @@ const stages: ReadonlySet<string> = new Set([
   "frameApiSupport", "frameGapMax",
   "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",
+  "retainedSessions", "retainedLiveSessions", "retainedFileTabs", "retainedRunTabs", "retainedLatestReferences", "retainedLogicalRuns", "retainedRunObjects", "retainedPayloadObjects", "retainedEncodedBytes", "retainedUnknownBytes", "retainedLiveLeases",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",
 ]);
 const outcomes: ReadonlySet<string> = new Set(["observed", "failed", "canceled"]);

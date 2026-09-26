@@ -16,7 +16,7 @@
     "marks:write": "bun run scripts/semantic-marks/compile.ts write",
     "icon": "bun run scripts/generate-app-icon.ts",
     "format-plugins:check": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check",
-    "format-plugins:write": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- write",
+    "format-plugins:write": "node scripts/ci/write-format-plugins.mjs",
     "plugin-imports:check": "node scripts/ci/check-plugin-import-boundaries.mjs",
     "plugin-imports:test": "node --test scripts/ci/check-plugin-import-boundaries.test.mjs",
     "plugin-conformance": "scripts/ci/run-parquet-plugin-conformance.sh",
@@ -30,7 +30,8 @@
     "prisena:build": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- build",
     "test:frontend": "bun test tests",
     "test:silo": "scripts/ci/run-silo-integration.sh",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "plugin-sdk:check": "node scripts/ci/plugin-sdk-contract.mjs check"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",

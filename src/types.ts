@@ -2486,6 +2486,8 @@ export interface PluginRunSnapshot extends RunEnvelope {
   readonly kind: "plugin";
   readonly providerId: string;
   readonly privateResult: unknown;
+  /** Original encoded private payload size, unavailable for unmeasured fixtures. */
+  readonly encodedPayloadBytes?: number;
   readonly offeredRunPageKeys: readonly string[];
 }
 

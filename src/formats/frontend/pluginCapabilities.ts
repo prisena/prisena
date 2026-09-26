@@ -1,3 +1,5 @@
+import { bindCompleteFrontend, bindCompiledPlugin } from "./completePluginAdapter";
+import { COMPLETE_FRONTEND_VERSION, type CompletePluginFrontend } from "./completePlugin";
 import type { ComponentType, ReactNode } from "react";
 import type { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import type { validateGenerationRequest } from "../../api/generatorDecode";
@@ -142,41 +144,21 @@ export function admitOfferedRunPages(
   return keys;
 }
 
-/** The generator binds source facts to typed code; it never creates capabilities. */
-export function defineParquetPlugin(
+/** The generator binds one complete typed definition; legacy adapters have a separate seam. */
+export function defineParquetPlugin<S, F>(
   declaration: ParquetPluginDeclaration,
-  frontend: FormatFrontendModule,
+  definition: CompletePluginFrontend<S, F>,
   contributions: ParquetPluginCapabilities,
 ): CompiledParquetPlugin {
-  const renderFile = (input: FormatFilePresentationInput): ReactNode => {
-    if (input.route.kind !== "parquetFile") {
-      throw new Error("A Parquet plugin cannot render another format's File Route");
-    }
-    if (input.route.page.page === "plugin") {
-      if (input.route.page.providerId !== declaration.providerId
-        || !frontend.acceptPrivateFileRoute?.(input.route.page.key)
-        || !frontend.renderFile) {
-        throw new Error("The Parquet plugin did not admit this private File Route");
-      }
-      return frontend.renderFile(input);
-    }
-    const render = input.route.page.page === "overview"
-      ? contributions.open.render
-      : contributions.metadataPreview?.render;
-    if (!render) throw new Error("The Parquet plugin has no renderer for this File Route");
-    return render(input);
-  };
-  return Object.freeze({ declaration: Object.freeze(declaration), contributions,
-    frontend: Object.freeze({ ...frontend, renderFile, pluginContributions: contributions, descriptor: Object.freeze({
-      ...frontend.descriptor,
-      pluginId: declaration.pluginId,
-      providerId: declaration.providerId,
-      functionIds: declaration.functionIds,
-      capabilities: declaration.capabilities,
-      legacyDefault: declaration.legacyDefault,
-      queryFunctionId: declaration.capabilities.includes("query") ? "parquet.query" : undefined,
-    }) }),
-  });
+  if (definition.definitionVersion !== COMPLETE_FRONTEND_VERSION
+    || (contributions.metadataPreview && !definition.metadata)
+    || (contributions.dataPreview && !definition.preview)
+    || (contributions.query && !definition.query)) {
+    throw new Error("Complete frontend capabilities disagree with their contributions");
+  }
+  return bindCompiledPlugin(declaration, bindCompleteFrontend(definition, {
+    targetKind: declaration.targetKind, formatId: declaration.formatId, functionIds: declaration.functionIds,
+  }), contributions);
 }
 
 /** Declaration checks do not invoke a decoder, renderer, source read or Job. */

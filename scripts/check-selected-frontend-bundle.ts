@@ -203,6 +203,8 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
         ...(plugins.includes("parquet-basic")
           ? ["src/formats/frontend/parquetBasic.ts",
             "src/components/parquet-basic/ParquetBasicOpenLoadingStatus.tsx"] : []),
+        ...(plugins.includes("parquet-auditor")
+          ? ["src/formats/frontend/parquetAuditor.tsx"] : []),
         ...(plugins.includes("parquet-verifier")
           ? ["src/formats/frontend/parquetVerifier.tsx"] : []),
         ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
@@ -449,6 +451,8 @@ async function main(): Promise<void> {
     const hudiConfig = join(outputRoot, "hudi-inspect.json");
     const basicConfig = join(outputRoot, "parquet-open-only.json");
     const verifierConfig = join(outputRoot, "parquet-verifier-only.json");
+    const auditorConfig = join(outputRoot, "parquet-auditor-only.json");
+    await writeFile(auditorConfig, JSON.stringify({ schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-auditor"], formats: [], query: true, generate: ["parquet-auditor"] }));
     await writeFile(basicConfig, JSON.stringify({
       schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-basic"], formats: [], query: true, generate: [],
     }));
@@ -519,6 +523,8 @@ async function main(): Promise<void> {
       { name: "parquet-open-only", configPath: basicConfig, format: "parquet", plugins: ["parquet-basic"], query: false, generate: false },
       { name: "parquet-two-plugins", configPath: join(repositoryRoot, "build-configs/parquet-plugins-development.json"), format: "parquet", plugins: ["parquet", "parquet-basic"], query: true, generate: true },
       { name: "parquet-verifier-only", configPath: verifierConfig, format: "parquet", plugins: ["parquet-verifier"], query: true, generate: false },
+      { name: "parquet-auditor-only", configPath: auditorConfig, format: "parquet", plugins: ["parquet-auditor"], query: true, generate: true },
+      { name: "parquet-auditor-pair", configPath: join(repositoryRoot, "build-configs/parquet-auditor-development.json"), format: "parquet", plugins: ["parquet", "parquet-auditor"], query: true, generate: true },
       { name: "parquet-verifier-pair", configPath: join(repositoryRoot, "build-configs/parquet-verifier-development.json"), format: "parquet", plugins: ["parquet", "parquet-verifier"], query: true, generate: true },
       { name: "parquet-preview-no-query", configPath: join(repositoryRoot, "build-configs/parquet-preview-no-query-development.json"), format: "parquet", plugins: ["parquet"], query: false, generate: false },
       { name: "delta-inspect", configPath: deltaConfig, format: "delta", query: true, generate: false },
@@ -610,7 +616,10 @@ async function main(): Promise<void> {
         generate: extension.generate.includes("parquet") });
     }
     const failures: Error[] = [];
-    for (const profile of profiles) {
+    const requestedProfile = process.env.PRISENA_FRONTEND_AUDIT_PROFILE;
+    const selectedProfiles = requestedProfile ? profiles.filter(profile => profile.name === requestedProfile) : profiles;
+    assert(selectedProfiles.length > 0, "Unknown frontend audit profile");
+    for (const profile of selectedProfiles) {
       try {
         await inspectProfile(profile, outputRoot);
       } catch (error) {

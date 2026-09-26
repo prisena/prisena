@@ -265,7 +265,7 @@ pub fn validate_plugin_source_manifests(
                 .iter()
                 .find(|format| format.format_id == manifest.format_id())
                 .ok_or("unknown plugin format")?;
-            if profile.profile_id != "frontend.parquet.v1"
+            if profile.profile_id != "frontend.parquet.v2"
                 || profile.sha256 != format.frontend_contract_sha256
             {
                 return Err("plugin frontend/native profile binding disagrees with the compiled Parquet contract".into());

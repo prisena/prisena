@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "prisena-build-selection-v2",
+  "plugins": [
+    "parquet",
+    "parquet-auditor"
+  ],
+  "formats": [],
+  "query": true,
+  "generate": [
+    "parquet",
+    "parquet-auditor"
+  ]
+}

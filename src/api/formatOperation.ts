@@ -87,6 +87,8 @@ export interface FormatJobResult {
   workerJobId: string;
   /** The Worker's private result, already parsed from its JSON text. */
   privatePayload: unknown;
+  /** Exact UTF-8 bytes observed before JSON parsing; not a heap measurement. */
+  encodedPayloadBytes: number;
   publishesSession: boolean;
   queryRun?: Record<string, unknown>;
   generationResult?: Record<string, unknown>;
@@ -407,6 +409,7 @@ export async function fetchFormatJobResult(
   return Object.freeze({
     workerJobId: id(envelope.workerJobId, "workerJobId"),
     privatePayload,
+    encodedPayloadBytes: encodedBytes,
     publishesSession: envelope.publishesSession,
     ...(envelope.queryRun === undefined ? {} : { queryRun: plainRecord(envelope.queryRun, "Query Run envelope") }),
     ...(envelope.generationResult === undefined

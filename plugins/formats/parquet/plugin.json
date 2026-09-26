@@ -1,36 +1,23 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v2",
-  "id": "parquet",
-  "targetKind": "parquetFile",
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query",
+    "generate"
+  ],
+  "formatId": "parquet",
   "frontend": {
     "entry": "src/formats/frontend/parquet.ts",
     "moduleExport": "parquetFrontendModule"
   },
-  "generator": {
-    "entry": "src/formats/generator/parquet.ts",
-    "moduleExport": "parquetGeneratorContribution"
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetCapabilities.tsx",
+    "moduleExport": "parquetPluginCapabilities"
   },
-  "native": {
-    "inspectionFeature": "format-parquet",
-    "queryFeature": "query",
-    "generateFeature": "generate-parquet",
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
-      "factory": "ParquetAdapter"
-    },
-    "workerGroupId": "prisena.plugin.parquet.v1"
-  },
-  "open": {
-    "order": 10,
-    "icon": "parquet",
-    "label": "app.parquetFile",
-    "hint": "app.parquetExtensions",
-    "picker": "file",
-    "apiMethod": "pickParquet",
-    "start": {
-      "label": "workspace.openFile",
-      "help": "workspace.openFileHelp"
-    }
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v2",
+    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
   },
   "functions": [
     "parquet.column-chunks",
@@ -45,20 +32,33 @@
     "parquet.row-groups",
     "parquet.schema"
   ],
-  "formatId": "parquet",
-  "capabilities": [
-    "open",
-    "metadataPreview",
-    "dataPreview",
-    "query",
-    "generate"
-  ],
-  "frontendProfile": {
-    "profileId": "frontend.parquet.v1",
-    "sha256": "424e9af6556b921c91c05749242a7ab66341d29a153697dd8e7016c7339ee187"
+  "generator": {
+    "entry": "src/formats/generator/parquet.ts",
+    "moduleExport": "parquetGeneratorContribution"
   },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetCapabilities.tsx",
-    "moduleExport": "parquetPluginCapabilities"
-  }
+  "id": "parquet",
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_adapter.rs",
+      "factory": "ParquetAdapter"
+    },
+    "generateFeature": "generate-parquet",
+    "inspectionFeature": "format-parquet",
+    "queryFeature": "query",
+    "workerGroupId": "prisena.plugin.parquet.v1"
+  },
+  "open": {
+    "apiMethod": "pickParquet",
+    "hint": "app.parquetExtensions",
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "order": 10,
+    "picker": "file",
+    "start": {
+      "help": "workspace.openFileHelp",
+      "label": "workspace.openFile"
+    }
+  },
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "targetKind": "parquetFile"
 }

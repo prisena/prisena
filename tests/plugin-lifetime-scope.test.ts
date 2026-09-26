@@ -1,3 +1,4 @@
+import { normalizeCompleteFrontendForTest } from "./completePluginTestAdapter";
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { quickLookKey } from "../src/api/quickLookDecode";
@@ -9,7 +10,7 @@ import { parquetRoute } from "../src/workbench/inspectionRoute";
 import { inspectionPreviewScopeKey, parquetPageCollectionKey } from "../src/workbench/previewScope";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
-import { parquetFrontendModule } from "../src/formats/frontend/parquet";
+import { parquetFrontendModule as parquetDefinition } from "../src/formats/frontend/parquet";
 import { createParquetSessionIO } from "../src/formats/frontend/parquetSessionIO";
 import { readParquetFileState } from "../src/formats/frontend/parquetFileState";
 import {
@@ -29,6 +30,8 @@ import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+
+const parquetFrontendModule = normalizeCompleteFrontendForTest(parquetDefinition);
 
 const producer: WorkerPresentationBinding = {
   workerGroupId: "prisena.plugin.parquet.v1",

@@ -1,3 +1,4 @@
+import { normalizeCompleteFrontendForTest } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import {
   FormatJobFailure,
@@ -12,7 +13,9 @@ import {
   runFormatJob,
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
-import { paimonFrontendModule, parquetFrontendModule } from "../src/formats/frontend";
+import { paimonFrontendModule, parquetFrontendModule as parquetDefinition } from "../src/formats/frontend";
+
+const parquetFrontendModule = normalizeCompleteFrontendForTest(parquetDefinition);
 
 function scripted(answers: Record<string, unknown[] | ((args: Record<string, unknown> | undefined) => unknown)>) {
   const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];

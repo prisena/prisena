@@ -1,3 +1,5 @@
+import { definePluginQuery, type TypedPluginRun, type TypedRunPresentation, type TypedResultPresentation } from "./completePlugin";
+import { renderCompleteFile } from "./completePlugin";
 import { BUILD_GENERATE_PARQUET, BUILD_QUERY } from "../../buildSelection";
 import { normalizeOverview, normalizeParquetPreview } from "../../api/decode";
 import { validateGenerationRequest } from "../../api/generatorDecode";
@@ -22,14 +24,22 @@ import type { FormatFilePresentationInput, Translate } from "./types";
 import type { QueryResult } from "../../types";
 
 const PARQUET_RUN_PAGES = Object.freeze([
-  { key: "summary", label: (labels: { runSummary: string }) => labels.runSummary,
-    labelInQuickAccess: (t: Translate) => t("workspace.outlineRunSummary") },
-  { key: "plans", label: (labels: { plans: string }) => labels.plans,
-    labelInQuickAccess: (t: Translate) => t("nav.plans"), heightMode: "fill" as const },
-  { key: "query-scan-account", label: (labels: { queryScanAccount: string }) => labels.queryScanAccount,
-    labelInQuickAccess: (t: Translate) => t("nav.queryScanAccount") },
-  { key: "arrow", label: (labels: { arrow: string }) => labels.arrow,
-    labelInQuickAccess: (t: Translate) => t("nav.arrow") },
+  {
+    key: "summary", label: (labels: { runSummary: string }) => labels.runSummary,
+    labelInQuickAccess: (t: Translate) => t("workspace.outlineRunSummary")
+  },
+  {
+    key: "plans", label: (labels: { plans: string }) => labels.plans,
+    labelInQuickAccess: (t: Translate) => t("nav.plans"), heightMode: "fill" as const
+  },
+  {
+    key: "query-scan-account", label: (labels: { queryScanAccount: string }) => labels.queryScanAccount,
+    labelInQuickAccess: (t: Translate) => t("nav.queryScanAccount")
+  },
+  {
+    key: "arrow", label: (labels: { arrow: string }) => labels.arrow,
+    labelInQuickAccess: (t: Translate) => t("nav.arrow")
+  },
 ]);
 
 /** The decoder supplies this private shape; the Workbench sees only `unknown`. */
@@ -57,12 +67,11 @@ function offeredParquetRunPages(result: unknown): readonly string[] {
 }
 
 function renderFile(input: FormatFilePresentationInput) {
-  if (!parquetFrontendModule.renderFile) throw new Error("Parquet File contribution is missing");
-  return parquetFrontendModule.renderFile(input);
+  return renderCompleteFile(parquetFrontendModule, input);
 }
 
-function resultForRun(run: PluginRunPresentation["run"]): QueryResult {
-  const query = readParquetPrivateResult(run.privateResult);
+function resultForRun(run: TypedRunPresentation<QueryResult>["run"]): QueryResult {
+  const query = run.privateResult;
   if (query.runId !== run.runId || query.sql !== run.sql || query.status !== run.status
     || query.durationMs !== run.durationMs) {
     throw new Error("Parquet Run result disagrees with its immutable envelope");
@@ -70,7 +79,7 @@ function resultForRun(run: PluginRunPresentation["run"]): QueryResult {
   return query;
 }
 
-function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
+function renderRun({ page, run, tabId, onNavigate }: TypedRunPresentation<QueryResult>) {
   const query = resultForRun(run);
   const key = page.key;
   const offeredPageKeys = run.offeredRunPageKeys;
@@ -98,7 +107,7 @@ function renderRun({ page, run, tabId, onNavigate }: PluginRunPresentation) {
 }
 
 function renderRunResult({ run, sourceName, tabId, scrollTop,
-  onScrollTopChange }: PluginRunResultPresentation) {
+  onScrollTopChange }: TypedResultPresentation<QueryResult>) {
   const query = resultForRun(run);
   return {
     rail: <RunResultContextRail sourceName={sourceName} query={query} />,
@@ -107,7 +116,7 @@ function renderRunResult({ run, sourceName, tabId, scrollTop,
   };
 }
 
-function evidenceRows(run: PluginRunPresentation["run"], t: Translate) {
+function evidenceRows(run: TypedRunPresentation<QueryResult>["run"], t: Translate) {
   const query = resultForRun(run);
   return [
     { term: t("evidence.outputRows"), value: { kind: "count" as const, value: query.totalRows } },
@@ -115,8 +124,8 @@ function evidenceRows(run: PluginRunPresentation["run"], t: Translate) {
   ];
 }
 
-function renderOutlineDetail(run: PluginRunPresentation["run"],
-  page: PluginRunPresentation["page"],
+function renderOutlineDetail(run: TypedRunPresentation<QueryResult>["run"],
+  page: TypedRunPresentation<QueryResult>["page"],
   selection: Parameters<typeof resolvePlanInspectorEvidence>[1]) {
   if (page.key !== "plans") return null;
   const plan = resolvePlanInspectorEvidence(resultForRun(run), selection);
@@ -124,18 +133,28 @@ function renderOutlineDetail(run: PluginRunPresentation["run"],
 }
 
 export const parquetPluginCapabilities = Object.freeze({
-  open: { decode: normalizeOverview, resultSchemaVersion: "prisena-parquet-open-result-v1",
-    render: renderFile, renderLoading: ParquetOpenLoadingStatus },
+  open: {
+    decode: normalizeOverview, resultSchemaVersion: "prisena-parquet-open-result-v1",
+    render: renderFile, renderLoading: ParquetOpenLoadingStatus
+  },
   metadataPreview: { decode: parquetMetadataDecoders, render: renderFile },
-  dataPreview: { decode: normalizeParquetPreview, render: DataInlinePreview,
-    renderLoading: ParquetPreviewLoadingStatus },
-  ...(BUILD_QUERY ? { query: { pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
-    decode: decodeParquetQueryResult,
-    render: renderRun,
-    renderResult: renderRunResult, evidenceRows, renderOutlineDetail,
-    renderLoading: ParquetQueryLoadingStatus } } : {}),
-  ...(BUILD_GENERATE_PARQUET ? { generate: {
-    decode: validateGenerationRequest, render: DeferredGenerationTabPage,
-    renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,
-  } } : {}),
+  dataPreview: {
+    decode: normalizeParquetPreview, render: DataInlinePreview,
+    renderLoading: ParquetPreviewLoadingStatus
+  },
+  ...(BUILD_QUERY ? {
+    query: /* @__PURE__ */ definePluginQuery({
+      read: readParquetPrivateResult, pages: PARQUET_RUN_PAGES, offeredPages: offeredParquetRunPages,
+      decode: decodeParquetQueryResult,
+      render: renderRun,
+      renderResult: renderRunResult, evidenceRows, renderOutlineDetail,
+      renderLoading: ParquetQueryLoadingStatus
+    })
+  } : {}),
+  ...(BUILD_GENERATE_PARQUET ? {
+    generate: {
+      decode: validateGenerationRequest, render: DeferredGenerationTabPage,
+      renderLoading: ParquetGenerationLoadingStatus, options: parquetGeneratorContribution,
+    }
+  } : {}),
 } satisfies ParquetPluginCapabilities);

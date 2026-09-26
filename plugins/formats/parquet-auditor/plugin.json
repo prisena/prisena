@@ -1,0 +1,64 @@
+{
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query",
+    "generate"
+  ],
+  "formatId": "parquet",
+  "frontend": {
+    "entry": "src/formats/frontend/parquetAuditor.tsx",
+    "moduleExport": "parquetAuditorFrontendModule"
+  },
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetAuditorCapabilities.tsx",
+    "moduleExport": "parquetAuditorCapabilities"
+  },
+  "frontendProfile": {
+    "profileId": "frontend.parquet.v2",
+    "sha256": "f07939c2f27481a692f1215554ee1c371049e273dbb586ab0f33d42cef6d3b4e"
+  },
+  "functions": [
+    "parquet.column-chunks",
+    "parquet.generate",
+    "parquet.open",
+    "parquet.page-introspect",
+    "parquet.pages",
+    "parquet.preview",
+    "parquet.query",
+    "parquet.quick-look",
+    "parquet.recognize",
+    "parquet.row-groups",
+    "parquet.schema"
+  ],
+  "generator": {
+    "entry": "src/formats/generator/parquet.ts",
+    "moduleExport": "parquetGeneratorContribution"
+  },
+  "id": "parquet-auditor",
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_auditor_adapter.rs",
+      "factory": "ParquetAuditorAdapter"
+    },
+    "generateFeature": "generate-parquet",
+    "inspectionFeature": "format-parquet",
+    "queryFeature": "query",
+    "workerGroupId": "prisena.plugin.parquet-auditor.v1"
+  },
+  "open": {
+    "apiMethod": "pickParquet",
+    "hint": "app.parquetExtensions",
+    "icon": "parquet",
+    "label": "app.parquetFile",
+    "order": 86,
+    "picker": "file",
+    "start": {
+      "help": "workspace.openFileHelp",
+      "label": "workspace.openFile"
+    }
+  },
+  "schemaVersion": "prisena-format-plugin-source-v2",
+  "targetKind": "parquetFile"
+}

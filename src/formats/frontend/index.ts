@@ -1,7 +1,7 @@
 /**
  * The frontend format boundary is one statically linked bundle. The generated
  * catalog names every Function; the live directory decides Callability; the
- * eight modules keep format meaning and private decoders to themselves.
+ * selected complete plugins and development format modules own their models and decoders.
  */
 export * from "./catalog";
 export * from "./types";

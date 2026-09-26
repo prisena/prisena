@@ -1,10 +1,11 @@
+import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview } from "../src/mockData";
 import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineParquetPlugin, admitOfferedRunPages,
+import { admitOfferedRunPages,
   validatePluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { parquetVerifierFrontendModule, PARQUET_VERIFIER_PROVIDER_ID } from "../src/formats/frontend/parquetVerifier";

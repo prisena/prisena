@@ -17,6 +17,7 @@ const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sourceExtensions = ['.ts', '.tsx', '.mts', '.js', '.jsx'];
 const publicFrontendModules = new Set([
   'src/formats/frontend/types.ts',
+  'src/formats/frontend/completePlugin.ts',
   'src/formats/frontend/pluginCapabilities.ts',
   'src/formats/frontend/catalog.ts',
   'src/formats/frontend/directory.ts',

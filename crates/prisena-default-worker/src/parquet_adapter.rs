@@ -1141,47 +1141,51 @@ fn parquet_contribution() -> AdapterContribution {
             vec![OperationAuthorityKindV1::OutputTransaction],
         ),
     ];
-    AdapterContribution {
-        adapter_id: "adapter.parquet.production.v1".into(),
-        format_id: "parquet".into(),
-        inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-        functions: vec![
-            function("parquet.recognize", &[], &frontend.profile_id),
-            function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-            function("parquet.schema", &["parquet.open"], &frontend.profile_id),
-            function(
-                "parquet.row-groups",
-                &["parquet.open"],
-                &frontend.profile_id,
-            ),
-            function(
-                "parquet.column-chunks",
-                &["parquet.row-groups"],
-                &frontend.profile_id,
-            ),
-            function(
-                "parquet.pages",
-                &["parquet.column-chunks"],
-                &frontend.profile_id,
-            ),
-            function(
-                "parquet.quick-look",
-                &["parquet.open"],
-                &frontend.profile_id,
-            ),
-            function("parquet.preview", &["parquet.open"], &frontend.profile_id),
-            function(
-                "parquet.page-introspect",
-                &["parquet.pages"],
-                &frontend.profile_id,
-            ),
-            #[cfg(feature = "query")]
-            function("parquet.query", &[], &frontend.profile_id),
-            #[cfg(feature = "generate-parquet")]
-            function("parquet.generate", &[], &frontend.profile_id),
-        ],
-        profiles,
-        operations,
-        production_ready: true,
-    }
+    crate::parquet_plugin_support::bind_parquet_wire_contract(
+        AdapterContribution {
+            adapter_id: "adapter.parquet.production.v1".into(),
+            format_id: "parquet".into(),
+            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
+            functions: vec![
+                function("parquet.recognize", &[], &frontend.profile_id),
+                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
+                function("parquet.schema", &["parquet.open"], &frontend.profile_id),
+                function(
+                    "parquet.row-groups",
+                    &["parquet.open"],
+                    &frontend.profile_id,
+                ),
+                function(
+                    "parquet.column-chunks",
+                    &["parquet.row-groups"],
+                    &frontend.profile_id,
+                ),
+                function(
+                    "parquet.pages",
+                    &["parquet.column-chunks"],
+                    &frontend.profile_id,
+                ),
+                function(
+                    "parquet.quick-look",
+                    &["parquet.open"],
+                    &frontend.profile_id,
+                ),
+                function("parquet.preview", &["parquet.open"], &frontend.profile_id),
+                function(
+                    "parquet.page-introspect",
+                    &["parquet.pages"],
+                    &frontend.profile_id,
+                ),
+                #[cfg(feature = "query")]
+                function("parquet.query", &[], &frontend.profile_id),
+                #[cfg(feature = "generate-parquet")]
+                function("parquet.generate", &[], &frontend.profile_id),
+            ],
+            profiles,
+            operations,
+            production_ready: true,
+        },
+        "parquet",
+        include_str!("../../../plugins/formats/parquet/wire-contract.json"),
+    )
 }

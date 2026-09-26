@@ -27,7 +27,7 @@ pub const STARTUP_CONTRACT_VERSION_V1: &str = "prisena-format-plugin-startup-con
 pub const CSV_FRONTEND_CONTRACT_REVISION_V1: &str = "csv-frontend-contract-v1";
 pub const AVRO_FRONTEND_CONTRACT_REVISION_V1: &str = "avro-frontend-contract-v1";
 pub const ORC_FRONTEND_CONTRACT_REVISION_V1: &str = "orc-frontend-contract-v1";
-pub const PARQUET_FRONTEND_CONTRACT_REVISION_V1: &str = "parquet-frontend-contract-v1";
+pub const PARQUET_FRONTEND_CONTRACT_REVISION_V2: &str = "parquet-frontend-contract-v2";
 pub const PAIMON_FRONTEND_CONTRACT_REVISION_V1: &str = "paimon-frontend-contract-v1";
 pub const ICEBERG_FRONTEND_CONTRACT_REVISION_V1: &str = "iceberg-frontend-contract-v1";
 pub const DELTA_FRONTEND_CONTRACT_REVISION_V1: &str = "delta-frontend-contract-v1";
@@ -729,7 +729,7 @@ pub fn managed_function_catalog_v1() -> FunctionCatalogV1 {
     let csv_frontend = frontend_contract("csv", CSV_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let orc_frontend = frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let parquet_frontend =
-        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
+        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V2).digest_sha256;
     let paimon_frontend =
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1).digest_sha256;
     let iceberg_frontend =
@@ -1489,7 +1489,7 @@ pub fn managed_frontend_contracts_v1() -> Vec<FrontendContractIdentity> {
         frontend_contract("iceberg", ICEBERG_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("orc", ORC_FRONTEND_CONTRACT_REVISION_V1),
         frontend_contract("paimon", PAIMON_FRONTEND_CONTRACT_REVISION_V1),
-        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V1),
+        frontend_contract("parquet", PARQUET_FRONTEND_CONTRACT_REVISION_V2),
     ]
 }
 
@@ -1555,16 +1555,10 @@ fn frontend_contract(format_id: &str, revision: &str) -> FrontendContractIdentit
                 include_bytes!("../../../src/components/orc/quickLookOrc.ts"),
             ),
         ],
-        "parquet" => &[
-            (
-                "src/formats/frontend/parquet.ts",
-                include_bytes!("../../../src/formats/frontend/parquet.ts"),
-            ),
-            (
-                "src/components/parquet/quickLookParquet.ts",
-                include_bytes!("../../../src/components/parquet/quickLookParquet.ts"),
-            ),
-        ],
+        "parquet" => &[(
+            "plugins/contracts/parquet-frontend-v2.generated.json",
+            include_bytes!("../../../plugins/contracts/parquet-frontend-v2.generated.json"),
+        )],
         "paimon" => &[
             (
                 "src/formats/frontend/paimon.ts",
@@ -1974,7 +1968,9 @@ mod tests {
                 !input.name.ends_with("/registry.ts") && !input.name.ends_with("/types.ts")
             }));
             assert!(frontend.semantic_inputs.iter().any(|input| {
-                input.name.contains(&format!("/{}/", frontend.format_id))
+                (frontend.format_id == "parquet"
+                    && input.name == "plugins/contracts/parquet-frontend-v2.generated.json")
+                    || input.name.contains(&format!("/{}/", frontend.format_id))
                     || input.name.ends_with(&format!("/{}.ts", frontend.format_id))
             }));
         }
@@ -1989,7 +1985,12 @@ mod tests {
         assert!(common_inputs.contains("src/formats/frontend/store.ts"));
         assert!(common_inputs.contains("src/formats/frontend/types.ts"));
         assert!(frontends.iter().all(|frontend| {
-            frontend.semantic_inputs.len() == 3
+            frontend.semantic_inputs.len()
+                == if frontend.format_id == "parquet" {
+                    2
+                } else {
+                    3
+                }
                 && frontend
                     .semantic_inputs
                     .windows(2)

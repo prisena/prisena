@@ -13,12 +13,14 @@ esac
 configs=(
   build-configs/parquet-plugins-development.json
   build-configs/parquet-verifier-development.json
+  build-configs/parquet-auditor-development.json
 )
-plugins=(parquet-basic parquet-verifier)
+plugins=(parquet-basic parquet-verifier parquet-auditor)
 package_root="$repo_root/.scratch/format-build/staging/active/format-plugins/$platform"
 
-bun test tests/parquet-verifier.test.tsx tests/plugin-capabilities.test.ts tests/provider-routing.test.ts \
+bun test tests/parquet-auditor.test.tsx tests/parquet-verifier.test.tsx tests/plugin-capabilities.test.ts tests/provider-routing.test.ts \
   tests/plugin-run-admission.test.tsx
+cargo test --locked -p prisena-format-plugin-host --test plugin_packages conformance::tests
 cargo test --locked -p prisena-default-worker --no-default-features \
   --features format-parquet,query,generate-parquet --test parquet_worker
 

@@ -217,7 +217,9 @@ export interface FormatCapabilities {
   ): FormatNativeActionProjection<"generate">;
 }
 
+/** Internal Workbench presentation adapter; complete plugins author through completePlugin. */
 export interface FormatFrontendModule {
+  readonly authoringVersion?: "prisena-complete-frontend-v1";
   readonly pluginContributions?: ParquetPluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
   /** Stable private File keys are admitted by the producing compiled plugin. */
@@ -236,11 +238,11 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatFrontendRouteProjection;
-  /** Optional during migration; complete modules own their File presentation. */
+  /** File presentation supplied by the complete-plugin adapter or a development module. */
   renderFile?(input: FormatFilePresentationInput): ReactNode;
-  /** Optional during migration; complete modules project their typed Session data. */
+  /** Metadata-capable modules project their typed Session data; source-only views omit it. */
   projectData?(input: FormatSessionDataProjectionInput): InspectorData;
-  /** Optional during migration; complete modules own Preview admission and reading. */
+  /** Present only when the module supplies data Preview admission and reading. */
   projectPreview?(
     route: FileRoute,
     capabilities: FormatCapabilities,
@@ -268,11 +270,11 @@ export interface FormatFrontendModule {
   createScopedSessionIO?(
     runtime: ParquetScopedSessionIORuntime,
   ): FormatSessionIOContribution;
-  /** Optional during migration; complete modules bind their typed File actions. */
+  /** Format-native action binding for modules that expose structural File actions. */
   bindActions?(input: FormatSessionActionBindingInput): InspectorActions;
-  /** Optional during migration; complete modules name their Quick Access routes. */
+  /** Custom Quick Access labels; the complete-plugin adapter supplies route defaults. */
   routeLabel?(route: FileRoute, t: Translate): string;
-  /** Optional during migration; complete modules seed their logical Query draft. */
+  /** Initial SQL draft for a module that provides Query. */
   defaultQuery?(overview: FileOverview): string;
   /** Complete plugins map Section actions from bounded route context. */
   projectSectionRoute?(
@@ -280,13 +282,13 @@ export interface FormatFrontendModule {
     route: InspectionRoute,
     section: SectionKey,
   ): InspectionRoute;
-  /** Optional during migration; complete modules project SQL completion fields. */
+  /** Available field names for a module that provides SQL completion. */
   queryCompletionFields?(data: InspectorData): readonly string[];
-  /** Optional during migration; complete modules map Quick Look nodes to Outline ids. */
+  /** Map Quick Look subjects to Outline identities when that presentation is supplied. */
   projectQuickLookOutlineIds?(
     session: InspectionSessionBinding,
   ): ReadonlyMap<string, string>;
-  /** Optional during migration; complete modules own their format-native tree. */
+  /** Custom format-native navigation; simple source views use SDK defaults. */
   projectNavigation?(
     session: InspectionSessionBinding,
     labels: InspectionNavigationLabels,
@@ -570,7 +572,7 @@ export function projectedFunction(
   return Object.freeze({ functionId, callability: value.callability });
 }
 
-/** Every File Route is format-native now; each of the eight modules owns its own. */
+/** File Routes are format-native; each registered producer owns its presentation. */
 export function formatFileRouteIsRequestable(
   capabilities: FormatCapabilities,
   route: FileRoute,

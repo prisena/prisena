@@ -1,3 +1,5 @@
+import { definePluginQuery, type TypedPluginRun, type TypedRunPresentation, type TypedResultPresentation } from "./completePlugin";
+import { renderCompleteFile } from "./completePlugin";
 import { normalizeOverview } from "../../api/decode";
 import { BUILD_GENERATE_PARQUET } from "../../buildSelection";
 import { validateGenerationRequest } from "../../api/generatorDecode";
@@ -6,8 +8,10 @@ import { VirtualTable, type VirtualColumn } from "../../components/table/Virtual
 import type { ParquetMinimumOverview, PluginRunSnapshot } from "../../types";
 import { parquetGeneratorContribution } from "../generator/parquet";
 import { parquetVerifierFrontendModule, PARQUET_VERIFIER_PROVIDER_ID } from "./parquetVerifier";
-import type { ParquetPluginCapabilities, PluginQueryDecodeContext,
-  PluginRunPresentation, PluginRunResultPresentation } from "./pluginCapabilities";
+import type {
+  ParquetPluginCapabilities, PluginQueryDecodeContext,
+  PluginRunPresentation, PluginRunResultPresentation
+} from "./pluginCapabilities";
 
 export const PARQUET_VERIFIER_OPEN_SCHEMA = "prisena-parquet-verifier-open-result-v1";
 export const PARQUET_VERIFIER_QUERY_SCHEMA = "prisena-parquet-verifier-query-result-v1";
@@ -60,8 +64,10 @@ function readVerifierResult(value: unknown): VerifierRunResult {
     }
     return Object.freeze([...value] as Cell[]);
   });
-  return Object.freeze({ model: "parquet-verifier-run-v1", fields: Object.freeze(fields),
-    cells: Object.freeze(cells), total: raw.total });
+  return Object.freeze({
+    model: "parquet-verifier-run-v1", fields: Object.freeze(fields),
+    cells: Object.freeze(cells), total: raw.total
+  });
 }
 
 function decodeOpen(value: unknown): ParquetMinimumOverview {
@@ -98,15 +104,17 @@ function decodeQuery(value: unknown, context: PluginQueryDecodeContext): Verifie
   }
   const result = record(raw.result, "Verifier result");
   onlyKeys(result, ["fields", "cells", "total"], "Verifier result");
-  return readVerifierResult({ model: "parquet-verifier-run-v1",
-    fields: result.fields, cells: result.cells, total: result.total });
+  return readVerifierResult({
+    model: "parquet-verifier-run-v1",
+    fields: result.fields, cells: result.cells, total: result.total
+  });
 }
 
-function verifierResult(run: PluginRunSnapshot): VerifierRunResult {
+function verifierResult(run: TypedPluginRun<VerifierRunResult>): VerifierRunResult {
   if (run.providerId !== PARQUET_VERIFIER_PROVIDER_ID) {
     throw new Error("Verifier Run has a foreign producer");
   }
-  return readVerifierResult(run.privateResult);
+  return run.privateResult;
 }
 
 function resultTable(result: VerifierRunResult, scrollTop = 0,
@@ -121,7 +129,7 @@ function resultTable(result: VerifierRunResult, scrollTop = 0,
     scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />;
 }
 
-function renderRun({ page, run, onNavigate }: PluginRunPresentation) {
+function renderRun({ page, run, onNavigate }: TypedRunPresentation<VerifierRunResult>) {
   const result = verifierResult(run);
   if (!run.offeredRunPageKeys.includes(page.key)) {
     throw new Error("Verifier did not offer this Run page");
@@ -141,14 +149,16 @@ function renderRun({ page, run, onNavigate }: PluginRunPresentation) {
       <p className="parquet-verifier-run__absent">
         This verifier retains no Plan or Arrow evidence, so its Run offers only Summary and Rows.
       </p>
-      <button type="button" onClick={() => onNavigate({ root: "run", page: "plugin",
-        providerId: run.providerId, key: "rows" })}>Rows</button>
+      <button type="button" onClick={() => onNavigate({
+        root: "run", page: "plugin",
+        providerId: run.providerId, key: "rows"
+      })}>Rows</button>
     </section>
   );
 }
 
 function renderResult({ run, sourceName, scrollTop,
-  onScrollTopChange }: PluginRunResultPresentation) {
+  onScrollTopChange }: TypedResultPresentation<VerifierRunResult>) {
   const result = verifierResult(run);
   return {
     rail: <aside className="data-tool-view__context" aria-label="Verifier result context">
@@ -179,28 +189,37 @@ export const parquetVerifierCapabilities = Object.freeze({
   open: {
     decode: decodeOpen,
     resultSchemaVersion: PARQUET_VERIFIER_OPEN_SCHEMA,
-    render: (input) => parquetVerifierFrontendModule.renderFile(input),
+    render: (input) => renderCompleteFile(parquetVerifierFrontendModule, input),
     renderLoading: VerifierOpenLoading,
   },
-  query: {
+  query: /* @__PURE__ */ definePluginQuery({
+    read: readVerifierResult,
     pages: [
-      { key: "summary", label: (labels) => labels.runSummary,
-        labelInQuickAccess: () => "Verifier summary" },
-      { key: "rows", label: () => "Rows", labelInQuickAccess: () => "Verifier rows",
-        heightMode: "fill" as const },
+      {
+        key: "summary", label: (labels) => labels.runSummary,
+        labelInQuickAccess: () => "Verifier summary"
+      },
+      {
+        key: "rows", label: () => "Rows", labelInQuickAccess: () => "Verifier rows",
+        heightMode: "fill" as const
+      },
     ],
     offeredPages: () => ["summary", "rows"],
     decode: decodeQuery,
     render: renderRun,
     renderResult,
-    evidenceRows: (run, t) => [{ term: t("evidence.outputRows"),
-      value: { kind: "count", value: verifierResult(run).total } }],
+    evidenceRows: (run, t) => [{
+      term: t("evidence.outputRows"),
+      value: { kind: "count", value: verifierResult(run).total }
+    }],
     renderLoading: VerifierQueryLoading,
-  },
-  ...(BUILD_GENERATE_PARQUET ? { generate: {
-    decode: validateGenerationRequest,
-    render: DeferredGenerationTabPage,
-    renderLoading: VerifierGenerationLoading,
-    options: parquetGeneratorContribution,
-  } } : {}),
+  }),
+  ...(BUILD_GENERATE_PARQUET ? {
+    generate: {
+      decode: validateGenerationRequest,
+      render: DeferredGenerationTabPage,
+      renderLoading: VerifierGenerationLoading,
+      options: parquetGeneratorContribution,
+    }
+  } : {}),
 } satisfies ParquetPluginCapabilities);
