@@ -671,9 +671,10 @@ pub(crate) async fn read_local_plugin_default(
 
 #[tauri::command]
 pub(crate) async fn read_engine_options() -> Result<Vec<serde_json::Value>, String> {
-    // The selected host does not link DataFusion. The owning selected worker
-    // supplies engine inventory when the first Query cutover lands.
-    Ok(Vec::new())
+    // A complete, producer-qualified inventory has no Settings read path yet.
+    // The engine-free Host must not present missing evidence as an empty inventory
+    // or start a Query to manufacture it. Run-scoped observations stay on the Run.
+    Err("engine-option-inventory-unavailable".to_owned())
 }
 
 #[tauri::command]
@@ -1468,6 +1469,14 @@ impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_engine_inventory_is_not_reported_as_empty_engine_evidence() {
+        assert_eq!(
+            tauri::async_runtime::block_on(read_engine_options()),
+            Err("engine-option-inventory-unavailable".to_owned())
+        );
+    }
 
     #[test]
     fn second_process_keeps_local_open_selection_and_policy_available() {

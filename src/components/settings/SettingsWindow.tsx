@@ -431,10 +431,9 @@ const DISPOSITION_LABEL: Record<EngineOptionDisposition, MessageKey> = {
 };
 
 /**
- * The engine's complete configuration, read straight from the pinned engine.
- * Values and descriptions here are engine evidence, so they are shown verbatim
- * and never translated. Only the options the settings above own are editable;
- * the rest carry the reason they are not.
+ * Displays a complete engine inventory only when the native source provides it;
+ * an unavailable inventory is not zero options. Values/descriptions are engine
+ * evidence and remain verbatim. The editable settings catalog above is separate.
  */
 function EngineOptionInventory() {
   const { t } = useI18n();
