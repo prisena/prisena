@@ -8,44 +8,19 @@ rust-version = "1.94"
 publish = false
 
 [features]
-default = ["all-writers"]
-# The all-writers development lane includes the six Rust writers. Format
-# Workers select only the writer closure owned by their adapter.
-all-writers = [
-    "parquet-writer",
-    "avro-writer",
-    "csv-writer",
-    "paimon-writer",
-    "iceberg-writer",
-    "delta-writer",
-]
+default = ["parquet-writer"]
+# Format Workers select the writer closure owned by their adapter.
 parquet-writer = ["dep:arrow-array", "dep:arrow-schema", "dep:parquet"]
-avro-writer = ["dep:apache-avro"]
-csv-writer = ["dep:csv"]
-# Paimon's native writer consumes the same Arrow batches as the Parquet writer
-# and produces Parquet-backed data files, so that is its only writer closure.
-paimon-writer = ["parquet-writer", "dep:paimon", "dep:tokio"]
-# Iceberg writes Parquet data plus one exact metadata/Manifest graph. The
-# published path is supplied before the caller atomically renames staging.
-iceberg-writer = ["parquet-writer", "dep:iceberg", "dep:tokio", "dep:url"]
-# Delta writes Parquet data files plus one exact JSON commit log through the
-# pinned delta-rs writer; the caller atomically renames the staged table root.
-delta-writer = ["parquet-writer", "dep:deltalake", "dep:tokio", "dep:url"]
 
 [dependencies]
-apache-avro = { version = "=0.21.0", features = ["snappy", "zstandard"], optional = true }
 arrow-array = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-csv = { version = "1", optional = true }
-deltalake = { workspace = true, optional = true }
-iceberg = { workspace = true, optional = true }
-paimon = { workspace = true, optional = true }
 parquet = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["rt", "time"], optional = true }
 # Core rows are independent of Arrow. Keep the reviewed Apache-2.0 release
 # exact instead of importing tpchgen-arrow's independent Arrow version policy.
 tpchgen = "=2.0.2"
-url = { version = "2", optional = true }
+
+[dev-dependencies]
+serde_json = "1"

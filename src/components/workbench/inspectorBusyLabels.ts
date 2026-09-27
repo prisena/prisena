@@ -17,7 +17,6 @@ export function inspectorBusyMessageKey(busy: InspectorBusyToken): MessageKey {
     case "row-groups": return "route.readingRowGroups";
     case "columns": return "route.readingColumnChunks";
     case "pages": return "route.readingPages";
-    case "manifests": return "route.readingManifests";
     case "outline-pages": return "route.readingOutlinePages";
     case "preview": return "preview.loading";
     case "query": return "query.running";

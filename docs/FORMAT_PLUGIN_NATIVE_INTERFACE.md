@@ -61,25 +61,30 @@ configurable Job policy.
 | Format Plugin contract | Protobuf descriptors, catalog schemas and exact identities | Own common native messages, fixed safety bounds and semantic revisions. |
 | Format Plugin host | Package admission, supervision and the two gRPC connections | Own Worker Availability, epochs, process groups, request routing and failure fencing. |
 | Format Worker runtime | Common Worker-side Job/Session/authority machinery | Own bounded scheduling, result retention, cancellation/drain and adapter dispatch without format semantics. |
-| `prisena-default-worker` | Worker crate compiled separately for each complete Parquet plugin and for the selected aggregate development Worker | Own each package's Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations. |
+| `prisena-default-worker` | Worker crate compiled separately for each complete Parquet plugin and for the selected aggregate development Worker | Own each package's Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations, and the one Query executor every plugin's Query runs through (`query_engine.rs`). |
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
-or universal Structure DTO. Private format evidence remains bounded JSON
-decoded by its matching compiled frontend adapter. Common Protobuf messages
-carry only identity, lifecycle, authority, policy and bounded payload envelopes.
+or universal Structure DTO. Private Open and metadata evidence remains bounded
+JSON decoded by its matching compiled frontend adapter. Query Runs and data
+Preview windows are [tabular result frames](#tabular-result-frames): a closed
+JSON header and an Arrow IPC stream, passed through the host as raw bytes and
+decoded by the shared frontend decoder. Common Protobuf messages carry only
+identity, lifecycle, authority, policy and bounded payload envelopes.
 
-## Selected package and fixed process contract
+## Compiled plugins and the fixed process contract
 
-The [Application Build Plan](APPLICATION_BUILD_PLAN.md) stages one
-platform-matched package for every selected complete Parquet plugin, plus the
-aggregate Worker when development formats are selected. The matching frontend
-contributions are compiled into the application. A source declaration supplies
-mandatory Open and optional metadata Preview, data Preview, Query and Generate;
-compiling an engine dependency does not implicitly enable a public capability.
-There is no runtime directory scan, installer, package update or host fallback.
+One Worker binary compiles every selected plugin behind its `plugin-<id>`
+Cargo feature ([Building Prisena](BUILD.md)); the Host describes that binary
+once at startup and starts one process per plugin (`--plugin <id>`), proving
+the shared build identity in Hello ([startup](FORMAT_PLUGIN_STARTUP.md)). The
+matching frontend contributions are compiled into the application. A source
+declaration supplies mandatory Open and optional metadata Preview, data
+Preview, Query and Generate; compiling an engine dependency does not implicitly
+enable a public capability. There is no runtime directory scan, installer,
+package update or host fallback.
 
-Packages expose no format adapter to the host. Each private catalog rejects
-duplicate format or Inspection ownership within that package, unresolved or
+Worker processes expose no format adapter to the host. Each plugin's catalog
+rejects duplicate format or Inspection ownership within that plugin, unresolved or
 cyclic prerequisites, wrong private-profile kind/digest, common operation-
 catalog mismatch, a Function without a callable operation, divergence from the
 selected public Function closure and an incomplete selected closure before
@@ -124,21 +129,19 @@ adapter never reimplements this process protocol.
 
 <a id="exact-compatibility-and-artifact-identity"></a>
 
-## Public, private and artifact identities
+## One build identity
 
-The common Protobuf/startup contract, public frontend interface, plugin-private
-wire schemas and exact build bytes have separate identities. Parquet's
-`frontend.parquet.v2` is computed from reachable SDK declarations and explicit
-semantics, without executing plugin JavaScript. Each plugin's canonical
-`wire-contract.json` produces its `.schema2` request/result profile identities;
-shared engine/settings/evidence/target profiles retain their own revisions.
-Exact source/package/application receipts still bind implementation bytes.
-
-The selected frontend declaration, native catalog and package receipt must agree
-before admission. Changing implementation can require rebuilt artifacts without
-changing the public SDK identity; changing a reachable type, private schema or
-semantic revision changes its corresponding contract identity. There is no
-mixed-build fallback or independently distributed version-compatibility promise.
+Since ADR-0155 there is one identity: `BUILD_ID`, computed by the contract
+crate's `build.rs` from that crate's own sources and proto, compiled into the
+Host and the Worker, and exchanged in `--describe` and the startup Hello
+together with the Worker protocol version, the plugin id and the operation
+catalog ([startup](FORMAT_PLUGIN_STARTUP.md), [build](BUILD.md)). A mismatch
+refuses the Worker with an actionable message. Private request and result
+payloads carry a plain `schemaVersion` string that their producer's decoder
+checks; there is no public declaration fingerprint, no per-plugin wire-profile
+digest and no build receipt. Changing a payload shape means changing its
+`schemaVersion` and both ends in the same build; there is no mixed-build
+fallback or independently distributed version-compatibility promise.
 See [the SDK identity rules](FORMAT_PLUGIN_SDK.md#identity-and-generation).
 
 ## Operation catalog
@@ -309,9 +312,15 @@ accepted work; each RPC keeps its starting deadline.
 A Job's result allowance is the smaller of its operation's declared maximum and
 its frozen `resultPayloadMib`. Parquet Query operations declare the 64 MiB
 contract ceiling; their effective default is 8 MiB. Other Parquet operations
-declare a 2 MiB result ceiling. A valid Query that exceeds its encoded-result
-allowance fails only that Job with `resultTooLarge`, before a success envelope
-is constructed; the Worker and Session remain usable.
+declare a 2 MiB result ceiling. A Query fits its frame to the allowance: the
+engine is fully drained and its totals cover the whole execution, rows beyond
+the frozen `resultRows` bound (default 500) are counted but not retained
+(`rowLimited`), and the retained rows are trimmed to the longest prefix whose
+encoded frame fits (`byteLimited`). The Worker measures the encoded Arrow IPC
+bytes rather than estimating them. Only a frame whose header alone exceeds the
+allowance fails the Job with `resultTooLarge`, before a success envelope is
+constructed; the Worker and Session remain usable. A data Preview window is
+bounded by the smaller of its allowance and 2 MiB and trims rows the same way.
 
 The Worker schedules the oldest eligible Job under its class, Session and
 resource capacities. One Session has at most one unfinished Query; one Window
@@ -351,6 +360,80 @@ count Workbench references separately; automatic native result eviction remains
 outside this contract. Generation result expiry never deletes a filesystem
 output.
 
+### Tabular result frames
+
+Query Runs, data Preview windows and Inspection Document `rows` windows are
+delivered as one binary frame instead of JSON rows:
+
+```text
+[u32 big-endian header length][UTF-8 JSON header][Arrow IPC stream]
+```
+
+| Part | Contract |
+| --- | --- |
+| Header length | At most 16 MiB; the header and stream together fit the Job's result allowance, and the frontend refuses a payload over 64 MiB |
+| Header | One closed JSON object. `schemaVersion` is `prisena-query-run-result-v2` for a Query Run, `prisena-preview-rows-v2` for a Preview window and `prisena-document-rows-v1` for a document `rows` window; unknown fields fail |
+| Stream | One Arrow IPC stream written by the Worker's `StreamWriter` from the retained record batches: schema, batches and end-of-stream marker, including for zero rows or an unavailable Preview |
+
+A Query header restates `runId` (the Worker Job), `sql` and `targetRevision`,
+and carries `engineVersion`, `planEvidence`, `columns` (engine label and family
+per Arrow field), the retained `batches` summaries, `observedEngineOptions` and
+`coverage`: `totalRows`, `retainedRows`, `totalBatches`,
+`retainedBatchSummaries`, `rowLimit`, `cellCharacterLimit`, `truncatedCells`,
+`payloadLimitBytes`, `rowLimited` and `byteLimited`. A Preview header carries
+its scope, row semantics, window offset/limit/total, `columns`, per-row Row
+Group and Page `positions`, captured/total leaf columns, `retainedRows`,
+`byteLimited`, `cellCharacterLimit`, `truncatedCells` and warnings, or
+`kind: "unavailable"` with a code and message. Top-level `Utf8`, `LargeUtf8`,
+`Utf8View`, `Binary`, `LargeBinary` and `BinaryView` cells longer than the
+frozen `resultCellCharacters` bound (default 4,096; always 4,096 for Preview)
+are cut in the Worker and counted; nested values are not cut.
+
+The host does not parse frames. `fetch_format_job_result` with
+`binaryPayload: true` returns the result envelope with the exact byte length
+(`privatePayloadBytes`) instead of `privatePayloadJson`;
+`fetch_format_job_result_payload` then returns the retained bytes as a raw
+`tauri::ipc::Response`, which the WebView receives as an `ArrayBuffer`.
+`src/api/tabularPayload.ts` validates the length, fatal UTF-8, the closed
+header, the IPC continuation marker, columns against the Arrow schema and
+coverage against the retained rows, and for a Query the Job, statement and
+source Revision it dispatched, before building one immutable
+`{header, table}`. Open, metadata reads and retained projections remain JSON;
+moving them, Tauri Channels and the removal of the two-call fetch and 150 ms
+polling are deferred to phase P7 of the
+[simplification plan](SIMPLIFICATION_PLAN.md).
+
+### Inspection Document payloads
+
+A plugin without a frontend module publishes an Inspection Document
+([SDK](FORMAT_PLUGIN_SDK.md#document-plugins),
+`crates/prisena-model/src/document.rs`). Its payloads use the ordinary
+operation classes and Host paths; nothing in the Host names a document:
+
+| Payload | Operation class | Request | Result |
+| --- | --- | --- | --- |
+| Open | `open` | the Host's Open request | JSON `prisena-open-document-v1`: the common overview (Session id, source name, path, Revision, size, modification time, warnings) and the document |
+| Deferred page | `retainedProjection` | the page's `load.request` | JSON `prisena-document-page-v1`: the whole page |
+| `rows` window | `liveRead` | `{request, offset, limit}` with `limit` from 1 to 100 | a tabular frame with a `prisena-document-rows-v1` header: `offset`, `limit`, exact `total` or null, `columns`, `capturedColumns`, `totalColumns`, `retainedRows`, `byteLimited`, `cellCharacterLimit`, `truncatedCells`, `warnings` |
+
+The Worker validates every document and page against the model's bounds
+before encoding (`document_support.rs`) and fails the Job rather than emit an
+invalid payload. A `rows` window is bounded like a Preview window: the smaller
+of its result allowance and 2 MiB, top-level string and binary cells cut to
+4,096 characters, trailing rows trimmed with `byteLimited`. The frontend
+resolves a document's `functionId` only to a Function of the Session's own
+format with the class above and then dispatches it like any other operation,
+so source authority, capability and epoch checks are unchanged. A document
+page is projected from retained Session state; only a `rows` window reads the
+source again.
+
+The `csv` plugin (a development selection) serves one local standalone file:
+table members and remote sources are refused. Its Query binds a DataFusion
+`ListingTable` with a `CsvFormat` of the detected dialect and the inferred
+schema. The file's size and modification time are compared with the Open
+Revision when the table is bound and again after execution, and before and
+after every live read; a change fails with `sourceChanged`.
+
 ## Query contract
 
 The optional diagnostic fields report Worker execution/finalization
@@ -358,8 +441,8 @@ duration and retained private-result byte count in the exact gRPC
 `SubmissionSnapshot`. The Host may print those bounded values under an
 explicit local trace mode, but they are not Job status, source authority,
 publication evidence or a frontend result field. The descriptor identity and
-all selected packages change together; no compatibility fallback accepts an
-older Worker. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
+the one Worker binary change together with the Host; the build identity in
+Hello refuses an older Worker and no compatibility fallback accepts it. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
 for stage meanings and the [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 for receipt-bound native measurements and their limits.
 The Host's inherited control and bulk Unix streams additionally count actual
@@ -367,16 +450,40 @@ HTTP2 transport bytes by direction. Their cumulative totals belong to one
 plugin process, even when concurrent Jobs share its lanes; no Job-level byte
 attribution or application-wide resource permit follows from the counters.
 
-DataFusion lives only in Worker packages whose selected adapters need it,
-including internal Open dependencies when public Query is absent. The executing
-Worker owns read-only SQL admission, registers the exact Session provider as `data`, fully
-drains execution, performs final format-native Revision validation and captures
-real totals/terminal metrics. The host stores no provider or engine context.
+Query is a Worker runtime service
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md),
+decision 4). A plugin that declares Query implements
+`DefaultFormatAdapter::table_provider`, binding one retained Session to a
+DataFusion `TableProvider` together with its source Revision and a guard
+(`QueryTable`); the default refuses with `unsupported`. The Worker routes every
+engine-execution operation to the shared executor in
+`crates/prisena-default-worker/src/query_engine.rs`, which decodes the closed
+`{sql}` request, validates and applies the frozen engine settings, builds the
+`SessionContext`, registers the plugin's provider as `data`, plans under the
+read-only guard (DDL, DML and statements such as `SET` are refused and only one
+statement is accepted), executes one physical plan with cancellation, fully
+drains it, has the plugin validate its source Revision, captures real
+totals/terminal metrics from the exact executed plan and encodes the frame.
+Planning refusals fail with `queryPlanningFailed`; engine failures fail with
+`queryExecutionFailed` or the plugin's recorded source failure. Plugins never
+see SQL. DataFusion lives only in the Worker; the host stores no provider or
+engine context.
+
+Deterministic acceptance controls exist only in a Worker compiled with the
+Cargo feature `query-test-controls`, which a build configuration enables with
+`testControls: true` (the `*-development.json` configurations; `default.json`
+omits it, so the default build never honors them). A statement beginning with
+`/* prisena-test:hold */` holds its Job after the table is bound until it is
+canceled, at most 120 seconds (`queryHoldExpired`); one beginning with
+`/* prisena-test:fail */` fails with `queryInjectedFailure`. Without the
+feature both are ordinary SQL comments.
 
 Every Run records Target Binding, qualified Query implementation, Worker/epoch,
 engine identity, observed runtime version or explicit unavailability, execution
-locus, applied frozen engine/Job settings and result/evidence coverage even if
-no Plan exists. Client SDK version is not engine evidence.
+locus, applied frozen engine/Job settings and result/evidence coverage in its
+`QueryRunEnvelopeV1`, even if no Plan exists. Client SDK version is not engine
+evidence. The frontend presents every plugin's Run with the same pages and the
+one Arrow grid; no plugin defines a private Run result type.
 
 Raw, Map, Profile and metrics availability are independent. Optional missing
 Plan evidence does not fail an otherwise complete Query. Same-execution metrics
@@ -490,8 +597,12 @@ receipt/expiry, cross-Window scheduling, cancellation, selected Query/Generate,
 availability/retry and owner/process teardown. Routine gates include the locked
 Rust unit tests, generated/import checks and the engine-free Host dependency
 graph on both macOS targets. The prepared-package conformance lane and the Rust
-integration tests that started real Workers were removed on 2026-09-26. Build or
-Browser Mock evidence alone does not establish native acceptance.
+integration tests that started real Workers were removed on 2026-09-26. Query
+and Preview frames are checked end to end without UI by the Worker crate's
+`host_query_tests.rs`, which drives the real Parquet, verifier and auditor
+adapters through the Host API over an in-process gRPC runtime; it spawns no
+Worker process. Build or Browser Mock evidence alone does not establish native
+acceptance.
 
 - [P09 local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
   records the default and A+B package matrix, independent process failure/retry,

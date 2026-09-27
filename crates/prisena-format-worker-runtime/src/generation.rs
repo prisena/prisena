@@ -22,8 +22,9 @@ use std::{
 use prisena_format_plugin_contract::{
     GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GeneratedOutputV1, GenerationOutputDispositionV1,
     GenerationResultEnvelopeV1, GenerationWorkerBindingV1, InspectionTargetKindV1,
-    MAX_GENERATED_OUTPUTS, grpc::valid_wire_id, grpc_wire::DelegatedOutputAuthority,
-    valid_generation_child_name_v1, valid_generation_relative_path_v1,
+    InspectionTargetShapeV1, MAX_GENERATED_OUTPUTS, grpc::valid_wire_id,
+    grpc_wire::DelegatedOutputAuthority, valid_format_identifier, valid_generation_child_name_v1,
+    valid_generation_relative_path_v1,
 };
 use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
 use sha2::{Digest, Sha256};
@@ -152,6 +153,7 @@ pub struct GenerationOutputIdentity {
     pub table: String,
     pub format: String,
     pub target_kind: InspectionTargetKindV1,
+    pub target_shape: InspectionTargetShapeV1,
     pub relative_output_path: String,
     pub relative_open_path: String,
 }
@@ -172,7 +174,7 @@ impl GenerationPlan {
         for output in &self.outputs {
             if !valid_wire_id(&output.output_key, 128)
                 || !valid_wire_id(&output.table, 128)
-                || !valid_wire_id(&output.format, 128)
+                || !valid_format_identifier(&output.format)
                 || !keys.insert(output.output_key.as_str())
                 || !pairs.insert((output.table.as_str(), output.format.as_str()))
                 || !valid_generation_relative_path_v1(&output.relative_output_path)
@@ -197,6 +199,7 @@ pub struct GenerationWrittenOutput {
     pub table: String,
     pub format: String,
     pub target_kind: InspectionTargetKindV1,
+    pub target_shape: InspectionTargetShapeV1,
     pub row_count: u64,
     pub byte_count: u64,
     pub relative_output_path: String,
@@ -431,6 +434,7 @@ pub fn execute_generation_job(
                 table: output.table,
                 format: output.format,
                 target_kind: output.target_kind,
+                target_shape: output.target_shape,
                 row_count: output.row_count,
                 byte_count: output.byte_count,
                 relative_output_path: output.relative_output_path,
@@ -639,6 +643,7 @@ fn validate_written_outputs(
             || output.table != identity.table
             || output.format != identity.format
             || output.target_kind != identity.target_kind
+            || output.target_shape != identity.target_shape
             || output.relative_output_path != identity.relative_output_path
             || output.relative_open_path != identity.relative_open_path
         {
@@ -652,7 +657,7 @@ fn validate_written_outputs(
         validate_output_tree(
             root,
             &output.relative_output_path,
-            output.target_kind,
+            output.target_shape,
             output.byte_count,
             &mut remaining,
         )?;
@@ -747,20 +752,14 @@ fn validate_exact_output_directory(
 fn validate_output_tree(
     root: &Path,
     relative: &str,
-    target_kind: InspectionTargetKindV1,
+    target_shape: InspectionTargetShapeV1,
     expected_bytes: u64,
     remaining: &mut usize,
 ) -> Result<(), AdapterFailure> {
     let path = root.join(relative);
     let observed = rustix::fs::stat(&path).map_err(directory_failure)?;
     let kind = rustix::fs::FileType::from_raw_mode(observed.st_mode);
-    let expects_file = matches!(
-        target_kind,
-        InspectionTargetKindV1::ParquetFile
-            | InspectionTargetKindV1::OrcFile
-            | InspectionTargetKindV1::AvroFile
-            | InspectionTargetKindV1::CsvFile
-    );
+    let expects_file = target_shape == InspectionTargetShapeV1::File;
     if (expects_file && kind != rustix::fs::FileType::RegularFile)
         || (!expects_file && kind != rustix::fs::FileType::Directory)
     {
@@ -1145,7 +1144,8 @@ mod tests {
                 output_key: "region-parquet".into(),
                 table: "region".into(),
                 format: "parquet".into(),
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                target_shape: InspectionTargetShapeV1::File,
                 relative_output_path: "output.parquet".into(),
                 relative_open_path: "output.parquet".into(),
             }],
@@ -1154,7 +1154,8 @@ mod tests {
             output_key: "region-parquet".into(),
             table: "region".into(),
             format: "parquet".into(),
-            target_kind: InspectionTargetKindV1::ParquetFile,
+            target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+            target_shape: InspectionTargetShapeV1::File,
             row_count: 1,
             byte_count: 4,
             relative_output_path: "output.parquet".into(),
@@ -1186,35 +1187,45 @@ mod tests {
     }
 
     #[test]
-    fn output_tree_validation_rejects_wrong_size_and_nested_symlink() {
+    fn output_tree_validation_rejects_wrong_size_type_and_nested_symlink() {
         let parent = tempfile::tempdir().unwrap();
         let outside = tempfile::NamedTempFile::new().unwrap();
         let authority = authority(parent.path(), "tree");
         let transaction = GenerationOutputTransaction::create(authority).unwrap();
-        let table = transaction.staging_root.join("hudi/region");
-        fs::create_dir_all(&table).unwrap();
-        fs::write(table.join("data.parquet"), b"data").unwrap();
+        let output = transaction.staging_root.join("parquet/region.parquet");
+        fs::create_dir_all(output.parent().unwrap()).unwrap();
+        fs::write(&output, b"data").unwrap();
         let mut remaining = MAX_CLEANUP_ENTRIES;
         let wrong_size = validate_output_tree(
             transaction.staging_root(),
-            "hudi/region",
-            InspectionTargetKindV1::HudiTable,
+            "parquet/region.parquet",
+            InspectionTargetShapeV1::File,
             5,
             &mut remaining,
         )
         .unwrap_err();
         assert_eq!(wrong_size.code, "outputSizeMismatch");
 
-        symlink(outside.path(), table.join("external")).unwrap();
+        let tree = transaction.staging_root.join("parquet/nation.parquet");
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(tree.join("data.parquet"), b"data").unwrap();
         let mut remaining = MAX_CLEANUP_ENTRIES;
-        let nested_symlink = validate_output_tree(
+        let wrong_type = validate_output_tree(
             transaction.staging_root(),
-            "hudi/region",
-            InspectionTargetKindV1::HudiTable,
+            "parquet/nation.parquet",
+            InspectionTargetShapeV1::File,
             4,
             &mut remaining,
         )
         .unwrap_err();
+        assert_eq!(wrong_type.code, "outputTypeMismatch");
+
+        // Directory-shaped outputs are walked member by member; a nested
+        // symlink is never followed into or counted.
+        symlink(outside.path(), tree.join("external")).unwrap();
+        let handle = File::open(&tree).unwrap();
+        let mut remaining = MAX_CLEANUP_ENTRIES;
+        let nested_symlink = output_tree_bytes(&handle, 0, &mut remaining).unwrap_err();
         assert_eq!(nested_symlink.code, "unsupportedOutputMember");
     }
 
@@ -1223,13 +1234,14 @@ mod tests {
         let output = |key: &str, path: &str| GenerationOutputIdentity {
             output_key: key.into(),
             table: key.into(),
-            format: "hudi".into(),
-            target_kind: InspectionTargetKindV1::HudiTable,
+            format: "parquet".into(),
+            target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+            target_shape: InspectionTargetShapeV1::File,
             relative_output_path: path.into(),
             relative_open_path: path.into(),
         };
         let plan = GenerationPlan {
-            outputs: vec![output("one", "hudi"), output("two", "hudi/region")],
+            outputs: vec![output("one", "parquet"), output("two", "parquet/region")],
         };
 
         assert_eq!(

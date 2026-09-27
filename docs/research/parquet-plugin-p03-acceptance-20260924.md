@@ -66,4 +66,4 @@ adequate free disk space.
 Quantitative release performance, a genuinely different second Parquet
 implementation, full private File/Run state and routes, two simultaneous owner
 Workspaces, and distribution/signing acceptance remain under P04–P09 of the
-[plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
+[plan](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).

@@ -2,7 +2,7 @@
 
 **Status:** S01a is implemented and verified in the working tree on
 `main@a9ff8a6adfb8672712cc40714abff4484066e526`. This is the first test-only
-slice of [S01](../PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md), after the
+slice of [S01](PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md), after the
 [S00 baseline](parquet-plugin-sdk-s00-20260926.md). S01b's independent
 full-capability verification plugin remains pending; S01 is not complete.
 

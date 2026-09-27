@@ -63,7 +63,7 @@ enum ApplicationRegistryRuntime {
 /** A read-only, coherent preference snapshot for local Jobs only. */
 struct LocalExecutionSettings {
     document_revision: u64,
-    default_parquet_plugin: String,
+    plugin_defaults: prisena_core::application_preferences::PluginDefaultsSection,
     worker_jobs: prisena_format_plugin_host::contract::WorkerJobSettingsV1,
     open: EffectiveOpenBudget,
     evidence: EffectiveEvidence,
@@ -81,7 +81,7 @@ impl LocalExecutionSettings {
     fn from_authority(authority: &ConnectionAuthority) -> Self {
         Self {
             document_revision: authority.snapshot().document_revision,
-            default_parquet_plugin: authority.default_parquet_plugin().to_owned(),
+            plugin_defaults: authority.plugin_defaults().clone(),
             worker_jobs: authority.worker_job_settings(),
             open: authority.open_budget_settings(),
             evidence: authority.evidence_settings(),
@@ -92,7 +92,7 @@ impl LocalExecutionSettings {
     fn from_snapshot(snapshot: &SettingsSnapshot) -> Self {
         Self {
             document_revision: snapshot.document_revision(),
-            default_parquet_plugin: snapshot.plugin_defaults().effective_parquet().to_owned(),
+            plugin_defaults: snapshot.plugin_defaults().clone(),
             worker_jobs: snapshot.worker_jobs().effective(),
             open: snapshot.open_budget().effective(),
             evidence: snapshot.evidence().effective(),
@@ -399,18 +399,22 @@ impl ApplicationRegistryState {
             .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
     }
 
-    pub(crate) async fn default_parquet_plugin(&self) -> Result<String, String> {
+    /// The effective Settings default for `format_id`, when the document
+    /// stores one for that format.
+    pub(crate) async fn plugin_default(&self, format_id: &str) -> Result<Option<String>, String> {
         Ok(self
             .local_execution_settings()
             .await?
-            .default_parquet_plugin)
+            .plugin_defaults
+            .effective_for(format_id)
+            .map(str::to_owned))
     }
 
     pub(crate) async fn local_plugin_default_view(&self) -> Result<LocalPluginDefaultView, String> {
         let local = self.local_execution_settings().await?;
         Ok(LocalPluginDefaultView {
             document_revision: local.document_revision,
-            plugin_id: local.default_parquet_plugin,
+            plugin_id: local.plugin_defaults.effective_parquet().to_owned(),
         })
     }
 
@@ -690,7 +694,10 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
         value: Some(plugin_id),
     } = &mutation
     {
-        format_plugins.validate_parquet_plugin_choice(plugin_id)?;
+        format_plugins.validate_plugin_default(
+            prisena_core::application_preferences::PLUGIN_DEFAULT_FORMAT_ID,
+            plugin_id,
+        )?;
     }
     let (committed_revision, appearance, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
@@ -1498,9 +1505,13 @@ mod tests {
                 directory: directory.path().to_path_buf(),
             })),
         };
-        let plugin = tauri::async_runtime::block_on(state.default_parquet_plugin());
+        let plugin = tauri::async_runtime::block_on(state.plugin_default("parquet"));
         let policy = tauri::async_runtime::block_on(state.frozen_worker_job_policy());
-        assert_eq!(plugin.as_deref(), Ok("parquet-basic"));
+        assert_eq!(plugin, Ok(Some("parquet-basic".to_owned())));
+        assert_eq!(
+            tauri::async_runtime::block_on(state.plugin_default("csvProbe")),
+            Ok(None)
+        );
         assert!(policy.is_ok(), "local Open needs a Job policy: {policy:?}");
         let (revision, _) = tauri::async_runtime::block_on(state.worker_job_policy())
             .expect("local Job policy follows the committed settings revision");

@@ -1,36 +1,39 @@
 {
-  "schemaVersion": "prisena-format-plugin-source-v1",
+  "schemaVersion": "prisena-format-plugin-source-v3",
   "id": "csv",
+  "formatId": "csv",
   "targetKind": "csvFile",
-  "frontend": {
-    "entry": "src/formats/frontend/csv.ts",
-    "moduleExport": "csvFrontendModule"
-  },
-  "generator": {
-    "entry": "src/formats/generator/csv.ts",
-    "moduleExport": "csvGeneratorContribution"
-  },
-  "native": {
-    "inspectionFeature": "format-csv",
-    "queryFeature": "query",
-    "generateFeature": "generate-csv"
-  },
-  "open": {
-    "order": 40,
-    "icon": "csv",
-    "label": "app.csvFile",
-    "hint": "app.csvExtensions",
-    "picker": "file",
-    "apiMethod": "pickCsv",
-    "start": null
-  },
+  "targetShape": "file",
+  "capabilities": [
+    "open",
+    "metadataPreview",
+    "dataPreview",
+    "query"
+  ],
   "functions": [
-    "csv.contract",
-    "csv.generate",
     "csv.open",
     "csv.preview",
     "csv.query",
-    "csv.quick-look",
-    "csv.recognize"
-  ]
+    "csv.recognize",
+    "csv.schema"
+  ],
+  "recognition": {
+    "extensions": [
+      ".csv",
+      ".tsv"
+    ]
+  },
+  "open": {
+    "label": "app.csvFile",
+    "hint": "app.csvExtensions",
+    "icon": "csvFile",
+    "order": 20,
+    "picker": "file"
+  },
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/csv_adapter.rs",
+      "factory": "CsvAdapter"
+    }
+  }
 }

@@ -122,17 +122,17 @@ mod tests {
     #[test]
     fn reservations_share_one_worker_epoch_and_roll_back_uncommitted_slots() {
         let admission = Arc::new(SessionAdmission::default());
-        admission.reserve("csv", 128, policy(2)).unwrap().commit();
-        assert!(admission.reserve("parquet", 128, policy(1)).is_err());
+        admission.reserve("first", 128, policy(2)).unwrap().commit();
+        assert!(admission.reserve("second", 128, policy(1)).is_err());
 
-        let pending = admission.reserve("parquet", 128, policy(2)).unwrap();
+        let pending = admission.reserve("second", 128, policy(2)).unwrap();
         drop(pending);
         admission
-            .reserve("parquet", 128, policy(2))
+            .reserve("second", 128, policy(2))
             .unwrap()
             .commit();
-        admission.release("csv");
-        admission.release("parquet");
+        admission.release("first");
+        admission.release("second");
         assert_eq!(admission.retained_headroom(policy(2)).unwrap(), 2 * MIB);
     }
 }

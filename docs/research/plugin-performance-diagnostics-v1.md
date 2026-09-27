@@ -5,7 +5,7 @@ the safe, opt-in WebView, native Host and Worker timing contract. The
 [acceptance index](parquet-plugin-p02-acceptance-20260924.md) states exactly
 what the baseline proves; it is not a release performance SLA. Track the task in
 [#425](https://github.com/prisena/prisena/issues/425) and the
-[execution plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
+[execution plan](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
 
 ## Record contract
 

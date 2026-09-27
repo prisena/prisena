@@ -42,7 +42,7 @@ export function Pager({
   nextUnavailableReason?: string;
   disabled?: boolean;
   /**
-   * What this window is a window onto — "Row Groups", "ORC Stripes". The steps
+   * What this window is a window onto — "Row Groups", "Pages". The steps
    * name it because a page can hold several collections and "Next page" would
    * be the same accessible name on all of them.
    *

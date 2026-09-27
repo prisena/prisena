@@ -11,7 +11,7 @@
 
 - **Status:** Partially superseded by ADR-0142 on 2026-09-15 as scoped above. Historical status: accepted and implemented 2026-09-08. The owner selected two concurrent loads with additional requests queued. Local debug WKWebView concurrency/cancellation and required-size light/dark Browser Mock checks pass; existing remote/distribution gates remain separate.
 - **Supersedes:** ADR-0051's single non-queued Open admission and ADR-0116's single-request ownership. Their capture, read-only, cancellation/drain and atomic publication requirements remain.
-- **Plan:** [Multiple source Opens](../MULTI_SOURCE_OPEN_PLAN.md).
+- **Plan:** [Multiple source Opens](../research/MULTI_SOURCE_OPEN_PLAN.md).
 
 The loading Tab now makes an individual source's work visible, but both the
 Workspace reducer and the native Workbench still reject a second Open. Every

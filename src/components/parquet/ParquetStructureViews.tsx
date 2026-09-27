@@ -9,7 +9,6 @@ import { pageWindow } from "../../shared/paging";
 import type {
   ColumnChunk,
   ParquetInspectorActions,
-  PaimonInspectorActions,
   InspectorUiState,
   ParquetFileOverview,
   ParquetInspectorData,

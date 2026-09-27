@@ -6,7 +6,7 @@ based on the current composition contract, ADR-0151/0153, source interfaces and
 the P09 acceptance record and `main@a9ff8a6a`; dated gate results were not rerun
 for this note. This review adds documentation only.
 
-The follow-up [execution plan](../PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md) turns
+The follow-up [execution plan](PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md) turns
 these recommendations into staged changes, dependency and acceptance gates.
 
 ## Assessment

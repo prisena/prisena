@@ -13,7 +13,9 @@ import type {
   ParquetInspectorData,
   SectionKey,
 } from "../../types";
-import { addressedParquetPage, parquetRoute } from "../../workbench/inspectionRoute";
+import { addressedParquetPage } from "../../workbench/inspectionRoute";
+import { hasFullParquetEvidence } from "../../shared/openEvidence";
+import { parquetRoute } from "./parquetFileRoute";
 import {
   projectParquetPageIntrospect,
   projectParquetPreview,
@@ -55,8 +57,8 @@ import {
   type FormatSectionProjectionInput,
   type FormatScopedPreviewReadInput,
   type FormatSessionDataProjectionInput,
+  type FormatFunctionId,
   type FormatStructureTransitionContext,
-  type ParquetFunctionId,
   type Translate,
 } from "./types";
 
@@ -67,6 +69,9 @@ export {
 } from "./parquetActions";
 
 type ParquetSectionSession = FormatSectionProjectionInput;
+
+/** The Functions the Parquet plugins' manifests declare. */
+export type ParquetFunctionId = Extract<FormatFunctionId, `parquet.${string}`>;
 
 export const PARQUET_FUNCTION_IDS = Object.freeze([
   "parquet.recognize",
@@ -96,7 +101,7 @@ function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
 }
 
 function defaultParquetPage(route: FileRoute): ParquetFileRoute {
-  if (route.kind !== "parquetFile" || route.page.page === "plugin") {
+  if (route.kind !== "parquetFile" || route.page.page === "plugin" || route.page.page === "document") {
     throw new FormatFrontendError(
       "routeTargetMismatch",
       "The default Parquet frontend cannot claim another plugin's private File page",
@@ -184,7 +189,7 @@ export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
   }),
   file: {
     view: {
-      kind: "parquet", render(input: FormatFilePresentationInput) {
+      kind: "session", render(input: FormatFilePresentationInput) {
         if (
           input.route.kind !== "parquetFile"
           || input.session.data.targetKind !== "parquetFile"
@@ -244,9 +249,6 @@ export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
         }
         switch (section) {
           case "overview":
-          case "snapshot":
-          case "manifests":
-          case "stripes":
             return { root: "file", file: parquetRoute({ page: "overview" }) };
           case "schema":
             return { root: "file", file: parquetRoute({ page: "schema" }) };
@@ -277,8 +279,7 @@ export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
   },
   metadata: {
     projectData(input: FormatSessionDataProjectionInput): ParquetInspectorData {
-      if (input.overview.targetKind !== "parquetFile"
-        || input.overview.openEvidence === "minimum") {
+      if (!hasFullParquetEvidence(input.overview)) {
         throw new FormatFrontendError(
           "projectionTargetMismatch",
           "Parquet data projection cannot own another target kind",
@@ -347,7 +348,7 @@ export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
       return projectParquetPreview(capabilities, defaultParquetPage(route));
     },
     readScopedPreview(input: FormatScopedPreviewReadInput) {
-      if (input.route.kind !== "parquetFile" || input.scope.kind === "paimon") {
+      if (input.route.kind !== "parquetFile") {
         throw new FormatFrontendError(
           "projectionTargetMismatch",
           "Parquet Preview cannot read another format's scope",
@@ -358,8 +359,7 @@ export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
   },
   query: {
     defaultQuery(overview: FileOverview) {
-      if (overview.targetKind !== "parquetFile"
-        || overview.openEvidence === "minimum") {
+      if (!hasFullParquetEvidence(overview)) {
         throw new FormatFrontendError(
           "projectionTargetMismatch",
           "Parquet Query draft cannot use another target's overview",

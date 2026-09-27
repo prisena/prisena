@@ -18,11 +18,10 @@ import { structureWindowRows } from "../../workbench/inspectionPaging";
 /**
  * A bounded sequence inside an account card (ADR-0075).
  *
- * This is `PagedEvidenceTable` with its frame removed: the card header already
- * names the collection and states the window as coverage, so the Panel and its
- * range subtitle would print the same reading twice. What stays is the part
- * that carries meaning — a virtualised table and a real Pager, wherever there
- * is a window to move. A collection that holds its whole sequence draws no
+ * The card header already names the collection and states the window as
+ * coverage, so this draws no frame of its own that would print the same
+ * reading twice. What stays is the part that carries meaning — a virtualised
+ * table and a real Pager, wherever there is a window to move. A collection that holds its whole sequence draws no
  * control at all: the header's `complete · 3` already says so, and a stepper
  * whose only destination is where the reader already stands is a promise the
  * page cannot keep (ADR-0079).
@@ -55,12 +54,11 @@ export function AccountCollection<T>({
   onSelect?(item: T): void | Promise<void>;
   emptyLabel: string;
   /**
-   * Omitted when no typed action can move this window — ORC reads a Stripe's
-   * Columns when the Stripe is selected and exposes no offset action for them.
-   * That is not the same as `disabled`, which is a read in flight: one says
-   * "not yet", the other says "there is no such action", and a greyed-out
-   * Pager says the first about the second. The card header already states
-   * `window 0–49 of 320` and the cut line counts what is missing.
+   * Omitted when no typed action can move this window. That is not the same
+   * as `disabled`, which is a read in flight: one says "not yet", the other
+   * says "there is no such action", and a greyed-out Pager says the first
+   * about the second. The card header already states `window 0–49 of 320` and
+   * the cut line counts what is missing.
    */
   onPageChange?(offset: number): void | Promise<void>;
   /**

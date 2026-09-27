@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn generic_capability_validation_accepts_the_pinned_terminal_bases_used_by_paimon() {
+    fn generic_capability_validation_accepts_the_pinned_terminal_bases() {
         for reason in [
             CapabilityReason::DecoderAndFixtureMissing,
             CapabilityReason::UnclassifiedExtraFile,

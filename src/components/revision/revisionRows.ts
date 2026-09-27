@@ -25,30 +25,14 @@ import type {
 type Translate = ReturnType<typeof useI18n>["t"];
 
 /**
- * How this Revision was formed. Three schemes, not eight: the four file kinds
- * share one recipe, and the four table kinds share one shape whose parts are
- * the only thing that differs between them.
+ * How this Revision was formed. Every selected target is a single file, so the
+ * scheme follows only from how its bytes were reached: a local file's stamp or
+ * a guarded remote object's revision.
  */
-export type RevisionScheme = "localFileStamp" | "remoteObject" | "boundRevision";
+export type RevisionScheme = "localFileStamp" | "remoteObject";
 
-/**
- * A table's binding names its own parts, whatever it was reached through. A
- * remote Paimon table is bound to `main@snapshot-4`, not to an ETag — the
- * Connection is how the bytes were fetched, which the Session account states.
- */
 export function revisionScheme(overview: FileOverview): RevisionScheme {
-  switch (overview.targetKind) {
-    case "paimonTable":
-    case "icebergTable":
-    case "deltaTable":
-    case "hudiTable":
-      return "boundRevision";
-    case "parquetFile":
-    case "orcFile":
-    case "avroFile":
-    case "csvFile":
-      return remoteAccess(overview) ? "remoteObject" : "localFileStamp";
-  }
+  return remoteAccess(overview) ? "remoteObject" : "localFileStamp";
 }
 
 export function remoteAccess(
@@ -61,8 +45,8 @@ export function remoteAccess(
  * What the Revision is: the string, its scheme, what it was derived from, and
  * how the digest was formed.
  *
- * Provenance is `applicationContract` for all three schemes because the recipe
- * is Prisena's own — no decoder declares it and no source artifact carries it.
+ * Provenance is `applicationContract` for both schemes because the recipe is
+ * Prisena's own — no decoder declares it and no source artifact carries it.
  */
 export function revisionAccountRows(
   overview: FileOverview,
@@ -76,7 +60,7 @@ export function revisionAccountRows(
       value: { kind: "code", value: overview.sourceRevision },
     },
     { term: t("revision.scheme"), value: { kind: "text", value: schemeLabel(scheme, t) } },
-    { term: t("revision.derivedFrom"), value: { kind: "text", value: derivedFrom(overview, t) } },
+    { term: t("revision.derivedFrom"), value: { kind: "text", value: derivedFrom(scheme, t) } },
     { term: t("revision.digest"), value: digest(overview, t) },
   ];
 }
@@ -85,20 +69,13 @@ function schemeLabel(scheme: RevisionScheme, t: Translate): string {
   switch (scheme) {
     case "localFileStamp": return t("revision.schemeLocalFile");
     case "remoteObject": return t("revision.schemeRemoteObject");
-    case "boundRevision": return t("revision.schemeBoundRevision");
   }
 }
 
-function derivedFrom(overview: FileOverview, t: Translate): string {
-  switch (overview.targetKind) {
-    case "paimonTable": return t("revision.derivedFromPaimon");
-    case "icebergTable": return t("revision.derivedFromIceberg");
-    case "deltaTable": return t("revision.derivedFromDelta");
-    case "hudiTable": return t("revision.derivedFromHudi");
-    default:
-      return remoteAccess(overview)
-        ? t("revision.derivedFromRemoteObject")
-        : t("revision.derivedFromLocalFile");
+function derivedFrom(scheme: RevisionScheme, t: Translate): string {
+  switch (scheme) {
+    case "localFileStamp": return t("revision.derivedFromLocalFile");
+    case "remoteObject": return t("revision.derivedFromRemoteObject");
   }
 }
 
@@ -107,34 +84,18 @@ function derivedFrom(overview: FileOverview, t: Translate): string {
  *
  * A local stamp has one sentence — `source_revision` in `prisena-model`,
  * quoted rather than reimplemented. A guarded remote object's digest *is* the
- * object revision the guard was built from. A Bound Revision has a digest only
- * where the format keeps one; Paimon names its parts and keeps none, which is
- * a `missing` reading rather than an empty cell.
+ * object revision the guard was built from.
  */
 function digest(overview: FileOverview, t: Translate): EvidenceValue {
-  switch (overview.targetKind) {
-    case "icebergTable":
-      return { kind: "code", value: overview.boundSnapshot.metadataSha256 };
-    case "deltaTable":
-      return { kind: "code", value: overview.boundVersion.logFingerprint };
-    case "hudiTable":
-      return { kind: "code", value: overview.fingerprints.closureSha256 };
-    case "paimonTable":
-      return { kind: "missing", label: t("revision.digestNotApplicable") };
-    default: {
-      const remote = remoteAccess(overview);
-      return remote
-        ? { kind: "code", value: remote.targetRevisionId }
-        : { kind: "text", value: t("revision.digestLocalFile") };
-    }
-  }
+  const remote = remoteAccess(overview);
+  return remote
+    ? { kind: "code", value: remote.targetRevisionId }
+    : { kind: "text", value: t("revision.digestLocalFile") };
 }
 
 /** Which origin the Inputs account reports, which follows its scheme. */
 export function revisionInputsProvenance(overview: FileOverview): AccountProvenance {
   switch (revisionScheme(overview)) {
-    // The parts of a Bound Revision are written in the table's own metadata.
-    case "boundRevision": return "sourceArtifact";
     // A guard is built from what the object store answered, not from a file.
     case "remoteObject": return "observedRead";
     case "localFileStamp": return "decoderNative";
@@ -147,106 +108,42 @@ export function revisionInputRows(
   t: Translate,
   formats: Formatters,
 ): EvidenceRow[] {
-  switch (overview.targetKind) {
-    case "paimonTable":
-      return [
-        { term: t("revision.branch"), value: { kind: "code", value: overview.branch } },
-        {
-          term: t("revision.snapshot"),
-          value: overview.snapshotId === undefined
-            ? { kind: "missing", label: t("inspector.notReported") }
-            : { kind: "code", value: String(overview.snapshotId) },
-        },
-        { term: t("revision.schema"), value: { kind: "code", value: String(overview.schemaId) } },
-      ];
-    case "icebergTable":
-      return [
-        {
-          term: t("revision.metadataFile"),
-          value: { kind: "code", value: overview.metadataLocation },
-        },
-        {
-          term: t("revision.reference"),
-          value: { kind: "code", value: overview.boundSnapshot.reference },
-        },
-        {
-          term: t("revision.snapshot"),
-          value: { kind: "code", value: overview.boundSnapshot.snapshotId },
-        },
-        {
-          term: t("revision.sequenceNumber"),
-          value: { kind: "code", value: overview.boundSnapshot.sequenceNumber },
-        },
-        {
-          term: t("revision.schema"),
-          value: { kind: "code", value: String(overview.boundSnapshot.schemaId) },
-        },
-      ];
-    case "deltaTable":
-      return [
-        { term: t("revision.version"), value: { kind: "code", value: overview.boundVersion.version } },
-        {
-          term: t("revision.logFingerprint"),
-          value: { kind: "code", value: overview.boundVersion.logFingerprint },
-        },
-        { term: t("revision.tableId"), value: { kind: "code", value: overview.boundVersion.tableId } },
-      ];
-    case "hudiTable":
-      return [
-        {
-          term: t("revision.instant"),
-          value: { kind: "code", value: overview.boundInstant.requestedTime },
-        },
-        {
-          term: t("revision.instantAction"),
-          value: { kind: "text", value: overview.boundInstant.action },
-        },
-        {
-          term: t("revision.completed"),
-          value: overview.boundInstant.completionTime === null
-            ? { kind: "missing", label: t("revision.instantPending") }
-            : { kind: "code", value: overview.boundInstant.completionTime },
-        },
-      ];
-    default: {
-      const remote = remoteAccess(overview);
-      if (!remote) return localStampRows(overview, t, formats);
-      return [
-        { term: t("revision.connection"), value: { kind: "text", value: remote.connectionName } },
-        {
-          term: t("overview.connectionRevision"),
-          value: { kind: "code", value: remote.connectionRevision },
-        },
-        {
-          term: t("overview.guardStrength"),
-          value: {
-            kind: "text",
-            value: t(
-              remote.guardStrength === "versionQualified"
-                ? "overview.versionQualified"
-                : "overview.etagConditioned",
-            ),
-          },
-        },
-        {
-          term: t("overview.revisionFingerprint"),
-          rank: "trace",
-          value: { kind: "code", value: remote.revisionFingerprint },
-        },
-        {
-          term: t("revision.transport"),
-          // Cleartext is a judgement about the read, so it carries one; system
-          // trust is simply what the transport was.
-          value: remote.httpWarning
-            ? { kind: "status", label: t("source.httpCleartext"), tone: "warning" }
-            : { kind: "text", value: t("connections.httpsSystemTrust") },
-        },
-        // The stamp rows come along when the overview carries them: a guarded
-        // object still has an address, and a size and a time it reported.
-        ...localStampRows(overview, t, formats),
-      ];
-    }
-  }
+  const remote = remoteAccess(overview);
+  if (!remote) return localStampRows(overview, t, formats);
+  return [
+    { term: t("revision.connection"), value: { kind: "text", value: remote.connectionName } },
+    {
+      term: t("overview.connectionRevision"),
+      value: { kind: "code", value: remote.connectionRevision },
+    },
+    {
+      term: t("overview.guardStrength"),
+      value: {
+        kind: "text",
+        value: t(
+          remote.guardStrength === "versionQualified"
+            ? "overview.versionQualified"
+            : "overview.etagConditioned",
+        ),
+      },
+    },
+    {
+      term: t("overview.revisionFingerprint"),
+      rank: "trace",
+      value: { kind: "code", value: remote.revisionFingerprint },
+    },
+    {
+      term: t("revision.transport"),
+      // Cleartext is a judgement about the read, so it carries one; system
+      // trust is simply what the transport was.
+      value: remote.httpWarning
+        ? { kind: "status", label: t("source.httpCleartext"), tone: "warning" }
+        : { kind: "text", value: t("connections.httpsSystemTrust") },
+    },
+    // The stamp rows come along when the overview carries them: a guarded
+    // object still has an address, and a size and a time it reported.
+    ...localStampRows(overview, t, formats),
+  ];
 }
 
 /**

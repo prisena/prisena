@@ -3,26 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   makeMockColumnChunks,
-  makeMockPaimonEntries,
   makeMockParquetPages,
   mockOverview,
-  mockPaimonManifests,
-  mockPaimonOverview,
-  mockQueryResult,
   mockRowGroups,
 } from "../src/mockData";
-import {
-  mockAvroBlocks,
-  mockAvroHeader,
-  mockAvroOverview,
-  mockAvroSchema,
-  mockCsvOverview,
-} from "../src/api/formatBrowserFixtures";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
-  PaimonInspectorData,
-  PaimonManifestPage,
 } from "../src/types";
 import {
   inspectionOutlineAncestorIds,
@@ -30,8 +17,6 @@ import {
 } from "../src/components/workbench/inspectionOutlineModel";
 import {
   InspectionSessionOutline,
-  activateInspectionOutlineRow,
-  activateInspectionOutlineRowFromKey,
   inspectionOutlineRowVisual,
   loadInspectionOutlineRow,
   resolveInspectionOutlineExpandedIds,
@@ -76,22 +61,20 @@ import {
   retainInspectionOutlineTabState,
   toggleInspectionOutlineDisclosure,
 } from "../src/workbench/outlineDisclosureState";
-import { fixtureReference } from "./paimonFixtureReferences";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
-import { windowOffsetFor } from "../src/shared/paging";
+import { mockQueryRun } from "./tabularFixtures";
+import { offeredRunPages } from "../src/workbench/runPages";
 
 const labels: InspectionNavigationLabels = {
   ariaLabel: "Outline",
   fileOverview: "File",
   schema: "Schema",
-  formatSchema: "Schema",
   rowGroups: "Row Groups",
   revision: "Revision",
   query: "Query",
   run: "Run",
   runSummary: "Summary",
   plans: "Plans",
-  queryScanAccount: "Query Scan Account",
   arrow: "Arrow",
   rowGroup: (ordinal) => `Row Group #${ordinal}`,
   rowGroupRange: (start, end) => `Row Groups ${start}-${end}`,
@@ -100,76 +83,8 @@ const labels: InspectionNavigationLabels = {
   page: (ordinal, kind) => `Page #${ordinal}${kind ? ` ${kind}` : ""}`,
   pageRange: (start, end) => `Pages ${start}-${end}`,
   storedPayload: "Stored payload",
-  orcStripes: "Stripes",
-  orcStripe: (value) => `Stripe ${value}`,
-  orcColumn: (value) => `Column ${value}`,
-  orcStream: (value) => `Stream ${value}`,
   loading: "Loading",
-  snapshot: "Snapshot",
-  currentRevision: "Current Revision",
-  metadataLineage: "Metadata lineage",
-  currentState: "Current state",
-  manifests: "Manifests",
-  manifestList: (role) => `${role} Manifest List`,
-  manifestOccurrence: (ordinal, manifest) => `Occurrence ${ordinal} · ${manifest}`,
-  sharedManifestArtifact: (manifest) => `Shared artifact · ${manifest}`,
-  dataFiles: "Data files",
-  dataFile: "Data file",
-  revealDataFileIdentity: (fileName) => `Reveal data file · ${fileName}`,
-  layout: "Layout",
-  partitionIdentity: "Partition identity",
-  unpartitioned: "Unpartitioned",
-  bucketCoordinate: (mode, bucket) => `${mode} · bucket ${bucket}`,
-  changelog: "Changelog",
-  indexes: "Indexes",
-  deletionVectors: "Deletion vectors",
-  manifestRange: (start, end) => `Manifests ${start}-${end}`,
-  entryRange: (start, end) => `Entries ${start}-${end}`,
-  hudi: {
-    boundInstant: "Bound Instant",
-    contract: "Table / Key Contract",
-    timeline: "Active / LSM Timeline",
-    instantMetadata: "Instant Metadata",
-    partitions: "Partitions",
-    fileGroups: "File Groups",
-    fileSlices: "File Slices",
-    artifacts: "Base / Log Artifacts",
-    logBlocks: "Native Log Blocks",
-    activeBaseFiles: "Active Base Files",
-    operations: "Operations",
-    capabilities: "Capabilities",
-    providerInventory: "Provider Inventory",
-    resourceAccount: "Resource Account",
-    rawValues: "Raw Retained Values",
-  },
-  delta: {
-    boundVersion: "Bound Version",
-    protocol: "Protocol & Features",
-    metadata: "Metadata & Schema",
-    capabilities: "Capabilities",
-    logArtifacts: "Log & Checkpoint Ledger",
-    actionOccurrences: "Action Occurrences",
-    cdf: "Change Data Feed",
-    activeFiles: "Active Files",
-    tombstones: "Tombstones",
-    providerInventory: "Provider Inventory",
-  },
-  avroHeader: "Header",
-  avroBlocks: "Data Blocks",
-  avroBlock: (block) => `Data Block ${block}`,
-  csvContract: "CSV read contract",
-  iceberg: {
-    boundSnapshot: "Bound Snapshot",
-    schema: "Selected Schema",
-    partitionSpecs: "Partition Specs",
-    sortOrders: "Sort Orders",
-    manifestOccurrences: "Manifest Occurrences",
-    manifestArtifacts: "Manifest Artifacts",
-    fileIdentities: "File Identities",
-    retainedValues: "Retained Values",
-    occurrence: (ordinal) => `Occurrence ${ordinal}`,
-    entry: (ordinal) => `Entry ${ordinal}`,
-  },
+  counted: (label, count) => `${label} · ${count}`,
 };
 
 function session(
@@ -196,6 +111,7 @@ function session(
       duplicateOrdinal: 1,
       presentation: { state: "live" as const },
       resourceReport: "notReported" as const,
+      producer: null,
       hasError: false,
       closing: false,
     },
@@ -229,253 +145,6 @@ function session(
       queryDraft: "select * from data",
     },
     actions: {} as InspectionSessionBinding["actions"],
-  };
-}
-
-/** A standalone ORC Target, with the windows a Session fills when it opens. */
-function orcSession(page: unknown): InspectionSessionBinding {
-  const route = {
-    root: "file" as const,
-    file: { kind: "orcFile" as const, page: page as never },
-  } as InspectionRoute;
-  const base = session();
-  return {
-    ...base,
-    tab: { ...base.tab, route } as InspectionSessionBinding["tab"],
-    route,
-    data: {
-      targetKind: "orcFile",
-      overview: null,
-      schema: {
-        offset: 0,
-        limit: 100,
-        total: 2,
-        items: [
-          { columnId: 0, kind: "STRUCT", typeFamily: "nested", children: [1] },
-          { columnId: 1, fieldName: "id", kind: "INT", typeFamily: "number", children: [] },
-        ],
-      },
-      stripes: {
-        offset: 0,
-        limit: 100,
-        total: 2,
-        items: [0, 1].map((ordinal) => ({
-          stripeReference: `orc-stripe-${ordinal}`,
-          ordinal,
-          offset: 3,
-          indexBytes: 63,
-          dataBytes: 17,
-          footerBytes: 63,
-          rows: 2,
-          columnCount: 1,
-          streamCount: 1,
-        })),
-      },
-      columns: {},
-      streams: {},
-      streamDetails: {},
-      streamDetail: null,
-      preview: null,
-      pageDetail: null,
-      query: null,
-    } as InspectionSessionBinding["data"],
-  };
-}
-
-/** A standalone Avro Target, with its Open-time bounded structure windows. */
-function avroSession(page: unknown): InspectionSessionBinding {
-  const route = {
-    root: "file" as const,
-    file: { kind: "avroFile" as const, page: page as never },
-  } as InspectionRoute;
-  const base = session();
-  return {
-    ...base,
-    tab: { ...base.tab, targetKind: "avroFile", route } as InspectionSessionBinding["tab"],
-    route,
-    data: {
-      targetKind: "avroFile",
-      overview: mockAvroOverview,
-      quickLook: {},
-      header: mockAvroHeader,
-      schema: {
-        offset: 0,
-        limit: 100,
-        total: mockAvroSchema.length,
-        items: mockAvroSchema,
-      },
-      blocks: {
-        offset: 0,
-        limit: 100,
-        total: mockAvroBlocks.length,
-        items: mockAvroBlocks,
-      },
-      blockDetails: {},
-      blockDetail: null,
-      preview: null,
-      pageDetail: null,
-      query: null,
-    },
-    actions: { ...base.actions, targetKind: "avroFile" } as InspectionSessionBinding["actions"],
-  };
-}
-
-function csvSession(page: "overview" | "contract"): InspectionSessionBinding {
-  const route: InspectionRoute = {
-    root: "file",
-    file: { kind: "csvFile", page: { page } },
-  };
-  const base = session();
-  return {
-    ...base,
-    tab: { ...base.tab, targetKind: "csvFile", route } as InspectionSessionBinding["tab"],
-    route,
-    data: {
-      targetKind: "csvFile",
-      overview: mockCsvOverview,
-      quickLook: {},
-      preview: null,
-      pageDetail: null,
-      query: null,
-    },
-    actions: { ...base.actions, targetKind: "csvFile" } as InspectionSessionBinding["actions"],
-  };
-}
-
-function paimonSession({
-  route = {
-    root: "file",
-    file: { kind: "paimonTable", page: { page: "overview" } },
-  },
-  data = {},
-  actions,
-}: {
-  route?: InspectionRoute;
-  data?: Partial<PaimonInspectorData>;
-  actions?: InspectionSessionBinding["actions"];
-} = {}): InspectionSessionBinding {
-  const manifests: PaimonManifestPage = {
-    status: "available",
-    offset: 0,
-    limit: 100,
-    total: mockPaimonManifests.length,
-    items: mockPaimonManifests,
-  };
-  return {
-    tab: {
-      tabId: "paimon-tab",
-      kind: "file",
-      route: route.root === "run" ? { root: "query" } : route,
-      sessionId: "paimon-session",
-      targetKind: "paimonTable",
-      sourceName: mockPaimonOverview.sourceName,
-      sourcePath: mockPaimonOverview.sourcePath,
-      sourceRevision: mockPaimonOverview.sourceRevision,
-      fileSize: mockPaimonOverview.fileSize,
-      modifiedAt: mockPaimonOverview.modifiedAt,
-      openedAt: "2026-08-08T00:00:00Z",
-      duplicateOrdinal: 1,
-      presentation: { state: "live" as const },
-      resourceReport: "notReported" as const,
-      hasError: false,
-      closing: false,
-    },
-    route,
-    data: {
-      quickLook: {},
-      targetKind: "paimonTable",
-      overview: mockPaimonOverview,
-      sessionProjection: {
-        currentRevision: null,
-        currentRevisionRootPending: false,
-        currentRevisionRootError: null,
-        currentRevisionPage: null,
-        currentRevisionPagePending: null,
-        currentRevisionPageError: null,
-        outlineAccountPages: {},
-        outlineStructure: { files: [], pending: [], errors: {} },
-        retainedText: {
-          snapshotJson: { committed: null, pending: false, error: null },
-          schemaJson: { committed: null, pending: false, error: null },
-        },
-        currentRevisionRawValue: null,
-        history: null,
-        nonParquetPhysicalStructure: null,
-      },
-      manifests,
-      manifestEntries: {},
-      nested: null,
-      nestedOrc: null,
-      nestedAvro: null,
-      preview: null,
-      pageDetail: null,
-      query: null,
-      ...data,
-    },
-    latestRun: null,
-    ui: {
-      quickLookExpanded: [],
-      quickLookHover: null,
-      quickLookRowFilter: {},
-      activeSection: "overview",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      busy: null,
-      error: null,
-      errorCategory: null,
-      queryDraft: "select * from data",
-    },
-    actions: actions ?? ({} as InspectionSessionBinding["actions"]),
-  };
-}
-
-
-function nestedLevels(rowGroupTotal = 3): NonNullable<PaimonInspectorData["nested"]> {
-  const columns = makeMockColumnChunks(0);
-  const pages = makeMockParquetPages(0, 0);
-  return {
-    rowGroups: mockRowGroups.slice(0, Math.min(rowGroupTotal, 100)),
-    rowGroupOffset: 0,
-    rowGroupLimit: 100,
-    rowGroupTotal,
-    columnPaths: Object.fromEntries(columns.map((column) => [
-      column.ordinal,
-      column.path,
-    ])),
-    columnChunks: {
-      0: { status: "available", offset: 0, limit: 100, total: columns.length, items: columns },
-    },
-    pages: {
-      [parquetPageCollectionKey(0, 0)]: {
-        status: "available",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-        total: pages.length,
-        items: pages,
-        warnings: [],
-      },
-    },
-  };
-}
-
-function manifestAt(ordinal: number) {
-  return {
-    ...mockPaimonManifests[0],
-    reference: `mf-${ordinal}`,
-    fileName: `manifest-${ordinal}`,
-    entryCount: 250,
-  };
-}
-
-function entryAt(ordinal: number) {
-  const base = makeMockPaimonEntries("mf-0")[0];
-  return {
-    ...base,
-    ordinal,
-    fileName: `data-${ordinal}.parquet`,
-    drillIn: { status: "available" as const, fileReference: `df-${ordinal}` },
   };
 }
 
@@ -527,47 +196,6 @@ describe("full Inspection Outline projection", () => {
       .not.toContain("query");
   });
 
-  test("retains an unavailable Paimon route as a container for an available descendant", () => {
-    const admitted = createReducedFormatFrontendsForTest({
-      declared: [
-        "paimon.recognize",
-        "paimon.open",
-        "paimon.schema",
-      ],
-    });
-    const navigation = projectInspectionNavigation(paimonSession(), labels, admitted);
-    const currentRevision = navigation[0]?.children.find((node) => (
-      node.id === "current-revision"
-    ));
-    const metadataLineage = currentRevision?.children.find((node) => (
-      node.id === "metadata-lineage"
-    ));
-
-    expect(currentRevision?.route).toBeNull();
-    expect(metadataLineage?.route).toBeNull();
-    expect(metadataLineage?.children.map((node) => node.id)).toEqual(["schema"]);
-    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
-
-    const rows = projectInspectionOutline(
-      paimonSession(),
-      labels,
-      new Set(["file", "current-revision", "metadata-lineage"]),
-      admitted,
-    );
-    expect(rows.find((row) => row.id === "current-revision")?.route).toBeNull();
-    expect(rows.find((row) => row.id === "metadata-lineage")?.route).toBeNull();
-    expect(rows.some((row) => row.id === "schema")).toBe(true);
-    expect(rows.some((row) => row.id === "query")).toBe(false);
-    expect(rows.some((row) => [
-      "data-files",
-      "manifests",
-      "layout",
-      "changelog",
-      "indexes",
-    ].includes(row.id))).toBe(false);
-    expect(rows.every((row) => row.loadOnExpand === undefined)).toBe(true);
-  });
-
   test("starts with every structural branch collapsed", () => {
     const rows = projectInspectionOutline(session(), labels, new Set());
     expect(rows.map((row) => row.id)).toEqual(["file", "revision", "query"]);
@@ -584,46 +212,47 @@ describe("full Inspection Outline projection", () => {
         tabId: "run-tab",
         kind: "run",
         route,
-        runId: mockQueryResult.runId,
+        runId: mockQueryRun.runId,
         producer: null,
       },
       route,
-      data: { ...base.data, query: mockQueryResult },
-      latestRun: mockQueryResult,
+      runSnapshot: mockQueryRun,
+      runPages: offeredRunPages(mockQueryRun),
+      data: { ...base.data, query: mockQueryRun },
+      latestRun: mockQueryRun,
     };
     const rows = projectInspectionOutline(run, labels, new Set(["run"]));
     expect(rows.map((row) => row.id)).toEqual([
       "run",
       "run:summary",
       "run:plans",
-      "run:query-scan-account",
       "run:arrow",
     ]);
+    // Results is a route of the Run Result Tool, never an Outline leaf.
+    expect(offeredRunPages(mockQueryRun)).not.toContain("results");
   });
 
-  test("a produced Run exposes only its plugin-qualified declared pages", () => {
+  test("a produced Run exposes exactly the shared pages its evidence offers", () => {
     const base = session();
     const producer = { workerGroupId: "prisena.plugin.parquet.v1",
       entryReference: "entry-a", epochReference: "entry-a:1" };
-    const route = { root: "run", page: "plugin", providerId: producer.workerGroupId,
-      key: "summary" } as const;
+    const route = { root: "run", page: "summary" } as const;
     const run: InspectionSessionBinding = {
       ...base,
       producer,
-      tab: { ...base.tab, kind: "run", tabId: "run-tab", runId: mockQueryResult.runId,
+      tab: { ...base.tab, kind: "run", tabId: "run-tab", runId: mockQueryRun.runId,
         producer, route },
       route,
-      runSnapshot: mockQueryResult,
-      runPages: ["summary", "plans", "query-scan-account", "arrow"],
-      data: { ...base.data, query: mockQueryResult },
+      runSnapshot: mockQueryRun,
+      runPages: ["summary", "plans", "arrow"],
+      data: { ...base.data, query: mockQueryRun },
     };
     const rows = projectInspectionOutline(run, labels, new Set(["run"]));
     expect(rows.map(row => row.id)).toEqual([
-      "run", "run:summary", "run:plans", "run:query-scan-account", "run:arrow",
+      "run", "run:summary", "run:plans", "run:arrow",
     ]);
     expect(rows[1]?.route).toEqual(route);
-    expect(rows[2]?.route).toEqual({ root: "run", page: "plugin",
-      providerId: producer.workerGroupId, key: "plans" });
+    expect(rows[2]?.route).toEqual({ root: "run", page: "plans" });
     expect(rows.some(row => row.id === "run:results")).toBe(false);
     const summaryOnly = projectInspectionOutline({ ...run, runPages: ["summary"] },
       labels, new Set(["run"]));
@@ -977,78 +606,6 @@ describe("full Inspection Outline projection", () => {
   });
 });
 
-describe("Paimon Inspection Outline projection", () => {
-  test("is default-collapsed instead of falling back to the current trace", () => {
-    const rows = projectInspectionOutline(paimonSession(), labels, new Set());
-    expect(rows.map((row) => row.id)).toEqual(["file", "revision", "query"]);
-  });
-});
-
-describe("paged Paimon Outline addresses", () => {
-
-  test("predicts the range a load will land in, so disclosure survives the load", () => {
-    // The bug this pins: the Outline used to guess a private width of 100 when
-    // nothing was retained, while the read it triggered asked for the Evidence
-    // window. Opening `entry-page:mf-0:100:199` fetched rows 100–149, the tree
-    // redrew as `:100:149` and `:150:199`, and the node the reader had just
-    // opened no longer existed — so the press looked like it did nothing.
-    const manifest = { ...manifestAt(0), entryCount: 250 };
-    const route: InspectionRoute = {
-      root: "file",
-      file: {
-        kind: "paimonTable",
-        page: {
-          page: "data-file",
-          dataFileIdentityReference: fixtureReference("id-142"),
-          manifest: manifest.reference,
-          entry: 142,
-          fileReference: "df-142",
-          within: null,
-        },
-      },
-    };
-    const manifests = {
-      status: "available" as const,
-      offset: 0,
-      limit: structureWindowRows(),
-      total: 1,
-      items: [manifest],
-    };
-    const predicted = inspectionOutlineAncestorIds(paimonSession({
-      route,
-      data: {
-        overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests,
-        manifestEntries: {},
-      },
-    }));
-    const offset = windowOffsetFor(142, structureWindowRows());
-    const settled = inspectionOutlineAncestorIds(paimonSession({
-      route,
-      data: {
-        overview: { ...mockPaimonOverview, manifestCount: 1 },
-        manifests,
-        manifestEntries: {
-          [manifest.reference]: {
-            status: "available",
-            manifest: manifest.reference,
-            manifestFileName: manifest.fileName,
-            offset,
-            limit: structureWindowRows(),
-            total: 250,
-            items: Array.from(
-              { length: structureWindowRows() },
-              (_, index) => entryAt(offset + index),
-            ),
-            entries: { status: "decoded" },
-          },
-        },
-      },
-    }));
-    expect(predicted).toEqual(settled);
-  });
-});
-
 describe("Outline disclosure ownership and accessibility", () => {
   test("loads Column paths through Outline without swapping the Editor window", async () => {
     const calls: Array<[number, number, "route" | "outline" | undefined]> = [];
@@ -1386,23 +943,23 @@ describe("Outline disclosure ownership and accessibility", () => {
   });
 
   test("keeps independent disclosure memory when the active Tab changes", () => {
-    const bucket = revealInspectionOutlineRoute(
+    const rowGroup = revealInspectionOutlineRoute(
       createInspectionOutlineDisclosureState(),
-      "bucket-route",
-      new Set(["file", "current-revision", "layout", "bucket"]),
+      "row-group-route",
+      new Set(["file", "row-groups", "row-group:3"]),
     );
-    const manifest = revealInspectionOutlineRoute(
+    const field = revealInspectionOutlineRoute(
       createInspectionOutlineDisclosureState(),
-      "manifest-route",
-      new Set(["file", "current-revision", "manifests", "entry"]),
+      "schema-field-route",
+      new Set(["file", "schema", "schema-field:payment"]),
     );
-    let tabs: ReadonlyMap<string, typeof bucket> = new Map();
-    tabs = retainInspectionOutlineTabState(tabs, "tab-bucket", bucket);
-    tabs = retainInspectionOutlineTabState(tabs, "tab-manifest", manifest);
+    let tabs: ReadonlyMap<string, typeof rowGroup> = new Map();
+    tabs = retainInspectionOutlineTabState(tabs, "tab-row-group", rowGroup);
+    tabs = retainInspectionOutlineTabState(tabs, "tab-schema-field", field);
 
-    expect(tabs.get("tab-bucket")?.expandedIds.has("bucket")).toBe(true);
-    expect(tabs.get("tab-bucket")?.expandedIds.has("entry")).toBe(false);
-    expect(tabs.get("tab-manifest")?.expandedIds.has("entry")).toBe(true);
+    expect(tabs.get("tab-row-group")?.expandedIds.has("row-group:3")).toBe(true);
+    expect(tabs.get("tab-row-group")?.expandedIds.has("schema-field:payment")).toBe(false);
+    expect(tabs.get("tab-schema-field")?.expandedIds.has("schema-field:payment")).toBe(true);
   });
 
   test("the tree owns an accessible name independently of its nav wrapper", () => {
@@ -1422,175 +979,5 @@ describe("Outline disclosure ownership and accessibility", () => {
       ),
     ));
     expect(markup).toContain('role="tree" aria-label="Outline"');
-  });
-
-  test("gives a standalone ORC file the same address tree its Paimon-owned twin gets", () => {
-    // The Outline used to project the navigation trace for a standalone ORC
-    // Target: Stripes had no disclosure and listed nothing until a table drill
-    // had already moved the Route inside a Stripe. The same file inside a
-    // Paimon table got the full tree, so one ORC file had two outlines
-    // depending on which tab it was opened from.
-    const collapsed = projectInspectionOutline(
-      orcSession({ page: "stripes" }),
-      labels,
-      new Set(["file"]),
-    );
-    const stripes = collapsed.find((row) => row.id === "orc-stripes");
-    expect(stripes).toMatchObject({ label: "Stripes", expandable: true });
-    // The Stripe window is in hand when the file opens, so expanding it asks
-    // for nothing.
-    expect(stripes?.loadOnExpand).toBeUndefined();
-
-    const expanded = projectInspectionOutline(
-      orcSession({ page: "stripes" }),
-      labels,
-      new Set(["file", "orc-stripes"]),
-    );
-    expect(expanded.map((row) => row.id)).toContain("orc-stripe:0");
-    expect(expanded.map((row) => row.id)).toContain("orc-stripe:1");
-    // ...and a Stripe's Columns are per-Stripe, so those do ask.
-    const stripe = expanded.find((row) => row.id === "orc-stripe:0");
-    expect(stripe).toMatchObject({ expandable: true });
-    expect(stripe?.loadOnExpand).toEqual({ kind: "orcColumns", stripe: 0, offset: 0 });
-
-    // Schema is a peer of Stripes and lists its own nodes from the same window.
-    const withSchema = projectInspectionOutline(
-      orcSession({ page: "stripes" }),
-      labels,
-      new Set(["file", "orc-schema"]),
-    );
-    expect(withSchema.map((row) => row.id)).toContain("orc-schema-node:1");
-  });
-
-  test("filters standalone ORC navigation and lazy disclosure through its module capabilities", () => {
-    const admitted = createReducedFormatFrontendsForTest({
-      declared: ["orc.recognize", "orc.open", "orc.stripes"],
-    });
-    const current = orcSession({ page: "stripes" });
-    const navigation = projectInspectionNavigation(current, labels, admitted);
-    const file = navigation.find((node) => node.id === "file");
-    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
-    expect(file?.children.map((node) => node.id)).toEqual(["orc-stripes"]);
-
-    const outline = projectInspectionOutline(
-      current,
-      labels,
-      new Set(["file", "orc-stripes"]),
-      admitted,
-    );
-    expect(outline.map((row) => row.id)).not.toContain("orc-schema");
-    expect(outline.find((row) => row.id === "orc-stripe:0")).toMatchObject({
-      expandable: false,
-      loadOnExpand: undefined,
-    });
-  });
-
-  test("opens a standalone ORC outline down to whichever level the Route names", () => {
-    expect(inspectionOutlineAncestorIds(orcSession({ page: "stripes" })))
-      .toEqual(["file"]);
-    expect(inspectionOutlineAncestorIds(orcSession({ page: "stripe", stripe: 3 })))
-      .toEqual(["file", "orc-stripes"]);
-    expect(inspectionOutlineAncestorIds(
-      orcSession({ page: "column", stripe: 3, column: 2 }),
-    )).toEqual(["file", "orc-stripes", "orc-stripe:3"]);
-  });
-
-  test("gives a standalone Avro file its complete module-owned address tree", () => {
-    const collapsed = projectInspectionOutline(
-      avroSession({ page: "blocks" }),
-      labels,
-      new Set(["file"]),
-    );
-    expect(collapsed.map((row) => row.id)).toEqual([
-      "file",
-      "avro-header",
-      "avro-schema",
-      "avro-blocks",
-      "revision",
-      "query",
-    ]);
-    expect(collapsed.find((row) => row.id === "avro-blocks")).toMatchObject({
-      label: "Data Blocks",
-      expandable: true,
-      loadOnExpand: undefined,
-    });
-
-    const expanded = projectInspectionOutline(
-      avroSession({ page: "block", block: 0 }),
-      labels,
-      new Set(["file", "avro-blocks", "avro-block:0"]),
-    );
-    expect(expanded.find((row) => row.id === "avro-block:0")).toMatchObject({
-      label: "Data Block 0",
-      current: true,
-      expandable: true,
-    });
-    expect(expanded.find((row) => row.id === "avro-block:0:stored-payload"))
-      .toMatchObject({ label: "Stored payload" });
-  });
-
-  test("filters standalone Avro navigation and detail disclosure through its module capabilities", () => {
-    const admitted = createReducedFormatFrontendsForTest({
-      declared: ["avro.recognize", "avro.open", "avro.blocks"],
-    });
-    const current = avroSession({ page: "blocks" });
-    const navigation = projectInspectionNavigation(current, labels, admitted);
-    const file = navigation.find((node) => node.id === "file");
-    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
-    expect(file?.children.map((node) => node.id)).toEqual(["avro-blocks"]);
-
-    const outline = projectInspectionOutline(
-      current,
-      labels,
-      new Set(["file", "avro-blocks"]),
-      admitted,
-    );
-    expect(outline.map((row) => row.id)).not.toContain("avro-header");
-    expect(outline.map((row) => row.id)).not.toContain("avro-schema");
-    expect(outline.find((row) => row.id === "avro-block:0")).toMatchObject({
-      expandable: false,
-    });
-  });
-
-  test("opens a standalone Avro outline down to the addressed Block payload", () => {
-    expect(inspectionOutlineAncestorIds(avroSession({ page: "blocks" })))
-      .toEqual(["file"]);
-    expect(inspectionOutlineAncestorIds(avroSession({ page: "block", block: 3 })))
-      .toEqual(["file", "avro-blocks"]);
-    expect(inspectionOutlineAncestorIds(
-      avroSession({ page: "block-stored-payload", block: 3 }),
-    )).toEqual(["file", "avro-blocks", "avro-block:3"]);
-  });
-
-  test("projects and capability-filters the complete standalone CSV tree", () => {
-    const complete = projectInspectionOutline(
-      csvSession("contract"),
-      labels,
-      new Set(["file"]),
-    );
-    expect(complete.map((row) => row.id)).toEqual([
-      "file",
-      "csv-contract",
-      "revision",
-      "query",
-    ]);
-    expect(complete.find((row) => row.id === "csv-contract")).toMatchObject({
-      label: "CSV read contract",
-      current: true,
-    });
-    expect(inspectionOutlineAncestorIds(csvSession("contract"))).toEqual(["file"]);
-
-    const reduced = createReducedFormatFrontendsForTest({
-      declared: ["csv.recognize", "csv.open"],
-    });
-    const navigation = projectInspectionNavigation(csvSession("overview"), labels, reduced);
-    expect(navigation.map((node) => node.id)).toEqual(["file", "revision"]);
-    expect(navigation[0]?.children).toEqual([]);
-    expect(projectInspectionOutline(
-      csvSession("overview"),
-      labels,
-      new Set(["file"]),
-      reduced,
-    ).map((row) => row.id)).toEqual(["file", "revision"]);
   });
 });

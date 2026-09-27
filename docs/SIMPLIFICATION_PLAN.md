@@ -1,0 +1,247 @@
+# Architecture simplification plan
+
+Owner decision: 2026-09-26. Governing record: [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md).
+This page is the execution plan and the status ledger. Each phase updates its
+status row when it lands. Phases are ordered so that the tree builds and its
+unit suites pass at every phase boundary.
+
+Safety: the pre-simplification tree is preserved on the Git branch
+`archive/v1-formats-20260926`. Nothing in this plan is a release claim.
+
+## Decisions this plan executes
+
+| # | Decision | Owner answer |
+| --- | --- | --- |
+| 1 | Generic renderer first; custom views only when a format earns them | Accepted |
+| 2 | Remove all V1 development-format integrations; no legacy kept; future formats follow the generalized plugin path | Accepted |
+| 3 | Arrow IPC for tabular results to the frontend | Accepted |
+| 4 | Generalize the existing V2 path on the existing host/worker runtime, not a new runtime | Accepted |
+| 5 | Remove receipts, staging, inventory hashing and the three contract identities; keep a build-identity Hello and epoch fencing | Accepted ("remove all") |
+| 6 | One Worker binary with all selected plugins; one process per plugin at runtime | Recommended with 5; assumed accepted |
+
+## Target architecture
+
+```text
+plugins/formats/<id>/plugin.json      identity, formatId, targetKind, capabilities, entries
+crates/prisena-default-worker/src/<id>_adapter.rs   Rust plugin: recognize / open / project / table_provider / read_rows / writer
+src/formats/frontend/<id>.ts[x]       optional frontend: custom blocks, SQL defaults
+```
+
+- **Host** (`prisena-core`, `src-tauri`): engine-free. Finds
+  `prisena-default-worker` beside its own executable, spawns one process per
+  plugin with `--plugin <id>`, exchanges build identity + protocol version +
+  plugin id + operation catalog in Hello, keeps epochs and fencing.
+- **Worker runtime**: owns DataFusion `SessionContext`, read-only SQL guard,
+  bounds, cancellation, Arrow IPC encoding, Inspection Document envelope.
+- **Plugin adapter**: parsing, evidence, `TableProvider`, live reads, writer.
+- **Frontend**: Workbench knows Session, Tab, Run, Document and Arrow table.
+  One Document renderer, one Arrow grid, one Run presentation. No format names
+  outside `src/formats/frontend/<id>*` and `src/components/<id>/`.
+- **Types**: Rust `serde` + `schemars` structs generate TypeScript types and
+  validators. Browser Mock replays recorded Worker responses.
+- **Build**: `bun run dev` = Tauri CLI dev; `bun run build` = Tauri CLI build
+  with the Worker as a sidecar. Selection = `build-configs/<name>.json` →
+  Cargo features + Vite defines. No receipts.
+
+## Phases
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| P0 | ADR-0155, this plan, archive branch, working branch | done 2026-09-26 |
+| P1 | Remove V1 development formats (frontend, Rust, fixtures, manifests, scripts) | done 2026-09-27. Rust: crates 159k → 83k lines, lockfile 844 → 664 packages, all Rust gates green, real Worker start + Hello passed. Frontend: `src/` 133.6k → 77.4k lines, `tests/` 66k → 40k lines (138 files), typecheck/build/import-boundary/marks/selection gates green, Browser Mock smoke (Open, drill-down, Preview, Introspect, Query + Plans + Arrow, Explorer, Generate, Connections) passed with no console errors |
+| P2 | Replace receipts/staging/admission with build-identity Hello; one Worker binary; Tauri CLI dev/build | done 2026-09-27. `prisena-format-plugin-build` deleted (7.6k lines); host admission/secure_fs deleted, `description.rs` (`--describe`) + rewritten supervision/availability; Hello V2 carries buildId/protocolVersion/pluginId/operationCatalog; Worker `--plugin <id>`; `bun run dev` = Worker build + `tauri dev`, `bun run app:build` = Tauri bundle with the Worker sidecar; native smokes: `--describe` (build 82790df3d31bb168), `tauri dev` described the Worker, stale-binary refusal proven with a real stale binary, bundled `Prisena.app` (159.9 MiB, host + Worker in Contents/MacOS) described the Worker. `crates/` now 72.6k lines |
+| P3 | Generalize the plugin path: manifest-driven `formatId`/`targetKind`, remove Parquet hard-coding, drop the three identities, simplify generated registration | done 2026-09-27. `plugin.json` v3 (`formatId`, `targetKind`, `targetShape`, `recognition`, capabilities → Function rules) is the only declaration; one Bun generator `scripts/format-plugins.ts` replaced the Rust assets binary, `plugin_source.rs`, `plugins/contracts/*`, `wire-contract.json` and the three `.mjs` identity scripts; `InspectionTargetKindV1` is a string newtype; recognition rules come from the manifest via `--describe`; the frontend registers by manifest facts (`manifests.generated.ts`). Sizes: contract 4.6k, host 6.5k, worker 7.9k, `src/types.ts` 1.7k (from 4.1k), `src/formats/frontend` 8.9k (from 18.8k), crates total 68.4k. Extension proof (disposable `csv-probe` plugin, Open-only, new format id and target kind): manifest + adapter + one `Cargo.toml` feature line → generation, type-check, `cargo build`/`clippy` and `--describe` all passed; hand-written shared edits = 1. The proof found one defect, fixed the same day: the generator accepted a camelCase `formatId` that the Rust catalog rejects; the generator now enforces the Rust rule |
+| P4 | Shared Query: `table_provider()` on the plugin trait, runtime executes, Arrow IPC results, one grid and one Run presentation | done 2026-09-27. `DefaultFormatAdapter::table_provider` returns a `QueryTable` (provider + revision guard); the shared executor in `query_engine.rs` owns the `SessionContext`, read-only guard, frozen settings, row/byte bounds, cancellation and framing; `prisena-query` returns bounded `RecordBatch`es (no stringified rows); result frame = `[u32 header length][JSON header][Arrow IPC]` (`prisena-query-run-result-v2`, Preview `prisena-preview-rows-v2`); new raw-bytes Tauri command `fetch_format_job_result_payload`; frontend `apache-arrow` 21.2.0, `tabularPayload.ts`, virtualized `ArrowGrid`, one shared Run presentation, `definePluginQuery` and all private Run types deleted; test controls behind `query-test-controls` + `testControls` selection flag; Browser Mock replays 7 recorded frames from `test-data/mock/`. Gates green (425 Rust tests, 1374 Bun tests); end-to-end test opens `prisena-demo.parquet` through the Host API and asserts 5 Arrow rows. Not yet done: a WKWebView click-through of Query/Preview (needs the owner; no UI automation here) |
+| P5 | Inspection Document + generic renderer; CSV re-added as the first generic-path plugin with zero shared edits | P5a done 2026-09-27: `prisena-model::document` (outline, pages, blocks keyValues/table/tree/code/badges/warnings/rows/custom, typed values, explicit bounds), generic Open envelope `prisena-open-document-v1` and page projection, `document_support.rs`, one `DocumentRenderer` with a custom-block registry, Workbench dispatch for producers without a frontend module; CSV plugin (`plugins/formats/csv`, `csv_adapter.rs`, features `plugin-csv`) with Open/Schema/Sample rows/Preview/Query selected by `build-configs/csv-development.json`; recorded mock fixtures under `test-data/mock/documents/csv`; CSV-specific edits outside the plugin: the feature line, two i18n keys, one icon binding (`target.csv-file`; `target.csv` stays tombstoned), the build config and docs; none in Workbench, shared types, API layer, Host or Tauri. Gates green (440 Rust, 1415 Bun tests); Browser Mock smoke with the CSV configuration: Overview, Schema, Sample rows (Arrow grid), Query Run all rendered with no console errors. P5b (Parquet's pages → Documents) pending |
+| P6 | Generated TypeScript types from Rust; delete hand-written decoders, `wire-contract.json`, fixture code; recorded Browser Mock | pending |
+| P7 | Transport: Tauri Channels for progress/streams, raw responses for Arrow bytes; remove polling | pending |
+| P8 | Governance: consolidate docs, trim AGENTS.md, ADR policy, reshape tests toward contracts | first pass done 2026-09-27: AGENTS.md rewritten (512 → 291 lines), README, CONTRIBUTING, SECURITY, CONTEXT (1179 → 899), CHANGELOG, ARCHITECTURE, PRODUCT_MAP, DATA_GENERATOR, LOCAL_ACCEPTANCE refreshed, 18 superseded planning documents archived under `docs/research/` with 106 links fixed; the five `FORMAT_PLUGIN_*.md` guides still await consolidation and the shell-DOM tests still await reshaping |
+
+Verification at every boundary (from the repository root):
+
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+bun run typecheck && bun test tests && bun run build
+bun run format-plugins:check && bun run plugin-imports:check && bun run marks:check
+```
+
+plus the native smoke described in each phase.
+
+## P1: remove V1 development formats
+
+Goal: the tree contains Parquet (four V2 plugins) and nothing of ORC, Avro,
+CSV-V1, Paimon, Iceberg, Delta or Hudi, except the `prisena-csv` and
+`prisena-capture` crates kept for P5.
+
+Two parallel work packages with disjoint ownership.
+
+### P1-FE (frontend and tests)
+
+Owns: `src/**` (may minimally hand-edit generated `*.generated.ts` and
+`src/buildSelection.ts` so type-checking passes; P1-RS regenerates them last),
+`tests/**`, `design/icon-system/**` (run `bun run marks:write`).
+Must not touch: Rust, `plugins/`, `build-configs/`, `scripts/`, `docs/`,
+`package.json`, Cargo files, `src-tauri/**`.
+
+Delete:
+- `src/formats/frontend/{orc,avro,csv,paimon,iceberg,delta,hudi}*`, the legacy
+  module machinery (`LegacyFormatFrontendModule`, `legacySessionIO.ts`, named
+  legacy adapters, the `legacyDefault` fallback in `registry.ts`) and the
+  generator contributions `src/formats/generator/{avro,csv,paimon,iceberg,delta}*`.
+- `src/components/{orc,avro,csv,paimon,iceberg,delta,hudi}/`.
+- `src/api/{paimon,iceberg,hudi,delta}Decode.ts`, their `*BrowserFixtures.ts`,
+  V1 entries in `formatBrowserFixtures.ts`, `browserFixtures.ts`,
+  `browserOpenRequests.ts`, `mockData.ts`; Paimon-only parts of Quick Look.
+- `src/workbench/{paimon*,iceberg*,hudi*}.ts` and the matching
+  `InspectionSessionState` slots.
+- Unions in `src/types.ts`: `TargetKind` becomes `"parquetFile"` only for now
+  (P3 makes it manifest-driven), `FileOverview`, `FileRoute`,
+  `RunTargetBinding`, `InspectorData` and every V1 DTO.
+- Branches in `workspaceReducer.ts`, `useInspectionSessionIO.ts`,
+  `inspectionRoute.ts`, `previewScope.ts`, `queryDraft*.ts`, `App.tsx`,
+  `SessionRoute.tsx`, `PaneNavigation.tsx`, Command Center, active Tab Tools,
+  Workspace Explorer, revision rows, target-kind icons.
+- i18n keys in `src/i18n/en.ts` used only by removed code.
+- Tests named after or exercising removed formats; trim shared tests.
+
+Keep: everything the four Parquet plugins, Query, Generate (Parquet writer),
+Workspace/Explorer, Connections, Settings, credential vault and Editor Windows
+use. Keep `bun run typecheck`, `bun test tests`, `bun run build`,
+`bun run plugin-imports:check`, `bun run frontend-selection:check` and
+`bun run marks:check` green.
+
+### P1-RS (Rust, manifests, fixtures, scripts)
+
+Owns: `crates/**`, `src-tauri/**`, root `Cargo.toml`/`Cargo.lock`,
+`plugins/**`, `build-configs/**`, `third_party/**`, `test-data/**`, `tools/**`,
+`scripts/**`, `vite.config.ts`, `package.json` scripts only if a script must go.
+Must not touch: `src/**` except by running `bun run format-plugins:write` as the
+last step, `tests/**`, `docs/**`.
+
+Delete:
+- Crates `prisena-orc`, `prisena-avro`, `prisena-paimon`, `prisena-iceberg`,
+  `prisena-delta`, `prisena-hudi`; `third_party/arrow-avro`,
+  `third_party/hudi-rs`; workspace dependencies `orc-rust`, `arrow-avro`,
+  `iceberg*`, `deltalake`, `hudi-*`, `paimon*`, `opendal` (if unused);
+  workspace `exclude` entries; `rust-toolchain` note stays.
+- In `prisena-default-worker`: the seven adapters, their `*_source.rs`,
+  `hudi_local.rs`, all `format-*` features except `format-parquet`, `all-formats`,
+  `generate-*` except `generate-parquet`; `catalog.rs` `FormatId` and
+  `MAX_ADAPTERS`; `lib.rs` cfg lists and adapter vector; `remote_store.rs`
+  only if unused by Parquet.
+- In `prisena-generator`: all writers except Parquet and their features.
+- In `prisena-format-plugin-contract`: `InspectionTargetKindV1` variants except
+  `ParquetFile` (P3 replaces the enum by a string), non-Parquet entries of
+  `managed_function_catalog_v1`, `managed_private_uses`,
+  `managed_frontend_contracts_v1`/`frontend_contract` and their `include_bytes!`.
+- In `prisena-model`, `prisena-capture`: types used only by removed formats.
+- Exhaustive matches in `prisena-core/src/host.rs`,
+  `prisena-format-plugin-host/src/{admission,availability,recognition}.rs`,
+  `prisena-format-plugin-build/src/recognizers.rs` (keep the build crate
+  compiling with minimal edits; P2 deletes it), `src-tauri/src/*.rs`.
+- `plugins/formats/{orc,avro,csv,paimon,iceberg,delta,hudi}/`;
+  `build-configs/paimon-inspect-only.json`; V1 handling in
+  `scripts/check-selected-frontend-bundle.ts`, `scripts/check-default-worker.sh`
+  (rewrite for the remaining features), `scripts/ci/*.mjs`, `vite.config.ts`
+  defines for removed formats.
+- `test-data/{delta,hudi,iceberg,paimon,paimon-demo}`,
+  `test-data/materialize-table-fixtures.sh`, `test-data/default-worker`
+  ORC/Hudi fixtures, `tools/paimon-fixtures`; update `test-data/README.md`.
+
+Then: run `cargo check --workspace` once without `--locked` to prune
+`Cargo.lock`, then `bun run format-plugins:write`, then the full Rust and
+generated-file checks above.
+
+### P1 native smoke
+
+`bun run prisena:prepare` still exists in P1 and performs a real Worker start
+and Hello; it must pass for the default configuration.
+
+Result 2026-09-26 (P1-RS): passed for `build-configs/default.json` after the
+frontend tree stopped changing (two earlier attempts failed only on the
+source-stability guard while P1-FE was editing `src/`). One `plugin-parquet`
+package, two real startup admissions (Worker start, Hello, both lanes,
+shutdown) in 2.9 s and 0.8 s. Git-ignored artifacts that could not be recovered
+from history (`test-data/paimon-demo`, materialized Hudi/Iceberg tables, the
+retired `generator-runtime`/`orc-generator` helper resources, 280 MB) were moved
+to `.scratch/p1-removed-untracked/` instead of being deleted.
+
+## P2: build identity instead of receipts; one Worker binary; Tauri CLI
+
+- Contract crate `build.rs`: deterministic `PRISENA_BUILD_ID` from the crate's
+  sources and proto; `pub const BUILD_ID`.
+- Worker: `--plugin <id>` argv selection among compiled factories; remove the
+  `PRISENA_PLUGIN_ID` cfg mechanism, `--print-package-declaration`, the
+  topology check; Hello sends build id, protocol version, plugin id and the
+  `OperationCatalogV1`.
+- Host: locate the Worker beside `current_exe()`; capability directory built
+  from the compiled selection plus Hello catalogs; remove `inventory.json`,
+  manifests, on-disk catalogs, hashing, `secure_fs`, the 30 s deadline; keep the
+  availability state machine, lazy start, Retry, epochs and fencing.
+- Delete `crates/prisena-format-plugin-build`, `.scratch/format-build` usage,
+  `prisena:*` scripts, `run-dev.sh` orchestration, `docs/APPLICATION_BUILD_PLAN.md`
+  (replace with a short build section in the plugin guide).
+- Add `@tauri-apps/cli`; `tauri.conf.json` `beforeDevCommand`/`beforeBuildCommand`
+  run `scripts/build-worker.ts --config <path>` (Cargo features from the
+  selection; sidecar staging for `build`); `bundle.externalBin`.
+- Native smoke: `bun run dev` launches, a Worker spawns lazily on first Open,
+  Hello passes, a mismatched build id is refused with a readable error.
+
+## P3: generalize the plugin path
+
+- `plugin.json`: `formatId`, `targetKind` and recognition rules are declaration
+  facts; no Rust enum, generator constant, TypeScript literal type or Vite check
+  enumerates formats. Remove the Parquet checks in `plugin_source.rs`, the
+  assets generator, `default-worker/src/lib.rs`, `pluginCapabilities.ts`,
+  `completePluginAdapter.ts`, `vite.config.ts`.
+- Replace the three identities with the build id; delete `wire-contract.json`
+  binding, `plugins/contracts/*`, `plugin-sdk-contract.mjs`,
+  `plugin-wire-contracts.mjs`, `frontendProfile` fields.
+- Replace the Rust assets generator with a small Bun script that renders the
+  frontend registration and the Rust factory file from `plugin.json`.
+- Frontend registration keyed by `pluginId`; `TargetKind` is a string.
+
+## P4: shared Query
+
+- `FormatPlugin::table_provider(session) -> Arc<dyn TableProvider>`; the
+  runtime owns `SessionContext`, guard, bounds, cancellation.
+- Results as Arrow IPC; `prisena-query` returns batches and plan evidence; no
+  stringified rows.
+- Frontend: `apache-arrow`, one virtualized grid, one Run presentation
+  (summary, plans, results, Arrow account); remove `definePluginQuery<Result>`
+  private result types.
+
+## P5: Inspection Document and CSV proof
+
+- Document model in Rust (`prisena-model`) with block kinds; Worker envelope;
+  one renderer in the Workbench; Parquet publishes its pages as Documents,
+  custom block renderers only where the Account Grid cannot express the view.
+- CSV plugin: adapter over `prisena-csv` + `prisena-capture`, `plugin.json`,
+  no frontend file required for Open + Query. The gate is zero hand-written
+  shared edits.
+
+## P6: generated types and recorded mocks
+
+- `schemars` schemas from Rust → TypeScript types and validators; delete
+  `src/api/decode.ts` mirrors and remaining fixture code; Browser Mock replays
+  recorded responses under `test-data/mock/`.
+
+## P7: transport
+
+- Tauri `Channel` for Job progress and streamed results; raw `ipc::Response`
+  for Arrow bytes; remove `poll_format_job` and the 150 ms loop; remove the
+  13 uncalled commands.
+
+## P8: governance
+
+- One plugin guide replaces `FORMAT_PLUGIN_{COMPOSITION,SDK,FRONTEND_INTERFACE,NATIVE_INTERFACE,STARTUP}.md`;
+  archived planning inputs move to `docs/research/`; `AGENTS.md` trimmed to
+  current rules; acceptance binds to commits; shell-DOM tests shrink toward
+  contract tests.
+
+## Out of scope
+
+Signing, notarization, remote release, x86_64 native acceptance, third-party
+plugin distribution, hostile-code sandboxing.

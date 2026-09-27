@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mockQueryResult } from "../src/mockData";
 import type { PlanArtifact } from "../src/types";
 import {
   operatorProjection,
   rememberPlanProjectionNode,
   selectedPlanProjectionNode,
 } from "../src/components/plan/planModel";
+import { mockQueryRun } from "./tabularFixtures";
 
 describe("Artifact-local Plan selection", () => {
   test("derives a valid root when the Artifact has no usable remembered node", () => {
@@ -91,7 +91,7 @@ describe("Artifact-local Plan selection", () => {
 });
 
 function artifactFor(nativeId: string) {
-  const artifact = mockQueryResult.planEvidence.artifacts.find(
+  const artifact = mockQueryRun.planEvidence.artifacts.find(
     (candidate) => candidate.phase.nativeId === nativeId,
   );
   if (!artifact) throw new Error(`mock Plan Artifact ${nativeId} is required`);

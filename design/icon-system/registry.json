@@ -27,7 +27,7 @@
         "ADR-0101",
         "ADR-0106"
       ],
-      "note": "Identity spends its own hue and a pictorial mark, migrated one target at a time (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo, and Paimon draws the LSM tree its buckets keep their data files in — two level-0 files above two wider compacted runs; the six others still draw ADR-0100's two-letter mnemonic in a frame until their own pass. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
+      "note": "Identity spends its own hue and a pictorial mark (ADR-0106): Parquet draws a herringbone parquet tile, from the word's own meaning rather than the project's logo, and CSV draws delimited text records. A target without its own pictorial pass draws ADR-0100's two-letter mnemonic in a frame. The frame is dropped at compact-12; every compact-12 is a separate authored rendition, not the standard one scaled."
     },
     "structure": {
       "admitted": true,
@@ -98,7 +98,7 @@
         "ADR-0105",
         "ADR-0107"
       ],
-      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface \u2014 as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
+      "note": "The Shell's own marks: verbs, chrome, layout, Tools, routes, companions and options, none of which name a format, a structure, a type, an encoding or a codec. One drawing at every size the Shell renders, 11px to 24px, sized by the surface — as the pinned Codicons have always been drawn. Most are provider renditions of those Codicons; the hand-drawn few spend no colour of their own and take the surface's."
     }
   }
 }

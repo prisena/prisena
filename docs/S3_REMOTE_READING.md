@@ -23,7 +23,6 @@ explicitly replace its credential backend and move execution into Workers:
 | --- | --- |
 | [ADR-0050](decisions/0050-publish-structure-snapshots-at-one-validated-boundary.md), [ADR-0051](decisions/0051-freeze-format-native-structure-arenas-behind-a-capture-runtime.md), [ADR-0052](decisions/0052-admit-structure-snapshots-through-a-versioned-budget-policy.md) | Complete required capture, final validation and atomic Open publication; structure navigation reads retained evidence. |
 | [#128](https://github.com/prisena/prisena/issues/128), [#129](https://github.com/prisena/prisena/issues/129) | Reuse the locked S3/object-store dependencies and range-native Parquet interfaces; one revision guard covers inspection and Query. |
-| [#130](https://github.com/prisena/prisena/issues/130), [#136](https://github.com/prisena/prisena/issues/136) | Paimon uses a caller-owned contained read-only boundary and a complete validated object closure, never default S3 FileIO or credentials. |
 | [#131](https://github.com/prisena/prisena/issues/131) | Strict native non-secret registry, bounds, atomic mirrors, OCC, recovery and tombstone obligations; vault storage supersedes its Keychain choice. |
 | [#132](https://github.com/prisena/prisena/issues/132) | Exact Binding/Revision, fresh non-refreshing Generations, native secret handoff, staged commit/compensation and explicit revocation; ADR-0152 replaces the former four-source roster. |
 | [#133](https://github.com/prisena/prisena/issues/133) | Inline Connections Activity, native secure sheets and one path per owning Window. |
@@ -63,11 +62,12 @@ owner Window / React Workbench
 | Format leaves and `prisena-query` | Format-specific evidence and ready providers; no application registry, credential vault, default resolver or unbounded raw-client authority. |
 | Frontend | Safe projections, inline drafts, request correlation, progress/errors and navigation; no secret, reusable client, signed request or raw continuation token. |
 
-Each selected complete Parquet plugin has an independent application-wide
-Worker. The three non-shipping verification plugins are local-file contributions;
-their existence does not establish remote support. Other development formats
-retain the aggregate Worker. Shared frontend rendering is not isolation, and
-package verification or delegated source checks are not an OS sandbox.
+Each selected Parquet plugin has an independent application-wide Worker,
+compiled into the single `prisena-default-worker` binary. The three
+non-shipping verification plugins (`parquet-basic`, `parquet-verifier`,
+`parquet-auditor`) are local-file contributions; their existence does not
+establish remote support. Shared frontend rendering is not isolation, and the
+build identity or delegated source checks are not an OS sandbox.
 
 ## Durable Connection and Mount records
 
@@ -107,7 +107,7 @@ representative current document fixes credential and tombstone field spelling:
       "connectionId": "connection.analytics",
       "displayName": "Warehouse",
       "bucket": "warehouse",
-      "prefix": "paimon/orders",
+      "prefix": "data/orders",
       "regionBinding": { "kind": "connectionDefault" }
     }
   ],
@@ -311,25 +311,18 @@ subject to standalone capability selection, never a renderer path.
 | Target | Selected authority and retained closure |
 | --- | --- |
 | Parquet | One bound object and range-native retained footer/schema/Row Group/Column Chunk/Page arena; guarded live Preview, physical detail and private Query reader. |
-| ORC, Avro, CSV | Selected file adapters retain their own structures and use matching Worker source guards; no Parquet DTO substitution. |
-| Paimon | Latest `main` Snapshot/Schema, canonical relative names and complete validated object closure, including provider-reported live-read paths and admitted Parquet/ORC/Avro members. Unknown objects and mutations fail closed. |
-| Iceberg | Explicit metadata JSON authority and one exact Bound Snapshot; metadata/Manifest/data/delete positive revisions, required absences, immutable account and exact static provider validation. No catalog or latest-file guessing. |
-| Delta | Bounded `_delta_log` recognition, exact Bound Version and log/checkpoint/sidecar/data/CDF/DV inventory with required next-log/reader-probe absences; native exact `DeltaScanNext` provider. |
-| Hudi | Bounded `.hoodie` recognition and one admitted completed Instant, Timeline/File-Slice/log closure and exact COW/admitted-MOR provider. |
+
+Parquet is the only format with a remote reader today; ADR-0155 removed the
+ORC, Avro, CSV, Paimon, Iceberg, Delta and Hudi remote adapters and their
+multi-object closure logic on 2026-09-26. A future format's remote reader
+would declare its own selected authority and closure the same way, without a
+universal Snapshot/Manifest/File-Slice DTO.
 
 Positive revisions and required negative observations are frozen before Query
 admission. An unknown post-Open path or a formerly absent required object becoming
 present cannot extend the closure silently. Format leaves receive caller-owned,
 revision-aware read seams without credentials, catalog/default chain or mutation
-operations. Provider enumeration and pre/per-read/post validation remain
-format-specific; no universal Snapshot/Manifest/File-Slice DTO is introduced.
-
-Paimon uses no Paimon-owned cloud FileIO, REST environment or catalog. Its pinned
-provider's own decoding/resource behavior remains an explicit audit boundary;
-open-time containment is required for any future support claim. Logical Preview
-uses its fresh Live Read allowance and retains merge/delete/schema semantics;
-physical member rows remain file evidence. Paimon source accounting charges actual
-read buffers rather than charging whole object lengths returned by Stat.
+operations.
 
 Every Query constructs a fresh local DataFusion execution context/provider over
 the already accepted binding. It is not remote compute. Unknown/latest/external
@@ -349,7 +342,6 @@ operation limits and combine them with capture/deadline constraints.
 | Operation axis | Deadline | Logical requests / HTTP attempts | Source / wire bytes | Unique objects | List pages / items |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `parquetOpen` | 60 s | 8192 / 12288 | 512 / 768 MiB | 2048 | 64 / 32768 |
-| `paimonOpen`, `icebergOpen`, `deltaOpen`, `hudiOpen` | 300 s | 20000 / 30000 | 2 / 3 GiB | 2048 | 64 / 32768 |
 | `liveRead` | 60 s | 2048 / 3072 | 256 / 384 MiB | 2048 | Not declared |
 | `query` | 300 s | 20000 / 30000 | 2 / 3 GiB | 2048 | Not declared |
 | `physicalDetail` | 5 s | 64 / 96 | 4 / 8 MiB | 1 | Not declared |
@@ -452,7 +444,7 @@ open; this document does not grant a release claim.
 ## Rollback and exclusions
 
 Preserve settings mirrors, vault databases and exact user outputs. Disable the
-affected remote admission or revert source with compatible rebuilt receipts;
+affected remote admission or revert source with a compatible rebuilt artifact;
 never downgrade/reinterpret settings, restore retired credential sources or revert
 the per-Window ownership model as a feature switch. An affected table gate must
 not be bypassed with raw stores, catalog/default credentials, ListingTable,

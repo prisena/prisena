@@ -19,8 +19,8 @@ use prisena_format_plugin_contract::grpc_wire::{
 };
 use prisena_format_plugin_contract::{
     GeneratedOutputV1, GenerationOutputDispositionV1, GenerationResultEnvelopeV1,
-    InspectionTargetKindV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, OperationClassV1,
-    OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunEnvelopeV1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES,
+    OperationClassV1, OperationDeclarationV1, QueryImplementationDeclarationV1, QueryRunEnvelopeV1,
     QuerySettingsSnapshotV1, QuerySourceBindingKindV1, WorkerJobSettingsV1,
     default_query_settings_v1, valid_generation_child_name_v1, valid_generation_relative_path_v1,
     validate_generation_result_envelope_v1, validate_query_run_envelope_v1,
@@ -338,6 +338,7 @@ pub struct PublishedGenerationBinding {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedPublishedOutput {
     pub target_kind: InspectionTargetKindV1,
+    pub target_shape: InspectionTargetShapeV1,
     pub path: PathBuf,
     pub output_root: PathBuf,
 }
@@ -356,7 +357,6 @@ fn same_worker_epoch(left: &RoutedOperation, right: &RoutedOperation) -> bool {
 struct WorkerRegistryState {
     workers: BTreeMap<String, RegisteredWorker>,
     operations: BTreeMap<(String, String), RoutedOperation>,
-    inspection_owners: BTreeMap<InspectionTargetKindV1, BTreeSet<String>>,
     policy_revision: u64,
     policy_settings: WorkerJobSettingsV1,
     applied_policy_revision: Option<u64>,
@@ -375,7 +375,6 @@ impl Default for WorkerRegistryState {
         Self {
             workers: BTreeMap::new(),
             operations: BTreeMap::new(),
-            inspection_owners: BTreeMap::new(),
             policy_revision: 0,
             policy_settings: WorkerJobSettingsV1::default(),
             applied_policy_revision: None,
@@ -438,7 +437,6 @@ impl FormatWorkerRegistry {
             .operation_declarations()
             .cloned()
             .collect::<Vec<_>>();
-        let inspection_target_kinds = connection.inspection_target_kinds().collect::<Vec<_>>();
         if declarations.is_empty() {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::InvalidCatalog,
@@ -512,23 +510,9 @@ impl FormatWorkerRegistry {
             state
                 .operations
                 .retain(|_, route| route.worker.worker_group_id != worker_group_id);
-            state.inspection_owners.retain(|_, owners| {
-                owners.remove(&worker_group_id);
-                !owners.is_empty()
-            });
         }
-        if inspection_target_kinds.iter().any(|target| {
-            *target != InspectionTargetKindV1::ParquetFile
-                && state
-                    .inspection_owners
-                    .get(target)
-                    .is_some_and(|owners| owners.iter().any(|owner| owner != &worker_group_id))
-        }) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::DuplicateWorker,
-                "inspection-owner",
-            ));
-        }
+        // Several plugins may own one target kind; every Session and request
+        // names its producer, so ownership is never resolved by target alone.
         for declaration in declarations {
             state.operations.insert(
                 (worker_group_id.clone(), declaration.operation_key.clone()),
@@ -538,13 +522,6 @@ impl FormatWorkerRegistry {
                     connection: Arc::clone(&connection),
                 },
             );
-        }
-        for target in inspection_target_kinds {
-            state
-                .inspection_owners
-                .entry(target)
-                .or_default()
-                .insert(worker_group_id.clone());
         }
         let applied_policy_revision = Some(state.policy_revision);
         state.workers.insert(
@@ -821,7 +798,7 @@ impl FormatWorkerRegistry {
     fn route_session_query(
         &self,
         session_route: &RoutedOperation,
-        target_kind: InspectionTargetKindV1,
+        target_kind: &InspectionTargetKindV1,
         function_id: &str,
     ) -> Result<RoutedOperation, SelectedHostError> {
         let state = lock(&self.state)?;
@@ -830,7 +807,7 @@ impl FormatWorkerRegistry {
                 && route.declaration.function_id == function_id
                 && route.declaration.query.as_ref().is_some_and(|query| {
                     query.default_for_owned_session
-                        && query.accepted_target_kinds.contains(&target_kind)
+                        && query.accepted_target_kinds.contains(target_kind)
                         && query
                             .source_binding_kinds
                             .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
@@ -1485,39 +1462,18 @@ impl Workbench {
         output_reference: &str,
     ) -> Result<String, SelectedHostError> {
         let output = self.resolve_published_output(output_reference)?;
-        match output.target_kind {
-            InspectionTargetKindV1::ParquetFile
-            | InspectionTargetKindV1::OrcFile
-            | InspectionTargetKindV1::AvroFile
-            | InspectionTargetKindV1::CsvFile => self.accept_local_source_routed(
-                route.clone(),
-                open_request_id,
-                LocalSourceSelection::StandaloneFile(&output.path),
-            ),
-            InspectionTargetKindV1::IcebergTable => self.accept_local_source_routed(
-                route.clone(),
-                open_request_id,
-                LocalSourceSelection::TableRootWithMetadata {
-                    root: &output.output_root,
-                    metadata: &output.path,
-                },
-            ),
-            InspectionTargetKindV1::PaimonTable
-            | InspectionTargetKindV1::DeltaTable
-            | InspectionTargetKindV1::HudiTable => self.accept_local_source_routed(
-                route.clone(),
-                open_request_id,
-                LocalSourceSelection::TableRoot(&output.output_root),
-            ),
-        }
+        let selection = match output.target_shape {
+            InspectionTargetShapeV1::File => LocalSourceSelection::StandaloneFile(&output.path),
+            InspectionTargetShapeV1::Directory => LocalSourceSelection::TableRoot(&output.path),
+        };
+        self.accept_local_source_routed(route, open_request_id, selection)
     }
 
-    /// Reuse one attached Session's source authority for a later Open. With
-    /// no operation key the Session's own Open operation reads the source's
-    /// latest revision; a file-format Open operation reads one member of a
-    /// table source through its `tableMember` request field. The source is
-    /// installed under a fresh reference so the new Opening never shares
-    /// identity with the Session it came from, live or lost.
+    /// Reuse one attached Session's source authority for a later Open. The
+    /// Session's own Open operation reads the source's latest revision; any
+    /// other operation key is refused. The source is installed under a fresh
+    /// reference so the new Opening never shares identity with the Session it
+    /// came from, live or lost.
     pub fn reopen_session_source(
         &self,
         session_handle: &str,
@@ -1525,31 +1481,24 @@ impl Workbench {
         operation_key: Option<&str>,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, target_kind, source) = {
+        let (session_route, source) = {
             let state = lock(&self.state)?;
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (
-                session.route.clone(),
-                session.target_kind,
-                session.source.clone(),
-            )
+            (session.route.clone(), session.source.clone())
         };
         let requested_key = operation_key.unwrap_or(&session_route.declaration.operation_key);
-        let route = if requested_key == session_route.declaration.operation_key {
-            self.process
-                .workers
-                .opening_route_provider(ProviderOperation::bound(&session_route))?
-        } else if target_kind == InspectionTargetKindV1::ParquetFile {
+        if requested_key != session_route.declaration.operation_key {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::OwnerMismatch,
                 "session-open-operation",
             ));
-        } else {
-            // Deferred table-format member Open keeps its existing cross-format adapter.
-            self.process.workers.opening_route(requested_key)?
-        };
+        }
+        let route = self
+            .process
+            .workers
+            .opening_route_provider(ProviderOperation::bound(&session_route))?;
         let reference = mint_private_identity("source")?;
         let source = source.with_reference(reference.clone())?;
         self.install_source(open_request_id, route, source)?;
@@ -1600,21 +1549,17 @@ impl Workbench {
         selection: &ValidatedOperationSelection,
     ) -> Result<String, SelectedHostError> {
         self.ensure_open()?;
-        let (session_route, target_kind, source) = {
+        let (session_route, source) = {
             let state = lock(&self.state)?;
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (
-                session.route.clone(),
-                session.target_kind,
-                session.source.clone(),
-            )
+            (session.route.clone(), session.source.clone())
         };
-        if (target_kind == InspectionTargetKindV1::ParquetFile
-            || selection.operation_key() == session_route.declaration.operation_key)
-            && (selection.worker_group_id() != session_route.worker.worker_group_id
-                || selection.entry_reference() != session_route.worker.entry_reference)
+        // Reopen follows the source Session's producer; another plugin of the
+        // same target never takes over its source.
+        if selection.worker_group_id() != session_route.worker.worker_group_id
+            || selection.entry_reference() != session_route.worker.entry_reference
         {
             return Err(SelectedHostError::new(
                 SelectedHostErrorCode::OwnerMismatch,
@@ -2136,11 +2081,11 @@ impl Workbench {
             let session = state.sessions.get(session_handle).ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
             })?;
-            (session.route.clone(), session.target_kind)
+            (session.route.clone(), session.target_kind.clone())
         };
         self.process
             .workers
-            .route_session_query(&session_route, target_kind, function_id)
+            .route_session_query(&session_route, &target_kind, function_id)
     }
 
     fn prepare_routed_job(
@@ -3172,7 +3117,7 @@ impl Workbench {
                             "worker-epoch",
                         )
                     })?,
-                    session.target_kind,
+                    &session.target_kind,
                 )
                 .is_err()
             {
@@ -3504,14 +3449,17 @@ impl Workbench {
                 state.sessions.insert(
                     session_handle.clone(),
                     SessionRecord {
-                        target_kind: record.route.declaration.opened_target_kind.ok_or_else(
-                            || {
+                        target_kind: record
+                            .route
+                            .declaration
+                            .opened_target_kind
+                            .clone()
+                            .ok_or_else(|| {
                                 SelectedHostError::new(
                                     SelectedHostErrorCode::InvalidCatalog,
                                     "open-target-kind",
                                 )
-                            },
-                        )?,
+                            })?,
                         route: record.route.clone(),
                         worker_session_id: worker_session_id.clone(),
                         opening_job_id: job_id.into(),
@@ -4788,51 +4736,23 @@ fn validate_published_generation(
                 "generation-open-path",
             ));
         }
-        if matches!(
-            output.target_kind,
-            InspectionTargetKindV1::ParquetFile
-                | InspectionTargetKindV1::OrcFile
-                | InspectionTargetKindV1::AvroFile
-                | InspectionTargetKindV1::CsvFile
-        ) {
-            let metadata = output_root.metadata().map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::ReferenceNotFound,
-                    "generation-output",
-                )
-            })?;
-            if !metadata.is_file() || metadata.len() != output.byte_count {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "generation-output-size",
-                ));
+        let metadata = output_root.metadata().map_err(|_| {
+            SelectedHostError::new(
+                SelectedHostErrorCode::ReferenceNotFound,
+                "generation-output",
+            )
+        })?;
+        let shape_matches = match output.target_shape {
+            InspectionTargetShapeV1::File => {
+                metadata.is_file() && metadata.len() == output.byte_count
             }
-        } else {
-            let root_metadata = output_root.metadata().map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::ReferenceNotFound,
-                    "generation-output",
-                )
-            })?;
-            let open_metadata = open_path.metadata().map_err(|_| {
-                SelectedHostError::new(
-                    SelectedHostErrorCode::ReferenceNotFound,
-                    "generation-open-path",
-                )
-            })?;
-            let open_kind_matches = match output.target_kind {
-                InspectionTargetKindV1::IcebergTable => open_metadata.is_file(),
-                InspectionTargetKindV1::PaimonTable
-                | InspectionTargetKindV1::DeltaTable
-                | InspectionTargetKindV1::HudiTable => open_metadata.is_dir(),
-                _ => false,
-            };
-            if !root_metadata.is_dir() || !open_kind_matches {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidAuthority,
-                    "generation-output-kind",
-                ));
-            }
+            InspectionTargetShapeV1::Directory => metadata.is_dir(),
+        };
+        if !shape_matches {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidAuthority,
+                "generation-output-size",
+            ));
         }
     }
     Ok(())
@@ -4910,15 +4830,9 @@ fn validate_resolved_output(
             "generation-open-path",
         )
     })?;
-    let kind_matches = match output.target_kind {
-        InspectionTargetKindV1::ParquetFile
-        | InspectionTargetKindV1::OrcFile
-        | InspectionTargetKindV1::AvroFile
-        | InspectionTargetKindV1::CsvFile => output_metadata.is_file() && open_metadata.is_file(),
-        InspectionTargetKindV1::IcebergTable => output_metadata.is_dir() && open_metadata.is_file(),
-        InspectionTargetKindV1::PaimonTable
-        | InspectionTargetKindV1::DeltaTable
-        | InspectionTargetKindV1::HudiTable => output_metadata.is_dir() && open_metadata.is_dir(),
+    let kind_matches = match output.target_shape {
+        InspectionTargetShapeV1::File => output_metadata.is_file() && open_metadata.is_file(),
+        InspectionTargetShapeV1::Directory => output_metadata.is_dir(),
     };
     if !kind_matches {
         return Err(SelectedHostError::new(
@@ -4955,7 +4869,7 @@ fn build_published_generation_record(
             output_reference,
             table: output.table.clone(),
             format: output.format.clone(),
-            target_kind: output.target_kind,
+            target_kind: output.target_kind.clone(),
             row_count: output.row_count,
             byte_count: output.byte_count,
             relative_display_path: output.relative_output_path.clone(),
@@ -4984,7 +4898,8 @@ fn resolved_output(
     output: &GeneratedOutputV1,
 ) -> Result<ResolvedPublishedOutput, SelectedHostError> {
     Ok(ResolvedPublishedOutput {
-        target_kind: output.target_kind,
+        target_kind: output.target_kind.clone(),
+        target_shape: output.target_shape,
         path: validate_published_relative(published, &output.relative_open_path)?,
         output_root: validate_published_relative(published, &output.relative_output_path)?,
     })
@@ -5071,7 +4986,7 @@ mod tests {
 
     use prisena_format_plugin_contract::grpc_wire::GenerationOutputDisposition;
     use prisena_format_plugin_contract::{
-        ArtifactIdentity, InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
+        InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
         QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
         QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
         QueryResultCoverageV1, QueryRunEnvelopeV1, QuerySettingValueV1, QuerySettingsSnapshotV1,
@@ -5155,7 +5070,6 @@ mod tests {
                 job_id: Some("job-generation-loss".into()),
             }),
             result_id: Some("result-generation-loss".into()),
-            private_result_schema_sha256: Some("a".repeat(64)),
             encoded_bytes: 1,
             object_sha256: vec![1; 32],
             published_session: None,
@@ -5217,7 +5131,8 @@ mod tests {
                         output_key: "region-parquet".into(),
                         table: "region".into(),
                         format: "parquet".into(),
-                        target_kind: InspectionTargetKindV1::ParquetFile,
+                        target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                        target_shape: InspectionTargetShapeV1::File,
                         relative_output_path: "parquet/region.parquet".into(),
                         relative_open_path: "parquet/region.parquet".into(),
                     }],
@@ -5244,7 +5159,8 @@ mod tests {
                                 output_key: "region-parquet".into(),
                                 table: "region".into(),
                                 format: "parquet".into(),
-                                target_kind: InspectionTargetKindV1::ParquetFile,
+                                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                                target_shape: InspectionTargetShapeV1::File,
                                 row_count: 5,
                                 byte_count: 4,
                                 relative_output_path: "parquet/region.parquet".into(),
@@ -5352,7 +5268,8 @@ mod tests {
             target: QueryTargetBindingV1 {
                 target_kind: job
                     .target_kind
-                    .unwrap_or(InspectionTargetKindV1::ParquetFile),
+                    .clone()
+                    .unwrap_or(InspectionTargetKindV1::from_static("parquetFile")),
                 private_binding_schema: QueryProfileIdentityV1 {
                     profile_id: "target.lifecycle.v1".into(),
                     sha256: Sha256Digest("f".repeat(64)),
@@ -5976,7 +5893,7 @@ mod tests {
         let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
         let workbench = process.create_workbench("window-cold-open").unwrap();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-data/default-worker/region-zlib-index-bloom.orc")
+            .join("../../test-data/prisena-demo.parquet")
             .canonicalize()
             .unwrap();
         workbench
@@ -6333,7 +6250,7 @@ mod tests {
             "handle-reused".into(),
             SessionRecord {
                 route: old_route.clone(),
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
                 worker_session_id: "session-reused".into(),
                 opening_job_id: "opening-job-old".into(),
                 source: DelegatedSource::local(
@@ -6482,7 +6399,7 @@ mod tests {
         assert_eq!(delivered_run.worker.worker_group_id, "test.parquet.worker");
         assert_eq!(
             delivered_run.envelope.target.target_kind,
-            InspectionTargetKindV1::ParquetFile
+            InspectionTargetKindV1::from_static("parquetFile")
         );
         assert_eq!(delivered_run.envelope.engine.engine_id, "datafusion");
         assert_eq!(
@@ -7247,9 +7164,10 @@ mod tests {
             .attachment
             .unwrap();
 
-        // This peer owns Paimon Functions and its own target, retaining the
-        // existing unique Inspection-owner rule. Only private operation keys
-        // overlap; both catalogs pass the ordinary runtime/connection checks.
+        // This peer is a second provider of the same Parquet target, as an
+        // independently selected Parquet plugin is. Only private operation
+        // keys overlap; both catalogs pass the ordinary runtime/connection
+        // checks.
         let mut peer_catalog = lifecycle_test_peer_operation_catalog_v1(&platform);
         for operation in &mut peer_catalog.operations {
             if matches!(
@@ -7264,14 +7182,14 @@ mod tests {
             }
         }
         let (peer, peer_runtime) = connected_worker_with_catalog(
-            "test.paimon.worker",
+            "test.parquet-peer.worker",
             "worker-qualified-peer",
             1,
             peer_catalog,
         );
         registry
             .register_connection(
-                "test.paimon.worker".into(),
+                "test.parquet-peer.worker".into(),
                 "entry-qualified-peer".into(),
                 "epoch-qualified-peer".into(),
                 Arc::clone(&peer),
@@ -7404,7 +7322,7 @@ mod tests {
         let route = registry
             .route_session_query(
                 &session_route,
-                InspectionTargetKindV1::ParquetFile,
+                &InspectionTargetKindV1::from_static("parquetFile"),
                 "parquet.query",
             )
             .unwrap();
@@ -7414,7 +7332,7 @@ mod tests {
         let failed = registry
             .route_session_query(
                 &session_route,
-                InspectionTargetKindV1::ParquetFile,
+                &InspectionTargetKindV1::from_static("parquetFile"),
                 "parquet.query",
             )
             .err()
@@ -7527,10 +7445,6 @@ mod tests {
         Arc<WorkerConnection>,
         JoinHandle<Result<(), GrpcRuntimeError>>,
     ) {
-        let artifact = ArtifactIdentity {
-            manifest_sha256: Sha256Digest("a".repeat(64)),
-            content_sha256: Sha256Digest("b".repeat(64)),
-        };
         let selected_function_ids = operation_catalog
             .operations
             .iter()
@@ -7545,7 +7459,6 @@ mod tests {
             GrpcWorkerRuntimeConfig {
                 operation_contract: operation_catalog.operation_contract.clone(),
                 operation_catalog: operation_catalog.clone(),
-                artifact: artifact.clone(),
                 worker_group_id: worker_group_id.into(),
                 launch_nonce: launch_nonce.clone(),
                 process_epoch: process_epoch.into(),
@@ -7562,7 +7475,6 @@ mod tests {
             WorkerConnectionConfig {
                 operation_contract: operation_catalog.operation_contract.clone(),
                 operation_catalog,
-                artifact,
                 launch_nonce,
                 process_epoch: process_epoch.into(),
                 connection_epoch,

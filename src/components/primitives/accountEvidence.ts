@@ -43,7 +43,7 @@ export type AccountCoverage =
   | { kind: "notImplemented"; reason: string }
   /**
    * The subject has no such account to give. Distinct from every other state:
-   * nothing was omitted, refused, or lost — CSV simply declares no
+   * nothing was omitted, refused, or lost — a flat subject simply declares no
    * substructure. Reading this as a failure would teach that the format is
    * broken rather than that it is flat.
    */
@@ -69,7 +69,7 @@ export type AccountCoverage =
       /**
        * The operation this coverage is waiting on, as the operation itself.
        *
-       * A chip that says "admitted by Stream Introspect" already names what
+       * A chip that says "admitted by Page Introspect" already names what
        * the reader has to do; `admit` makes that name the way to do it, so an
        * account can be moved on from the sentence that says it is waiting. The
        * page's own control is still the primary one — this is the same offer,
@@ -265,55 +265,14 @@ export function coverageDeclaredItems(coverage: AccountCoverage): number | null 
 }
 
 /**
- * What a bounded read is actually doing, for the views that must tell a read in
- * flight from a read that failed from a settled absence.
- *
- * Without it a view can only see whether evidence arrived, and "it did not"
- * covers all three — which is how a failed structure read came to render
- * "reading…" forever, telling a reader to keep waiting for something that had
- * already stopped. Silence is `settled`, never `reading`: an open-time arena
- * either holds the subject or has a typed reason it does not, so a caller with
- * a read in flight has to say so.
- */
-export type AccountRead =
-  /** A bounded window for this subject is genuinely in flight. */
-  | { kind: "reading" }
-  /** The read failed, with the reason it gave and the way to ask again. */
-  | { kind: "failed"; error: string; retry?(): void }
-  /** Nothing in flight, nothing failed: what is retained is all there is. */
-  | { kind: "settled" };
-
-export const SETTLED_READ: AccountRead = { kind: "settled" };
-
-/**
- * The coverage an absent reading declares, given what the read was doing.
- *
- * `absent` is the caller's reason for a read that finished and found nothing —
- * only they know whether the subject has no such account, or a bound was hit.
- */
-export function readCoverage(
-  read: AccountRead,
-  absent: AccountCoverage,
-): AccountCoverage {
-  switch (read.kind) {
-    case "reading":
-      return { kind: "pending" };
-    case "failed":
-      return { kind: "unavailable", reason: read.error };
-    case "settled":
-      return absent;
-  }
-}
-
-/**
  * Where a reading came from.
  *
- * This generalizes Paimon's provenance classes across every format, and adds
- * `applicationContract` for the one case neither the source nor a decoder can
- * claim: a versioned interpretation Prisena itself fixes, like the CSV Read
- * Contract. Browser Mock is deliberately absent — an illustrative origin is a
- * property of the build, not of the evidence, and giving it a provenance value
- * would let a mock reading claim a source it never had.
+ * The classes apply to every format, and `applicationContract` covers the one
+ * case neither the source nor a decoder can claim: a versioned interpretation
+ * Prisena itself fixes, like the Source Revision recipe. Browser Mock is
+ * deliberately absent — an illustrative origin is a property of the build, not
+ * of the evidence, and giving it a provenance value would let a mock reading
+ * claim a source it never had.
  */
 export type AccountProvenance =
   | "sourceArtifact"

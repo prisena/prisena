@@ -5,7 +5,7 @@ import {
   type EventName,
   type UnlistenFn,
 } from "@tauri-apps/api/event";
-import { isTauri } from "./api";
+import { isTauri } from "./api/realm";
 
 export const APPLICATION_SETTINGS_CHANGED_EVENT =
   "prisena://application-settings/changed";
@@ -734,22 +734,26 @@ export async function readApplicationSettings(): Promise<ApplicationSettingsView
   return decodeApplicationSettingsView(await invoke<unknown>("read_application_settings"));
 }
 
-/** Narrow read-only fallback for local work in a second application process. */
+/**
+ * Narrow read-only fallback for local work in a second application process,
+ * keyed like the full view's `pluginDefaults`.
+ */
 export interface LocalPluginDefaultView {
   documentRevision: number;
-  pluginId: string;
+  pluginDefaults: Readonly<Record<keyof ApplicationSettingsView["pluginDefaults"], string>>;
 }
 
 export async function readLocalPluginDefault(): Promise<LocalPluginDefaultView> {
   if (!isTauri()) return {
     documentRevision: mockView.documentRevision,
-    pluginId: mockView.pluginDefaults.parquet.value,
+    pluginDefaults: { parquet: mockView.pluginDefaults.parquet.value },
   };
+  // The native fallback answers the one persisted schema-V5 default.
   const view = exactRecord(await invoke<unknown>("read_local_plugin_default"),
     ["documentRevision", "pluginId"]);
   return {
     documentRevision: nonNegativeInteger(view.documentRevision),
-    pluginId: decodePluginId(view.pluginId),
+    pluginDefaults: { parquet: decodePluginId(view.pluginId) },
   };
 }
 
@@ -930,8 +934,8 @@ export const SETTING_RANGES = {
   sessionRetainedMib: { min: 192, max: 512 },
   processRetainedMib: { min: 192, max: 4096 },
   processSessions: { min: 1, max: 64 },
-  // The Paimon history capture deadline and its final-validation reserve must
-  // both fit inside the Open deadline, which puts the floor at 25s.
+  // The 25 s floor is the admitted range of the persisted settings document;
+  // it is kept unchanged so existing documents keep their meaning.
   openDeadlineSeconds: { min: 25, max: 120 },
   // A window under ten rows pages more than it shows, and the ceiling is the
   // one the bounded readers already refuse to exceed for a single request.

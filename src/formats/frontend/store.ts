@@ -3,11 +3,14 @@ import {
   compareRevisions,
   decodeFormatCapabilityDirectory,
   decodeFormatCapabilityInvalidation,
-  FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
   type AdmittedCapabilityDirectory,
-  type ExpectedStartupIdentity,
 } from "./directory";
-import { createFormatCapabilities, type FormatCapabilityInputs } from "./registry";
+import {
+  createFormatCapabilities,
+  directoryAdmissionPlugins,
+  type FormatCapabilityInputs,
+  type PluginDefaults,
+} from "./registry";
 import type {
   FormatCapabilities,
   FormatCapabilityPhase,
@@ -55,7 +58,6 @@ export interface FormatCapabilityStoreDependencies {
   /** Ask native code to retry one failed entry at its exact State Revision. */
   retry(request: { entryReference: string; stateRevision: string }): Promise<unknown>;
   modules?: readonly FormatFrontendModule[];
-  expectedIdentities?: readonly ExpectedStartupIdentity[];
   /**
    * Realm focus/visibility recovery point for a final missed event. Omitted
    * in tests and non-browser realms; never a polling loop.
@@ -66,7 +68,8 @@ export interface FormatCapabilityStoreDependencies {
 }
 
 export interface FormatCapabilityStore {
-  setDefaultPlugins(defaults: { readonly parquet: string | null }): void;
+  /** New-request presentation defaults by format; Session producer scopes win. */
+  setDefaultPlugins(defaults: PluginDefaults): void;
   getSnapshot(): FormatCapabilityRealmState;
   subscribe(listener: () => void): () => void;
   /** Subscribe before the first authoritative read; resolves after that read settles. */
@@ -112,11 +115,17 @@ export function windowVisibility(handler: () => void): () => void {
 
 type ReadOutcome = "applied" | "stale" | "invalid" | "failed";
 
+function samePluginDefaults(left: PluginDefaults, right: PluginDefaults): boolean {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => Object.hasOwn(left, key) === Object.hasOwn(right, key)
+    && left[key] === right[key]);
+}
+
 export function createFormatCapabilityStore(
   dependencies: FormatCapabilityStoreDependencies,
 ): FormatCapabilityStore {
   const modules = dependencies.modules;
-  const expected = dependencies.expectedIdentities ?? FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES;
+  const admissionPlugins = directoryAdmissionPlugins(modules);
   const maxConsecutiveRereads = dependencies.maxConsecutiveRereads ?? DEFAULT_MAX_CONSECUTIVE_REREADS;
   const listeners = new Set<() => void>();
 
@@ -196,7 +205,7 @@ export function createFormatCapabilityStore(
         return "stale";
       }
     }
-    admitted = admitFormatCapabilityDirectory(directory, expected);
+    admitted = admitFormatCapabilityDirectory(directory, admissionPlugins);
     fault = null;
     if (highestSignalled !== null && highestSignalled.streamId !== directory.streamId) {
       highestSignalled = null;
@@ -306,7 +315,7 @@ export function createFormatCapabilityStore(
 
   return {
     setDefaultPlugins(defaults) {
-      if (defaultPlugins?.parquet === defaults.parquet) return;
+      if (defaultPlugins !== undefined && samePluginDefaults(defaultPlugins, defaults)) return;
       defaultPlugins = Object.freeze({ ...defaults });
       publish();
     },

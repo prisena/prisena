@@ -4,7 +4,7 @@ import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPag
 import { AccountFacts } from "../primitives/StructureLedger";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { WorkbenchLoadingState } from "../workbench/WorkbenchLoadingState";
-import { targetKindTone } from "../workbench/ActiveEvidenceView";
+import { TARGET_IDENTITY_TONE } from "../workbench/ActiveEvidenceView";
 import { workbenchTabTitle } from "../workbench/workbenchTabPresentation";
 import {
   revisionAccountRows,
@@ -18,7 +18,7 @@ import type { InspectionSessionBinding } from "../../types";
 /**
  * The Source Revision, given its own page (ADR-0109).
  *
- * One module for all eight target kinds, because the four questions the page
+ * One module for every target kind, because the four questions the page
  * answers — what this Revision is, what went into it, which Session holds it,
  * what it guards — are the same four whatever was opened. Format differences
  * are rows, which is why the only format-aware thing here is the emblem: the
@@ -33,7 +33,8 @@ export function RevisionAccountPage({
   session: InspectionSessionBinding;
 }) {
   const { formats, t } = useI18n();
-  const overview = session.data.overview;
+  // A Document Session carries its identity with its document.
+  const overview = session.data.overview ?? session.data.document?.overview ?? null;
   // R6: the route outlives no Session, but it can be reached while one is
   // still publishing its snapshot. The same loader every other route shows.
   if (!overview) {
@@ -46,7 +47,7 @@ export function RevisionAccountPage({
     );
   }
 
-  const tone = targetKindTone(overview.targetKind);
+  const tone = TARGET_IDENTITY_TONE;
   const revision = revisionAccountRows(overview, t);
   const inputs = revisionInputRows(overview, t, formats);
   const held = revisionSessionRows(
@@ -63,7 +64,7 @@ export function RevisionAccountPage({
       className="revision-page"
       identity={(
         <AccountSubjectBar
-          icon={targetKindIcon[overview.targetKind]}
+          icon={targetKindIcon(overview.targetKind)}
           tone={tone}
           kind={t("revision.subjectKind")}
           name={overview.sourceRevision}
@@ -85,7 +86,7 @@ export function RevisionAccountPage({
 
       <AccountCard
         id="revision-inputs"
-        icon={targetKindIcon[overview.targetKind]}
+        icon={targetKindIcon(overview.targetKind)}
         tone={tone}
         title={t("revision.inputsAccount")}
         bodyKind="facts"

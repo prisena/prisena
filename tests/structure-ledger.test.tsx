@@ -1,17 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PaimonSnapshotPanel } from "../src/components/paimon/PaimonStructureViews";
-import { StructureLedger } from "../src/components/primitives/StructureLedger";
+import { AccountFacts, StructureLedger } from "../src/components/primitives/StructureLedger";
 import {
   evidenceMagnitude,
   type EvidenceGroup,
 } from "../src/components/primitives/structureEvidence";
 import { I18nProvider } from "../src/i18n";
-import { makeMockPaimonEntries, mockPaimonOverview } from "../src/mockData";
-import type { PaimonManifestEntry } from "../src/types";
-
-/** The one mock entry that reports deletes, so shares have something to mark. */
-const entry = makeMockPaimonEntries("mf-0")[2];
 
 describe("structure evidence magnitude", () => {
   test("has no magnitude until the caller declares the whole", () => {
@@ -45,229 +39,179 @@ describe("structure evidence magnitude", () => {
   });
 });
 
-describe("Paimon snapshot ledger", () => {
-  // The snapshot page moved onto the Account Grid (ADR-0075), so its three
-  // groups are three cards and the ledger inside each one drops the group
-  // column its card header already carries. The readings below are unchanged,
-  // which is the point: the same rows keep the same marks in either frame.
-  test("splits the snapshot's declarations into three named accounts", () => {
-    const markup = renderSnapshot();
-
-    expect(markup).toContain("structure-ledger");
-    expect(markup.match(/class="structure-ledger account-facts"/g)).toHaveLength(3);
-    expect(markup).toContain('class="account-card__title">Identity<');
-    expect(markup).toContain('class="account-card__title">Commit<');
-    expect(markup).toContain('class="account-card__title">Records<');
-  });
-
-  test("spends no column on a group label the card header already states", () => {
-    const markup = renderSnapshot();
-
-    expect(markup).not.toContain('scope="rowgroup"');
-    // Identity, Commit and Records declare how many readings each holds, and
-    // the snapshot file's own text closes the page as a fourth account.
-    expect(markup.match(/complete · \d+/g))
-      .toEqual(["complete · 3", "complete · 4", "complete · 3", "complete · 1"]);
-  });
-
-  test("marks delta against total, and total as the scale rather than a reading", () => {
-    const markup = renderSnapshot();
-    const total = mockPaimonOverview.totalRecordCount ?? 0;
-    const delta = mockPaimonOverview.deltaRecordCount ?? 0;
-    const share = ((delta / total) * 100).toFixed(1);
-
-    expect(markup).toContain("structure-ledger__mark is-basis");
-    expect(markup).toContain(`${share}% of the declared total`);
-  });
-
-  test("leaves a number that is a share of nothing unmarked", () => {
-    const markup = renderSnapshot();
-    const schemaRow = rowMarkup(markup, "Schema ID");
-    const deltaRow = rowMarkup(markup, "Delta records");
-
-    expect(schemaRow).not.toContain("structure-ledger__mark");
-    expect(deltaRow).toContain("structure-ledger__mark");
-  });
-
-  test("draws nothing for a zero share, since a mark would read as a small presence", () => {
-    // The mock table sets `changelog-producer` to `none`, so this count is a
-    // real zero rather than an unusually small number.
-    expect(mockPaimonOverview.changelogRecordCount).toBe(0);
-
-    const changelogRow = rowMarkup(renderSnapshot(), "Changelog records");
-
-    expect(changelogRow).toContain(">0</td>");
-    expect(changelogRow).not.toContain("structure-ledger__mark");
-    expect(changelogRow).not.toContain("of the declared total");
-  });
-
-  test("keeps every declaration the flat list carried", () => {
-    const markup = renderSnapshot();
-
-    for (const term of [
-      "Snapshot ID",
-      "Schema ID",
-      "Format version",
-      "Commit kind",
-      "Commit user",
-      "Commit identifier",
-      "Committed at",
-      "Total records",
-      "Delta records",
-      "Changelog records",
-    ]) {
-      expect(markup).toContain(`>${term}</th>`);
-    }
-  });
-});
-
 /**
- * A data file's declarations are the richest mix of readings the ledger has to
- * render — parts of a whole, ordinals that are parts of nothing, and a share
- * too small to state — so they stay the fixture for its marking rules. The
- * groups are built here rather than imported: the page that once carried them
- * was a dead parallel surface, and the marking rules outlive it.
+ * A Column Chunk's declarations mix every reading the ledger has to render —
+ * parts of a whole, ordinals that are parts of nothing, and a share too small
+ * to state — so they are the fixture for its marking rules. The groups are
+ * built here rather than imported: the marking rules belong to the ledger, not
+ * to any one page that happens to use it.
  */
-describe("Paimon data file ledger", () => {
-  test("groups the entry's declarations and its key evidence", () => {
-    const markup = renderDataFile();
+interface ChunkFixture {
+  path: string;
+  compressedBytes: number;
+  values: number;
+  nullValues: number;
+  rowGroup: number;
+  column: number;
+  statistics: string | null;
+  minValueBytes: number;
+  maxValueBytes: number;
+  columnIndexBytes: number;
+}
+
+const chunk: ChunkFixture = {
+  path: "trip.fare_amount",
+  compressedBytes: 640 * 1_024,
+  values: 12_060,
+  nullValues: 1_206,
+  rowGroup: 3,
+  column: 7,
+  statistics: "min 0.00 · max 912.40",
+  minValueBytes: 8,
+  maxValueBytes: 8,
+  columnIndexBytes: 96,
+};
+
+describe("Column Chunk ledger", () => {
+  test("groups the chunk's declarations and its index evidence", () => {
+    const markup = renderChunk();
 
     expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(2);
-    expect(markup).toContain(">Data file</strong>");
-    expect(markup).toContain(">Keys and indexes</strong>");
+    expect(markup).toContain(">Column Chunk</strong>");
+    expect(markup).toContain(">Statistics and indexes</strong>");
   });
 
-  test("marks deletes against the file's rows and the index against its bytes", () => {
-    const markup = renderDataFile();
-    const deletes = rowMarkup(markup, "Delete rows");
-    const index = rowMarkup(markup, "Embedded index");
-    const share = (((entry.deleteRowCount ?? 0) / entry.rowCount) * 100).toFixed(1);
+  test("marks nulls against the chunk's values and the index against its bytes", () => {
+    const markup = renderChunk();
+    const nulls = rowMarkup(markup, "Null values");
+    const index = rowMarkup(markup, "Column index");
+    const share = ((chunk.nullValues / chunk.values) * 100).toFixed(1);
 
-    expect(deletes).toContain("structure-ledger__mark");
-    expect(deletes).toContain(`${share}% of the declared total`);
+    expect(nulls).toContain("structure-ledger__mark");
+    expect(nulls).toContain(`${share}% of the declared total`);
     expect(index).toContain("structure-ledger__mark");
   });
 
   test("bounds a share too small to state at the display precision", () => {
     // 96 B against 640 KiB rounds to 0.0%, but the mark is still drawn. A
     // reader told "0.0%" would expect nothing there.
-    const index = rowMarkup(renderDataFile(), "Embedded index");
+    const index = rowMarkup(renderChunk(), "Column index");
 
     expect(index).toContain("less than 0.1% of the declared total");
     expect(index).not.toContain(">0.0% of the declared total");
   });
 
-  test("keeps the file's size and row count free of decorative scale lines", () => {
-    const markup = renderDataFile();
+  test("keeps the chunk's size and value count free of decorative scale lines", () => {
+    const markup = renderChunk();
 
-    expect(rowMarkup(markup, "Size")).not.toContain("structure-ledger__mark");
-    expect(rowMarkup(markup, "Rows")).not.toContain("structure-ledger__mark");
+    expect(rowMarkup(markup, "Compressed")).not.toContain("structure-ledger__mark");
+    expect(rowMarkup(markup, "Values")).not.toContain("structure-ledger__mark");
   });
 
   test("keeps the thousands separators the definition list had", () => {
-    const markup = renderDataFile();
+    const markup = renderChunk();
 
-    expect(rowMarkup(markup, "Rows")).toContain("12,060");
+    expect(rowMarkup(markup, "Values")).toContain("12,060");
   });
 
   test("leaves an ordinal unmarked, because it is a share of nothing", () => {
-    const markup = renderDataFile();
+    const markup = renderChunk();
 
-    // A bucket index, an LSM level and a key-bound width are numbers that
-    // belong to no whole. Scaling them would encode an invented ceiling.
-    for (const term of ["Bucket", "Level", "Min key bytes", "Max key bytes", "Schema ID"]) {
+    // A Row Group ordinal, a leaf column ordinal and a statistics width are
+    // numbers that belong to no whole. Scaling them would encode an invented
+    // ceiling.
+    for (const term of ["Row Group", "Leaf column", "Min value bytes", "Max value bytes"]) {
       expect(rowMarkup(markup, term)).not.toContain("structure-ledger__mark");
     }
   });
 
   test("spells an absent declaration as absence rather than as zero", () => {
-    const markup = renderDataFile({ ...entry, partitionBytes: 0 });
-    const partition = rowMarkup(markup, "Partition BinaryRow");
+    const markup = renderChunk({ ...chunk, statistics: null });
+    const statistics = rowMarkup(markup, "Statistics");
 
-    expect(partition).toContain("structure-ledger__missing");
-    expect(partition).toContain("Unpartitioned");
-    expect(partition).not.toContain("structure-ledger__mark");
+    expect(statistics).toContain("structure-ledger__missing");
+    expect(statistics).toContain("Not reported");
+    expect(statistics).not.toContain("structure-ledger__mark");
+  });
+
+  test("marks the whole as the scale rather than a reading, and a zero share not at all", () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider>
+        <AccountFacts
+          label="Values"
+          rows={[
+            { term: "Values", value: { kind: "count", value: chunk.values, of: chunk.values } },
+            { term: "Null values", value: { kind: "count", value: 0, of: chunk.values } },
+          ]}
+        />
+      </I18nProvider>,
+    );
+
+    expect(markup).toContain("structure-ledger account-facts");
+    expect(rowMarkup(markup, "Values")).toContain("structure-ledger__mark is-basis");
+    // A zero share draws nothing: a mark would read as a small presence.
+    const nulls = rowMarkup(markup, "Null values");
+    expect(nulls).toContain(">0</td>");
+    expect(nulls).not.toContain("structure-ledger__mark");
+    expect(nulls).not.toContain("of the declared total");
   });
 });
 
-function renderDataFile(subject = entry) {
+function renderChunk(subject = chunk) {
   return renderToStaticMarkup(
     <I18nProvider>
       <StructureLedger
-        label={`Declarations for data file ${subject.fileName}`}
-        groups={dataFileGroups(subject)}
+        label={`Declarations for Column Chunk ${subject.path}`}
+        groups={chunkGroups(subject)}
       />
     </I18nProvider>,
   );
 }
 
-function dataFileGroups(entry: PaimonManifestEntry): EvidenceGroup[] {
+function chunkGroups(subject: ChunkFixture): EvidenceGroup[] {
   return [
     {
-      id: "paimon-data-file",
-      icon: "dataFile",
-      tone: "data",
-      title: "Data file",
-      subtitle: "Every field this manifest entry declares",
+      id: "parquet-column-chunk",
+      icon: "columnChunk",
+      tone: "column",
+      title: "Column Chunk",
+      subtitle: "Every field this Column Chunk declares",
       rows: [
-        { term: "Data file", rank: "lead", value: { kind: "code", value: entry.fileName } },
-        { term: "Format", value: { kind: "chips", values: [entry.fileFormat] } },
-        { term: "Size", value: { kind: "bytes", value: entry.fileSize } },
-        { term: "Rows", value: { kind: "count", value: entry.rowCount } },
+        { term: "Column", rank: "lead", value: { kind: "code", value: subject.path } },
+        { term: "Codec", value: { kind: "chips", values: ["ZSTD"] } },
+        { term: "Compressed", value: { kind: "bytes", value: subject.compressedBytes } },
+        { term: "Values", value: { kind: "count", value: subject.values } },
         {
-          term: "Delete rows",
-          value: entry.deleteRowCount === undefined
-            ? { kind: "missing", label: "Not reported" }
-            : { kind: "count", value: entry.deleteRowCount, of: entry.rowCount },
+          term: "Null values",
+          value: { kind: "count", value: subject.nullValues, of: subject.values },
         },
-        { term: "Level", rank: "trace", value: { kind: "count", value: entry.level } },
-        { term: "Bucket", rank: "trace", value: { kind: "count", value: entry.bucket } },
-        { term: "Schema ID", rank: "trace", value: { kind: "count", value: entry.schemaId } },
+        { term: "Row Group", rank: "trace", value: { kind: "count", value: subject.rowGroup } },
+        { term: "Leaf column", rank: "trace", value: { kind: "count", value: subject.column } },
       ],
     },
     {
-      id: "paimon-data-file-keys",
+      id: "parquet-column-chunk-indexes",
       icon: "schema",
       tone: "schema",
-      title: "Keys and indexes",
+      title: "Statistics and indexes",
       subtitle: "Raw bytes, not decoded values",
       rows: [
         {
-          term: "Partition BinaryRow",
+          term: "Statistics",
           rank: "lead",
-          value: entry.partitionBytes === 0
-            ? { kind: "missing", label: "Unpartitioned" }
-            : { kind: "code", value: entry.partitionBinaryRow },
-        },
-        {
-          term: "Min key bytes",
-          value: entry.minKeyBytes === undefined
+          value: subject.statistics === null
             ? { kind: "missing", label: "Not reported" }
-            : { kind: "count", value: entry.minKeyBytes },
+            : { kind: "code", value: subject.statistics },
         },
+        { term: "Min value bytes", value: { kind: "count", value: subject.minValueBytes } },
+        { term: "Max value bytes", value: { kind: "count", value: subject.maxValueBytes } },
         {
-          term: "Max key bytes",
-          value: entry.maxKeyBytes === undefined
-            ? { kind: "missing", label: "Not reported" }
-            : { kind: "count", value: entry.maxKeyBytes },
-        },
-        {
-          term: "Embedded index",
-          value: entry.embeddedIndexBytes === undefined
-            ? { kind: "missing", label: "Not present" }
-            : { kind: "bytes", value: entry.embeddedIndexBytes, of: entry.fileSize },
+          term: "Column index",
+          value: { kind: "bytes", value: subject.columnIndexBytes, of: subject.compressedBytes },
         },
       ],
     },
   ];
-}
-
-function renderSnapshot() {
-  return renderToStaticMarkup(
-    <I18nProvider>
-      <PaimonSnapshotPanel overview={mockPaimonOverview} />
-    </I18nProvider>,
-  );
 }
 
 /** The `<tr>` whose row header is `term`, so a row can be asserted in isolation. */

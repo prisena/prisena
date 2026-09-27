@@ -4,9 +4,7 @@
   "meaning": "Typed Live Detail route child; 64-byte retained sample",
   "colorOwner": null,
   "drawnFor": [
-    "parquet.page-stored-payload",
-    "iceberg.retained-values",
-    "hudi.raw-values"
+    "parquet.page-stored-payload"
   ],
   "renditions": {
     "standard": {

@@ -1,0 +1,123 @@
+# Building Prisena
+
+Prisena is one engine-free Host (`prisena-core` plus the Tauri package
+`prisena`) and one Format Worker binary, `prisena-default-worker`, that
+compiles every selected plugin ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+The Tauri CLI drives development and bundling; Cargo decides freshness. There
+is no staging tree, inventory, package manifest, receipt or artifact hashing.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `bun run dev` | `run-dev.sh`: checks Bun/Cargo, builds the Worker, then `tauri dev` (Vite dev server plus the debug Host) |
+| `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior |
+| `bun run build` | Frontend type check and Vite bundle into `dist/` |
+| `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
+| `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
+| `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets |
+| `bun run default-worker:check` | Worker feature surface, leaf closures and per-selection check/test/Clippy |
+
+`tauri.conf.json` runs `bun run scripts/build-worker.ts && bun run dev:browser`
+before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release
+--sidecar && bun run build` before `tauri build`. `run-dev.sh` builds the
+Worker before starting the CLI because `tauri dev` waits only about three
+minutes for its development server and a cold Worker compile can take longer;
+the hook's second build is then a Cargo no-op.
+
+## Selection
+
+A build configuration is `build-configs/<name>.json` (`prisena-build-selection-v2`):
+`plugins` (nonempty, each declared by `plugins/formats/<id>/plugin.json`),
+`formats: []`, `query`, `generate` (a subset of `plugins` whose manifests
+declare the `generate` capability) and an optional boolean `testControls`
+(default false). `testControls: true` compiles the Worker's
+`query-test-controls` feature, which makes the shared Query executor honor the
+`/* prisena-test:hold */` and `/* prisena-test:fail */` comment directives used
+for cancellation and failure checks; only the `*-development.json` configurations
+set it, and `tests/build-selection.test.ts` asserts the default never does. The
+default is `build-configs/default.json`:
+the full `parquet` plugin with Query and Generate. Choose another one with
+`PRISENA_BUILD_CONFIG=<path>`, which both Vite and `scripts/build-worker.ts`
+read; the script also accepts `--config`. Both parse it with the one
+`scripts/build-selection.ts`, so the halves cannot disagree.
+
+The two halves of one selection:
+
+- **Vite** (`vite.config.ts`) reads the plugin declarations from the generated
+  `src/formats/frontend/manifests.generated.ts` and defines
+  `__PRISENA_PLUGIN_SELECTED_<ID>__` for every declared plugin plus
+  `__PRISENA_QUERY__` and `__PRISENA_GENERATE__`; the generated
+  `src/buildSelection.ts` turns them into the selected manifests, and
+  unselected plugin frontends resolve to empty stubs.
+- **Cargo** (`scripts/build-worker.ts`) builds
+  `cargo build --locked -p prisena-default-worker --bin prisena-default-worker
+  --no-default-features --features <list>`, where each selected plugin adds
+  `plugin-<id>`, `query: true` adds `query` when a selected plugin declares
+  Query, and a nonempty `generate` adds `generate`. Unknown plugins fail.
+  Because the one binary compiles one `generate` feature, `generate` must list
+  every selected plugin that declares Generate, or none of them.
+
+The Worker's `default` feature is the non-shipping lifecycle adapter used by
+workspace unit tests. Each plugin feature enables only what its adapter needs
+(the Parquet plugins share `format-parquet`, and add the Parquet writer when
+`generate` is on). `bun run format-plugins:write` (`scripts/format-plugins.ts`)
+generates `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
+which compiles each adapter behind its `plugin-<id>` feature with the manifest
+facts it describes; the generator refuses a declaration without its feature
+line, and `default-worker:check` keeps the feature set equal to the declared
+plugins.
+
+## Where the Worker lives
+
+The Host resolves its own executable (following symlinks) and uses the
+sibling `prisena-default-worker`:
+
+- development: `target/debug/prisena` beside `target/debug/prisena-default-worker`;
+- bundle: `Prisena.app/Contents/MacOS/prisena` beside
+  `Contents/MacOS/prisena-default-worker`.
+
+`--sidecar` copies the release Worker to
+`src-tauri/binaries/prisena-default-worker-<target triple>` (gitignored), and
+`src-tauri/tauri.bundle.conf.json` declares it as `bundle.externalBin`. The
+sidecar is declared only in that overlay because Tauri's build script requires
+and copies every declared sidecar on every Cargo build; a base declaration
+would break `cargo check`/`test` on a fresh checkout and overwrite the debug
+Worker. The PATH, a plugin directory and renderer input are never searched.
+
+## Build identity
+
+`crates/prisena-format-plugin-contract/build.rs` computes `PRISENA_BUILD_ID`:
+the first 16 hex digits of a SHA-256 over the relative paths and contents of
+that crate's `Cargo.toml`, `build.rs`, `src/` and `proto/` in sorted order,
+never times or absolute paths. Host and Worker both compile it as `BUILD_ID`,
+beside `WORKER_PROTOCOL_VERSION`.
+
+At application start the Host runs `prisena-default-worker --describe` once
+(empty environment, `/` as working directory, 1 MiB output, 10 s). It prints
+`{buildId, protocolVersion, plugins: [{id, formatId, providerId, targetKind,
+targetShape, recognition, functions, operationCatalog}]}`; the Host logs one
+`prisena format worker:` line naming
+the binary, the build and the admitted plugins. Outcomes:
+
+- binary missing or not describable: the capability-directory root fails
+  (`missingWorkerArtifact`, `workerLaunchFailed` or `workerProtocolFailure`)
+  and the log names the expected path and the rebuild command;
+- another build or protocol: every described plugin is published as
+  `failed`/`repairRequired` with `workerIdentityMismatch` and subject
+  `worker-<worker id>-host-<host id>`; the log says to rebuild;
+- an invalid identity or derived provider, a Function outside the plugin's
+  format, a missing Open or recognition Function, an invalid operation catalog
+  or invalid recognition refuses only that plugin, also as `repairRequired`.
+
+Each process later proves the same identity, the plugin, the fresh nonce and
+epoch, and exactly the described catalog in its startup Hello; see
+[Format Worker startup](FORMAT_PLUGIN_STARTUP.md). The Host describes only
+once, so restart the application after rebuilding the Worker; a changed
+catalog is refused with a restart instruction instead of being adopted.
+
+## Not verified
+
+The build identity detects mixed Host/Worker builds; it is not tamper
+resistance. Code signing, notarization, Gatekeeper acceptance, an x86_64 or
+universal bundle and distribution remain separate, unpassed gates.

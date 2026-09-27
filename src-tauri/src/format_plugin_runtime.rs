@@ -1,31 +1,26 @@
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use prisena_core::workspace_root::{
-    BoundWorkspaceFormatRecognizer, WorkspaceFormatRecognition, WorkspaceFormatRecognizer,
+    BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
+    WorkspaceFormatRecognizer,
 };
 use prisena_format_plugin_host::contract::{
-    FormatCapabilityDirectoryV1, FormatFunctionDecision, FormatFunctionDecisionKind, SourceMode,
-    StartupAdmissionEnvelope,
-};
-use prisena_format_plugin_host::contract::{
-    PlatformIdentity, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
-    StartupAdmissionState, managed_startup_contract_identity_v1,
+    FormatCapabilityDirectoryV1, PlatformIdentity, SourceMode, StartupAdmissionDiagnostic,
+    function_format, plugin_provider_id, valid_format_identifier, valid_plugin_id,
 };
 use prisena_format_plugin_host::{
     AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
     ValidatedOperationSelection,
 };
 use prisena_format_plugin_host::{
-    ExplicitInventoryProvider, HostCatalog, RecognitionOutcome, RecognitionRejectionCode,
-    RecognitionRoot,
+    RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, WorkerDescription,
+    describe_worker_binary, worker_executable_beside,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter};
 use tauri::{Runtime, State};
 
-const INVENTORY_FILE: &str = "inventory.json";
 const BLOCKED_INVOKE_CODE: &str = "formatPluginStartupBlocked";
 pub(crate) const CAPABILITY_DIRECTORY_CHANGED_EVENT: &str = "format-capability-directory-changed";
 
@@ -35,7 +30,7 @@ pub(crate) struct FormatPluginRuntime {
 }
 
 struct RuntimeInner {
-    presentation: StartupAdmissionState,
+    /// Absent only on an unsupported platform, where no Worker is described.
     supervisor: Option<FormatCapabilitySupervisor>,
 }
 
@@ -95,128 +90,68 @@ impl BoundWorkspaceFormatRecognizer for BoundFormatRecognizer {
 }
 
 impl FormatPluginRuntime {
+    /// Describe the one Worker binary beside this executable once, then
+    /// publish one lazy availability entry per described plugin (ADR-0155).
+    /// Nothing starts a Worker process here.
     pub(crate) fn initialize() -> Self {
         let platform = host_platform();
-        let Some(platform_directory) = platform_directory(&platform) else {
-            return Self::blocked(StartupAdmissionDiagnosticCode::PlatformMismatch, "platform");
-        };
-        let base = select_resource_base(
-            std::env::current_exe()
-                .ok()
-                .as_deref()
-                .and_then(packaged_resources_directory),
-            cfg!(debug_assertions),
-        );
-        let Some(base) = base else {
-            return Self::blocked(
-                StartupAdmissionDiagnosticCode::InventoryUnavailable,
-                "format-plugins",
+        if !supported_platform(&platform) {
+            eprintln!(
+                "prisena format worker: unsupported platform {}/{}; format plugins are unavailable",
+                platform.operating_system, platform.architecture
             );
-        };
-        Self::from_resource_root(base.join(platform_directory), platform)
-    }
-
-    fn from_resource_root(resource_root: PathBuf, platform: PlatformIdentity) -> Self {
-        let catalog = match configured_host_catalog() {
-            Ok(catalog) => catalog,
-            Err(_) => {
-                return Self::blocked(
-                    StartupAdmissionDiagnosticCode::InvalidInventory,
-                    "host-catalog",
-                );
-            }
-        };
-        let provider = ExplicitInventoryProvider::new(
-            resource_root,
-            INVENTORY_FILE.into(),
-            managed_startup_contract_identity_v1(&platform),
-            catalog.sha256().clone(),
-            platform,
-        );
-        {
-            let supervisor = FormatCapabilitySupervisor::new(provider, catalog.clone());
-            let presentation = selected_startup_presentation(&supervisor, &catalog);
-            Self {
-                inner: Arc::new(RuntimeInner {
-                    presentation,
-                    supervisor: Some(supervisor),
-                }),
-            }
+            return Self::unsupported();
         }
+        let executable = std::env::current_exe()
+            .ok()
+            .and_then(|host| worker_executable_beside(&host));
+        Self::from_worker_executable(executable, platform)
     }
 
-    fn blocked(code: StartupAdmissionDiagnosticCode, subject: &str) -> Self {
+    fn from_worker_executable(executable: Option<PathBuf>, platform: PlatformIdentity) -> Self {
+        let description = match executable {
+            Some(executable) => describe_worker_binary(&executable, &platform),
+            None => WorkerDescription::unlocated(),
+        };
+        // One line names the binary, its build identity and the admitted
+        // plugins, or the exact remedy when it cannot be used.
+        eprintln!("prisena format worker: {}", description.message());
         Self {
             inner: Arc::new(RuntimeInner {
-                presentation: StartupAdmissionState::Blocked {
-                    diagnostics: vec![StartupAdmissionDiagnostic {
-                        code,
-                        subject: subject.into(),
-                    }],
-                },
-                supervisor: None,
+                supervisor: Some(FormatCapabilitySupervisor::new(description)),
             }),
         }
     }
 
-    pub(crate) fn presentation(&self) -> StartupAdmissionState {
-        self.inner.presentation.clone()
-    }
-
-    pub(crate) fn is_function_selected(&self, function_id: &str) -> bool {
-        match &self.inner.presentation {
-            StartupAdmissionState::Ready { snapshot } => {
-                snapshot.functions.iter().any(|function| {
-                    function.function_id == function_id
-                        && function.decision == FormatFunctionDecisionKind::Available
-                })
-            }
-            StartupAdmissionState::Blocked { .. } => false,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_test_selected_functions(function_ids: &[&str]) -> Self {
-        let platform = host_platform();
-        let catalog = configured_host_catalog().expect("managed host catalog");
-        let presentation = StartupAdmissionState::Ready {
-            snapshot: StartupAdmissionEnvelope {
-                startup_contract: managed_startup_contract_identity_v1(&platform),
-                function_catalog_sha256: catalog.sha256().clone(),
-                functions: catalog
-                    .functions()
-                    .map(|function| FormatFunctionDecision {
-                        function_id: function.function_id.clone(),
-                        owner_format_id: function.owner_format_id.clone(),
-                        decision: if function_ids.contains(&function.function_id.as_str()) {
-                            FormatFunctionDecisionKind::Available
-                        } else {
-                            FormatFunctionDecisionKind::NotSelected
-                        },
-                    })
-                    .collect(),
-            },
-        };
+    fn unsupported() -> Self {
         Self {
-            inner: Arc::new(RuntimeInner {
-                presentation,
-                supervisor: None,
-            }),
+            inner: Arc::new(RuntimeInner { supervisor: None }),
         }
+    }
+
+    /// Whether an admitted plugin opens a file-shaped target; the native File
+    /// menu then offers Open File.
+    pub(crate) fn opens_file_targets(&self) -> bool {
+        self.supervisor()
+            .is_some_and(FormatCapabilitySupervisor::opens_file_targets)
     }
 
     fn supervisor(&self) -> Option<&FormatCapabilitySupervisor> {
         self.inner.supervisor.as_ref()
     }
 
-    pub(crate) fn remote_recognition_format_ids(&self) -> BTreeSet<String> {
-        self.supervisor()
-            .map(|supervisor| {
-                supervisor
-                    .recognition_catalog()
-                    .format_ids_for_source_mode(SourceMode::RemoteProxy)
-            })
-            .unwrap_or_default()
+    /// Object-store recognition from every admitted plugin whose Open accepts
+    /// remote sources: its declared extensions, by format.
+    pub(crate) fn remote_recognition(&self) -> RemoteRecognition {
+        RemoteRecognition::new(
+            self.supervisor()
+                .map(|supervisor| {
+                    supervisor
+                        .recognition_catalog()
+                        .extensions_for_source_mode(SourceMode::RemoteProxy)
+                })
+                .unwrap_or_default(),
+        )
     }
 
     pub(crate) fn install_directory_events<R: Runtime>(&self, app: AppHandle<R>) {
@@ -224,7 +159,6 @@ impl FormatPluginRuntime {
             supervisor.set_directory_listener(move |event| {
                 let _ = app.emit(CAPABILITY_DIRECTORY_CHANGED_EVENT, event);
             });
-            supervisor.start();
         }
     }
 
@@ -243,17 +177,50 @@ impl FormatPluginRuntime {
         .map_err(availability_error)
     }
 
-    pub(crate) fn validate_parquet_plugin_choice(&self, plugin_id: &str) -> Result<(), String> {
-        let plugin = prisena_format_plugin_host::plugin_source::compiled_plugin_identity(plugin_id)
-            .filter(|plugin| plugin.format_id == "parquet")
-            .ok_or_else(|| "formatPluginDefaultUnknown".to_owned())?;
-        if self.supervisor().is_some_and(|supervisor| {
-            supervisor.declares_function_for_provider(&plugin.provider_id, "parquet.open")
-        }) {
+    /// A whole-plugin default names a described plugin that opens `format_id`.
+    pub(crate) fn validate_plugin_default(
+        &self,
+        format_id: &str,
+        plugin_id: &str,
+    ) -> Result<(), String> {
+        if !valid_format_identifier(format_id) || !valid_plugin_id(plugin_id) {
+            return Err("formatPluginDefaultUnknown".to_owned());
+        }
+        let open = format!("{format_id}.open");
+        let supervisor = self
+            .supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+        if supervisor
+            .plugins_declaring(&open)
+            .iter()
+            .any(|declared| declared == plugin_id)
+        {
             Ok(())
         } else {
             Err("formatPluginDefaultNotSelected".to_owned())
         }
+    }
+
+    /// The plugin that serves new independent work for `format_id`: the only
+    /// described plugin that opens it, otherwise the settings default.
+    pub(crate) fn default_plugin(
+        &self,
+        format_id: &str,
+        settings_default: Option<&str>,
+    ) -> Result<String, String> {
+        if !valid_format_identifier(format_id) {
+            return Err("formatPluginDefaultUnknown".to_owned());
+        }
+        let supervisor = self
+            .supervisor()
+            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
+        let candidates = supervisor.plugins_declaring(&format!("{format_id}.open"));
+        if let [only] = candidates.as_slice() {
+            return Ok(only.clone());
+        }
+        let chosen = settings_default.ok_or_else(|| "formatPluginDefaultUnresolved".to_owned())?;
+        self.validate_plugin_default(format_id, chosen)?;
+        Ok(chosen.to_owned())
     }
 
     pub(crate) fn select_plugin_function(
@@ -261,12 +228,12 @@ impl FormatPluginRuntime {
         plugin_id: &str,
         function_id: &str,
     ) -> Result<ValidatedOperationSelection, String> {
-        self.validate_parquet_plugin_choice(plugin_id)?;
-        let plugin = prisena_format_plugin_host::plugin_source::compiled_plugin_identity(plugin_id)
-            .ok_or_else(|| "formatPluginDefaultUnknown".to_owned())?;
+        let format_id = function_format(function_id)
+            .ok_or_else(|| "formatPluginOperationUnavailable".to_owned())?;
+        self.validate_plugin_default(format_id, plugin_id)?;
         self.supervisor()
             .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
-            .resolve_function_for_provider(&plugin.provider_id, function_id)
+            .resolve_function_for_provider(&plugin_provider_id(plugin_id), function_id)
             .map_err(availability_error)
     }
 
@@ -311,47 +278,6 @@ impl FormatPluginRuntime {
     pub(crate) fn ensure_shutdown_terminal(&self) {}
 }
 
-fn configured_host_catalog() -> Result<HostCatalog, prisena_format_plugin_host::CatalogError> {
-    HostCatalog::managed()
-}
-
-fn selected_startup_presentation(
-    supervisor: &FormatCapabilitySupervisor,
-    catalog: &HostCatalog,
-) -> StartupAdmissionState {
-    let Ok(directory) = supervisor.read_directory() else {
-        return StartupAdmissionState::Blocked {
-            diagnostics: vec![StartupAdmissionDiagnostic {
-                code: StartupAdmissionDiagnosticCode::InventoryBoundsExceeded,
-                subject: "capability-directory".into(),
-            }],
-        };
-    };
-    let selected = directory
-        .workers
-        .iter()
-        .flat_map(|worker| worker.expected_function_ids.iter().cloned())
-        .collect::<std::collections::BTreeSet<_>>();
-    StartupAdmissionState::Ready {
-        snapshot: StartupAdmissionEnvelope {
-            startup_contract: directory.root.startup_contract,
-            function_catalog_sha256: directory.root.function_catalog_sha256,
-            functions: catalog
-                .functions()
-                .map(|function| FormatFunctionDecision {
-                    function_id: function.function_id.clone(),
-                    owner_format_id: function.owner_format_id.clone(),
-                    decision: if selected.contains(&function.function_id) {
-                        FormatFunctionDecisionKind::Available
-                    } else {
-                        FormatFunctionDecisionKind::NotSelected
-                    },
-                })
-                .collect(),
-        },
-    }
-}
-
 fn availability_error(error: AvailabilityError) -> String {
     match error.code {
         AvailabilityErrorCode::RootUnavailable => "formatCapabilityDirectoryUnavailable",
@@ -368,13 +294,6 @@ fn availability_error(error: AvailabilityError) -> String {
         AvailabilityErrorCode::Internal => "formatCapabilityInternalFailure",
     }
     .into()
-}
-
-#[tauri::command]
-pub(crate) fn get_format_plugin_startup(
-    state: State<'_, FormatPluginRuntime>,
-) -> StartupAdmissionState {
-    state.presentation()
 }
 
 #[tauri::command]
@@ -441,45 +360,10 @@ fn host_platform() -> PlatformIdentity {
     }
 }
 
-fn select_resource_base(resource_dir: Option<PathBuf>, debug_build: bool) -> Option<PathBuf> {
-    match resource_dir {
-        Some(resource_dir) => Some(resource_dir.join("format-plugins")),
-        _ if debug_build => Some(debug_resource_base()),
-        None => None,
-    }
-}
-
-fn debug_resource_base() -> PathBuf {
-    {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("src-tauri is directly under the repository root")
-            .join(".scratch/format-build/staging/active/format-plugins")
-    }
-}
-
-fn packaged_resources_directory(executable: &std::path::Path) -> Option<PathBuf> {
-    let macos = executable.parent()?;
-    let contents = macos.parent()?;
-    let bundle = contents.parent()?;
-    (macos.file_name()? == "MacOS"
-        && contents.file_name()? == "Contents"
-        && bundle
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("app")))
-    .then(|| contents.join("Resources"))
-}
-
-fn platform_directory(platform: &PlatformIdentity) -> Option<String> {
-    if platform.operating_system != "macos"
-        || !matches!(platform.architecture.as_str(), "aarch64" | "x86_64")
-    {
-        return None;
-    }
-    Some(format!(
-        "{}-{}",
-        platform.operating_system, platform.architecture
-    ))
+/// The application targets macOS on Apple Silicon and Intel only.
+fn supported_platform(platform: &PlatformIdentity) -> bool {
+    platform.operating_system == "macos"
+        && matches!(platform.architecture.as_str(), "aarch64" | "x86_64")
 }
 
 #[cfg(test)]
@@ -489,9 +373,11 @@ mod selected_tests {
 
     use super::*;
     use prisena_format_plugin_host::contract::{
-        CapabilityDirectoryRootStatusV1, FormatFunctionDecisionKind, INVENTORY_SCHEMA_V1,
-        PluginInventoryV1,
+        BUILD_ID, CapabilityDirectoryRootStatusV1, InspectionTargetShapeV1, PluginRecognitionV1,
+        WORKER_EXECUTABLE_NAME, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
+        WorkerPluginDescriptionV1, lifecycle_test_operation_catalog_v1,
     };
+    use std::os::unix::fs::PermissionsExt;
     use tauri::ipc::{CallbackFn, InvokeBody, InvokeHandler};
     use tauri::test::{
         INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
@@ -499,42 +385,64 @@ mod selected_tests {
     use tauri::webview::InvokeRequest;
     use tauri::{Listener, WebviewUrl, WebviewWindowBuilder};
 
+    /// A Parquet-like plugin description over the shared lifecycle catalog.
+    fn plugin(id: &str) -> WorkerPluginDescriptionV1 {
+        let operation_catalog = lifecycle_test_operation_catalog_v1(&host_platform());
+        let mut functions = operation_catalog
+            .operations
+            .iter()
+            .map(|operation| operation.function_id.clone())
+            .chain(["parquet.open".to_owned()])
+            .collect::<Vec<_>>();
+        functions.sort();
+        functions.dedup();
+        WorkerPluginDescriptionV1 {
+            id: id.into(),
+            format_id: "parquet".into(),
+            provider_id: plugin_provider_id(id),
+            target_kind: operation_catalog.inspection_target_kinds[0].clone(),
+            target_shape: InspectionTargetShapeV1::File,
+            recognition: PluginRecognitionV1 {
+                extensions: vec![".parquet".into()],
+                magic_start_hex: None,
+                magic_end_hex: None,
+            },
+            functions,
+            operation_catalog,
+        }
+    }
+
+    /// A Worker binary that describes itself with no plugin.
     fn empty_runtime() -> FormatPluginRuntime {
+        described_runtime(Vec::new())
+    }
+
+    fn described_runtime(plugins: Vec<WorkerPluginDescriptionV1>) -> FormatPluginRuntime {
+        // The description is read once while constructing the runtime, so the
+        // temporary binary may disappear afterwards.
         let root = tempfile::tempdir().unwrap();
-        let platform = host_platform();
-        let catalog = configured_host_catalog().unwrap();
-        let inventory = PluginInventoryV1 {
-            schema_version: INVENTORY_SCHEMA_V1.into(),
-            startup_contract: managed_startup_contract_identity_v1(&platform),
-            function_catalog_sha256: catalog.sha256().clone(),
-            packages: Vec::new(),
+        let description = WorkerDescriptionV1 {
+            build_id: BUILD_ID.into(),
+            protocol_version: WORKER_PROTOCOL_VERSION.into(),
+            plugins,
         };
+        let executable = root.path().join(WORKER_EXECUTABLE_NAME);
         fs::write(
-            root.path().join(INVENTORY_FILE),
-            serde_json::to_vec_pretty(&inventory).unwrap(),
+            &executable,
+            format!(
+                "#!/bin/sh\ncat <<'JSON'\n{}\nJSON\n",
+                serde_json::to_string(&description).unwrap()
+            ),
         )
         .unwrap();
-        FormatPluginRuntime::from_resource_root(root.path().to_path_buf(), platform)
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        FormatPluginRuntime::from_worker_executable(Some(executable), host_platform())
     }
 
     #[test]
-    fn empty_selected_inventory_is_ready_without_an_embedded_provider() {
+    fn empty_description_is_ready_without_an_embedded_provider() {
         let runtime = empty_runtime();
-        let StartupAdmissionState::Ready { snapshot } = runtime.presentation() else {
-            panic!("host-only selected inventory was blocked");
-        };
-        assert_eq!(
-            snapshot.functions.len(),
-            prisena_format_plugin_host::contract::managed_function_catalog_v1()
-                .functions
-                .len()
-        );
-        assert!(
-            snapshot
-                .functions
-                .iter()
-                .all(|function| { function.decision == FormatFunctionDecisionKind::NotSelected })
-        );
+        assert!(!runtime.opens_file_targets());
         let directory = runtime.supervisor().unwrap().read_directory().unwrap();
         assert_eq!(
             directory.root.status,
@@ -546,17 +454,69 @@ mod selected_tests {
     }
 
     #[test]
-    fn native_menu_selection_requires_an_available_startup_decision() {
-        let selected = FormatPluginRuntime::with_test_selected_functions(&["parquet.open"]);
-        assert!(selected.is_function_selected("parquet.open"));
-        assert!(!selected.is_function_selected("paimon.open"));
-        assert!(!empty_runtime().is_function_selected("parquet.open"));
-        assert!(
-            !FormatPluginRuntime::blocked(
-                StartupAdmissionDiagnosticCode::InventoryUnavailable,
-                "inventory"
-            )
-            .is_function_selected("parquet.open")
+    fn native_open_file_follows_a_described_file_target() {
+        assert!(described_runtime(vec![plugin("parquet")]).opens_file_targets());
+        assert!(!empty_runtime().opens_file_targets());
+        assert!(!FormatPluginRuntime::unsupported().opens_file_targets());
+    }
+
+    #[test]
+    fn plugin_defaults_resolve_the_sole_plugin_or_the_validated_setting() {
+        let single = described_runtime(vec![plugin("parquet")]);
+        assert_eq!(single.default_plugin("parquet", None).unwrap(), "parquet");
+        assert_eq!(
+            single
+                .default_plugin("parquet", Some("parquet-basic"))
+                .unwrap(),
+            "parquet"
+        );
+        single
+            .validate_plugin_default("parquet", "parquet")
+            .unwrap();
+        assert_eq!(
+            single
+                .validate_plugin_default("parquet", "parquet-basic")
+                .unwrap_err(),
+            "formatPluginDefaultNotSelected"
+        );
+        assert_eq!(
+            single
+                .validate_plugin_default("csvProbe", "parquet")
+                .unwrap_err(),
+            "formatPluginDefaultNotSelected"
+        );
+        assert_eq!(
+            single
+                .validate_plugin_default("parquet", "Parquet")
+                .unwrap_err(),
+            "formatPluginDefaultUnknown"
+        );
+
+        let pair = described_runtime(vec![plugin("parquet"), plugin("parquet-basic")]);
+        assert_eq!(
+            pair.default_plugin("parquet", Some("parquet-basic"))
+                .unwrap(),
+            "parquet-basic"
+        );
+        assert_eq!(
+            pair.default_plugin("parquet", None).unwrap_err(),
+            "formatPluginDefaultUnresolved"
+        );
+        assert_eq!(
+            pair.default_plugin("parquet", Some("parquet-auditor"))
+                .unwrap_err(),
+            "formatPluginDefaultNotSelected"
+        );
+        let selection = pair
+            .select_plugin_function("parquet-basic", "parquet.query")
+            .unwrap();
+        assert_eq!(
+            selection.worker_group_id(),
+            "prisena.plugin.parquet-basic.v1"
+        );
+        assert_eq!(
+            empty_runtime().default_plugin("parquet", None).unwrap_err(),
+            "formatPluginDefaultUnresolved"
         );
     }
 
@@ -567,7 +527,6 @@ mod selected_tests {
             "format-capability-directory-changed"
         );
         let runtime = empty_runtime();
-        runtime.supervisor().unwrap().start();
         let commands: Box<InvokeHandler<MockRuntime>> = Box::new(tauri::generate_handler![
             read_format_capability_directory,
             retry_format_capability_entry
@@ -602,7 +561,7 @@ mod selected_tests {
         .unwrap();
         assert_eq!(
             directory["schemaVersion"],
-            prisena_format_plugin_host::contract::CAPABILITY_DIRECTORY_SCHEMA_V1
+            prisena_format_plugin_host::contract::CAPABILITY_DIRECTORY_SCHEMA_V2
         );
         assert_eq!(directory["root"]["status"], "ready");
 
@@ -642,30 +601,12 @@ mod selected_tests {
     }
 
     #[test]
-    fn unbundled_selected_debug_uses_only_the_active_staging_tree() {
-        assert_eq!(
-            select_resource_base(None, true),
-            Some(
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .unwrap()
-                    .join(".scratch/format-build/staging/active/format-plugins")
-            )
-        );
-        assert_eq!(select_resource_base(None, false), None);
-    }
-
-    #[test]
     fn directory_failure_does_not_install_an_application_wide_invoke_gate() {
         let root = tempfile::tempdir().unwrap();
-        let runtime = FormatPluginRuntime::from_resource_root(
-            root.path().join("missing-format-resources"),
+        let runtime = FormatPluginRuntime::from_worker_executable(
+            Some(root.path().join(WORKER_EXECUTABLE_NAME)),
             host_platform(),
         );
-        assert!(matches!(
-            runtime.presentation(),
-            StartupAdmissionState::Ready { .. }
-        ));
         assert_eq!(
             runtime
                 .supervisor()

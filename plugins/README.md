@@ -1,36 +1,39 @@
-# Format plugin source declarations
+# Format plugin declarations
 
-Repository-owned complete Parquet plugins use the closed
-`prisena-format-plugin-source-v2` declaration in `formats/<id>/plugin.json`.
-Each owns its native/frontend contribution and a canonical `wire-contract.json`.
-The seven development formats retain their named V1 declarations/adapters.
-These are build inputs, not runtime installers or source-access grants.
-
-The [SDK authoring guide](../docs/FORMAT_PLUGIN_SDK.md) explains the minimum
-Open/File definition, typed state and Run contributions, identity generation,
-checks and cleanup. Generated facts supply Plugin/Format/Function identity;
-frontend authors do not repeat a descriptor or Function roster.
+Each repository plugin is declared by exactly one closed
+`prisena-format-plugin-source-v3` document, `formats/<id>/plugin.json`
+([ADR-0155](../docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+The declaration is the only place that names a plugin: its identity, format,
+Inspection target, capabilities, public Functions, offline recognition, Open
+presentation and the entry points of its Rust adapter and optional frontend.
+Declarations are build inputs, not runtime installers or source-access grants;
+a plugin directory contains nothing but its `plugin.json`.
 
 ```sh
-bun run format-plugins:write
-bun run format-plugins:check
+bun run format-plugins:write   # validate and regenerate the owned outputs
+bun run format-plugins:check   # validate and fail on drift
 ```
 
-The writer owns the public declaration snapshot under `plugins/contracts/`,
-derived manifest frontend-profile bindings, frontend startup/build-selection/
-module/generator registrations, native factory assembly and compiled plugin
-inventory. Do not hand-edit those derived values. Source wire schemas and their
-semantic revisions are authored by their plugin; exact build receipts still
-bind all implementation bytes independently of contract fingerprints.
+`scripts/format-plugins.ts` validates every declaration and renders the
+frontend manifest facts and registration, the build-selection constants, the
+Generator registration and the Worker factory table. Never hand-edit those
+outputs; the [plugin guide](../docs/FORMAT_PLUGIN_SDK.md) lists them with the
+schema rules.
 
-`build-configs/default.json` selects full `parquet`. `parquet-basic` is Open-only;
-`parquet-verifier` has Open/Query/Generate; `parquet-auditor` additionally exercises
-Metadata/Data Preview. The latter three are local-file development plugins and
-are excluded from the default product. Their plugin-owned conformance drivers
-were removed on 2026-09-26 with the other integration tests.
+Adding a format is one declaration here, one adapter module under
+`crates/prisena-default-worker/src/`, one `plugin-<id>` feature line in that
+crate's `Cargo.toml` and, optionally, a frontend module. Without a frontend
+module the plugin's Open returns an Inspection Document that the Workbench
+presents itself ([document plugins](../docs/FORMAT_PLUGIN_SDK.md#document-plugins)).
+No other shared file enumerates plugins or formats.
 
-Normal builds check generated output and reject drift. Selection remains
-explicit in `build-configs/*.json`; adding a declaration does not expose a plugin
-in an application. Current execution/acceptance status is tracked in the
-[SDK plan](../docs/PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md) and
-[composition contract](../docs/FORMAT_PLUGIN_COMPOSITION.md).
+Four Parquet plugins and one CSV plugin are declared.
+`build-configs/default.json` selects the full `parquet` plugin.
+`parquet-basic` (Open only), `parquet-verifier` (Open, Query, Generate) and
+`parquet-auditor` (all five capabilities) are independent local-file
+development plugins selected only by development build configurations. `csv`
+(Open, a Schema page, sample rows and Query, with no frontend module) is the
+first document plugin; `build-configs/csv-development.json` selects it next to
+`parquet`. Adding a declaration does not put a plugin into an
+application; selection stays explicit in `build-configs/*.json`
+([Building Prisena](../docs/BUILD.md)).

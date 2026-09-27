@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  mockAvroOverview,
-  mockOrcOverview,
-} from "../src/api/formatBrowserFixtures";
-import { mockPaimonOverview } from "../src/mockData";
-import { mockIcebergOverview } from "../src/api/icebergBrowserFixtures";
+import { mockOverview } from "../src/mockData";
 import {
   defaultQueryForOverview,
   defaultQueryForSchema,
@@ -30,27 +25,11 @@ describe("default Parquet query draft", () => {
     );
   });
 
-  test("asks the ORC module for its format-native initial draft", () => {
-    expect(defaultQueryForOverview(mockOrcOverview)).toBe(
-      "SELECT\n  *\nFROM data",
+  test("asks the Parquet module for its schema-listed initial draft", () => {
+    expect(defaultQueryForOverview(mockOverview)).toBe(
+      defaultQueryForSchema(mockOverview.schema),
     );
-  });
-
-  test("asks the Avro module for its format-native initial draft", () => {
-    expect(defaultQueryForOverview(mockAvroOverview)).toBe(
-      "SELECT\n  *\nFROM data",
-    );
-  });
-
-  test("asks the Paimon module for its logical table draft", () => {
-    expect(defaultQueryForOverview(mockPaimonOverview)).toContain('"vendor_id"');
-    expect(defaultQueryForOverview(mockPaimonOverview)).not.toContain("_FILE");
-  });
-
-  test("asks the Iceberg module for its exact-revision table draft", () => {
-    expect(defaultQueryForOverview(mockIcebergOverview())).toBe(
-      "SELECT\n  *\nFROM data",
-    );
+    expect(defaultQueryForOverview(mockOverview)).not.toContain("*");
   });
 });
 

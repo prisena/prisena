@@ -1549,7 +1549,7 @@ mod tests {
 
     #[test]
     fn object_lists_publish_immediate_children_under_the_contained_prefix() {
-        let body = b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>t&amp;1</NextContinuationToken><Contents><Key>tables/</Key></Contents><Contents><Key>tables/orders.parquet</Key></Contents><Contents><Key>tables/nested/deep.parquet</Key></Contents><CommonPrefixes><Prefix>tables/delta_orders/</Prefix></CommonPrefixes></ListBucketResult>";
+        let body = b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>t&amp;1</NextContinuationToken><Contents><Key>tables/</Key></Contents><Contents><Key>tables/orders.parquet</Key></Contents><Contents><Key>tables/nested/deep.parquet</Key></Contents><CommonPrefixes><Prefix>tables/archived_orders/</Prefix></CommonPrefixes></ListBucketResult>";
         let parsed = parse_object_list(body, "tables/").unwrap();
         assert!(parsed.truncated);
         assert_eq!(parsed.continuation_token.as_deref(), Some("t&1"));
@@ -1562,8 +1562,8 @@ mod tests {
                     kind: RemoteDirectoryEntryKind::File
                 },
                 RemoteDirectoryEntry {
-                    name: "delta_orders".into(),
-                    relative_path: "delta_orders".into(),
+                    name: "archived_orders".into(),
+                    relative_path: "archived_orders".into(),
                     kind: RemoteDirectoryEntryKind::Directory
                 },
             ]
@@ -1593,8 +1593,8 @@ mod tests {
         assert_eq!(contained_prefix("warehouse/", "").unwrap(), "warehouse/");
         assert!(contained_prefix("warehouse/", "../secret").is_err());
         assert_eq!(
-            contained_key("warehouse/", "orders/_delta_log/0.json").unwrap(),
-            "warehouse/orders/_delta_log/0.json"
+            contained_key("warehouse/", "orders/_log/0.json").unwrap(),
+            "warehouse/orders/_log/0.json"
         );
         assert!(contained_key("warehouse/", "orders/").is_err());
     }
@@ -1757,7 +1757,7 @@ mod tests {
         let (endpoint, server) = scripted_server(vec![(
             200,
             vec![],
-            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>tables/orders/part-0.parquet</Key></Contents><CommonPrefixes><Prefix>tables/orders/_delta_log/</Prefix></CommonPrefixes></ListBucketResult>".into(),
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>tables/orders/part-0.parquet</Key></Contents><CommonPrefixes><Prefix>tables/orders/_log/</Prefix></CommonPrefixes></ListBucketResult>".into(),
         )])
         .await;
         let client = S3DiscoveryClient::for_test(endpoint, Some("warehouse"), "tables/");
@@ -1767,8 +1767,8 @@ mod tests {
             page.entries,
             [
                 RemoteDirectoryEntry {
-                    name: "_delta_log".into(),
-                    relative_path: "orders/_delta_log".into(),
+                    name: "_log".into(),
+                    relative_path: "orders/_log".into(),
                     kind: RemoteDirectoryEntryKind::Directory
                 },
                 RemoteDirectoryEntry {

@@ -3,7 +3,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import type { GeneratedOutput, GenerationFormat, GenerationSnapshot, GenerationTabBinding } from "../../types";
 import type { GeneratorController } from "../../generator/useGenerator";
 import { generationIsActive } from "../../generator/generationModel";
-import { GENERATION_OPTION_FIELDS, readGenerationOption } from "../../generator/formatOptions";
+import { generationOptionFields, readGenerationOption } from "../../generator/formatOptions";
 import { AccountCard } from "../primitives/AccountCard";
 import { AccountBoundary, AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
 import { AccountFacts } from "../primitives/StructureLedger";
@@ -11,9 +11,8 @@ import type { AccountClaim, AccountCoverage } from "../primitives/accountEvidenc
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import { Spinner } from "../primitives/Spinner";
 import { Tag, type TagTone } from "../primitives/Tag";
-import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
-import { targetKindIcon } from "../primitives/targetKindIcon";
-import { GENERATION_TARGET_KINDS } from "../../generator/generationModel";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { formatIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
 import {
   GENERATION_STEP_LABELS,
@@ -437,7 +436,7 @@ function useFrozenConfigurationRows(snapshot: GenerationSnapshot, format: Genera
   const { t, locale } = useI18n();
   return useMemo(() => {
     const number = new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 });
-    return GENERATION_OPTION_FIELDS[format].map((field): EvidenceRow => {
+    return generationOptionFields(format).map((field): EvidenceRow => {
       const value = readGenerationOption(snapshot.formatOptions, format, field.key);
       if (field.kind === "toggle") {
         return {
@@ -458,10 +457,6 @@ function useFrozenConfigurationRows(snapshot: GenerationSnapshot, format: Genera
       };
     });
   }, [format, locale, snapshot.formatOptions, t]);
-}
-
-function formatIcon(format: GenerationFormat): WorkbenchIconName {
-  return targetKindIcon[GENERATION_TARGET_KINDS[format]];
 }
 
 function phaseTone(snapshot: GenerationSnapshot): TagTone {

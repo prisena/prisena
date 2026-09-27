@@ -115,8 +115,8 @@ describe("deferred heavy presentations", () => {
 
   test("the selected Plan and Generate pages stay declared while their code is deferred", async () => {
     validatePluginCapabilities(["open", "metadataPreview", "dataPreview", "query", "generate"],
-      parquetPluginCapabilities);
-    validatePluginCapabilities(["open", "query", "generate"], parquetVerifierCapabilities);
+      parquetPluginCapabilities, "parquet");
+    validatePluginCapabilities(["open", "query", "generate"], parquetVerifierCapabilities, "parquet");
     expect(typeof parquetPluginCapabilities.generate?.render).toBe("function");
     expect(parquetPluginCapabilities.generate?.render.name).toBe("DeferredGenerationTabPage");
     await expect(preloadDeferredPresentations()).resolves.toBeUndefined();

@@ -1,14 +1,16 @@
-import { useI18n, type MessageKey } from "../../i18n";
+import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
+import type { FormatId } from "../../formats/frontend";
 import {
-  isBuiltInspectionFormat,
-  type ManagedBuildFormatId,
-} from "../../buildSelection";
-import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
+  formatHintKey,
+  formatLabelKey,
+  openableFormatManifests,
+} from "../../formats/frontend/targetPresentation";
 import { Spinner } from "../primitives/Spinner";
 import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
+import { formatIcon } from "../primitives/targetKindIcon";
 
 /**
  * The empty-Editor welcome Module, composed as the Code-OSS 1.132 Getting
@@ -26,27 +28,35 @@ export function WorkspaceWelcome({
   onOpenConnection,
 }: {
   busy: boolean;
-  onOpenFormat(formatId: ManagedBuildFormatId): void;
+  onOpenFormat(formatId: FormatId): void;
   onOpenWorkspaceRoot(): void;
   onOpenConnection(): void;
 }) {
   const { t } = useI18n();
 
   /**
-   * Every locally supported target, in the order the Open commands offer them.
-   * A row is one link plus the extension or directory hint that says what will
-   * be bound, so the page never claims a format the kernel cannot open.
+   * Every locally supported target, in the order the Open commands offer them:
+   * one row per format a selected plugin presents, read from its manifest. A
+   * row is one link plus the hint that says what will be bound, so the page
+   * never claims a format the kernel cannot open.
    */
-  const selectedContributions = FORMAT_PLUGIN_SOURCE_CATALOG.filter(
-    ({ formatId }) => isBuiltInspectionFormat(formatId),
-  );
-  const targets: readonly TargetRow[] = selectedContributions.map((contribution) => ({
-    formatId: contribution.formatId,
-    icon: contribution.open.icon,
-    label: contribution.open.label,
-    hint: contribution.open.hint,
-  }));
-  const primary = selectedContributions.find(({ open }) => open.start !== null) ?? null;
+  const openable = openableFormatManifests();
+  const targets: readonly TargetRow[] = openable.flatMap((manifest) => {
+    const label = formatLabelKey(manifest.formatId);
+    const hint = formatHintKey(manifest.formatId);
+    return label === null || hint === null ? [] : [{
+      formatId: manifest.formatId,
+      icon: formatIcon(manifest.formatId),
+      label,
+      hint,
+    }];
+  });
+  const primary = openable.flatMap((manifest) => {
+    const start = manifest.open.start;
+    return start !== null && isMessageKey(start.label) && isMessageKey(start.help)
+      ? [{ formatId: manifest.formatId, icon: formatIcon(manifest.formatId), label: start.label, help: start.help }]
+      : [];
+  })[0] ?? null;
 
   return (
     <div className="workspace-empty-column workspace-welcome">
@@ -69,13 +79,13 @@ export function WorkspaceWelcome({
             {t("workspace.welcomeStart")}
           </h2>
           <ul className="workspace-welcome__list" aria-busy={busy}>
-            {primary?.open.start && <li>
+            {primary && <li>
               <WelcomeLink
                 busy={busy}
-                icon={primary.open.icon}
+                icon={primary.icon}
                 pending={busy}
-                label={t(primary.open.start.label)}
-                help={t(primary.open.start.help)}
+                label={t(primary.label)}
+                help={t(primary.help)}
                 onOpen={() => onOpenFormat(primary.formatId)}
               />
             </li>}
@@ -142,7 +152,7 @@ export function WorkspaceWelcome({
 }
 
 interface TargetRow {
-  formatId: ManagedBuildFormatId;
+  formatId: FormatId;
   icon: WorkbenchIconName;
   label: MessageKey;
   hint: MessageKey;

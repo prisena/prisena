@@ -1,6 +1,5 @@
 import type { MessageKey } from "../../i18n";
-import { BUILD_GENERATOR, BUILD_QUERY, BUILT_PLUGIN_IDS } from "../../buildSelection";
-import { COMPLETE_PLUGIN_SOURCE_CATALOG } from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
+import { BUILD_GENERATOR, BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
 import {
   SETTING_RANGES,
   WORKER_JOB_SETTINGS_CATALOG,
@@ -87,6 +86,9 @@ export const SETTINGS_DOMAINS = settingsDomainsForBuild(BUILD_QUERY);
 // rendering honest.
 type AnyProjection = SettingProjection<never>;
 const project = (value: unknown): AnyProjection => value as AnyProjection;
+
+/** The format of the one whole-plugin default the schema-V5 document persists. */
+const PERSISTED_DEFAULT_FORMAT = "parquet" satisfies keyof ApplicationSettingsView["pluginDefaults"];
 
 const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   {
@@ -308,13 +310,15 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
     }),
   },
   {
-    id: "pluginDefaults.parquet", domain: "pluginDefaults",
+    // Schema-V5 persists one whole-plugin default under its format key; the
+    // choices are that format's selected plugins, read from their manifests.
+    id: `pluginDefaults.${PERSISTED_DEFAULT_FORMAT}`, domain: "pluginDefaults",
     label: "settings.plugins.parquet", description: "settings.plugins.description",
     timing: "nextOpenOrGenerate",
-    control: { kind: "enum", options: COMPLETE_PLUGIN_SOURCE_CATALOG
-      .filter(plugin => plugin.formatId === "parquet" && BUILT_PLUGIN_IDS.includes(plugin.pluginId))
-      .map(plugin => ({ value: plugin.pluginId, literalLabel: plugin.pluginId })) },
-    read: view => project(view.pluginDefaults.parquet),
+    control: { kind: "enum", options: SELECTED_PLUGIN_MANIFESTS
+      .filter(plugin => plugin.formatId === PERSISTED_DEFAULT_FORMAT)
+      .map(plugin => ({ value: plugin.id, literalLabel: plugin.id })) },
+    read: view => project(view.pluginDefaults[PERSISTED_DEFAULT_FORMAT]),
     mutate: value => ({ kind: "setParquetPlugin", value: value === null ? null : String(value) }),
   },
 ];

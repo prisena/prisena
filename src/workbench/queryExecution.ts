@@ -36,23 +36,16 @@ export async function executeSessionQuery(
   if (!session || !sessionIsLive(session) || tab?.kind !== "file" || tab.sessionId !== sessionId) return "closed";
   const overview = session.overview;
   if (overview.worker) formatFunctions = formatFunctions.forProvider(overview.worker);
-  if (overview.targetKind === "parquetFile" || overview.targetKind === "paimonTable") {
-    const action = formatFunctions.projectQuery(overview.targetKind);
-    if (action.kind !== "function") return "unavailable";
-    try {
-      formatFunctions.requireRequestable(action.functionId);
-    } catch (error) {
-      if (error instanceof FormatFrontendError && error.code === "functionUnavailable") {
-        return "unavailable";
-      }
-      throw error;
+  const action = formatFunctions.projectQuery(overview.targetKind);
+  if (action.kind !== "function") return "unavailable";
+  try {
+    formatFunctions.requireRequestable(action.functionId);
+  } catch (error) {
+    if (error instanceof FormatFrontendError && error.code === "functionUnavailable") {
+      return "unavailable";
     }
+    throw error;
   }
-  const icebergQuery = overview.targetKind === "icebergTable" ? overview.query : undefined;
-  const deltaQuery = overview.targetKind === "deltaTable" ? overview.capabilities.query : undefined;
-  const hudiQuery = overview.targetKind === "hudiTable" ? overview.query : undefined;
-  if (icebergQuery?.status === "disabled" || (deltaQuery !== undefined && deltaQuery !== "available")
-    || (hudiQuery !== undefined && hudiQuery.status !== "available")) return "unavailable";
   const attemptId = `query-attempt-${++nextQueryAttempt}`;
   const cancelFeedbackKey = `cancel-feedback:${attemptId}`;
   const performanceContext = enabledPluginPerformanceContext(
@@ -69,7 +62,7 @@ export async function executeSessionQuery(
     return "busy";
   }
   try {
-    const query = await inspectorApi.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, {
+    const query = await inspectorApi.runQuery(sessionId, sql, {
       attemptId,
       onProgress(reading) {
         dispatch({ type: "run/progress", sessionId, tabId, attemptId, reading });

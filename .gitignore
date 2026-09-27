@@ -2,15 +2,6 @@
 *.parquet
 *.pq
 !/test-data/prisena-demo.parquet
-# A Paimon data file is not a standalone artifact: the manifest declaring it
-# hands its byte length to the Parquet reader, so the file and the metadata
-# naming it are committed together or not at all.
-!/test-data/paimon/**/*.parquet
-!/test-data/delta/**/*.parquet
-# Hudi COPY_ON_WRITE base files are the data members of the tiny generated
-# tables the default Worker's fake JVM helper copies as its output; they are
-# committed together with their timeline.
-!/test-data/default-worker/**/*.parquet
 *.png
 !docs/assets/prisena-optical-layer-concept.png
 !docs/assets/icon-concepts/prisena-ocean-glass-light.png
@@ -28,7 +19,6 @@
 *.7z
 *.dmg
 *.bin
-!/test-data/delta/**/*.bin
 *.wasm
 *.o
 *.a
@@ -58,12 +48,8 @@ vite.config.*.timestamp-*
 /spikes/*/target/
 # Compiled icon resources; the editable Icon Composer document lives beside it.
 /src-tauri/icons/
-# Verified, reproducible Generator runtime resources and Maven build output.
-/src-tauri/resources/generator-runtime/
-/src-tauri/resources/generator-runtime-*/
-/src-tauri/resources/orc-generator/
-/src-tauri/resources/orc-generator-*/
-/tools/generator-runtime/target/
+# The Worker sidecar staged by `scripts/build-worker.ts --sidecar` for bundling.
+/src-tauri/binaries/
 
 # Environment files
 .env
@@ -77,8 +63,6 @@ vite.config.*.timestamp-*
 
 # Local scratch files
 /.scratch/
-# Portable copies of the tracked Paimon corpus, recreated by export-demo.py.
-/test-data/paimon-demo/
 
 # Agent worktrees are nested checkouts of this same repository, so their
 # build output and working copies must never be mistaken for changes here.

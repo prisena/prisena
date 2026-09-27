@@ -6,15 +6,10 @@ import {
   pluginPerformanceNow,
 } from "../api/pluginPerformance";
 import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
-import {
-  isBuiltInspectionFormat,
-  type ManagedBuildFormatId,
-} from "../buildSelection";
 import { connectConnectionRegistryChanges } from "../connectionRegistryEvents";
 import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
-import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
 import type {
   FileOverview,
   InspectionRoute,
@@ -22,17 +17,9 @@ import type {
   SourceOpenPresentation,
   WorkspaceEntryActivationOptions,
 } from "../types";
-import {
-  avroRoute,
-  csvRoute,
-  icebergRoute,
-  deltaRoute,
-  hudiRoute,
-  orcRoute,
-  paimonRoute,
-  parquetRoute,
-  routeForLatestRevision,
-} from "./inspectionRoute";
+import { targetKindOfFormat, type FormatId } from "../formats/frontend/catalog";
+import { openableFormatManifests } from "../formats/frontend/targetPresentation";
+import { overviewFileRoute, routeForLatestRevision } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import {
   monitorOpenRequests,
@@ -55,23 +42,6 @@ import {
 import type { WorkspaceDispatch } from "./useWorkspaceReducer";
 import { executeSessionQuery, SELECT_ALL_SQL } from "./queryExecution";
 import { isRequestableCallability, useFormatCapabilities } from "../formats/frontend";
-import { overviewFileRoute } from "./inspectionRoute";
-
-/**
- * Which command opens one table member as its own Target.
- *
- * Paimon keeps its own, because its references are minted by the Paimon walk
- * and its command resolves remote children through the table's own closure.
- * Every other table format mints members through the shared table-member seam —
- * and naming only Iceberg here is exactly how Delta and Hudi members came to be
- * sent to a command that refuses any Session that is not a Paimon table, so
- * their "Open as independent target" could never do anything but fail.
- */
-export function memberOpenSeam(
-  targetKind: FileOverview["targetKind"] | undefined,
-): "paimonDataFile" | "tableMember" {
-  return targetKind === "paimonTable" ? "paimonDataFile" : "tableMember";
-}
 
 export function useWorkspaceSources({
   workspaceRef,
@@ -183,7 +153,7 @@ export function useWorkspaceSources({
     feedbackEpochReference?: string,
   ) => {
     const openRequestId = createOpenRequestId();
-    const feedbackContext = target.targetKind === "parquetFile"
+    const feedbackContext = target.targetKind !== null
       && target.replay?.kind === "latestRevision"
       ? enabledPluginPerformanceContext("open", feedbackProviderId, openRequestId,
         feedbackEpochReference)
@@ -232,7 +202,7 @@ export function useWorkspaceSources({
     const publish = () => {
       if (id) pluginRenderPerformance.expire(`feedback:${id}`, "feedbackSuperseded", "canceled");
       const overview = action.session.overview;
-      const context = id && overview.targetKind === "parquetFile"
+      const context = id
         ? enabledPluginPerformanceContext("open", overview.worker?.workerGroupId, id,
           overview.worker?.epochReference)
         : undefined;
@@ -471,7 +441,7 @@ export function useWorkspaceSources({
     const openRequestId = startTrackedOpen({
       sourceName: entry?.name ?? null,
       sourcePath: entry?.relativeDisplayPath ?? null,
-      targetKind: candidate ? OPEN_CANDIDATE_KINDS[candidate] : null,
+      targetKind: candidate ? targetKindOfFormat(candidate) ?? null : null,
       remote: snapshot.workspaceRoot?.root.kind === "objectStore",
       replay: {
         kind: "workspaceEntry",
@@ -534,9 +504,8 @@ export function useWorkspaceSources({
       if (activation.kind !== "opened") {
         throw new Error("Fresh Workspace activation did not open a Session");
       }
-      // The Route has to match what was opened. A Parquet-shaped Route on a
-      // Paimon target initialises down the Parquet path and never asks for the
-      // table's manifests, which then reads as a table that has none.
+      // The Route has to match what was opened: the target's own landing page,
+      // or Query when the Explorer asked to run one.
       const route: InspectionRoute = options.query ? { root: "query" } : overviewRoute(activation.overview);
       if (!await publishOpened({
         type: "session/opened", openRequestId,
@@ -572,14 +541,13 @@ export function useWorkspaceSources({
     t,
   ]);
 
+  /** One native-picker Open of a format a selected plugin presents. */
   const openFormat = useCallback(async (
-    formatId: ManagedBuildFormatId,
+    formatId: FormatId,
     options?: SourceOpenPresentation,
   ) => {
-    const contribution = FORMAT_PLUGIN_SOURCE_CATALOG.find(
-      (candidate) => candidate.formatId === formatId,
-    );
-    if (!contribution || !isBuiltInspectionFormat(formatId)) {
+    const manifest = openableFormatManifests().find((candidate) => candidate.formatId === formatId);
+    if (!manifest) {
       throw new Error(`${formatId} is not in this application build`);
     }
     const targetPaneId = fixedPaneId(
@@ -587,18 +555,19 @@ export function useWorkspaceSources({
       workspaceRef.current.activePaneId,
     );
     const openRequestId = startTrackedOpen(
-      { ...EMPTY_OPENING_TARGET, targetKind: contribution.targetKind },
+      { ...EMPTY_OPENING_TARGET, targetKind: manifest.targetKind },
       { kind: "pane", paneId: targetPaneId },
     );
     if (!openRequestId) return;
     try {
-      const picker = inspectorApi[contribution.open.apiMethod];
-      const picked = await picker(openRequestId, options?.presentingWindow);
+      const picked = await inspectorApi.pickLocalOpenSource(
+        openRequestId, manifest.targetKind, manifest.open.picker, options?.presentingWindow,
+      );
       if (picked.canceled || !picked.file) {
         dispatch({ type: "workspace/open-cancelled", openRequestId });
         return;
       }
-      if (picked.file.targetKind !== contribution.targetKind) {
+      if (picked.file.targetKind !== manifest.targetKind) {
         throw new Error(`${formatId} picker returned another target kind`);
       }
       const route = overviewRoute(picked.file);
@@ -625,38 +594,12 @@ export function useWorkspaceSources({
     workspaceRef,
   ]);
 
-  const openFile = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("parquet", options),
-    [openFormat],
-  );
-  const openOrc = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("orc", options),
-    [openFormat],
-  );
-  const openAvro = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("avro", options),
-    [openFormat],
-  );
-  const openCsv = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("csv", options),
-    [openFormat],
-  );
-  const openPaimonTable = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("paimon", options),
-    [openFormat],
-  );
-  const openIcebergTable = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("iceberg", options),
-    [openFormat],
-  );
-  const openDeltaTable = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("delta", options),
-    [openFormat],
-  );
-  const openHudiTable = useCallback(
-    (options?: SourceOpenPresentation) => openFormat("hudi", options),
-    [openFormat],
-  );
+  /** The file picker Open: the first presented format whose plugin picks a file. */
+  const openFile = useCallback(async (options?: SourceOpenPresentation) => {
+    const manifest = openableFormatManifests().find((candidate) => candidate.open.picker === "file");
+    if (!manifest) throw new Error("No selected plugin opens a file in this application build");
+    await openFormat(manifest.formatId, options);
+  }, [openFormat]);
 
   /** Generated targets enter the same tracked Open and File Tab lifecycle as picked files. */
   const openGeneratedTarget = useCallback(async (jobId: string, outputId: string) => {
@@ -684,54 +627,6 @@ export function useWorkspaceSources({
       })) return;
       void initializeSession(overview.sessionId, route);
     } catch (error) { await finishTrackedOpenFailure(openRequestId, error); }
-  }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
-
-  /** Open a table data file through its walk-minted format-specific Target. */
-  const openDataFileAsTarget = useCallback(async (
-    sessionId: string,
-    fileReference: string,
-  ) => {
-    const targetPaneId = fixedPaneId(
-      workspaceRef.current,
-      workspaceRef.current.activePaneId,
-    );
-    // The member's own name is minted by the native walk, so this Open cannot
-    // state one — but it can say what kind of thing it is and where it came
-    // from, which is what keeps its Tab from reading as an idle picker.
-    const parent = workspaceRef.current.sessions[sessionId]?.overview;
-    const openRequestId = startTrackedOpen({
-      ...EMPTY_OPENING_TARGET,
-      remote: parent?.sourceAccess?.kind === "remote",
-      replay: { kind: "tableMember", sessionId, fileReference },
-    }, { kind: "pane", paneId: targetPaneId });
-    if (!openRequestId) return;
-    try {
-      const sourceKind = workspaceRef.current.sessions[sessionId]?.overview.targetKind;
-      const overview = memberOpenSeam(sourceKind) === "paimonDataFile"
-        ? await inspectorApi.openPaimonDataFileAsTarget(
-            sessionId,
-            fileReference,
-            openRequestId,
-          )
-        : await inspectorApi.openTableMemberAsTarget(
-            sessionId,
-            fileReference,
-            openRequestId,
-          );
-      const route = overviewRoute(overview);
-      if (!await publishOpened({
-        type: "session/opened", openRequestId,
-        placement: { kind: "pane", paneId: targetPaneId },
-        session: {
-          overview,
-          openedAt: new Date().toISOString(),
-          route,
-        },
-      })) return;
-      void initializeSession(overview.sessionId, route);
-    } catch (error) {
-      await finishTrackedOpenFailure(openRequestId, error);
-    }
   }, [dispatch, finishTrackedOpenFailure, initializeSession, publishOpened, startTrackedOpen, workspaceRef]);
 
   const openLatestRevision = useCallback(async (
@@ -811,7 +706,6 @@ export function useWorkspaceSources({
     // of it: a Retry that arms the Tab handoff for an Open its own delegate
     // then declines to start is how that handoff came to outlive its request.
     if (replay.kind === "latestRevision" && !latestRevisionSource(snapshot, replay.sourceTabId)) return;
-    if (replay.kind === "tableMember" && !getSessionState(snapshot, replay.sessionId)) return;
     const paneId = findTabPaneId(snapshot, tabId) ?? snapshot.activePaneId;
     retryTabRef.current = tabId;
     try {
@@ -833,9 +727,6 @@ export function useWorkspaceSources({
         case "generatedTarget":
           await openGeneratedTarget(replay.jobId, replay.outputId);
           return;
-        case "tableMember":
-          await openDataFileAsTarget(replay.sessionId, replay.fileReference);
-          return;
       }
     } finally {
       // A delegate that returned before reaching `startTrackedOpen` left this
@@ -846,7 +737,6 @@ export function useWorkspaceSources({
   }, [
     activateWorkspaceEntry,
     dispatch,
-    openDataFileAsTarget,
     openGeneratedTarget,
     openLatestRevision,
     workspaceRef,
@@ -950,15 +840,7 @@ export function useWorkspaceSources({
     activateWorkspaceEntry,
     openFormat,
     openFile,
-    openOrc,
-    openAvro,
-    openCsv,
-    openPaimonTable,
-    openIcebergTable,
-    openDeltaTable,
-    openHudiTable,
     openGeneratedTarget,
-    openDataFileAsTarget,
     openLatestRevision,
     retryFailedOpen,
     reopenLostSession,
@@ -968,24 +850,7 @@ export function useWorkspaceSources({
 
 /** The Route a freshly opened target starts on, matched to its kind. */
 function overviewRoute(overview: FileOverview): InspectionRoute {
-  return {
-    root: "file",
-    file: overview.targetKind === "paimonTable"
-      ? paimonRoute({ page: "overview" })
-      : overview.targetKind === "icebergTable"
-        ? icebergRoute({ page: "overview" })
-      : overview.targetKind === "deltaTable"
-        ? deltaRoute({ page: "overview" })
-      : overview.targetKind === "hudiTable"
-        ? hudiRoute({page:"overview"})
-      : overview.targetKind === "orcFile"
-        ? orcRoute({ page: "overview" })
-        : overview.targetKind === "avroFile"
-          ? avroRoute({ page: "overview" })
-          : overview.targetKind === "csvFile"
-            ? csvRoute({ page: "overview" })
-        : parquetRoute({ page: "overview" }),
-  };
+  return { root: "file", file: overviewFileRoute(overview.targetKind) };
 }
 
 /**
@@ -1014,7 +879,3 @@ function fixedPaneId(
     ? preferredPaneId
     : getLeafPaneIds(workspace.layout)[0];
 }
-
-const OPEN_CANDIDATE_KINDS = Object.freeze(Object.fromEntries(
-  FORMAT_PLUGIN_SOURCE_CATALOG.map(({ formatId, targetKind }) => [formatId, targetKind]),
-)) as Readonly<Record<ManagedBuildFormatId, FileOverview["targetKind"]>>;

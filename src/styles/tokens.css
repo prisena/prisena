@@ -292,16 +292,10 @@
    * fact with nothing checking they agree. The light block declares none of
    * them, because an alias follows the theme on its own.
    *
-   * These aliases cover the eight implemented format modules. Build selection
+   * These aliases cover the implemented format modules. Build selection
    * controls exposure; the default product enables Parquet. */
   --icon-parquet: var(--mark-target-apache-parquet);
-  --icon-orc: var(--mark-target-apache-orc);
-  --icon-avro: var(--mark-target-apache-avro);
-  --icon-csv: var(--mark-target-csv);
-  --icon-paimon: var(--mark-target-apache-paimon);
-  --icon-iceberg: var(--mark-target-apache-iceberg);
-  --icon-hudi: var(--mark-target-apache-hudi);
-  --icon-delta: var(--mark-target-delta-lake);
+  --icon-csv-file: var(--mark-target-csv-file);
 
   /* The Quick Look heat ramp (ADR-0087): one load metric on one scale, low
    * first. Five OKLCH stops converted to sRGB, chroma pulled in where the hue
@@ -614,13 +608,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
  * the SVG itself wins. Surfaces that want the identity colour at higher
  * specificity, like the tab strip, already say so and are unaffected. */
 .workbench-icon--parquet { color: var(--icon-parquet); }
-.workbench-icon--orc { color: var(--icon-orc); }
-.workbench-icon--avro { color: var(--icon-avro); }
-.workbench-icon--csv { color: var(--icon-csv); }
-.workbench-icon--paimon { color: var(--icon-paimon); }
-.workbench-icon--iceberg { color: var(--icon-iceberg); }
-.workbench-icon--delta { color: var(--icon-delta); }
-.workbench-icon--hudi { color: var(--icon-hudi); }
+.workbench-icon--csvFile { color: var(--icon-csv-file); }
 
 .workbench-icon { flex-shrink: 0; }
 svg.workbench-icon { width: 16px; height: 16px; }

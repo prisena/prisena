@@ -35,29 +35,17 @@ export interface FileDataToolPresentationState {
   readonly metadataVisible: boolean;
   readonly metadataColumnsVisible: boolean;
   readonly metadataWidth: number;
-  readonly physicalRowsNoticeDismissed: boolean;
-  readonly logicalRowsNoticeDismissed: boolean;
 }
 
 export type FileDataToolPresentationTransition =
   | { readonly type: "metadata.visibility.set"; readonly visible: boolean }
   | { readonly type: "metadata-columns.visibility.set"; readonly visible: boolean }
-  | { readonly type: "metadata.width.set"; readonly width: number }
-  | {
-      readonly type: "physical-rows-notice.dismissed.set";
-      readonly dismissed: boolean;
-    }
-  | {
-      readonly type: "logical-rows-notice.dismissed.set";
-      readonly dismissed: boolean;
-    };
+  | { readonly type: "metadata.width.set"; readonly width: number };
 
 interface FileDataToolPresentation extends FileDataToolPresentationState {
   readonly setMetadataVisible: (visible: boolean) => void;
   readonly setMetadataColumnsVisible: (visible: boolean) => void;
   readonly resizeMetadata: (width: number) => void;
-  readonly setPhysicalRowsNoticeDismissed: (dismissed: boolean) => void;
-  readonly setLogicalRowsNoticeDismissed: (dismissed: boolean) => void;
 }
 
 const FileDataToolPresentationContext = createContext<
@@ -66,8 +54,8 @@ const FileDataToolPresentationContext = createContext<
 
 /**
  * Pure transition for the ephemeral Preview/Physical render preferences: the
- * metadata rail's geometry, and whether the Physical File Rows explainer has
- * been read. Visibility changes deliberately retain the requested width.
+ * metadata rail's geometry. Visibility changes deliberately retain the
+ * requested width.
  */
 export function transitionFileDataToolPresentation(
   state: FileDataToolPresentationState,
@@ -79,20 +67,14 @@ export function transitionFileDataToolPresentation(
   if (transition.type === "metadata-columns.visibility.set") {
     return { ...state, metadataColumnsVisible: transition.visible };
   }
-  if (transition.type === "physical-rows-notice.dismissed.set") {
-    return { ...state, physicalRowsNoticeDismissed: transition.dismissed };
-  }
-  if (transition.type === "logical-rows-notice.dismissed.set") {
-    return { ...state, logicalRowsNoticeDismissed: transition.dismissed };
-  }
   return { ...state, metadataWidth: transition.width };
 }
 
 /**
  * Owns the application-session render preferences shared by the File-owned
- * Preview and Physical entries Tool Views: the metadata rail's geometry, and
- * whether the physical and logical row explainers have been read. It never owns evidence,
- * route identity, Tool placement, Introspect lifecycle, or persistence.
+ * Preview and Physical entries Tool Views: the metadata rail's geometry. It
+ * never owns evidence, route identity, Tool placement, Introspect lifecycle,
+ * or persistence.
  */
 export function FileDataToolPresentationProvider({
   children,
@@ -103,8 +85,6 @@ export function FileDataToolPresentationProvider({
     metadataVisible: true,
     metadataColumnsVisible: true,
     metadataWidth: DEFAULT_METADATA_WIDTH,
-    physicalRowsNoticeDismissed: false,
-    logicalRowsNoticeDismissed: false,
   });
   const value = useMemo<FileDataToolPresentation>(() => ({
     ...state,
@@ -119,14 +99,6 @@ export function FileDataToolPresentationProvider({
     resizeMetadata: (width) => dispatch({
       type: "metadata.width.set",
       width,
-    }),
-    setPhysicalRowsNoticeDismissed: (dismissed) => dispatch({
-      type: "physical-rows-notice.dismissed.set",
-      dismissed,
-    }),
-    setLogicalRowsNoticeDismissed: (dismissed) => dispatch({
-      type: "logical-rows-notice.dismissed.set",
-      dismissed,
     }),
   }), [state]);
 

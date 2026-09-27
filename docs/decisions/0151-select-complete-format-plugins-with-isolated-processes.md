@@ -1,9 +1,12 @@
 # ADR-0151: Select complete format plugins with isolated processes
 
+> [!WARNING]
+> **Superseded by [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** one process per plugin remains, but per-plugin packages, package verification and receipts are removed in favor of one Worker binary and a build-identity Hello. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted on 2026-09-22 after the owner's design interview;
   implementation begins with the Parquet migration. The target behavior below
   is not a claim about the current runtime or native acceptance.
-- **Implementation plan:** [Parquet plugin refactor](../PARQUET_PLUGIN_REFACTOR.md).
+- **Implementation plan:** [Parquet plugin refactor](../research/PARQUET_PLUGIN_REFACTOR.md).
 - **Tracking:** [Parquet plugin refactor map #400](https://github.com/prisena/prisena/issues/400)
   and [decision and implementation plan #401](https://github.com/prisena/prisena/issues/401).
 - **Refines:** [ADR-0150](0150-assemble-complete-format-frontend-modules-at-build-time.md)'s

@@ -12,6 +12,11 @@ import { createFormatters, type Formatters } from "../format";
 export type MessageKey = keyof typeof en;
 export type Catalog = Record<MessageKey, string>;
 
+/** A message key named by data (a plugin manifest), checked against the catalog. */
+export function isMessageKey(value: string): value is MessageKey {
+  return Object.hasOwn(en, value);
+}
+
 const catalogs = { en } satisfies Record<string, Catalog>;
 export type Locale = keyof typeof catalogs;
 type MessageParams = Record<string, string | number>;

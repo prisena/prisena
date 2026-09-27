@@ -1,6 +1,9 @@
 # ADR-0082: Add Iceberg, Delta, and Hudi as static Table Format Targets
 
 > [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the Iceberg, Delta Lake and Hudi table-format integrations left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
+> [!WARNING]
 > **Static top-level composition partially superseded by
 > [ADR-0144](0144-build-one-default-format-worker-with-the-application.md).**
 > Preserve Iceberg/Delta/Hudi as distinct sibling target kinds with their exact

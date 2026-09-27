@@ -1,5 +1,8 @@
 # ADR-0084: Temporarily adopt an exact unreleased Iceberg Rust DF54 revision
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the exact unreleased Iceberg Rust revision and `prisena-iceberg` left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-08-30; local provider wiring and the format-owned
   remote leaf seam are implemented, while core remote composition, broader
   acceptance, and replacement remain required

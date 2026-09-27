@@ -53,9 +53,8 @@ pub const MIN_PROCESS_RETAINED_MIB: u64 = worker_contract::MIN_PROCESS_RETAINED_
 pub const MAX_PROCESS_RETAINED_MIB: u64 = worker_contract::MAX_PROCESS_RETAINED_MIB;
 const MIN_PROCESS_SESSIONS: u32 = worker_contract::MIN_PROCESS_SESSIONS as u32;
 const MAX_PROCESS_SESSIONS: u32 = worker_contract::MAX_PROCESS_SESSIONS as u32;
-// The Paimon history capture deadline (15s) must fit inside the Open deadline
-// alongside its final-validation reserve (10s), so anything under 25s is a
-// value the policy refuses.
+// The 25 s floor is the admitted range of the persisted settings document; it
+// is kept unchanged so existing documents keep their meaning.
 pub const MIN_OPEN_DEADLINE_SECONDS: u64 = worker_contract::MIN_OPEN_DEADLINE_SECONDS;
 pub const MAX_OPEN_DEADLINE_SECONDS: u64 = worker_contract::MAX_OPEN_DEADLINE_SECONDS;
 // A window under ten rows pages more than it shows, and the ceiling is the one
@@ -76,6 +75,10 @@ pub enum SettingsDomain {
 }
 
 pub const DEFAULT_PARQUET_PLUGIN_ID: &str = "parquet";
+/// The one format whose whole-plugin default the schema-V5 Settings Document
+/// stores (`pluginDefaults.parquet`). Every other format uses its only
+/// compiled plugin; generalizing the stored key needs a Settings schema bump.
+pub const PLUGIN_DEFAULT_FORMAT_ID: &str = "parquet";
 
 /// One whole-plugin choice for new operations; no per-capability mixing.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -90,11 +93,17 @@ impl PluginDefaultsSection {
         self.parquet.as_deref().unwrap_or(DEFAULT_PARQUET_PLUGIN_ID)
     }
 
+    /// The effective whole-plugin default for `format_id`, when the document
+    /// stores one for that format.
+    pub fn effective_for(&self, format_id: &str) -> Option<&str> {
+        (format_id == PLUGIN_DEFAULT_FORMAT_ID).then(|| self.effective_parquet())
+    }
+
     pub fn validate(&self) -> Result<(), PreferenceValidationError> {
         if self
             .parquet
             .as_deref()
-            .is_some_and(|id| !prisena_format_plugin_host::plugin_source::valid_plugin_id(id))
+            .is_some_and(|id| !prisena_format_plugin_host::contract::valid_plugin_id(id))
         {
             return Err(PreferenceValidationError::OutOfRange {
                 field: "pluginDefaults.parquet",

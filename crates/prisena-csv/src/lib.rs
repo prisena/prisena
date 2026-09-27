@@ -1,5 +1,14 @@
 //! The single fixed `csv-standard-v1` interpretation contract.
+//!
+//! The contract fixes UTF-8 with at most one leading BOM, double-quote
+//! quoting with a doubled-quote escape, a required unique non-empty Header,
+//! no comments, strict record width and one external CRLF-or-LF style. The
+//! delimiter is the one dialect fact it detects ([`detect_csv_dialect`]) from
+//! a bounded prefix among comma, tab, semicolon and pipe; comma when none of
+//! them is consistent. [`infer`] classifies each column's values for a typed
+//! query schema without changing the validated interpretation.
 
+pub mod infer;
 pub mod quick_look;
 
 use std::collections::BTreeSet;
@@ -14,6 +23,106 @@ use prisena_model::{CommandResult, CsvOpenBudget};
 use serde::Serialize;
 
 pub const CSV_CONTRACT_ID: &str = "csv-standard-v1";
+
+/// Delimiters the contract detects, in tie-breaking order.
+pub const DELIMITER_CANDIDATES: [u8; 4] = [b',', b'\t', b';', b'|'];
+/// Bytes of the source prefix the delimiter is detected from.
+pub const DIALECT_SAMPLE_BYTES: usize = 64 * 1024;
+/// Records of that prefix the delimiter is detected from.
+pub const DIALECT_SAMPLE_RECORDS: usize = 32;
+
+/// The one dialect fact `csv-standard-v1` detects: its field delimiter.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CsvDialect {
+    pub delimiter: u8,
+}
+
+impl CsvDialect {
+    pub const COMMA: Self = Self { delimiter: b',' };
+
+    /// The delimiter as the contract records it (the character itself).
+    pub fn delimiter_text(self) -> &'static str {
+        match self.delimiter {
+            b'\t' => "\t",
+            b';' => ";",
+            b'|' => "|",
+            _ => ",",
+        }
+    }
+
+    /// The delimiter's name, for a reader.
+    pub fn delimiter_name(self) -> &'static str {
+        match self.delimiter {
+            b'\t' => "tab",
+            b';' => "semicolon",
+            b'|' => "pipe",
+            _ => "comma",
+        }
+    }
+}
+
+/// Detect the delimiter from at most [`DIALECT_SAMPLE_BYTES`] and
+/// [`DIALECT_SAMPLE_RECORDS`] of the source (after any BOM).
+///
+/// A candidate qualifies when every sampled record has the same width and
+/// that width is at least two; the widest qualifying candidate wins, ties go
+/// to `preferred` (a `.tsv` source prefers tab) and then to candidate order.
+/// When nothing qualifies — a one-column source, say — the delimiter is comma.
+/// A record cut by the prefix bound is not sampled.
+pub fn detect_csv_dialect(prefix: &[u8], preferred: Option<u8>) -> CsvDialect {
+    let truncated = prefix.len() > DIALECT_SAMPLE_BYTES;
+    let sample = &prefix[..prefix.len().min(DIALECT_SAMPLE_BYTES)];
+    let mut best: Option<(usize, bool, usize, u8)> = None;
+    for (order, &delimiter) in DELIMITER_CANDIDATES.iter().enumerate() {
+        let Some(width) = consistent_width(sample, delimiter, truncated) else {
+            continue;
+        };
+        // Wider first, then the preferred delimiter, then candidate order.
+        let rank = (
+            width,
+            preferred == Some(delimiter),
+            usize::MAX - order,
+            delimiter,
+        );
+        if best.is_none_or(|current| rank > current) {
+            best = Some(rank);
+        }
+    }
+    best.map_or(CsvDialect::COMMA, |(_, _, _, delimiter)| CsvDialect {
+        delimiter,
+    })
+}
+
+/// The Header record of a source body (after any BOM) in `dialect`, or
+/// `None` when it cannot be read; the validating scan reports why.
+pub fn read_header(body: &[u8], dialect: CsvDialect) -> Option<Vec<String>> {
+    csv::ReaderBuilder::new()
+        .has_headers(true)
+        .delimiter(dialect.delimiter)
+        .from_reader(body)
+        .headers()
+        .ok()
+        .map(|header| header.iter().map(str::to_owned).collect())
+}
+
+fn consistent_width(sample: &[u8], delimiter: u8, truncated: bool) -> Option<usize> {
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(delimiter)
+        .from_reader(sample);
+    let mut widths = Vec::new();
+    for record in reader.byte_records().take(DIALECT_SAMPLE_RECORDS + 1) {
+        widths.push(record.ok()?.len());
+    }
+    // The last record of a cut prefix may itself be cut; the bound itself
+    // may also have admitted one record past the sample.
+    if truncated || widths.len() > DIALECT_SAMPLE_RECORDS {
+        widths.pop();
+    }
+    let first = *widths.first()?;
+    (first >= 2 && widths.iter().all(|width| *width == first)).then_some(first)
+}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,10 +243,26 @@ pub fn inspect_csv_reader<R: Read>(
     bom: &'static str,
     policy: &CsvOpenBudget,
 ) -> CommandResult<StagedCsvOpen> {
+    inspect_csv_reader_with(reader, source_bytes, bom, policy, CsvDialect::COMMA, |_| {
+        Ok(())
+    })
+}
+
+/// Validate one already-positioned reader with a detected dialect, handing
+/// every validated data record to `visit` in source order. A visitor error
+/// ends the scan with that error.
+pub fn inspect_csv_reader_with<R: Read>(
+    reader: R,
+    source_bytes: u64,
+    bom: &'static str,
+    policy: &CsvOpenBudget,
+    dialect: CsvDialect,
+    visit: impl FnMut(&csv::StringRecord) -> CommandResult<()>,
+) -> CommandResult<StagedCsvOpen> {
     if source_bytes > policy.source_bytes {
         return Err("CSV source exceeds csv-standard-v1 Open byte policy".to_owned());
     }
-    scan_csv_reader(reader, source_bytes, bom, policy)
+    scan_csv_reader(reader, source_bytes, bom, policy, dialect, visit)
 }
 
 trait CursorPosition: Sized {
@@ -195,11 +320,14 @@ fn scan_csv_reader<R: Read>(
     source_bytes: u64,
     bom: &'static str,
     policy: &CsvOpenBudget,
+    dialect: CsvDialect,
+    mut visit: impl FnMut(&csv::StringRecord) -> CommandResult<()>,
 ) -> CommandResult<StagedCsvOpen> {
     let validating = RecordEndingReader::new(reader);
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(true)
         .flexible(false)
+        .delimiter(dialect.delimiter)
         .from_reader(validating);
     let headers = reader
         .headers()
@@ -230,6 +358,7 @@ fn scan_csv_reader<R: Read>(
         {
             return Err("CSV field exceeds Open byte policy".to_owned());
         }
+        visit(&record)?;
     }
     let record_ending = reader.into_inner().finish()?;
     let schema = Arc::new(Schema::new(
@@ -247,7 +376,7 @@ fn scan_csv_reader<R: Read>(
         contract: CsvReadContract {
             contract_id: CSV_CONTRACT_ID,
             encoding: "UTF-8",
-            delimiter: ",",
+            delimiter: dialect.delimiter_text(),
             quote: "double quote",
             escape: "doubled quote",
             header: "required",
@@ -463,6 +592,83 @@ impl Iterator for CsvBatchReader {
 mod tests {
     use super::*;
     use prisena_capture::CaptureLimits;
+
+    fn policy() -> CsvOpenBudget {
+        CsvOpenBudget {
+            subject_retained_bytes: 1024 * 1024,
+            source_bytes: 1024 * 1024,
+            header_fields: 100,
+            records: 100,
+            field_bytes: 1024,
+        }
+    }
+
+    #[test]
+    fn the_delimiter_is_detected_from_a_bounded_prefix() {
+        let detect = |text: &str| detect_csv_dialect(text.as_bytes(), None).delimiter;
+        assert_eq!(detect("id,name\n1,Ada\n"), b',');
+        assert_eq!(detect("id\tname\n1\tAda\n"), b'\t');
+        assert_eq!(detect("id;name;note\n1;Ada;x\n"), b';');
+        assert_eq!(detect("id|name\n1|Ada\n"), b'|');
+        // Commas inside quoted fields do not make a comma source wider.
+        assert_eq!(detect("a\tb\n\"1,2\"\t3\n"), b'\t');
+        // One column, or no consistent candidate, reads as comma.
+        assert_eq!(detect("only\n1\n2\n"), b',');
+        assert_eq!(detect("a,b\n1,2,3\n"), b',');
+        // A tie between equally wide candidates goes to the preferred one.
+        let tie = b"a\tb,c\n1\t2,3\n";
+        assert_eq!(detect_csv_dialect(tie, None).delimiter, b',');
+        assert_eq!(detect_csv_dialect(tie, Some(b'\t')).delimiter, b'\t');
+        // Only the prefix is read; a record cut by the bound is not sampled.
+        let mut long = String::from("x\ty\n");
+        while long.len() <= DIALECT_SAMPLE_BYTES {
+            long.push_str("1\t2\n");
+        }
+        long.push_str("3,4,5,6");
+        assert_eq!(detect(&long), b'\t');
+        assert_eq!(CsvDialect { delimiter: b'\t' }.delimiter_name(), "tab");
+    }
+
+    #[test]
+    fn a_detected_dialect_validates_and_visits_every_record() {
+        let bytes = b"id;name\n1;Ada\n2;\"semi;colon\"\n".to_vec();
+        let dialect = detect_csv_dialect(&bytes, None);
+        let mut seen = Vec::new();
+        let staged = inspect_csv_reader_with(
+            std::io::Cursor::new(bytes.clone()),
+            bytes.len() as u64,
+            "absent",
+            &policy(),
+            dialect,
+            |record| {
+                seen.push(record.get(1).unwrap_or_default().to_owned());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(staged.subject.overview().column_count, 2);
+        assert_eq!(staged.subject.overview().contract.delimiter, ";");
+        assert_eq!(seen, ["Ada", "semi;colon"]);
+        assert_eq!(read_header(&bytes, dialect).unwrap(), ["id", "name"]);
+        let refused = inspect_csv_reader_with(
+            std::io::Cursor::new(bytes.clone()),
+            bytes.len() as u64,
+            "absent",
+            &policy(),
+            dialect,
+            |_| Err("stop".to_owned()),
+        );
+        assert_eq!(refused.err().as_deref(), Some("stop"));
+        // The comma entry point keeps the contract's historical default.
+        let comma = inspect_csv_reader(
+            std::io::Cursor::new(b"a,b\n1,2\n".to_vec()),
+            8,
+            "absent",
+            &policy(),
+        )
+        .unwrap();
+        assert_eq!(comma.subject.overview().contract.delimiter, ",");
+    }
 
     #[tokio::test]
     async fn standard_v1_preserves_empty_strings_and_quoted_newlines() {

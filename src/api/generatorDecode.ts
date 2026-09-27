@@ -1,5 +1,5 @@
 import type { GeneratedOutput, GenerationDirectory, GenerationFailure, GenerationRequest, GenerationSnapshot } from "../types";
-import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, GENERATION_TARGET_KINDS, isValidGenerationDirectoryName } from "../generator/generationModel";
+import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationTargetKind, isValidGenerationDirectoryName } from "../generator/generationModel";
 import { decodeGenerationFormatOptions } from "./generatorOptionsDecode";
 
 const phases = ["preparing", "generating", "finalizing", "completed", "canceling", "canceled", "failed"] as const;
@@ -85,8 +85,9 @@ export function decodeGenerationSnapshot(value: unknown): GenerationSnapshot | n
     const item = object(value, ["outputId", "table", "format", "rowCount", "bytes", "displayPath", "targetKind"], "generated output");
     const table = member(item.table, tables, "output table");
     const format = member(item.format, formats, "output format");
-    if (item.targetKind !== GENERATION_TARGET_KINDS[format]) throw new Error("Generated output kind disagrees with format");
-    return { outputId: text(item.outputId, "output ID", 256), table, format, rowCount: integer(item.rowCount, "output rows"), bytes: integer(item.bytes, "output bytes"), displayPath: text(item.displayPath, "output path"), targetKind: GENERATION_TARGET_KINDS[format] };
+    const targetKind = generationTargetKind(format);
+    if (targetKind === undefined || item.targetKind !== targetKind) throw new Error("Generated output kind disagrees with format");
+    return { outputId: text(item.outputId, "output ID", 256), table, format, rowCount: integer(item.rowCount, "output rows"), bytes: integer(item.bytes, "output bytes"), displayPath: text(item.displayPath, "output path"), targetKind };
   });
   if (new Set(outputs.map((item) => item.outputId)).size !== outputs.length
     || new Set(outputs.map((item) => `${item.table}/${item.format}`)).size !== outputs.length) throw new Error("Duplicate generated outputs");

@@ -34,6 +34,9 @@ interface TauriConfig {
 const config = await Bun.file(
   new URL("../src-tauri/tauri.conf.json", import.meta.url),
 ).json() as TauriConfig;
+const bundleOverlay = await Bun.file(
+  new URL("../src-tauri/tauri.bundle.conf.json", import.meta.url),
+).json() as TauriConfig;
 const capability = await Bun.file(
   new URL("../src-tauri/capabilities/default.json", import.meta.url),
 ).json() as { windows?: string[]; permissions?: string[] };
@@ -93,25 +96,35 @@ describe("macOS window chrome", () => {
     expect(editorCapability.permissions).not.toContain("dialog:allow-open");
   });
 
-  test("leaves bundling to the Application Build Plan rather than the Tauri bundler", () => {
-    // The fixed Application Build Plan assembles Prisena.app from the host
-    // binary and the staged Worker package; the Tauri bundler is inactive so
-    // no second delivery can diverge from the receipts it writes.
+  test("bundles Prisena.app with the Tauri bundler and keeps the sidecar in the build-only overlay", () => {
+    // ADR-0155: the Tauri CLI assembles Prisena.app. The Worker sidecar and the
+    // Assets.car resource live in src-tauri/tauri.bundle.conf.json, which only
+    // `bun run app:build` passes, so `cargo check`/`cargo test` never require a
+    // staged sidecar binary.
     expect(config.identifier).toBe("app.prisena.desktop");
-    expect(config.bundle?.active).toBe(false);
+    expect(config.bundle?.active).toBe(true);
+    expect(config.bundle?.targets).toEqual(["app"]);
     expect(config.bundle?.resources).toBeUndefined();
     expect(config.bundle?.externalBin).toBeUndefined();
     expect(config.bundle?.macOS?.minimumSystemVersion).toBe("26.0");
     expect(config.bundle?.macOS?.infoPlist).toBe("Info.plist");
+    expect(bundleOverlay.bundle?.externalBin).toEqual(["binaries/prisena-default-worker"]);
+    expect(bundleOverlay.bundle?.resources).toEqual({ "icons/Assets.car": "Assets.car" });
   });
   test("embeds the current app icon without falling back to legacy icon files", () => {
     // Tauri codegen reads this even with bundling disabled: macOS development
     // uses the ICNS, while its default window icon requires a PNG.
     expect(config.bundle?.icon).toEqual(["icons/AppIcon.icns", "icons/AppIcon.png"]);
   });
-  test("runs no build hooks of its own: prepare, dev and build are the Application Build Plan's", () => {
-    expect(config.build?.beforeDevCommand).toBeUndefined();
-    expect(config.build?.beforeBuildCommand).toBeUndefined();
+  test("builds the Worker binary before the dev server and before the frontend bundle", () => {
+    // Host and Worker come from one Cargo workspace; the hooks only make sure the
+    // Worker binary exists beside the host executable (ADR-0155, docs/BUILD.md).
+    expect(config.build?.beforeDevCommand).toBe(
+      "bun run scripts/build-worker.ts && bun run dev:browser",
+    );
+    expect(config.build?.beforeBuildCommand).toBe(
+      "bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build",
+    );
     expect(config.build?.beforeBundleCommand).toBeUndefined();
     expect(config.build?.devUrl).toBe("http://localhost:1420");
     expect(config.build?.frontendDist).toBe("../dist");

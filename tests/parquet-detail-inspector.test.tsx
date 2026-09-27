@@ -10,7 +10,7 @@ import {
   parquetPageDetailIdentity,
 } from "../src/components/parquet/ParquetDetailInspector";
 import { ByteSampleView } from "../src/components/parquet/ByteSampleView";
-import { ParquetPageTable } from "../src/components/parquet/ParquetPageViews";
+import { PageRowRange } from "../src/components/parquet/ParquetPageViews";
 import { I18nProvider } from "../src/i18n";
 import {
   makeMockColumnChunks,
@@ -220,7 +220,6 @@ describe("ParquetDetailInspector", () => {
     expect(markup).toContain("panel__semantic-label--metadata");
     expect(markup).toContain("Source Revision");
     expect(markup).toContain("Parquet footer");
-    expect(markup).not.toContain("Manifest object");
     expect(markup).not.toContain("Object #0");
     expect(evidencePath(markup)).not.toContain("<button");
   });
@@ -340,40 +339,6 @@ describe("ParquetDetailInspector", () => {
     }, page, "session")).toBeNull();
   });
 
-  test("treats the same physical ordinal in two Paimon data files as different Page Detail subjects", () => {
-    const page = makeMockParquetPages(0, 6)[1];
-    const subjectA = "file:walk-file-a";
-    const subjectB = "file:walk-file-b";
-    const ownerKey = "file-tab-a";
-    const pageA = `${ownerKey}:${subjectA}:${page.rowGroup}:${page.column}:${page.ordinal}`;
-    const pageB = `${ownerKey}:${subjectB}:${page.rowGroup}:${page.column}:${page.ordinal}`;
-    const retainedA = {
-      requestId: "page-detail-a",
-      subjectKey: subjectA,
-      rowGroup: page.rowGroup,
-      column: page.column,
-      page: page.ordinal,
-      data: null,
-      loading: true,
-      error: null,
-    };
-
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <ParquetPageDetails
-          ownerKey={ownerKey}
-          subjectKey={subjectB}
-          page={page}
-          columnPath={chunks[6].path}
-          embedded
-        />
-      </I18nProvider>,
-    );
-
-    expect(markup).toContain(`data-page-identity="${pageB}"`);
-    expect(matchingParquetPageDetailState(retainedA, page, subjectB)).toBeNull();
-  });
-
   test("keeps equal standalone Page coordinates local to their owning File Tab", () => {
     const page = makeMockParquetPages(0, 6)[1];
 
@@ -388,18 +353,7 @@ describe("ParquetDetailInspector", () => {
       firstRowIndex: 100,
       rowCount: 0,
     };
-    const ui: InspectorUiState = {
-      quickLookExpanded: [],
-      quickLookHover: null,
-      quickLookRowFilter: {},
-      activeSection: "columns",
-      selectedRowGroup: 0,
-      selectedColumn: chunks[6],
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    };
+    // The Page Detail header and the Pages collection's row-range cell.
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <ParquetPageDetails
@@ -409,20 +363,7 @@ describe("ParquetDetailInspector", () => {
           columnPath={chunks[6].path}
           embedded
         />
-        <ParquetPageTable
-          page={{
-            status: "available",
-            rowGroup: 0,
-            column: 6,
-            offset: 0,
-            limit: 100,
-            total: 1,
-            items: [page],
-            warnings: [],
-          }}
-          ui={ui}
-          actions={actions}
-        />
+        <PageRowRange page={page} />
       </I18nProvider>,
     );
 

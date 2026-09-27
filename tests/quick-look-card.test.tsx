@@ -205,9 +205,8 @@ const skewed = absent({
  *
  * The `all` bounds are 2,048 rows and 32,768 cells, which is what "large" means
  * for a picture the retained arena could actually hand over — and Parquet's
- * 2,048 Row Groups reach it more often than any other format's axis does, which
- * is why the virtual window is the shared picture's and no longer Paimon's
- * (Phase 13).
+ * 2,048 Row Groups reach it, which is why the virtual window belongs to the
+ * shared picture (Phase 13).
  */
 function tall(count: number): QuickLookAccount {
   return absent({
@@ -962,33 +961,30 @@ describe("the Quick Look card", () => {
     expect(reason).toBe("none");
   });
 
-  test("says when a column axis is a reading rather than a layer the source wrote", async () => {
-    const picked = await inspectorApi.pickPaimonTable("open-request-quick-look-card");
-    const overview = picked.file;
-    if (!overview || overview.targetKind !== "paimonTable") {
-      throw new Error("the browser preview should open a Paimon table");
-    }
-    const paimon = await inspectorApi.getQuickLookAccount(overview.sessionId, TARGET);
-
-    const native = render({ folded: state(paimon) });
-    // Paimon's buckets are a layer Paimon wrote, so nothing is claimed here.
-    expect(paimon.columnsNative).toBe(true);
+  test("says when a column axis is a reading rather than a layer the source wrote", () => {
+    const native = render({ folded: state(target) });
+    // Parquet's Columns are a layer the file wrote, so nothing is claimed here.
+    expect(target.columnsNative).toBe(true);
     expect(native).not.toContain("is-classified");
-    expect(quickLookInfoParagraphs(paimon, "bytes", "4x", t, formats)
+    expect(quickLookInfoParagraphs(target, "bytes", "4x", t, formats)
       .join(" ")).not.toContain("not a layer the source wrote");
-    // A Bucket coordinate holds its data files, so the cell is named as their sum.
-    expect(quickLookInfoParagraphs(paimon, "bytes", "4x", t, formats)[0])
-      .toContain("each cell sums its data files");
+
     // A zero-load crossing is a gap in the matrix, never the ramp's first step.
-    expect(native).toContain('class="quick-look-cell is-empty"');
+    const [first, ...rest] = target.cells;
+    if (!first) throw new Error("the Parquet target draws cells");
+    const gapped = {
+      ...target,
+      cells: [{ ...first, load: { bytes: 0, records: null, deleteRecords: null, leaves: 0 } }, ...rest],
+    };
+    expect(render({ folded: state(gapped) })).toMatch(/class="quick-look-cell is-empty[ "]/);
 
     // The sentence moved behind the ⓘ (Phase 11), and the picture keeps its own
     // mark on the heads so a reader can still tell an address from a reading
     // without opening anything.
-    const reading = { ...paimon, columnsNative: false };
+    const reading = { ...target, columnsNative: false };
     expect(render({ folded: state(reading) })).toContain("quick-look-head is-classified");
     expect(quickLookInfoParagraphs(reading, "bytes", "4x", t, formats)).toContain(
-      "Buckets is a reading of the data files in this account, not a layer the source wrote.",
+      "Columns is a reading of the pages in this account, not a layer the source wrote.",
     );
   });
 });

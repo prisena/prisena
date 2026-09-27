@@ -1,8 +1,8 @@
 //! The one adapter from Opening & Resources settings to the Open budget policy.
 //!
 //! Only the four cross-format limits the settings surface exposes are
-//! overlaid; every per-format Parquet and Paimon cap, and every parser-safety
-//! rule, stays fixed implementation policy. Replacing the policy affects later
+//! overlaid; every per-format Parquet cap, and every parser-safety rule, stays
+//! fixed implementation policy. Replacing the policy affects later
 //! Open Attempts only, which is what makes these settings `nextOpen`.
 
 use crate::application_preferences::EffectiveOpenBudget;
@@ -86,8 +86,6 @@ mod tests {
         let shipped = OpenBudgetPolicy::default();
 
         assert_eq!(policy.parquet, shipped.parquet);
-        assert_eq!(policy.paimon, shipped.paimon);
-        assert_eq!(policy.delta, shipped.delta);
         assert_eq!(
             policy.common.witnessed_subjects,
             shipped.common.witnessed_subjects

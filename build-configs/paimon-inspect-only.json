@@ -1,6 +1,0 @@
-{
-  "schemaVersion": "prisena-build-selection-v1",
-  "formats": ["paimon"],
-  "query": false,
-  "generate": []
-}

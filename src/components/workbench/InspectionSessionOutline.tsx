@@ -6,7 +6,6 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON } from "../../buildSelection";
 import {
   bundledFormatFrontendModule,
   useFormatCapabilities,
@@ -19,7 +18,6 @@ import type {
   InspectionSessionBinding,
 } from "../../types";
 import {
-  addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
 } from "../../workbench/inspectionRoute";
@@ -31,14 +29,6 @@ import {
   toggleInspectionOutlineDisclosure,
   type InspectionOutlineDisclosureState,
 } from "../../workbench/outlineDisclosureState";
-import {
-  orcQuickLookOutlineIds,
-  orcQuickLookSubject,
-} from "../orc/quickLookOrc";
-import {
-  paimonQuickLookOutlineIds,
-  paimonQuickLookSubject,
-} from "../paimon/quickLookPaimon";
 import {
   parquetQuickLookOutlineIds,
   parquetQuickLookSubject,
@@ -75,8 +65,6 @@ type InspectionOutlineTone =
   | "row-group"
   | "column-chunk"
   | "page"
-  | "manifest"
-  | "data-file"
   | "query"
   | "run"
   | "plan"
@@ -93,8 +81,6 @@ const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
 const visualByLevel: Record<InspectionOutlineLevel, InspectionOutlineVisual> = {
   schema: { icon: "schema", tone: "schema" },
-  manifest: { icon: "manifest", tone: "manifest" },
-  "data-file": { icon: "dataFile", tone: "data-file" },
   "row-group": { icon: "rowGroup", tone: "row-group" },
   "column-chunk": { icon: "columnChunk", tone: "column-chunk" },
   page: { icon: "page", tone: "page" },
@@ -109,12 +95,6 @@ export function inspectionOutlineRowVisual(
   row: InspectionOutlineRow,
 ): InspectionOutlineVisual {
   if (row.placeholder) return { icon: "range", tone: "range" };
-  if (row.activation?.kind === "manifest") {
-    return { icon: "manifest", tone: "manifest" };
-  }
-  if (row.activation?.kind === "dataFile") {
-    return { icon: "dataFile", tone: "data-file" };
-  }
   const route = row.route;
   if (route?.root === "query") return { icon: "query", tone: "query" };
   // Evidence mark, file tone: this leaf is about the target the Outline's
@@ -127,107 +107,22 @@ export function inspectionOutlineRowVisual(
     return { icon: "run", tone: "run" };
   }
   if (route?.root === "file") {
-    const target = route.file;
-    if (target.kind === "parquetFile") {
-      if (target.page.page === "plugin") return { icon: "evidence", tone: "file" };
-      return parquetOutlineVisual(target.page.page);
-    }
-    if (target.kind === "icebergTable") {
-      const page = target.page;
-      if (page.page === "schema") return { icon: "schema", tone: "schema" };
-      if (page.page === "file-identities" || page.page === "file-identity") {
-        return { icon: "dataFile", tone: "data-file" };
-      }
-      if (
-        page.page === "manifest-occurrences"
-        || page.page === "manifest-artifacts"
-        || page.page === "manifest-occurrence"
-        || page.page === "manifest"
-        || page.page === "manifest-entry"
-      ) return { icon: "manifest", tone: "manifest" };
-      if (page.page === "bound-snapshot") return { icon: "snapshot", tone: "manifest" };
-      return { icon: "iceberg", tone: "file" };
-    }
-    if (target.kind === "deltaTable") {
-      const page = target.page.page;
-      if (page === "active-files" || page === "active-file" || page === "cdf-file" || page === "partition-values" || page === "statistics" || page === "deletion-vector") return { icon: "dataFile", tone: "data-file" };
-      if (page === "metadata") return { icon: "schema", tone: "schema" };
-      return { icon: page === "bound-version" ? "snapshot" : "delta", tone: page === "bound-version" ? "manifest" : "file" };
-    }
-    if(target.kind==="hudiTable")return{icon:target.page.page.includes("base-file")?"dataFile":"hudi",tone:target.page.page.includes("base-file")?"data-file":"file"};
-    const page = target.page;
-    if (page.page === "snapshot") return { icon: "snapshot", tone: "manifest" };
-    if (page.page === "schema") return { icon: "schema", tone: "schema" };
-    if (page.page === "current-revision") return { icon: "boundRevision", tone: "file" };
-    // The Account collections under Current state. Each names a different kind
-    // of thing the Revision holds, and before ADR-0111 they all fell through to
-    // the Target Icon below, so a Paimon Outline drew one repeated mark.
-    if (page.page === "data-files") return { icon: "fileMembership", tone: "data-file" };
-    if (page.page === "layout") {
-      return page.bucketReference
-        ? { icon: "bucket", tone: "data-file" }
-        : { icon: "partition", tone: "data-file" };
-    }
-    if (page.page === "changelog") return { icon: "changelog", tone: "manifest" };
-    if (page.page === "index") return { icon: "tableIndex", tone: "manifest" };
-    if (page.page === "deletion-vector") return { icon: "deletionVector", tone: "manifest" };
-    // A manifest Route addresses one occurrence; the Manifest List that groups
-    // them carries no Route and is placed by node id below.
-    if (page.page === "manifests") return { icon: "manifestOccurrence", tone: "manifest" };
-    if (page.page === "manifest") {
-      return page.manifestOccurrenceReference
-        ? { icon: "manifestOccurrence", tone: "manifest" }
-        : { icon: "manifestList", tone: "manifest" };
-    }
-    if (page.page === "manifest-entry") return { icon: "manifestEntry", tone: "manifest" };
-    if (page.page === "data-file") {
-      if (page.physical?.kind === "orcFile") {
-        return page.physical.page.page === "schema"
-          ? { icon: "schema", tone: "schema" }
-          : { icon: "dataFile", tone: "data-file" };
-      }
-      if (page.physical?.kind === "avroFile") {
-        return page.physical.page.page === "schema"
-          ? { icon: "schema", tone: "schema" }
-          : { icon: "dataFile", tone: "data-file" };
-      }
-      return page.within
-        ? parquetOutlineVisual(page.within.page)
-        : { icon: "dataFile", tone: "data-file" };
-    }
-    // The Session's own target kind, not Paimon. This branch is reached by every
-    // File Route the cases above do not name, so a standalone ORC, Avro or CSV
-    // route was drawn with the Paimon glyph. `targetKindIcon` is exhaustive over
-    // the union, which is why the same bug in the breadcrumb stayed fixed.
-    return { icon: targetKindIcon[session.data.targetKind], tone: "file" };
+    const page = route.file.page;
+    if (page.page === "plugin") return { icon: "evidence", tone: "file" };
+    // An Inspection Document page; its landing page is the overview row.
+    if (page.page === "document") return { icon: "page", tone: "page" };
+    // The overview row is the target itself and draws its own manifest emblem.
+    if (page.page === "overview") return { icon: targetKindIcon(route.file.kind), tone: "file" };
+    return parquetOutlineVisual(page.page);
   }
 
   if (row.level) return visualByLevel[row.level];
-  const grouping = groupingOutlineVisual(row.id);
-  if (grouping) return grouping;
-  return { icon: targetKindIcon[session.data.targetKind], tone: "file" };
+  return { icon: targetKindIcon(session.data.targetKind), tone: "file" };
 }
 
-/**
- * The Outline rows that carry no Route.
- *
- * A Structure View and a Manifest List group their children without addressing
- * anything, so `route` is null and the branches above cannot see them. They are
- * still distinct concepts, and ADR-0111 gives each one its own mark rather than
- * letting the Target Icon stand for all of them; the id is the only thing the
- * row carries, so it is what places them.
- */
-function groupingOutlineVisual(id: string): InspectionOutlineVisual | null {
-  if (id === "current-state") return { icon: "currentState", tone: "file" };
-  if (id === "metadata-lineage") return { icon: "metadataLineage", tone: "manifest" };
-  if (id.startsWith("manifest-list:")) return { icon: "manifestList", tone: "manifest" };
-  if (id.startsWith("manifest-artifact-view:")) return { icon: "manifest", tone: "manifest" };
-  return null;
-}
-
+/** Parquet page structure until the Inspection Document replaces it (ADR-0155 P5). */
 function parquetOutlineVisual(
   page:
-    | "overview"
     | "schema"
     | "schema-field"
     | "row-groups"
@@ -245,75 +140,24 @@ function parquetOutlineVisual(
   if (page === "column-chunk") {
     return { icon: "columnChunk", tone: "column-chunk" };
   }
-  if (page === "page" || page === "page-stored-payload") {
-    return { icon: "page", tone: "page" };
-  }
-  return { icon: "parquet", tone: "file" };
+  return { icon: "page", tone: "page" };
 }
 
-/**
- * Adapts an Outline address to the existing typed Session actions. Manifest
- * and data-file activation cannot be reduced to a generic Route mutation:
- * those actions also bind the corresponding bounded evidence window.
- */
-export function activateInspectionOutlineRow(
-  session: InspectionSessionBinding,
-  row: InspectionOutlineRow,
-  onNavigate: (route: InspectionRoute) => void,
-): void | Promise<void> {
-  const activation = row.activation;
-  if (!activation || session.actions.targetKind !== "paimonTable") {
-    if (row.route) onNavigate(row.route);
-    return;
-  }
-  const currentPage = session.route.root === "file"
-    && session.route.file.kind === "paimonTable"
-    ? session.route.file.page
-    : null;
-  if (activation.kind === "manifest") {
-    if (
-      currentPage
-      && (currentPage.page === "manifest" || currentPage.page === "data-file")
-      && currentPage.manifest === activation.manifest
-    ) {
-      if (row.route) onNavigate(row.route);
-      return;
-    }
-    return session.actions.selectManifest(activation.manifest);
-  }
-  if (
-    currentPage?.page === "data-file"
-    && currentPage.manifest === activation.manifest
-    && currentPage.entry === activation.entry
-  ) {
-    if (row.route) onNavigate(row.route);
-    return;
-  }
-  const entry = session.data.targetKind === "paimonTable"
-    ? session.data.manifestEntries[activation.manifest]?.items.find(
-        (candidate) => candidate.ordinal === activation.entry,
-      )
-    : undefined;
-  if (entry) {
-    return session.actions.selectDataFile(activation.manifest, entry);
-  }
-  // A current Route can remain addressable after its bounded entry page has
-  // moved. Preserve that exact typed Route, but never fabricate an entry to
-  // drive `selectDataFile`.
-  if (row.route) onNavigate(row.route);
-}
-
+/** Enter activates a row's Route; a row without one addresses nothing. */
 export function activateInspectionOutlineRowFromKey(
   key: string,
-  session: InspectionSessionBinding,
   row: InspectionOutlineRow,
   onNavigate: (route: InspectionRoute) => void,
 ): boolean {
-  if (key !== "Enter" || (!row.route && !row.activation)) return false;
-  void activateInspectionOutlineRow(session, row, onNavigate);
+  if (key !== "Enter" || !row.route) return false;
+  onNavigate(row.route);
   return true;
 }
 
+/**
+ * Fills the bounded Outline-owned window a disclosed row asked for, without
+ * changing the Editor Route or replacing its route-local evidence window.
+ */
 export function loadInspectionOutlineRow(
   session: InspectionSessionBinding,
   row: InspectionOutlineRow,
@@ -321,78 +165,20 @@ export function loadInspectionOutlineRow(
 ): void | Promise<void> {
   const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
   if (!load) return;
-  if (session.actions.targetKind === "orcFile") {
-    // The Outline is the same address tree a Paimon-owned child gets, so it
-    // fills its windows the same way: on expand, without navigating. Schema
-    // and Stripes are usually in hand from open — these fire only for a
-    // session restored on a deep route, or a stripe outside the held window.
-    if (load.kind === "orcSchema") {
-      return session.actions.loadSchemaPage(0);
-    }
-    if (load.kind === "orcStripes") {
-      return session.actions.loadStripePage(load.offset);
-    }
-    if (load.kind === "orcColumns") {
-      return session.actions.loadOrcColumnPage(load.stripe, load.offset);
-    }
-    if (load.kind === "orcStreams") {
-      return session.actions.loadOrcStreamPage(load.stripe, load.column);
-    }
-    return;
-  }
-  if (session.actions.targetKind === "icebergTable") {
-    if (load.kind === "icebergAccount") {
-      return session.actions.loadRevisionPage(load.request, "outline");
-    }
-    if (load.kind === "parquetColumnChunks") {
-      return session.actions.loadColumnChunkPage(load.rowGroup, load.offset, "outline");
-    }
-    if (load.kind === "parquetPages") {
+  switch (load.kind) {
+    case "parquetColumnChunks":
+      return session.actions.loadColumnChunkPage(
+        load.rowGroup,
+        load.offset,
+        "outline",
+      );
+    case "parquetPages":
       return session.actions.loadParquetPagePage(
         load.rowGroup,
         load.column,
         load.offset,
         "outline",
       );
-    }
-    return;
-  }
-  if (session.actions.targetKind === "deltaTable") {
-    if (load.kind === "deltaAccount") return session.actions.loadRevisionPage(load.request, "outline");
-    if (load.kind === "parquetColumnChunks") return session.actions.loadColumnChunkPage(load.rowGroup, load.offset, "outline");
-    if (load.kind === "parquetPages") return session.actions.loadParquetPagePage(load.rowGroup, load.column, load.offset, "outline");
-    return;
-  }
-  if(session.actions.targetKind==="hudiTable"){if(load.kind==="hudiAccount")return session.actions.loadRevisionPage(load.request,"outline");if(load.kind==="parquetColumnChunks")return session.actions.loadColumnChunkPage(load.rowGroup,load.offset,"outline");if(load.kind==="parquetPages")return session.actions.loadParquetPagePage(load.rowGroup,load.column,load.offset,"outline");return}
-  if (load.kind === "parquetColumnChunks") {
-    if (!("loadColumnChunkPage" in session.actions)) return;
-    return session.actions.loadColumnChunkPage(
-      load.rowGroup,
-      load.offset,
-      "outline",
-    );
-  }
-  if (load.kind === "parquetPages") {
-    if (!("loadParquetPagePage" in session.actions)) return;
-    return session.actions.loadParquetPagePage(
-      load.rowGroup,
-      load.column,
-      load.offset,
-      "outline",
-    );
-  }
-  if (session.actions.targetKind !== "paimonTable") return;
-  if (load.kind === "paimonStructure") {
-    return session.actions.loadOutlineStructure(load.request);
-  }
-  if (load.kind === "manifests") {
-    return session.actions.loadManifestPage(load.offset);
-  }
-  if (load.kind === "manifestEntries") {
-    return session.actions.loadManifestEntryPage(load.manifest, load.offset);
-  }
-  if (load.kind === "paimonAccount") {
-    return session.actions.loadCurrentRevisionPage(load.request, "outline");
   }
 }
 
@@ -406,10 +192,8 @@ export function loadInspectionOutlineRow(
  * one this Route's page drew — looking a key up across every retained account
  * would let two subjects that minted the same head key ring each other's rows.
  *
- * A Paimon table's own Layout nodes, and a standalone Parquet, ORC or Avro
- * file's levels. A member file's Outline qualifies its ids with the identity
- * that owns them, so a picture drawn for a member matches nothing and rings
- * nothing; the addresses themselves are unaffected.
+ * The ids are the level ids the Outline mints for the Session's own file:
+ * Row Groups, Column Chunks, Pages and Schema fields.
  */
 export function projectQuickLookOutlineRing(
   session: InspectionSessionBinding,
@@ -426,56 +210,21 @@ export function projectQuickLookOutlineRing(
 const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
 
 /**
- * The account this Route's page drew, walked by its own format's adapter.
- *
- * Dispatched on the Route rather than on the Session's target kind, because a
- * Paimon Route reaches two different pictures: the table's Layout, whose nodes
- * this Outline draws, and a member data file's Parquet levels, whose ids belong
- * to the member's own qualified subtree. Iceberg, Delta and Hudi ring nothing
- * and say so. Every remaining branch is a standalone file, where the Route's
- * own kind is the format that minted the account.
+ * The account this Route's page drew, walked by its producing plugin when it
+ * supplies the mapping, and otherwise by the Parquet levels the Route
+ * addresses.
  */
 function quickLookOutlineIdByNode(
   session: InspectionSessionBinding,
   formatCapabilities?: FormatCapabilities,
 ): ReadonlyMap<string, string> {
-  const route = session.route;
   const module = formatCapabilities?.frontendModule(session.data.targetKind)
     ?? bundledFormatFrontendModule(session.data.targetKind, session.producer ?? undefined);
   const moduleIds = module.projectQuickLookOutlineIds?.(session);
   if (moduleIds !== undefined) return moduleIds;
-  if (session.data.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no Quick Look Outline projection");
-  }
-  if (BUILD_FORMAT_PAIMON && route.root === "file" && route.file.kind === "paimonTable") {
-    const asked = paimonQuickLookSubject(route.file.page);
-    // A member's picture is Parquet's, and its ids are qualified elsewhere.
-    if (asked === null || asked.fileReference !== undefined) return NO_QUICK_LOOK_RING;
-    const account = drawnQuickLookAccount(session, asked.subject);
-    const filePage = session.data.targetKind === "paimonTable"
-      ? session.data.sessionProjection.currentRevisionPage
-      : null;
-    const retainedPages = session.data.targetKind === "paimonTable"
-      ? Object.values(session.data.sessionProjection.outlineAccountPages ?? {})
-      : [];
-    return account === null
-      ? NO_QUICK_LOOK_RING
-      : paimonQuickLookOutlineIds(account, route, filePage, retainedPages);
-  }
-  // A standalone ORC Session, whose Outline ids are unqualified. A
-  // member file's Outline prefixes the same coordinates with the identity that
-  // owns them, so the branches below deliberately do not answer for one: the
-  // ring would name ids that Outline never mints.
-  if (BUILD_FORMAT_ORC && route.root === "file" && route.file.kind === "orcFile") {
-    const subject = orcQuickLookSubject(route.file.page);
-    const account = subject === null ? null : drawnQuickLookAccount(session, subject);
-    return account === null ? NO_QUICK_LOOK_RING : orcQuickLookOutlineIds(account);
-  }
-  const page = addressedParquetPage(route);
+  const page = addressedParquetPage(session.route);
   const subject = page === null ? null : parquetQuickLookSubject(page);
-  const account = subject === null
-    ? null
-    : drawnQuickLookAccount(session, subject, addressedFileReference(route));
+  const account = subject === null ? null : drawnQuickLookAccount(session, subject);
   return account === null ? NO_QUICK_LOOK_RING : parquetQuickLookOutlineIds(account);
 }
 
@@ -562,15 +311,9 @@ export function InspectionSessionOutline({
   // Memoized on the Route and the account map rather than on the binding: the
   // binding is rebuilt on every hover, and the walk this does is over an
   // account that can carry thousands of cells.
-  const paimonFilePage = session.data.targetKind === "paimonTable"
-    ? session.data.sessionProjection.currentRevisionPage
-    : null;
-  const paimonOutlinePages = session.data.targetKind === "paimonTable"
-    ? session.data.sessionProjection.outlineAccountPages
-    : null;
   const quickLookRing = useMemo(
     () => projectQuickLookOutlineRing(session, formatCapabilities),
-    [formatCapabilities, routeKey, session.data.quickLook, session.ui.quickLookExpanded, paimonFilePage, paimonOutlinePages],
+    [formatCapabilities, routeKey, session.data.quickLook, session.ui.quickLookExpanded],
   );
   const hoveredNode = session.ui.quickLookHover;
   const quickLookHoverId = hoveredNode === null
@@ -651,14 +394,7 @@ export function InspectionSessionOutline({
       }
       return;
     }
-    if (
-      activateInspectionOutlineRowFromKey(
-        event.key,
-        session,
-        row,
-        onNavigate,
-      )
-    ) {
+    if (activateInspectionOutlineRowFromKey(event.key, row, onNavigate)) {
       event.preventDefault();
       return;
     }
@@ -698,7 +434,7 @@ export function InspectionSessionOutline({
               "inspection-session-outline__row",
               row.current && "is-current",
               row.placeholder && "is-placeholder",
-              (row.route || row.activation) && "is-navigable",
+              row.route && "is-navigable",
               quickLookHoverId === row.id && "is-quick-look-hover",
             )}
             role="treeitem"
@@ -718,9 +454,9 @@ export function InspectionSessionOutline({
             ))}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
             onClick={(event) => {
-              if (!row.route && !row.activation) return;
+              if (!row.route) return;
               event.currentTarget.focus();
-              void activateInspectionOutlineRow(session, row, onNavigate);
+              onNavigate(row.route);
             }}
           >
             {row.expandable ? (
@@ -753,7 +489,7 @@ export function InspectionSessionOutline({
             >
               <WorkbenchIcon name={visual.icon} />
             </span>
-            {row.route || row.activation ? (
+            {row.route ? (
               <button
                 type="button"
                 tabIndex={-1}

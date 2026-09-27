@@ -4,10 +4,8 @@ import type {
   ParquetPage,
   SchemaField,
 } from "../../types";
-import {
-  parquetRoute,
-  parquetRoutePage,
-} from "../../workbench/inspectionRoute";
+import { parquetRoutePage } from "../../workbench/inspectionRoute";
+import { parquetRoute } from "./parquetFileRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { findSchemaTrace } from "../../workbench/schemaTrace";

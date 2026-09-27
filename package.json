@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "./run-dev.sh",
     "dev:browser": "vite",
+    "app:build": "tauri build --config src-tauri/tauri.bundle.conf.json",
+    "worker:build": "bun run scripts/build-worker.ts",
     "build": "tsc -b && bun run build:bundle",
     "typecheck": "tsc -b",
     "build:bundle": "bun run plugin-imports:check && vite build",
@@ -15,21 +17,15 @@
     "marks:check": "bun run scripts/semantic-marks/compile.ts check",
     "marks:write": "bun run scripts/semantic-marks/compile.ts write",
     "icon": "bun run scripts/generate-app-icon.ts",
-    "format-plugins:check": "cargo run --locked --quiet -p prisena-format-plugin-host --bin prisena-format-plugin-assets -- check",
-    "format-plugins:write": "node scripts/ci/write-format-plugins.mjs",
+    "format-plugins:check": "bun run scripts/format-plugins.ts check",
+    "format-plugins:write": "bun run scripts/format-plugins.ts write",
     "plugin-imports:check": "node scripts/ci/check-plugin-import-boundaries.mjs",
     "plugin-imports:test": "node --test scripts/ci/check-plugin-import-boundaries.test.mjs",
     "format-host:check": "scripts/check-host-graph.sh",
     "default-worker:check": "scripts/check-default-worker.sh",
     "frontend-selection:check": "bun run scripts/check-selected-frontend-bundle.ts",
-    "prisena:plan": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- plan",
-    "prisena:prepare": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- prepare",
-    "prisena:verify": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- verify",
-    "prisena:dev": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- dev",
-    "prisena:build": "cargo run --locked --quiet -p prisena-format-plugin-build --bin prisena-format-build -- build",
     "test:frontend": "bun test tests",
-    "preview": "vite preview",
-    "plugin-sdk:check": "node scripts/ci/plugin-sdk-contract.mjs check"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.3",
@@ -47,10 +43,12 @@
     "@radix-ui/react-popover": "1.1.23",
     "@tauri-apps/api": "^2.0.0",
     "@vscode/codicons": "0.0.46-28",
+    "apache-arrow": "21.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.11",
     "@types/bun": "^1.4.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

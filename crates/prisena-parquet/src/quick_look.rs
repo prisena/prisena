@@ -54,14 +54,6 @@ pub fn quick_look_account(
         QuickLookSubject::ParquetColumnChunk { row_group, column } => {
             pages_account(subject, *row_group, Some(*column), request)
         }
-        QuickLookSubject::OrcStripe { .. } | QuickLookSubject::OrcColumn { .. } => Err(
-            "This subject is a Parquet file, so it has no ORC node to draw a Quick Look Account for"
-                .to_string(),
-        ),
-        QuickLookSubject::PaimonPartition { .. } | QuickLookSubject::PaimonBucket { .. } => Err(
-            "This subject is a Parquet file, so it has no Paimon node to draw a Quick Look Account for"
-                .to_string(),
-        ),
     }
 }
 
@@ -149,9 +141,6 @@ fn target_account(
                 } else {
                     Vec::new()
                 },
-                // A Column Chunk's Pages are this picture's leaves, which the
-                // load already counts; it declares no second population.
-                nested: None,
             });
         }
     }
@@ -252,8 +241,6 @@ fn pages_account(
                     } else {
                         Vec::new()
                     },
-                    // A Page is a leaf: there is nothing beneath it to count.
-                    nested: None,
                 });
             }
         }
@@ -1229,23 +1216,6 @@ mod tests {
         )
         .expect_err("a Column Chunk beyond the arena has no picture");
         assert!(error.contains("does not exist"), "{error}");
-
-        for foreign in [
-            QuickLookSubject::OrcStripe { stripe: 0 },
-            QuickLookSubject::PaimonPartition {
-                partition_reference: "paimon-partition-1".to_string(),
-            },
-        ] {
-            let error = quick_look_account(
-                &subject,
-                &QuickLookRequest {
-                    subject: foreign,
-                    detail: QuickLookDetail::Folded,
-                },
-            )
-            .expect_err("a subject of another format is rejected, not answered");
-            assert!(error.contains("Parquet file"), "{error}");
-        }
     }
 
     #[test]

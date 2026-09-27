@@ -11,7 +11,6 @@ import type {
 import { projectWorkspacePaneBindings } from "./workspaceSelectors";
 import type { FormatCapabilities } from "../formats/frontend";
 import type { InspectorWorkspaceState } from "./workspaceState";
-import { samePaimonAccountPageRequest } from "./paimonCurrentRevisionState";
 
 /**
  * Builds reducer-owned Pane bindings while preserving the identity of every
@@ -197,6 +196,7 @@ function sameTabBinding(
       tabId: leftTabId,
       kind: leftKind,
       route: leftRoute,
+      producer: leftProducer,
       queryProgress: leftQueryProgress,
       ...leftRemaining
     } = left;
@@ -217,6 +217,7 @@ function sameTabBinding(
       tabId: rightTabId,
       kind: rightKind,
       route: rightRoute,
+      producer: rightProducer,
       queryProgress: rightQueryProgress,
       ...rightRemaining
     } = right;
@@ -238,6 +239,7 @@ function sameTabBinding(
       && leftTabId === rightTabId
       && leftKind === rightKind
       && leftRoute === rightRoute
+      && leftProducer === rightProducer
       && leftQueryProgress === rightQueryProgress;
   }
   if (right.kind !== "run") return false;
@@ -370,231 +372,56 @@ function sameInspectorData(
   left: InspectionSessionBinding["data"],
   right: InspectionSessionBinding["data"],
 ): boolean {
-  if (left.targetKind === "parquetFile" && right.targetKind === "parquetFile") {
-    const {
-      targetKind: leftTargetKind,
-      overview: leftOverview,
-      quickLook: leftQuickLook,
-      rowGroups: leftRowGroups,
-      rowGroupOffset: leftRowGroupOffset,
-      rowGroupLimit: leftRowGroupLimit,
-      rowGroupTotal: leftRowGroupTotal,
-      columnPaths: leftColumnPaths,
-      columnChunks: leftColumnChunks,
-      pages: leftPages,
-      preview: leftPreview,
-      pageDetail: leftPageDetail,
-      query: leftQuery,
-      ...leftRemaining
-    } = left;
-    const {
-      targetKind: rightTargetKind,
-      overview: rightOverview,
-      quickLook: rightQuickLook,
-      rowGroups: rightRowGroups,
-      rowGroupOffset: rightRowGroupOffset,
-      rowGroupLimit: rightRowGroupLimit,
-      rowGroupTotal: rightRowGroupTotal,
-      columnPaths: rightColumnPaths,
-      columnChunks: rightColumnChunks,
-      pages: rightPages,
-      preview: rightPreview,
-      pageDetail: rightPageDetail,
-      query: rightQuery,
-      ...rightRemaining
-    } = right;
-    assertNoRemainingFields(leftRemaining);
-    assertNoRemainingFields(rightRemaining);
-    return leftTargetKind === rightTargetKind
-      && leftOverview === rightOverview
-      && leftQuickLook === rightQuickLook
-      && leftRowGroups === rightRowGroups
-      && leftRowGroupOffset === rightRowGroupOffset
-      && leftRowGroupLimit === rightRowGroupLimit
-      && leftRowGroupTotal === rightRowGroupTotal
-      && leftColumnPaths === rightColumnPaths
-      && leftColumnChunks === rightColumnChunks
-      && leftPages === rightPages
-      && leftPreview === rightPreview
-      && leftPageDetail === rightPageDetail
-      && leftQuery === rightQuery;
-  }
-  if (left.targetKind === "paimonTable" && right.targetKind === "paimonTable") {
-    const {
-      targetKind: leftTargetKind,
-      overview: leftOverview,
-      quickLook: leftQuickLook,
-      sessionProjection: leftSessionProjection,
-      manifests: leftManifests,
-      manifestEntries: leftManifestEntries,
-      nested: leftNested,
-      nestedOrc: leftNestedOrc,
-      nestedAvro: leftNestedAvro,
-      preview: leftPreview,
-      pageDetail: leftPageDetail,
-      query: leftQuery,
-      ...leftRemaining
-    } = left;
-    const {
-      targetKind: rightTargetKind,
-      overview: rightOverview,
-      quickLook: rightQuickLook,
-      sessionProjection: rightSessionProjection,
-      manifests: rightManifests,
-      manifestEntries: rightManifestEntries,
-      nested: rightNested,
-      nestedOrc: rightNestedOrc,
-      nestedAvro: rightNestedAvro,
-      preview: rightPreview,
-      pageDetail: rightPageDetail,
-      query: rightQuery,
-      ...rightRemaining
-    } = right;
-    assertNoRemainingFields(leftRemaining);
-    assertNoRemainingFields(rightRemaining);
-    return leftTargetKind === rightTargetKind
-      && leftOverview === rightOverview
-      && leftQuickLook === rightQuickLook
-      && leftSessionProjection.currentRevision === rightSessionProjection.currentRevision
-      && leftSessionProjection.currentRevisionRootPending
-        === rightSessionProjection.currentRevisionRootPending
-      && leftSessionProjection.currentRevisionRootError
-        === rightSessionProjection.currentRevisionRootError
-      && leftSessionProjection.currentRevisionPage
-        === rightSessionProjection.currentRevisionPage
-      && leftSessionProjection.currentRevisionPagePending?.requestId
-        === rightSessionProjection.currentRevisionPagePending?.requestId
-      && leftSessionProjection.currentRevisionPageError?.message
-        === rightSessionProjection.currentRevisionPageError?.message
-      && (
-        leftSessionProjection.currentRevisionPageError === null
-          ? rightSessionProjection.currentRevisionPageError === null
-          : rightSessionProjection.currentRevisionPageError !== null
-            && samePaimonAccountPageRequest(
-              leftSessionProjection.currentRevisionPageError.request,
-              rightSessionProjection.currentRevisionPageError.request,
-            )
-      )
-      && leftSessionProjection.outlineAccountPages
-        === rightSessionProjection.outlineAccountPages
-      && leftSessionProjection.retainedText.snapshotJson.committed
-        === rightSessionProjection.retainedText.snapshotJson.committed
-      && leftSessionProjection.retainedText.snapshotJson.pending
-        === rightSessionProjection.retainedText.snapshotJson.pending
-      && leftSessionProjection.retainedText.snapshotJson.error
-        === rightSessionProjection.retainedText.snapshotJson.error
-      && leftSessionProjection.retainedText.schemaJson.committed
-        === rightSessionProjection.retainedText.schemaJson.committed
-      && leftSessionProjection.retainedText.schemaJson.pending
-        === rightSessionProjection.retainedText.schemaJson.pending
-      && leftSessionProjection.retainedText.schemaJson.error
-        === rightSessionProjection.retainedText.schemaJson.error
-      && leftSessionProjection.currentRevisionRawValue?.reference
-        === rightSessionProjection.currentRevisionRawValue?.reference
-      && leftSessionProjection.currentRevisionRawValue?.data
-        === rightSessionProjection.currentRevisionRawValue?.data
-      && leftSessionProjection.currentRevisionRawValue?.pending
-        === rightSessionProjection.currentRevisionRawValue?.pending
-      && leftSessionProjection.currentRevisionRawValue?.error
-        === rightSessionProjection.currentRevisionRawValue?.error
-      && leftManifests === rightManifests
-      && leftManifestEntries === rightManifestEntries
-      && leftNested === rightNested
-      && leftNestedOrc === rightNestedOrc
-      && leftNestedAvro === rightNestedAvro
-      && leftPreview === rightPreview
-      && leftPageDetail === rightPageDetail
-      && leftQuery === rightQuery;
-  }
-  if (left.targetKind === "icebergTable" && right.targetKind === "icebergTable") {
-    const {
-      targetKind: leftTargetKind,
-      overview: leftOverview,
-      quickLook: leftQuickLook,
-      revisionRoot: leftRevisionRoot,
-      revisionRootPending: leftRevisionRootPending,
-      revisionRootError: leftRevisionRootError,
-      currentPage: leftCurrentPage,
-      currentPagePending: leftCurrentPagePending,
-      currentPageError: leftCurrentPageError,
-      outlinePages: leftOutlinePages,
-      retainedValue: leftRetainedValue,
-      retainedValuePending: leftRetainedValuePending,
-      retainedValueError: leftRetainedValueError,
-      nested: leftNested,
-      nestedOrc: leftNestedOrc,
-      nestedAvro: leftNestedAvro,
-      preview: leftPreview,
-      pageDetail: leftPageDetail,
-      query: leftQuery,
-      ...leftRemaining
-    } = left;
-    const {
-      targetKind: rightTargetKind,
-      overview: rightOverview,
-      quickLook: rightQuickLook,
-      revisionRoot: rightRevisionRoot,
-      revisionRootPending: rightRevisionRootPending,
-      revisionRootError: rightRevisionRootError,
-      currentPage: rightCurrentPage,
-      currentPagePending: rightCurrentPagePending,
-      currentPageError: rightCurrentPageError,
-      outlinePages: rightOutlinePages,
-      retainedValue: rightRetainedValue,
-      retainedValuePending: rightRetainedValuePending,
-      retainedValueError: rightRetainedValueError,
-      nested: rightNested,
-      nestedOrc: rightNestedOrc,
-      nestedAvro: rightNestedAvro,
-      preview: rightPreview,
-      pageDetail: rightPageDetail,
-      query: rightQuery,
-      ...rightRemaining
-    } = right;
-    assertNoRemainingFields(leftRemaining);
-    assertNoRemainingFields(rightRemaining);
-    return leftTargetKind === rightTargetKind
-      && leftOverview === rightOverview
-      && leftQuickLook === rightQuickLook
-      && leftRevisionRoot === rightRevisionRoot
-      && leftRevisionRootPending === rightRevisionRootPending
-      && leftRevisionRootError === rightRevisionRootError
-      && leftCurrentPage === rightCurrentPage
-      && leftCurrentPagePending?.requestId === rightCurrentPagePending?.requestId
-      && leftCurrentPageError === rightCurrentPageError
-      && leftOutlinePages === rightOutlinePages
-      && leftRetainedValue === rightRetainedValue
-      && leftRetainedValuePending === rightRetainedValuePending
-      && leftRetainedValueError === rightRetainedValueError
-      && leftNested === rightNested
-      && leftNestedOrc === rightNestedOrc
-      && leftNestedAvro === rightNestedAvro
-      && leftPreview === rightPreview
-      && leftPageDetail === rightPageDetail
-      && leftQuery === rightQuery;
-  }
-  if (left.targetKind === "deltaTable" && right.targetKind === "deltaTable") {
-    return left.overview === right.overview
-      && left.quickLook === right.quickLook
-      && left.revisionRoot === right.revisionRoot
-      && left.revisionRootPending === right.revisionRootPending
-      && left.revisionRootError === right.revisionRootError
-      && left.currentPage === right.currentPage
-      && left.currentPageRequest === right.currentPageRequest
-      && left.currentPagePending?.requestId === right.currentPagePending?.requestId
-      && left.currentPageError === right.currentPageError
-      && left.outlinePages === right.outlinePages
-      && left.retainedRaw === right.retainedRaw
-      && left.retainedRawPending === right.retainedRawPending
-      && left.retainedRawError === right.retainedRawError
-      && left.nested === right.nested
-      && left.preview === right.preview
-      && left.pageDetail === right.pageDetail
-      && left.query === right.query;
-  }
-  if(left.targetKind==="hudiTable"&&right.targetKind==="hudiTable")return left.overview===right.overview&&left.quickLook===right.quickLook&&left.revisionRoot===right.revisionRoot&&left.revisionRootPending===right.revisionRootPending&&left.revisionRootError===right.revisionRootError&&left.currentPage===right.currentPage&&left.currentPageRequest===right.currentPageRequest&&left.currentPagePending?.requestId===right.currentPagePending?.requestId&&left.currentPageError===right.currentPageError&&left.outlinePages===right.outlinePages&&left.retainedRaw===right.retainedRaw&&left.retainedRawPending===right.retainedRawPending&&left.retainedRawError===right.retainedRawError&&left.nested===right.nested&&left.preview===right.preview&&left.pageDetail===right.pageDetail&&left.query===right.query;
-  // Different target kinds are never the same Inspector Data.
-  return false;
+  const {
+    targetKind: leftTargetKind,
+    overview: leftOverview,
+    quickLook: leftQuickLook,
+    rowGroups: leftRowGroups,
+    rowGroupOffset: leftRowGroupOffset,
+    rowGroupLimit: leftRowGroupLimit,
+    rowGroupTotal: leftRowGroupTotal,
+    columnPaths: leftColumnPaths,
+    columnChunks: leftColumnChunks,
+    pages: leftPages,
+    preview: leftPreview,
+    pageDetail: leftPageDetail,
+    query: leftQuery,
+    document: leftDocument,
+    ...leftRemaining
+  } = left;
+  const {
+    targetKind: rightTargetKind,
+    overview: rightOverview,
+    quickLook: rightQuickLook,
+    rowGroups: rightRowGroups,
+    rowGroupOffset: rightRowGroupOffset,
+    rowGroupLimit: rightRowGroupLimit,
+    rowGroupTotal: rightRowGroupTotal,
+    columnPaths: rightColumnPaths,
+    columnChunks: rightColumnChunks,
+    pages: rightPages,
+    preview: rightPreview,
+    pageDetail: rightPageDetail,
+    query: rightQuery,
+    document: rightDocument,
+    ...rightRemaining
+  } = right;
+  assertNoRemainingFields(leftRemaining);
+  assertNoRemainingFields(rightRemaining);
+  return leftTargetKind === rightTargetKind
+    && leftOverview === rightOverview
+    && leftQuickLook === rightQuickLook
+    && leftRowGroups === rightRowGroups
+    && leftRowGroupOffset === rightRowGroupOffset
+    && leftRowGroupLimit === rightRowGroupLimit
+    && leftRowGroupTotal === rightRowGroupTotal
+    && leftColumnPaths === rightColumnPaths
+    && leftColumnChunks === rightColumnChunks
+    && leftPages === rightPages
+    && leftPreview === rightPreview
+    && leftPageDetail === rightPageDetail
+    && leftQuery === rightQuery
+    && leftDocument === rightDocument;
 }
 
 function sameInspectorUiState(

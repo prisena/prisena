@@ -1,10 +1,8 @@
 /**
  * The pointer machinery a Quick Look picture is drawn with (ADR-0087, Phase 7).
  *
- * Lifted out of `QuickLookCard.tsx` unchanged when Paimon's own matrix needed
- * the identical behaviour (ADR-0128, Phase 12). The rules it carries are the
- * ones the owner's "hover 会卡" review fixed, and they only hold if every
- * picture obeys all of them:
+ * The rules it carries are the ones the owner's "hover 会卡" review fixed, and
+ * they only hold if the picture obeys all of them:
  *
  *  1. No React state per pointer move. The node under the pointer lives in a
  *     tiny external store that only the tip subscribes to, so a crossed cell
@@ -16,8 +14,7 @@
  *     Tab re-render is the whole workbench.
  *
  * Deliberately free of React and of the account's shape: it knows only the
- * `data-node` key grammar `quickLookModel` mints, which is what lets the shared
- * card and Paimon's matrix — two different DOMs — share one implementation.
+ * `data-node` key grammar `quickLookModel` mints.
  */
 
 /** How long the pointer rests on a node before the Tab is told about it. */

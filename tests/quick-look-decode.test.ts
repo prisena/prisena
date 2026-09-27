@@ -78,7 +78,7 @@ describe("the Quick Look account decoder", () => {
     expect(() => normalizeQuickLookAccount(account({ leafKind: "segment" }))).toThrow();
     expect(() => normalizeQuickLookAccount(account({ recordWord: "tuples" }))).toThrow();
     expect(() => normalizeQuickLookAccount(account({
-      subject: { kind: "deltaFile", file: 0 },
+      subject: { kind: "shard", shard: 0 },
     }))).toThrow();
     expect(() => normalizeQuickLookAccount(account({
       cells: [{ ...account().cells[0], flags: ["compacted"] }],
@@ -235,10 +235,10 @@ describe("the Quick Look account decoder", () => {
   });
 
   test("accepts a nested population in any axis word the account could name", () => {
-    // The decoder validates the shape, not one format's reading of it: a
-    // nested count is a population beneath one exact cell, counted in an axis
-    // word the contract already knows. Naming Paimon's level here would make
-    // the next format's count a decoder change rather than a projection.
+    // The decoder validates the shape, not one reading of it: a nested count
+    // is a population beneath one exact cell, counted in an axis word the
+    // contract already knows, so a new count is a projection rather than a
+    // decoder change.
     const counted = (nestedCount: unknown, overrides: Record<string, unknown> = {}) =>
       normalizeQuickLookAccount(account({
         cells: [{ ...account().cells[0], nestedCount }],
@@ -247,18 +247,18 @@ describe("the Quick Look account decoder", () => {
 
     expect(counted({ kind: "page", count: 1 }).cells[0]?.nestedCount)
       .toEqual({ kind: "page", count: 1 });
-    expect(counted({ kind: "level", count: 1 }).cells[0]?.nestedCount)
-      .toEqual({ kind: "level", count: 1 });
+    expect(counted({ kind: "pagePosition", count: 1 }).cells[0]?.nestedCount)
+      .toEqual({ kind: "pagePosition", count: 1 });
     // A cell that holds nothing counts nothing, which is a reading rather than
     // an absence, so both zeroes decode together.
     expect(normalizeQuickLookAccount(account({
       cells: [{
         ...account().cells[0],
         load: { bytes: 0, records: 0, deleteRecords: null, leaves: 0 },
-        nestedCount: { kind: "level", count: 0 },
+        nestedCount: { kind: "pagePosition", count: 0 },
       }],
       coverage: { kind: "complete", leaves: 0 },
-    })).cells[0]?.nestedCount).toEqual({ kind: "level", count: 0 });
+    })).cells[0]?.nestedCount).toEqual({ kind: "pagePosition", count: 0 });
     // A cell with no such reading carries no field for one.
     expect(normalizeQuickLookAccount(account()).cells[0]?.nestedCount).toBeUndefined();
 
@@ -269,11 +269,11 @@ describe("the Quick Look account decoder", () => {
     // A population beneath a cell cannot exceed the leaves the cell holds, and
     // cannot be zero where the cell holds leaves or non-zero where it holds
     // none: either way the count and the load describe two different cells.
-    expect(() => counted({ kind: "level", count: 2 })).toThrow(/exact cell/);
-    expect(() => counted({ kind: "level", count: 0 })).toThrow(/exact cell/);
-    expect(() => counted({ kind: "level", count: -1 })).toThrow();
-    expect(() => counted({ kind: "level", count: 0.5 })).toThrow();
-    expect(() => counted({ kind: "level", count: "1" })).toThrow();
+    expect(() => counted({ kind: "pagePosition", count: 2 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "pagePosition", count: 0 })).toThrow(/exact cell/);
+    expect(() => counted({ kind: "pagePosition", count: -1 })).toThrow();
+    expect(() => counted({ kind: "pagePosition", count: 0.5 })).toThrow();
+    expect(() => counted({ kind: "pagePosition", count: "1" })).toThrow();
   });
 
   test("rejects a nested population on a cell that stands for more than one node", () => {
@@ -281,18 +281,18 @@ describe("the Quick Look account decoder", () => {
     // of the format's own nodes at one crossing — and a distinct population is
     // neither summed nor inherited from one of them.
     expect(() => normalizeQuickLookAccount(account({
-      cells: [{ ...account().cells[0], identity: null, nestedCount: { kind: "level", count: 1 } }],
+      cells: [{ ...account().cells[0], identity: null, nestedCount: { kind: "pagePosition", count: 1 } }],
     }))).toThrow(/exact cell/);
 
     // The same rule read off the heads: a range on either axis takes the count
     // with it, however exact the cell beneath it looks.
     expect(() => normalizeQuickLookAccount(account({
       rows: [head("rows:0-3", "#0–#3", { folded: 4 })],
-      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "pagePosition", count: 1 } }],
     }))).toThrow(/folded/);
     expect(() => normalizeQuickLookAccount(account({
       columns: [head("columns:0-3", "a–d", { folded: 4 })],
-      cells: [{ ...account().cells[0], nestedCount: { kind: "level", count: 1 } }],
+      cells: [{ ...account().cells[0], nestedCount: { kind: "pagePosition", count: 1 } }],
     }))).toThrow(/folded/);
   });
 
@@ -462,7 +462,7 @@ describe("the Quick Look account decoder", () => {
 describe("the Quick Look account key", () => {
   const target: QuickLookRequest = { subject: { kind: "target" }, detail: "folded" };
 
-  test("separates subjects, details and member files", () => {
+  test("separates subjects and details", () => {
     expect(quickLookKey(target))
       .toBe(quickLookKey({ subject: { kind: "target" }, detail: "folded" }));
     expect(quickLookKey({ subject: { kind: "parquetRowGroup", rowGroup: 1 }, detail: "folded" }))
@@ -477,8 +477,6 @@ describe("the Quick Look account key", () => {
       subject: { kind: "parquetColumnChunk", rowGroup: 2, column: 1 },
       detail: "folded",
     }));
-    expect(quickLookKey(target)).not.toBe(quickLookKey(target, "file-a"));
-    expect(quickLookKey(target, "file-a")).not.toBe(quickLookKey(target, "file-b"));
     // The two states of one subject are two accounts, held at once so the
     // reader can be handed the elided picture back without a second projection.
     expect(quickLookKey(target)).not.toBe(quickLookKey({ ...target, detail: "all" }));
@@ -514,13 +512,6 @@ describe("the Quick Look account key", () => {
       subject: { kind: "target", rowFilter: "a" },
       detail: "folded",
     }));
-  });
-
-  test("cannot be collided by a reference that contains the separator", () => {
-    // A File Reference is an opaque string this module does not own the grammar
-    // of, so every variable-length part is length-prefixed rather than
-    // delimited.
-    expect(quickLookKey(target, "a|target|folded")).not.toBe(quickLookKey(target, "a"));
   });
 });
 
@@ -611,51 +602,10 @@ describe("the Browser Mock Quick Look account", () => {
     expect(account.cells.length).toBeGreaterThan(0);
   });
 
-  test("rejects a subject the Session's format cannot own", async () => {
-    await expect(inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "orcStripe", stripe: 0 },
-      detail: "folded",
-    })).rejects.toThrow();
-  });
-
-  test("sends a Paimon Session's target and its layers to the Paimon projection", async () => {
-    // The seam, not the shapes: a Session whose target is a table has to reach
-    // its own format's accounts, for the whole table and for a node beneath it
-    // alike. What those accounts contain is `quick-look-paimon.test.tsx`.
-    const picked = await inspectorApi.pickPaimonTable("open-request-quick-look-paimon");
-    const overview = picked.file;
-    if (!overview || overview.targetKind !== "paimonTable") {
-      throw new Error("the browser preview should open a Paimon table");
-    }
-
-    const account = await inspectorApi.getQuickLookAccount(
-      overview.sessionId,
-      { subject: { kind: "target" }, detail: "folded" },
-    );
-    expect(account.subject).toEqual({ kind: "target" });
-    expect(account.rowKind).toBe("partition");
-
-    const partition = account.rows[0]?.identity;
-    if (partition?.kind !== "paimonPartition") {
-      throw new Error("the first row should be a partition");
-    }
-    const layout = await inspectorApi.getQuickLookAccount(overview.sessionId, {
-      subject: { kind: "paimonPartition", partitionReference: partition.partitionReference },
-      detail: "folded",
-    });
-    expect(layout.subject).toEqual({
-      kind: "paimonPartition",
-      partitionReference: partition.partitionReference,
-    });
-    expect(layout.coverage.kind).toBe("complete");
-  });
-
-  test("narrows every format's target through one shared transform", async () => {
-    // The wire is format-neutral even though only Paimon's card offers the
-    // control today (Phase 13, V3), and the mock mirrors the native rule
-    // through ONE transform: eight copies of it is eight chances for a filtered
-    // picture to be coloured against its own subset in one format and against
-    // the table in another.
+  test("narrows the target through the native row-filter rule", async () => {
+    // The mock mirrors the native rule (Phase 13, V3) through one transform, so
+    // a filtered picture is coloured against the whole target rather than
+    // against its own subset.
     const narrowed = await inspectorApi.getQuickLookAccount(sessionId, {
       subject: { kind: "target", rowFilter: "vendor" },
       detail: "all",

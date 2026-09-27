@@ -825,7 +825,7 @@ Latest Sessions and repeats the whole matrix after service restart. The
 controller's endpoint-unavailable probe and labelled-resource cleanup pass.
 These are development acceptance results; the remaining signed native,
 provider-specific and shipping gates still apply. Commands and gate results
-are recorded in [the implementation plan](../PAIMON_REMOTE_QUERY_PLAN.md).
+are recorded in [the implementation plan](PAIMON_REMOTE_QUERY_PLAN.md).
 
 The subsequent 2026-09-08 Preview report exposed a separate command boundary:
 the new Logical Paimon Preview still rejected remote Sessions, although Query

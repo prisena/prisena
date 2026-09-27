@@ -1,4 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+//! Start one Worker process for one described plugin and prove its Hello.
+//!
+//! The Host spawns `prisena-default-worker --plugin <id>` with three inherited
+//! Unix streams: the startup channel and the two gRPC lanes. Over the startup
+//! channel it sends a [`WorkerStartupRequestV2`] and requires a
+//! [`WorkerStartupHelloV2`] with its own build identity and protocol version,
+//! the requested plugin and provider, the fresh nonce and epoch, and exactly
+//! the operation catalog the binary described at application start (ADR-0155).
+//! Nothing is hashed; code signing remains the tool for tamper resistance.
+
+use std::collections::BTreeSet;
 use std::ffi::CString;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -11,21 +21,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::{
-    MAX_STARTUP_FRAME_BYTES, STARTUP_HELLO_TIMEOUT_MILLIS, STARTUP_SHUTDOWN_TIMEOUT_MILLIS,
-    StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode, StartupAdmissionEnvelope,
-    StartupAdmissionState, WorkerStartupHelloV1, WorkerStartupRequestV1, WorkerStartupShutdownV1,
-    WorkerStartupStoppedV1, managed_operation_protocol_policy_v1,
+    BUILD_ID, MAX_STARTUP_FRAME_BYTES, STARTUP_HELLO_TIMEOUT_MILLIS,
+    STARTUP_SHUTDOWN_TIMEOUT_MILLIS, StartupAdmissionDiagnosticCode, WORKER_PROTOCOL_VERSION,
+    WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    managed_operation_protocol_policy_v1,
 };
 
-use crate::admission::{
-    AdmissionOutcome, AdmittedFormat, BlockedInventory, InventoryProvider, PendingWorkerInventory,
-    ReadyInventory, admit_inventory,
-};
-use crate::catalog::HostCatalog;
-use crate::diagnostic::diagnostic;
-use crate::secure_fs::verify_open_file_stamp;
-use crate::{RecognitionOutcome, RecognitionRoot};
-use crate::{WorkerConnection, WorkerConnectionConfig};
+use crate::description::{BuildMismatch, DescribedPlugin};
+use crate::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
 static NEXT_CONNECTION_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -34,560 +37,104 @@ const CHILD_CONTROL_FD: libc::c_int = 198;
 const CHILD_OPERATION_CONTROL_FD: libc::c_int = 199;
 const CHILD_OPERATION_DATA_FD: libc::c_int = 200;
 
-/// The only public startup terminal. A caller can publish the application
-/// after `Ready`; every admission or worker failure is represented by
-/// `Blocked` and retains no callable format provider.
-pub enum StartupOutcome {
-    Ready(StartedInventory),
-    Blocked(BlockedInventory),
+/// Why one start attempt failed: a bounded diagnostic for the capability
+/// directory and a human-readable line for the Host's log.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StartFailure {
+    pub code: StartupAdmissionDiagnosticCode,
+    pub subject: String,
+    pub message: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FunctionRuntimeStatus {
-    Available,
-    NotSelected,
-    WorkerEpochFailed,
-    AmbiguousProvider,
-}
-
-/// One fully started inventory, whether its selected providers are
-/// supervised workers, or a mixture of both.
-pub struct StartedInventory {
-    inner: Box<StartedInventoryInner>,
-}
-
-struct StartedInventoryInner {
-    ready: ReadyInventory,
-    workers: BTreeMap<String, WorkerProcess>,
-}
-
-impl StartedInventory {
-    fn new(ready: ReadyInventory, workers: BTreeMap<String, WorkerProcess>) -> Self {
+impl StartFailure {
+    fn new(
+        code: StartupAdmissionDiagnosticCode,
+        subject: &str,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
-            inner: Box::new(StartedInventoryInner { ready, workers }),
-        }
-    }
-
-    pub fn startup_envelope(&self) -> &StartupAdmissionEnvelope {
-        self.inner.ready.startup_envelope()
-    }
-
-    pub fn formats(&self) -> impl ExactSizeIterator<Item = &AdmittedFormat> {
-        self.inner.ready.formats()
-    }
-
-    pub fn format(&self, format_id: &str) -> Option<&AdmittedFormat> {
-        self.inner.ready.format(format_id)
-    }
-
-    pub fn format_for_provider(
-        &self,
-        worker_group_id: &str,
-        format_id: &str,
-    ) -> Option<&AdmittedFormat> {
-        self.inner
-            .ready
-            .format_for_provider(worker_group_id, format_id)
-    }
-
-    pub fn recognize_relative(
-        &self,
-        root: &RecognitionRoot,
-        candidate_relative_path: &Path,
-    ) -> RecognitionOutcome {
-        self.inner
-            .ready
-            .recognize_relative(root, candidate_relative_path)
-    }
-
-    pub fn recognition_catalog(&self) -> crate::RecognitionCatalog {
-        self.inner.ready.recognition_catalog()
-    }
-
-    pub fn presentation(&self) -> StartupAdmissionState {
-        self.inner.ready.presentation()
-    }
-
-    pub fn is_function_selected(&self, function_id: &str) -> bool {
-        self.inner
-            .ready
-            .startup_envelope()
-            .functions
-            .iter()
-            .any(|function| {
-                function.function_id == function_id
-                    && function.decision
-                        == prisena_format_plugin_contract::FormatFunctionDecisionKind::Available
-            })
-    }
-
-    /// Recheck the selected function's worker epoch at an operation boundary.
-    /// A crash does not rewrite the immutable selection to NotSelected.
-    pub fn function_runtime_status(&mut self, function_id: &str) -> FunctionRuntimeStatus {
-        if !self.is_function_selected(function_id) {
-            return FunctionRuntimeStatus::NotSelected;
-        }
-        let mut owners = self
-            .inner
-            .ready
-            .worker_groups()
-            .filter(|group| {
-                group
-                    .selected_function_ids
-                    .iter()
-                    .any(|id| id == function_id)
-            })
-            .map(|group| group.worker_group_id.clone());
-        let worker_group = owners.next();
-        if owners.next().is_some() {
-            return FunctionRuntimeStatus::AmbiguousProvider;
-        }
-        drop(owners);
-        match worker_group {
-            Some(worker_group_id) => {
-                self.function_runtime_status_for_provider(&worker_group_id, function_id)
-            }
-            None => FunctionRuntimeStatus::NotSelected,
-        }
-    }
-
-    pub fn function_runtime_status_for_provider(
-        &mut self,
-        worker_group_id: &str,
-        function_id: &str,
-    ) -> FunctionRuntimeStatus {
-        let selected = self.inner.ready.worker_groups().any(|group| {
-            group.worker_group_id == worker_group_id
-                && group
-                    .selected_function_ids
-                    .iter()
-                    .any(|id| id == function_id)
-        });
-        if !selected {
-            return FunctionRuntimeStatus::NotSelected;
-        }
-        match self.inner.workers.get_mut(worker_group_id) {
-            Some(worker) => {
-                if worker.is_live() {
-                    FunctionRuntimeStatus::Available
-                } else {
-                    FunctionRuntimeStatus::WorkerEpochFailed
-                }
-            }
-            None => FunctionRuntimeStatus::WorkerEpochFailed,
-        }
-    }
-
-    pub fn worker_epochs_are_live(&mut self) -> bool {
-        self.inner.workers.values_mut().all(WorkerProcess::is_live)
-    }
-
-    /// Connected operation lanes keyed by their admitted worker group. The
-    /// returned Arcs share the exact supervised epoch; callers cannot attach a
-    /// replacement process or alter its catalog.
-    pub fn worker_connections(&self) -> Vec<(String, Arc<WorkerConnection>)> {
-        self.inner
-            .workers
-            .iter()
-            .filter_map(|(worker_group_id, worker)| {
-                worker
-                    .operation
-                    .as_ref()
-                    .map(|connection| (worker_group_id.clone(), Arc::clone(connection)))
-            })
-            .collect()
-    }
-
-    pub fn worker_epoch(&self, worker_group_id: &str) -> Option<&str> {
-        self.inner
-            .workers
-            .get(worker_group_id)
-            .map(|worker| worker.process_epoch.as_str())
-    }
-
-    pub fn shutdown(mut self) -> Result<(), StartupAdmissionDiagnostic> {
-        let clean = shutdown_workers(&mut self.inner.workers);
-        self.inner.workers.clear();
-        if clean {
-            Ok(())
-        } else {
-            Err(diagnostic(
-                StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
-                "worker",
-            ))
+            code,
+            subject: subject.into(),
+            message: message.into(),
         }
     }
 }
 
-impl Drop for StartedInventory {
-    fn drop(&mut self) {
-        for worker in self.inner.workers.values_mut() {
-            worker.abort();
-        }
-    }
-}
-
-/// Admit and completely verify the fixed inventory (every package, artifact,
-/// declaration and recognizer) without starting any worker. Build-time
-/// verification uses it where launching every Worker is a separate lane.
-pub fn verify_inventory(
-    provider: &impl InventoryProvider,
-    catalog: &HostCatalog,
-) -> Result<(), BlockedInventory> {
-    match admit_inventory(provider, catalog) {
-        AdmissionOutcome::Ready(_) | AdmissionOutcome::PendingWorkers(_) => Ok(()),
-        AdmissionOutcome::Blocked(blocked) => Err(blocked),
-    }
-}
-
-/// Admit the fixed inventory and start every selected worker as one cohort.
-/// There is deliberately no embedded fallback after a selected worker fails.
-pub fn start_inventory(provider: &impl InventoryProvider, catalog: &HostCatalog) -> StartupOutcome {
-    start_inventory_inner(provider, catalog, false)
-}
-
-/// Admit, start and attach the operation sockets for every worker package.
-/// Worker packages without the verified operation-catalog artifact block the
-/// entire selected cohort before application publication.
-pub fn start_inventory_with_operations(
-    provider: &impl InventoryProvider,
-    catalog: &HostCatalog,
-) -> StartupOutcome {
-    start_inventory_inner(provider, catalog, true)
-}
-
-fn start_inventory_inner(
-    provider: &impl InventoryProvider,
-    catalog: &HostCatalog,
-    attach_operations: bool,
-) -> StartupOutcome {
-    match admit_inventory(provider, catalog) {
-        AdmissionOutcome::Ready(ready) => {
-            StartupOutcome::Ready(StartedInventory::new(ready, BTreeMap::new()))
-        }
-        AdmissionOutcome::PendingWorkers(pending) => {
-            match supervise_pending_workers(pending, attach_operations) {
-                Ok(started) => StartupOutcome::Ready(started),
-                Err(blocked) => StartupOutcome::Blocked(blocked),
-            }
-        }
-        AdmissionOutcome::Blocked(blocked) => StartupOutcome::Blocked(blocked),
-    }
-}
-
-pub(crate) fn supervise_pending_workers(
-    mut pending: PendingWorkerInventory,
-    attach_operations: bool,
-) -> Result<StartedInventory, BlockedInventory> {
-    let worker_group_ids = pending.worker_group_ids();
-    let mut workers = BTreeMap::new();
-    for worker_group_id in worker_group_ids {
-        match start_worker(&mut pending, &worker_group_id, attach_operations) {
-            Ok(worker) => {
-                workers.insert(worker_group_id, worker);
-            }
-            Err(code) => {
-                let clean = shutdown_workers(&mut workers);
-                let mut diagnostics = vec![diagnostic(code, &worker_group_id)];
-                if !clean {
-                    diagnostics.push(diagnostic(
-                        StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
-                        "worker",
-                    ));
-                }
-                return Err(BlockedInventory { diagnostics });
-            }
-        }
-    }
-    let failed_group = workers
-        .iter_mut()
-        .find_map(|(worker_group_id, worker)| (!worker.is_live()).then(|| worker_group_id.clone()));
-    if let Some(failed_group) = failed_group {
-        let clean = shutdown_workers(&mut workers);
-        let mut diagnostics = vec![diagnostic(
-            StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
-            &failed_group,
-        )];
-        if !clean {
-            diagnostics.push(diagnostic(
-                StartupAdmissionDiagnosticCode::WorkerShutdownFailure,
-                &failed_group,
-            ));
-        }
-        return Err(BlockedInventory { diagnostics });
-    }
-    Ok(StartedInventory::new(
-        pending.finalize_after_supervision(),
-        workers,
-    ))
-}
-
-fn start_worker(
-    pending: &mut PendingWorkerInventory,
-    worker_group_id: &str,
-    attach_operations: bool,
-) -> Result<WorkerProcess, StartupAdmissionDiagnosticCode> {
-    let launch = pending
-        .prepare_worker_launch(worker_group_id)
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-    let launch_nonce = random_nonce()?;
-    let process_epoch = next_process_epoch()?;
-    let operation_catalog = if attach_operations {
-        Some(
-            launch
-                .operation_catalog
-                .clone()
-                .ok_or(StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?,
-        )
-    } else {
-        None
-    };
-    let connection_epoch = operation_catalog
-        .as_ref()
-        .map(|_| next_connection_epoch())
-        .transpose()?;
-    let (operation_control, child_operation_control, operation_data, child_operation_data) =
-        if operation_catalog.is_some() {
-            let (control, child_control) = UnixStream::pair()
-                .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-            let (data, child_data) = UnixStream::pair()
-                .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-            (
-                Some(control),
-                Some(child_control),
-                Some(data),
-                Some(child_data),
-            )
-        } else {
-            (None, None, None, None)
-        };
-    let request = WorkerStartupRequestV1 {
-        startup_contract: launch.startup_contract.clone(),
-        function_catalog_sha256: launch.function_catalog_sha256.clone(),
-        artifact: launch.artifact.clone(),
-        worker_group_id: launch.worker_group_id.clone(),
-        format_ids: launch.format_ids.clone(),
-        provided_functions: launch.provided_function_ids.clone(),
-        selected_function_ids: launch.selected_function_ids.clone(),
-        compiled_private_roles: launch.compiled_private_roles.clone(),
-        build_groups: launch.build_groups.clone(),
-        launch_nonce: launch_nonce.clone(),
-        process_epoch: process_epoch.clone(),
-    };
-    let expected_hello = WorkerStartupHelloV1 {
-        startup_contract: request.startup_contract.clone(),
-        function_catalog_sha256: request.function_catalog_sha256.clone(),
-        artifact: request.artifact.clone(),
-        worker_group_id: request.worker_group_id.clone(),
-        format_ids: request.format_ids.clone(),
-        provided_functions: request.provided_functions.clone(),
-        selected_function_ids: request.selected_function_ids.clone(),
-        compiled_private_roles: request.compiled_private_roles.clone(),
-        build_groups: request.build_groups.clone(),
-        launch_nonce: request.launch_nonce.clone(),
-        process_epoch: request.process_epoch.clone(),
-    };
-    let request_frame = encode_frame(&request)
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?;
-    let (control, child_control) =
-        UnixStream::pair().map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-    control
-        .set_nonblocking(true)
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-
-    // Rebind the retained root immediately before spawn. macOS posix_spawn
-    // rejects an executable named through /dev/fd with EACCES, so the verified
-    // descriptor remains CLOEXEC as an identity witness while spawn uses this
-    // private canonical path. The post-Hello rebind below detects replacement;
-    // signed/read-only distribution is still required to close the narrow
-    // verify-to-posix_spawn path race against a hostile local mutator.
-    let executable_path = pending
-        .executable_path_if_unchanged(&launch)
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-    let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
-    let process = spawn_worker(
-        &executable_path,
-        &child_control,
-        child_operation_control.as_ref(),
-        child_operation_data.as_ref(),
-        connection_epoch,
-    )
-    .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
-    drop(child_control);
-    drop(child_operation_control);
-    drop(child_operation_data);
-    let mut worker = WorkerProcess {
-        process,
-        control,
-        launch_nonce,
-        process_epoch,
-        pending_shutdown_nonce: None,
-        operation: None,
-    };
-    if let Err(error) = write_all_until(&mut worker.control, &request_frame, deadline) {
-        let code = timeout_or_protocol(error);
-        worker.abort();
-        return Err(code);
-    }
-    let hello: WorkerStartupHelloV1 = match read_json_frame_until(&mut worker.control, deadline) {
-        Ok(hello) => hello,
-        Err(error) => {
-            let code = if verify_open_file_stamp(&launch.descriptor, launch.verified_stamp).is_err()
-                || pending.executable_path_if_unchanged(&launch).is_err()
-            {
-                StartupAdmissionDiagnosticCode::WorkerLaunchFailed
-            } else {
-                timeout_or_protocol(error)
-            };
-            worker.abort();
-            return Err(code);
-        }
-    };
-    if hello != expected_hello {
-        worker.abort();
-        return Err(StartupAdmissionDiagnosticCode::WorkerIdentityMismatch);
-    }
-    if verify_open_file_stamp(&launch.descriptor, launch.verified_stamp).is_err()
-        || pending.executable_path_if_unchanged(&launch).is_err()
-    {
-        worker.abort();
-        return Err(StartupAdmissionDiagnosticCode::WorkerLaunchFailed);
-    }
-    if !worker.process.is_running().unwrap_or(false) {
-        worker.abort();
-        return Err(StartupAdmissionDiagnosticCode::WorkerLaunchFailed);
-    }
-    if !control_is_idle(&worker.control).unwrap_or(false) {
-        worker.abort();
-        return Err(StartupAdmissionDiagnosticCode::WorkerProtocolFailure);
-    }
-    if let Some(operation_catalog) = operation_catalog {
-        let connection = WorkerConnection::connect_until(
-            operation_control.expect("operation control exists with its catalog"),
-            operation_data.expect("operation data exists with its catalog"),
-            WorkerConnectionConfig {
-                operation_contract: operation_catalog.operation_contract.clone(),
-                operation_catalog,
-                artifact: request.artifact.clone(),
-                launch_nonce: request.launch_nonce.clone(),
-                process_epoch: request.process_epoch.clone(),
-                connection_epoch: connection_epoch.expect("operation epoch exists"),
-                selected_function_ids: request
-                    .selected_function_ids
-                    .iter()
-                    .cloned()
-                    .collect::<BTreeSet<_>>(),
-                policy: managed_operation_protocol_policy_v1(),
-            },
-            deadline,
-        )
-        .map_err(|error| match error {
-            crate::WorkerConnectionError::HandshakeTimeout => {
-                StartupAdmissionDiagnosticCode::WorkerHelloTimeout
-            }
-            _ => StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-        })?;
-        worker.operation = Some(Arc::new(connection));
-    }
-    drop(launch);
-    Ok(worker)
-}
-
-fn timeout_or_protocol(error: io::Error) -> StartupAdmissionDiagnosticCode {
-    if error.kind() == io::ErrorKind::TimedOut {
-        StartupAdmissionDiagnosticCode::WorkerHelloTimeout
-    } else {
-        StartupAdmissionDiagnosticCode::WorkerProtocolFailure
-    }
-}
-
-fn shutdown_workers(workers: &mut BTreeMap<String, WorkerProcess>) -> bool {
-    let mut clean = true;
-    let operation_shutdowns = workers
-        .values()
-        .filter_map(|worker| worker.operation.as_ref().map(Arc::clone))
-        .map(|operation| {
-            let (finished, completion) = std::sync::mpsc::sync_channel(1);
-            let timeout = operation.shutdown_timeout();
-            let deadline = timeout.map(|timeout| Instant::now() + timeout);
-            std::thread::spawn(move || {
-                let outcome = deadline.and_then(|deadline| operation.shutdown_until(deadline));
-                let _ = finished.send(outcome);
-            });
-            (completion, deadline)
-        })
-        .collect::<Vec<_>>();
-    for (completion, deadline) in operation_shutdowns {
-        let Ok(deadline) = deadline else {
-            clean = false;
-            continue;
-        };
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if !matches!(completion.recv_timeout(remaining), Ok(Ok(()))) {
-            clean = false;
-        }
-    }
-    let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
-    for worker in workers.values_mut() {
-        if worker.begin_shutdown(deadline).is_err() {
-            clean = false;
-        }
-    }
-    for worker in workers.values_mut() {
-        if worker.finish_shutdown(deadline).is_err() {
-            clean = false;
-        }
-    }
-    if !clean {
-        for worker in workers.values_mut() {
-            worker.abort();
-        }
-    }
-    clean
-}
-
-struct WorkerProcess {
+/// One supervised Worker process whose Hello and both gRPC lanes succeeded.
+pub(crate) struct StartedWorker {
     process: ProcessHandle,
     control: UnixStream,
     launch_nonce: String,
     process_epoch: String,
-    pending_shutdown_nonce: Option<String>,
-    operation: Option<Arc<WorkerConnection>>,
+    connection: Arc<WorkerConnection>,
 }
 
-impl WorkerProcess {
-    fn is_live(&mut self) -> bool {
-        self.process.is_running().unwrap_or(false)
-            && control_is_idle(&self.control).unwrap_or(false)
-            && self
-                .operation
-                .as_ref()
-                .is_none_or(|connection| connection.is_live())
+impl StartedWorker {
+    pub(crate) fn process_epoch(&self) -> &str {
+        &self.process_epoch
     }
 
-    fn begin_shutdown(&mut self, deadline: Instant) -> io::Result<()> {
+    pub(crate) fn connection(&self) -> Arc<WorkerConnection> {
+        Arc::clone(&self.connection)
+    }
+
+    pub(crate) fn is_live(&mut self) -> bool {
+        self.process.is_running().unwrap_or(false)
+            && control_is_idle(&self.control).unwrap_or(false)
+            && self.connection.is_live()
+    }
+
+    /// Drain the operation lanes, then send the correlated Shutdown frame and
+    /// reap the process within the fixed deadlines. Any failure kills the
+    /// process group instead.
+    pub(crate) fn shutdown(mut self) -> Result<(), ()> {
+        let lanes_clean = self
+            .connection
+            .shutdown_timeout()
+            .ok()
+            .and_then(|timeout| {
+                let connection = Arc::clone(&self.connection);
+                let deadline = Instant::now() + timeout;
+                let (finished, completion) = std::sync::mpsc::sync_channel(1);
+                std::thread::spawn(move || {
+                    let _ = finished.send(connection.shutdown_until(deadline));
+                });
+                completion
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .ok()
+            })
+            .is_some_and(|outcome| outcome.is_ok());
+        let deadline = Instant::now() + Duration::from_millis(STARTUP_SHUTDOWN_TIMEOUT_MILLIS);
+        let clean = lanes_clean
+            && self
+                .begin_shutdown(deadline)
+                .and_then(|nonce| self.finish_shutdown(&nonce, deadline))
+                .is_ok();
+        if clean {
+            Ok(())
+        } else {
+            self.abort();
+            Err(())
+        }
+    }
+
+    fn begin_shutdown(&mut self, deadline: Instant) -> io::Result<String> {
         let shutdown_nonce =
             random_nonce().map_err(|_| io::Error::other("could not create shutdown nonce"))?;
-        let shutdown = WorkerStartupShutdownV1 {
+        let frame = encode_frame(&WorkerStartupShutdownV1 {
             launch_nonce: self.launch_nonce.clone(),
             process_epoch: self.process_epoch.clone(),
             shutdown_nonce: shutdown_nonce.clone(),
-        };
-        let frame = encode_frame(&shutdown)?;
+        })?;
         write_all_until(&mut self.control, &frame, deadline)?;
-        self.pending_shutdown_nonce = Some(shutdown_nonce);
-        Ok(())
+        Ok(shutdown_nonce)
     }
 
-    fn finish_shutdown(&mut self, deadline: Instant) -> io::Result<()> {
-        let expected_shutdown_nonce = self
-            .pending_shutdown_nonce
-            .take()
-            .ok_or_else(|| io::Error::other("shutdown was not sent"))?;
+    fn finish_shutdown(&mut self, shutdown_nonce: &str, deadline: Instant) -> io::Result<()> {
         let stopped: WorkerStartupStoppedV1 = read_json_frame_until(&mut self.control, deadline)?;
         if stopped.launch_nonce != self.launch_nonce
             || stopped.process_epoch != self.process_epoch
-            || stopped.shutdown_nonce != expected_shutdown_nonce
+            || stopped.shutdown_nonce != shutdown_nonce
             || !stopped.clean
         {
             return Err(io::Error::new(
@@ -605,18 +152,197 @@ impl WorkerProcess {
     }
 
     fn abort(&mut self) {
-        if let Some(operation) = &self.operation {
-            operation.abort();
-        }
+        self.connection.abort();
         let _ = self.control.shutdown(std::net::Shutdown::Both);
         self.process.kill_group_and_reap();
     }
 }
 
-impl Drop for WorkerProcess {
+impl Drop for StartedWorker {
     fn drop(&mut self) {
         self.abort();
     }
+}
+
+/// Start `executable --plugin <id>` and require its exact Hello within one
+/// shared five-second deadline, then attach both gRPC lanes.
+pub(crate) fn start_worker(
+    executable: &Path,
+    plugin: &DescribedPlugin,
+) -> Result<StartedWorker, StartFailure> {
+    let launch = |detail: &str| {
+        StartFailure::new(
+            StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
+            &plugin.plugin_id,
+            format!(
+                "could not start format Worker {} for plugin {}: {detail}",
+                executable.display(),
+                plugin.plugin_id
+            ),
+        )
+    };
+    let launch_nonce = random_nonce().map_err(|_| launch("no randomness"))?;
+    let process_epoch = next_process_epoch().map_err(|_| launch("epochs exhausted"))?;
+    let connection_epoch = next_connection_epoch().map_err(|_| launch("epochs exhausted"))?;
+    let request = WorkerStartupRequestV2 {
+        build_id: BUILD_ID.into(),
+        protocol_version: WORKER_PROTOCOL_VERSION.into(),
+        plugin_id: plugin.plugin_id.clone(),
+        launch_nonce: launch_nonce.clone(),
+        process_epoch: process_epoch.clone(),
+    };
+    let (control, child_control) = UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+    let (operation_control, child_operation_control) =
+        UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+    let (operation_data, child_operation_data) =
+        UnixStream::pair().map_err(|_| launch("no socket pair"))?;
+    control
+        .set_nonblocking(true)
+        .map_err(|_| launch("socket configuration"))?;
+    let deadline = Instant::now() + Duration::from_millis(STARTUP_HELLO_TIMEOUT_MILLIS);
+    let process = spawn_worker(
+        executable,
+        &plugin.plugin_id,
+        &child_control,
+        &child_operation_control,
+        &child_operation_data,
+        connection_epoch,
+    )
+    .map_err(|error| launch(&error.to_string()))?;
+    drop((child_control, child_operation_control, child_operation_data));
+    let mut process = process;
+    let mut control = control;
+    if let Err(failure) = exchange_hello(&mut control, &request, plugin, deadline) {
+        process.kill_group_and_reap();
+        return Err(failure);
+    }
+    if !process.is_running().unwrap_or(false) || !control_is_idle(&control).unwrap_or(false) {
+        process.kill_group_and_reap();
+        return Err(StartFailure::new(
+            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+            &plugin.plugin_id,
+            format!(
+                "format Worker for plugin {} exited or wrote extra startup bytes after its Hello",
+                plugin.plugin_id
+            ),
+        ));
+    }
+    let connection = WorkerConnection::connect_until(
+        operation_control,
+        operation_data,
+        WorkerConnectionConfig {
+            operation_contract: plugin.operation_catalog.operation_contract.clone(),
+            operation_catalog: plugin.operation_catalog.clone(),
+            launch_nonce: launch_nonce.clone(),
+            process_epoch: process_epoch.clone(),
+            connection_epoch,
+            selected_function_ids: plugin.functions.iter().cloned().collect::<BTreeSet<_>>(),
+            policy: managed_operation_protocol_policy_v1(),
+        },
+        deadline,
+    );
+    let connection = match connection {
+        Ok(connection) => connection,
+        Err(error) => {
+            process.kill_group_and_reap();
+            let code = if error == WorkerConnectionError::HandshakeTimeout {
+                StartupAdmissionDiagnosticCode::WorkerHelloTimeout
+            } else {
+                StartupAdmissionDiagnosticCode::WorkerProtocolFailure
+            };
+            return Err(StartFailure::new(
+                code,
+                &plugin.plugin_id,
+                format!(
+                    "format Worker for plugin {} did not attach its gRPC lanes ({error:?})",
+                    plugin.plugin_id
+                ),
+            ));
+        }
+    };
+    Ok(StartedWorker {
+        process,
+        control,
+        launch_nonce,
+        process_epoch,
+        connection: Arc::new(connection),
+    })
+}
+
+/// Send the startup request and admit the Worker's Hello.
+fn exchange_hello(
+    control: &mut UnixStream,
+    request: &WorkerStartupRequestV2,
+    plugin: &DescribedPlugin,
+    deadline: Instant,
+) -> Result<(), StartFailure> {
+    let transport = |error: io::Error| {
+        let (code, detail) = if error.kind() == io::ErrorKind::TimedOut {
+            (
+                StartupAdmissionDiagnosticCode::WorkerHelloTimeout,
+                format!("no Hello within {STARTUP_HELLO_TIMEOUT_MILLIS} ms"),
+            )
+        } else {
+            (
+                StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                format!("unreadable Hello ({error})"),
+            )
+        };
+        StartFailure::new(
+            code,
+            &plugin.plugin_id,
+            format!("format Worker for plugin {}: {detail}", plugin.plugin_id),
+        )
+    };
+    let frame = encode_frame(request).map_err(transport)?;
+    write_all_until(control, &frame, deadline).map_err(transport)?;
+    let hello: WorkerStartupHelloV2 =
+        read_json_frame_until(control, deadline).map_err(transport)?;
+    check_hello(&hello, request, plugin)
+}
+
+/// The Host requires its own build identity and protocol, the requested
+/// plugin and provider, the fresh nonce and epoch, and exactly the operation
+/// catalog admitted from `--describe` at application start.
+pub(crate) fn check_hello(
+    hello: &WorkerStartupHelloV2,
+    request: &WorkerStartupRequestV2,
+    plugin: &DescribedPlugin,
+) -> Result<(), StartFailure> {
+    let mismatch = |subject: &str, message: String| {
+        StartFailure::new(
+            StartupAdmissionDiagnosticCode::WorkerIdentityMismatch,
+            subject,
+            message,
+        )
+    };
+    if hello.build_id != BUILD_ID || hello.protocol_version != WORKER_PROTOCOL_VERSION {
+        let build = BuildMismatch::new(&hello.build_id);
+        return Err(mismatch(&build.subject(), build.message()));
+    }
+    if hello.plugin_id != request.plugin_id
+        || hello.provider_id != plugin.provider_id
+        || hello.launch_nonce != request.launch_nonce
+        || hello.process_epoch != request.process_epoch
+    {
+        return Err(mismatch(
+            &plugin.plugin_id,
+            format!(
+                "format Worker answered for another plugin, provider or launch than {}; rebuild the application",
+                plugin.plugin_id
+            ),
+        ));
+    }
+    if hello.operation_catalog != plugin.operation_catalog {
+        return Err(mismatch(
+            &plugin.plugin_id,
+            format!(
+                "format Worker binary changed since it was described (plugin {} now declares another operation catalog); restart the application",
+                plugin.plugin_id
+            ),
+        ));
+    }
+    Ok(())
 }
 
 struct ProcessHandle {
@@ -770,29 +496,35 @@ impl Drop for SpawnAttributes {
     }
 }
 
+/// Spawn `<executable> --plugin <id>` in its own process group with an empty
+/// environment, `/` as working directory, `/dev/null` standard streams and
+/// exactly the three inherited Unix streams at fixed descriptor numbers.
 fn spawn_worker(
     path: &Path,
+    plugin_id: &str,
     child_control: &UnixStream,
-    child_operation_control: Option<&UnixStream>,
-    child_operation_data: Option<&UnixStream>,
-    connection_epoch: Option<u64>,
+    child_operation_control: &UnixStream,
+    child_operation_data: &UnixStream,
+    connection_epoch: u64,
 ) -> io::Result<ProcessHandle> {
     let executable = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "worker path contains NUL"))?;
-    let startup_flag = CString::new("--startup-fd").expect("static argument has no NUL");
-    let startup_fd = CString::new(CHILD_CONTROL_FD.to_string()).expect("fd has no NUL");
-    let operation_control_flag =
-        CString::new("--operation-control-fd").expect("static argument has no NUL");
-    let operation_control_fd =
-        CString::new(CHILD_OPERATION_CONTROL_FD.to_string()).expect("fd has no NUL");
-    let operation_data_flag =
-        CString::new("--operation-data-fd").expect("static argument has no NUL");
-    let operation_data_fd =
-        CString::new(CHILD_OPERATION_DATA_FD.to_string()).expect("fd has no NUL");
-    let connection_epoch_flag =
-        CString::new("--connection-epoch").expect("static argument has no NUL");
-    let connection_epoch_value = CString::new(connection_epoch.unwrap_or_default().to_string())
-        .expect("numeric epoch has no NUL");
+    let arguments = [
+        "--plugin".to_owned(),
+        plugin_id.to_owned(),
+        "--startup-fd".to_owned(),
+        CHILD_CONTROL_FD.to_string(),
+        "--operation-control-fd".to_owned(),
+        CHILD_OPERATION_CONTROL_FD.to_string(),
+        "--operation-data-fd".to_owned(),
+        CHILD_OPERATION_DATA_FD.to_string(),
+        "--connection-epoch".to_owned(),
+        connection_epoch.to_string(),
+    ]
+    .into_iter()
+    .map(CString::new)
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argument contains NUL"))?;
     let dev_null = CString::new("/dev/null").expect("static path has no NUL");
     let root_directory = CString::new("/").expect("static path has no NUL");
     let mut actions = SpawnFileActions::new()?;
@@ -811,35 +543,18 @@ fn spawn_worker(
             )
         })?;
     }
-    spawn_result(unsafe {
-        libc::posix_spawn_file_actions_adddup2(
-            &mut actions.value,
-            child_control.as_raw_fd(),
-            CHILD_CONTROL_FD,
-        )
-    })?;
-    if child_control.as_raw_fd() != CHILD_CONTROL_FD {
-        spawn_result(unsafe {
-            libc::posix_spawn_file_actions_addclose(&mut actions.value, child_control.as_raw_fd())
-        })?;
-    }
     for (stream, target) in [
+        (child_control, CHILD_CONTROL_FD),
         (child_operation_control, CHILD_OPERATION_CONTROL_FD),
         (child_operation_data, CHILD_OPERATION_DATA_FD),
     ] {
-        if let Some(stream) = stream {
+        spawn_result(unsafe {
+            libc::posix_spawn_file_actions_adddup2(&mut actions.value, stream.as_raw_fd(), target)
+        })?;
+        if stream.as_raw_fd() != target {
             spawn_result(unsafe {
-                libc::posix_spawn_file_actions_adddup2(
-                    &mut actions.value,
-                    stream.as_raw_fd(),
-                    target,
-                )
+                libc::posix_spawn_file_actions_addclose(&mut actions.value, stream.as_raw_fd())
             })?;
-            if stream.as_raw_fd() != target {
-                spawn_result(unsafe {
-                    libc::posix_spawn_file_actions_addclose(&mut actions.value, stream.as_raw_fd())
-                })?;
-            }
         }
     }
     spawn_result(unsafe {
@@ -851,33 +566,14 @@ fn spawn_worker(
     spawn_result(unsafe { libc::posix_spawnattr_setflags(&mut attributes.value, flags) })?;
     spawn_result(unsafe { libc::posix_spawnattr_setpgroup(&mut attributes.value, 0) })?;
 
-    let mut argv = vec![
-        executable.as_ptr().cast_mut(),
-        startup_flag.as_ptr().cast_mut(),
-        startup_fd.as_ptr().cast_mut(),
-    ];
-    match (
-        child_operation_control,
-        child_operation_data,
-        connection_epoch,
-    ) {
-        (Some(_), Some(_), Some(_)) => argv.extend([
-            operation_control_flag.as_ptr().cast_mut(),
-            operation_control_fd.as_ptr().cast_mut(),
-            operation_data_flag.as_ptr().cast_mut(),
-            operation_data_fd.as_ptr().cast_mut(),
-            connection_epoch_flag.as_ptr().cast_mut(),
-            connection_epoch_value.as_ptr().cast_mut(),
-        ]),
-        (None, None, None) => {}
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "partial operation lanes",
-            ));
-        }
-    }
-    argv.push(ptr::null_mut());
+    let mut argv = std::iter::once(executable.as_ptr().cast_mut())
+        .chain(
+            arguments
+                .iter()
+                .map(|argument| argument.as_ptr().cast_mut()),
+        )
+        .chain(std::iter::once(ptr::null_mut()))
+        .collect::<Vec<_>>();
     let mut envp = [ptr::null_mut::<libc::c_char>()];
     let mut pid = 0;
     spawn_result(unsafe {
@@ -1064,27 +760,27 @@ fn control_is_idle(stream: &UnixStream) -> io::Result<bool> {
     }
 }
 
-fn random_nonce() -> Result<String, StartupAdmissionDiagnosticCode> {
+fn random_nonce() -> Result<String, ()> {
     let mut bytes = [0u8; NONCE_BYTES];
-    getrandom::fill(&mut bytes).map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+    getrandom::fill(&mut bytes).map_err(|_| ())?;
     Ok(hex(&bytes))
 }
 
-fn next_process_epoch() -> Result<String, StartupAdmissionDiagnosticCode> {
+fn next_process_epoch() -> Result<String, ()> {
     let value = NEXT_PROCESS_EPOCH
         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
             value.checked_add(1)
         })
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)?;
+        .map_err(|_| ())?;
     Ok(format!("epoch-{value}"))
 }
 
-fn next_connection_epoch() -> Result<u64, StartupAdmissionDiagnosticCode> {
+fn next_connection_epoch() -> Result<u64, ()> {
     NEXT_CONNECTION_EPOCH
         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
             value.checked_add(1)
         })
-        .map_err(|_| StartupAdmissionDiagnosticCode::WorkerLaunchFailed)
+        .map_err(|_| ())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -1098,7 +794,34 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use prisena_format_plugin_contract::{
+        MAX_ID_BYTES, MAX_OPERATION_CATALOG_BYTES, MAX_PROCESS_EPOCH_BYTES,
+    };
+
     use super::*;
+    use crate::description::tests::described_plugin;
+
+    fn request(plugin: &DescribedPlugin) -> WorkerStartupRequestV2 {
+        WorkerStartupRequestV2 {
+            build_id: BUILD_ID.into(),
+            protocol_version: WORKER_PROTOCOL_VERSION.into(),
+            plugin_id: plugin.plugin_id.clone(),
+            launch_nonce: "e".repeat(64),
+            process_epoch: "epoch-7".into(),
+        }
+    }
+
+    fn hello(plugin: &DescribedPlugin, request: &WorkerStartupRequestV2) -> WorkerStartupHelloV2 {
+        WorkerStartupHelloV2 {
+            build_id: BUILD_ID.into(),
+            protocol_version: WORKER_PROTOCOL_VERSION.into(),
+            plugin_id: plugin.plugin_id.clone(),
+            provider_id: plugin.provider_id.clone(),
+            operation_catalog: plugin.operation_catalog.clone(),
+            launch_nonce: request.launch_nonce.clone(),
+            process_epoch: request.process_epoch.clone(),
+        }
+    }
 
     #[test]
     fn nonce_is_random_shaped_and_epochs_are_monotonic() {
@@ -1146,26 +869,139 @@ mod tests {
     }
 
     #[test]
-    fn maximum_admitted_startup_shape_fits_the_fixed_frame() {
-        let request = serde_json::json!({
-            "startupContract": {
-                "startupContractVersion": "v".repeat(prisena_format_plugin_contract::MAX_ID_BYTES),
-                "startupContractDigestSha256": "a".repeat(64),
+    fn a_maximal_hello_fits_one_startup_frame() {
+        let plugin = described_plugin("parquet");
+        let request = request(&plugin);
+        let mut hello = hello(&plugin, &request);
+        hello.plugin_id = "p".repeat(MAX_ID_BYTES);
+        hello.provider_id = "q".repeat(MAX_ID_BYTES);
+        hello.process_epoch = "e".repeat(MAX_PROCESS_EPOCH_BYTES);
+        let catalog = serde_json::to_vec(&hello.operation_catalog).unwrap().len();
+        let overhead = encode_frame(&hello).unwrap().len() - catalog;
+        assert!(overhead + MAX_OPERATION_CATALOG_BYTES as usize <= MAX_STARTUP_FRAME_BYTES + 4);
+    }
+
+    #[test]
+    fn hello_from_another_build_is_refused_with_both_identities() {
+        let plugin = described_plugin("parquet");
+        let request = request(&plugin);
+        let mut stale = hello(&plugin, &request);
+        stale.build_id = "0123456789abcdef".into();
+        let failure = check_hello(&stale, &request, &plugin).unwrap_err();
+        assert_eq!(
+            failure.code,
+            StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+        );
+        assert_eq!(
+            failure.subject,
+            format!("worker-0123456789abcdef-host-{BUILD_ID}")
+        );
+        assert_eq!(
+            failure.message,
+            format!(
+                "Worker binary is from another build (worker 0123456789abcdef, host {BUILD_ID}); rebuild the application"
+            )
+        );
+
+        let mut protocol = hello(&plugin, &request);
+        protocol.protocol_version = "prisena-worker-protocol-v0".into();
+        assert_eq!(
+            check_hello(&protocol, &request, &plugin).unwrap_err().code,
+            StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+        );
+        // An unusable identity is never echoed into the bounded subject.
+        let mut garbage = hello(&plugin, &request);
+        garbage.build_id = "../../etc".into();
+        assert_eq!(
+            check_hello(&garbage, &request, &plugin)
+                .unwrap_err()
+                .subject,
+            format!("worker-unknown-host-{BUILD_ID}")
+        );
+    }
+
+    #[test]
+    fn hello_must_name_the_plugin_launch_and_described_catalog() {
+        let plugin = described_plugin("parquet");
+        let request = request(&plugin);
+        check_hello(&hello(&plugin, &request), &request, &plugin).unwrap();
+        let mutations: [fn(&mut WorkerStartupHelloV2); 5] = [
+            |hello| hello.plugin_id = "parquet-basic".into(),
+            |hello| hello.provider_id = "prisena.plugin.other.v1".into(),
+            |hello| hello.launch_nonce = "f".repeat(64),
+            |hello| hello.process_epoch = "epoch-8".into(),
+            |hello| {
+                hello.operation_catalog.operations.pop();
             },
-            "functionCatalogSha256": "b".repeat(64),
-            "artifact": {
-                "manifestSha256": "c".repeat(64),
-                "contentSha256": "d".repeat(64),
-            },
-            "workerGroupId": "g".repeat(prisena_format_plugin_contract::MAX_ID_BYTES),
-            "formatIds": vec!["f".repeat(prisena_format_plugin_contract::MAX_ID_BYTES); prisena_format_plugin_contract::MAX_FORMATS_PER_PROVIDER],
-            "providedFunctions": vec!["p".repeat(prisena_format_plugin_contract::MAX_ID_BYTES); prisena_format_plugin_contract::MAX_FUNCTIONS],
-            "selectedFunctionIds": vec!["s".repeat(prisena_format_plugin_contract::MAX_ID_BYTES); prisena_format_plugin_contract::MAX_FUNCTIONS],
-            "compiledPrivateRoles": vec!["r".repeat(prisena_format_plugin_contract::MAX_ID_BYTES); prisena_format_plugin_contract::MAX_PRIVATE_ROLES_PER_PROVIDER],
-            "buildGroups": vec![serde_json::json!({"formatId": "f".repeat(prisena_format_plugin_contract::MAX_ID_BYTES), "kind": "inspect"}); prisena_format_plugin_contract::MAX_BUILD_GROUPS_PER_PROVIDER],
-            "launchNonce": "e".repeat(64),
-            "processEpoch": "e".repeat(prisena_format_plugin_contract::MAX_PROCESS_EPOCH_BYTES),
+        ];
+        for mutate in mutations {
+            let mut changed = hello(&plugin, &request);
+            mutate(&mut changed);
+            let failure = check_hello(&changed, &request, &plugin).unwrap_err();
+            assert_eq!(
+                failure.code,
+                StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+            );
+            assert!(failure.message.contains("parquet"));
+        }
+    }
+
+    #[test]
+    fn startup_exchange_reads_a_real_frame_and_refuses_a_stale_worker() {
+        let plugin = described_plugin("parquet");
+        let request = request(&plugin);
+        let (mut host, mut worker) = UnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        let mut stale = hello(&plugin, &request);
+        stale.build_id = "fedcba9876543210".into();
+        let peer = std::thread::spawn(move || {
+            let mut header = [0u8; 4];
+            worker.read_exact(&mut header).unwrap();
+            let mut body = vec![0; u32::from_be_bytes(header) as usize];
+            worker.read_exact(&mut body).unwrap();
+            let received: WorkerStartupRequestV2 = serde_json::from_slice(&body).unwrap();
+            assert_eq!(received.build_id, BUILD_ID);
+            worker.write_all(&encode_frame(&stale).unwrap()).unwrap();
         });
-        assert!(encode_frame(&request).unwrap().len() <= MAX_STARTUP_FRAME_BYTES + 4);
+        let failure = exchange_hello(
+            &mut host,
+            &request,
+            &plugin,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap_err();
+        peer.join().unwrap();
+        assert_eq!(
+            failure.subject,
+            format!("worker-fedcba9876543210-host-{BUILD_ID}")
+        );
+
+        let (mut host, _silent) = UnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        assert_eq!(
+            exchange_hello(
+                &mut host,
+                &request,
+                &plugin,
+                Instant::now() + Duration::from_millis(50)
+            )
+            .unwrap_err()
+            .code,
+            StartupAdmissionDiagnosticCode::WorkerHelloTimeout
+        );
+    }
+
+    #[test]
+    fn a_missing_executable_is_a_retryable_launch_failure_naming_the_path() {
+        let tree = tempfile::tempdir().unwrap();
+        let executable = tree.path().join("prisena-default-worker");
+        let Err(failure) = start_worker(&executable, &described_plugin("parquet")) else {
+            panic!("a missing executable cannot start");
+        };
+        assert_eq!(
+            failure.code,
+            StartupAdmissionDiagnosticCode::WorkerLaunchFailed
+        );
+        assert!(failure.message.contains(&executable.display().to_string()));
     }
 }

@@ -10,7 +10,7 @@ import {
   resetEvidenceWindowRows,
   MAX_EVIDENCE_WINDOW_ROWS,
 } from "../src/evidenceWindow";
-import { paimonAccountPageLimit } from "../src/workbench/paimonCurrentRevisionState";
+import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import {
   formatSettingValue,
   SETTINGS_CATALOG,
@@ -59,7 +59,7 @@ describe("Settings catalog", () => {
     );
   });
 
-  test("a Paimon-only build omits Query and Generate controls but retains shared Job settings", () => {
+  test("an inspection-only build omits Query and Generate controls but retains shared Job settings", () => {
     const reducedIds = settingsCatalogForBuild(false, false).map((descriptor) => descriptor.id);
     expect(reducedIds.some((id) => id.startsWith("queryEngine."))).toBe(false);
     for (const setting of WORKER_JOB_SETTINGS_CATALOG.settings) {
@@ -370,7 +370,7 @@ describe("Evidence window length", () => {
     expect(evidenceWindowRows()).toBe(
       DEFAULT_SETTINGS_VIEW.evidence.windowRows.value,
     );
-    expect(paimonAccountPageLimit()).toBe(evidenceWindowRows());
+    expect(structureWindowRows()).toBe(evidenceWindowRows());
   });
 
   test("a window may not be committed outside what the readers accept", () => {

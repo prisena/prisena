@@ -332,7 +332,7 @@ describe("Quick Look Session state", () => {
     );
 
     const held = getSessionState(state, SESSION)?.quickLook ?? {};
-    const narrowedKeys = Object.keys(held).filter((key) => key.startsWith("-|target:"));
+    const narrowedKeys = Object.keys(held).filter((key) => key.startsWith("target:"));
     expect(narrowedKeys).toHaveLength(QUICK_LOOK_FILTERED_ACCOUNT_CAP);
     // Oldest first: the three the reader typed past the cap took the three
     // they typed first with them.

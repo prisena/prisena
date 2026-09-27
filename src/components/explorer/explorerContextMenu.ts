@@ -1,7 +1,8 @@
 import type { MessageKey } from "../../i18n";
 import type { WorkspaceEntryBinding, WorkspaceRootBinding } from "../../types";
 import { joinContextMenuGroups, type ContextMenuEntry } from "../overlays/contextMenuModel";
-import { BUILD_QUERY, isBuiltInspectionFormat } from "../../buildSelection";
+import { BUILD_QUERY } from "../../buildSelection";
+import { openableFormatManifests } from "../../formats/frontend/targetPresentation";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -11,15 +12,17 @@ export function entryFullPath(rootDisplayPath: string, entry: WorkspaceEntryBind
   return `${rootDisplayPath.replace(/\/$/, "")}/${entry.relativeDisplayPath}`;
 }
 
-/** The same admission rule for a row's primary action and its context menu. */
+/**
+ * The same admission rule for a row's primary action and its context menu:
+ * a recognized entry opens when a selected plugin presents its format and its
+ * structural kind is the one that plugin's manifest picks.
+ */
 export function explorerEntryIsTarget(entry: WorkspaceEntryBinding): boolean {
-  if (entry.recognition.status !== "candidate" || !isBuiltInspectionFormat(entry.recognition.targetKind)) return false;
-  if (entry.structuralKind === "directory") {
-    return entry.recognition.targetKind === "paimon"
-      || entry.recognition.targetKind === "delta"
-      || entry.recognition.targetKind === "hudi";
-  }
-  return entry.recognition.targetKind !== "paimon";
+  if (entry.recognition.status !== "candidate") return false;
+  const format = entry.recognition.targetKind;
+  return openableFormatManifests().some((manifest) => (
+    manifest.formatId === format && manifest.targetShape === entry.structuralKind
+  ));
 }
 
 export function explorerEntryContextMenuEntries({
@@ -46,10 +49,7 @@ export function explorerEntryContextMenuEntries({
   ] : [];
   const query: ContextMenuEntry[] = BUILD_QUERY && explorerEntryIsTarget(entry) ? [
     { kind: "action", id: "explorer.queryAll", enabled: !unavailable && !queryBusy,
-      label: t(entry.recognition.status === "candidate" && (
-        entry.recognition.targetKind === "paimon" || entry.recognition.targetKind === "iceberg"
-        || entry.recognition.targetKind === "delta" || entry.recognition.targetKind === "hudi"
-      ) ? "contextMenu.queryCurrentTable" : "contextMenu.queryCurrentFile"),
+      label: t("contextMenu.queryCurrentFile"),
       run: () => onActivate(entry.entryId, "focusOrOpen", false, "selectAll") },
   ] : [];
   const directory: ContextMenuEntry[] = entry.structuralKind === "directory" ? [

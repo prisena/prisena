@@ -10,7 +10,7 @@ import type { PlanRepresentation } from "./planModel";
 import type {
   PlanArtifact,
   PlanProjectionNode,
-  QueryResult,
+  QueryRun,
 } from "../../types";
 import {
   operatorProjection,
@@ -89,7 +89,7 @@ export function usePlanInspectorProjection(tabId: string | null) {
  * never migrate across Runs or Artifacts.
  */
 export function resolvePlanInspectorEvidence(
-  query: QueryResult,
+  query: QueryRun,
   selection: PlanInspectorProjection | null,
 ): ResolvedPlanInspector | null {
   if (selection?.mode === "phasePair") return null;

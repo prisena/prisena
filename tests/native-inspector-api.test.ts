@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { readParquetPrivateResult } from "../src/formats/frontend/parquetCapabilities";
-import { isPluginRunSnapshot } from "../src/workbench/pluginRunSlot";
+import { tableFromArrays } from "apache-arrow";
+import { filePreviewFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript } from "./nativeHostFake";
 
@@ -10,10 +10,6 @@ const capabilities = completeNativeCapabilities();
 const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
 const entries: WorkspaceEntry[] = [
   { entryId: "entry-1", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
-  { entryId: "entry-2", structuralKind: "directory", recognition: { status: "candidate", targetKind: "paimon" }, name: "orders_paimon", relativeDisplayPath: "orders_paimon" },
-  { entryId: "entry-3", parentEntryId: "entry-4", structuralKind: "file", recognition: { status: "candidate", targetKind: "iceberg" }, name: "v2.metadata.json", relativeDisplayPath: "orders_iceberg/metadata/v2.metadata.json" },
-  { entryId: "entry-4", parentEntryId: "entry-5", structuralKind: "directory", recognition: { status: "notTarget" }, name: "metadata", relativeDisplayPath: "orders_iceberg/metadata" },
-  { entryId: "entry-5", structuralKind: "directory", recognition: { status: "notTarget" }, name: "orders_iceberg", relativeDisplayPath: "orders_iceberg" },
 ];
 
 function workspaceCommands(command: string, args: Record<string, unknown> | undefined): unknown {
@@ -45,8 +41,6 @@ function api(script: FakeHostScript) {
 async function listWorkspace(native: ReturnType<typeof api>["native"]) {
   await native.getWindowWorkspaceRoot();
   await native.listWorkspaceEntries("root-1", undefined, undefined, 100);
-  await native.listWorkspaceEntries("root-1", "entry-5", undefined, 100);
-  await native.listWorkspaceEntries("root-1", "entry-4", undefined, 100);
 }
 
 describe("native inspector data layer", () => {
@@ -148,8 +142,8 @@ describe("native inspector data layer", () => {
       pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1",
     });
     expect(readings).toEqual(["selecting"]);
-    expect(host.commands().slice(4)).toEqual([
-      "resolve_new_parquet_operation",
+    expect(host.commands().slice(2)).toEqual([
+      "resolve_new_plugin_operation",
       "accept_workspace_entry_source",
       "dispatch_format_operation",
       "poll_format_job",
@@ -158,7 +152,7 @@ describe("native inspector data layer", () => {
       "fetch_format_job_result",
       "acknowledge_format_job_result",
     ]);
-    expect(host.calls[5]?.args).toEqual({
+    expect(host.calls[3]?.args).toEqual({
       request: {
         operationKey: "parquet.open.v1",
         workerGroupId: "prisena.plugin.parquet.v1",
@@ -166,7 +160,7 @@ describe("native inspector data layer", () => {
         selection: { kind: "standaloneFile", rootId: "root-1", entryId: "entry-1" },
       },
     });
-    expect(host.calls[6]?.args).toEqual({
+    expect(host.calls[4]?.args).toEqual({
       request: { operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayloadJson: "{}" },
     });
     const [settled] = await native.getOpenRequests(["open-1"]);
@@ -174,19 +168,9 @@ describe("native inspector data layer", () => {
     expect(settled?.sourceName).toBe("orders.parquet");
   });
 
-  test("selects the table root above an Iceberg metadata file and refuses an unlisted entry", async () => {
-    const { host, native } = api({ job: () => ({ failureCode: "unreached" }) });
+  test("refuses an entry this Window never listed", async () => {
+    const { native } = api({ job: () => ({ failureCode: "unreached" }) });
     await listWorkspace(native);
-    const expected = host.calls.length;
-    await expect(native.activateWorkspaceEntry("root-1", "entry-3", "fresh", "open-iceberg")).rejects.toThrow();
-    expect(host.calls[expected]?.args).toEqual({
-      request: {
-        operationKey: "iceberg.open.v1",
-        workerGroupId: "prisena.plugin.parquet.v1",
-        openRequestId: "open-iceberg",
-        selection: { kind: "tableRootWithMetadata", rootId: "root-1", rootEntryId: "entry-5", metadataEntryId: "entry-3" },
-      },
-    });
     await expect(native.activateWorkspaceEntry("root-1", "entry-missing", "fresh", "open-2")).rejects.toThrow("not listed");
   });
 
@@ -209,12 +193,9 @@ describe("native inspector data layer", () => {
         expect(command).toBe("dispatch_format_operation");
         expect(target).toEqual({ kind: "session", sessionHandle: "session-handle-0001" });
         return {
-          privatePayload: {
-            kind: "rows", evidenceOrigin: "native", semantics: "logicalRows", offset: 0, limit: 2, total: 2,
-            columns: [{ name: "id", dataType: "Int64", typeFamily: "integer" }],
-            rows: [[1], [2]], rowGroupOrdinals: [0, 0], pageOrdinals: [null, null], pageRowOffsets: [null, null],
-            capturedLeafColumns: 1, totalLeafColumns: 1, byteLimited: false, warnings: [],
-          },
+          privatePayloadBytes: filePreviewFrame({
+            offset: 0, limit: 2, total: 2, table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }),
+          }),
         };
       },
       projection: (operationKey, sessionHandle, payload) => {
@@ -230,11 +211,13 @@ describe("native inspector data layer", () => {
     const before = host.commands().length;
     const preview = await native.previewParquetData("session-handle-0001", { kind: "file" }, 0, 2);
     expect(preview.kind).toBe("rows");
+    if (preview.kind === "rows") expect(preview.table.numRows).toBe(2);
     expect(host.commands().slice(before)).toEqual([
       "dispatch_format_operation",
       "poll_format_job",
       "poll_format_job",
       "fetch_format_job_result",
+      "fetch_format_job_result_payload",
       "acknowledge_format_job_result",
     ]);
     await expect(native.getRowGroups("session-handle-unknown", 0, 10)).rejects.toThrow("not open");
@@ -248,18 +231,10 @@ describe("native inspector data layer", () => {
         expect(sessionHandle).toBe("session-handle-0001");
         expect(payload).toEqual({ sql: "select 1" });
         return {
-          privatePayload: {
-            schemaVersion: "prisena-datafusion-query-result-v1",
-            runId: "job-2", sql: "select 1", targetRevision: "mtime·1", engineVersion: "x",
-            output: {
-              execution: {
-                planEvidence: null,
-                columns: [{ name: "one", dataType: "Int64", typeFamily: "integer" }],
-                rows: [[1]], totalRows: 1, totalBatches: 1, batches: [],
-              },
-              observedEngineOptions: [],
-            },
-          },
+          privatePayloadBytes: queryFrame({
+            runId: "job-2", sql: "select 1", targetRevision: "mtime·1",
+            table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
+          }),
           queryRun: { runId: "job-2" },
         };
       },
@@ -267,17 +242,15 @@ describe("native inspector data layer", () => {
     await listWorkspace(native);
     await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
     const result = await native.runQuery("session-handle-0001", "select 1");
-    expect(result).toMatchObject({ kind: "plugin", providerId: "prisena.plugin.parquet.v1" });
-    if (!isPluginRunSnapshot(result)) throw new Error("Parquet Query did not retain a private Run");
+    expect(result.providerId).toBe("prisena.plugin.parquet.v1");
     expect(result.runId).toBe("job-2");
     expect(result.status).toBe("completed");
-    expect("rows" in result).toBe(false);
-    const privateResult = readParquetPrivateResult(result.privateResult);
-    expect(privateResult.rows).toEqual([[1]]);
+    expect(result.table.numRows).toBe(1);
+    expect(result.table.getChild("one")?.get(0)).toBe(1n);
+    expect(result.encodedPayloadBytes).toBeGreaterThan(0);
     expect(result.targetBinding).toEqual({
       targetKind: "parquetFile", sourceName: "orders.parquet", sourceRevision: "mtime·1", sourceAccess: { kind: "local" },
     });
-    expect(privateResult.queryScanAccountAvailability).toEqual({ status: "noPaimonScan" });
     expect(host.commands().filter((command) => command === "dispatch_format_query")).toHaveLength(1);
   });
 
@@ -305,7 +278,7 @@ describe("native inspector data layer", () => {
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     holdQuery = true;
     const readings: unknown[] = [];
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
       attemptId: "attempt-query-1",
       onProgress: reading => { readings.push(reading); },
     });
@@ -342,7 +315,7 @@ describe("native inspector data layer", () => {
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-before-query-cancel");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
       attemptId: "early-query", onProgress() {},
     });
     await dispatchEntered;
@@ -368,14 +341,10 @@ describe("native inspector data layer", () => {
       job: ({ command }) => command === "dispatch_format_operation"
         ? { privatePayload: parquetOpenResult() }
         : { progress: [{ state: "running", phase: "execute" }],
-          privatePayload: {
-            schemaVersion: "prisena-datafusion-query-result-v1",
-            runId: "job-2", sql: "SELECT 1", targetRevision: "mtime·1", engineVersion: "x",
-            output: { execution: { planEvidence: null,
-              columns: [{ name: "one", dataType: "Int64", typeFamily: "integer" }],
-              rows: [[1]], totalRows: 1, totalBatches: 1, batches: [],
-            }, observedEngineOptions: [] },
-          }, queryRun: { runId: "job-2" } },
+          privatePayloadBytes: queryFrame({
+            runId: "job-2", sql: "SELECT 1", targetRevision: "mtime·1",
+            table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
+          }), queryRun: { runId: "job-2" } },
       command: workspaceCommands,
     });
     const native = createNativeInspectorApi({
@@ -390,7 +359,7 @@ describe("native inspector data layer", () => {
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-query-too-late");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     holdQuery = true;
-    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", undefined, undefined, undefined, {
+    const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
       attemptId: "late-query", onProgress() {},
     });
     await waitEntered;
@@ -401,7 +370,7 @@ describe("native inspector data layer", () => {
   });
 
   test("discards an Open result its decoder refuses and reports the failed Opening", async () => {
-    const { host, native } = api({ job: () => ({ privatePayload: { schemaVersion: "prisena-orc-open-result-v1", overview: {} } }) });
+    const { host, native } = api({ job: () => ({ privatePayload: { schemaVersion: "prisena-unknown-open-result-v1", overview: {} } }) });
     await listWorkspace(native);
     await expect(native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1")).rejects.toThrow();
     expect(host.commands().slice(-2)).toEqual(["fetch_format_job_result", "discard_format_job_result"]);
@@ -543,9 +512,6 @@ describe("native inspector data layer on an object-store Root", () => {
   const mountedRoot = { kind: "objectStore", rootId: "root-2", displayName: "tables", displayPath: "s3://warehouse/tables/", remote };
   const remoteEntries: WorkspaceEntry[] = [
     { entryId: "entry-10", structuralKind: "file", recognition: { status: "candidate", targetKind: "parquet" }, name: "orders.parquet", relativeDisplayPath: "orders.parquet" },
-    { entryId: "entry-11", structuralKind: "directory", recognition: { status: "notTarget" }, name: "orders_iceberg", relativeDisplayPath: "orders_iceberg" },
-    { entryId: "entry-12", parentEntryId: "entry-11", structuralKind: "directory", recognition: { status: "notTarget" }, name: "metadata", relativeDisplayPath: "orders_iceberg/metadata" },
-    { entryId: "entry-13", parentEntryId: "entry-12", structuralKind: "file", recognition: { status: "candidate", targetKind: "iceberg" }, name: "v2.metadata.json", relativeDisplayPath: "orders_iceberg/metadata/v2.metadata.json" },
   ];
 
   function remoteApi(job: FakeHostScript["job"]) {
@@ -595,19 +561,5 @@ describe("native inspector data layer on an object-store Root", () => {
     });
     const again = await native.activateWorkspaceEntry("root-2", "entry-10", "focusOrOpen", "open-remote-2");
     expect(again.kind).toBe("existing");
-  });
-
-  test("names a remote Iceberg metadata file relative to its table root in the Open request", async () => {
-    const requests: unknown[] = [];
-    const { native } = remoteApi(({ operationKey, payload }) => {
-      requests.push({ operationKey, payload });
-      return { failureCode: "unreached" };
-    });
-    await native.getWindowWorkspaceRoot();
-    await native.listWorkspaceEntries("root-2", undefined, undefined, 100);
-    await native.listWorkspaceEntries("root-2", "entry-11", undefined, 100);
-    await native.listWorkspaceEntries("root-2", "entry-12", undefined, 100);
-    await expect(native.activateWorkspaceEntry("root-2", "entry-13", "fresh", "open-remote-iceberg")).rejects.toThrow();
-    expect(requests).toEqual([{ operationKey: "iceberg.open.v1", payload: { metadataRelativePath: "metadata/v2.metadata.json" } }]);
   });
 });

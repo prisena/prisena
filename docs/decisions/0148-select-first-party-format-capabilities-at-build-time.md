@@ -1,5 +1,8 @@
 # ADR-0148: Select first-party format capabilities at application build time
 
+> [!WARNING]
+> **Superseded by [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** build-time selection keeps only the build configuration file mapped to Cargo features and Vite defines; the plan/receipt/cache mechanics and the V1 format roster are removed. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 > **Composition follow-up accepted in
 > [ADR-0150](0150-assemble-complete-format-frontend-modules-at-build-time.md),
 > 2026-09-21:** source declarations will generate complete frontend/native

@@ -59,7 +59,7 @@ test("a corrupt compiled registry keeps its dedicated build-defect surface; nati
   let stores = 0;
   await bootstrapPrisena({
     validateRegistry: () => {
-      throw new FormatFrontendError("incompleteModuleOwnership", "No frontend module presents orcFile");
+      throw new FormatFrontendError("incompleteModuleOwnership", "No frontend module presents parquetFile");
     },
     createStore: () => {
       stores += 1;
@@ -72,7 +72,7 @@ test("a corrupt compiled registry keeps its dedicated build-defect surface; nati
   const markup = renderToStaticMarkup(content);
   expect(markup).toContain("Format registry is inconsistent");
   expect(markup).toContain("incompleteModuleOwnership");
-  expect(markup).toContain("No frontend module presents orcFile");
+  expect(markup).toContain("No frontend module presents parquetFile");
   expect(markup).not.toContain("app-root");
   expect(stores).toBe(0);
 
@@ -113,7 +113,7 @@ test("the Browser Mock realm reads the shared mock directory through the same st
   const store = createRealmFormatCapabilityStore();
   await store.start();
   expect(store.getSnapshot().phase).toBe("synced");
-  expect(store.getSnapshot().capabilities.capability("delta.open").callability).toMatchObject({
+  expect(store.getSnapshot().capabilities.capability("parquet.open").callability).toMatchObject({
     state: "requestable",
     workerStatus: "ready",
     entryReference: "worker-entry-browser-mock",

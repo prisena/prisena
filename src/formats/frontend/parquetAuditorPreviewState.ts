@@ -3,7 +3,6 @@ import type {
   InspectionDataPreview,
   InspectionPreviewScope,
   InspectionPreviewState,
-  PaimonPreviewScopeDisplay,
 } from "../../types";
 import {
   inspectionPreviewScopeKeyForRoute,
@@ -19,10 +18,7 @@ type PreviewRequest = {
 };
 
 export type AuditorPreviewAction =
-  | (PreviewRequest & {
-      readonly type: "preview/started";
-      readonly scopeDisplay?: PaimonPreviewScopeDisplay;
-    })
+  | (PreviewRequest & { readonly type: "preview/started" })
   | (PreviewRequest & {
       readonly type: "preview/loaded";
       readonly data: InspectionDataPreview;
@@ -54,7 +50,6 @@ export function reduceAuditorPreview(
       requestId: action.requestId,
       scope: action.scope,
       scopeKey: action.scopeKey,
-      scopeDisplay: action.scopeDisplay,
       navigationOffsets: current?.scopeKey === action.scopeKey
         ? current.navigationOffsets ?? [] : [],
       offset: action.offset,
@@ -80,7 +75,6 @@ export function reduceAuditorPreview(
       data: null,
       loading: false,
       error: action.error,
-      scopeDisplay: current.scopeDisplay,
       navigationOffsets: current.navigationOffsets ?? [],
     };
   }
@@ -93,7 +87,6 @@ export function reduceAuditorPreview(
     data: action.data,
     loading: false,
     error: null,
-    scopeDisplay: current.scopeDisplay,
     navigationOffsets: action.data.kind === "rows"
       ? recordInspectionPreviewOffset(current.navigationOffsets ?? [], action.data.offset)
       : current.navigationOffsets ?? [],

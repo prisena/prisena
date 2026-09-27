@@ -1,46 +1,11 @@
 import type {
-  AvroFileEvidence,
-  OrcFileEvidence,
-  AvroBlock,
-  AvroBlockDetail,
-  AvroHeaderEvidence,
-  AvroSchemaNode,
   GenerationSnapshot,
   InspectionRoute,
-  IcebergPage,
-  IcebergPageRequest,
-  IcebergRetainedValueRequest,
-  IcebergRetainedValueWindow,
-  IcebergRevisionRoot,
-  DeltaArenaRoot,
-  DeltaPage,
-  DeltaPageRequest,
-  DeltaRetainedRawRequest,
-  DeltaRetainedRawWindow,
-  HudiArenaRoot,
-  HudiAccountPage,
-  HudiPageRequest,
-  HudiRawRequest,
-  HudiRawWindow,
   InspectorErrorCategory,
-  OrcColumn,
-  BoundedPage,
-  OrcSchemaNode,
-  OrcStream,
-  OrcStreamDetail,
-  OrcStripe,
-  PaimonManifestEntryPage,
-  PaimonManifestPage,
-  PaimonAccountPage,
-  PaimonAccountPageRequest,
-  PaimonCurrentRevisionRoot,
-  PaimonOutlineStructureRequest,
-  PaimonRetainedValueWindow,
   PaneId,
   InspectionDataPreview,
   InspectionPreviewScope,
-  PaimonPreviewScopeDisplay,
-  RetainedRun,
+  QueryRun,
   QuickLookAccount,
   QuickLookRequest,
   OpeningTarget,
@@ -51,7 +16,7 @@ import type {
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
 import type { ParquetEvidenceAction } from "../formats/frontend/parquetEvidenceContract";
-import type { PaimonOutlineStructureResult } from "./paimonOutlineStructureState";
+import type { DocumentEvidenceAction } from "../formats/frontend/documentEvidenceContract";
 
 export interface LiveWorkerEpoch {
   readonly entryReference: string;
@@ -197,203 +162,11 @@ export type InspectorWorkspaceAction =
   /** A newer reading of a running job; ignored by a Tab whose job has ended. */
   | { type: "generation/tab-synced"; snapshot: GenerationSnapshot }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
-  | { type: "orc/schema-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcSchemaNode> }
-  | { type: "orc/stripes-loaded"; sessionId: string; subjectKey: string; page: BoundedPage<OrcStripe> }
-  | {
-      type: "orc/columns-loaded";
-      sessionId: string;
-      subjectKey: string;
-      stripe: number;
-      page: BoundedPage<OrcColumn>;
-    }
-  | {
-      type: "orc/streams-loaded";
-      sessionId: string;
-      subjectKey: string;
-      key: string;
-      page: BoundedPage<OrcStream>;
-    }
-  | {
-      /** The decoder's own file-level reading, for a subject that is not a Target. */
-      type: "format/file-evidence-loaded";
-      sessionId: string;
-      subjectKey: string;
-      evidence:
-        | { kind: "orcFile"; value: OrcFileEvidence }
-        | { kind: "avroFile"; value: AvroFileEvidence };
-    }
-  | { type: "orc/metadata-failed"; sessionId: string; error: string }
-  | { type: "avro/metadata-failed"; sessionId: string; error: string }
-  | {
-      type: "avro/structure-loaded";
-      sessionId: string;
-      subjectKey: string;
-      header: AvroHeaderEvidence;
-      schema: BoundedPage<AvroSchemaNode>;
-      blocks: BoundedPage<AvroBlock>;
-    }
-  | {
-      type: "avro/header-loaded";
-      sessionId: string;
-      subjectKey: string;
-      header: AvroHeaderEvidence;
-    }
-  | {
-      type: "avro/schema-loaded";
-      sessionId: string;
-      subjectKey: string;
-      page: BoundedPage<AvroSchemaNode>;
-    }
-  | {
-      type: "avro/blocks-loaded";
-      sessionId: string;
-      subjectKey: string;
-      page: BoundedPage<AvroBlock>;
-    }
-  | {
-      type: "avro/block-detail-started";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      block: number;
-    }
-  | {
-      type: "avro/block-detail-loaded";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      block: number;
-      detail: AvroBlockDetail;
-    }
-  | {
-      type: "avro/block-detail-failed";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      block: number;
-      error: string;
-    }
-  | {
-      type: "orc/stream-detail-started";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      stripe: number;
-      stream: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "orc/stream-detail-loaded";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      key: string;
-      detail: OrcStreamDetail;
-    }
-  | {
-      type: "orc/stream-detail-failed";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      subjectKey: string;
-      stripe: number;
-      stream: number;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "orc/stream-detail-dismissed";
-      sessionId: string;
-      tabId: string;
-      subjectKey: string;
-      stripe: number;
-      stream: number;
-    }
-  | {
-      type: "paimon-current/root-started";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-    }
-  | {
-      type: "paimon-current/root-loaded";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      root: PaimonCurrentRevisionRoot;
-    }
-  | {
-      type: "paimon-current/root-failed";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "paimon-current/page-started";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-    }
-  | {
-      type: "paimon-current/page-loaded";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-      page: PaimonAccountPage;
-    }
-  | {
-      type: "paimon-current/page-failed";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-      error: string;
-    }
-  | {
-      type: "paimon-current/retained-text-started";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-    }
-  | {
-      type: "paimon-current/retained-text-loaded";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-      text: string;
-    }
-  | {
-      type: "paimon-current/retained-text-failed";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-      error: string;
-    }
   /**
-   * One Quick Look Account, keyed by `quickLookKey(request, fileReference)`
-   * (ADR-0087). The key travels on the action rather than being rebuilt in the
-   * reducer so the map is written under exactly the key the page looks it up
-   * by; a reducer that minted its own would be a second grammar for the same
-   * address.
+   * One Quick Look Account, keyed by `quickLookKey(request)` (ADR-0087). The
+   * key travels on the action rather than being rebuilt in the reducer so the
+   * map is written under exactly the key the page looks it up by; a reducer
+   * that minted its own would be a second grammar for the same address.
    */
   | {
       type: "quick-look/started";
@@ -433,203 +206,6 @@ export type InspectorWorkspaceAction =
    */
   | { type: "quick-look/row-filter"; tabId: string; key: string; text: string }
   | {
-      type: "paimon-current/root-started";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-    }
-  | {
-      type: "paimon-current/root-loaded";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      root: PaimonCurrentRevisionRoot;
-    }
-  | {
-      type: "paimon-current/root-failed";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "paimon-current/page-started";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-    }
-  | {
-      type: "paimon-current/page-loaded";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-      page: PaimonAccountPage;
-    }
-  | {
-      type: "paimon-current/page-failed";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: PaimonAccountPageRequest;
-      error: string;
-    }
-  | {
-      type: "paimon-current/retained-text-started";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-    }
-  | {
-      type: "paimon-current/retained-text-loaded";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-      text: string;
-    }
-  | {
-      type: "paimon-current/retained-text-failed";
-      sessionId: string;
-      targetRevision: string;
-      kind: "snapshotJson" | "schemaJson";
-      retainedValueReference: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "paimon-current/raw-value-started";
-      sessionId: string;
-      targetRevision: string;
-      retainedValueReference: string;
-      requestId: string;
-    }
-  | {
-      type: "paimon-current/raw-value-loaded";
-      sessionId: string;
-      targetRevision: string;
-      retainedValueReference: string;
-      requestId: string;
-      window: PaimonRetainedValueWindow;
-    }
-  | {
-      type: "paimon-current/raw-value-failed";
-      sessionId: string;
-      targetRevision: string;
-      retainedValueReference: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "paimon-outline/structure-started";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: PaimonOutlineStructureRequest;
-    }
-  | {
-      type: "paimon-outline/structure-loaded";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: PaimonOutlineStructureRequest;
-      result: PaimonOutlineStructureResult;
-    }
-  | {
-      type: "paimon-outline/structure-failed";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: PaimonOutlineStructureRequest;
-      error: string;
-    }
-  | {
-      type: "iceberg/root-started";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-    }
-  | {
-      type: "iceberg/root-loaded";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      root: IcebergRevisionRoot;
-    }
-  | {
-      type: "iceberg/root-failed";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      error: string;
-    }
-  | {
-      type: "iceberg/page-started";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: IcebergPageRequest;
-    }
-  | {
-      type: "iceberg/page-loaded";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: IcebergPageRequest;
-      page: IcebergPage;
-    }
-  | {
-      type: "iceberg/page-failed";
-      sessionId: string;
-      targetRevision: string;
-      owner: "route" | "outline";
-      requestId: string;
-      request: IcebergPageRequest;
-      error: string;
-    }
-  | {
-      type: "iceberg/raw-started";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: IcebergRetainedValueRequest;
-    }
-  | {
-      type: "iceberg/raw-loaded";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: IcebergRetainedValueRequest;
-      window: IcebergRetainedValueWindow;
-    }
-  | {
-      type: "iceberg/raw-failed";
-      sessionId: string;
-      targetRevision: string;
-      requestId: string;
-      request: IcebergRetainedValueRequest;
-      error: string;
-    }
-  | { type: "delta/root-started"; sessionId: string; targetRevision: string; requestId: string }
-  | { type: "delta/root-loaded"; sessionId: string; targetRevision: string; requestId: string; root: DeltaArenaRoot }
-  | { type: "delta/root-failed"; sessionId: string; targetRevision: string; requestId: string; error: string }
-  | { type: "delta/page-started"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest }
-  | { type: "delta/page-loaded"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest; page: DeltaPage }
-  | { type: "delta/page-failed"; sessionId: string; targetRevision: string; owner: "route" | "outline"; requestId: string; request: DeltaPageRequest; error: string }
-  | { type: "delta/raw-started"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest }
-  | { type: "delta/raw-loaded"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest; window: DeltaRetainedRawWindow }
-  | { type: "delta/raw-failed"; sessionId: string; targetRevision: string; requestId: string; request: DeltaRetainedRawRequest; error: string }
-  | {type:"hudi/root-started";sessionId:string;targetRevision:string;requestId:string}|{type:"hudi/root-loaded";sessionId:string;targetRevision:string;requestId:string;root:HudiArenaRoot}|{type:"hudi/root-failed";sessionId:string;targetRevision:string;requestId:string;error:string}|{type:"hudi/page-started";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest}|{type:"hudi/page-loaded";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest;page:HudiAccountPage}|{type:"hudi/page-failed";sessionId:string;targetRevision:string;owner:"route"|"outline";requestId:string;request:HudiPageRequest;error:string}|{type:"hudi/raw-started";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest}|{type:"hudi/raw-loaded";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest;window:HudiRawWindow}|{type:"hudi/raw-failed";sessionId:string;targetRevision:string;requestId:string;request:HudiRawRequest;error:string}
-  | {
       type: "session/set-scroll";
       sessionId: string;
       route: InspectionRoute;
@@ -637,51 +213,8 @@ export type InspectorWorkspaceAction =
       left: number;
     }
   | ParquetEvidenceAction
-  | {
-      type: "metadata/manifests-started";
-      sessionId: string;
-      requestId: string;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/manifests-loaded";
-      sessionId: string;
-      requestId: string;
-      page: PaimonManifestPage;
-    }
-  | {
-      type: "metadata/manifests-failed";
-      sessionId: string;
-      requestId: string;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | {
-      type: "metadata/manifest-entries-started";
-      sessionId: string;
-      requestId: string;
-      manifest: string;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "metadata/manifest-entries-loaded";
-      sessionId: string;
-      requestId: string;
-      manifest: string;
-      page: PaimonManifestEntryPage;
-    }
-  | {
-      type: "metadata/manifest-entries-failed";
-      sessionId: string;
-      requestId: string;
-      manifest: string;
-      offset: number;
-      limit: number;
-      error: string;
-    }
+  /** Inspection Document pages (Session) and `rows` windows (File Tab). */
+  | DocumentEvidenceAction
   | {
       type: "preview/started";
       sessionId: string;
@@ -689,7 +222,6 @@ export type InspectorWorkspaceAction =
       requestId: string;
       scope: InspectionPreviewScope;
       scopeKey: string;
-      scopeDisplay?: PaimonPreviewScopeDisplay;
       offset: number;
       limit: number;
     }
@@ -728,7 +260,7 @@ export type InspectorWorkspaceAction =
       type: "run/succeeded";
       sessionId: string;
       tabId: string;
-      query: RetainedRun;
+      query: QueryRun;
       attemptId?: string;
     }
   | { type: "run/failed"; sessionId: string; tabId: string; error: string; attemptId?: string }

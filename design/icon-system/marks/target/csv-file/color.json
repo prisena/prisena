@@ -1,0 +1,10 @@
+{
+  "seed": "#B35C32",
+  "seedSource": "prisena-authored",
+  "derivation": {
+    "space": "oklab",
+    "move": "lightness-only",
+    "floor": 4.5,
+    "note": "Hue and chroma are left alone so the value stays recognisably the target's; only lightness moves, and only until it clears the floor against the surface."
+  }
+}

@@ -19,16 +19,17 @@ import type {
 } from "../src/types";
 import { idleGeneratorController } from "./generationFixtures";
 
+// The theme reads the system appearance while the Shell renders on the server.
+Object.defineProperty(globalThis, "window", {
+  configurable: true,
+  value: {
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+  },
+});
+
 const workspaceActions: InspectorWorkspaceActions = {
   async openFormat() {},
   async openFile() {},
-  async openOrc() {},
-  async openAvro() {},
-  async openCsv() {},
-  async openPaimonTable() {},
-  async openIcebergTable() {},
-  async openDeltaTable() {},
-  async openHudiTable() {},
   async openGeneratedTarget() {},
   openGenerationTab() {},
   async pickWorkspaceRoot() {},
@@ -86,6 +87,7 @@ function session(presentation: SessionPresentationState): InspectionSessionBindi
       tabId: "tab-1",
       kind: "file",
       route,
+      producer: null,
     },
     route,
     data: {
@@ -198,7 +200,7 @@ describe("lost Session presentation", () => {
     expect(markup).toContain('data-format-function-id="parquet.open"');
     expect(markup).toContain('data-callability="workerFailed"');
     expect(markup).toContain("Open Worker status for the explanation and retry");
-    const syncing = createReducedFormatFrontendsForTest({ declared: PARQUET_FUNCTIONS, workerStatus: "checking" });
-    expect(render(session({ state: "live" }), syncing)).not.toContain("data-callability=");
+    const lazy = createReducedFormatFrontendsForTest({ declared: PARQUET_FUNCTIONS, workerStatus: "notStarted" });
+    expect(render(session({ state: "live" }), lazy)).not.toContain("data-callability=");
   });
 });

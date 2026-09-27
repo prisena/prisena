@@ -1,7 +1,0 @@
-{
-  "seedNote": "observed first-party reference seed",
-  "decisions": [
-    "ADR-0099",
-    "ADR-0100"
-  ]
-}

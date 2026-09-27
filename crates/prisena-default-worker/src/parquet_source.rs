@@ -34,8 +34,7 @@ use object_store::path::Path as ObjectPath;
 use object_store::{GetOptions, GetRange, ObjectMeta, ObjectStore, ObjectStoreExt};
 use prisena_format_plugin_contract::grpc_wire::RemoteSelectionKind;
 use prisena_format_worker_runtime::{
-    AdapterCredential, AdapterFailure, AdapterSourceAccessError, AdapterSourceAuthority,
-    JobExecutionContext,
+    AdapterCredential, AdapterFailure, AdapterSourceAuthority, JobExecutionContext,
 };
 use prisena_model::{RemoteOperationBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::{
@@ -44,6 +43,8 @@ use prisena_parquet::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::adapter::{GuardFuture, QueryTableGuard};
+use crate::plugin_support::source_access_failure;
 use crate::remote_store::{build_store, is_strong_etag};
 
 const BOUND_FILE_LOCATION: &str = "prisena-bound-parquet-file.parquet";
@@ -535,6 +536,19 @@ impl WorkerParquetReader {
     }
 }
 
+/// A Query's source guard is its revision-bound reader: final validation
+/// re-checks the local file or remote object Revision after the plan drained,
+/// and a recorded read failure explains an engine error.
+impl QueryTableGuard for WorkerParquetReader {
+    fn validate_after_execution(&self) -> GuardFuture<'_> {
+        Box::pin(self.validate_final())
+    }
+
+    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+        self.failure_or(code, subject)
+    }
+}
+
 impl ParquetRandomAccess for WorkerParquetReader {
     fn len(&self) -> u64 {
         self.len
@@ -663,19 +677,6 @@ fn valid_bound_scan_identity(file: &PartitionedFile, expected_size: u64) -> bool
             && range.end > range.start
             && u64::try_from(range.end).is_ok_and(|end| end <= expected_size)
     })
-}
-
-fn source_access_failure(error: AdapterSourceAccessError) -> AdapterFailure {
-    match error {
-        AdapterSourceAccessError::Revoked => {
-            AdapterFailure::new("connectionRevisionRevoked", "source")
-        }
-        AdapterSourceAccessError::Released => AdapterFailure::new("sourceReleased", "source"),
-        AdapterSourceAccessError::OutsideScope => {
-            AdapterFailure::new("sourceOutsideScope", "source")
-        }
-        AdapterSourceAccessError::SourceChanged => AdapterFailure::new("sourceChanged", "source"),
-    }
 }
 
 fn object_store_failure(error: object_store::Error) -> AdapterFailure {

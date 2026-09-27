@@ -6,11 +6,8 @@ import type {
   ParquetInspectorActions,
   ParquetInspectorData,
 } from "../../types";
-import {
-  addressedParquetSubjectKey,
-  parquetRoute,
-  routeToParquetLevel,
-} from "../../workbench/inspectionRoute";
+import { addressedParquetSubjectKey } from "../../workbench/inspectionRoute";
+import { parquetRoute } from "../../formats/frontend/parquetFileRoute";
 import { parquetFilePreviewScope } from "../../workbench/previewScope";
 import {
   formatFileRouteIsRequestable,
@@ -112,10 +109,10 @@ export function ParquetFileRouteView({
         page,
       ))}
       canOpenRoute={canOpenRoute}
-      onOpenQuickLookIdentity={(identity) => {
-        const level = parquetQuickLookRoute(identity);
-        if (level) onNavigate({ root: "file", file: parquetRoute(level) });
-      }}
+      onOpenQuickLookIdentity={(identity) => onNavigate({
+        root: "file",
+        file: parquetRoute(parquetQuickLookRoute(identity)),
+      })}
       reads={parquetArenaReads(ui, actions, page)}
       scrollTop={tableScroll}
       onScrollTopChange={rememberTableScroll}
@@ -133,12 +130,15 @@ export function ParquetFileRouteView({
       }) : undefined}
       onOpenStoredPayload={page.page === "page"
         && formatActionIsPresented(pageIntrospectAdmission)
-        ? () => onNavigate(routeToParquetLevel(route, {
-            page: "page-stored-payload",
-            rowGroup: page.rowGroup,
-            column: page.column,
-            parquetPage: page.parquetPage,
-          }))
+        ? () => onNavigate({
+            root: "file",
+            file: parquetRoute({
+              page: "page-stored-payload",
+              rowGroup: page.rowGroup,
+              column: page.column,
+              parquetPage: page.parquetPage,
+            }),
+          })
         : undefined}
     />
   );
@@ -174,7 +174,7 @@ export function ParquetFileRouteView({
   );
 }
 
-export function pageDetailIsLoading(
+function pageDetailIsLoading(
   state: InspectionPageDetailState | null,
   subjectKey: string,
   rowGroup: number,
@@ -190,7 +190,7 @@ export function pageDetailIsLoading(
   );
 }
 
-export function parquetArenaReads(
+function parquetArenaReads(
   ui: InspectionSessionBinding["ui"],
   actions: InspectionSessionBinding["actions"],
   route: ParquetFileRoute | null,
@@ -228,13 +228,6 @@ function retryParquetArena(
   actions: InspectionSessionBinding["actions"],
   route: ParquetFileRoute | null,
 ): void {
-  if (
-    actions.targetKind !== "parquetFile"
-    && actions.targetKind !== "paimonTable"
-    && actions.targetKind !== "icebergTable"
-    && actions.targetKind !== "deltaTable"
-    && actions.targetKind !== "hudiTable"
-  ) return;
   if (!route) return;
   if (route.page === "row-groups" || route.page === "overview") {
     void actions.loadRowGroupPage(0);

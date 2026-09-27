@@ -226,8 +226,8 @@ describe("format capability store", () => {
     let state = h.store.getSnapshot();
     expect(state.phase).toBe("faulted");
     expect(state.fault).toEqual({ code: "readFailed", detail: "formatCapabilityDirectoryUnavailable" });
-    expect(state.admitted?.workers[0]?.entry.displayName).toBe("Prisena Default Format Worker");
-    expect(state.capabilities.capability("orc.open").callability.state).toBe("unavailable");
+    expect(state.admitted?.workers[0]?.entry.pluginId).toBe("parquet");
+    expect(state.capabilities.capability("parquet.open").callability.state).toBe("unavailable");
 
     h.failReads(null);
     h.setDirectory({ schemaVersion: "prisena-format-capability-directory-v1", secret: "/tmp/x" });
@@ -247,7 +247,7 @@ describe("format capability store", () => {
     const h = harness(directoryWire({ revision: "2" }, [failedWorkerWire()]));
     await h.store.start();
     expect(h.store.getSnapshot().capabilities.capability("parquet.open").callability.state).toBe("unavailable");
-    h.setDirectory(directoryWire({ revision: "3" }, [workerWire({ status: "checking", stateRevision: "4", verifiedFormatIds: [], verifiedFunctionIds: [], epochReference: undefined })].map((worker) => {
+    h.setDirectory(directoryWire({ revision: "3" }, [workerWire({ status: "starting", stateRevision: "4" })].map((worker) => {
       delete worker.epochReference;
       return worker;
     })));
@@ -257,7 +257,7 @@ describe("format capability store", () => {
     expect(h.store.getSnapshot().retryingEntryReference).toBeNull();
     expect(h.store.getSnapshot().capabilities.capability("parquet.open").callability).toMatchObject({
       state: "requestable",
-      workerStatus: "checking",
+      workerStatus: "starting",
       epochReference: null,
     });
 
@@ -325,7 +325,7 @@ describe("format capability store", () => {
     const deaf = harness(directoryWire(), { failListen: true });
     await deaf.store.start();
     expect(deaf.store.getSnapshot().fault).toEqual({ code: "listenFailed", detail: null });
-    expect(deaf.store.getSnapshot().capabilities.capability("csv.open").callability.state).toBe("unavailable");
+    expect(deaf.store.getSnapshot().capabilities.capability("parquet.open").callability.state).toBe("unavailable");
   });
 
   test("keeps only fixed safe native codes out of rejections", () => {

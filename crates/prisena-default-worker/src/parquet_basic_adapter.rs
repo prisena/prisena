@@ -22,12 +22,12 @@ use prisena_parquet::{ensure_unchanged, inspect_parquet_file_with_control};
 use serde::Deserialize;
 
 use crate::adapter::DefaultFormatAdapter;
-use crate::catalog::{AdapterContribution, InspectionTargetKind, PrivateProfileKind};
+use crate::catalog::AdapterContribution;
 use crate::parquet_plugin_support::{
-    WorkerCaptureControl, decode, encode, function, parquet_frontend_profile, production_operation,
-    profile, resolve_open_budget, source_access_failure,
+    PARQUET_FILE, WorkerCaptureControl, parquet_operation, resolve_open_budget,
 };
 use crate::parquet_source::local_open_path;
+use crate::plugin_support::{decode, encode, function, source_access_failure};
 use crate::session_admission::SessionAdmission;
 
 const OPEN_RESULT_SCHEMA: &str = "prisena-parquet-basic-open-result-v1";
@@ -217,59 +217,38 @@ impl DefaultFormatAdapter for ParquetBasicAdapter {
 }
 
 fn basic_contribution() -> AdapterContribution {
-    let frontend = parquet_frontend_profile();
-    let mut profiles = vec![frontend.clone()];
-    let mut operations = vec![
-        production_operation(
+    let mut profiles = Vec::new();
+    let operations = vec![
+        parquet_operation(
+            None,
             "parquet.recognize.v1",
             "parquet.recognize",
             OperationClassV1::Control,
             &[],
             vec![],
-            None,
             &mut profiles,
         ),
-        production_operation(
+        parquet_operation(
+            None,
             "parquet.open.v1",
             "parquet.open",
             OperationClassV1::Open,
             &["parquet.recognize.v1"],
             vec![OperationAuthorityKindV1::LocalFileRead],
-            None,
             &mut profiles,
         ),
     ];
-    let minimal = profile(
-        "schema.parquet-basic.open.v1.result",
-        PrivateProfileKind::ResultSchema,
-    );
-    let open = operations
-        .iter_mut()
-        .find(|declaration| declaration.operation.function_id == "parquet.open")
-        .expect("the Open-only plugin declares Open");
-    let previous = std::mem::replace(
-        &mut open.profiles.result_profile_id,
-        minimal.profile_id.clone(),
-    );
-    open.operation.response_schema_sha256 = minimal.sha256.clone();
-    profiles.retain(|profile| profile.profile_id != previous);
-    profiles.push(minimal);
-    crate::parquet_plugin_support::bind_parquet_wire_contract(
-        AdapterContribution {
-            adapter_id: "adapter.parquet.basic.open.v1".into(),
-            format_id: "parquet".into(),
-            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-            functions: vec![
-                function("parquet.recognize", &[], &frontend.profile_id),
-                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-            ],
-            profiles,
-            operations,
-            production_ready: true,
-        },
-        "parquet-basic",
-        include_str!("../../../plugins/formats/parquet-basic/wire-contract.json"),
-    )
+    AdapterContribution {
+        adapter_id: "adapter.parquet.basic.open.v1".into(),
+        format_id: "parquet".into(),
+        inspection_target_kinds: vec![PARQUET_FILE],
+        functions: vec![
+            function("parquet.recognize", &[]),
+            function("parquet.open", &["parquet.recognize"]),
+        ],
+        profiles,
+        operations,
+    }
 }
 
 #[cfg(test)]
@@ -277,7 +256,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_open_only_contribution_declares_local_open_and_its_own_result() {
+    fn the_open_only_contribution_declares_local_open_only() {
         let contribution = basic_contribution();
         assert_eq!(contribution.adapter_id, "adapter.parquet.basic.open.v1");
         let functions = contribution
@@ -295,22 +274,14 @@ mod tests {
             open.operation.required_authority,
             [OperationAuthorityKindV1::LocalFileRead]
         );
-        assert_eq!(
-            open.profiles.result_profile_id,
-            "schema.parquet-basic.open.v1.result.schema2"
-        );
+        assert_eq!(open.operation.opened_target_kind, Some(PARQUET_FILE));
         assert!(
             contribution
                 .operations
                 .iter()
                 .all(|operation| operation.operation.query.is_none())
         );
-        assert!(
-            contribution
-                .profiles
-                .iter()
-                .all(|profile| profile.profile_id != "schema.parquet.open.v1.result")
-        );
+        assert!(contribution.profiles.is_empty());
     }
 
     #[test]

@@ -1,7 +1,5 @@
 import { useI18n } from "../../i18n";
-import { renderPluginRunResult } from "../../formats/frontend/pluginRunPresentation";
-import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
-import { ResultGrid } from "../query/QueryViews";
+import { ArrowGrid } from "../table/ArrowGrid";
 import { RunResultContextRail } from "../run/RunResultContextRail";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveRunContext } from "./activeRunContext";
@@ -27,22 +25,24 @@ export function RunResultToolView() {
   const scrollKey = `tool:runResult:${context.sessionId}:${run.runId}`;
   const scrollTop = scrollMemory.read(scrollKey);
   const onScrollTopChange = (next: number) => scrollMemory.write(scrollKey, next);
-  const view = isPluginRunSnapshot(run)
-    ? renderPluginRunResult(run, context.sourceName, context.tabId, scrollTop,
-      onScrollTopChange)
-    : {
-        rail: <RunResultContextRail sourceName={context.sourceName} query={run} />,
-        content: <ResultGrid key={`${context.tabId}:${run.runId}`} query={run}
-          height="fill" scrollTop={scrollTop} onScrollTopChange={onScrollTopChange} />,
-      };
+  // Every plugin's Run presents the same way: its rail and its Arrow rows.
   return (
     <div className="data-tool-view" aria-label={t("runResult.ariaLabel")}>
       <DataToolFrame
         resizeLabel={t("dataTool.resizeContext")}
-        rail={view.rail}
+        rail={<RunResultContextRail sourceName={context.sourceName} query={run} />}
       >
         <div className="data-tool-view__grid">
-          {view.content}
+          <ArrowGrid
+            key={`${context.tabId}:${run.runId}`}
+            ariaLabel={t("results.ariaLabel")}
+            table={run.table}
+            columns={run.columns}
+            cellCharacterLimit={run.coverage.cellCharacterLimit}
+            height="fill"
+            scrollTop={scrollTop}
+            onScrollTopChange={onScrollTopChange}
+          />
         </div>
       </DataToolFrame>
     </div>

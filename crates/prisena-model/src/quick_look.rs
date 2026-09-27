@@ -104,19 +104,6 @@ pub enum QuickLookSubject {
         row_group: usize,
         column: usize,
     },
-    OrcStripe {
-        stripe: usize,
-    },
-    OrcColumn {
-        stripe: usize,
-        column: usize,
-    },
-    PaimonPartition {
-        partition_reference: String,
-    },
-    PaimonBucket {
-        bucket_coordinate_reference: String,
-    },
 }
 
 impl QuickLookSubject {
@@ -234,42 +221,25 @@ pub enum QuickLookAxisKind {
     Column,
     Page,
     PagePosition,
-    Stripe,
-    StreamKind,
-    BlockRange,
-    SizeBand,
-    Partition,
-    Bucket,
-    Level,
-    FileClass,
-    FileRole,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookLeafKind {
-    DataFile,
     Page,
-    Stream,
-    Block,
     File,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookRecordWord {
-    PhysicalRecords,
     Rows,
     Values,
-    Objects,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookFlag {
-    DeletionVector,
-    DeleteFile,
-    PendingClean,
     Dictionary,
 }
 
@@ -312,46 +282,13 @@ pub enum QuickLookIdentity {
         column: usize,
         field_id: String,
     },
-    OrcStripe {
-        stripe: usize,
-    },
-    OrcColumn {
-        stripe: usize,
-        column: usize,
-    },
-    OrcStream {
-        stripe: usize,
-        /// The Stream's ordinal inside its Stripe, which is the address the
-        /// Stream route already carries; a column id would name several.
-        stream: usize,
-    },
-    AvroBlock {
-        block: usize,
-    },
-    PaimonPartition {
-        partition_reference: String,
-        /// The partition's own verbatim display string, carried because a
-        /// Bucket Route holds no typed partition values of its own.
-        label: String,
-    },
-    PaimonBucket {
-        partition_reference: String,
-        bucket_coordinate_reference: String,
-        mode: &'static str,
-        bucket_id: u64,
-    },
-    PaimonDataFile {
-        data_file_identity_reference: String,
-        file_name: String,
-    },
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookHead {
     pub key: String,
-    /// Verbatim evidence (a column path, a partition value, `p3`); never
-    /// translated.
+    /// Verbatim evidence (a column path, `p3`); never translated.
     pub label: String,
     pub short: String,
     pub load: QuickLookLoad,
@@ -368,22 +305,6 @@ pub struct QuickLookCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
-    /// Non-additive population beneath one exact cell. A folded cell carries
-    /// none: summing distinct populations would invent a count for the range.
-    ///
-    /// The format states it on its [`SourceCell`] and [`Projection::finish`]
-    /// keeps it exactly where it keeps the identity, so no format enriches a
-    /// finished account afterwards and no reading of the fold can drift from
-    /// the reading of the identity.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nested_count: Option<QuickLookNestedCount>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickLookNestedCount {
-    pub kind: QuickLookAxisKind,
-    pub count: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -400,28 +321,10 @@ pub struct QuickLookRibbonMember {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookRibbonHeadKind {
-    Snapshot,
-    Schema,
-    ManifestList,
-    IndexManifest,
     Footer,
     ColumnIndex,
     OffsetIndex,
     BloomFilters,
-    Postscript,
-    FileFooter,
-    StripeStatistics,
-    StripeFooters,
-    Header,
-    WriterSchema,
-    TableMetadata,
-    ManifestGroup,
-    Pointer,
-    CheckpointGroup,
-    CommitGroup,
-    Properties,
-    Timeline,
-    MetadataTable,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -455,17 +358,14 @@ pub enum QuickLookCoverage {
         attempted: u64,
         limit: u64,
     },
-    Unavailable {
-        reason: String,
-    },
 }
 
 /// What a filter kept, counted in members and before anything folded.
 ///
 /// `matched` and `of` are member counts rather than drawn heads because the
 /// drawn heads are the fold's reading: a filtered account that folded 300
-/// matching partitions into 24 ranges still matched 300 of them, and "24 of
-/// 5,000" would state the bound where the reader asked about the table.
+/// matching Row Groups into 24 ranges still matched 300 of them, and "24 of
+/// 5,000" would state the bound where the reader asked about the file.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookRowFilter {
@@ -587,9 +487,9 @@ impl QuickLookAccount {
 ///
 /// A head carries no reading of its own. Every margin is the sum of the cells
 /// the account draws for it, so the two margins and the grid always reconcile:
-/// a Row Group's declared row count and a bucket coordinate's declared
-/// aggregate are facts of their own pages, not totals this picture could put
-/// beside a column total that counts something else.
+/// a Row Group's declared row count and a Column Chunk's declared compressed
+/// size are facts of their own pages, not totals this picture could put beside
+/// a column total that counts something else.
 pub struct AxisHead {
     pub key: String,
     pub label: String,
@@ -604,15 +504,6 @@ pub struct SourceCell {
     pub load: QuickLookLoad,
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
-    /// A non-additive population beneath this one cell, which the format states
-    /// here rather than enriching the finished account afterwards.
-    ///
-    /// It survives exactly where the identity survives: a slot that stands for
-    /// several source cells — because an axis folded, or because two nodes of
-    /// the format crossed at one position — is a reading of several, and a
-    /// distinct population is neither summed nor inherited from one member. A
-    /// format with no such reading passes `None`.
-    pub nested: Option<QuickLookNestedCount>,
 }
 
 /// Everything one account needs before the filter, the fold and the bounds are
@@ -766,13 +657,9 @@ impl Projection {
             // A slot standing for more than one source cell — because an axis
             // folded, or because two nodes of the format crossed at the same
             // position — is a reading of several, and the contract has no
-            // identity for "these nodes". A non-additive population beneath the
-            // cell is kept under exactly the same condition and for the same
-            // reason: distinct counts are neither summed nor inherited from one
-            // member of a range.
+            // identity for "these nodes".
             let exact = first && !folded;
             slot.identity = if exact { cell.identity.clone() } else { None };
-            slot.nested = if exact { cell.nested } else { None };
         }
 
         let mut leaves = 0_u64;
@@ -789,7 +676,6 @@ impl Projection {
                 load,
                 identity: slot.identity.clone(),
                 flags: slot.flags.iter().copied().collect(),
-                nested_count: slot.nested,
             });
         }
 
@@ -887,7 +773,7 @@ impl Projection {
     /// Case-insensitively on both sides, which is the rule the frontend applied
     /// while the filter was a client-side reading: a reader typing `east` is
     /// asking about `region=EAST`, and a filter that answered nothing because
-    /// the evidence is upper case would read as a table with no east partition.
+    /// the evidence is upper case would read as a subject with no east rows.
     ///
     /// Every column head survives, with or without a surviving cell, so the
     /// column set is stable across filters: a matrix whose columns appeared and
@@ -1016,30 +902,6 @@ impl Projection {
                 attempted,
                 limit,
             },
-            provenance: QuickLookProvenance::AccountDerived,
-            notes: Vec::new(),
-        }
-    }
-
-    /// One projection whose axes exist but whose evidence does not, stated as
-    /// the reason the retained section gave.
-    pub fn unavailable(self, request: &QuickLookRequest, reason: String) -> QuickLookAccount {
-        QuickLookAccount {
-            subject: request.subject.clone(),
-            detail: request.detail,
-            row_kind: self.row_kind,
-            column_kind: self.column_kind,
-            rows_native: self.rows_native,
-            columns_native: self.columns_native,
-            leaf_kind: self.leaf_kind,
-            record_word: self.record_word,
-            rows: Vec::new(),
-            columns: Vec::new(),
-            cells: Vec::new(),
-            ribbon: self.ribbon,
-            row_filter: None,
-            scale: None,
-            coverage: QuickLookCoverage::Unavailable { reason },
             provenance: QuickLookProvenance::AccountDerived,
             notes: Vec::new(),
         }
@@ -1216,9 +1078,7 @@ impl LoadSum {
         self.leaves = self.leaves.saturating_add(load.leaves);
         // One member that declares no count makes the total unknowable rather
         // than smaller, so the sum becomes none instead of skipping it. Both
-        // record readings obey the same rule: a margin of deletes over files
-        // where one file withheld its delete count is not a smaller number of
-        // deletes, it is an unknown one.
+        // record readings obey the same rule.
         self.records = sum(self.records, load.records);
         self.delete_records = sum(self.delete_records, load.delete_records);
     }
@@ -1285,245 +1145,12 @@ pub fn margin(loads: impl Iterator<Item = QuickLookLoad>) -> QuickLookLoad {
     sum.finish()
 }
 
-// ---------------------------------------------------------------------------
-// Ribbon members
-// ---------------------------------------------------------------------------
-
-/// One metadata artifact a ribbon head stands for, before the member bound
-/// decides how many chips draw it.
-pub struct SourceRibbonMember {
-    pub key: String,
-    pub label: String,
-    pub lead: String,
-    pub bytes: u64,
-}
-
-/// At most [`QUICK_LOOK_MAX_RIBBON_MEMBERS`] chips under one head, with the
-/// rest folded into the last one.
-///
-/// A ribbon range opens nothing — there is no request for one — so the fold
-/// says how many artifacts it stands for and weighs them, which is the whole
-/// reading a thirteenth chip would have carried. The rule is here rather than
-/// in one format module because a manifest list, a stripe footer group and a
-/// commit group all overflow the same bound in the same way.
-pub fn ribbon_members(
-    source: impl Iterator<Item = SourceRibbonMember>,
-    notes: &mut NoteBook,
-) -> Vec<QuickLookRibbonMember> {
-    let all: Vec<SourceRibbonMember> = source.collect();
-    if all.len() <= QUICK_LOOK_MAX_RIBBON_MEMBERS {
-        return all.into_iter().map(drawn_member).collect();
-    }
-    let kept = QUICK_LOOK_MAX_RIBBON_MEMBERS - 1;
-    notes.state(format!(
-        "{} metadata artifacts were retained under one head; the last chip stands for {}",
-        all.len(),
-        all.len() - kept
-    ));
-    let (drawn, folded) = all.split_at(kept);
-    let mut members: Vec<QuickLookRibbonMember> = drawn
-        .iter()
-        .map(|member| QuickLookRibbonMember {
-            key: member.key.clone(),
-            label: bounded_utf8(member.label.clone(), QUICK_LOOK_MAX_LABEL_BYTES),
-            lead: bounded_utf8(member.lead.clone(), QUICK_LOOK_MAX_LEAD_BYTES),
-            bytes: member.bytes,
-            identity: None,
-            folded: None,
-        })
-        .collect();
-    let first = folded
-        .first()
-        .expect("a fold stands for at least one member");
-    let last = folded
-        .last()
-        .expect("a fold stands for at least one member");
-    members.push(QuickLookRibbonMember {
-        key: format!("folded:{}", first.key),
-        label: bounded_utf8(
-            format!("{} → {}", first.label, last.label),
-            QUICK_LOOK_MAX_LABEL_BYTES,
-        ),
-        lead: bounded_utf8(
-            format!("{} artifacts", folded.len()),
-            QUICK_LOOK_MAX_LEAD_BYTES,
-        ),
-        bytes: folded
-            .iter()
-            .fold(0_u64, |total, member| total.saturating_add(member.bytes)),
-        identity: None,
-        folded: Some(folded.len() as u32),
-    });
-    members
-}
-
-fn drawn_member(member: SourceRibbonMember) -> QuickLookRibbonMember {
-    QuickLookRibbonMember {
-        key: member.key,
-        label: bounded_utf8(member.label, QUICK_LOOK_MAX_LABEL_BYTES),
-        lead: bounded_utf8(member.lead, QUICK_LOOK_MAX_LEAD_BYTES),
-        bytes: member.bytes,
-        identity: None,
-        folded: None,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Size bands
-// ---------------------------------------------------------------------------
-
-/// The most size bands one picture draws.
-///
-/// Eight is the point where a band stops being a reading and starts being a
-/// histogram: past it the columns are narrower than their own labels, and the
-/// smallest bands — which are where a "thousands of tiny files" table actually
-/// lives — are the ones a reader most needs kept apart from each other. So the
-/// merge is upward: the small end keeps its resolution longest.
-pub const QUICK_LOOK_MAX_SIZE_BANDS: usize = 8;
-
-/// The first band's exclusive upper bound. Everything under one kibibyte is one
-/// band, because a picture that separated a 3-byte leaf from a 300-byte one
-/// would spend a column on a distinction no reader acts on.
-const FIRST_BAND_UPPER: u64 = 1 << 10;
-
-/// One column of a size axis: a run of consecutive power-of-two bands.
-///
-/// A column is a run rather than a single band because the merge that keeps the
-/// axis inside its bound joins neighbours; an unmerged column is simply a run of
-/// one. The rule lives here rather than in one format module because an Avro
-/// Data Block, an Iceberg data file and a Delta active file are all weighed on
-/// the same ladder, and a picture that banded them differently would be three
-/// readings wearing one name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SizeBand {
-    pub low: u32,
-    /// Inclusive.
-    pub high: u32,
-}
-
-impl SizeBand {
-    pub const fn lower(self) -> u64 {
-        size_band_lower(self.low)
-    }
-
-    pub fn upper(self) -> u64 {
-        size_band_upper(self.high)
-    }
-
-    /// Whether this column draws the band a leaf's size fell in.
-    pub const fn holds(self, band: u32) -> bool {
-        self.low <= band && band <= self.high
-    }
-
-    /// The band as the reader sees it: `< 1 KiB`, `1–2 KiB`, `512 KiB–1 MiB`.
-    pub fn label(self) -> String {
-        let (high, high_unit) = scaled(self.upper());
-        if self.low == 0 {
-            return format!("< {high} {high_unit}");
-        }
-        let (low, low_unit) = scaled(self.lower());
-        if low_unit == high_unit {
-            format!("{low}–{high} {high_unit}")
-        } else {
-            format!("{low} {low_unit}–{high} {high_unit}")
-        }
-    }
-}
-
-/// The band a stored size falls in: band 0 is everything under a kibibyte, and
-/// band *k* covers `[2^(9+k), 2^(10+k))`.
-pub fn size_band_of(bytes: u64) -> u32 {
-    if bytes < FIRST_BAND_UPPER {
-        return 0;
-    }
-    bytes.ilog2() - 9
-}
-
-pub const fn size_band_lower(band: u32) -> u64 {
-    if band == 0 {
-        return 0;
-    }
-    match 1_u64.checked_shl(9 + band) {
-        Some(value) => value,
-        None => u64::MAX,
-    }
-}
-
-pub fn size_band_upper(band: u32) -> u64 {
-    1_u64.checked_shl(10 + band).unwrap_or(u64::MAX)
-}
-
-/// The occupied power-of-two bands, ascending, merged upward until at most
-/// [`QUICK_LOOK_MAX_SIZE_BANDS`] columns remain.
-///
-/// A band nothing fell in is omitted: a column of empty cells reads as a gap in
-/// the data rather than as a size no leaf happened to be. When more bands are
-/// occupied than the picture may draw, the *smallest* ones join first, so the
-/// heavy end — where one more leaf changes the reading most — keeps its own
-/// column longest. `leaves` names what was banded, in the format's own words,
-/// because the note it states is the caption a reader checks the axis against.
-pub fn size_bands(
-    sizes: impl Iterator<Item = u64>,
-    leaves: &str,
-    notes: &mut NoteBook,
-) -> Vec<SizeBand> {
-    let mut occupied: Vec<u32> = sizes.map(size_band_of).collect();
-    occupied.sort_unstable();
-    occupied.dedup();
-    if occupied.len() <= QUICK_LOOK_MAX_SIZE_BANDS {
-        return occupied
-            .into_iter()
-            .map(|band| SizeBand {
-                low: band,
-                high: band,
-            })
-            .collect();
-    }
-    let merged = occupied.len() - QUICK_LOOK_MAX_SIZE_BANDS + 1;
-    notes.state(format!(
-        "{leaves} fall in {} power-of-two size bands; the smallest {merged} are drawn as one column so the picture keeps at most {QUICK_LOOK_MAX_SIZE_BANDS}",
-        occupied.len()
-    ));
-    let mut bands = vec![SizeBand {
-        low: occupied[0],
-        high: occupied[merged - 1],
-    }];
-    bands.extend(occupied[merged..].iter().map(|band| SizeBand {
-        low: *band,
-        high: *band,
-    }));
-    bands
-}
-
-/// One power-of-two byte count in the largest binary unit that keeps it whole.
-///
-/// Every bound this axis prints is a power of two of at least one kibibyte, so
-/// the division is always exact and the label never rounds a boundary a reader
-/// might compare a leaf against.
-fn scaled(bytes: u64) -> (u64, &'static str) {
-    const UNITS: [(u64, &str); 6] = [
-        (1 << 60, "EiB"),
-        (1 << 50, "PiB"),
-        (1 << 40, "TiB"),
-        (1 << 30, "GiB"),
-        (1 << 20, "MiB"),
-        (1 << 10, "KiB"),
-    ];
-    for (size, unit) in UNITS {
-        if bytes >= size {
-            return (bytes / size, unit);
-        }
-    }
-    (bytes, "B")
-}
-
 #[derive(Clone, Default)]
 struct CellSum {
     present: bool,
     load: LoadSum,
     identity: Option<QuickLookIdentity>,
     flags: BTreeSet<QuickLookFlag>,
-    nested: Option<QuickLookNestedCount>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1620,28 +1247,26 @@ mod tests {
         let tagged = |identity: QuickLookIdentity| {
             serde_json::to_value(&identity).expect("an identity serializes")
         };
-        let stripe = tagged(QuickLookIdentity::OrcStripe { stripe: 3 });
-        assert_eq!(stripe["kind"], "orcStripe");
-        assert_eq!(stripe["stripe"], 3);
+        let group = tagged(QuickLookIdentity::ParquetRowGroup { row_group: 3 });
+        assert_eq!(group["kind"], "parquetRowGroup");
+        assert_eq!(group["rowGroup"], 3);
 
-        let column = tagged(QuickLookIdentity::OrcColumn {
-            stripe: 3,
+        let chunk = tagged(QuickLookIdentity::ParquetColumnChunk {
+            row_group: 3,
             column: 7,
         });
-        assert_eq!(column["kind"], "orcColumn");
-        assert_eq!(column["column"], 7);
+        assert_eq!(chunk["kind"], "parquetColumnChunk");
+        assert_eq!(chunk["rowGroup"], 3);
+        assert_eq!(chunk["column"], 7);
 
-        let stream = tagged(QuickLookIdentity::OrcStream {
-            stripe: 3,
-            stream: 11,
+        let page = tagged(QuickLookIdentity::ParquetPage {
+            row_group: 3,
+            column: 7,
+            page: 11,
         });
-        assert_eq!(stream["kind"], "orcStream");
-        assert_eq!(stream["stream"], 11);
-        assert!(stream.get("stream_ordinal").is_none());
-
-        let block = tagged(QuickLookIdentity::AvroBlock { block: 42 });
-        assert_eq!(block["kind"], "avroBlock");
-        assert_eq!(block["block"], 42);
+        assert_eq!(page["kind"], "parquetPage");
+        assert_eq!(page["page"], 11);
+        assert!(page.get("row_group").is_none());
 
         // A leaf Column's page is the Schema field page, so its identity
         // carries the field id beside the ordinal the picture's axis is drawn
@@ -1655,138 +1280,6 @@ mod tests {
         assert_eq!(leaf["column"], 7);
         assert_eq!(leaf["fieldId"], "payment.type");
         assert!(leaf.get("field_id").is_none());
-    }
-
-    /// A head keeps at most twelve chips, and the thirteenth onward are one
-    /// chip that says how many it stands for and weighs them all.
-    #[test]
-    fn a_ribbon_head_folds_every_member_past_its_bound_into_the_last_chip() {
-        let source = |count: usize| {
-            (0..count).map(|index| SourceRibbonMember {
-                key: format!("member:{index}"),
-                label: format!("artifact {index}"),
-                lead: format!("{index} entries"),
-                bytes: 10,
-            })
-        };
-
-        let mut notes = NoteBook::default();
-        let exact = ribbon_members(source(QUICK_LOOK_MAX_RIBBON_MEMBERS), &mut notes);
-        assert_eq!(exact.len(), QUICK_LOOK_MAX_RIBBON_MEMBERS);
-        assert!(exact.iter().all(|member| member.folded.is_none()));
-        assert!(notes.finish().is_empty());
-
-        let mut notes = NoteBook::default();
-        let folded = ribbon_members(source(20), &mut notes);
-        assert_eq!(folded.len(), QUICK_LOOK_MAX_RIBBON_MEMBERS);
-        let last = folded.last().expect("a folded head keeps its last chip");
-        assert_eq!(last.folded, Some(9));
-        assert_eq!(last.key, "folded:member:11");
-        assert_eq!(last.label, "artifact 11 → artifact 19");
-        assert_eq!(last.lead, "9 artifacts");
-        assert_eq!(last.bytes, 90);
-        assert_eq!(
-            folded.iter().map(|member| member.bytes).sum::<u64>(),
-            200,
-            "a fold weighs every artifact it stands for"
-        );
-        assert_eq!(
-            notes.finish(),
-            vec![
-                "20 metadata artifacts were retained under one head; the last chip stands for 9"
-                    .to_string()
-            ]
-        );
-
-        // Verbatim evidence stays inside the contract's byte bounds.
-        let mut notes = NoteBook::default();
-        let long = ribbon_members(
-            std::iter::once(SourceRibbonMember {
-                key: "one".to_string(),
-                label: "水".repeat(100),
-                lead: "章".repeat(100),
-                bytes: 1,
-            }),
-            &mut notes,
-        );
-        assert!(long[0].label.len() <= QUICK_LOOK_MAX_LABEL_BYTES);
-        assert!(long[0].lead.len() <= QUICK_LOOK_MAX_LEAD_BYTES);
-        assert!(long[0].identity.is_none());
-    }
-
-    /// The band ladder is a rule about sizes, so it is proven against sizes
-    /// rather than against a file large enough to hold nine of them. Every
-    /// format that bands its leaves shares it, which is why it is proven here
-    /// once rather than in each of them.
-    #[test]
-    fn more_bands_than_the_axis_may_draw_merge_upward_from_the_smallest() {
-        assert_eq!(size_band_of(0), 0);
-        assert_eq!(size_band_of(1_023), 0);
-        assert_eq!(size_band_of(1_024), 1);
-        assert_eq!(size_band_of(2_047), 1);
-        assert_eq!(size_band_of(2_048), 2);
-        assert_eq!(size_band_of(u64::MAX), 54);
-        assert_eq!(size_band_lower(0), 0);
-        assert_eq!(size_band_upper(0), 1_024);
-        assert_eq!(size_band_lower(1), 1_024);
-        assert_eq!(size_band_upper(1), 2_048);
-
-        let mut notes = NoteBook::default();
-        let eight: Vec<u64> = (0..QUICK_LOOK_MAX_SIZE_BANDS as u32)
-            .map(|band| size_band_lower(band).max(1))
-            .collect();
-        let bands = size_bands(eight.iter().copied(), "This file's leaves", &mut notes);
-        assert_eq!(bands.len(), QUICK_LOOK_MAX_SIZE_BANDS);
-        assert!(bands.iter().all(|band| band.low == band.high));
-        assert_eq!(
-            bands.iter().map(|band| band.label()).collect::<Vec<_>>(),
-            vec![
-                "< 1 KiB",
-                "1–2 KiB",
-                "2–4 KiB",
-                "4–8 KiB",
-                "8–16 KiB",
-                "16–32 KiB",
-                "32–64 KiB",
-                "64–128 KiB",
-            ]
-        );
-        assert!(notes.finish().is_empty(), "eight bands need no merge");
-
-        // Ten occupied bands: the lowest three become one column and the seven
-        // heaviest keep their own.
-        let mut notes = NoteBook::default();
-        let ten: Vec<u64> = (0..10_u32)
-            .map(|band| size_band_lower(band).max(1))
-            .collect();
-        let bands = size_bands(ten.iter().copied(), "This file's leaves", &mut notes);
-        assert_eq!(bands.len(), QUICK_LOOK_MAX_SIZE_BANDS);
-        assert_eq!(bands[0], SizeBand { low: 0, high: 2 });
-        assert_eq!(bands[0].label(), "< 4 KiB");
-        assert_eq!(bands[0].lower(), 0);
-        assert!(bands[0].holds(2) && !bands[0].holds(3));
-        assert_eq!(bands[1], SizeBand { low: 3, high: 3 });
-        assert_eq!(bands[7], SizeBand { low: 9, high: 9 });
-        assert_eq!(bands[7].label(), "256–512 KiB");
-        let notes = notes.finish();
-        assert!(
-            notes.iter().any(|note| note
-                .starts_with("This file's leaves fall in 10 power-of-two size bands")
-                && note.contains("smallest 3")),
-            "{notes:?}"
-        );
-
-        // A unit boundary prints both units rather than rounding one of them.
-        assert_eq!(
-            SizeBand { low: 10, high: 10 }.label(),
-            "512 KiB–1 MiB",
-            "the axis never rounds a boundary a reader compares a leaf against"
-        );
-        assert_eq!(SizeBand { low: 11, high: 11 }.label(), "1–2 MiB");
-        assert!(
-            size_bands(std::iter::empty(), "nothing", &mut NoteBook::default()).is_empty(),
-            "a subject with no leaf has no size axis"
-        );
     }
 
     /// One synthetic projection of `rows × columns`, one cell per crossing,
@@ -1803,14 +1296,14 @@ mod tests {
             identity: Some(QuickLookIdentity::ParquetRowGroup { row_group: index }),
         };
         Projection {
-            row_kind: QuickLookAxisKind::Partition,
-            column_kind: QuickLookAxisKind::Bucket,
+            row_kind: QuickLookAxisKind::RowGroup,
+            column_kind: QuickLookAxisKind::Column,
             rows_native: true,
             columns_native: true,
-            leaf_kind: QuickLookLeafKind::DataFile,
-            record_word: QuickLookRecordWord::PhysicalRecords,
-            row_noun: "partitions",
-            column_noun: "bucket ids",
+            leaf_kind: QuickLookLeafKind::Page,
+            record_word: QuickLookRecordWord::Values,
+            row_noun: "Row Groups",
+            column_noun: "Columns",
             rows: (0..rows).map(|index| head("row", index)).collect(),
             columns: (0..columns).map(|index| head("column", index)).collect(),
             cells: (0..rows)
@@ -1826,7 +1319,6 @@ mod tests {
                         },
                         identity: None,
                         flags: Vec::new(),
-                        nested: None,
                     })
                 })
                 .collect(),
@@ -1834,83 +1326,69 @@ mod tests {
         }
     }
 
-    /// The same crossing with an address and a non-additive population on every
-    /// source cell, which is what a format states when one cell is one node.
-    fn counted(rows: usize, columns: usize) -> Projection {
+    /// The same crossing with an address on every source cell, which is what a
+    /// format states when one cell is one node.
+    fn addressed(rows: usize, columns: usize) -> Projection {
         let mut projection = crossed(rows, columns);
         for (ordinal, cell) in projection.cells.iter_mut().enumerate() {
-            cell.identity = Some(QuickLookIdentity::AvroBlock { block: ordinal });
-            cell.nested = Some(QuickLookNestedCount {
-                kind: QuickLookAxisKind::Level,
-                count: ordinal as u64 + 1,
+            cell.identity = Some(QuickLookIdentity::ParquetPage {
+                row_group: cell.row,
+                column: cell.column,
+                page: ordinal,
             });
         }
         projection
     }
 
-    /// A non-additive population is the format's own reading of one exact cell,
-    /// so the assembly keeps it under exactly the condition it keeps an
-    /// identity under: summing distinct counts, or inheriting one member's for
-    /// a range, would both publish a number the evidence never stated.
+    /// An identity names one node, so the assembly keeps it only where a slot
+    /// draws exactly one source cell: a range, or two nodes crossing at one
+    /// position, would otherwise be silently drillable as one of its members.
     #[test]
-    fn a_non_additive_population_survives_exactly_where_the_identity_does() {
-        let exact = folded(counted(3, 4));
+    fn a_cell_identity_survives_only_where_one_source_cell_is_drawn() {
+        let exact = folded(addressed(3, 4));
         assert!(exact.rows.iter().all(|head| head.folded.is_none()));
         assert!(exact.columns.iter().all(|head| head.folded.is_none()));
-        assert!(
-            exact
-                .cells
-                .iter()
-                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
-        );
+        assert!(exact.cells.iter().all(|cell| cell.identity.is_some()));
         assert_eq!(
-            exact.cells[5].nested_count,
-            Some(QuickLookNestedCount {
-                kind: QuickLookAxisKind::Level,
-                count: 6,
+            exact.cells[5].identity,
+            Some(QuickLookIdentity::ParquetPage {
+                row_group: 1,
+                column: 1,
+                page: 5,
             }),
-            "an exact cell publishes the count the format read, unchanged"
+            "an exact cell publishes the identity the format read, unchanged"
         );
 
         // The `all` state elides nothing on either axis, so every cell is exact
-        // and every count survives.
-        let whole = all(counted(3, 4));
-        assert!(
-            whole
-                .cells
-                .iter()
-                .all(|cell| cell.identity.is_some() && cell.nested_count.is_some())
-        );
+        // and every identity survives.
+        let whole = all(addressed(3, 4));
+        assert!(whole.cells.iter().all(|cell| cell.identity.is_some()));
 
         // One folded row: the ranges are drawn beside heads standing for one
-        // member each, and only the cells beneath the range lose both readings.
-        let tall = folded(counted(QUICK_LOOK_FOLDED_MAX_ROWS + 1, 2));
+        // member each, and only the cells beneath the range lose their identity.
+        let tall = folded(addressed(QUICK_LOOK_FOLDED_MAX_ROWS + 1, 2));
         let last = tall.rows.len() - 1;
         assert_eq!(tall.rows[last].folded, Some(2));
         for cell in &tall.cells {
-            let folded_row = cell.row == last;
-            assert_eq!(cell.identity.is_none(), folded_row);
             assert_eq!(
-                cell.nested_count.is_none(),
-                folded_row,
-                "row {} carries the wrong nested count",
+                cell.identity.is_none(),
+                cell.row == last,
+                "row {} carries the wrong identity",
                 cell.row
             );
         }
 
         // A folded column reads the same way on the other axis.
-        let wide = folded(counted(2, QUICK_LOOK_FOLDED_MAX_COLUMNS + 1));
+        let wide = folded(addressed(2, QUICK_LOOK_FOLDED_MAX_COLUMNS + 1));
         let last = wide.columns.len() - 1;
         assert_eq!(wide.columns[last].folded, Some(2));
         for cell in &wide.cells {
-            let folded_column = cell.column == last;
-            assert_eq!(cell.identity.is_none(), folded_column);
-            assert_eq!(cell.nested_count.is_none(), folded_column);
+            assert_eq!(cell.identity.is_none(), cell.column == last);
         }
 
-        // Two source cells at one crossing: nothing folded, and still neither
-        // reading survives, because the slot stands for two nodes.
-        let mut crowded = counted(1, 1);
+        // Two source cells at one crossing: nothing folded, and still no
+        // identity survives, because the slot stands for two nodes.
+        let mut crowded = addressed(1, 1);
         crowded.cells.push(SourceCell {
             row: 0,
             column: 0,
@@ -1920,31 +1398,35 @@ mod tests {
                 delete_records: Some(0),
                 leaves: 1,
             },
-            identity: Some(QuickLookIdentity::AvroBlock { block: 9 }),
-            nested: Some(QuickLookNestedCount {
-                kind: QuickLookAxisKind::Level,
-                count: 3,
+            identity: Some(QuickLookIdentity::ParquetPage {
+                row_group: 0,
+                column: 0,
+                page: 9,
             }),
             flags: Vec::new(),
         });
         let crowded = all(crowded);
         assert_eq!(crowded.cells.len(), 1);
         assert!(crowded.cells[0].identity.is_none());
-        assert_eq!(crowded.cells[0].nested_count, None);
         assert_eq!(crowded.cells[0].load.leaves, 2);
     }
 
-    /// The count is absent from the wire when the format declares none, so a
-    /// picture that has no such reading carries no field for it at all.
+    /// A published cell carries exactly the contract's fields, addressed or not.
     #[test]
-    fn a_cell_with_no_nested_population_publishes_no_field_for_one() {
-        let bare = serde_json::to_value(folded(crossed(1, 1))).expect("an account serializes");
-        assert!(bare["cells"][0].get("nestedCount").is_none());
-
-        let counted =
-            serde_json::to_value(folded(counted(1, 1))).expect("a counted account serializes");
-        assert_eq!(counted["cells"][0]["nestedCount"]["kind"], "level");
-        assert_eq!(counted["cells"][0]["nestedCount"]["count"], 1);
+    fn a_cell_publishes_exactly_the_contract_fields() {
+        for account in [folded(crossed(1, 1)), folded(addressed(1, 1))] {
+            let wire = serde_json::to_value(account).expect("an account serializes");
+            let keys: BTreeSet<&str> = wire["cells"][0]
+                .as_object()
+                .expect("a cell is a JSON object")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                keys,
+                BTreeSet::from(["column", "flags", "identity", "load", "row"])
+            );
+        }
     }
 
     #[test]
@@ -2033,7 +1515,7 @@ mod tests {
         );
         assert!(
             tall.notes
-                .contains(&"320 partitions folded into 24 ranges".to_string()),
+                .contains(&"320 Row Groups folded into 24 ranges".to_string()),
             "{:?}",
             tall.notes
         );
@@ -2048,7 +1530,7 @@ mod tests {
         assert_eq!(wide.columns[0].key, "columns:0-1");
         assert!(
             wide.notes
-                .contains(&"100 bucket ids folded into 48 ranges".to_string()),
+                .contains(&"100 Columns folded into 48 ranges".to_string()),
             "{:?}",
             wide.notes
         );
@@ -2379,7 +1861,7 @@ mod tests {
         // A subject beneath the target carries no filter at all, so the field
         // cannot reach a picture that has no rows of its own to narrow.
         assert_eq!(
-            QuickLookSubject::OrcStripe { stripe: 3 }.row_filter(),
+            QuickLookSubject::ParquetRowGroup { row_group: 3 }.row_filter(),
             Ok(None)
         );
     }
@@ -2391,7 +1873,7 @@ mod tests {
     /// and every margin is the sum of the cells the account draws for it — and
     /// a filter is where it is easiest to lose: the column heads are all kept
     /// (V2), so a projection that kept their loads too would print a column
-    /// total of the whole table beside a grid showing one partition of it, and
+    /// total of the whole file beside a grid showing one Row Group of it, and
     /// the footer and the margin would disagree on the same page.
     #[test]
     fn every_head_of_a_narrowed_account_weighs_the_cells_that_survived() {

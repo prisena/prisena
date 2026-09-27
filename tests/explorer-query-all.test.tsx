@@ -2,10 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { inspectorApi } from "../src/api";
-import { mockOverview, mockQueryResult } from "../src/mockData";
-import { mockIcebergOverview } from "../src/api/icebergBrowserFixtures";
-import { mockDeltaOverview } from "../src/api/deltaBrowserFixtures";
-import { mockHudiOverview } from "../src/api/hudiBrowserFixtures";
+import { mockOverview } from "../src/mockData";
 import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
 import { executeSessionQuery, SELECT_ALL_SQL } from "../src/workbench/queryExecution";
 import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";
@@ -18,6 +15,7 @@ import {
   createCompleteFormatFrontendsForTest,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
+import { mockQueryRun } from "./tabularFixtures";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 
@@ -57,21 +55,21 @@ function deferred<T>() {
 test("queries the exact resolved file after an active-Tab change, retaining drafts and older Runs", async () => {
   let state = opened(createInspectorWorkspaceState(), "source");
   state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
-  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult });
+  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun });
   state = opened(state, "other");
   const olderRun = runs(state)[0];
   const h = harness(state);
   const gate = deferred<WorkspaceActivation>();
   const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockImplementation(() => gate.promise);
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryResult, runId: "new-run", sql }));
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, runId: "new-run", sql }));
   try {
     const pending = h.actions.activateWorkspaceEntry("root", "exact-entry", options);
     h.dispatch({ type: "tab/activate", paneId: "pane-1", tabId: "other" });
     gate.resolve(existing);
     await pending;
     expect(query.mock.calls).toHaveLength(1);
-    expect(query.mock.calls[0]!.slice(0, 5)).toEqual(["source", SELECT_ALL_SQL, undefined, undefined, undefined]);
-    expect(query.mock.calls[0]![5]).toMatchObject({ attemptId: expect.any(String), onProgress: expect.any(Function) });
+    expect(query.mock.calls[0]!.slice(0, 2)).toEqual(["source", SELECT_ALL_SQL]);
+    expect(query.mock.calls[0]![2]).toMatchObject({ attemptId: expect.any(String), onProgress: expect.any(Function) });
     expect(runs(h.state())).toHaveLength(2);
     expect(h.state().tabs[olderRun.id]).toBe(olderRun);
     const active = h.state().tabs[h.state().panes[h.state().activePaneId].activeTabId!];
@@ -89,7 +87,7 @@ test("opens and initializes an unopened file before running SELECT all", async (
   const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (id, sql) => {
     expect(initialized).toBe(true);
     expect(id).toBe("fresh");
-    return { ...mockQueryResult, runId: "fresh-run", sql };
+    return { ...mockQueryRun, runId: "fresh-run", sql };
   });
   try {
     await h.actions.activateWorkspaceEntry("root", "unopened-entry", options);
@@ -104,7 +102,7 @@ test("failed Open retains the query intent for Retry and creates no Run until Op
   const h = harness(createInspectorWorkspaceState());
   const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockRejectedValueOnce(Error("read failed"))
     .mockResolvedValue({ kind: "opened", overview: { ...mockOverview, sessionId: "retried" } });
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryResult, sql }));
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, sql }));
   try {
     await h.actions.activateWorkspaceEntry("root", "retry-entry", options);
     const failed = Object.values(h.state().tabs).find(tab => tab.kind === "opening");
@@ -139,7 +137,7 @@ test("closing an Opening Tab prevents the follow-up query and releases an unatta
 test("query failure keeps prior results and reports a Query error without publishing a Run", async () => {
   let state = opened(createInspectorWorkspaceState(), "source");
   state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
-  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult });
+  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun });
   const olderRun = runs(state)[0];
   const h = harness(state);
   const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValue(existing);
@@ -148,7 +146,7 @@ test("query failure keeps prior results and reports a Query error without publis
     await h.actions.activateWorkspaceEntry("root", "entry", options);
     expect(runs(h.state())).toHaveLength(1);
     expect(h.state().tabs[olderRun.id]).toBe(olderRun);
-    expect(h.state().sessions.source.latestRun).toBe(mockQueryResult);
+    expect(h.state().sessions.source.latestRun).toBe(mockQueryRun);
     expect(h.state().sessions.source.error).toBe("source revision changed");
     expect(h.state().sessions.source.errorCategory).toBe("query");
     expect(h.state().runningSessionIds).toEqual([]);
@@ -159,46 +157,21 @@ test("query failure keeps prior results and reports a Query error without publis
 test("a source retained only by a Run receives a fresh File owner before the quick query", async () => {
   let state = opened(createInspectorWorkspaceState(), "source");
   state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
-  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult });
+  state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun });
   const h = harness(state);
   await h.actions.closeTab("source");
   expect(h.state().tabs.source).toBeUndefined();
   const activate = spyOn(inspectorApi, "activateWorkspaceEntry").mockResolvedValueOnce(existing)
     .mockResolvedValue({ kind: "opened", overview: { ...mockOverview, sessionId: "fresh-owner" } });
-  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryResult, runId: "fresh-owner-run", sql }));
+  const query = spyOn(inspectorApi, "runQuery").mockImplementation(async (_id, sql) => ({ ...mockQueryRun, runId: "fresh-owner-run", sql }));
   try {
     await h.actions.activateWorkspaceEntry("root", "entry", options);
     expect(activate.mock.calls.map(call => call[2])).toEqual(["focusOrOpen", "fresh"]);
     expect(query.mock.calls[0][0]).toBe("fresh-owner");
     expect(runs(h.state())).toHaveLength(2);
-    expect(h.state().sessions.source.latestRun).toBe(mockQueryResult);
+    expect(h.state().sessions.source.latestRun).toBe(mockQueryRun);
     expect(Object.keys(h.state().openAttempts)).toEqual([]);
   } finally { activate.mockRestore(); query.mockRestore(); }
-});
-
-test("quick query keeps each table format's unavailable-provider gate", async () => {
-  const delta = mockDeltaOverview();
-  const hudi = mockHudiOverview();
-  const overviews = [mockIcebergOverview(), {
-    ...hudi,
-    boundInstant: { ...hudi.boundInstant, tableVersion: "8" },
-    tableContract: { ...hudi.tableContract, tableVersion: "8", tableType: "MERGE_ON_READ" as const },
-    query: { status: "disabled" as const, code: "hudiMorV8Unsupported" as const, reason: "Hudi MOR v8 is unavailable" },
-  }, {
-    ...delta, capabilities: { ...delta.capabilities, query: "unsupported" as const },
-  }];
-  const query = spyOn(inspectorApi, "runQuery");
-  try {
-    for (const overview of overviews) {
-      const state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
-        overview, openedAt: overview.modifiedAt,
-      } });
-      const h = harness(state);
-      expect(await executeSessionQuery(h.workspaceRef, h.dispatch, overview.sessionId, overview.sessionId, SELECT_ALL_SQL, completeFormatFrontends)).toBe("unavailable");
-      expect(runs(h.state())).toHaveLength(0);
-    }
-    expect(query).not.toHaveBeenCalled();
-  } finally { query.mockRestore(); }
 });
 
 test("an unselected format Query never enters reducer or native execution", async () => {

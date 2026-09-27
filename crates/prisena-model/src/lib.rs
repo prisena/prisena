@@ -9,10 +9,12 @@ use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 mod data_type_family;
+/// The format-neutral Inspection Document (ADR-0155 P5): outline, pages of
+/// typed blocks, bounds, validation and the Open/page/rows envelopes.
+pub mod document;
 mod evidence_contract;
 mod open_budget;
 mod physical_detail_budget;
-mod policy_composition;
 /// The Quick Look Account contract and its format-neutral assembly (ADR-0087).
 ///
 /// A whole module rather than a flat re-export: the picture's shapes, its
@@ -20,7 +22,6 @@ mod policy_composition;
 /// evidence are one thing, and every format projection reaches for all of them.
 pub mod quick_look;
 mod remote_read_budget;
-mod resource_vector;
 mod run_evidence_budget;
 
 pub use data_type_family::DataTypeFamily;
@@ -30,23 +31,14 @@ pub use evidence_contract::{
     ResourceUnit, StageApplicability,
 };
 pub use open_budget::{
-    AvroOpenBudget, CommonOpenBudget, CsvOpenBudget, DeltaOpenBudget, HudiOpenBudget,
-    IcebergOpenBudget, OpenBudgetPolicy, OrcOpenBudget, PaimonAvroStructureBudget,
-    PaimonCurrentRevisionBudget, PaimonHistoryBudget, PaimonOpenBudget, PaimonOrcStructureBudget,
-    PaimonPhysicalStructureBudget, PaimonRemoteClosureBudget, ParquetOpenBudget, ProcessOpenBudget,
+    CommonOpenBudget, CsvOpenBudget, OpenBudgetPolicy, ParquetOpenBudget, ProcessOpenBudget,
 };
 pub use physical_detail_budget::{
     PhysicalDetailBudgetPolicy, PhysicalDetailProcessBudget, PhysicalDetailRemoteBudget,
     PhysicalDetailRequestBudget,
 };
-pub use policy_composition::validate_paimon_policy_composition;
 pub use remote_read_budget::{
     RemoteOperationBudget, RemoteOperationBudgetSet, RemoteReadBudgetPolicy, RemoteTransportBudget,
-};
-pub use resource_vector::{
-    DeltaResourceAxis, DeltaResourceVector, HudiResourceAxis, HudiResourceVector,
-    IcebergResourceAxis, IcebergResourceVector, PaimonResourceAxis, PaimonResourceVector,
-    TableFormatResourceAxis, TableFormatResourceError, TableFormatResourceVector,
 };
 pub use run_evidence_budget::{
     ProcessRunEvidenceBudget, QueryScanAccountBudget, RunEvidenceBudgetPolicy,

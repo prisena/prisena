@@ -29,36 +29,8 @@ fn safe_subject(value: &str) -> bool {
 fn generic_subject(code: StartupAdmissionDiagnosticCode) -> &'static str {
     use StartupAdmissionDiagnosticCode as Code;
     match code {
-        Code::InvalidInventoryLocation
-        | Code::InventoryUnavailable
-        | Code::InventorySymlink
-        | Code::InventoryTooLarge
-        | Code::InventoryChanged
-        | Code::InvalidInventory
-        | Code::InventorySchemaMismatch
-        | Code::InventoryBoundsExceeded => "inventory",
-        Code::InvalidManifestPath
-        | Code::DuplicateManifestPath
-        | Code::ManifestUnavailable
-        | Code::ManifestSymlink
-        | Code::ManifestTooLarge
-        | Code::ManifestChanged
-        | Code::ManifestIdentityMismatch
-        | Code::InvalidManifest
-        | Code::ManifestSchemaMismatch => "manifest",
-        Code::InvalidArtifactPath
-        | Code::ArtifactUnavailable
-        | Code::ArtifactSymlink
-        | Code::ArtifactTypeMismatch
-        | Code::ArtifactSizeMismatch
-        | Code::ArtifactIdentityMismatch
-        | Code::ArtifactBoundsExceeded
-        | Code::MissingWorkerArtifact
-        | Code::MissingRequiredArtifact
-        | Code::DuplicateArtifactPath
-        | Code::DuplicateArtifactId => "artifact",
-        Code::StartupContractMismatch => "startup-contract",
-        Code::FunctionCatalogMismatch => "function-catalog",
+        Code::DescriptionBoundsExceeded => "description",
+        Code::MissingWorkerArtifact => "artifact",
         Code::PlatformMismatch => "platform",
         Code::InvalidRecognitionRule
         | Code::RecognitionBoundsExceeded
@@ -68,7 +40,10 @@ fn generic_subject(code: StartupAdmissionDiagnosticCode) -> &'static str {
         | Code::WorkerProtocolFailure
         | Code::WorkerIdentityMismatch
         | Code::WorkerShutdownFailure => "worker",
-        _ => "format-plugin",
+        Code::InvalidIdentifier
+        | Code::FunctionOwnerMismatch
+        | Code::FunctionNotProvided
+        | Code::IncompleteFunctionClosure => "format-plugin",
     }
 }
 
@@ -79,10 +54,10 @@ mod tests {
     #[test]
     fn unsafe_subjects_are_replaced_instead_of_truncated_or_echoed() {
         let value = diagnostic(
-            StartupAdmissionDiagnosticCode::InvalidManifestPath,
-            "../<script>\u{1f4a5}/manifest.json",
+            StartupAdmissionDiagnosticCode::InvalidRecognitionRule,
+            "../<script>\u{1f4a5}/plugin.json",
         );
-        assert_eq!(value.subject, "manifest");
+        assert_eq!(value.subject, "recognition");
         assert!(safe_subject(&value.subject));
     }
 }

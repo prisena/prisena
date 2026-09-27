@@ -1,6 +1,7 @@
 import type { MessageKey } from "../../i18n";
-import type { GenerationFormat, GenerationPhase, GenerationScaleFactor, GenerationSnapshot } from "../../types";
-import { GENERATION_FORMAT_LABELS } from "../../generator/formatOptions";
+import type { GenerationPhase, GenerationScaleFactor, GenerationSnapshot } from "../../types";
+
+export { generationFormatLabelKey } from "../../generator/formatOptions";
 
 /**
  * The words every generation surface shares — the sidebar flow, the
@@ -26,10 +27,6 @@ export const GENERATION_SCALE_LABELS: Record<GenerationScaleFactor, MessageKey> 
 
 export function generationPhaseLabelKey(phase: GenerationPhase): MessageKey {
   return GENERATION_PHASE_LABELS[phase];
-}
-
-export function generationFormatLabelKey(format: GenerationFormat): MessageKey {
-  return GENERATION_FORMAT_LABELS[format];
 }
 
 /**

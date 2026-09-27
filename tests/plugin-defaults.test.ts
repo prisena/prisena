@@ -1,14 +1,13 @@
-import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
+import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilityStore } from "../src/formats/frontend";
-import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import {} from "../src/formats/frontend/pluginCapabilities";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { directoryWire, formatWorkerWire, implementationWire } from "./formatCapabilityFixtures";
+import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
 
-const full = BUNDLED_PARQUET_PLUGINS[0]!;
-const basic = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1", legacyDefault: false,
+const full = BUNDLED_PLUGINS[0]!;
+const basic = defineTestPlugin({ ...full.declaration, pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1",
   capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
 }, full.frontend, { open: full.contributions.open });
 const plugins = [full, basic];
@@ -20,13 +19,11 @@ async function fixture() {
   const wire = directoryWire({ implementations: plugins.flatMap(plugin => plugin.declaration.functionIds.map(functionId => implementationWire({
     functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
     workerGroupId: plugin.declaration.providerId, entryReference: bindings[plugin.declaration.providerId]!.entryReference,
-  }))) }, plugins.map(plugin => formatWorkerWire("parquet", {
-    entryId: plugin.declaration.pluginId,
-    entryReference: bindings[plugin.declaration.providerId]!.entryReference,
-    epochReference: bindings[plugin.declaration.providerId]!.epochReference,
-    verifiedWorkerGroupId: plugin.declaration.providerId,
-    expectedFunctionIds: plugin.declaration.functionIds, verifiedFunctionIds: plugin.declaration.functionIds,
-  })));
+  }))) }, plugins.map(plugin => pluginWorkerWire(
+    plugin.declaration.pluginId, plugin.declaration.providerId, plugin.declaration.functionIds, {
+      entryReference: bindings[plugin.declaration.providerId]!.entryReference,
+      epochReference: bindings[plugin.declaration.providerId]!.epochReference,
+    })));
   const store = createFormatCapabilityStore({ modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend],
     read: async () => wire, listen: async () => () => {}, retry: async () => ({}),
   });
@@ -48,8 +45,8 @@ describe("whole-plugin defaults", () => {
     expect(current.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-basic");
     expect(current.projectQuery("parquetFile").kind).toBe("notProvided");
     expect(current.projectGeneration("parquetFile").kind).toBe("notProvided");
-    expect(current.forProvider(bindings[full.declaration.providerId]!).frontendModule("parquetFile").pluginContributions?.query?.render)
-      .toBe(full.contributions.query!.render);
+    expect(current.forProvider(bindings[full.declaration.providerId]!).frontendModule("parquetFile").descriptor.pluginId)
+      .toBe(full.declaration.pluginId);
     store.setDefaultPlugins({ parquet: null });
     expect(store.getSnapshot().capabilities.projectGeneration("parquetFile")).toMatchObject({
       kind: "function", callability: { state: "unavailable", code: "pluginDefaultsUnresolved" },
@@ -86,7 +83,7 @@ describe("whole-plugin defaults", () => {
     await expect(api.runQuery(second.sessionId, "SELECT 1")).rejects.toThrow();
     expect(host.calls).toHaveLength(before);
     await api.openLatestRevision(first.sessionId, "latest-a");
-    expect(host.calls.filter(call => call.command === "resolve_new_parquet_operation")).toHaveLength(2);
+    expect(host.calls.filter(call => call.command === "resolve_new_plugin_operation")).toHaveLength(2);
     store.stop();
   });
 

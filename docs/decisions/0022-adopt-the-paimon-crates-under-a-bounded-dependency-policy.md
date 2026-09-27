@@ -1,5 +1,8 @@
 # ADR-0022: Adopt the Paimon crates under a bounded dependency policy
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the Paimon integration, `prisena-paimon` and the pinned `paimon`/`paimon-datafusion` revision left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted; amended 2026-08-17 for the remote Paimon injection pin
 - **Date:** 2026-08-06
 - **Relates to:** ADR-0003 (published DataFusion release), ADR-0021 (Paimon

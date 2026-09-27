@@ -10,17 +10,18 @@ import {
   createReducedFormatFrontendsForTest,
   FormatFrontendProvider,
 } from "../../src/formats/frontend";
-import { mockOverview, mockQueryResult } from "../../src/mockData";
+import { mockOverview } from "../../src/mockData";
 import type { InspectionSessionBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../../src/types";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer } from "../../src/workbench/workspaceReducer";
 import { projectSessionState } from "../../src/workbench/workspaceSelectors";
-import { parquetRoute } from "../../src/workbench/inspectionRoute";
+import { parquetRoute } from "../../src/formats/frontend/parquetFileRoute";
 import { SessionRoute } from "../../src/components/workbench/SessionRoute";
 import { WorkbenchDockHost } from "../../src/components/workbench/WorkbenchDockHost";
 import { sessionPresentationResetKey } from "../../src/components/workbench/WorkbenchSurfaceBoundary";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../../src/components/workbench/WorkbenchProjectionContext";
 import { createWorkbenchLayout, projectWorkbenchLayout, transitionWorkbenchLayout } from "../../src/workbenchLayout";
 import "../../src/styles.css";
+import { mockQueryRun } from "../tabularFixtures";
 
 const report = document.querySelector<HTMLPreElement>("#report")!;
 const fixture = document.querySelector<HTMLDivElement>("#fixture")!;
@@ -68,7 +69,7 @@ Object.defineProperty(data, "overview", { get() {
 } });
 Object.defineProperty(data, "query", { get() {
   if (failRun) throw new Error(privateMarker);
-  return mockQueryResult;
+  return mockQueryRun;
 } });
 session = { ...session, data };
 const fileSession = session;
@@ -206,12 +207,12 @@ try {
   failRun = true;
   const runRoute = { root: "run", page: "results" } as const;
   session = { ...fileSession, route: runRoute,
-    runSnapshot: { ...mockQueryResult, runId: "run-a" },
+    runSnapshot: { ...mockQueryRun, runId: "run-a" },
     tab: { ...fileSession.tab, kind: "run", route: runRoute, runId: "run-a", producer: null } };
   render();
   check(failure("run"), "actual Run page failure is confined to its page");
   failRun = false;
-  session = { ...session, runSnapshot: { ...mockQueryResult, runId: "run-b" },
+  session = { ...session, runSnapshot: { ...mockQueryRun, runId: "run-b" },
     tab: { ...session.tab, kind: "run", route: runRoute, runId: "run-b", producer: null } };
   render();
   check(!failure("run"), "a replacement immutable Run clears the old failure even with the same Tab and route");
@@ -286,7 +287,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   failTool = surface === "tool";
   const route = { root: "run", page: "results" } as const;
   session = surface === "run"
-    ? { ...fileSession, route, runSnapshot: { ...mockQueryResult, runId: `visual-run-${manualSequence}` },
+    ? { ...fileSession, route, runSnapshot: { ...mockQueryRun, runId: `visual-run-${manualSequence}` },
       tab: { ...fileSession.tab, kind: "run", route,
         tabId: `visual-run-${manualSequence}`, runId: `visual-run-${manualSequence}`, producer: null } }
     : { ...fileSession, tab: { ...fileSession.tab, tabId: `visual-file-${manualSequence}` } };

@@ -665,11 +665,8 @@ impl ConnectionAuthority {
         self.settings.snapshot().worker_jobs().effective()
     }
 
-    pub fn default_parquet_plugin(&self) -> &str {
-        self.settings
-            .snapshot()
-            .plugin_defaults()
-            .effective_parquet()
+    pub fn plugin_defaults(&self) -> &crate::application_preferences::PluginDefaultsSection {
+        self.settings.snapshot().plugin_defaults()
     }
 
     /// Applies one typed preference mutation against the exact current Settings

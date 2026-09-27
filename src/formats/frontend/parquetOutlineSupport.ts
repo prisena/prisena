@@ -6,10 +6,8 @@ import type {
   ParquetLevels,
   SchemaField,
 } from "../../types";
-import {
-  inspectionRouteKey,
-  parquetRoute,
-} from "../../workbench/inspectionRoute";
+import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import { parquetRoute } from "./parquetFileRoute";
 import { structureWindowRows } from "../../workbench/inspectionPaging";
 import {
   hasParquetColumnPathRange,

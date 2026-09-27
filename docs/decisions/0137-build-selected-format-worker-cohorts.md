@@ -161,5 +161,5 @@ operation primitive lands in #271; #272 adds the mutually exclusive
 `selected-worker` host composition and exact host Cargo feature to each plan;
 #273 connects and proves its shared lifecycle. Format adapters and the complete
 matrix remain in #274 through #283. The detailed [selective
-build contract](../FORMAT_PLUGIN_BUILDS.md) is the implementation acceptance
+build contract](../research/FORMAT_PLUGIN_BUILDS.md) is the implementation acceptance
 source.

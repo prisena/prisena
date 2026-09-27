@@ -48,7 +48,6 @@ import {
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
-import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
 import {
   useWorkbenchActions,
   useWorkbenchPane,
@@ -372,7 +371,7 @@ function OpeningNavigation({ tab }: { tab: OpeningTabBinding }) {
             <li>
               <span className="structural-breadcrumbs__item is-tone-file" aria-current="page">
                 <span className="structural-breadcrumbs__item-icon">
-                  <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"} />
+                  <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile"} />
                 </span>
                 <span
                   className="structural-breadcrumbs__item-label"
@@ -668,11 +667,11 @@ export type Translate = ReturnType<typeof useI18n>["t"];
 function TabGlyph({ tab }: { tab: WorkspaceTabBinding }) {
   if (tab.kind === "file" && tab.queryProgress) return <Spinner />;
   if (tab.kind === "opening") return tab.failure !== null
-    ? <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"} />
+    ? <WorkbenchIcon name={tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile"} />
     : tab.attempt?.snapshot?.status === "queued" ? <span className="opening-queued-icon" /> : <Spinner />;
   if (tab.kind === "generation") return <WorkbenchIcon name="generator" />;
   if (tab.kind === "run") return <WorkbenchIcon name="run" />;
-  return <WorkbenchIcon name={targetKindIcon[tab.targetKind]} />;
+  return <WorkbenchIcon name={targetKindIcon(tab.targetKind)} />;
 }
 
 function SessionNavigation({
@@ -762,8 +761,6 @@ export interface BreadcrumbItem {
   tone:
     | "file"
     | "schema"
-    | "manifest"
-    | "data-file"
     | "row-group"
     | "column-chunk"
     | "page"
@@ -786,7 +783,6 @@ function Breadcrumbs({
     ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
   const items = breadcrumbItems(session, t, formatCapabilities);
   const currentRouteAvailable = breadcrumbRouteAvailable(
-    session,
     session.route,
     formatCapabilities,
   );
@@ -796,7 +792,6 @@ function Breadcrumbs({
       {items.map((item, index) => {
           const current = index === items.length - 1;
           const route = item.route && breadcrumbRouteAvailable(
-            session,
             item.route,
             formatCapabilities,
           )
@@ -866,19 +861,14 @@ function Breadcrumbs({
  * A frozen format selection can leave a retained historical Route visible
  * while its owning implementation is absent from this build. Breadcrumbs
  * still name that ancestry, but must not offer a navigation target that the
- * Editor cannot present. Revision, Run, Query, and formats outside #248's
- * managed boundary retain their existing Workbench-owned behavior.
+ * Editor cannot present. Revision, Run and Query retain their Workbench-owned
+ * behavior.
  */
 function breadcrumbRouteAvailable(
-  session: InspectionSessionBinding,
   route: InspectionRoute,
   formatCapabilities: FormatCapabilities,
 ): boolean {
   if (route.root !== "file") return true;
-  if (
-    formatCapabilities.frontendModule(session.data.targetKind).descriptor.pluginId === undefined
-    && session.data.targetKind !== "paimonTable"
-  ) return true;
   return isRequestableCallability(formatCapabilities.projectRoute(route.file).required.callability);
 }
 
@@ -888,13 +878,9 @@ function breadcrumbIcon(
 ): WorkbenchIconName {
   switch (tone) {
     case "file":
-      return targetKindIcon[session.data.targetKind];
+      return targetKindIcon(session.data.targetKind);
     case "schema":
       return "schema";
-    case "manifest":
-      return "manifest";
-    case "data-file":
-      return "dataFile";
     case "row-group":
       return "rowGroup";
     case "column-chunk":
@@ -920,29 +906,6 @@ function breadcrumbItems(
 ): BreadcrumbItem[] {
   const route = session.route;
   if (session.tab.kind === "run" && route.root === "run") {
-    const producer = session.tab.producer;
-    const pages = formatCapabilities.frontendModule(session.data.targetKind)
-      .pluginContributions?.query?.pages;
-    if (producer && pages?.length && route.page === "plugin") {
-      const first = pages.find(page => page.key === session.runPages?.[0]);
-      if (!first) throw new Error("The Run has no offered initial plugin page");
-      const root: InspectionRoute = { root: "run", page: "plugin",
-        providerId: producer.workerGroupId, key: first.key };
-      const items: BreadcrumbItem[] = [{
-        key: "run", label: workbenchTabTitle(session.tab, t), tone: "run", route: root,
-      }];
-      if (route.key !== first.key) {
-        const selected = pages.find(page => page.key === route.key);
-        if (!selected || !session.runPages?.includes(route.key)
-          || route.providerId !== producer.workerGroupId) {
-          throw new Error("The Run route has no producing plugin page");
-        }
-        items.push({ key: `plugin:${route.key}`,
-          label: selected.label(inspectionNavigationLabels(session, t)), tone: "run" });
-      }
-      return items;
-    }
-    if (route.page === "plugin") throw new Error("The Run route has no producing plugin page");
     const runRoot: InspectionRoute = { root: "run", page: "summary" };
     const items: BreadcrumbItem[] = [{
       key: "run",
@@ -953,7 +916,6 @@ function breadcrumbItems(
     if (route.page !== "summary") {
       const labels = {
         plans: t("nav.plans"),
-        "query-scan-account": t("nav.queryScanAccount"),
         results: t("nav.results"),
         arrow: t("nav.arrow"),
       };

@@ -112,14 +112,11 @@
 .sorting-direction-label__nulls svg { width: 9px; height: 9px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 .sorting-direction-label__raw { color: var(--text-code); font:  11px var(--font-mono); }
-.tag-row { display: inline-flex; align-items: center; gap: 5px; }
 .source-heading { display: flex; align-items: center; gap: 13px; min-width: 0; }
-/* The emblem takes the target's own level tone rather than the accent, so a
- * Paimon table and a Parquet file are distinguishable at the top of the route
- * without reading the path. A new format sets `--emblem-tone` and inherits the
- * rest. */
+/* The emblem takes the target's own level tone rather than the accent, so
+ * target kinds are distinguishable at the top of the route without reading the
+ * path. A new format sets `--emblem-tone` and inherits the rest. */
 .file-emblem { --emblem-tone: var(--level-file); width: 42px; height: 48px; display: grid; place-items: center; color: var(--emblem-tone); background: color-mix(in srgb, var(--emblem-tone) 12%, transparent); border: 1px solid color-mix(in srgb, var(--emblem-tone) 34%, transparent); border-radius: var(--radius-inner); }
-.source-heading.is-paimonTable .file-emblem { --emblem-tone: var(--semantic-metadata); }
 .file-emblem svg { width: 25px; height: 25px; }
 .file-emblem .workbench-icon { width: 23px; height: 23px; font-size: 23px; }
 .source-heading__copy { flex: 1; min-width: 0; }
@@ -288,43 +285,3 @@
 .overview-detail-card__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .overview-detail-card__open .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
 .overview-detail-card__stack { display: grid; gap: 12px; padding-top: 8px; }
-.overview-destination-directory { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.overview-destination-directory__group { min-width: 0; overflow: hidden; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); }
-.overview-destination-directory__group > header { display: grid; gap: 2px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
-.overview-destination-directory__group > header strong { color: var(--text-primary); font-size: 11px; }
-.overview-destination-directory__group > header small { color: var(--text-faint); font-size: 11px; }
-.overview-destination-directory__group > div { display: grid; }
-.overview-destination-directory__group button { min-width: 0; min-height: 42px; display: grid; grid-template-columns: 24px minmax(0, 1fr) 14px; align-items: center; gap: 8px; padding: 6px 9px; color: var(--text-secondary); text-align: left; background: transparent; border: 0; border-radius: 0; }
-.overview-destination-directory__group button + button { border-top: 1px solid var(--border-subtle); }
-.overview-destination-directory__group button:hover { background: var(--surface-hover); }
-.overview-destination-directory__group button:focus-visible { position: relative; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.overview-destination-directory__group button > span:first-child { width: 24px; height: 24px; display: grid; place-items: center; color: var(--semantic-metadata); background: var(--semantic-metadata-soft); border-radius: var(--radius-control); }
-.overview-destination-directory__group.is-current-state button > span:first-child { color: var(--semantic-data); background: var(--semantic-data-soft); }
-.overview-destination-directory__group button > span:nth-child(2) { min-width: 0; display: grid; gap: 2px; }
-.overview-destination-directory__group button strong,
-.overview-destination-directory__group button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overview-destination-directory__group button strong { color: var(--text-primary); font-size: 11px; font-weight: 620; }
-.overview-destination-directory__group button small { color: var(--text-faint); font-size: 11px; }
-.overview-destination-directory__group button > .workbench-icon:last-child { color: var(--text-faint); }
-
-/* Qualifications on the evidence. A
- * count that is not what the reader assumes, and the standing of a retained
- * payload beside it, are conditions any format can hit, so they are stated once
- * here rather than per format. */
-.rows-notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 10px; background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-left: 3px solid var(--level-column-chunk, var(--border-strong)); border-radius: var(--radius-inner); }
-.rows-notice > div { min-width: 0; display: grid; gap: 4px; }
-.rows-notice strong { color: var(--text-primary); font-size: var(--font-size-xs); font-weight: 650; }
-.rows-notice span { color: var(--text-secondary); font-size: var(--font-size-xs); }
-.rows-notice__dismiss { width: 20px; height: 20px; display: grid; place-items: center; align-self: start; margin: -1px -2px 0 0; padding: 0; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-control); }
-.rows-notice__dismiss:hover { color: var(--text-primary); background: var(--surface-hover); }
-.rows-notice__dismiss:focus-visible { outline-offset: -1px; }
-.rows-notice__dismiss > .workbench-icon { width: 13px; height: 13px; font-size: 13px; }
-.retained-json-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
-.retained-json-status p { margin: 0; }
-/* A bounded retained payload shown exactly as it was retained — text that was
- * not proven to be JSON, or Base64 standing in for bytes that are not text at
- * all. It is format-neutral because the decision it presents is: the viewer
- * would have to guess a format, so the bytes are shown instead. It breaks
- * anywhere rather than truncating, because a clipped payload is a different
- * payload. */
-.retained-payload { max-height: 180px; margin: 0; padding: 9px 10px; overflow: auto; color: var(--text-primary); background: var(--surface-table-footer); border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); line-height: 1.55; white-space: pre-wrap; word-break: break-all; }

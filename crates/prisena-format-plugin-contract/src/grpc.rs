@@ -258,7 +258,6 @@ mod tests {
             session: None,
             operation_key: Some("lifecycle.open".into()),
             function_id: Some("parquet.recognize".into()),
-            private_request_schema_sha256: Some("a".repeat(64)),
             inline_private_json: br#"{"value":"first"}"#.to_vec(),
             staged_input: None,
             policy: None,

@@ -3,8 +3,8 @@ import { useI18n } from "../../i18n";
 import type { GenerationFormat } from "../../types";
 import type { GenerationDraft } from "../../generator/generationModel";
 import {
-  createDefaultGenerationFormatOptions, GENERATION_FORMAT_LABELS, GENERATION_OPTION_FIELDS,
-  GENERATION_OPTION_NOTES, generationOptionId, readGenerationOption, setGenerationOption,
+  createDefaultGenerationFormatOptions, generationFormatLabelKey, generationOptionFields,
+  generationOptionId, generationOptionNoteKey, readGenerationOption, setGenerationOption,
   type GenerationOptionField, type GenerationOptionProblem,
 } from "../../generator/formatOptions";
 
@@ -15,6 +15,8 @@ export function GeneratorFormatOptions({ draft, problems, onEdit }: {
 }) {
   const { t } = useI18n();
   const format = draft.format;
+  if (format === null) return null;
+  const note = generationOptionNoteKey(format);
   const restore = () => onEdit((current) => ({
     ...current,
     formatOptions: { ...current.formatOptions, [format]: createDefaultGenerationFormatOptions()[format] },
@@ -23,11 +25,11 @@ export function GeneratorFormatOptions({ draft, problems, onEdit }: {
   return (
     <section id="generator-format-options" className="generator-sidebar__format-options" aria-labelledby="generator-format-options-heading">
       <header>
-        <h3 id="generator-format-options-heading">{t("generator.options.formatLabel", { format: t(GENERATION_FORMAT_LABELS[format]) })}</h3>
-        <button type="button" aria-label={t("generator.options.restoreFormat", { format: t(GENERATION_FORMAT_LABELS[format]) })} onClick={restore}>{t("generator.options.restore")}</button>
+        <h3 id="generator-format-options-heading">{t("generator.options.formatLabel", { format: t(generationFormatLabelKey(format)) })}</h3>
+        <button type="button" aria-label={t("generator.options.restoreFormat", { format: t(generationFormatLabelKey(format)) })} onClick={restore}>{t("generator.options.restore")}</button>
       </header>
-      <p className="generator-sidebar__hint">{t(GENERATION_OPTION_NOTES[format])}</p>
-      {GENERATION_OPTION_FIELDS[format].map((field) => (
+      {note !== null && <p className="generator-sidebar__hint">{t(note)}</p>}
+      {generationOptionFields(format).map((field) => (
         <OptionControl
           key={generationOptionId(format, field.key)}
           format={format}

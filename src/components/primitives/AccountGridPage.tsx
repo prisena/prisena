@@ -120,7 +120,7 @@ export function AccountGridPage({
   const soleAccount = accounts.length === 1;
   const ordered = orderByDepth(accounts);
   // The route's actions lead: a Preview reads the whole subject this bar names,
-  // and a page's own action is always narrower than that — the Stream detail
+  // and a page's own action is always narrower than that — the Page detail
   // behind one card, not the rows behind the file.
   const routeActions = useContext(RouteActionsContext);
   const bar = (routeActions || actions)

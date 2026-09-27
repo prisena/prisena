@@ -1,0 +1,10 @@
+{
+  "seedNote": "no upstream project color; the Prisena-authored seed the retired target.csv carried, kept because the same format returns with the same meaning",
+  "geometryNote": "Prisena-authored pictorial mark (ADR-0106): delimited text, the subject the format is. Four records of three fields each, as 2-unit-high filled bars on whole pixels with 2-unit delimiter gaps staggered from record to record so the rows read as text records rather than an aligned table grid (the stepped stack is Paimon's and equal stripes are the text-align verbs); a 1-unit margin, 31% ink. compact-12 is the same construction with three records and no margin. The retired id target.csv stays tombstoned: ADR-0155 P5 re-adds CSV through the generic plugin path, and a returning target earns a fresh id rather than reclaiming one.",
+  "decisions": [
+    "ADR-0099",
+    "ADR-0100",
+    "ADR-0106",
+    "ADR-0155"
+  ]
+}

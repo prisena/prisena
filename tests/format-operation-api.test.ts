@@ -1,4 +1,3 @@
-import { normalizeCompleteFrontendForTest } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import {
   FormatJobFailure,
@@ -13,9 +12,7 @@ import {
   runFormatJob,
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
-import { paimonFrontendModule, parquetFrontendModule as parquetDefinition } from "../src/formats/frontend";
-
-const parquetFrontendModule = normalizeCompleteFrontendForTest(parquetDefinition);
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 
 function scripted(answers: Record<string, unknown[] | ((args: Record<string, unknown> | undefined) => unknown)>) {
   const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
@@ -34,23 +31,14 @@ const running = { state: "running", resultDisposition: "unavailable", generation
 const succeeded = { jobId: "job-1", state: "succeeded", resultDisposition: "available", generationOutputDisposition: "unavailable", resultAvailable: true };
 
 describe("Worker Job protocol primitives", () => {
-  test("Iceberg Open failures explain unsupported versions and unavailable local references", () => {
-    const reference = new FormatJobFailure("job-1", "failed", "icebergLocalReferenceUnavailable");
-    expect(reference.message).toContain("complete local Iceberg table");
-    expect(reference.code).toBe("icebergLocalReferenceUnavailable");
-    expect(new FormatJobFailure("job-2", "failed", "unsupportedIcebergVersion").message).toContain("version 3");
-    expect(new FormatJobFailure("job-3", "failed", "unrecognizedFailure").message).toBe("The Worker Job failed: unrecognizedFailure");
+  test("a failed Job's sentence keeps the host's fixed code", () => {
+    const failure = new FormatJobFailure("job-3", "failed", "unrecognizedFailure");
+    expect(failure.message).toBe("The Worker Job failed: unrecognizedFailure");
+    expect(failure.code).toBe("unrecognizedFailure");
   });
 
-  test("Paimon manifest limit failures explain why the remote table cannot open", () => {
-    const failure = new FormatJobFailure("job-paimon", "failed", "paimonManifestEntryLimitExceeded");
-    expect(failure.message).toContain("manifest records");
-    expect(failure.code).toBe("paimonManifestEntryLimitExceeded");
-  });
-
-  test("complete plugins receive no raw operation transport while legacy modules retain theirs", () => {
-    expect(parquetFrontendModule.dispatchOperation).toBeUndefined();
-    expect(paimonFrontendModule.dispatchOperation).toBe(dispatchFormatOperation);
+  test("complete plugins receive no raw operation transport", () => {
+    expect("dispatchOperation" in BUNDLED_PLUGINS[0]!.frontend).toBe(false);
   });
 
   test("dispatches one closed request naming the Session Handle and returns the host's identity", async () => {

@@ -18,7 +18,7 @@
 - **Map:** [Chart independently built format plugins loaded at Prisena
   startup](https://github.com/prisena/prisena/issues/242)
 - **Build contract:** ADR-0137 and the
-  [selective build contract](../FORMAT_PLUGIN_BUILDS.md)
+  [selective build contract](../research/FORMAT_PLUGIN_BUILDS.md)
 - **Implementation tracker:** [Implement startup-selected native Format Worker
   cohorts](https://github.com/prisena/prisena/issues/269)
 - **Schedules partial supersession of:** ADR-0039, ADR-0070, ADR-0082, and the
@@ -158,7 +158,7 @@ and cross-reference lines with the exact implemented scope.
 
 ## Acceptance and handoff
 
-The detailed [migration contract](../FORMAT_PLUGIN_MIGRATION.md) owns the target
+The detailed [migration contract](../research/FORMAT_PLUGIN_MIGRATION.md) owns the target
 module graph, shared foundations, per-format parity, native/remote requirements,
 retirement checks, documentation ownership and strict implementation issue
 chain.

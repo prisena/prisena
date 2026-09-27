@@ -1,7 +1,7 @@
 # Complete Parquet SDK execution and local acceptance, 2026-09-26
 
 The working-tree implementation completes S00–S05 and S07 of the
-[execution plan](../PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md). S06 is explicitly
+[execution plan](PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md). S06 is explicitly
 deferred on the evidence below. No commit, push or external issue was created.
 This is local macOS acceptance, not signing, notarization, remote-release or
 other-format acceptance.

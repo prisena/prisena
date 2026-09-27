@@ -3,10 +3,10 @@ import { evidenceWindowRows } from "../evidenceWindow";
 /**
  * The window every bounded structure read asks for.
  *
- * Six constants used to say 100 apiece — Row Groups, Column Chunks, Parquet
- * Pages, Paimon manifests, ORC structure, Avro structure — which meant six
- * places to disagree and no way for a reader to change any of them. They are one
- * answer now, and that answer is the Evidence window length setting.
+ * Each structure listing used to carry its own constant of 100 — Row Groups,
+ * Column Chunks and Parquet Pages among them — which meant as many places to
+ * disagree and no way for a reader to change any of them. They are one answer
+ * now, and that answer is the Evidence window length setting.
  *
  * A function rather than a constant because a default parameter and a module
  * constant are evaluated once at load; the setting has to be read when the

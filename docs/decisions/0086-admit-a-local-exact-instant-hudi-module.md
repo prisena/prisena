@@ -1,5 +1,8 @@
 # ADR-0086: Admit a local exact-Instant Hudi module
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the local exact-Instant Hudi module `prisena-hudi` left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-08-30; local, deterministic contained-remote, frontend, and compatible Silo gates verified; native release acceptance pending
 - **Relates to:** ADR-0003, ADR-0039, ADR-0050 through ADR-0056, ADR-0071,
   ADR-0082, and ADR-0085

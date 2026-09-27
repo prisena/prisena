@@ -1,10 +1,10 @@
 // Compiled by tsconfig.test.json. These are author-facing type contracts,
 // including expected failures, not runtime stand-ins for native admission.
-import {
-  defineCompleteFrontend, definePluginCapabilities, definePluginQuery,
-  type PluginQuery
-} from "../src/formats/frontend/completePlugin";
+import { defineCompleteFrontend, definePluginCapabilities } from "../src/formats/frontend/completePlugin";
 import { freezeRouteProjection, projectedFunction } from "../src/formats/frontend/types";
+import { definePlugin, pluginDeclaration, type PluginDeclaration } from "../src/formats/frontend/pluginCapabilities";
+import { PLUGIN_MANIFEST_PARQUET_BASIC } from "../src/formats/frontend/manifests.generated";
+import { parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
 
 type Session = { revision: string };
@@ -47,29 +47,41 @@ definePluginCapabilities(["open"] as const, {
 // @ts-expect-error Every complete plugin requires Open.
 definePluginCapabilities(["query"] as const, {});
 
-type Result = { count: number };
-const query: PluginQuery<Result> = {
-  pages: [{ key: "summary", label: () => "Summary", labelInQuickAccess: () => "Summary" }],
-  decode: () => ({ count: 1 }), read: () => ({ count: 1 }),
-  offeredPages: () => ["summary"],
-  render: ({ run }) => run.privateResult.count,
-  renderResult: () => ({ rail: null, content: null }),
-  evidenceRows: () => [], renderLoading: () => null,
-};
-definePluginQuery(query);
-definePluginQuery<Result>({
-  ...query,
-  // @ts-expect-error The decoder and renderer must share the same result type.
-  render: ({ run }: { run: { privateResult: { name: string } } }) => run.privateResult.name
+// Query is declared but contributes nothing: the Worker runtime executes it
+// from the plugin's table provider and the Workbench presents every Run.
+definePluginCapabilities(["open", "query"] as const, { open: parquetBasicCapabilities.open });
+definePluginCapabilities(["open", "query"] as const, {
+  open: parquetBasicCapabilities.open,
+  // @ts-expect-error A plugin cannot contribute a private Run presentation.
+  query: { renderResult: () => null }
 });
-const { decode: _decode, ...withoutDecoder } = query;
-// @ts-expect-error Query cannot omit its decoder.
-definePluginQuery(withoutDecoder);
-const { render: _render, ...withoutRenderer } = query;
-// @ts-expect-error Query cannot omit its renderer.
-definePluginQuery(withoutRenderer);
+// @ts-expect-error A declared data Preview needs its window presentation.
+definePluginCapabilities(["open", "dataPreview"] as const, { open: parquetBasicCapabilities.open });
 
 defineCompleteFrontend({ file: { view: { kind: "source", render: ({ source }) => source.sourceName } } });
 defineCompleteFrontend({ file: minimal.file,
   // @ts-expect-error Identity and Function rosters come from the generated manifest binding.
   descriptor: { functionIds: ["parquet.open"] } });
+
+// The Workbench-bound File view is named for what it receives, not for a format.
+defineCompleteFrontend({ file: { view: { kind: "session", render: (input) => input.session.tab.sourceName } } });
+// @ts-expect-error The retired Parquet-named view kind no longer exists.
+defineCompleteFrontend({ file: { view: { kind: "parquet", render: () => null } } });
+
+// Generated registration binds one manifest; every identity fact comes from it.
+const basicDeclaration = pluginDeclaration(PLUGIN_MANIFEST_PARQUET_BASIC, true, true);
+definePlugin(basicDeclaration, parquetBasicFrontendModule, { open: parquetBasicCapabilities.open });
+const retargeted: PluginDeclaration = {
+  ...basicDeclaration,
+  // @ts-expect-error A declaration's target is a generated manifest target kind.
+  targetKind: "xlsxFile",
+};
+void retargeted;
+const reformatted: PluginDeclaration = {
+  ...basicDeclaration,
+  // @ts-expect-error A declaration's format is a generated manifest format.
+  formatId: "xlsx",
+};
+void reformatted;
+// @ts-expect-error Complete contributions always include Open.
+definePlugin(basicDeclaration, parquetBasicFrontendModule, {});

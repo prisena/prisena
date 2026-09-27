@@ -6,9 +6,13 @@ Prisena helps data engineers understand the files behind their pipelines.
 Inspect storage structure, preview records, run read-only SQL, and follow a
 query from its execution plan to its Arrow output in one macOS application.
 
-**Parquet is the currently supported format.** ORC, Avro, CSV, Paimon,
-Iceberg, Delta Lake, and Hudi are under development and are disabled in the
-default build.
+**Parquet is the only format in the default product.** ORC, Avro, CSV,
+Paimon, Iceberg, Delta Lake and Hudi were removed from the tree under
+[ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md);
+their source is preserved on the Git branch `archive/v1-formats-20260926`. CSV
+has since been re-added as a development format, the first plugin presented
+through the generic Inspection Document path with no frontend code of its own
+(`build-configs/csv-development.json`); it is not part of the default product.
 
 > [!NOTE]
 > Prisena is under active development. Current support means local Parquet
@@ -60,14 +64,17 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 | Format | Current status |
 | --- | --- |
 | Parquet (`.parquet`, `.pq`) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
-| ORC, Avro OCF, CSV | Under development; disabled by default |
-| Apache Paimon, Apache Iceberg, Delta Lake, Apache Hudi | Under development; disabled by default |
+| CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 
-The repository retains the other format implementations, fixtures, and tests
-for continued development. Their presence is not a current product support
-claim. See the [Product Map](docs/PRODUCT_MAP.md) for development scope and
-[ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md) for the
-Parquet focus.
+Four Parquet plugins are declared under `plugins/formats/`: the default
+`parquet` plugin (all five capabilities) plus `parquet-basic`,
+`parquet-verifier` and `parquet-auditor`, which are development-only
+capability subsets used to verify the plugin path. The development `csv`
+plugin has no frontend module: the Workbench presents the Inspection Document
+its Worker returns. See the
+[Product Map](docs/PRODUCT_MAP.md) for current scope and
+[ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+for why the other formats left the tree.
 
 ## Requirements
 
@@ -80,8 +87,7 @@ Parquet focus.
 
 DataFusion `54.1.0` and the application dependency graph are pinned by the
 workspace manifests and root `Cargo.lock`. No separate DataFusion checkout
-is needed. Build caches can occupy several gigabytes under `target/` and
-`.scratch/`.
+is needed. Build caches can occupy several gigabytes under `target/`.
 
 ## Quick start
 
@@ -92,9 +98,10 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-This prepares the Parquet Worker, compiles the app icon, starts the frontend,
-and launches the native application. `./run-dev.sh` is the equivalent direct
-entry point.
+`bun run dev` builds the Worker for the default build configuration, then
+starts the frontend dev server and the native Host through the Tauri CLI. See
+[Building Prisena](docs/BUILD.md) for what each command does and where the
+Worker binary ends up.
 
 1. Choose **Open File…** and select a Parquet file. The tracked
    [`test-data/prisena-demo.parquet`](test-data/prisena-demo.parquet) is a
@@ -119,41 +126,27 @@ entry point.
    Parquet settings, then choose a local output folder. Open the published
    files directly from the completed generation.
 
-## Build and preview
+## Build and package
 
 ```bash
-bun run prisena:plan   # Inspect the resolved application composition
-bun run prisena:build  # Build the local, unsigned macOS application
-bun run dev:browser   # Preview the interface with labelled mock data
+bun run dev         # native development app (Worker + Vite dev server + Tauri)
+bun run dev:browser # preview the interface with labelled mock data; no native reads
+bun run app:build   # release Worker sidecar + frontend + Prisena.app (unsigned)
 ```
 
 The default configuration in [`build-configs/default.json`](build-configs/default.json)
-selects only Parquet, with SQL and Parquet generation enabled. Native builds
-and ordinary browser previews use that same configuration. Selection controls
-the Worker Cargo features, frontend registration, and available operations.
-The browser preview does not read real files or execute DataFusion.
+selects only the full `parquet` plugin, with Query and Generate enabled.
+Native builds and the browser preview use that same configuration; selecting
+another one is a development concern (`PRISENA_BUILD_CONFIG=<path>`) — see
+[Building Prisena](docs/BUILD.md). The browser preview does not read real
+files or execute DataFusion.
 
-Contributors can select an explicit development configuration under
-`build-configs/` using `--config`; see the
-[Application Build Plan](docs/APPLICATION_BUILD_PLAN.md). These development
-variants do not expand current product support. Public Query and generation
-can be disabled independently; disabling Query does not guarantee removal of
-internal DataFusion dependencies.
-
-Format contributions are declared under `plugins/formats/`; selected frontend
-modules provide their pages, navigation, Outline and Breadcrumbs.
-
-- **Parquet plugins:** complete plugins own their private File, Session, Tab
-  and Run models through the typed same-build SDK. Three independent development
-  plugins exercise Open-only, Query/Generate and metadata/data Preview variants.
-  The [SDK local acceptance](docs/research/parquet-plugin-sdk-acceptance-20260926.md)
-  records exact default and development candidates.
-- **Deferred:** migration of the other formats' remaining shared state and
-  private-child composition, and adding an unknown format without shared edits.
-  Distribution and remote-release acceptance remain separate.
-
-See [Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for
-implemented boundaries and remaining work.
+Format contributions are declared under `plugins/formats/`; a declaration plus
+one Rust adapter and, optionally, a frontend module is what a new format
+needs — see [Format Plugin authoring](docs/FORMAT_PLUGIN_SDK.md) and
+[composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for ownership and the
+remaining scope. Without a frontend module, a plugin is presented through an
+Inspection Document; `csv` is the worked example.
 
 ## Demo Parquet file
 
@@ -172,8 +165,9 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
 
 - macOS development builds only; there is no signed/notarized release,
   installer, updater, or compatibility promise.
-- Parquet is the only format enabled in the default application. Other
-  formats are under development.
+- Parquet is the only default format. CSV is a development format without
+  recorded native UI acceptance; the other formats removed under ADR-0155 are
+  not on the current roadmap.
 - Current product support is local-only. S3-compatible Connections remain a
   development capability with separate native, credential, and distribution
   acceptance gates; see [remote-reading status](docs/S3_REMOTE_READING.md).
@@ -183,6 +177,9 @@ cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   are evidence windows, not complete result exports or a whole-app memory cap.
 - Directory datasets, writes to opened files/tables, semantic comparison, and
   external query engines are outside the current product scope.
+- Query results and Preview rows reach the interface as bounded Arrow IPC
+  frames rendered by one shared virtualized grid; the retained window is a
+  bounded evidence view, not a complete result export.
 
 See [Security](SECURITY.md) for the known containment and delivery boundaries,
 and [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for native verification status.
@@ -193,30 +190,26 @@ and [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for native verification status.
 bun run build
 bun run test:frontend
 bun run frontend-selection:check
-cargo test --locked -p prisena-format-plugin-build
+cargo test --workspace --locked
 ```
 
-The selected-bundle audit checks the default Parquet frontend and explicit
-development variants. The complete repository still tests formats under
-development; a workspace-wide Cargo test is not a Parquet-only application
-build. Follow [Contributing](CONTRIBUTING.md) for Rust, native, and
-change-specific checks.
+Follow [Contributing](CONTRIBUTING.md) for the full Rust, frontend, and
+native-smoke checklist for a given change.
 
 ## Documentation
 
-- [Product Map](docs/PRODUCT_MAP.md) — current focus, development capabilities,
-  and deferred work.
+- [Product Map](docs/PRODUCT_MAP.md) — current focus, capabilities, and
+  deferred work.
 - [Contributing](CONTRIBUTING.md) — setup, checks, and review workflow.
-- [Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) — configuration,
-  compilation, packaging, and verification.
+- [Building Prisena](docs/BUILD.md) — commands, selection, and the build
+  identity.
 - [Architecture](docs/ARCHITECTURE.md) — module boundaries and runtime contracts.
-- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — frontend
-  and native plugin ownership, capabilities, lifetime and remaining format scope.
-- [Plugin SDK](docs/FORMAT_PLUGIN_SDK.md) — authoring, contract identities,
-  generated registration and checks.
+- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — plugin
+  ownership, capabilities, and remaining format scope.
+- [Plugin SDK](docs/FORMAT_PLUGIN_SDK.md) — declaration schema, authoring, and
+  generated outputs.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
-- [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation and development
-  writer contracts.
+- [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation contract.
 - [Architecture Decisions](docs/decisions/) — the decisions behind the design.
 - [Third-party Notices](THIRD_PARTY_NOTICES.md) — dependency attribution.
 

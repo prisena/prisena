@@ -1,5 +1,5 @@
 {
-  "graph": "cd7e131ace1a88c5",
+  "graph": "3e42c447f293b9cb",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -8,8 +8,8 @@
         "compact-12",
         "standard"
       ],
-      "marks": 8,
-      "renditions": 16,
+      "marks": 2,
+      "renditions": 4,
       "variants": 0
     },
     "structure": {
@@ -17,8 +17,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 55,
-      "renditions": 55,
+      "marks": 10,
+      "renditions": 10,
       "variants": 0
     },
     "storage": {
@@ -44,149 +44,10 @@
     }
   },
   "sharedMarks": {
-    "structure.block-payload": [
-      "avro"
-    ],
-    "structure.avro-block": [
-      "avro"
-    ],
-    "structure.avro-header": [
-      "avro"
-    ],
-    "structure.symbol-class": [
-      "avro"
-    ],
-    "structure.bracket-dot": [
-      "csv"
-    ],
-    "structure.list-ordered": [
-      "deltaLake",
-      "iceberg",
-      "paimon"
-    ],
-    "structure.data-file": [
-      "deltaLake",
-      "hudi",
-      "iceberg",
-      "paimon"
-    ],
-    "structure.manifest-artifact": [
-      "deltaLake",
-      "hudi",
-      "iceberg",
-      "paimon"
-    ],
-    "structure.list-unordered": [
-      "deltaLake",
-      "iceberg",
-      "paimon"
-    ],
-    "structure.tombstone": [
-      "deltaLake"
-    ],
-    "structure.artifact-bundle": [
-      "hudi"
-    ],
-    "structure.file-group": [
-      "hudi"
-    ],
-    "structure.file-slice": [
-      "hudi"
-    ],
-    "structure.log-block": [
-      "hudi"
-    ],
-    "structure.partition": [
-      "hudi",
-      "paimon"
-    ],
-    "structure.stored-payload": [
-      "hudi",
-      "iceberg",
+    "structure.column-chunk": [
       "parquet"
     ],
-    "structure.history": [
-      "hudi",
-      "iceberg",
-      "paimon"
-    ],
-    "structure.partition-spec": [
-      "iceberg"
-    ],
-    "structure.symbol-property": [
-      "iceberg",
-      "paimon"
-    ],
-    "structure.sort-order": [
-      "iceberg"
-    ],
-    "structure.symbol-variable": [
-      "orc"
-    ],
-    "structure.symbol-interface": [
-      "orc"
-    ],
-    "structure.stream-payload": [
-      "orc"
-    ],
-    "structure.stream-bloom-filter": [
-      "orc"
-    ],
-    "structure.stream-bloom-filter-utf8": [
-      "orc"
-    ],
-    "structure.stream-data": [
-      "orc"
-    ],
-    "structure.stream-dictionary-count": [
-      "orc"
-    ],
-    "structure.stream-dictionary-data": [
-      "orc"
-    ],
-    "structure.stream-encrypted-data": [
-      "orc"
-    ],
-    "structure.stream-encrypted-index": [
-      "orc"
-    ],
-    "structure.stream-file-statistics": [
-      "orc"
-    ],
-    "structure.stream-length": [
-      "orc"
-    ],
-    "structure.stream-present": [
-      "orc"
-    ],
-    "structure.stream-row-index": [
-      "orc"
-    ],
-    "structure.stream-secondary": [
-      "orc"
-    ],
-    "structure.stream-stripe-statistics": [
-      "orc"
-    ],
-    "structure.stripe": [
-      "orc"
-    ],
-    "structure.package": [
-      "paimon"
-    ],
-    "structure.changelog-entry": [
-      "paimon"
-    ],
-    "structure.deletion-vector": [
-      "paimon"
-    ],
-    "structure.table-index": [
-      "paimon"
-    ],
-    "structure.symbol-namespace": [
-      "paimon"
-    ],
-    "structure.column-chunk": [
+    "structure.stored-payload": [
       "parquet"
     ],
     "structure.data-page-v1": [
@@ -219,14 +80,14 @@
         "distance": 20.5
       },
       {
-        "a": "target.apache-avro",
-        "b": "target.apache-paimon",
-        "distance": 28.2
+        "a": "storage.compression-codec",
+        "b": "storage.data-type.binary",
+        "distance": 39.4
       },
       {
-        "a": "target.apache-iceberg",
-        "b": "target.apache-parquet",
-        "distance": 28.6
+        "a": "storage.data-type.nested",
+        "b": "storage.data-type.other",
+        "distance": 41.1
       }
     ],
     "light": [
@@ -236,14 +97,14 @@
         "distance": 20
       },
       {
-        "a": "target.apache-iceberg",
-        "b": "target.apache-parquet",
-        "distance": 21.3
+        "a": "storage.data-type.binary",
+        "b": "target.csv-file",
+        "distance": 39.2
       },
       {
-        "a": "target.apache-iceberg",
-        "b": "target.delta-lake",
-        "distance": 23
+        "a": "storage.compression-codec",
+        "b": "target.csv-file",
+        "distance": 44.1
       }
     ]
   },
@@ -357,66 +218,6 @@
       }
     },
     {
-      "id": "target.apache-avro",
-      "token": "--mark-target-apache-avro",
-      "dark": {
-        "value": "#417aff",
-        "ratio": 4.53
-      },
-      "light": {
-        "value": "#000094",
-        "ratio": 14.12
-      }
-    },
-    {
-      "id": "target.apache-hudi",
-      "token": "--mark-target-apache-hudi",
-      "dark": {
-        "value": "#5484c0",
-        "ratio": 4.51
-      },
-      "light": {
-        "value": "#06376D",
-        "ratio": 11.36
-      }
-    },
-    {
-      "id": "target.apache-iceberg",
-      "token": "--mark-target-apache-iceberg",
-      "dark": {
-        "value": "#68C1EA",
-        "ratio": 8.64
-      },
-      "light": {
-        "value": "#177ca3",
-        "ratio": 4.53
-      }
-    },
-    {
-      "id": "target.apache-orc",
-      "token": "--mark-target-apache-orc",
-      "dark": {
-        "value": "#63D14E",
-        "ratio": 8.93
-      },
-      "light": {
-        "value": "#008700",
-        "ratio": 4.51
-      }
-    },
-    {
-      "id": "target.apache-paimon",
-      "token": "--mark-target-apache-paimon",
-      "dark": {
-        "value": "#257dff",
-        "ratio": 4.53
-      },
-      "light": {
-        "value": "#0666FF",
-        "ratio": 4.63
-      }
-    },
-    {
       "id": "target.apache-parquet",
       "token": "--mark-target-apache-parquet",
       "dark": {
@@ -429,8 +230,8 @@
       }
     },
     {
-      "id": "target.csv",
-      "token": "--mark-target-csv",
+      "id": "target.csv-file",
+      "token": "--mark-target-csv-file",
       "dark": {
         "value": "#c26a40",
         "ratio": 4.51
@@ -438,18 +239,6 @@
       "light": {
         "value": "#b25c32",
         "ratio": 4.51
-      }
-    },
-    {
-      "id": "target.delta-lake",
-      "token": "--mark-target-delta-lake",
-      "dark": {
-        "value": "#00ADD4",
-        "ratio": 6.58
-      },
-      "light": {
-        "value": "#007da3",
-        "ratio": 4.52
       }
     }
   ]

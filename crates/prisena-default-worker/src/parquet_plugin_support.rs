@@ -1,57 +1,64 @@
 //! Worker glue shared by the statically compiled Parquet plugin adapters.
 //!
 //! Each Parquet plugin owns its Session model, private request/result DTOs and
-//! routes in its own adapter module. What lives here is plugin-neutral: the
+//! routes in its own adapter module. What lives here is Parquet-specific and
+//! shared by those adapters: the Parquet target kind and operation scope, the
 //! Job-bound capture control for the public leaf reader, frozen Open-budget
-//! validation, bounded payload encoding, source-authority failure mapping,
-//! generation progress, and the catalog declaration builders for the
-//! host-managed Parquet Function schemas.
-#![cfg_attr(prisena_plugin_selected, allow(dead_code))]
+//! validation, generation progress and the framed Arrow Preview result.
+//! Format-neutral glue lives in `plugin_support.rs`.
 
-use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::{
-    InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1,
-    PARQUET_FRONTEND_CONTRACT_REVISION_V2, QueryEvidenceBindingV1, QueryEvidenceDeclarationV1,
-    QueryEvidenceKindV1, QueryExecutionLocusV1, QueryImplementationDeclarationV1,
-    QueryProfileIdentityV1, QuerySettingDescriptorV1, QuerySourceBindingKindV1, Sha256Digest,
-    managed_frontend_contracts_v1,
+    InspectionTargetKindV1, OperationAuthorityKindV1, OperationClassV1,
 };
 use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget};
-use prisena_parquet::ParquetCaptureControl;
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-use crate::catalog::{
-    AdapterContribution, AdapterFunctionDeclaration, AdapterOperationDeclaration,
-    InspectionTargetKind, OperationProfiles, PrivateProfileDeclaration, PrivateProfileKind,
+use prisena_parquet::{
+    PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, ParquetCaptureControl, ParquetDataPreview,
+    ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
 };
+use prisena_query::{RowRetainer, TabularRetention, empty_ipc_stream};
+use serde::Serialize;
+
+use crate::catalog::{AdapterOperationDeclaration, PrivateProfileDeclaration};
+use crate::plugin_support::{OperationScope, production_operation};
+use crate::tabular_frame::{PREVIEW_ROWS_SCHEMA, body_allowance, encode_frame, encode_header};
 
 const MIB: u64 = 1024 * 1024;
 
-/// The host-managed Parquet frontend contract every Parquet plugin declares.
-pub(crate) fn parquet_frontend_profile() -> PrivateProfileDeclaration {
-    let digest = managed_frontend_contracts_v1()
-        .into_iter()
-        .find(|contract| {
-            contract.format_id == "parquet"
-                && contract
-                    .semantic_inputs
-                    .iter()
-                    .any(|input| input.revision == PARQUET_FRONTEND_CONTRACT_REVISION_V2)
-        })
-        .expect("the managed catalog contains the Parquet frontend contract")
-        .digest_sha256;
-    PrivateProfileDeclaration {
-        profile_id: "frontend.parquet.v2".into(),
-        kind: PrivateProfileKind::Frontend,
-        sha256: digest,
-    }
+/// The Inspection target every Parquet plugin declares in its manifest
+/// (`targetKind`); the Worker checks that the two agree.
+pub(crate) const PARQUET_FILE: InspectionTargetKindV1 =
+    InspectionTargetKindV1::from_static("parquetFile");
+
+/// One operation of a Parquet plugin, declared through the format-neutral
+/// builder with the Parquet format and target.
+pub(crate) fn parquet_operation(
+    editor_profile_id: Option<&str>,
+    operation_key: &str,
+    function_id: &str,
+    class: OperationClassV1,
+    requires: &[&str],
+    required_authority: Vec<OperationAuthorityKindV1>,
+    profiles: &mut Vec<PrivateProfileDeclaration>,
+) -> AdapterOperationDeclaration {
+    production_operation(
+        &OperationScope {
+            format_id: "parquet",
+            target: &PARQUET_FILE,
+            editor_profile_id,
+        },
+        operation_key,
+        function_id,
+        class,
+        requires,
+        required_authority,
+        profiles,
+    )
 }
 
 pub(crate) struct WorkerCaptureControl {
@@ -165,13 +172,13 @@ impl ParquetCaptureControl for WorkerCaptureControl {
     }
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 pub(crate) struct WorkerGenerationObserver<'a> {
     pub(crate) context: &'a JobExecutionContext,
     pub(crate) total_outputs: u32,
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 impl GenerationObserver for WorkerGenerationObserver<'_> {
     fn checkpoint(&self) -> Result<(), GenerationError> {
         self.context
@@ -191,7 +198,7 @@ impl GenerationObserver for WorkerGenerationObserver<'_> {
     }
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 pub(crate) fn generation_failure(error: GenerationError) -> AdapterFailure {
     if error.code == "canceled" {
         AdapterFailure::canceled()
@@ -247,449 +254,219 @@ pub(crate) fn resolve_open_budget(
     Ok(policy)
 }
 
-pub(crate) fn decode<T: for<'de> Deserialize<'de>>(
-    bytes: &[u8],
-    subject: &str,
-) -> Result<T, AdapterFailure> {
-    serde_json::from_slice(bytes).map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))
-}
-
-pub(crate) fn encode(value: &impl Serialize) -> Result<Vec<u8>, AdapterFailure> {
-    serde_json::to_vec(value).map_err(|_| AdapterFailure::new("privateResult", "serialization"))
-}
-
-// Serialize directly from the retained Query output, without a second full
-// serde_json::Value tree. A valid oversized result is a Job capacity failure,
-// so reject it before constructing the success envelope. This bounds encoded
-// payload accumulation, not DataFusion execution or retained-row allocation.
-pub(crate) fn encode_query_result(
-    value: &impl Serialize,
-    maximum_bytes: u64,
+/// Frame one read Preview window: bound its rows by the Parquet Preview
+/// cell and response budgets (never above the Job allowance), trim its row
+/// positions with them and restate the scope, window and bounds in a
+/// `prisena-preview-rows-v2` header over the Arrow IPC rows.
+pub(crate) fn encode_preview_frame(
+    scope: &ParquetPreviewScope,
+    preview: ParquetDataPreview,
+    payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
-    let mut writer = QueryResultWriter {
-        bytes: Vec::new(),
-        maximum_bytes: usize::try_from(maximum_bytes).unwrap_or(usize::MAX),
-        exceeded: false,
+    let maximum = payload_limit_bytes.min(PREVIEW_RESPONSE_BYTES as u64);
+    let arrow = |_| AdapterFailure::new("privateResult", "arrow");
+    let (
+        evidence_origin,
+        semantics,
+        offset,
+        limit,
+        total,
+        columns,
+        schema,
+        batches,
+        row_group_ordinals,
+        page_ordinals,
+        page_row_offsets,
+        captured_leaf_columns,
+        total_leaf_columns,
+        row_range_source,
+        warnings,
+    ) = match preview {
+        ParquetDataPreview::Unavailable {
+            evidence_origin,
+            code,
+            message,
+            warnings,
+        } => {
+            return encode_unavailable(scope, evidence_origin, code, &message, &warnings, maximum);
+        }
+        ParquetDataPreview::Rows {
+            evidence_origin,
+            semantics,
+            offset,
+            limit,
+            total,
+            columns,
+            schema,
+            batches,
+            row_group_ordinals,
+            page_ordinals,
+            page_row_offsets,
+            captured_leaf_columns,
+            total_leaf_columns,
+            row_range_source,
+            warnings,
+        } => (
+            evidence_origin,
+            semantics,
+            offset,
+            limit,
+            total,
+            columns,
+            schema,
+            batches,
+            row_group_ordinals,
+            page_ordinals,
+            page_row_offsets,
+            captured_leaf_columns,
+            total_leaf_columns,
+            row_range_source,
+            warnings,
+        ),
     };
-    match serde_json::to_writer(&mut writer, value) {
-        Ok(()) => Ok(writer.bytes),
-        Err(_) if writer.exceeded => Err(AdapterFailure::new("resultTooLarge", "result")),
-        Err(_) => Err(AdapterFailure::new("privateResult", "serialization")),
+    let mut retainer = RowRetainer::new(
+        std::sync::Arc::clone(&schema),
+        TabularRetention {
+            rows: usize::MAX,
+            cell_characters: PREVIEW_CELL_CHARACTERS,
+            bytes: maximum,
+        },
+    )
+    .map_err(arrow)?;
+    for batch in &batches {
+        retainer.offer(batch).map_err(arrow)?;
     }
-}
-
-struct QueryResultWriter {
-    bytes: Vec<u8>,
-    maximum_bytes: usize,
-    exceeded: bool,
-}
-
-impl io::Write for QueryResultWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > self.maximum_bytes.saturating_sub(self.bytes.len()) {
-            self.exceeded = true;
-            return Err(io::Error::other("query result exceeds the payload budget"));
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-pub(crate) fn current_thread_runtime(
-    subject: &str,
-) -> Result<tokio::runtime::Runtime, AdapterFailure> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| AdapterFailure::new("runtimeUnavailable", subject))
-}
-
-pub(crate) fn source_access_failure(
-    error: prisena_format_worker_runtime::AdapterSourceAccessError,
-) -> AdapterFailure {
-    match error {
-        prisena_format_worker_runtime::AdapterSourceAccessError::Revoked => {
-            AdapterFailure::new("connectionRevisionRevoked", "source")
-        }
-        prisena_format_worker_runtime::AdapterSourceAccessError::Released => {
-            AdapterFailure::new("sourceReleased", "source")
-        }
-        prisena_format_worker_runtime::AdapterSourceAccessError::OutsideScope => {
-            AdapterFailure::new("sourceOutsideScope", "source")
-        }
-        prisena_format_worker_runtime::AdapterSourceAccessError::SourceChanged => {
-            AdapterFailure::new("sourceChanged", "source")
-        }
-    }
-}
-
-pub(crate) fn function(
-    function_id: &str,
-    requires: &[&str],
-    frontend_profile_id: &str,
-) -> AdapterFunctionDeclaration {
-    AdapterFunctionDeclaration {
-        function_id: function_id.into(),
-        requires: requires.iter().map(|value| (*value).into()).collect(),
-        frontend_profile_id: frontend_profile_id.into(),
-    }
-}
-
-pub(crate) fn production_operation(
-    operation_key: &str,
-    function_id: &str,
-    class: OperationClassV1,
-    requires: &[&str],
-    required_authority: Vec<OperationAuthorityKindV1>,
-    editor_profile_id: Option<String>,
-    profiles: &mut Vec<PrivateProfileDeclaration>,
-) -> AdapterOperationDeclaration {
-    let request = profile(
-        &format!("schema.{operation_key}.request"),
-        PrivateProfileKind::RequestSchema,
-    );
-    let response = profile(
-        &format!("schema.{operation_key}.result"),
-        PrivateProfileKind::ResultSchema,
-    );
-    profiles.extend([request.clone(), response.clone()]);
-    let (query, settings_profile_id, evidence_profile_ids) =
-        if class == OperationClassV1::EngineExecution {
-            let settings = profile(
-                "settings.datafusion.parquet.v1",
-                PrivateProfileKind::SettingsSchema,
-            );
-            let evidence = [
-                (
-                    "evidence.datafusion.raw.parquet.v1",
-                    QueryEvidenceKindV1::Raw,
-                ),
-                (
-                    "evidence.datafusion.map.parquet.v1",
-                    QueryEvidenceKindV1::Map,
-                ),
-                (
-                    "evidence.datafusion.profile.parquet.v1",
-                    QueryEvidenceKindV1::Profile,
-                ),
-                (
-                    "evidence.datafusion.metrics.parquet.v1",
-                    QueryEvidenceKindV1::Metrics,
-                ),
-                (
-                    "evidence.datafusion.plan-only.parquet.v1",
-                    QueryEvidenceKindV1::PlanOnly,
-                ),
-            ]
-            .map(|(id, kind)| (profile(id, PrivateProfileKind::Evidence), kind));
-            profiles.push(settings.clone());
-            profiles.extend(evidence.iter().map(|(profile, _)| profile.clone()));
-            let editor = profiles
-                .iter()
-                .find(|profile| Some(&profile.profile_id) == editor_profile_id.as_ref())
-                .expect("the Parquet Query editor profile is declared");
-            let query = QueryImplementationDeclarationV1 {
-                accepted_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
-                engine_id: "datafusion".into(),
-                engine_display_name: "DataFusion".into(),
-                execution_locus: QueryExecutionLocusV1::WorkerProcess,
-                source_binding_kinds: vec![QuerySourceBindingKindV1::OwnedSessionRevision],
-                default_for_owned_session: true,
-                settings_schema: query_profile(&settings),
-                settings: datafusion_setting_descriptors(),
-                editor_profile: query_profile(editor),
-                evidence: evidence
-                    .iter()
-                    .map(|(profile, kind)| QueryEvidenceDeclarationV1 {
-                        kind: *kind,
-                        profile: query_profile(profile),
-                        execution_binding: if *kind == QueryEvidenceKindV1::PlanOnly {
-                            QueryEvidenceBindingV1::PlanOnly
-                        } else {
-                            QueryEvidenceBindingV1::SameExecution
-                        },
-                        required: false,
-                    })
-                    .collect(),
-            };
-            (
-                Some(query),
-                Some(settings.profile_id),
-                evidence
-                    .into_iter()
-                    .map(|(profile, _)| profile.profile_id)
-                    .collect(),
-            )
-        } else {
-            (None, None, Vec::new())
-        };
-    AdapterOperationDeclaration {
-        operation: OperationDeclarationV1 {
-            operation_key: operation_key.into(),
-            function_id: function_id.into(),
-            class,
-            request_schema_sha256: request.sha256.clone(),
-            response_schema_sha256: response.sha256.clone(),
-            max_request_bytes: 1024 * 1024,
-            max_response_bytes: crate::catalog::declared_response_bytes(class),
-            cancellable: !matches!(
-                class,
-                OperationClassV1::RetainedProjection | OperationClassV1::Control
+    let mut retained = retainer.finish();
+    let header = |retained_rows: usize, byte_limited: bool, truncated_cells: u64| {
+        encode_header(&PreviewHeader {
+            schema_version: PREVIEW_ROWS_SCHEMA,
+            scope,
+            body: PreviewHeaderBody::Rows {
+                evidence_origin,
+                semantics,
+                offset,
+                limit,
+                total,
+                columns: &columns,
+                positions: PreviewPositions {
+                    row_group_ordinals: &row_group_ordinals[..retained_rows],
+                    page_ordinals: &page_ordinals[..retained_rows],
+                    page_row_offsets: &page_row_offsets[..retained_rows],
+                    row_range_source,
+                },
+                captured_leaf_columns,
+                total_leaf_columns,
+                retained_rows: retained_rows as u64,
+                byte_limited,
+                cell_character_limit: PREVIEW_CELL_CHARACTERS as u64,
+                truncated_cells,
+                warnings: &warnings,
+            },
+        })
+    };
+    let rows = |retained: &prisena_query::RetainedRows| {
+        usize::try_from(retained.rows)
+            .ok()
+            .filter(|rows| *rows <= row_group_ordinals.len())
+            .ok_or_else(|| AdapterFailure::new("privateResult", "preview-positions"))
+    };
+    let first = header(
+        rows(&retained)?,
+        retained.byte_limited,
+        retained.truncated_cells,
+    )?;
+    let fits = match body_allowance(&first, maximum) {
+        Some(allowance) => retained.trim_to(allowance).map_err(arrow)?,
+        None => false,
+    };
+    if !fits {
+        return encode_unavailable(
+            scope,
+            evidence_origin,
+            "previewMetadataBudgetExceeded",
+            &format!(
+                "The projected Arrow column metadata exceeds the {maximum}-byte inline preview response budget. Select a narrower field or Column Chunk."
             ),
-            requires_execution_permit: class == OperationClassV1::EngineExecution,
-            required_authority,
-            opened_target_kind: (class == OperationClassV1::Open)
-                .then_some(InspectionTargetKindV1::ParquetFile),
-            query,
-        },
-        requires: requires.iter().map(|value| (*value).into()).collect(),
-        accepted_target_kinds: vec![InspectionTargetKind::ParquetFile],
-        profiles: OperationProfiles {
-            request_profile_id: request.profile_id,
-            result_profile_id: response.profile_id,
-            settings_profile_id,
-            evidence_profile_ids,
-            editor_profile_id,
-        },
-    }
-}
-
-pub(crate) fn query_profile(profile: &PrivateProfileDeclaration) -> QueryProfileIdentityV1 {
-    QueryProfileIdentityV1 {
-        profile_id: profile.profile_id.clone(),
-        sha256: profile.sha256.clone(),
-    }
-}
-
-pub(crate) fn query_profile_identity(profile_id: &str) -> QueryProfileIdentityV1 {
-    QueryProfileIdentityV1 {
-        profile_id: profile_id.into(),
-        sha256: digest(format!("prisena-default-worker:{profile_id}").as_bytes()),
-    }
-}
-
-pub(crate) fn datafusion_setting_descriptors() -> Vec<QuerySettingDescriptorV1> {
-    vec![
-        QuerySettingDescriptorV1::NullableInteger {
-            key: "queryEngine.memoryLimitMib".into(),
-            display_name: "Memory limit (MiB)".into(),
-            minimum: 256,
-            maximum: 1_048_576,
-            default: None,
-        },
-        QuerySettingDescriptorV1::Boolean {
-            key: "queryEngine.diskSpill".into(),
-            display_name: "Disk spill".into(),
-            default: true,
-        },
-        QuerySettingDescriptorV1::Integer {
-            key: "queryEngine.targetPartitions".into(),
-            display_name: "Target partitions".into(),
-            minimum: 0,
-            maximum: 64,
-            default: 0,
-        },
-        QuerySettingDescriptorV1::Integer {
-            key: "queryEngine.batchSize".into(),
-            display_name: "Batch size".into(),
-            minimum: 512,
-            maximum: 65_536,
-            default: 8_192,
-        },
-        QuerySettingDescriptorV1::Boolean {
-            key: "queryEngine.parquetPushdownFilters".into(),
-            display_name: "Parquet filter pushdown".into(),
-            default: false,
-        },
-    ]
-}
-
-pub(crate) fn profile(profile_id: &str, kind: PrivateProfileKind) -> PrivateProfileDeclaration {
-    PrivateProfileDeclaration {
-        profile_id: profile_id.into(),
-        kind,
-        sha256: digest(format!("prisena-default-worker:{profile_id}").as_bytes()),
-    }
-}
-
-pub(crate) fn digest(bytes: &[u8]) -> Sha256Digest {
-    Sha256Digest(format!("{:x}", Sha256::digest(bytes)))
-}
-
-pub(crate) fn query_revision(source_revision: &str) -> String {
-    if prisena_format_plugin_contract::grpc::valid_wire_id(source_revision, 160) {
-        source_revision.to_owned()
-    } else {
-        let digest = format!("{:x}", Sha256::digest(source_revision.as_bytes()));
-        format!("revision-{}", &digest[..24])
-    }
-}
-
-/// Each compiled adapter supplies only its own declaration-only wire contract.
-/// Artifact receipts still bind implementation bytes; shared engine profiles
-/// keep their separately versioned meanings.
-pub(crate) fn bind_parquet_wire_contract(
-    mut contribution: AdapterContribution,
-    plugin_id: &str,
-    document: &str,
-) -> AdapterContribution {
-    assert!(
-        document.len() <= 1024 * 1024,
-        "private contract exceeds its bound"
-    );
-    let contract: serde_json::Value =
-        serde_json::from_str(document).expect("compiled private schema JSON");
-    assert_eq!(contract["schemaVersion"], "prisena-plugin-wire-contract-v1");
-    assert_eq!(
-        contract["pluginId"], plugin_id,
-        "private schema has another producer"
-    );
-    for declaration in &mut contribution.operations {
-        let key = &declaration.operation.operation_key;
-        let definition = contract["operations"]
-            .get(key)
-            .expect("operation has a private wire contract");
-        for (direction, id, digest_slot) in [
-            (
-                "request",
-                &mut declaration.profiles.request_profile_id,
-                &mut declaration.operation.request_schema_sha256,
-            ),
-            (
-                "result",
-                &mut declaration.profiles.result_profile_id,
-                &mut declaration.operation.response_schema_sha256,
-            ),
-        ] {
-            let profile = contribution
-                .profiles
-                .iter_mut()
-                .find(|profile| &profile.profile_id == id)
-                .expect("private profile belongs to its adapter");
-            assert!(
-                definition.get(direction).is_some(),
-                "wire schema direction is missing"
-            );
-            let profile_id = format!("{}.schema2", profile.profile_id);
-            let canonical = canonical_schema_value(&serde_json::json!({
-                "schemaVersion": contract["schemaVersion"], "pluginId": plugin_id,
-                "profileId": profile_id, "semantics": contract["semantics"],
-                "semanticsRevision": definition["semanticsRevision"], "schema": definition[direction],
-            }));
-            let sha = digest(&serde_json::to_vec(&canonical).expect("canonical private schema"));
-            *id = profile_id.clone();
-            profile.profile_id = profile_id;
-            profile.sha256 = sha.clone();
-            *digest_slot = sha;
-        }
-    }
-    contribution
-}
-
-fn canonical_schema_value(value: &serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(object) => {
-            let mut entries = object.iter().collect::<Vec<_>>();
-            entries.sort_by_key(|(key, _)| *key);
-            serde_json::Value::Object(
-                entries
-                    .into_iter()
-                    .map(|(key, value)| (key.clone(), canonical_schema_value(value)))
-                    .collect(),
-            )
-        }
-        serde_json::Value::Array(array) => {
-            serde_json::Value::Array(array.iter().map(canonical_schema_value).collect())
-        }
-        value => value.clone(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn canonical_wire_identity_is_local_to_the_changed_profile() {
-        fn contribution() -> AdapterContribution {
-            let mut profiles = Vec::new();
-            let operations = ["parquet.open.v1", "parquet.preview.v1"]
-                .into_iter()
-                .map(|key| {
-                    production_operation(
-                        key,
-                        "parquet.open",
-                        OperationClassV1::Open,
-                        &[],
-                        vec![],
-                        None,
-                        &mut profiles,
-                    )
-                })
-                .collect();
-            AdapterContribution {
-                adapter_id: "test".into(),
-                format_id: "parquet".into(),
-                inspection_target_kinds: vec![],
-                functions: vec![],
-                profiles,
-                operations,
-                production_ready: false,
-            }
-        }
-        let document = serde_json::json!({"schemaVersion":"prisena-plugin-wire-contract-v1", "pluginId":"test",
-            "semantics":{"lifetime":"scoped"}, "operations":{
-                "parquet.open.v1":{"request":{"type":"object"},"result":{"type":"object"},"semanticsRevision":"one"},
-                "parquet.preview.v1":{"request":{"type":"object"},"result":{"type":"object"},"semanticsRevision":"one"}}});
-        let original = bind_parquet_wire_contract(contribution(), "test", &document.to_string());
-        let pretty = bind_parquet_wire_contract(
-            contribution(),
-            "test",
-            &serde_json::to_string_pretty(&document).unwrap(),
-        );
-        assert_eq!(original, pretty);
-        let mut changed = document.clone();
-        changed["operations"]["parquet.open.v1"]["result"]["properties"] =
-            serde_json::json!({"newField":{"type":"integer"}});
-        let changed = bind_parquet_wire_contract(contribution(), "test", &changed.to_string());
-        assert_eq!(
-            original.operations[0].operation.request_schema_sha256,
-            changed.operations[0].operation.request_schema_sha256
-        );
-        assert_ne!(
-            original.operations[0].operation.response_schema_sha256,
-            changed.operations[0].operation.response_schema_sha256
-        );
-        assert_eq!(original.operations[1], changed.operations[1]);
-        assert!(
-            original.operations[0]
-                .profiles
-                .result_profile_id
-                .ends_with(".schema2")
-        );
-        assert!(
-            std::panic::catch_unwind(|| bind_parquet_wire_contract(
-                contribution(),
-                "another",
-                &document.to_string()
-            ))
-            .is_err()
+            &warnings,
+            maximum,
         );
     }
+    let header = header(
+        rows(&retained)?,
+        retained.byte_limited,
+        retained.truncated_cells,
+    )?;
+    encode_frame(&header, &retained.encode().map_err(arrow)?, maximum)
+}
 
-    #[test]
-    fn query_payload_limit_counts_encoded_utf8_and_json_escaping() {
-        let value = serde_json::json!({"value": "水\n\"\\"});
-        let expected = serde_json::to_vec(&value).unwrap();
-        assert_eq!(
-            encode_query_result(&value, expected.len() as u64).unwrap(),
-            expected
-        );
-        let failure = encode_query_result(&value, expected.len() as u64 - 1).unwrap_err();
-        assert_eq!(failure, AdapterFailure::new("resultTooLarge", "result"));
-    }
+fn encode_unavailable(
+    scope: &ParquetPreviewScope,
+    evidence_origin: &'static str,
+    code: &'static str,
+    message: &str,
+    warnings: &[String],
+    maximum: u64,
+) -> Result<Vec<u8>, AdapterFailure> {
+    let header = encode_header(&PreviewHeader {
+        schema_version: PREVIEW_ROWS_SCHEMA,
+        scope,
+        body: PreviewHeaderBody::Unavailable {
+            evidence_origin,
+            code,
+            message,
+            warnings,
+        },
+    })?;
+    let stream = empty_ipc_stream().map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
+    encode_frame(&header, &stream, maximum)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewHeader<'a> {
+    schema_version: &'static str,
+    scope: &'a ParquetPreviewScope,
+    #[serde(flatten)]
+    body: PreviewHeaderBody<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum PreviewHeaderBody<'a> {
+    Rows {
+        evidence_origin: &'static str,
+        semantics: PreviewSemantics,
+        offset: usize,
+        limit: usize,
+        total: u64,
+        columns: &'a [PreviewColumn],
+        positions: PreviewPositions<'a>,
+        captured_leaf_columns: usize,
+        total_leaf_columns: usize,
+        retained_rows: u64,
+        byte_limited: bool,
+        cell_character_limit: u64,
+        truncated_cells: u64,
+        warnings: &'a [String],
+    },
+    Unavailable {
+        evidence_origin: &'static str,
+        code: &'static str,
+        message: &'a str,
+        warnings: &'a [String],
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewPositions<'a> {
+    row_group_ordinals: &'a [usize],
+    page_ordinals: &'a [Option<usize>],
+    page_row_offsets: &'a [Option<u64>],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_range_source: Option<RowRangeSource>,
 }

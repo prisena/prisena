@@ -10,7 +10,7 @@ import type {
   ParquetLevels,
   SchemaField
 } from "../../types";
-import { parquetRoute } from "../../workbench/inspectionRoute";
+import { parquetRoute } from "./parquetFileRoute";
 import { parquetColumnPath } from "../../workbench/parquetColumnPaths";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import { findSchemaTrace } from "../../workbench/schemaTrace";
@@ -28,7 +28,9 @@ export function projectParquetBreadcrumbs(
   const file = session.route.file.kind === "parquetFile"
     ? session.route.file.page
     : null;
-  if (!file || file.page === "overview" || file.page === "plugin") return [...items];
+  if (!file || file.page === "overview" || file.page === "plugin" || file.page === "document") {
+    return [...items];
+  }
   if (file.page === "schema" || file.page === "schema-field") {
     return [...items, ...schemaBreadcrumbItems(
       file,
@@ -71,7 +73,7 @@ export function schemaBreadcrumbItems(
   return items;
 }
 
-/** Shared by standalone Parquet and table-owned physical Parquet children. */
+/** Breadcrumb items for one Parquet level. */
 export function parquetLevelBreadcrumbItems(
   file: ParquetFileRoute,
   levels: ParquetLevels,
@@ -151,7 +153,7 @@ export function parquetLevelBreadcrumbItems(
   return items;
 }
 
-/** Labels for a Parquet level, including a table-owned private member. */
+/** Labels for one Parquet level. */
 export function parquetLevelRouteLabel(page: ParquetFileRoute, t: Translate): string {
     switch (page.page) {
       case "overview": return t("nav.overview");

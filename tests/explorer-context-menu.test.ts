@@ -54,7 +54,7 @@ test("Query Current File carries a fixed query intent through the source's own O
   expect(action(busy, "explorer.open").enabled).toBe(true);
 });
 
-test("directory disclosure and table Open are independent menu actions", () => {
+test("a directory offers disclosure and refresh but never an Open", () => {
   const directory: WorkspaceEntryBinding = { ...file, structuralKind: "directory", children: collection, recognition: { status: "notTarget" } };
   const plain = entryMenu(directory);
   expect(actions(plain.entries).map(a => a.id)).not.toContain("explorer.open");
@@ -62,11 +62,11 @@ test("directory disclosure and table Open are independent menu actions", () => {
   action(plain.entries, "explorer.toggleDirectory").run();
   action(plain.entries, "explorer.refreshDirectory").run();
   expect(plain.calls).toEqual([["toggle"], ["refresh"]]);
-  for (const targetKind of ["paimon", "delta", "hudi"] as const) {
-    const table = entryMenu({ ...directory, recognition: { status: "candidate", targetKind } });
-    expect(action(table.entries, "explorer.open").enabled).toBe(true);
-    expect(action(table.entries, "explorer.toggleDirectory").enabled).toBe(true);
-  }
+  // Every selected format is a single-file target, so even a directory that
+  // recognition named a candidate keeps only its disclosure actions.
+  const candidate = entryMenu({ ...directory, recognition: { status: "candidate", targetKind: "parquet" } });
+  expect(actions(candidate.entries).map(a => a.id)).not.toContain("explorer.open");
+  expect(action(candidate.entries, "explorer.toggleDirectory").enabled).toBe(true);
 });
 
 test("stale/removing entries disable I/O but keep display-path copying", () => {

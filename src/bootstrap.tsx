@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, Suspense, use, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { EditorWindowApp } from "./components/workbench/EditorWindowApp";
@@ -9,6 +9,7 @@ import {
   FormatFrontendRegistryFailure,
   browserMockCapabilityDirectory,
   createFormatCapabilityStore,
+  followBrowserMockPluginDefaults,
   isNativeRealm,
   nativeCapabilityDirectoryDependencies,
   validateFormatFrontendRegistry,
@@ -18,9 +19,10 @@ import {
 import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
 import { followPluginDefaults } from "./formats/frontend/pluginDefaults";
+import { loadBrowserMockPayloads } from "./api/browserMockPayloads";
 
 export interface PrisenaBootstrapDependencies {
-  /** Test seam. Production validates the eight bundled modules against the generated catalog. */
+  /** Test seam. Production validates the bundled plugins against their manifests. */
   readonly validateRegistry?: () => void;
   /** Test seam. Production subscribes to the native directory or the Browser Mock's. */
   readonly createStore?: () => FormatCapabilityStore;
@@ -51,6 +53,12 @@ export async function bootstrapPrisena(
     );
     return;
   }
+  // The Browser Mock replays recorded Worker results. Mounting stays
+  // immediate; only its Workbench waits for them, so the seeded Session
+  // starts with its Run. A missing fixture leaves the mock without a Run.
+  const browserMockPayloads = isNativeRealm()
+    ? null
+    : loadBrowserMockPayloads().then(() => undefined, () => undefined);
   const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
   const stopDefaults = followPluginDefaults(store);
   bindNativeFormatCapabilities(() => store.getSnapshot().capabilities);
@@ -60,7 +68,10 @@ export async function bootstrapPrisena(
       <I18nProvider locale="en">
         <FormatFrontendProvider store={store}>
           <ThemeProvider>
-            <ReadyApplication currentEditorWindowId={currentEditorWindowId} />
+            <ReadyApplication
+              currentEditorWindowId={currentEditorWindowId}
+              browserMockPayloads={browserMockPayloads}
+            />
           </ThemeProvider>
         </FormatFrontendProvider>
       </I18nProvider>
@@ -88,21 +99,44 @@ export function createRealmFormatCapabilityStore(): FormatCapabilityStore {
       capabilityDirectory: mock,
     };
   }
-  return createFormatCapabilityStore({
+  const store = createFormatCapabilityStore({
     listen: mock.listen,
     read: mock.read,
     retry: mock.retry,
     onVisible: windowVisibility,
   });
+  return {
+    ...store,
+    setDefaultPlugins(defaults) {
+      followBrowserMockPluginDefaults(defaults);
+      store.setDefaultPlugins(defaults);
+    },
+  };
 }
 
 function ReadyApplication({
   currentEditorWindowId,
+  browserMockPayloads,
 }: {
   currentEditorWindowId(): string | null;
+  browserMockPayloads: Promise<void> | null;
 }) {
   const editorId = currentEditorWindowId();
-  return editorId ? <EditorWindowApp id={editorId} /> : <App />;
+  if (editorId) return <EditorWindowApp id={editorId} />;
+  if (!browserMockPayloads) return <App />;
+  return (
+    <Suspense fallback={null}>
+      <BrowserMockPayloadGate ready={browserMockPayloads}>
+        <App />
+      </BrowserMockPayloadGate>
+    </Suspense>
+  );
+}
+
+/** Suspends the Browser Mock Workbench until its recorded payloads settle. */
+function BrowserMockPayloadGate({ ready, children }: { ready: Promise<void>; children: ReactNode }) {
+  use(ready);
+  return children;
 }
 
 function mountRoot(content: ReactNode): void {

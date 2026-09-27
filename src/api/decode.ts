@@ -1,8 +1,3 @@
-import {
-  DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT,
-  MAX_INSPECTION_PREVIEW_COLUMNS, MAX_INSPECTION_PREVIEW_CELL_CHARS,
-} from "../shared/previewPolicy";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../buildSelection";
 /**
  * Turns unknown values from the native boundary into typed evidence.
  *
@@ -11,39 +6,14 @@ import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG } from "../
  * what lets this whole layer be tested without a Tauri host, and what keeps a
  * malformed response from reaching a view as a half-typed object.
  */
+import { isBuiltFormatId } from "../buildSelection";
+import { PARQUET_TARGET_KIND } from "../formats/frontend/parquetFileRoute";
 import type {
-  ArrowBatchSummary,
-  AvroBlock,
-  AvroBlockDetail,
-  AvroFileEvidence,
-  AvroFileOverview,
-  AvroHeaderEvidence,
-  AvroSchemaNode,
-  BoundedPage,
   ColumnChunk,
-  ContainmentReport,
-  CsvFileOverview,
   DataTypeFamily,
-  DeltaTableOverview,
   FileOverview,
-  HudiTableOverview,
-  IcebergTableOverview,
   OpenAttemptPhase,
   OpenAttemptSnapshot,
-  OrcColumn,
-  OrcFileEvidence,
-  OrcFileOverview,
-  OrcSchemaNode,
-  OrcStream,
-  OrcStreamDetail,
-  OrcStripe,
-  PaimonDrillIn,
-  PaimonEntryAvailability,
-  PaimonManifest,
-  PaimonManifestEntry,
-  PaimonResourceVector,
-  PaimonTableOverview,
-  InspectionDataPreview,
   ParquetFileOverview,
   ParquetPage,
   ParquetPageDecodedEntries,
@@ -53,7 +23,6 @@ import type {
   ParquetPagePage,
   ParquetPageRowRangeSource,
   ParquetPreviewScope,
-  InspectionPreviewSemantics,
   PlanArtifact,
   PlanCompleteness,
   PlanEvidence,
@@ -62,9 +31,6 @@ import type {
   PlanMetricUnit,
   PlanProjection,
   PlanProjectionNode,
-  QueryAvailability,
-  QueryResult,
-  QueryScanAccountAvailability,
   RemoteAvailabilityEffect,
   RemoteNextAction,
   RemoteOperationErrorCode,
@@ -74,13 +40,10 @@ import type {
   RemoteReadProgress,
   RemoteReadSummary,
   RemoteSessionOperation,
-  ResultColumn,
   RowGroup,
   RunMetric,
-  RunTargetBinding,
   SchemaField,
   SourceAccess,
-  WorkspaceActivation,
   WorkspaceCandidateKind,
   WorkspaceEntry,
   WorkspaceEntryPage,
@@ -114,9 +77,6 @@ import type {
   PortableSettingsExportResult,
   RegistryReplacementResult,
 } from "./types";
-import { normalizeIcebergOverviewFields } from "./icebergDecode";
-import { normalizeDeltaOverviewFields } from "./deltaDecode";
-import { normalizeHudiArenaRoot } from "./hudiDecode";
 
 export class RemoteSessionCommandError extends Error {
   readonly envelope: RemoteOperationErrorEnvelope;
@@ -144,7 +104,7 @@ export const record = (value: unknown): Record<string, unknown> =>
 
 export const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-function normalizeSourceAccess(value: unknown): SourceAccess {
+export function normalizeSourceAccess(value: unknown): SourceAccess {
   const raw = record(value);
   if (raw.kind === "local") {
     if (Object.keys(raw).length !== 1) throw new Error("Local source access contains an unknown field");
@@ -201,10 +161,6 @@ function normalizeRemoteReadSummary(
   if (
     operation !== "parquetOpen"
     && operation !== "fileOpen"
-    && operation !== "paimonOpen"
-    && operation !== "icebergOpen"
-    && operation !== "deltaOpen"
-    && operation !== "hudiOpen"
     && operation !== "liveRead"
     && operation !== "query"
     && operation !== "mountedRootCheck"
@@ -269,11 +225,9 @@ const REMOTE_SESSION_OPERATIONS = [
   "preview",
   "pageDetail",
   "query",
-  "separateTarget",
 ] as const satisfies readonly RemoteSessionOperation[];
 const REMOTE_AVAILABILITY_EFFECTS = [
   "none",
-  "fileReferenceUnavailable",
   "queryUnavailable",
   "sessionLiveReadsUnavailable",
 ] as const satisfies readonly RemoteAvailabilityEffect[];
@@ -376,30 +330,23 @@ function normalizeSchemaField(value: unknown, prefix = "field"): SchemaField {
   };
 }
 
+/**
+ * The Parquet plugins' Open-result decoder (Parquet page structure until
+ * ADR-0155 P5/P6 replace hand-written decoders).
+ */
 export function normalizeOverview(value: unknown): FileOverview | null {
   const envelope = record(value);
   if (envelope.canceled === true) return null;
   const raw = record(envelope.file ?? envelope.overview ?? value);
   if (Object.keys(raw).length === 0) return null;
-  const overview = normalizeOverviewByKind(raw);
-  const worker = normalizeWorkerPresentationBinding(raw.worker);
-  return worker === null ? overview : { ...overview, worker };
-}
-
-function normalizeOverviewByKind(raw: Record<string, unknown>): FileOverview {
-  // Route on the discriminator the native layer sends. An absent kind is the
+  // Check the discriminator the native layer sends. An absent kind is the
   // browser mock, which only ever describes a Parquet file.
-  if (raw.targetKind === "paimonTable") return normalizePaimonOverview(raw);
-  if (raw.targetKind === "orcFile") return normalizeOrcOverview(raw);
-  if (raw.targetKind === "avroFile") return normalizeAvroOverview(raw);
-  if (raw.targetKind === "csvFile") return normalizeCsvOverview(raw);
-  if (BUILD_FORMAT_ICEBERG && raw.targetKind === "icebergTable") return normalizeIcebergOverview(raw);
-  if (BUILD_FORMAT_DELTA && raw.targetKind === "deltaTable") return normalizeDeltaOverview(raw);
-  if (BUILD_FORMAT_HUDI && raw.targetKind === "hudiTable") return normalizeHudiOverview(raw);
-  if (raw.targetKind !== undefined && raw.targetKind !== "parquetFile") {
+  if (raw.targetKind !== undefined && raw.targetKind !== PARQUET_TARGET_KIND) {
     throw new Error("Inspection session returned an unsupported target kind");
   }
-  return normalizeParquetOverview(raw);
+  const overview = normalizeParquetOverview(raw);
+  const worker = normalizeWorkerPresentationBinding(raw.worker);
+  return worker === null ? overview : { ...overview, worker };
 }
 
 const SAFE_WORKER_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$/;
@@ -429,549 +376,6 @@ export function normalizeWorkerPresentationBinding(
     epochReference: field("epochReference"),
   };
 }
-function requireExactRemoteOpenEnvelope(
-  raw: Record<string, unknown>,
-  format: "Delta" | "Hudi" | "Iceberg",
-  expectedOperation: "deltaOpen" | "hudiOpen" | "icebergOpen",
-): void {
-  const access = record(raw.sourceAccess);
-  if (access.kind !== "remote") {
-    if (raw.remoteReadSummary !== undefined && raw.remoteReadSummary !== null) {
-      throw new Error(`Local ${format} Overview must omit remoteReadSummary`);
-    }
-    return;
-  }
-
-  const accessFields = new Set([
-    "kind",
-    "connectionId",
-    "connectionName",
-    "connectionRevision",
-    "transport",
-    "guardStrength",
-    "revisionFingerprint",
-    "httpWarning",
-    "targetRevisionId",
-  ]);
-  if (
-    Object.keys(access).length !== accessFields.size
-    || Object.keys(access).some((field) => !accessFields.has(field))
-  ) {
-    throw new Error(`Remote ${format} sourceAccess has unknown or missing field`);
-  }
-  if (
-    typeof access.httpWarning !== "boolean"
-    || access.httpWarning !== (access.transport === "httpCleartext")
-  ) {
-    throw new Error(`Remote ${format} sourceAccess has inconsistent httpWarning`);
-  }
-
-  // A Worker-owned Session keeps its read ledger in the Worker; the Open
-  // publishes a summary only when the capture ran in-process.
-  if (raw.remoteReadSummary === undefined || raw.remoteReadSummary === null) return;
-  const summary = record(raw.remoteReadSummary);
-  const requiredSummaryFields = [
-    "policyVersion",
-    "operation",
-    "outcome",
-    "logicalRequests",
-    "httpAttempts",
-    "retries",
-    "throttlingRetries",
-    "admittedSourceBytes",
-    "wireBodyBytes",
-    "coalescingOverreadBytes",
-    "discardedLateBodyBytes",
-    "listPages",
-    "listItems",
-    "uniqueObjects",
-    "cacheHitRequests",
-    "cacheHitBytes",
-    "cacheMissRequests",
-    "cacheJoins",
-    "cacheInsertions",
-    "cacheEvictions",
-    "cacheBypasses",
-    "byteLimited",
-    "warnings",
-    "omittedWarningCount",
-  ];
-  const admittedSummaryFields = new Set([
-    ...requiredSummaryFields,
-    "limitingAxis",
-  ]);
-  if (
-    requiredSummaryFields.some((field) => !(field in summary))
-    || Object.keys(summary).some((field) => !admittedSummaryFields.has(field))
-  ) {
-    throw new Error(
-      `Remote ${format} remoteReadSummary has unknown or missing field`,
-    );
-  }
-  if (summary.operation !== expectedOperation) {
-    const article = expectedOperation === "icebergOpen" ? "an" : "a";
-    throw new Error(
-      `Remote ${format} Overview requires ${article} ${expectedOperation} read summary`,
-    );
-  }
-  const numericSummaryFields = requiredSummaryFields.filter((field) =>
-    field !== "operation"
-    && field !== "outcome"
-    && field !== "byteLimited"
-    && field !== "warnings"
-  );
-  if (
-    numericSummaryFields.some((field) =>
-      typeof summary[field] !== "number"
-      || !Number.isSafeInteger(summary[field])
-      || (summary[field] as number) < 0)
-    || summary.outcome !== "succeeded"
-    || typeof summary.byteLimited !== "boolean"
-    || !Array.isArray(summary.warnings)
-    || summary.warnings.some((warning) => typeof warning !== "string")
-  ) {
-    throw new Error(`Remote ${format} remoteReadSummary has malformed evidence`);
-  }
-}
-
-function normalizeHudiOverview(raw: Record<string, unknown>): HudiTableOverview {
-  const formatFields = [
-    "arenaId",
-    "boundInstant",
-    "fingerprints",
-    "tableContract",
-    "operations",
-    "capabilities",
-    "providerInventory",
-    "resourceAccount",
-    "metadataSourceReadBytes",
-    "sections",
-    "query",
-  ] as const;
-  rejectUnknownOverviewFields(raw, formatFields, "Hudi");
-  requireExactRemoteOpenEnvelope(raw, "Hudi", "hudiOpen");
-  const format = normalizeHudiArenaRoot(
-    Object.fromEntries(formatFields.map((field) => [field, raw[field]])),
-  );
-  return {
-    targetKind: "hudiTable",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: requiredText(raw.sourceName, "sourceName"),
-    sourcePath: requiredText(raw.sourcePath, "sourcePath"),
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
-    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
-    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    ...format,
-  };
-}
-
-function normalizeDeltaOverview(raw: Record<string, unknown>): DeltaTableOverview {
-  rejectUnknownOverviewFields(raw, ["boundVersion", "protocol", "metadata", "capabilities", "actionCoverage", "sections", "audit"], "Delta");
-  requireExactRemoteOpenEnvelope(raw, "Delta", "deltaOpen");
-  const fields = normalizeDeltaOverviewFields({
-    boundVersion: raw.boundVersion,
-    protocol: raw.protocol,
-    metadata: raw.metadata,
-    capabilities: raw.capabilities,
-    actionCoverage: raw.actionCoverage,
-    sections: raw.sections,
-    audit: raw.audit,
-  });
-  return {
-    targetKind: "deltaTable",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: requiredText(raw.sourceName, "sourceName"),
-    sourcePath: requiredText(raw.sourcePath, "sourcePath"),
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
-    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
-    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    ...fields,
-  };
-}
-
-function normalizeIcebergOverview(raw: Record<string, unknown>): IcebergTableOverview {
-  rejectUnknownOverviewFields(raw, ["formatVersion", "metadataLocation", "tableLocation", "boundSnapshot", "manifestOccurrences", "manifestArtifacts", "manifestEntries", "fileIdentities", "activeDataFiles", "activeDeleteFiles", "query"], "Iceberg");
-  requireExactRemoteOpenEnvelope(raw, "Iceberg", "icebergOpen");
-  const sourcePath = requiredText(raw.sourcePath, "sourcePath");
-  const fields = normalizeIcebergOverviewFields(raw);
-  if (fields.metadataLocation !== sourcePath) {
-    throw new Error("Iceberg Overview metadataLocation does not match its source path");
-  }
-  return {
-    targetKind: "icebergTable",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: requiredText(raw.sourceName, "sourceName"),
-    sourcePath,
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: requiredNonNegativeInteger(raw.fileSize, "fileSize"),
-    modifiedAt: requiredText(raw.modifiedAt, "modifiedAt"),
-    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    ...fields,
-  };
-}
-
-function rejectUnknownOverviewFields(raw: Record<string, unknown>, formatFields: readonly string[], format: string): void {
-  const admitted = new Set(["targetKind", "sessionId", "sourceName", "sourcePath", "sourceRevision", "fileSize", "modifiedAt", "warnings", "sourceAccess", "remoteReadSummary", "worker", ...formatFields]);
-  const unknown = Object.keys(raw).find((key) => !admitted.has(key));
-  if (unknown) throw new Error(`${format} Overview contains unknown field ${unknown}`);
-}
-
-function normalizeCsvOverview(raw: Record<string, unknown>): CsvFileOverview {
-  const contract = record(raw.contract);
-  const contractId = requiredText(contract.contractId, "contractId");
-  if (contractId !== "csv-standard-v1") throw new Error("CSV returned an unsupported contract");
-  const path = text(raw.sourcePath, "Local CSV");
-  return {
-    targetKind: "csvFile",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: text(raw.sourceName, path.split("/").pop() ?? "CSV source"),
-    sourcePath: path,
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: number(raw.sourceBytes),
-    modifiedAt: text(raw.modifiedAt),
-    warnings: [],
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    rowCount: number(raw.rowCount),
-    columnCount: number(raw.columnCount),
-    bom: raw.bom === "present" ? "present" : "absent",
-    recordEnding: raw.recordEnding === "CRLF" || raw.recordEnding === "LF" ? raw.recordEnding : "none",
-    contract: {
-      contractId,
-      encoding: text(contract.encoding),
-      delimiter: text(contract.delimiter),
-      quote: text(contract.quote),
-      escape: text(contract.escape),
-      header: text(contract.header),
-      comments: text(contract.comments),
-      emptyField: text(contract.emptyField),
-      schema: text(contract.schema),
-    },
-    fields: array(raw.fields).map((field) => text(field)),
-  };
-}
-
-function normalizeAvroOverview(raw: Record<string, unknown>): AvroFileOverview {
-  const path = text(raw.sourcePath, "Local Avro OCF");
-  return {
-    targetKind: "avroFile",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: text(raw.sourceName, path.split("/").pop() ?? "Avro source"),
-    sourcePath: path,
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: number(raw.sourceBytes),
-    modifiedAt: text(raw.modifiedAt),
-    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    ...normalizeAvroFileEvidenceFields(raw),
-  };
-}
-
-/** The Avro half of `normalizeOrcFileEvidenceFields`, shared for the same reason. */
-function normalizeAvroFileEvidenceFields(raw: Record<string, unknown>): AvroFileEvidence {
-  return {
-    headerBytes: number(raw.headerBytes),
-    codec: text(raw.codec, "null"),
-    metadataEntryCount: number(raw.metadataEntryCount),
-    schemaNodeCount: number(raw.schemaNodeCount),
-    blockCount: number(raw.blockCount),
-    objectCount: number(raw.objectCount),
-    ownedStringBytes: number(raw.ownedStringBytes),
-  };
-}
-
-export function normalizeAvroFileEvidence(value: unknown): AvroFileEvidence {
-  return normalizeAvroFileEvidenceFields(record(value));
-}
-
-export function normalizeAvroHeader(value: unknown): AvroHeaderEvidence {
-  return { writerSchemaJson: text(record(value).writerSchemaJson) };
-}
-
-export function normalizeAvroSchemaNode(value: unknown): AvroSchemaNode {
-  const raw = record(value);
-  return {
-    pointer: text(raw.pointer),
-    kind: text(raw.kind, "unknown"),
-    typeFamily: dataTypeFamily(raw.typeFamily),
-    name: optionalText(raw.name),
-  };
-}
-
-export function normalizeAvroBlock(value: unknown): AvroBlock {
-  const raw = record(value);
-  return {
-    blockReference: requiredText(raw.blockReference, "blockReference"),
-    ordinal: number(raw.ordinal),
-    framingOffset: number(raw.framingOffset),
-    payloadOffset: number(raw.payloadOffset),
-    storedBytes: number(raw.storedBytes),
-    objectCount: number(raw.objectCount),
-    syncOffset: number(raw.syncOffset),
-  };
-}
-
-export function normalizeAvroBlockDetail(value: unknown): AvroBlockDetail {
-  const raw = record(value);
-  return {
-    block: normalizeAvroBlock(raw.block),
-    storedSampleBase64: requiredText(raw.storedSampleBase64, "Avro Block sample"),
-    sampledBytes: requiredNonNegativeInteger(raw.sampledBytes, "Avro Block sampledBytes"),
-    sampleTruncated: raw.sampleTruncated === true,
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-function normalizeOrcOverview(raw: Record<string, unknown>): OrcFileOverview {
-  const path = text(raw.sourcePath, "Local ORC");
-  return {
-    targetKind: "orcFile",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: text(raw.sourceName, path.split("/").pop() ?? "ORC source"),
-    sourcePath: path,
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: number(raw.sourceBytes),
-    modifiedAt: text(raw.modifiedAt),
-    warnings: array(raw.warnings).map((item) => text(item)).filter(Boolean),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    ...normalizeOrcFileEvidenceFields(raw),
-  };
-}
-
-/**
- * The decoder's own readings, without the Target identity around them.
- *
- * Shared with `normalizeOrcOverview` rather than written twice: the nested and
- * the standalone reading come off the same `OrcOverview` in the core, and two
- * copies of this mapping is how the two would come to disagree about a field
- * the backend renamed.
- */
-function normalizeOrcFileEvidenceFields(raw: Record<string, unknown>): OrcFileEvidence {
-  return {
-    rowCount: number(raw.rows),
-    compression: text(raw.compression, "UNKNOWN"),
-    compressionBlockSize: number(raw.compressionBlockSize),
-    typeCount: number(raw.typeCount),
-    stripeCount: number(raw.stripeCount),
-    streamCount: number(raw.streamCount),
-    rowIndexStreams: number(raw.rowIndexStreams),
-    bloomStreams: number(raw.bloomStreams),
-    statisticRecords: number(raw.statisticRecords),
-    rowIndexCoverageRecords: number(raw.rowIndexCoverageRecords),
-    bloomCoverageRecords: number(raw.bloomCoverageRecords),
-    normalizedRecords: number(raw.normalizedRecords),
-    userMetadataEntries: number(raw.userMetadataEntries),
-    ownedStringBytes: number(raw.ownedStringBytes),
-    formatVersion: array(raw.formatVersion).map((item) => number(item)),
-  };
-}
-
-export function normalizeOrcFileEvidence(value: unknown): OrcFileEvidence {
-  return normalizeOrcFileEvidenceFields(record(value));
-}
-
-export function normalizeOrcSchemaNode(value: unknown): OrcSchemaNode {
-  const raw = record(value);
-  return {
-    columnId: number(raw.columnId),
-    fieldName: optionalText(raw.fieldName),
-    kind: text(raw.kind, "UNKNOWN"),
-    typeFamily: dataTypeFamily(raw.typeFamily),
-    children: array(raw.children).map((item) => number(item)),
-    maximumLength: optionalNumber(raw.maximumLength),
-    precision: optionalNumber(raw.precision),
-    scale: optionalNumber(raw.scale),
-  };
-}
-
-export function normalizeOrcStripe(value: unknown): OrcStripe {
-  const raw = record(value);
-  return {
-    stripeReference: requiredText(raw.stripeReference, "stripeReference"),
-    ordinal: number(raw.ordinal),
-    offset: number(raw.offset),
-    indexBytes: number(raw.indexBytes),
-    dataBytes: number(raw.dataBytes),
-    footerBytes: number(raw.footerBytes),
-    rows: number(raw.rows),
-    columnCount: number(raw.columnCount),
-    streamCount: number(raw.streamCount),
-  };
-}
-
-export function normalizeOrcColumn(value: unknown): OrcColumn {
-  const raw = record(value);
-  return {
-    columnReference: requiredText(raw.columnReference, "columnReference"),
-    stripeOrdinal: number(raw.stripeOrdinal),
-    columnId: number(raw.columnId),
-    encoding: text(raw.encoding, "UNKNOWN"),
-    dictionarySize: optionalNumber(raw.dictionarySize),
-    bloomEncoding: optionalNumber(raw.bloomEncoding),
-  };
-}
-
-export function normalizeOrcStream(value: unknown): OrcStream {
-  const raw = record(value);
-  return {
-    streamReference: requiredText(raw.streamReference, "streamReference"),
-    stripeOrdinal: number(raw.stripeOrdinal),
-    streamOrdinal: number(raw.streamOrdinal),
-    columnId: number(raw.columnId),
-    kind: text(raw.kind, "UNKNOWN"),
-    offset: number(raw.offset),
-    length: number(raw.length),
-    section: raw.section === "index" ? "index" : "data",
-    retainedEntryCount: optionalNumber(raw.retainedEntryCount),
-  };
-}
-
-export function normalizeOrcStreamDetail(value: unknown): OrcStreamDetail {
-  const raw = record(value);
-  const stream = normalizeOrcStream(raw.stream);
-  const storedSampleBase64 = text(raw.storedSampleBase64);
-  const sampledBytes = number(raw.sampledBytes);
-  if (
-    !isNonNegativeInteger(sampledBytes)
-    || sampledBytes > stream.length
-    || decodedBase64Length(storedSampleBase64) !== sampledBytes
-  ) {
-    throw new Error("ORC Stream detail returned an invalid stored sample");
-  }
-  const storageEntries = normalizeBoundedPage(
-    raw.storageEntries,
-    (item) => normalizeOrcStorageEntry(item, stream),
-  );
-  validateOrcPageWindow(storageEntries, "storageEntries");
-  return {
-    stream,
-    storedSampleBase64,
-    sampledBytes,
-    sampleTruncated: raw.sampleTruncated === true,
-    storageEntries,
-    rowIndexEntries: normalizeBoundedPage(raw.rowIndexEntries, (item) => {
-      const entry = record(item);
-      return {
-        ordinal: number(entry.ordinal),
-        positions: array(entry.positions).map((position) => number(position)),
-        valueCount: optionalNumber(entry.valueCount),
-        hasNull: typeof entry.hasNull === "boolean" ? entry.hasNull : undefined,
-        bytesOnDisk: optionalNumber(entry.bytesOnDisk),
-      };
-    }),
-    bloomEntries: normalizeBoundedPage(raw.bloomEntries, (item) => {
-      const entry = record(item);
-      return {
-        ordinal: number(entry.ordinal),
-        hashFunctions: optionalNumber(entry.hashFunctions),
-        bitsetWords: number(entry.bitsetWords),
-        utf8BitsetBytes: number(entry.utf8BitsetBytes),
-      };
-    }),
-    warnings: array(raw.warnings).map((warning) => text(warning)).filter(Boolean),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-function normalizeOrcStorageEntry(
-  value: unknown,
-  stream: OrcStream,
-): OrcStreamDetail["storageEntries"]["items"][number] {
-  const raw = record(value);
-  const kind = raw.kind;
-  if (
-    kind !== "uncompressedExtent"
-    && kind !== "originalChunk"
-    && kind !== "compressedChunk"
-  ) throw new Error("ORC Stream detail returned an unsupported storage entry kind");
-  const entry: OrcStreamDetail["storageEntries"]["items"][number] = {
-    ordinal: requiredOrcNonNegativeInteger(raw.ordinal, "ordinal"),
-    kind,
-    streamRelativeOffset: requiredOrcNonNegativeInteger(
-      raw.streamRelativeOffset,
-      "streamRelativeOffset",
-    ),
-    fileOffset: requiredOrcNonNegativeInteger(raw.fileOffset, "fileOffset"),
-    headerBytes: requiredOrcNonNegativeInteger(raw.headerBytes, "headerBytes"),
-    payloadBytes: requiredOrcNonNegativeInteger(raw.payloadBytes, "payloadBytes"),
-    storedBytes: requiredOrcNonNegativeInteger(raw.storedBytes, "storedBytes"),
-    decodedBytes: raw.decodedBytes === null || raw.decodedBytes === undefined
-      ? undefined
-      : requiredOrcNonNegativeInteger(raw.decodedBytes, "decodedBytes"),
-  };
-  const expectedStored = entry.headerBytes + entry.payloadBytes;
-  const expectedFileOffset = stream.offset + entry.streamRelativeOffset;
-  const streamEnd = entry.streamRelativeOffset + entry.storedBytes;
-  if (
-    !Number.isSafeInteger(expectedStored)
-    || entry.storedBytes !== expectedStored
-    || !Number.isSafeInteger(expectedFileOffset)
-    || entry.fileOffset !== expectedFileOffset
-    || !Number.isSafeInteger(streamEnd)
-    || streamEnd > stream.length
-    || (kind === "uncompressedExtent" && (
-      entry.ordinal !== 0
-      || entry.streamRelativeOffset !== 0
-      || entry.headerBytes !== 0
-      || entry.storedBytes !== stream.length
-    ))
-    || (kind !== "uncompressedExtent" && entry.headerBytes !== 3)
-    || (kind === "compressedChunk" && entry.decodedBytes !== undefined)
-    || (kind !== "compressedChunk" && entry.decodedBytes !== entry.payloadBytes)
-  ) {
-    throw new Error("ORC Stream detail returned inconsistent storage framing");
-  }
-  return entry;
-}
-
-function validateOrcPageWindow<T>(page: BoundedPage<T>, label: string) {
-  if (
-    !isNonNegativeInteger(page.offset)
-    || !isNonNegativeInteger(page.limit)
-    || !isNonNegativeInteger(page.total)
-    || page.offset > page.total
-    || page.items.length > page.limit
-    || page.offset + page.items.length > page.total
-  ) throw new Error(`ORC Stream detail returned an invalid ${label} page`);
-}
-
-function requiredOrcNonNegativeInteger(value: unknown, label: string): number {
-  if (!isNonNegativeInteger(value)) {
-    throw new Error(`ORC Stream detail returned an invalid ${label}`);
-  }
-  return value;
-}
-
-function decodedBase64Length(value: string): number {
-  try {
-    return atob(value).length;
-  } catch {
-    throw new Error("ORC Stream detail returned invalid base64");
-  }
-}
-
-export function normalizeBoundedPage<T>(
-  value: unknown,
-  normalizeItem: (item: unknown) => T,
-): BoundedPage<T> {
-  const raw = record(value);
-  return {
-    offset: number(raw.offset),
-    limit: number(raw.limit),
-    total: number(raw.total),
-    items: array(raw.items).map(normalizeItem),
-  };
-}
 
 function normalizeParquetOverview(
   raw: Record<string, unknown>,
@@ -979,7 +383,7 @@ function normalizeParquetOverview(
   const path = text(raw.path ?? raw.sourcePath, "Local Parquet");
   const arrowSchema = array(raw.arrowSchema ?? raw.schema);
   return {
-    targetKind: "parquetFile",
+    targetKind: PARQUET_TARGET_KIND,
     sessionId: text(raw.sessionId, path),
     sourceName: text(raw.name ?? raw.sourceName, path.split("/").pop() ?? "Parquet source"),
     sourcePath: path,
@@ -1008,214 +412,9 @@ function normalizeParquetOverview(
   };
 }
 
-function optionalNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function stringList(value: unknown): string[] {
-  return array(value).map((item) => text(item)).filter(Boolean);
-}
-
-function normalizeContainment(value: unknown): ContainmentReport {
-  const raw = record(value);
-  const status = raw.status;
-  if (status !== "clean" && status !== "rejected" && status !== "boundExceeded") {
-    throw new Error("Paimon table returned an unsupported containment status");
-  }
-  return {
-    status,
-    validatedEntries: number(raw.validatedEntries),
-    validatedBytes: number(raw.validatedBytes),
-    truncatedRejections: raw.truncatedRejections === true,
-    rejections: array(raw.rejections).map((item) => {
-      const rejection = record(item);
-      return {
-        scope: text(rejection.scope, "unknown"),
-        origin: text(rejection.origin),
-        rejectedPath: text(rejection.rejectedPath),
-        reason: text(rejection.reason),
-      };
-    }),
-  };
-}
-
-function normalizeQueryAvailability(value: unknown): QueryAvailability {
-  const raw = record(value);
-  if (raw.status === "enabled") return { status: "enabled" };
-  if (raw.status === "disabled") {
-    return { status: "disabled", reason: requiredText(raw.reason, "reason") };
-  }
-  throw new Error("Paimon table returned an unsupported query availability");
-}
-
-function normalizePaimonOverview(
-  raw: Record<string, unknown>,
-): PaimonTableOverview {
-  const path = text(raw.sourcePath, "Local Paimon table");
-  return {
-    targetKind: "paimonTable",
-    sessionId: requiredText(raw.sessionId, "sessionId"),
-    sourceName: text(raw.sourceName, path.split("/").pop() ?? "Paimon table"),
-    sourcePath: path,
-    sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    fileSize: number(raw.fileSize),
-    modifiedAt: text(raw.modifiedAt),
-    branch: text(raw.branch, "main"),
-    snapshotId: optionalNumber(raw.snapshotId),
-    schemaId: number(raw.schemaId),
-    snapshotVersion: optionalNumber(raw.snapshotVersion),
-    commitKind: optionalText(raw.commitKind),
-    commitUser: optionalText(raw.commitUser),
-    commitIdentifier: optionalNumber(raw.commitIdentifier),
-    totalRecordCount: optionalNumber(raw.totalRecordCount),
-    deltaRecordCount: optionalNumber(raw.deltaRecordCount),
-    changelogRecordCount: optionalNumber(raw.changelogRecordCount),
-    manifestCount: number(raw.manifestCount),
-    manifestEntryCount: number(raw.manifestEntryCount),
-    dataFileCount: number(raw.dataFileCount),
-    primaryKeys: stringList(raw.primaryKeys),
-    partitionKeys: stringList(raw.partitionKeys),
-    fields: array(raw.fields).map((item) => {
-      const field = record(item);
-      return {
-        id: number(field.id),
-        name: text(field.name),
-        dataType: text(field.dataType, "Unknown"),
-        typeFamily: dataTypeFamily(field.typeFamily),
-        nullable: field.nullable !== false,
-        description: optionalText(field.description),
-        primaryKey: field.primaryKey === true,
-        partitionKey: field.partitionKey === true,
-      };
-    }),
-    options: array(raw.options).map((item) => {
-      const option = record(item);
-      return { key: text(option.key), value: text(option.value) };
-    }),
-    snapshotJson: optionalText(raw.snapshotJson),
-    schemaJson: optionalText(raw.schemaJson),
-    containment: normalizeContainment(raw.containment),
-    query: normalizeQueryAvailability(raw.query),
-    warnings: stringList(raw.warnings),
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-export function normalizeEntryAvailability(value: unknown): PaimonEntryAvailability {
-  const raw = record(value);
-  if (raw.status === "decoded") return { status: "decoded" };
-  if (raw.status === "unavailable") {
-    return { status: "unavailable", reason: requiredText(raw.reason, "reason") };
-  }
-  throw new Error("Paimon manifest returned an unsupported entry availability");
-}
-
-export function normalizeManifest(value: unknown): PaimonManifest {
-  const raw = record(value);
-  const role = raw.role;
-  if (
-    role !== "base" && role !== "delta" && role !== "changelog" && role !== "index"
-  ) {
-    throw new Error("Paimon manifest returned an unsupported role");
-  }
-  return {
-    reference: requiredText(raw.reference, "reference"),
-    fileName: requiredText(raw.fileName, "fileName"),
-    role,
-    declaredFileSize: optionalNumber(raw.declaredFileSize),
-    observedFileSize: number(raw.observedFileSize),
-    numAddedFiles: optionalNumber(raw.numAddedFiles),
-    numDeletedFiles: optionalNumber(raw.numDeletedFiles),
-    schemaId: optionalNumber(raw.schemaId),
-    version: optionalNumber(raw.version),
-    minBucket: optionalNumber(raw.minBucket),
-    maxBucket: optionalNumber(raw.maxBucket),
-    minLevel: optionalNumber(raw.minLevel),
-    maxLevel: optionalNumber(raw.maxLevel),
-    entryCount: number(raw.entryCount),
-    entries: normalizeEntryAvailability(raw.entries),
-  };
-}
-
-/**
- * A File Reference is opaque and only the validated walk mints one, so the
- * frontend carries it verbatim and never constructs or edits it.
- */
-function normalizeDrillIn(value: unknown): PaimonDrillIn {
-  const raw = record(value);
-  if (raw.status === "available") {
-    return {
-      status: "available",
-      fileReference: requiredText(raw.fileReference, "fileReference"),
-    };
-  }
-  if (raw.status === "unavailable") {
-    return {
-      status: "unavailable",
-      fileReference: requiredText(raw.fileReference, "fileReference"),
-      reason: requiredText(raw.reason, "reason"),
-    };
-  }
-  if (raw.status === "notImplemented" || raw.status === "rejected") {
-    return { status: raw.status, reason: requiredText(raw.reason, "reason") };
-  }
-  throw new Error("Paimon manifest entry returned an unsupported drill-in state");
-}
-
-export function normalizeManifestEntry(value: unknown): PaimonManifestEntry {
-  const raw = record(value);
-  const fileFormat = raw.fileFormat;
-  return {
-    ordinal: number(raw.ordinal),
-    kind: text(raw.kind, "unknown"),
-    bucket: number(raw.bucket, -1),
-    totalBuckets: number(raw.totalBuckets, -1),
-    level: number(raw.level),
-    fileName: text(raw.fileName),
-    fileFormat:
-      fileFormat === "parquet" || fileFormat === "orc" || fileFormat === "avro"
-        ? fileFormat
-        : "unknown",
-    fileSize: number(raw.fileSize),
-    rowCount: number(raw.rowCount),
-    deleteRowCount: optionalNumber(raw.deleteRowCount),
-    minSequenceNumber: number(raw.minSequenceNumber),
-    maxSequenceNumber: number(raw.maxSequenceNumber),
-    schemaId: number(raw.schemaId),
-    creationTime: optionalText(raw.creationTime),
-    embeddedIndexBytes: optionalNumber(raw.embeddedIndexBytes),
-    externalPath: optionalText(raw.externalPath),
-    extraFiles: stringList(raw.extraFiles),
-    firstRowId: optionalNumber(raw.firstRowId),
-    valueStatsCols: Array.isArray(raw.valueStatsCols)
-      ? stringList(raw.valueStatsCols)
-      : undefined,
-    partitionBinaryRow: text(raw.partitionBinaryRow),
-    partitionBytes: number(raw.partitionBytes),
-    minKeyBytes: optionalNumber(raw.minKeyBytes),
-    maxKeyBytes: optionalNumber(raw.maxKeyBytes),
-    retainedValueReference: requiredText(
-      raw.retainedValueReference,
-      "retainedValueReference",
-    ),
-    nativeEntryBytes: number(raw.nativeEntryBytes),
-    nativeEntryPreviewHex: text(raw.nativeEntryPreviewHex),
-    nativeEntryPreviewTruncated: raw.nativeEntryPreviewTruncated === true,
-    drillIn: normalizeDrillIn(raw.drillIn),
-  };
-}
-
 export function requiredText(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Workspace response is missing ${field}`);
-  }
-  return value;
-}
-
-function requiredCanonicalDecimalString(value: unknown, field: string): string {
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) {
-    throw new Error(`Workspace response has invalid ${field}`);
   }
   return value;
 }
@@ -1302,17 +501,9 @@ function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKi
   return value;
 }
 
+/** A recognized entry names a format some selected plugin recognizes. */
 function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
-  if (
-    value !== "parquet"
-    && value !== "orc"
-    && value !== "avro"
-    && value !== "csv"
-    && value !== "paimon"
-    && value !== "iceberg"
-    && value !== "delta"
-    && value !== "hudi"
-  ) {
+  if (typeof value !== "string" || !isBuiltFormatId(value)) {
     throw new Error("Workspace entry returned an unsupported target kind");
   }
   return value;
@@ -1388,28 +579,6 @@ export function normalizeWorkspaceEntryRecognitionBatch(
   };
 }
 
-export function normalizeWorkspaceActivation(value: unknown): WorkspaceActivation {
-  const raw = record(value);
-  if (raw.kind === "existing") {
-    const sessionIds = array(raw.sessionIds).map((sessionId) =>
-      requiredText(sessionId, "sessionIds[]")
-    );
-    return {
-      kind: "existing",
-      sessionIds: [...new Set(sessionIds)],
-      sourceRevision: requiredText(raw.sourceRevision, "sourceRevision"),
-    };
-  }
-  if (raw.kind === "opened") {
-    const overview = normalizeOverview(raw.overview);
-    if (!overview) {
-      throw new Error("Workspace activation did not return a file overview");
-    }
-    return { kind: "opened", overview };
-  }
-  throw new Error("Workspace activation returned an invalid response");
-}
-
 const OPEN_ATTEMPT_PHASES: readonly OpenAttemptPhase[] = [
   "bindingRevision",
   "capturingMetadata",
@@ -1444,10 +613,6 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
   if (
     operation !== "parquetOpen"
     && operation !== "fileOpen"
-    && operation !== "paimonOpen"
-    && operation !== "icebergOpen"
-    && operation !== "deltaOpen"
-    && operation !== "hudiOpen"
     && operation !== "liveRead"
     && operation !== "query"
     && operation !== "mountedRootCheck"
@@ -1481,74 +646,6 @@ function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undef
     cacheHitBytes: requiredNonNegativeInteger(raw.cacheHitBytes, "remote cacheHitBytes"),
     elapsedMillis: requiredNonNegativeInteger(raw.elapsedMillis, "remote elapsedMillis"),
     deadlineMillis: requiredNonNegativeInteger(raw.deadlineMillis, "remote deadlineMillis"),
-  };
-}
-
-const PAIMON_RESOURCE_VECTOR_FIELDS = [
-  "currentRevisionRetainedBytes",
-  "dataFileIdentityReferences",
-  "partitionIdentities",
-  "bucketCoordinates",
-  "indexEntryOccurrences",
-  "deletionVectorDeclarations",
-  "artifactReferences",
-  "historyRetainedBytes",
-  "historyRawRootBytes",
-  "historyBranches",
-  "historySnapshots",
-  "historySchemas",
-  "historyTags",
-  "historyGapIntervals",
-  "historySelectorReferences",
-  "remoteClosureRetainedBytes",
-  "positiveObjectRevisions",
-  "negativeObservations",
-  "closureMembers",
-  "physicalStructureRetainedBytes",
-  "orcNormalizedRecords",
-  "avroBlocks",
-] as const satisfies readonly (keyof PaimonResourceVector)[];
-
-function normalizePaimonResourceVector(
-  value: unknown,
-  field: string,
-): PaimonResourceVector {
-  const raw = record(value);
-  const receivedFields = Object.keys(raw);
-  const expectedFields = new Set<string>(PAIMON_RESOURCE_VECTOR_FIELDS);
-  if (
-    receivedFields.length !== PAIMON_RESOURCE_VECTOR_FIELDS.length
-    || receivedFields.some((candidate) => !expectedFields.has(candidate))
-  ) {
-    throw new Error(`Open attempt returned an invalid ${field} axis set`);
-  }
-  const axis = (name: keyof PaimonResourceVector) => requiredNonNegativeInteger(
-    raw[name],
-    `${field}.${name}`,
-  );
-  return {
-    currentRevisionRetainedBytes: axis("currentRevisionRetainedBytes"),
-    dataFileIdentityReferences: axis("dataFileIdentityReferences"),
-    partitionIdentities: axis("partitionIdentities"),
-    bucketCoordinates: axis("bucketCoordinates"),
-    indexEntryOccurrences: axis("indexEntryOccurrences"),
-    deletionVectorDeclarations: axis("deletionVectorDeclarations"),
-    artifactReferences: axis("artifactReferences"),
-    historyRetainedBytes: axis("historyRetainedBytes"),
-    historyRawRootBytes: axis("historyRawRootBytes"),
-    historyBranches: axis("historyBranches"),
-    historySnapshots: axis("historySnapshots"),
-    historySchemas: axis("historySchemas"),
-    historyTags: axis("historyTags"),
-    historyGapIntervals: axis("historyGapIntervals"),
-    historySelectorReferences: axis("historySelectorReferences"),
-    remoteClosureRetainedBytes: axis("remoteClosureRetainedBytes"),
-    positiveObjectRevisions: axis("positiveObjectRevisions"),
-    negativeObservations: axis("negativeObservations"),
-    closureMembers: axis("closureMembers"),
-    physicalStructureRetainedBytes: axis("physicalStructureRetainedBytes"),
-    orcNormalizedRecords: axis("orcNormalizedRecords"),
-    avroBlocks: axis("avroBlocks"),
   };
 }
 
@@ -1651,18 +748,6 @@ export function normalizeOpenAttempt(
       opaqueHandles: requiredNonNegativeInteger(
         progress.opaqueHandles,
         "opaqueHandles",
-      ),
-      paimonRetained: normalizePaimonResourceVector(
-        progress.paimonRetained,
-        "paimonRetained",
-      ),
-      paimonReserved: normalizePaimonResourceVector(
-        progress.paimonReserved,
-        "paimonReserved",
-      ),
-      paimonPhysicalWorkingBytes: requiredNonNegativeInteger(
-        progress.paimonPhysicalWorkingBytes,
-        "paimonPhysicalWorkingBytes",
       ),
       inFlightBlockingTasks: requiredNonNegativeInteger(
         progress.inFlightBlockingTasks,
@@ -1798,13 +883,6 @@ const PARQUET_ROW_RANGE_SOURCES: readonly ParquetPageRowRangeSource[] = [
   "flatValueCount",
   "unknown",
 ];
-
-const PARQUET_PREVIEW_SEMANTICS = [
-  "logicalRows",
-  "physicalFileRows",
-  "columnValues",
-  "pageRows",
-] as const satisfies readonly InspectionPreviewSemantics[];
 
 /** The window a Parquet reader assumes when a request names none. */
 export const DEFAULT_PARQUET_PAGE_LIMIT = 100;
@@ -2421,419 +1499,6 @@ export function normalizeParquetPageDetail(
   };
 }
 
-/** Validate only shared row values, column metadata and the requested window. */
-function normalizePreviewRowsWindow(
-  raw: Record<string, unknown>,
-  total: number,
-  expectedOffset: number,
-  requestedLimit: number,
-  label: string,
-) {
-  const rawColumns = requiredArray(raw.columns, `${label} columns`);
-  if (rawColumns.length > MAX_INSPECTION_PREVIEW_COLUMNS) {
-    throw new Error(`${label} exceeds its column limit`);
-  }
-  const columns = rawColumns.map((candidate) => {
-    const column = record(candidate);
-    return {
-      name: requiredText(column.name, `${label} column name`),
-      type: requiredText(column.type ?? column.dataType, `${label} column type`),
-      typeFamily: dataTypeFamily(column.typeFamily),
-    };
-  });
-  const offset = requiredNonNegativeInteger(raw.offset, `${label} offset`);
-  const limit = requiredNonNegativeInteger(raw.limit, `${label} limit`);
-  const expectedLimit = effectiveRequestLimit(
-    requestedLimit,
-    DEFAULT_INSPECTION_PREVIEW_LIMIT,
-    MAX_INSPECTION_PREVIEW_LIMIT,
-    `requested ${label} limit`,
-  );
-  const rawRows = requiredArray(raw.rows, `${label} rows`);
-  if (
-    offset !== Math.min(
-      requiredNonNegativeInteger(expectedOffset, `requested ${label} offset`),
-      total,
-    )
-    || limit !== expectedLimit
-    || rawRows.length > limit
-    || offset + rawRows.length > total
-  ) {
-    throw new Error(`${label} does not match its pagination bounds`);
-  }
-  const rows = rawRows.map((candidate) => {
-    const row = requiredArray(candidate, `${label} row`);
-    if (row.length !== columns.length) {
-      throw new Error(`${label} row width does not match its columns`);
-    }
-    return row.map((cell) => {
-      if (
-        (typeof cell === "string" && [...cell].length <= MAX_INSPECTION_PREVIEW_CELL_CHARS)
-        || (typeof cell === "number" && Number.isFinite(cell))
-        || typeof cell === "boolean"
-        || cell === null
-      ) return cell;
-      throw new Error(`${label} returned an invalid cell`);
-    });
-  });
-  return { offset, limit, total, columns, rows };
-}
-
-export function normalizeParquetPreview(
-  value: unknown,
-  expectedOffset: number,
-  requestedLimit: number,
-  expectedScope: ParquetPreviewScope,
-  throughFileReference = false,
-): InspectionDataPreview {
-  const raw = record(value);
-  if (raw.evidenceOrigin !== "native") {
-    throw new Error("Native Parquet preview returned an invalid evidence origin");
-  }
-  const rawWarnings = requiredArray(raw.warnings, "preview warnings");
-  if (rawWarnings.length > MAX_PARQUET_WARNINGS) {
-    throw new Error("Native Parquet preview exceeds its warning limit");
-  }
-  const warnings = rawWarnings
-    .map((warning) => requiredText(warning, "preview warning"));
-  if (raw.kind === "unavailable") {
-    return {
-      kind: "unavailable",
-      evidenceOrigin: "native",
-      code: requiredText(raw.code, "preview code"),
-      message: requiredText(raw.message, "preview message"),
-      warnings,
-      remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-    };
-  }
-  if (raw.kind !== "rows") {
-    throw new Error("Native Parquet preview returned an unsupported kind");
-  }
-  const window = normalizePreviewRowsWindow(
-    raw,
-    requiredNonNegativeInteger(raw.total, "preview total"),
-    expectedOffset,
-    requestedLimit,
-    "Native Parquet preview",
-  );
-  const { offset, rows } = window;
-  const rowGroupOrdinals = requiredArray(
-    raw.rowGroupOrdinals,
-    "preview Row Group ordinals",
-  ).map((ordinal) => requiredNonNegativeInteger(
-    ordinal,
-    "preview Row Group ordinal",
-  ));
-  if (rowGroupOrdinals.length !== rows.length) {
-    throw new Error("Native Parquet preview Row Group evidence does not match its rows");
-  }
-  const pageOrdinals = requiredArray(
-    raw.pageOrdinals,
-    "preview Page ordinals",
-  ).map((ordinal) => ordinal === null
-    ? null
-    : requiredNonNegativeInteger(ordinal, "preview Page ordinal"));
-  if (pageOrdinals.length !== rows.length) {
-    throw new Error("Native Parquet preview Page evidence does not match its rows");
-  }
-  const pageRowOffsets = requiredArray(
-    raw.pageRowOffsets,
-    "preview Page row offsets",
-  ).map((pageOffset, index) => {
-    if (pageOffset === null) return null;
-    if (pageOrdinals[index] === null) {
-      throw new Error("Native Parquet preview returned a Page-local offset without Page ownership");
-    }
-    return requiredNonNegativeInteger(pageOffset, "preview Page row offset");
-  });
-  if (pageRowOffsets.length !== rows.length) {
-    throw new Error("Native Parquet preview Page-local offsets do not match its rows");
-  }
-  const rowRangeSource = raw.rowRangeSource === null
-    || raw.rowRangeSource === undefined
-    ? undefined
-    : requiredEnum(
-        raw.rowRangeSource,
-        PARQUET_ROW_RANGE_SOURCES,
-        "preview rowRangeSource",
-      );
-  const semantics = requiredEnum(
-    raw.semantics,
-    PARQUET_PREVIEW_SEMANTICS,
-    "preview semantics",
-  );
-  const expectedSemantics = parquetPreviewSemanticsForScope(
-    expectedScope,
-    throughFileReference,
-  );
-  if (semantics !== expectedSemantics) {
-    throw new Error("Native Parquet preview semantics do not match the requested preview scope");
-  }
-  if ((semantics === "pageRows") !== (rowRangeSource !== undefined)) {
-    throw new Error("Native Parquet preview returned inconsistent Page row evidence");
-  }
-  for (let index = 0; index < rows.length; index += 1) {
-    const pageOrdinal = pageOrdinals[index];
-    const pageRowOffset = pageRowOffsets[index];
-    if ((pageOrdinal === null) !== (pageRowOffset === null)) {
-      throw new Error("Native Parquet preview returned inconsistent Page ownership");
-    }
-    if (expectedScope.kind === "columnChunk" && index > 0) {
-      const previousPageOrdinal = pageOrdinals[index - 1];
-      const previousPageRowOffset = pageRowOffsets[index - 1];
-      if (
-        pageOrdinal !== null
-        && pageRowOffset !== null
-        && previousPageOrdinal === pageOrdinal
-        && previousPageRowOffset !== null
-        && pageRowOffset !== previousPageRowOffset + 1
-      ) {
-        throw new Error(
-          "Native Column Chunk Preview returned non-contiguous Page-local row offsets",
-        );
-      }
-    }
-    if (
-      expectedScope.kind === "rowGroup"
-      || expectedScope.kind === "columnChunk"
-      || expectedScope.kind === "page"
-    ) {
-      if (rowGroupOrdinals[index] !== expectedScope.rowGroup) {
-        throw new Error("Native Parquet preview row does not belong to the requested Row Group");
-      }
-    }
-    if (expectedScope.kind === "page") {
-      if (pageOrdinal !== expectedScope.page) {
-        throw new Error("Native Parquet preview row does not belong to the requested physical Page");
-      }
-      if (pageRowOffset !== offset + index) {
-        throw new Error("Native Page Preview returned an invalid Page-local row offset");
-      }
-    } else if (
-      expectedScope.kind !== "columnChunk"
-      && (pageOrdinal !== null || pageRowOffset !== null)
-    ) {
-      throw new Error("Native Parquet preview returned Page ownership outside a Page-addressable scope");
-    }
-  }
-  const capturedColumns = requiredNonNegativeInteger(
-    raw.capturedLeafColumns,
-    "preview capturedLeafColumns",
-  );
-  const totalColumns = requiredNonNegativeInteger(
-    raw.totalLeafColumns,
-    "preview totalLeafColumns",
-  );
-  if (
-    capturedColumns > totalColumns
-    || capturedColumns > MAX_INSPECTION_PREVIEW_COLUMNS
-  ) {
-    throw new Error("Native Parquet preview returned invalid leaf-column counts");
-  }
-  if (typeof raw.byteLimited !== "boolean") {
-    throw new Error("Native Parquet preview returned an invalid byteLimited flag");
-  }
-  return {
-    kind: "rows",
-    evidenceOrigin: "native",
-    semantics,
-    ...window,
-    positions: {
-      kind: "parquet",
-      rowGroupOrdinals,
-      pageOrdinals,
-      pageRowOffsets,
-      rowRangeSource,
-    },
-    capturedColumns,
-    totalColumns,
-    byteLimited: raw.byteLimited === true,
-    warnings,
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-/** Normalize one format-native whole-file Preview into the shared Tool shape. */
-export function normalizeFormatPreview(
-  value: unknown,
-  expectedOffset: number,
-  requestedLimit: number,
-): InspectionDataPreview {
-  const raw = record(value);
-  const window = normalizePreviewRowsWindow(
-    raw,
-    requiredNonNegativeInteger(raw.totalRows, "format preview totalRows"),
-    expectedOffset,
-    requestedLimit,
-    "Native format preview",
-  );
-  const rawWarnings = requiredArray(raw.warnings, "format preview warnings");
-  if (rawWarnings.length > MAX_PARQUET_WARNINGS) {
-    throw new Error("Native format preview exceeds its warning limit");
-  }
-  return {
-    kind: "rows",
-    evidenceOrigin: "native",
-    semantics: "logicalRows",
-    ...window,
-    positions: { kind: "none" },
-    capturedColumns: window.columns.length,
-    totalColumns: window.columns.length,
-    byteLimited: false,
-    warnings: rawWarnings.map((warning) => requiredText(warning, "format preview warning")),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-/** Paimon logical Preview has no physical Row Group or Page ownership. */
-export function normalizePaimonRowsPreview(
-  value: unknown, expectedOffset: number, requestedLimit: number,
-): InspectionDataPreview {
-  const raw = record(value);
-  if (raw.evidenceOrigin !== "native") throw new Error("Invalid Paimon Preview origin");
-  const total = requiredNonNegativeInteger(raw.total, "Paimon Preview total");
-  const totalIsExact = requiredBoolean(raw.totalIsExact, "Paimon Preview totalIsExact");
-  const totalColumns = requiredNonNegativeInteger(raw.totalColumns, "Paimon Preview totalColumns");
-  const byteLimited = requiredBoolean(raw.byteLimited, "Paimon Preview byteLimited");
-  const window = normalizePreviewRowsWindow(
-    raw, total, expectedOffset, requestedLimit, "Native Paimon preview",
-  );
-  if (window.columns.length !== Math.min(totalColumns, MAX_INSPECTION_PREVIEW_COLUMNS)
-    || (!totalIsExact && total !== window.offset + window.rows.length + 1)
-    || (byteLimited && totalIsExact)
-  ) throw new Error("Invalid Paimon Preview bounds");
-  return {
-    kind: "rows",
-    evidenceOrigin: "native",
-    semantics: "paimonLogicalRows",
-    ...window,
-    positions: { kind: "none" },
-    totalIsExact,
-    capturedColumns: window.columns.length,
-    totalColumns,
-    byteLimited,
-    warnings: [],
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
-function parquetPreviewSemanticsForScope(
-  scope: ParquetPreviewScope,
-  throughFileReference: boolean,
-): Exclude<InspectionPreviewSemantics, "paimonLogicalRows"> {
-  if (scope.kind === "columnChunk") return "columnValues";
-  if (scope.kind === "page") return "pageRows";
-  return throughFileReference ? "physicalFileRows" : "logicalRows";
-}
-
-/**
- * Null rather than a guessed shape when the Run carries no binding, so a reader
- * is told the Revision is unknown instead of shown a fabricated one.
- */
-function normalizeRunTargetBinding(value: unknown): RunTargetBinding | null {
-  if (value === null || value === undefined) return null;
-  const raw = record(value);
-  const sourceName = text(raw.sourceName);
-  const sourceRevision = text(raw.sourceRevision);
-  if (raw.targetKind === "paimonTable") {
-    return {
-      targetKind: "paimonTable",
-      sourceName,
-      sourceRevision,
-      branch: text(raw.branch),
-      snapshotId: number(raw.snapshotId),
-      schemaId: number(raw.schemaId),
-      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    };
-  }
-  if (raw.targetKind === "icebergTable") {
-    const metadataSha256 = requiredText(raw.metadataSha256, "Iceberg Run metadata digest");
-    if (!/^[0-9a-f]{64}$/.test(metadataSha256)) {
-      throw new Error("Iceberg Run metadata digest is not a SHA-256 value");
-    }
-    if (raw.reference !== "main") {
-      throw new Error("Iceberg Run reference is not the exact main binding");
-    }
-    return {
-      targetKind: "icebergTable",
-      sourceName,
-      sourceRevision,
-      metadataSha256,
-      reference: "main",
-      snapshotId: requiredCanonicalDecimalString(raw.snapshotId, "Iceberg Run snapshot ID"),
-      sequenceNumber: requiredCanonicalDecimalString(
-        raw.sequenceNumber,
-        "Iceberg Run sequence number",
-      ),
-      schemaId: requiredNonNegativeInteger(raw.schemaId, "Iceberg Run schema ID"),
-      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    };
-  }
-  if (raw.targetKind === "deltaTable") {
-    const logFingerprint = requiredText(raw.logFingerprint, "Delta Run log fingerprint");
-    if (!/^sha256:[0-9a-f]{64}$/.test(logFingerprint)) throw new Error("Delta Run log fingerprint is invalid");
-    return { targetKind: "deltaTable", sourceName, sourceRevision, version: requiredCanonicalDecimalString(raw.version, "Delta Run Version"), logFingerprint, tableId: requiredText(raw.tableId, "Delta Run table ID"), sourceAccess: normalizeSourceAccess(raw.sourceAccess) };
-  }
-  if(raw.targetKind==="hudiTable"){const closure=requiredText(raw.closureSha256,"Hudi closure");if(!/^[0-9a-f]{64}$/.test(closure))throw Error("Hudi Run closure invalid");return{targetKind:"hudiTable",sourceName,sourceRevision,requestedTime:requiredText(raw.requestedTime,"requestedTime"),completionTime:raw.completionTime===null?null:requiredText(raw.completionTime,"completionTime"),action:requiredText(raw.action,"action"),tableType:requiredText(raw.tableType,"tableType"),tableVersion:requiredText(raw.tableVersion,"tableVersion"),timelineLayoutVersion:requiredText(raw.timelineLayoutVersion,"layout"),closureSha256:closure,providerRevision:requiredText(raw.providerRevision,"providerRevision"),sourceAccess:normalizeSourceAccess(raw.sourceAccess)}}
-  if (raw.targetKind === "orcFile") {
-    return {
-      targetKind: "orcFile",
-      sourceName,
-      sourceRevision,
-      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    };
-  }
-  if (raw.targetKind === "avroFile") {
-    return {
-      targetKind: "avroFile",
-      sourceName,
-      sourceRevision,
-      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    };
-  }
-  if (raw.targetKind === "csvFile") {
-    return {
-      targetKind: "csvFile",
-      sourceName,
-      sourceRevision,
-      sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-    };
-  }
-  if (raw.targetKind !== "parquetFile") return null;
-  return {
-    targetKind: "parquetFile",
-    sourceName,
-    sourceRevision,
-    sourceAccess: normalizeSourceAccess(raw.sourceAccess),
-  };
-}
-
-function normalizeResultColumn(value: unknown): ResultColumn {
-  const raw = record(value);
-  return {
-    name: text(raw.name, "column"),
-    type: text(raw.dataType ?? raw.type, "Unknown"),
-    typeFamily: dataTypeFamily(raw.typeFamily),
-  };
-}
-
-function normalizeBatch(value: unknown): ArrowBatchSummary {
-  const raw = record(value);
-  const index = number(raw.index ?? raw.sequence);
-  return {
-    id: text(raw.id, `batch-${index}`),
-    partition: number(raw.partition),
-    sequence: index,
-    rows: number(raw.rowCount ?? raw.rows),
-    columns: number(raw.columnCount ?? raw.columns),
-    logicalBytes: number(raw.logicalBytes ?? raw.memoryBytes),
-    allocationBytes: number(raw.allocationBytes ?? raw.memoryBytes),
-    nullCount: number(raw.nullCount),
-    schemaFingerprint: text(raw.schemaFingerprint, "captured schema"),
-    layoutSignature: text(raw.layoutSignature, `layout-${index}`),
-  };
-}
-
 const PLAN_METRIC_UNITS: readonly PlanMetricUnit[] = [
   "rows",
   "bytes",
@@ -2895,12 +1560,6 @@ interface NormalizedArtifact {
   lossy: boolean;
   projectionDiagnostics: ProjectionNormalizationDiagnostic[];
 }
-
-type LegacyPlanTexts = {
-  logical?: string;
-  physical?: string;
-  metrics?: string;
-};
 
 function normalizeArray(value: unknown, maximum?: number): NormalizedList<unknown> {
   if (!Array.isArray(value)) return { items: [], lossy: true };
@@ -3208,10 +1867,12 @@ function normalizePlanArtifact(
   };
 }
 
-function normalizePlanEvidence(
-  value: unknown,
-  legacy: LegacyPlanTexts,
-): PlanEvidence {
+/**
+ * The structured plan evidence a Query result header restates, bounded by
+ * its own declared limits. Evidence that cannot be read stays explicitly
+ * unavailable rather than being guessed.
+ */
+export function normalizeStructuredPlanEvidence(value: unknown): PlanEvidence {
   const raw = record(value);
   const diagnostics: PlanEvidenceDiagnostic[] = [];
   if (raw.schemaVersion === 1) {
@@ -3293,67 +1954,10 @@ function normalizePlanEvidence(
     diagnostics.push({ code: "invalidStructuredEnvelope" });
   }
 
-  const legacyEvidence = legacyPlanEvidence(legacy, diagnostics);
-  if (legacyEvidence) return legacyEvidence;
   return unavailablePlanEvidence([
     ...diagnostics,
     { code: "noReadablePlanEvidence" },
   ]);
-}
-
-function legacyPlanEvidence(
-  legacy: LegacyPlanTexts,
-  diagnostics: PlanEvidenceDiagnostic[],
-): PlanEvidence | null {
-  const artifacts: PlanArtifact[] = [];
-  if (legacy.logical !== undefined) {
-    artifacts.push(
-      legacyPlanArtifact(
-        "legacy.logical",
-        "Logical",
-        0,
-        "logical",
-        legacy.logical,
-        "planOnly",
-      ),
-    );
-  }
-  if (legacy.physical !== undefined) {
-    artifacts.push(
-      legacyPlanArtifact(
-        "legacy.physical",
-        "Physical",
-        1,
-        "physical",
-        legacy.physical,
-        "planOnly",
-      ),
-    );
-  }
-  if (legacy.metrics !== undefined) {
-    artifacts.push(
-      legacyPlanArtifact(
-        "legacy.metrics",
-        "Terminal metrics",
-        2,
-        "runtime",
-        legacy.metrics,
-        "sameExecutionInstance",
-      ),
-    );
-  }
-  if (artifacts.length === 0) return null;
-
-  return {
-    schemaVersion: 1,
-    origin: "native",
-    contract: "legacyText",
-    producer: { namespace: "datafusion", engineVersion: "unknown" },
-    limits: null,
-    artifacts,
-    warnings: [],
-    normalizationDiagnostics: diagnostics,
-  };
 }
 
 function unavailablePlanEvidence(
@@ -3368,33 +1972,6 @@ function unavailablePlanEvidence(
     artifacts: [],
     warnings: [],
     normalizationDiagnostics: diagnostics,
-  };
-}
-
-function legacyPlanArtifact(
-  nativeId: string,
-  nativeName: string,
-  order: number,
-  family: "logical" | "physical" | "runtime",
-  value: string,
-  executionBinding: "planOnly" | "sameExecutionInstance",
-): PlanArtifact {
-  const capturedBytes = utf8ByteLength(value);
-  return {
-    artifactId: nativeId,
-    phase: { nativeId, nativeName, order, family },
-    executionBinding,
-    availability: "available",
-    raw: {
-      mediaType: "text/plain",
-      text: value,
-      authoritative: true,
-      completeness: "complete",
-      originalBytes: capturedBytes,
-      capturedBytes,
-    },
-    projections: [],
-    warnings: [],
   };
 }
 
@@ -3427,195 +2004,6 @@ export function validateParquetPreviewScope(scope: ParquetPreviewScope): void {
       }
   }
 }
-
-
-function firstActualString(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === "string");
-}
-
-function normalizeQueryScanAccountAvailability(
-  value: unknown,
-): QueryScanAccountAvailability {
-  const raw = record(value);
-  if (raw.status === "noPaimonScan") {
-    requireExactQueryScanFields(raw, ["status"]);
-    return { status: "noPaimonScan" };
-  }
-  if (raw.status === "notImplemented") {
-    requireExactQueryScanFields(raw, [
-      "status",
-      "reason",
-      "dependencyRevision",
-    ]);
-    if (raw.reason !== "samePassObserverUnavailable") {
-      throw new Error("Query returned an invalid Query Scan Account capability reason");
-    }
-    const dependencyRevision = requiredText(
-      raw.dependencyRevision,
-      "Query Scan Account dependencyRevision",
-    );
-    if (!/^[0-9a-f]{40}$/.test(dependencyRevision)) {
-      throw new Error("Query returned an invalid Query Scan Account dependency revision");
-    }
-    return {
-      status: "notImplemented",
-      reason: raw.reason,
-      dependencyRevision,
-    };
-  }
-  if (raw.status === "available") {
-    requireExactQueryScanFields(raw, [
-      "status",
-      "accountSchemaVersion",
-      "policyVersion",
-      "paimonRunEvidenceLeaseReference",
-      "claimDeadlineMillis",
-    ]);
-    if (raw.claimDeadlineMillis !== 30_000) {
-      throw new Error("Query returned an invalid Query Scan Account claim deadline");
-    }
-    if (
-      !Number.isSafeInteger(raw.accountSchemaVersion)
-      || (raw.accountSchemaVersion as number) <= 0
-      || (raw.accountSchemaVersion as number) > 0xffff_ffff
-    ) {
-      throw new Error("Query returned an invalid Query Scan Account schema version");
-    }
-    return {
-      status: "available",
-      accountSchemaVersion: raw.accountSchemaVersion as number,
-      policyVersion: requiredText(
-        raw.policyVersion,
-        "Query Scan Account policyVersion",
-      ),
-      paimonRunEvidenceLeaseReference: normalizePaimonRunEvidenceLeaseReference(
-        raw.paimonRunEvidenceLeaseReference,
-      ),
-      claimDeadlineMillis: 30_000,
-    };
-  }
-  if (raw.status === "notRetained") {
-    requireExactQueryScanFields(raw, [
-      "status",
-      "policyVersion",
-      "phase",
-      "axis",
-      "attempted",
-      "limit",
-      "unit",
-    ]);
-    const policyVersion = requiredText(
-      raw.policyVersion,
-      "Query Scan Account policyVersion",
-    );
-    const attempted = requiredQueryScanCapacityInteger(
-      raw.attempted,
-      "attempted",
-    );
-    const limit = requiredQueryScanCapacityInteger(raw.limit, "limit");
-    if (attempted <= limit) {
-      throw new Error("Query Scan Account capacity attempt must exceed its limit");
-    }
-    const common = { status: "notRetained" as const, policyVersion, attempted, limit };
-    if (raw.phase === "queryScanAccount") {
-      if (raw.axis === "requiredCoreBytes" || raw.axis === "accountBytes") {
-        if (raw.unit !== "bytes") throw invalidQueryScanCapacityCombination();
-        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
-      }
-      if (raw.axis === "scanInstances" || raw.axis === "optionalDecisionItems") {
-        if (raw.unit !== "items") throw invalidQueryScanCapacityCombination();
-        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
-      }
-      throw invalidQueryScanCapacityCombination();
-    }
-    if (raw.phase === "processAdmission") {
-      if (raw.axis === "processAccountBytes") {
-        if (raw.unit !== "bytes") throw invalidQueryScanCapacityCombination();
-        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
-      }
-      if (raw.axis === "processAccounts") {
-        if (raw.unit !== "items") throw invalidQueryScanCapacityCombination();
-        return { ...common, phase: raw.phase, axis: raw.axis, unit: raw.unit };
-      }
-    }
-    throw invalidQueryScanCapacityCombination();
-  }
-  throw new Error("Query returned an invalid Query Scan Account availability");
-}
-
-function requiredQueryScanCapacityInteger(value: unknown, field: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Query returned an invalid Query Scan Account ${field}`);
-  }
-  return value as number;
-}
-
-function invalidQueryScanCapacityCombination(): Error {
-  return new Error("Query returned an invalid Query Scan Account capacity combination");
-}
-
-function normalizePaimonRunEvidenceLeaseReference(value: unknown): string {
-  const reference = requiredText(value, "Query Scan Account lease reference");
-  if (
-    !/^paimon-run-evidence-lease-[A-Za-z0-9][A-Za-z0-9._-]*-[0-9a-f]+$/.test(
-      reference,
-    )
-  ) {
-    throw new Error("Query returned a malformed Paimon Run Evidence Lease Reference");
-  }
-  return reference;
-}
-
-function requireExactQueryScanFields(
-  raw: Record<string, unknown>,
-  expected: readonly string[],
-): void {
-  const expectedFields = new Set(expected);
-  if (
-    Object.keys(raw).length !== expectedFields.size
-    || Object.keys(raw).some((field) => !expectedFields.has(field))
-  ) {
-    throw new Error("Query returned an impossible Query Scan Account field combination");
-  }
-}
-
-export function normalizeQuery(value: unknown, sql: string): QueryResult {
-  const raw = record(value);
-  const preview = record(raw.preview);
-  const batches = array(raw.batches).map(normalizeBatch);
-  const rows = array(preview.rows ?? raw.rows).map((row) =>
-    array(row).map((cell) =>
-      typeof cell === "string" ||
-      typeof cell === "number" ||
-      typeof cell === "boolean" ||
-      cell === null
-        ? cell
-        : JSON.stringify(cell),
-    ),
-  );
-  return {
-    runId: text(raw.runId, `run · ${new Date().toLocaleTimeString()}`),
-    status: raw.status === "failed" || raw.status === "cancelled" ? raw.status : "completed",
-    durationMs: number(raw.elapsedMs ?? raw.durationMs),
-    sql: text(raw.sql, sql),
-    targetBinding: normalizeRunTargetBinding(raw.targetBinding),
-    planEvidence: normalizePlanEvidence(raw.planEvidence, {
-      logical: firstActualString(raw.optimizedLogicalPlan, raw.logicalPlan),
-      physical: firstActualString(raw.physicalPlan),
-      metrics: firstActualString(raw.physicalPlanWithMetrics, raw.metricsPlan),
-    }),
-    columns: array(preview.columns ?? raw.columns).map(normalizeResultColumn),
-    rows,
-    totalRows: number(raw.totalRows, rows.length),
-    totalBatches: number(raw.totalBatches, batches.length),
-    batches,
-    queryScanAccountAvailability: normalizeQueryScanAccountAvailability(
-      raw.queryScanAccountAvailability,
-    ),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary),
-  };
-}
-
 export function normalizeBucketDiscoveryResponse(
   value: unknown,
   expected: BucketDiscoveryRequest,

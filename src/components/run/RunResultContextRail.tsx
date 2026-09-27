@@ -1,5 +1,5 @@
 import { useI18n } from "../../i18n";
-import type { QueryResult } from "../../types";
+import type { QueryRun } from "../../types";
 import { ContextRail } from "../primitives/ContextRail";
 import { Tag } from "../primitives/Tag";
 
@@ -7,7 +7,7 @@ export function RunResultContextRail({
   sourceName, query,
 }: {
   sourceName: string;
-  query: QueryResult;
+  query: QueryRun;
 }) {
   const { formats, t } = useI18n();
   const targetBinding = query.targetBinding;
@@ -31,11 +31,45 @@ export function RunResultContextRail({
           value: {
             kind: "text",
             value: t("results.captureSummary", {
-              captured: formats.number(query.rows.length),
+              captured: formats.number(query.coverage.retainedRows),
               total: formats.number(query.totalRows),
             }),
           },
         },
+        // Which bound held the capture back, so a short window never reads
+        // as the whole result.
+        ...(query.coverage.rowLimited
+          ? [{
+              label: t("results.captureBound"),
+              value: {
+                kind: "status" as const,
+                label: t("results.rowBound", { limit: formats.number(query.coverage.rowLimit) }),
+                tone: "warning" as const,
+              },
+            }]
+          : []),
+        ...(query.coverage.byteLimited
+          ? [{
+              label: t("results.captureBound"),
+              value: {
+                kind: "status" as const,
+                label: t("results.payloadBound", { bytes: formats.bytes(query.coverage.payloadLimitBytes) }),
+                tone: "warning" as const,
+              },
+            }]
+          : []),
+        ...(query.coverage.truncatedCells > 0
+          ? [{
+              label: t("results.cellBound"),
+              value: {
+                kind: "text" as const,
+                value: t("results.truncatedCells", {
+                  count: formats.number(query.coverage.truncatedCells),
+                  limit: formats.number(query.coverage.cellCharacterLimit),
+                }),
+              },
+            }]
+          : []),
         {
           label: t("run.duration"),
           value: { kind: "text", value: formats.duration(query.durationMs) },

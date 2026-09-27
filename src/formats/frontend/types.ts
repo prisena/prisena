@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import type { ParquetPluginCapabilities, PluginCapabilityName } from "./pluginCapabilities";
-import type { dispatchFormatOperation } from "../../api/formatOperation";
+import type { PluginCapabilities, PluginCapabilityName } from "./pluginCapabilities";
 import type {
   InspectionNavigationLabels,
   InspectionNavigationNode,
@@ -14,15 +13,13 @@ import type {
   Translate,
 } from "../../components/workbench/PaneNavigation";
 import type {
-  AvroLevelActions,
   BoundedPage,
   ColumnChunkPage,
-  DeltaLevelActions,
+  DocumentOperationRef,
+  DocumentRowsWindow,
   FileOverview,
   FileRoute,
   FileTabRoute,
-  HudiLevelActions,
-  IcebergLevelActions,
   InspectionDataPreview,
   InspectionPageDetailState,
   InspectionPreviewScope,
@@ -31,13 +28,11 @@ import type {
   InspectionSessionBinding,
   InspectorActions,
   InspectorData,
-  OrcLevelActions,
-  PaimonLevelActions,
   ParquetPageDetail,
   ParquetPagePage,
   ParquetLevels,
   ParquetLevelActions,
-  QueryResult,
+  QueryRun,
   QuickLookRequest,
   QuickLookState,
   RowGroup,
@@ -51,38 +46,25 @@ import type {
   ParquetFileTabEvidenceSnapshot,
   ParquetSessionEvidenceSnapshot,
 } from "./parquetEvidenceContract";
+import type { DocumentEvidenceAction } from "./documentEvidenceContract";
 import type {
   FormatFunctionId,
-  ManagedFormatId,
-  ManagedFormatTargetKind,
+  FormatId,
 } from "./catalog";
 import type {
   FormatCapabilityDirectory,
   QualifiedFunctionImplementation,
 } from "./directory";
 export type { Translate } from "../../components/workbench/PaneNavigation";
-
-export type {
-  AvroFunctionId,
-  CsvFunctionId,
-  DeltaFunctionId,
-  FormatFunctionId,
-  HudiFunctionId,
-  IcebergFunctionId,
-  ManagedFormatId,
-  ManagedFormatTargetKind,
-  OrcFunctionId,
-  PaimonFunctionId,
-  ParquetFunctionId
-} from "./catalog";
+export type { FormatFunctionId, FormatId } from "./catalog";
 
 /** A Worker state under which activation may create a bounded host request. */
-export type RequestableWorkerStatus = "checking" | "notStarted" | "starting" | "ready";
+export type RequestableWorkerStatus = "notStarted" | "starting" | "ready";
 
 /**
  * Why a declared Function cannot be requested right now. Each reason names the
- * scope that failed: the Worker entry, the root inventory/contract, this
- * realm's synchronization, or the fixed build that never declared it.
+ * scope that failed: the Worker entry, the Host's root, this realm's
+ * synchronization, or the fixed build that never declared it.
  */
 export type FormatFunctionUnavailableReason =
   | "workerFailed"
@@ -90,7 +72,6 @@ export type FormatFunctionUnavailableReason =
   | "workerRejected"
   | "rootFailed"
   | "rootStopping"
-  | "rootRejected"
   | "syncFault"
   | "notDeclared";
 
@@ -122,7 +103,7 @@ export type RequestableFormatFunctionCallability = Extract<
 
 export interface FormatCapabilityProjection {
   readonly functionId: FormatFunctionId;
-  readonly owner: ManagedFormatTargetKind;
+  readonly owner: TargetKind;
   readonly callability: FormatFunctionCallability;
   /** The verified qualified implementation of the selected Worker, when any. */
   readonly implementation: QualifiedFunctionImplementation | null;
@@ -154,28 +135,21 @@ export type FormatNativeActionProjection<Action extends string = string> =
       readonly kind: "notApplicable";
       readonly targetKind: TargetKind;
       readonly action: Action;
-    }
-  | {
-      readonly kind: "unresolved";
-      readonly targetKind: TargetKind;
-      readonly action: Action;
-      readonly required: "resolvedChildFormat";
     };
 
 export interface FormatFrontendRouteProjection {
-  readonly targetKind: ManagedFormatTargetKind;
+  readonly targetKind: TargetKind;
   /** The one Function that owns this exact format-native File Route. */
   readonly required: ProjectedFormatFunction;
 }
 
 export interface FormatFrontendModuleDescriptor {
-  readonly pluginId?: string;
-  readonly providerId?: string;
-  readonly legacyDefault?: boolean;
-  readonly capabilities?: readonly PluginCapabilityName[];
-  readonly targetKind: ManagedFormatTargetKind;
-  readonly formatId: ManagedFormatId;
-  /** Exactly the generated catalog's Functions for this format, in catalog order. */
+  readonly pluginId: string;
+  readonly providerId: string;
+  readonly capabilities: readonly PluginCapabilityName[];
+  readonly targetKind: TargetKind;
+  readonly formatId: FormatId;
+  /** Exactly this plugin's manifest Functions that the build compiles. */
   readonly functionIds: readonly FormatFunctionId[];
   /** Workbench Query asks the descriptor directly; it is not a File Route. */
   readonly queryFunctionId?: FormatFunctionId;
@@ -196,7 +170,9 @@ export interface FormatProviderSelection {
 }
 
 export interface FormatCapabilities {
-  frontendModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule;
+  frontendModule(targetKind: TargetKind): FormatFrontendModule;
+  /** The compiled module of one producer, whatever target it presents; null when none. */
+  providerModule(workerGroupId: string): FormatFrontendModule | null;
   readonly phase: FormatCapabilityPhase;
   /** A fresh facade over the same directory, bound to this producer without fallback. */
   forProvider(provider: FormatProviderSelection): FormatCapabilities;
@@ -209,18 +185,18 @@ export interface FormatCapabilities {
   projectRoute(route: FileRoute): FormatFrontendRouteProjection;
   /** Project Workbench-owned Query from a descriptor without invoking a module. */
   projectQuery(
-    targetKind: ManagedFormatTargetKind,
+    targetKind: TargetKind,
   ): FormatNativeActionProjection<"query">;
   /** Project a selected writer without guessing from a mutable format default. */
   projectGeneration(
-    targetKind: ManagedFormatTargetKind,
+    targetKind: TargetKind,
   ): FormatNativeActionProjection<"generate">;
 }
 
 /** Internal Workbench presentation adapter; complete plugins author through completePlugin. */
 export interface FormatFrontendModule {
-  readonly authoringVersion?: "prisena-complete-frontend-v1";
-  readonly pluginContributions?: ParquetPluginCapabilities;
+  readonly authoringVersion: "prisena-complete-frontend-v1";
+  readonly pluginContributions: PluginCapabilities;
   readonly descriptor: FormatFrontendModuleDescriptor;
   /** Stable private File keys are admitted by the producing compiled plugin. */
   acceptPrivateFileRoute?(key: string): boolean;
@@ -228,17 +204,12 @@ export interface FormatFrontendModule {
   readonly sessionState?: FormatSessionStateContribution;
   /** Opaque File-Tab payload; the owner Workbench retains it by producer. */
   readonly fileState?: FormatFileStateContribution;
-  /** Legacy development modules retain their bounded operation transport. */
-  readonly dispatchOperation?: typeof dispatchFormatOperation;
-  /**
-   * Keep this switch format-native. A table module maps its own embedded files
-   * rather than delegating them to a standalone file module.
-   */
+  /** Keep this switch format-native; the producing plugin admits its own File Routes. */
   projectRoute(
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatFrontendRouteProjection;
-  /** File presentation supplied by the complete-plugin adapter or a development module. */
+  /** File presentation supplied by the complete-plugin adapter. */
   renderFile?(input: FormatFilePresentationInput): ReactNode;
   /** Metadata-capable modules project their typed Session data; source-only views omit it. */
   projectData?(input: FormatSessionDataProjectionInput): InspectorData;
@@ -247,7 +218,6 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"preview">;
-  readPreview?(input: FormatPreviewReadInput): Promise<InspectionDataPreview>;
   /** A complete plugin reads only through one Host-bound request, never a Session handle. */
   readScopedPreview?(input: FormatScopedPreviewReadInput): Promise<InspectionDataPreview>;
   projectQuickLook?(
@@ -258,17 +228,9 @@ export interface FormatFrontendModule {
     route: FileRoute,
     capabilities: FormatCapabilities,
   ): FormatNativeActionProjection<"pageIntrospect">;
-  projectStreamIntrospect?(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatNativeActionProjection<"streamIntrospect">;
-  projectBlockDetail?(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatNativeActionProjection<"blockDetail">;
-  /** Complete Parquet plugins receive no Workspace reader or global dispatcher. */
+  /** Complete plugins receive no Workspace reader or global dispatcher. */
   createScopedSessionIO?(
-    runtime: ParquetScopedSessionIORuntime,
+    runtime: ScopedSessionIORuntime,
   ): FormatSessionIOContribution;
   /** Format-native action binding for modules that expose structural File actions. */
   bindActions?(input: FormatSessionActionBindingInput): InspectorActions;
@@ -380,6 +342,19 @@ export interface FormatFileStateContribution {
     value: unknown,
     pageDetail: InspectionPageDetailState | null,
   ): unknown;
+  /**
+   * Plugin-private File-Tab evidence (`file-evidence/*` events, such as an
+   * Inspection Document `rows` window); the Workbench has already checked the
+   * Session, its producer and Tab ownership. Undefined declines the event.
+   */
+  transitionFileEvidence?(
+    value: unknown,
+    route: FileTabRoute,
+    action: unknown,
+    sessionClosing: boolean,
+  ): unknown;
+  /** Drop in-flight File-Tab readings when the Session is lost or closing. */
+  discardPending?(value: unknown): unknown;
   /** Plugin-private transition; the Workbench has already checked Tab ownership. */
   transitionPageDetail?(
     value: unknown,
@@ -407,12 +382,16 @@ export interface FormatFilePresentationInput {
 
 export interface FormatSessionDataProjectionInput {
   readonly overview: FileOverview;
+  /** The producer's own Session slot value, when it declares Session state. */
+  readonly pluginSession?: unknown;
+  /** The producer's own slot value of this File Tab, when it declares File state. */
+  readonly pluginFile?: unknown;
   /** Bounded structural evidence for the current Parquet-first complete-plugin contract. */
   readonly parquet: Readonly<ParquetLevels>;
   readonly quickLook: Record<string, QuickLookState>;
   readonly preview: InspectionPreviewState | null;
   readonly pageDetail: InspectionPageDetailState | null;
-  readonly query: QueryResult | null;
+  readonly query: QueryRun | null;
 }
 
 export interface FormatSectionProjectionInput {
@@ -420,17 +399,13 @@ export interface FormatSectionProjectionInput {
   readonly firstRowGroupOrdinal: number | null;
 }
 
-export interface FormatPreviewReadInput {
-  readonly sessionId: string;
+export interface FormatScopedPreviewReadInput {
   readonly route: FileRoute;
   readonly scope: InspectionPreviewScope;
   readonly offset: number;
   readonly limit: number;
   /** Correlates diagnostics only; never authorizes a read or changes Preview semantics. */
   readonly diagnosticAttemptId?: string;
-}
-
-export interface FormatScopedPreviewReadInput extends Omit<FormatPreviewReadInput, "sessionId"> {
   /** One pre-admitted, exact-Session native read; no arbitrary Session or source reference. */
   readonly readRows: () => Promise<InspectionDataPreview>;
 }
@@ -438,9 +413,6 @@ export interface FormatScopedPreviewReadInput extends Omit<FormatPreviewReadInpu
 export interface FormatQuickLookProjection {
   readonly action: FormatNativeActionProjection<"quickLook">;
   readonly request: QuickLookRequest | null;
-  readonly fileReference?: string;
-  /** Private member format whose retained identity must be admitted first. */
-  readonly privateFileFormat?: "parquet" | "orc" | "avro";
 }
 
 /** Common lifecycle services available to one statically linked format module. */
@@ -462,18 +434,18 @@ export interface ParquetScopedSessionIORuntime {
   readonly publishParquet: (action: ParquetEvidenceAction) => boolean;
   /** Native reads are admitted for the producing Session; Detail also binds its File Tab. */
   readonly readParquetRowGroups: (
-    sessionId: string, offset: number, limit: number, fileReference?: string,
+    sessionId: string, offset: number, limit: number,
   ) => Promise<BoundedPage<RowGroup>>;
   readonly readParquetColumnChunks: (
-    sessionId: string, rowGroup: number, offset: number, limit: number, fileReference?: string,
+    sessionId: string, rowGroup: number, offset: number, limit: number,
   ) => Promise<ColumnChunkPage>;
   readonly readParquetPages: (
     sessionId: string, rowGroup: number, column: number,
-    offset: number, limit: number, fileReference?: string,
+    offset: number, limit: number,
   ) => Promise<ParquetPagePage>;
   readonly readParquetPageDetail: (
     sessionId: string, tabId: string, rowGroup: number,
-    column: number, page: number, fileReference?: string,
+    column: number, page: number,
   ) => Promise<ParquetPageDetail>;
   readonly formatFunctions: FormatCapabilities;
   readonly metadataRequests: MetadataRequestCoordinator;
@@ -484,47 +456,59 @@ export interface ParquetScopedSessionIORuntime {
   readonly acquireParquetTabLease: (sessionId: string, tabId: string) => FrontendScopeLease | null;
   readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
   readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
-  readonly admitPrivateFileReference: (
-    sessionId: string,
-    fileReference: string | undefined,
-  ) => Promise<boolean>;
-  readonly admitNestedDetail: (
-    sessionId: string,
-    route: InspectionRoute,
-  ) => Promise<boolean>;
 }
+
+/**
+ * What the generic Inspection Document path reads and publishes for one
+ * Session: only its producer's own Functions, slots and events, each checked
+ * against the live Session, its producer epoch and, for a window, its Tab.
+ */
+export interface DocumentScopedSessionIORuntime {
+  /** The live Session's overview; null once it is lost, closing or replaced. */
+  readonly readOverview: (sessionId: string) => FileOverview | null;
+  /** The producer's own Session slot value. */
+  readonly readPluginSession: (sessionId: string) => unknown;
+  /** The producer's own slot value of one of the Session's File Tabs. */
+  readonly readPluginFile: (sessionId: string, tabId: string) => unknown;
+  /** One retained projection of the producer's own Function, as private JSON. */
+  readonly projectDocumentPage: (sessionId: string, operation: DocumentOperationRef) => Promise<unknown>;
+  /** One `rows` window of the producer's own live read, decoded. */
+  readonly readDocumentRows: (
+    sessionId: string, tabId: string, operation: DocumentOperationRef, offset: number, limit: number,
+  ) => Promise<DocumentRowsWindow>;
+  readonly publishDocument: (action: DocumentEvidenceAction) => boolean;
+  readonly nextDocumentRequestId: () => string;
+}
+
+/** Every scoped service a complete plugin's Session I/O may use. */
+export type ScopedSessionIORuntime = ParquetScopedSessionIORuntime & DocumentScopedSessionIORuntime;
 
 export interface FormatSessionIOContribution {
   ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;
   initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
+  /** Inspection Document plugins: project one deferred page again, or a table's `more`. */
+  loadDocumentPage?(sessionId: string, pageId: string, blockIndex?: number): Promise<void>;
+  /** Inspection Document plugins: read one `rows` window into a File Tab. */
+  loadDocumentRows?(
+    sessionId: string, tabId: string, pageId: string, blockIndex: number, offset: number,
+  ): Promise<void>;
 }
 
 export interface FormatSessionActionBindingInput {
-  readonly targetKind: ManagedFormatTargetKind;
+  readonly targetKind: TargetKind;
   readonly sharedActions: SharedInspectorActions;
   readonly parquetLevelActions: ParquetLevelActions;
-  readonly orcLevelActions: OrcLevelActions;
-  readonly avroLevelActions: AvroLevelActions;
-  readonly icebergLevelActions: IcebergLevelActions;
-  readonly deltaLevelActions: DeltaLevelActions;
-  readonly hudiLevelActions: HudiLevelActions;
-  readonly paimonLevelActions: PaimonLevelActions;
   readonly openTarget: () => Promise<void>;
 }
 
 export type FormatFrontendErrorCode =
-  | "invalidCatalog"
   | "unknownFunction"
-  | "duplicateTargetKind"
   | "duplicateFunctionOwner"
   | "frontendOwnerMismatch"
   | "incompleteModuleOwnership"
   | "unknownFunctionDependency"
-  | "functionDependencyCycle"
   | "unsupportedTargetKind"
   | "routeTargetMismatch"
-  | "conflictingChildRoute"
-  | "resolvedChildFormatMismatch"
   | "invalidModule"
   | "invalidProjection"
   | "projectionTargetMismatch"
@@ -581,7 +565,7 @@ export function formatFileRouteIsRequestable(
 }
 
 export function freezeRouteProjection(
-  targetKind: ManagedFormatTargetKind,
+  targetKind: TargetKind,
   required: ProjectedFormatFunction,
 ): FormatFrontendRouteProjection {
   return Object.freeze({
@@ -621,17 +605,4 @@ export function notApplicableFormatNativeAction<Action extends string>(
   action: Action,
 ): FormatNativeActionProjection<Action> {
   return Object.freeze({ kind: "notApplicable", targetKind, action });
-}
-
-/** The action cannot yet choose a child Function without retained source data. */
-export function unresolvedChildFormatAction<Action extends string>(
-  targetKind: TargetKind,
-  action: Action,
-): FormatNativeActionProjection<Action> {
-  return Object.freeze({
-    kind: "unresolved",
-    targetKind,
-    action,
-    required: "resolvedChildFormat",
-  });
 }

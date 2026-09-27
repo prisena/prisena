@@ -10,17 +10,16 @@ import { quickLookFilteredSubject } from "./quickLookModel";
 export function drawnQuickLookAccount(
   session: InspectionSessionBinding,
   routeSubject: QuickLookSubject,
-  fileReference?: string,
 ): QuickLookAccount | null {
   const accounts = session.data.quickLook;
   const subject = quickLookFilteredSubject(
     routeSubject,
     session.ui.quickLookRowFilter[
-      quickLookKey({ subject: routeSubject, detail: "folded" }, fileReference)
+      quickLookKey({ subject: routeSubject, detail: "folded" })
     ],
   );
-  const foldedKey = quickLookKey({ subject, detail: "folded" }, fileReference);
-  const all = accounts[quickLookKey({ subject, detail: "all" }, fileReference)]?.data ?? null;
+  const foldedKey = quickLookKey({ subject, detail: "folded" });
+  const all = accounts[quickLookKey({ subject, detail: "all" })]?.data ?? null;
   if (
     session.ui.quickLookExpanded.includes(foldedKey)
     && all !== null

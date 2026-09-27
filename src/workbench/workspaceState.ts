@@ -1,15 +1,6 @@
 import type {
-  AvroFileEvidence,
-  OrcFileEvidence,
-  AvroBlock,
-  AvroBlockDetail,
-  AvroHeaderEvidence,
-  InspectionAvroBlockDetailState,
-  AvroSchemaNode,
   ColumnChunkPage,
   FileOverview,
-  PaimonManifestEntryPage,
-  PaimonManifestPage,
   FileTabRoute,
   GenerationSnapshot,
   InspectionRoute,
@@ -17,16 +8,9 @@ import type {
   InspectorData,
   OpeningPhaseUnits,
   OpeningTarget,
-  OrcColumn,
-  BoundedPage,
-  OrcSchemaNode,
-  OrcStream,
-  OrcStreamDetail,
-  InspectionOrcStreamDetailState,
-  OrcStripe,
   PaneId,
   ParquetPagePage,
-  RetainedRun,
+  QueryRun,
   QueryExecutionProgress,
   QuickLookState,
   RowGroup,
@@ -40,11 +24,6 @@ import type {
   WorkspaceOpenAttempt,
   WorkspaceSplitNode,
 } from "../types";
-import type { PaimonCurrentRevisionState } from "./paimonCurrentRevisionState";
-import type { PaimonOutlineStructureState } from "./paimonOutlineStructureState";
-import type { IcebergRevisionState } from "./icebergRevisionState";
-import type { DeltaRevisionState } from "./deltaRevisionState";
-import type { HudiRevisionState } from "./hudiRevisionState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -56,8 +35,6 @@ export interface ScrollPosition {
 export interface InspectionSessionMetadataState {
   /** Subject that owns the bounded Parquet windows below. */
   parquetSubjectKey: string | null;
-  /** Subject that owns the bounded ORC/Avro windows below. */
-  formatSubjectKey: string | null;
   rowGroups: RowGroup[];
   rowGroupOffset: number;
   rowGroupLimit: number;
@@ -70,33 +47,6 @@ export interface InspectionSessionMetadataState {
   pages: Record<string, ParquetPagePage>;
   /** Small bounded cache populated only by explicit Outline disclosure. */
   outlinePages: Record<string, ParquetPagePage>;
-  /**
-   * Manifests of a Paimon Session's bound snapshot, and the entries of the
-   * manifests it has opened. The Parquet windows above serve double duty as the
-   * levels of whichever data file a Paimon Session has drilled into.
-   */
-  manifests: PaimonManifestPage | null;
-  manifestEntries: Record<string, PaimonManifestEntryPage>;
-  orcSchema: BoundedPage<OrcSchemaNode> | null;
-  /**
-   * The decoder's own file-level reading for the addressed subject.
-   *
-   * Held beside the listings rather than folded into an overview, because the
-   * subject may be a Paimon data file — not a Target, so it has no Target
-   * overview to fold into.
-   */
-  orcFileEvidence: OrcFileEvidence | null;
-  orcStripes: BoundedPage<OrcStripe> | null;
-  orcColumns: Record<number, BoundedPage<OrcColumn>>;
-  orcStreams: Record<string, BoundedPage<OrcStream>>;
-  orcStreamDetails: Record<string, OrcStreamDetail>;
-  orcStreamDetail: InspectionOrcStreamDetailState | null;
-  avroFileEvidence: AvroFileEvidence | null;
-  avroHeader: AvroHeaderEvidence | null;
-  avroSchema: BoundedPage<AvroSchemaNode> | null;
-  avroBlocks: BoundedPage<AvroBlock> | null;
-  avroBlockDetails: Record<number, AvroBlockDetail>;
-  avroBlockDetail: InspectionAvroBlockDetailState | null;
 }
 
 /** One non-navigating physical Page inventory request owned by Outline. */
@@ -122,7 +72,6 @@ export type InspectionSessionBusy =
   | "row-groups"
   | "columns"
   | "pages"
-  | "manifests"
   | "outline-pages"
   | "preview"
   | "query"
@@ -152,19 +101,6 @@ export type InspectionMetadataRequest =
       column: number;
       offset: number;
       limit: number;
-    }
-  | {
-      kind: "manifests";
-      requestId: string;
-      offset: number;
-      limit: number;
-    }
-  | {
-      kind: "manifestEntries";
-      requestId: string;
-      manifest: string;
-      offset: number;
-      limit: number;
     };
 
 /**
@@ -191,22 +127,14 @@ export interface InspectionSessionState {
   pluginSessionState?: { readonly providerId: string; readonly value: unknown } | null;
   metadata: InspectionSessionMetadataState;
   queryDraft: string;
-  latestRun: RetainedRun | null;
+  latestRun: QueryRun | null;
   /**
    * One bounded, zero-I/O Quick Look Account per requested subject, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). Session state rather
-   * than Tab state: the account is a projection of what this Session retained,
-   * so it outlives every move inside it and dies with the Session's last Tab.
+   * `quickLookKey(request)` (ADR-0087). Session state rather than Tab state:
+   * the account is a projection of what this Session retained, so it outlives
+   * every move inside it and dies with the Session's last Tab.
    */
   quickLook: Record<string, QuickLookState>;
-  /** Immutable Session-owned Paimon account projection and bounded page windows. */
-  paimonCurrentRevision: PaimonCurrentRevisionState;
-  /** Route-independent, Session-owned child structure windows for Tab Outline. */
-  paimonOutlineStructure: PaimonOutlineStructureState;
-  /** Immutable Session-owned Iceberg revision account and bounded projections. */
-  icebergRevision: IcebergRevisionState;
-  deltaRevision: DeltaRevisionState;
-  hudiRevision: HudiRevisionState;
   /** Admission and completion authority for route-owned metadata effects. */
   pendingMetadata: InspectionMetadataRequest | null;
   /** Independent from route-owned metadata so disclosure cannot swallow navigation. */
@@ -275,11 +203,9 @@ export type InspectionSessionTabState =
       kind: "run";
       route: RunTabRoute;
       /** Immutable frontend snapshot for this one successful execution. */
-      run: RetainedRun;
+      run: QueryRun;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
-      /** Plugin-owned offered page keys frozen for this exact successful Run. */
-      offeredRunPageKeys: readonly string[] | null;
       preview: null;
       pageDetail: null;
     });
@@ -419,7 +345,7 @@ export interface InspectionSessionSeed {
   metadata?: InspectionSessionMetadataState;
   route?: InspectionRoute;
   queryDraft?: string;
-  latestRun?: RetainedRun | null;
+  latestRun?: QueryRun | null;
 }
 
 export type SessionOpenPlacement =

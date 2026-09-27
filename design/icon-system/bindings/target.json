@@ -2,12 +2,6 @@
   "note": "Target kind to mark. The Format Adapter resolves a typed target kind here; nothing classifies a string.",
   "bindings": {
     "target.apache-parquet": "target.apache-parquet",
-    "target.apache-orc": "target.apache-orc",
-    "target.apache-avro": "target.apache-avro",
-    "target.csv": "target.csv",
-    "target.apache-paimon": "target.apache-paimon",
-    "target.apache-iceberg": "target.apache-iceberg",
-    "target.apache-hudi": "target.apache-hudi",
-    "target.delta-lake": "target.delta-lake"
+    "target.csv-file": "target.csv-file"
   }
 }

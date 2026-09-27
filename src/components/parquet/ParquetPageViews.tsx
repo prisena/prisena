@@ -1,29 +1,16 @@
-import { useRef, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { useI18n } from "../../i18n";
 import { BUILD_QUERY } from "../../buildSelection";
-import { pageWindow } from "../../shared/paging";
 import {
   inspectionPreviewNextOffset,
   inspectionPreviewPreviousOffset,
 } from "../../workbench/previewScope";
 import type {
-  AvroInspectorActions,
-  CsvInspectorActions,
-  IcebergInspectorActions,
-  DeltaInspectorActions,
-  HudiInspectorActions,
-  InspectorData,
   InspectionPreviewState,
-  OrcInspectorActions,
   ParquetInspectorActions,
-  PaimonInspectorActions,
-  InspectorUiState,
   ParquetPage,
-  ParquetPagePage,
-  InspectionRowsPreview,
 } from "../../types";
-import { EvidenceCellValue } from "../table/EvidenceCellValue";
-import { Panel } from "../primitives/Panel";
+import { ArrowGrid } from "../table/ArrowGrid";
 import { Pager } from "../table/Pager";
 import { DrillLink } from "../primitives/DrillLink";
 import { Spinner } from "../primitives/Spinner";
@@ -33,238 +20,29 @@ import {
 } from "../primitives/WorkbenchIcon";
 import { evidenceColumns } from "../table/columns";
 import { TABLE_HEIGHT } from "../table/tableGeometry";
-import { StorageEncodingTag } from "../primitives/StorageSemantics";
-import {
-  VirtualTable,
-  type ViewportHeight,
-  type VirtualColumn,
-} from "../table/VirtualTable";
-import {
-  parquetPageKindLabel,
-  parquetRowRangeSourceLabel,
-} from "./ParquetDetailInspector";
-import { ParquetPageKindBadge } from "./ParquetPageKindBadge";
-import { RowsNotice } from "../workbench/RowsNotice";
-
-export function ParquetPageTable({
-  page,
-  selectedOrdinal,
-  ui,
-  actions,
-  height = TABLE_HEIGHT.parquetPages,
-  scrollTop,
-  onScrollTopChange,
-}: {
-  page: ParquetPagePage | undefined;
-  selectedOrdinal?: number | null;
-  ui: InspectorUiState;
-  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions;
-  height?: ViewportHeight;
-  scrollTop?: number;
-  onScrollTopChange?(scrollTop: number): void;
-}) {
-  const { formats, t } = useI18n();
-  const column = evidenceColumns(formats);
-  const items = page?.items ?? [];
-  const window = page
-    ? pageWindow({
-        offset: page.offset,
-        limit: page.limit,
-        total: page.total,
-        itemCount: page.items.length,
-      })
-    : null;
-  const columns: VirtualColumn<ParquetPage>[] = [
-    {
-      key: "ordinal",
-      label: t("pages.physicalPage"),
-      width: "118px",
-      minWidth: 96,
-      maxWidth: 180,
-      sortValue: (item) => item.ordinal,
-      render: (item) => (
-        <DrillLink
-          aria-label={t("pages.openPage", { ordinal: item.ordinal })}
-          onClick={(event) => {
-            event.stopPropagation();
-            actions.selectParquetPage(item);
-          }}
-        >
-          <code>#{item.ordinal}</code>
-        </DrillLink>
-      ),
-    },
-    {
-      key: "kind",
-      label: t("pages.kind"),
-      width: "150px",
-      minWidth: 112,
-      maxWidth: 220,
-      grow: 1,
-      sortValue: (item) => item.kind,
-      render: (item) => <ParquetPageKindBadge kind={item.kind} />,
-    },
-    column.number({
-      key: "dataOrdinal",
-      label: t("pages.dataPageOrdinal"),
-      width: "112px",
-      minWidth: 96,
-      maxWidth: 180,
-      value: (item) => item.dataPageOrdinal,
-    }),
-    {
-      key: "encoding",
-      label: t("pages.encoding"),
-      width: "132px",
-      minWidth: 100,
-      maxWidth: 220,
-      sortValue: (item) => item.encoding,
-      render: (item) => item.encoding
-        ? <StorageEncodingTag encoding={item.encoding} />
-        : "—",
-    },
-    {
-      key: "rowRange",
-      label: t("pages.logicalRows"),
-      width: "160px",
-      minWidth: 124,
-      maxWidth: 280,
-      grow: 2,
-      sortValue: (item) => item.firstRowIndex,
-      render: (item) => <PageRowRange page={item} />,
-    },
-    column.number({
-      key: "values",
-      label: t("pages.values"),
-      width: "96px",
-      minWidth: 76,
-      maxWidth: 160,
-      value: (item) => item.numValues,
-    }),
-    column.bytes({
-      key: "compressed",
-      label: t("pages.compressedBytes"),
-      width: "116px",
-      minWidth: 94,
-      maxWidth: 180,
-      value: (item) => item.compressedBytes,
-    }),
-    column.bytes({
-      key: "uncompressed",
-      label: t("pages.uncompressedBytes"),
-      width: "124px",
-      minWidth: 100,
-      maxWidth: 190,
-      value: (item) => item.uncompressedBytes,
-    }),
-    column.bytes({
-      key: "header",
-      label: t("pages.headerBytes"),
-      width: "104px",
-      minWidth: 84,
-      maxWidth: 170,
-      value: (item) => item.headerBytes,
-    }),
-    column.bytes({
-      key: "offset",
-      label: t("pages.fileOffset"),
-      width: "118px",
-      minWidth: 92,
-      maxWidth: 180,
-      value: (item) => item.offset,
-    }),
-  ];
-
-  return (
-    <Panel
-      title={t("pages.title")}
-      subtitle={page
-        ? t("pages.pageRange", {
-            first: formats.number(window?.first ?? 0),
-            last: formats.number(window?.last ?? 0),
-            total: formats.number(page.total),
-          })
-        : t("pages.reading")}
-      flush
-      surface="metadata"
-      className={height === "fill" ? "adaptive-data-panel" : ""}
-      actions={ui.busy === "pages"
-        ? <span className="loading-label" role="status"><Spinner /> {t("pages.reading")}</span>
-        : undefined}
-    >
-      <VirtualTable
-        ariaLabel={t("pages.ariaLabel", {
-          rowGroup: page?.rowGroup ?? "…",
-          column: page?.column ?? "…",
-        })}
-        columns={columns}
-        rows={items}
-        rowKey={(item) => `${item.rowGroup}-${item.column}-${item.ordinal}`}
-        selectedKey={page && selectedOrdinal !== null && selectedOrdinal !== undefined
-          ? `${page.rowGroup}-${page.column}-${selectedOrdinal}`
-          : null}
-        onSelect={actions.selectParquetPage}
-        scrollTop={scrollTop}
-        onScrollTopChange={onScrollTopChange}
-        height={height}
-        emptyLabel={ui.busy === "pages" ? t("pages.reading") : t("pages.empty")}
-        windowControls={page && (
-          <Pager
-            offset={page.offset}
-            limit={page.limit}
-            total={page.total}
-            itemCount={page.items.length}
-            disabled={ui.busy === "pages"}
-            subject={t("pages.title")}
-            onPageChange={(offset) => void actions.loadParquetPagePage(
-              page.rowGroup,
-              page.column,
-              offset,
-            )}
-          />
-        )}
-      />
-      {page && page.warnings.length > 0 && (
-        <EvidenceWarnings warnings={page.warnings} />
-      )}
-    </Panel>
-  );
-}
+import type { ViewportHeight, VirtualColumn } from "../table/VirtualTable";
+import { parquetRowRangeSourceLabel } from "./ParquetDetailInspector";
 
 /**
  * The one Preview surface, for every target kind.
  *
- * It reads rows a Parquet, Paimon, ORC, Avro or CSV Session already fetched, so
- * its name and its class family carry no format: a `parquet-` prefix on the
- * grid that lays out a CSV preview claimed an ownership that never existed, and
- * the prefix was load-bearing CSS rather than namespacing. Scope-specific
- * columns are opted into by the caller instead of being inferred from a format.
+ * Its name and its class family carry no format, because the rows it lays out
+ * are whatever the Session already fetched. Scope-specific columns are opted
+ * into by the caller instead of being inferred from a format.
  */
 export function DataInlinePreview({
   state,
   actions,
-  targetKind,
   height = TABLE_HEIGHT.inlinePreview,
   showRowGroupColumn = false,
   showMetadataColumns = true,
-  physicalRowsNoticeDismissed = false,
-  onDismissPhysicalRowsNotice,
-  logicalRowsNoticeDismissed = false,
-  onDismissLogicalRowsNotice,
   onPageChange,
 }: {
   state: InspectionPreviewState;
-  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions;
-  targetKind: InspectorData["targetKind"];
+  actions: ParquetInspectorActions;
   height?: ViewportHeight;
   showRowGroupColumn?: boolean;
   showMetadataColumns?: boolean;
-  /** Hides the entire explanation; the window metadata still names its semantics. */
-  physicalRowsNoticeDismissed?: boolean;
-  onDismissPhysicalRowsNotice?(): void;
-  /** Logical and physical explanations have independent presentation preferences. */
-  logicalRowsNoticeDismissed?: boolean;
-  onDismissLogicalRowsNotice?(): void;
   /**
    * Supplied only by a host that has stopped declaring this window itself.
    *
@@ -278,11 +56,6 @@ export function DataInlinePreview({
   onPageChange?(offset: number): void;
 }) {
   const { formats, t } = useI18n();
-  const dataRegion = useRef<HTMLDivElement>(null);
-  const dismissNotice = (dismiss: () => void) => {
-    dismiss();
-    requestAnimationFrame(() => dataRegion.current?.focus());
-  };
   const column = evidenceColumns(formats);
   const data = state.data;
   const scope = state.scope;
@@ -329,42 +102,19 @@ export function DataInlinePreview({
     );
   }
 
+  // Rows are addressed by their index in the window's Arrow table; the row's
+  // structural position comes from the same index of the positions arrays.
   const positions = data.positions.kind === "parquet" ? data.positions : null;
-  const rows: PreviewTableRow[] = data.rows.map((values, sourceIndex) => ({
-    values,
-    scopeOffset: data.offset + sourceIndex,
-    rowGroup: positions?.rowGroupOrdinals[sourceIndex],
-    physicalPage: positions?.pageOrdinals[sourceIndex] ?? undefined,
-    pageRowOffset: positions?.pageRowOffsets[sourceIndex] ?? undefined,
-  }));
-  const dataColumns: VirtualColumn<PreviewTableRow>[] =
-    data.columns.map((column, columnIndex) => ({
-      key: `${columnIndex}-${column.name}`,
-      label: (
-        <span className="result-header">
-          <span>{column.name}</span>
-          <small>{column.type}</small>
-        </span>
-      ),
-      width: columnIndex === 0 ? "170px" : "190px",
-      minWidth: 96,
-      maxWidth: columnIndex === 0
-        ? data.columns.length === 1 ? 1600 : 360
-        : 320,
-      grow: columnIndex === 0 ? 1 : undefined,
-      sortValue: (row) => row.values[columnIndex],
-      accessibilityLabel: column.name,
-      render: (row) => (
-        <EvidenceCellValue
-          value={row.values[columnIndex]}
-          formatNumber={formats.number}
-        />
-      ),
-    }));
+  const position = (row: number): PreviewRowPosition => ({
+    scopeOffset: data.offset + row,
+    rowGroup: positions?.rowGroupOrdinals[row],
+    physicalPage: positions?.pageOrdinals[row] ?? undefined,
+    pageRowOffset: positions?.pageRowOffsets[row] ?? undefined,
+  });
   // Both the Column Chunk and the Page scope offer this same column, so it is
   // declared once. Two copies of one column is how a tone or a width starts
   // meaning something different depending on which scope you arrived from.
-  const pageRowOffsetColumn = column.number<PreviewTableRow>({
+  const pageRowOffsetColumn = column.number<number>({
     key: "page-row-offset",
     label: (
       <PreviewStructuralColumnLabel
@@ -377,10 +127,10 @@ export function DataInlinePreview({
     minWidth: 106,
     maxWidth: 210,
     tone: "page",
-    value: (row) => row.pageRowOffset,
+    value: (row) => position(row).pageRowOffset,
     absent: <span className="muted" title={t("preview.pageRowOffsetNotMapped")}>—</span>,
   });
-  const structuralColumns: VirtualColumn<PreviewTableRow>[] = !positions ? [] : scope.kind === "columnChunk"
+  const structuralColumns: VirtualColumn<number>[] = !positions ? [] : scope.kind === "columnChunk"
     ? [
           {
             key: "physical-page",
@@ -394,13 +144,14 @@ export function DataInlinePreview({
             minWidth: 92,
             maxWidth: 180,
             tone: "page",
-            sortValue: (row) => row.physicalPage,
+            sortValue: (row) => position(row).physicalPage,
             accessibilityLabel: t("pages.physicalPage"),
-            render: (row) => row.physicalPage === undefined
-              ? (
-                  <span className="muted" title={t("preview.pageNotMapped")}>—</span>
-                )
-              : <code>#{formats.number(row.physicalPage)}</code>,
+            render: (row) => {
+              const physicalPage = position(row).physicalPage;
+              return physicalPage === undefined
+                ? <span className="muted" title={t("preview.pageNotMapped")}>—</span>
+                : <code>#{formats.number(physicalPage)}</code>;
+            },
           },
           column.number({
             key: "column-chunk-row-offset",
@@ -415,14 +166,14 @@ export function DataInlinePreview({
             minWidth: 118,
             maxWidth: 240,
             tone: "column-chunk",
-            value: (row) => row.scopeOffset,
+            value: (row) => position(row).scopeOffset,
           }),
           pageRowOffsetColumn,
         ]
     : scope.kind === "page"
       ? [pageRowOffsetColumn]
       : [];
-  const rowGroupColumn: VirtualColumn<PreviewTableRow>[] = showRowGroupColumn && positions
+  const rowGroupColumn: VirtualColumn<number>[] = showRowGroupColumn && positions
     ? [{
         key: "row-group",
         label: <PreviewStructuralColumnLabel icon="rowGroup" label={t("preview.rowGroup")} />,
@@ -431,9 +182,9 @@ export function DataInlinePreview({
         minWidth: 106,
         maxWidth: 180,
         tone: "row-group",
-        sortValue: (row) => row.rowGroup,
+        sortValue: (row) => position(row).rowGroup,
         render: (row) => {
-          const rowGroup = row.rowGroup;
+          const rowGroup = position(row).rowGroup;
           if (rowGroup === undefined) return null;
           return (
             <DrillLink
@@ -446,45 +197,17 @@ export function DataInlinePreview({
         },
       }]
     : [];
-  const columns = showMetadataColumns
-    ? [...rowGroupColumn, ...structuralColumns, ...dataColumns]
-    : dataColumns;
+  const leadingColumns = showMetadataColumns ? [...rowGroupColumn, ...structuralColumns] : [];
   return (
     <section className="data-inline-preview data-inline-preview--tool">
-      {data.semantics === "paimonLogicalRows" && !logicalRowsNoticeDismissed && (
-        <div className="data-inline-preview__bands">
-          <RowsNotice
-            title={t("preview.logicalRowsLabel")}
-            description={t("preview.paimonLogicalNotice")}
-            dismissed={logicalRowsNoticeDismissed}
-            dismissLabel={t("preview.dismissLogicalRowsNotice")}
-            onDismiss={onDismissLogicalRowsNotice
-              ? () => dismissNotice(onDismissLogicalRowsNotice) : undefined}
-          />
-        </div>
-      )}
-      {data.semantics === "physicalFileRows" && !physicalRowsNoticeDismissed && (
-        <div className="data-inline-preview__bands">
-          <RowsNotice
-            title={t("paimon.physicalFileRows")}
-            description={t(targetKind === "paimonTable"
-              ? BUILD_QUERY
-                ? "paimon.physicalFileRowsDetailWithQuery"
-                : "paimon.physicalFileRowsDetail"
-              : "preview.physicalFileRowsDetail")}
-            dismissed={physicalRowsNoticeDismissed}
-            dismissLabel={t("paimon.dismissPhysicalFileRowsNotice")}
-            onDismiss={onDismissPhysicalRowsNotice
-              ? () => dismissNotice(onDismissPhysicalRowsNotice) : undefined}
-          />
-        </div>
-      )}
-      <div className="data-inline-preview__data" ref={dataRegion} tabIndex={-1}>
-        <VirtualTable
+      <div className="data-inline-preview__data">
+        <ArrowGrid
           ariaLabel={t("preview.ariaLabel")}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.scopeOffset}
+          table={data.table}
+          columns={data.columns}
+          cellCharacterLimit={data.cellCharacterLimit}
+          leadingColumns={leadingColumns}
+          rowKey={(row) => data.offset + row}
           height={height}
           emptyLabel={t("preview.empty")}
           windowControls={onPageChange && (
@@ -493,7 +216,7 @@ export function DataInlinePreview({
               limit={data.limit}
               total={data.total}
               totalIsExact={data.totalIsExact}
-              itemCount={data.rows.length}
+              itemCount={data.table.numRows}
               previousOffset={inspectionPreviewPreviousOffset(state)}
               nextOffset={inspectionPreviewNextOffset(state)}
               nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(state) === null
@@ -510,8 +233,8 @@ export function DataInlinePreview({
   );
 }
 
-interface PreviewTableRow {
-  readonly values: InspectionRowsPreview["rows"][number];
+/** Where one retained Preview row sits in its scope and physical layout. */
+interface PreviewRowPosition {
   readonly scopeOffset: number;
   readonly rowGroup?: number;
   readonly physicalPage?: number;
@@ -536,7 +259,7 @@ function PreviewStructuralColumnLabel({
 function openRowGroupMetadata(
   event: MouseEvent<HTMLButtonElement>,
   rowGroup: number,
-  actions: ParquetInspectorActions | PaimonInspectorActions | IcebergInspectorActions | DeltaInspectorActions | HudiInspectorActions | OrcInspectorActions | AvroInspectorActions | CsvInspectorActions,
+  actions: ParquetInspectorActions,
 ) {
   const scrollOwner = event.currentTarget.closest<HTMLElement>(".session-page-scroll");
   openPreviewRowGroup(rowGroup, actions);
@@ -546,19 +269,15 @@ function openRowGroupMetadata(
 /** Row ownership links use the existing Session route and retire its Preview slot. */
 export function openPreviewRowGroup(
   rowGroup: number,
-  actions: Parameters<typeof DataInlinePreview>[0]["actions"],
+  actions: ParquetInspectorActions,
 ) {
-  if (!("selectRowGroup" in actions)) return;
   actions.dismissPreview();
   void actions.selectRowGroup(rowGroup);
 }
 
 /**
- * One Page's logical row range, with the evidence that established it.
- *
- * Shared by the Page collection in the Account Grid and the legacy table a
- * Paimon-nested Parquet file still renders, because a row range that reads two
- * ways in one window is how a Page's provenance quietly stops meaning anything.
+ * One Page's logical row range, with the evidence that established it, so the
+ * range and its provenance always read together.
  */
 export function PageRowRange({ page }: { page: ParquetPage }) {
   const { formats, t } = useI18n();

@@ -26,18 +26,16 @@ import {
   inspectionRouteKey,
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
-import { renderPluginRunPage } from "../../formats/frontend/pluginRunPresentation";
-import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
 import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
+import { QueryLoadingStatus } from "../query/QueryLoadingStatus";
 import {
   QueryEditor,
 } from "../query/QueryViews";
 import { RevisionAccountPage } from "../revision/RevisionAccountPage";
 import {
   ArrowAccountPage,
-  QueryScanAccountPage,
   RunResultsPage,
   RunSummaryPage,
 } from "../run/RunAccountPages";
@@ -85,8 +83,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
   const lost = session.tab.presentation.state === "lost";
   // Only File evidence becomes inert; a Run Tab stays readable as delivered.
   const lostFileEvidence = lost && session.tab.kind === "file";
-  const fileRenderKey = session.tab.kind === "file" && session.data.targetKind === "parquetFile"
-    ? session.tab.sessionId : undefined;
+  const fileRenderKey = session.tab.kind === "file" ? session.tab.sessionId : undefined;
   useLayoutEffect(() => fileRenderKey
     ? pluginRenderPerformance.committed(fileRenderKey) : undefined, [fileRenderKey]);
   const onNavigate = useCallback((route: InspectionRoute) => {
@@ -113,16 +110,8 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     workspaceActions,
   ]);
   const key = `${session.tab.tabId}:${inspectionRouteKey(session.route)}:page`;
-  const privatePage = session.route.root === "run" && session.route.page === "plugin"
-    ? session.route : null;
-  const heightMode = privatePage
-    ? formatCapabilities.frontendModule(session.data.targetKind).pluginContributions?.query?.pages
-      .find(page => page.key === privatePage.key)?.heightMode ?? "flow"
-    : routeHeightMode(session.route);
+  const heightMode = routeHeightMode(session.route);
   const pendingQuery = session.tab.kind === "file" ? session.tab.queryProgress : undefined;
-  const LoadingStatus = pendingQuery
-    ? formatCapabilities.frontendModule(session.data.targetKind).pluginContributions?.query?.renderLoading
-    : undefined;
   const openRevision = useCallback(
     () => onNavigate({ root: "revision" }),
     [onNavigate],
@@ -133,7 +122,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     <ScrollablePage memory={scrollMemory} memoryKey={key} heightMode={heightMode} hidden={Boolean(pendingQuery)}>
       {/* Where the identity bar's hash leads (ADR-0109). Declared once here,
         * beside the Route that owns navigation, rather than threaded through
-        * the eight format modules that sit between it and `TargetHeader`. It
+        * the format modules that sit between it and `TargetHeader`. It
         * is inert on the routes that draw no identity bar — Query, the Run
         * pages, and the Revision page itself, which names the hash rather
         * than printing it as an address. */}
@@ -161,7 +150,7 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     </ScrollablePage>
     {BUILD_QUERY && session.tab.kind === "file" && pendingQuery && (
       <QueryLoadingPage tab={session.tab} progress={pendingQuery}
-        StatusContent={LoadingStatus}
+        StatusContent={QueryLoadingStatus}
         onCancel={session.actions.cancelQuery
           ? () => void session.actions.cancelQuery?.() : undefined} />
     )}
@@ -235,7 +224,7 @@ function SessionRouteView({
   const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
   const tableScroll = scrollMemory.read(tableKey);
   const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
-  // One page for all eight target kinds, so the branch is a root rather than a
+  // One page for every target kind, so the branch is a root rather than a
   // per-format render (ADR-0109).
   if (route.root === "revision") return <RevisionAccountPage session={session} />;
   // A lost Session already explains itself in its banner and keeps its last
@@ -263,40 +252,22 @@ function SessionRouteView({
         completionFields={queryCompletionFields(data, formatCapabilities)}
         error={ui.error}
         errorCategory={ui.errorCategory}
-        unavailableReason={(
-          data.targetKind === "paimonTable" || data.targetKind === "icebergTable"
-        ) && data.overview?.query.status === "disabled"
-          ? data.overview.query.reason
-          : data.targetKind === "deltaTable"
-            && data.overview?.capabilities.query !== "available"
-            ? `Delta Query is ${data.overview?.capabilities.query ?? "unavailable"}.`
-          : data.targetKind==="hudiTable"&&data.overview?.query.status==="disabled"?data.overview.query.reason
-          : null}
         onSqlChange={actions.updateQueryDraft}
         onRun={actions.runQuery}
       />
     );
   }
   if (route.root === "run") {
-    const snapshot = session.runSnapshot ?? null;
-    if (snapshot && isPluginRunSnapshot(snapshot)) {
-      if (route.page !== "plugin") throw new Error("Private Run must use its producing plugin page");
-      return renderPluginRunPage(snapshot, route, session.tab.tabId, onNavigate);
-    }
-    if (route.page === "plugin") throw new Error("Legacy Run cannot use a private plugin page");
-    const query = snapshot;
-    const plugin = formatCapabilities.frontendModule(data.targetKind).pluginContributions;
-    if (plugin && !plugin.query) throw new Error("The Session plugin has no Run contribution");
-    // A shared-result Run offers every fixed page; only a private plugin Run
-    // narrows its pages, and it returned above.
+    // One Run presentation for every plugin (ADR-0155): the pages a Run
+    // offers follow from its own evidence, never from its producer.
+    const query = session.runSnapshot ?? null;
+    const offered = session.runPages ?? [];
     if (route.page === "summary") {
-      return <RunSummaryPage query={query} onNavigate={onNavigate} />;
+      return <RunSummaryPage query={query} onNavigate={onNavigate}
+        canNavigate={(page) => offered.includes(page)} />;
     }
     if (route.page === "plans") {
       return <DeferredPlanPane query={query} height="fill" tabId={session.tab.tabId} />;
-    }
-    if (route.page === "query-scan-account") {
-      return <QueryScanAccountPage query={query} />;
     }
     if (route.page === "results") {
       return <RunResultsPage query={query} />;
@@ -304,7 +275,7 @@ function SessionRouteView({
     return <ArrowAccountPage query={query} />;
   }
 
-  if (!lost && data.targetKind === route.file.kind) {
+  if (!lost) {
     const required = formatCapabilities.projectRoute(route.file).required;
     if (!isRequestableCallability(required.callability)) {
       return <FormatFunctionUnavailable projection={required} />;
@@ -439,23 +410,7 @@ function FormatFunctionUnavailable({
 
 /** The column paths a target's query surface exposes, for SQL completion. */
 function queryCompletionFields(data: InspectionSessionBinding["data"], capabilities: FormatCapabilities): string[] {
-  const module = capabilities.frontendModule(data.targetKind);
-  const moduleFields = module.queryCompletionFields?.(data);
-  if (moduleFields !== undefined) return [...moduleFields];
-  if (module.descriptor.pluginId) throw new Error("The Session plugin has no SQL completion projection");
-  if (data.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no SQL completion projection");
-  }
-  if (data.targetKind === "csvFile") {
-    throw new Error("Selected CSV frontend has no SQL completion projection");
-  }
-  if (data.targetKind === "icebergTable") {
-    throw new Error("Selected Iceberg frontend has no SQL completion projection");
-  }
-  if (data.targetKind === "paimonTable") {
-    return data.overview?.fields.map((field) => field.name) ?? [];
-  }
-  return data.targetKind === "orcFile" ? data.schema?.items
-    .map((field) => field.fieldName)
-    .filter((name): name is string => Boolean(name)) ?? [] : [];
+  const moduleFields = capabilities.frontendModule(data.targetKind).queryCompletionFields?.(data);
+  if (moduleFields === undefined) throw new Error("The Session plugin has no SQL completion projection");
+  return [...moduleFields];
 }

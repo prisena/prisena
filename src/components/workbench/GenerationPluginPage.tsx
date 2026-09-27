@@ -1,5 +1,4 @@
 import type { GeneratorController } from "../../generator/useGenerator";
-import { GENERATION_TARGET_KINDS } from "../../generator/generationModel";
 import type { GenerationTabBinding } from "../../types";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { DeferredGenerationTabPage } from "../generator/DeferredGenerationTabPage";
@@ -22,15 +21,13 @@ export function GenerationPluginPage({
   }
   const format = tab.snapshot.formats[0];
   if (!format) throw new Error("The accepted generation has no format");
-  const frontend = capabilities.forProvider({ workerGroupId: binding.workerGroupId })
-    .frontendModule(GENERATION_TARGET_KINDS[format]);
-  if (frontend.descriptor.pluginId !== binding.pluginId) {
+  const frontend = capabilities.providerModule(binding.workerGroupId);
+  if (frontend === null || frontend.descriptor.formatId !== format
+    || frontend.descriptor.pluginId !== binding.pluginId) {
     throw new Error("The generation producer does not match its compiled frontend");
   }
-  const Render = frontend.pluginContributions?.generate?.render;
-  if (!Render) throw new Error("The generation producer has no Generate page");
-  const LoadingContent = frontend.pluginContributions?.generate?.renderLoading;
-  if (!LoadingContent) throw new Error("The generation producer has no loading renderer");
-  return <Render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight}
-    LoadingContent={LoadingContent} />;
+  const generate = frontend.pluginContributions.generate;
+  if (!generate) throw new Error("The generation producer has no Generate contribution");
+  return <generate.render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight}
+    LoadingContent={generate.renderLoading} />;
 }

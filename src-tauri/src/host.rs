@@ -7,7 +7,7 @@ use crate::{
 use prisena_core::remote_discovery::S3DiscoveryClient;
 use prisena_core::workspace_root::RemoteRootFacts;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,7 +90,7 @@ pub(crate) struct RemoteWorkspaceBinding {
     pub(crate) display_name: String,
     pub(crate) display_path: String,
     pub(crate) client: Arc<S3DiscoveryClient>,
-    pub(crate) allowed_formats: BTreeSet<String>,
+    pub(crate) recognition: prisena_core::workspace_root::RemoteRecognition,
 }
 
 impl SelectedHostState {
@@ -288,7 +288,7 @@ impl SelectedHostState {
             display_name,
             display_path,
             client,
-            allowed_formats,
+            recognition,
         } = binding;
         let mut windows = self
             .inner
@@ -323,7 +323,7 @@ impl SelectedHostState {
                     display_name,
                     display_path,
                     client,
-                    allowed_formats,
+                    recognition,
                 )
                 .map_err(command_error)?;
             windows
@@ -349,7 +349,7 @@ impl SelectedHostState {
                 display_name,
                 display_path,
                 client,
-                allowed_formats,
+                recognition,
             )
             .map_err(command_error)
         {
@@ -539,7 +539,13 @@ struct FormatJobResultResponse {
     /// Verified by core against the Host Job's frozen producer/epoch mapping.
     /// Private evidence keeps this worker-local identity; IPC Job IDs do not.
     worker_job_id: String,
-    private_payload_json: String,
+    /// A JSON private result, validated as JSON text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private_payload_json: Option<String>,
+    /// The exact length of a binary private result (a tabular frame), whose
+    /// bytes `fetch_format_job_result_payload` returns without JSON encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    private_payload_bytes: Option<u64>,
     publishes_session: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     query_run: Option<prisena_format_plugin_host::contract::QueryRunEnvelopeV1>,
@@ -571,6 +577,18 @@ struct FormatJobAckResponse {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FormatJobIdRequest {
     job_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FormatJobResultRequest {
+    job_id: String,
+    /// The caller decodes this result as a binary tabular frame (a Query Run
+    /// or a Data Preview window) and reads its bytes through
+    /// `fetch_format_job_result_payload`; the envelope then omits the JSON
+    /// text and states the byte length instead.
+    #[serde(default)]
+    binary_payload: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1034,7 +1052,7 @@ async fn cancel_format_job<R: Runtime>(
 async fn fetch_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    request: FormatJobIdRequest,
+    request: FormatJobResultRequest,
 ) -> Result<Option<FormatJobResultResponse>, String> {
     let workbench = state.workbench(window.label())?;
     let diagnostic_started = crate::plugin_performance::started();
@@ -1056,16 +1074,22 @@ async fn fetch_format_job_result<R: Runtime>(
             }
         };
         let publishes_session = result.reference.published_session.is_some();
-        let private_payload_json = String::from_utf8(result.private_result)
-            .ok()
-            .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
-            .ok_or_else(|| {
-                let _ = workbench.discard_result(&request.job_id, result.reference);
-                "formatPluginPrivateResponseInvalid".to_owned()
-            })?;
+        let (private_payload_json, private_payload_bytes) = if request.binary_payload {
+            (None, Some(result.private_result.len() as u64))
+        } else {
+            let json = String::from_utf8(result.private_result)
+                .ok()
+                .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
+                .ok_or_else(|| {
+                    let _ = workbench.discard_result(&request.job_id, result.reference);
+                    "formatPluginPrivateResponseInvalid".to_owned()
+                })?;
+            (Some(json), None)
+        };
         Ok(Some(FormatJobResultResponse {
             worker_job_id,
             private_payload_json,
+            private_payload_bytes,
             publishes_session,
             query_run: result.query_run,
             generation_result: result.generation_result,
@@ -1077,9 +1101,14 @@ async fn fetch_format_job_result<R: Runtime>(
         .as_ref()
         .ok()
         .and_then(|value: &Option<FormatJobResultResponse>| {
-            value
-                .as_ref()
-                .map(|response| response.private_payload_json.len() as u64)
+            value.as_ref().map(|response| {
+                response.private_payload_bytes.unwrap_or_else(|| {
+                    response
+                        .private_payload_json
+                        .as_ref()
+                        .map_or(0, |json| json.len() as u64)
+                })
+            })
         });
     crate::plugin_performance::observe(
         diagnostic_started,
@@ -1090,6 +1119,29 @@ async fn fetch_format_job_result<R: Runtime>(
         if result.is_ok() { "observed" } else { "failed" },
     );
     result
+}
+
+/// The raw bytes of one fetched private result, for binary tabular frames
+/// (`[u32 BE header length][JSON header][Arrow IPC stream]`). The WebView
+/// receives them as an `ArrayBuffer`, never as JSON text. Open and metadata
+/// results keep the JSON command.
+#[tauri::command]
+async fn fetch_format_job_result_payload<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, SelectedHostState>,
+    request: FormatJobIdRequest,
+) -> Result<tauri::ipc::Response, String> {
+    let workbench = state.workbench(window.label())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        workbench
+            .fetch_result(&request.job_id)
+            .map_err(command_error)?
+            .map(|result| result.private_result)
+            .ok_or_else(|| "formatPluginResultUnavailable".to_owned())
+    })
+    .await
+    .map_err(|_| "formatPluginFetchFailed".to_owned())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -1541,12 +1593,11 @@ struct LocalOpenSourceCommandRequest {
 enum LocalSourceSelectionKind {
     StandaloneFile,
     TableRoot,
-    TableRootWithMetadata,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-enum NewParquetOperationKind {
+enum NewPluginOperationKind {
     Open,
     Generate,
 }
@@ -1560,22 +1611,25 @@ struct NewPluginOperationSelection {
     operation_key: String,
 }
 
-/// Resolve the current default once, before any picker, startup or queue wait.
-/// The frontend retains this immutable request choice and all later source /
-/// Job commands independently validate its qualified provider. This conveys
-/// no source authority and never launches a process.
+/// Resolve the plugin for new independent work on `format_id` once, before any
+/// picker, startup or queue wait: its only described plugin, otherwise the
+/// Settings default. The frontend retains this immutable request choice and
+/// all later source / Job commands independently validate its qualified
+/// provider. This conveys no source authority and never launches a process.
 #[tauri::command]
-async fn resolve_new_parquet_operation(
+async fn resolve_new_plugin_operation(
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    kind: NewParquetOperationKind,
+    format_id: String,
+    kind: NewPluginOperationKind,
 ) -> Result<NewPluginOperationSelection, String> {
-    let plugin_id = registry.default_parquet_plugin().await?;
+    let settings_default = registry.plugin_default(&format_id).await?;
+    let plugin_id = format_plugins.default_plugin(&format_id, settings_default.as_deref())?;
     let function_id = match kind {
-        NewParquetOperationKind::Open => "parquet.open",
-        NewParquetOperationKind::Generate => "parquet.generate",
+        NewPluginOperationKind::Open => format!("{format_id}.open"),
+        NewPluginOperationKind::Generate => format!("{format_id}.generate"),
     };
-    let selected = format_plugins.select_plugin_function(&plugin_id, function_id)?;
+    let selected = format_plugins.select_plugin_function(&plugin_id, &function_id)?;
     Ok(NewPluginOperationSelection {
         plugin_id,
         worker_group_id: selected.worker_group_id().into(),
@@ -1709,27 +1763,6 @@ fn accept_picked_path(
             LocalSourceSelection::TableRoot(&canonical),
             LocalSourceSelectionKind::TableRoot,
             None,
-        )
-    } else if format_id == "iceberg" {
-        // A metadata file names its table root two levels up
-        // (`<table>/metadata/<version>.metadata.json`); the Worker validates
-        // the layout when it opens the table.
-        let root = parent
-            .parent()
-            .filter(|_| parent.file_name().is_some_and(|name| name == "metadata"))
-            .unwrap_or(parent);
-        let relative = canonical
-            .strip_prefix(root)
-            .map_err(|_| "openPickerUnavailable".to_owned())?
-            .to_string_lossy()
-            .into_owned();
-        (
-            LocalSourceSelection::TableRootWithMetadata {
-                root,
-                metadata: &canonical,
-            },
-            LocalSourceSelectionKind::TableRootWithMetadata,
-            Some(relative),
         )
     } else {
         (
@@ -2112,13 +2145,13 @@ fn build_workbench_window<R: Runtime>(
     Ok(window)
 }
 
-fn file_menu_items(parquet_open_selected: bool) -> Vec<(&'static str, &'static str, &'static str)> {
+fn file_menu_items(opens_files: bool) -> Vec<(&'static str, &'static str, &'static str)> {
     let mut items = vec![(
         NEW_WINDOW_MENU_ID,
         native_shell_copy::NEW_WINDOW,
         "CmdOrCtrl+Shift+N",
     )];
-    if parquet_open_selected {
+    if opens_files {
         items.push((
             OPEN_FILE_MENU_ID,
             native_shell_copy::OPEN_FILE,
@@ -2141,9 +2174,9 @@ fn file_menu_items(parquet_open_selected: bool) -> Vec<(&'static str, &'static s
 }
 
 fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let parquet_open_selected = app
+    let opens_files = app
         .state::<format_plugin_runtime::FormatPluginRuntime>()
-        .is_function_selected("parquet.open");
+        .opens_file_targets();
     let menu = Menu::default(app)?;
     let file = menu.items()?.into_iter().find_map(|item| match item {
         MenuItemKind::Submenu(menu)
@@ -2161,7 +2194,7 @@ fn application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             file
         }
     };
-    let items = file_menu_items(parquet_open_selected)
+    let items = file_menu_items(opens_files)
         .into_iter()
         .map(|(id, text, accelerator)| MenuItem::with_id(app, id, text, true, Some(accelerator)))
         .collect::<tauri::Result<Vec<_>>>()?;
@@ -2262,7 +2295,6 @@ pub fn run() {
         .invoke_handler({
             let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
                 Box::new(tauri::generate_handler![
-                    format_plugin_runtime::get_format_plugin_startup,
                     crate::plugin_performance::plugin_performance_mode,
                     crate::plugin_performance::submit_plugin_performance_snapshot,
                     format_plugin_runtime::read_format_capability_directory,
@@ -2277,6 +2309,7 @@ pub fn run() {
                     poll_format_job,
                     cancel_format_job,
                     fetch_format_job_result,
+                    fetch_format_job_result_payload,
                     acknowledge_format_job_result,
                     discard_format_job_result,
                     project_retained_format_evidence,
@@ -2284,7 +2317,7 @@ pub fn run() {
                     close_inspection_session,
                     accept_workspace_entry_source,
                     pick_local_open_source,
-                    resolve_new_parquet_operation,
+                    resolve_new_plugin_operation,
                     read_session_presentation,
                     update_session_presentation,
                     retain_session_reference,
@@ -2380,24 +2413,13 @@ mod tests {
     }
 
     #[test]
-    fn native_file_menu_tracks_the_selected_parquet_open_function() {
-        for (selected_functions, expect_open_file) in [
-            (vec!["parquet.open", "paimon.open"], true),
-            (vec!["paimon.open"], false),
-            (vec![], false),
-        ] {
-            let runtime = format_plugin_runtime::FormatPluginRuntime::with_test_selected_functions(
-                &selected_functions,
-            );
-            let ids = file_menu_items(runtime.is_function_selected("parquet.open"))
+    fn native_file_menu_offers_open_file_only_for_a_file_target() {
+        for opens_files in [true, false] {
+            let ids = file_menu_items(opens_files)
                 .into_iter()
                 .map(|(id, _, _)| id)
                 .collect::<Vec<_>>();
-            assert_eq!(
-                ids.contains(&OPEN_FILE_MENU_ID),
-                expect_open_file,
-                "selected functions: {selected_functions:?}"
-            );
+            assert_eq!(ids.contains(&OPEN_FILE_MENU_ID), opens_files);
             for id in [
                 NEW_WINDOW_MENU_ID,
                 OPEN_FOLDER_MENU_ID,
@@ -2448,7 +2470,8 @@ mod tests {
     fn fetched_open_result_exposes_no_private_worker_session_identity() {
         let response = FormatJobResultResponse {
             worker_job_id: "worker-job-1".into(),
-            private_payload_json: "{}".into(),
+            private_payload_json: Some("{}".into()),
+            private_payload_bytes: None,
             publishes_session: true,
             query_run: None,
             generation_result: None,
@@ -2457,8 +2480,92 @@ mod tests {
         assert_eq!(value["workerJobId"], "worker-job-1");
         assert_eq!(value["privatePayloadJson"], "{}");
         assert_eq!(value["publishesSession"], true);
+        assert!(value.get("privatePayloadBytes").is_none());
         assert!(value.get("publishedSessionId").is_none());
         assert!(value.get("sessionId").is_none());
+    }
+
+    #[test]
+    fn a_binary_result_envelope_states_its_length_instead_of_json_text() {
+        let request: FormatJobResultRequest = serde_json::from_value(serde_json::json!({
+            "jobId": "job-1", "binaryPayload": true
+        }))
+        .unwrap();
+        assert!(request.binary_payload);
+        let json: FormatJobResultRequest =
+            serde_json::from_value(serde_json::json!({ "jobId": "job-1" })).unwrap();
+        assert!(!json.binary_payload);
+        assert!(
+            serde_json::from_value::<FormatJobResultRequest>(serde_json::json!({
+                "jobId": "job-1", "binaryPayload": true, "encoding": "arrow"
+            }))
+            .is_err()
+        );
+        let value = serde_json::to_value(FormatJobResultResponse {
+            worker_job_id: "worker-job-1".into(),
+            private_payload_json: None,
+            private_payload_bytes: Some(4_096),
+            publishes_session: false,
+            query_run: None,
+            generation_result: None,
+        })
+        .unwrap();
+        assert_eq!(value["privatePayloadBytes"], 4_096);
+        assert!(value.get("privatePayloadJson").is_none());
+    }
+
+    #[test]
+    fn result_commands_answer_an_unknown_job_through_their_ipc_shapes() {
+        use tauri::ipc::{CallbackFn, InvokeBody, InvokeHandler};
+        use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
+        use tauri::webview::InvokeRequest;
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let commands: Box<InvokeHandler<MockRuntime>> = Box::new(tauri::generate_handler![
+            fetch_format_job_result,
+            fetch_format_job_result_payload
+        ]);
+        let app = mock_builder()
+            .manage(SelectedHostState::default())
+            .invoke_handler(commands)
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let request = |command: &str, body: serde_json::Value| InvokeRequest {
+            cmd: command.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.into(),
+        };
+        let envelope = get_ipc_response(
+            &webview,
+            request(
+                "fetch_format_job_result",
+                serde_json::json!({ "request": { "jobId": "job-absent", "binaryPayload": true } }),
+            ),
+        )
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+        assert!(envelope.is_null());
+        let payload = get_ipc_response(
+            &webview,
+            request(
+                "fetch_format_job_result_payload",
+                serde_json::json!({ "request": { "jobId": "job-absent" } }),
+            ),
+        )
+        .unwrap_err();
+        assert!(
+            payload
+                .to_string()
+                .contains("formatPluginResultUnavailable")
+        );
     }
 
     #[test]
@@ -2555,8 +2662,8 @@ mod tests {
     async fn async_command_registers_worker_and_applies_policy_without_nested_runtime() {
         let (worker, runtime) = tokio::task::spawn_blocking(|| {
             use prisena_format_plugin_host::contract::{
-                ArtifactIdentity, PlatformIdentity, Sha256Digest,
-                lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
+                PlatformIdentity, lifecycle_test_operation_catalog_v1,
+                managed_operation_protocol_policy_v1,
             };
             use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig};
             use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
@@ -2565,10 +2672,6 @@ mod tests {
                 operating_system: std::env::consts::OS.into(),
                 architecture: std::env::consts::ARCH.into(),
             });
-            let artifact = ArtifactIdentity {
-                manifest_sha256: Sha256Digest("a".repeat(64)),
-                content_sha256: Sha256Digest("b".repeat(64)),
-            };
             let (host_control, worker_control) = UnixStream::pair().unwrap();
             let (host_bulk, worker_bulk) = UnixStream::pair().unwrap();
             let runtime = GrpcWorkerRuntime::new(
@@ -2577,7 +2680,6 @@ mod tests {
                 GrpcWorkerRuntimeConfig {
                     operation_contract: catalog.operation_contract.clone(),
                     operation_catalog: catalog.clone(),
-                    artifact: artifact.clone(),
                     worker_group_id: "test.parquet.worker".into(),
                     launch_nonce: "c".repeat(64),
                     process_epoch: "epoch-1".into(),
@@ -2597,7 +2699,6 @@ mod tests {
                         .map(|operation| operation.function_id.clone())
                         .collect(),
                     operation_catalog: catalog,
-                    artifact,
                     launch_nonce: "c".repeat(64),
                     process_epoch: "epoch-1".into(),
                     connection_epoch: 1,

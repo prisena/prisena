@@ -3,12 +3,6 @@
   "namespace": "structure",
   "meaning": "Revision-retained material identity; activity and readability are separate",
   "colorOwner": null,
-  "drawnFor": [
-    "paimon.DataFileIdentity",
-    "iceberg.FileIdentity",
-    "delta.ActiveFile",
-    "hudi.ActiveBaseFile"
-  ],
   "renditions": {
     "standard": {
       "kind": "authored",

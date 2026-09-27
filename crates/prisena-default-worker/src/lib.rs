@@ -1,139 +1,77 @@
-//! Prisena's first-party Format Worker crate.
+//! Prisena's one first-party Format Worker binary.
 //!
-//! Each staged Worker package compiles this crate with its own selection: one
-//! package per selected complete Parquet plugin, named by `PRISENA_PLUGIN_ID`,
-//! plus the aggregate development-format Worker. The public surface is
-//! deliberately one native-process entry point. Format adapters, their private
-//! schemas and their leaf-crate composition stay behind the common Worker
-//! runtime.
+//! Every plugin a build configuration selects is compiled into this binary
+//! through its `plugin-<id>` Cargo feature (ADR-0155); the generated
+//! `plugin_factories.generated.rs` lists them with their manifest facts.
+//! `--describe` prints every compiled plugin for the Host; `--plugin <id>`
+//! serves exactly one of them in its own process over the three Unix streams
+//! the Host passes. Format adapters, their private schemas and their
+//! leaf-crate composition stay behind the common Worker runtime.
 
 mod adapter;
 mod catalog;
+// Format-neutral support for plugins that publish an Inspection Document; a
+// build without such a plugin leaves it unused.
+#[allow(dead_code)]
+mod document_support;
+mod plugin;
+// Format-neutral adapter glue; a build that compiles no plugin (the
+// lifecycle-only workspace default) leaves most of it unused.
+#[allow(dead_code)]
+mod plugin_support;
 mod process;
-// A package whose selected adapters run no Query, such as the Open-only
-// Parquet plugin, compiles this module unused.
-#[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
+// The runtime's Query service: it executes every plugin's engine-backed
+// operation from the plugin's `table_provider`.
 mod query_engine;
-#[cfg(any(
-    feature = "format-parquet",
-    feature = "format-csv",
-    feature = "format-avro",
-    feature = "format-orc",
-    feature = "format-paimon",
-    feature = "format-iceberg",
-    feature = "format-delta",
-    feature = "format-hudi"
-))]
-// A local-only non-shipping Parquet plugin package compiles this shared
-// remote glue without calling it.
-#[cfg_attr(prisena_plugin_selected, allow(dead_code))]
-mod remote_store;
-#[cfg(any(
-    feature = "format-parquet",
-    feature = "format-csv",
-    feature = "format-avro",
-    feature = "format-orc",
-    feature = "format-paimon",
-    feature = "format-iceberg",
-    feature = "format-delta",
-    feature = "format-hudi"
-))]
+mod tabular_frame;
+// Plugin adapters reserve Session retention through it; a build that compiles
+// no plugin (the lifecycle-only workspace default) leaves most of it unused.
+#[allow(dead_code)]
 mod session_admission;
 
-#[cfg(feature = "format-avro")]
-mod avro_adapter;
-#[cfg(feature = "format-avro")]
-mod avro_source;
-#[cfg(feature = "format-csv")]
-mod csv_adapter;
-#[cfg(feature = "format-csv")]
-mod csv_source;
-#[cfg(feature = "format-delta")]
-mod delta_adapter;
-#[cfg(feature = "format-delta")]
-mod delta_source;
-#[cfg(feature = "format-hudi")]
-mod hudi_adapter;
-#[cfg(feature = "format-hudi")]
-mod hudi_local;
-#[cfg(feature = "format-hudi")]
-mod hudi_source;
-#[cfg(feature = "format-iceberg")]
-mod iceberg_adapter;
-#[cfg(feature = "format-iceberg")]
-mod iceberg_source;
-#[cfg(feature = "format-orc")]
-mod orc_adapter;
-#[cfg(feature = "format-orc")]
-mod orc_source;
-#[cfg(feature = "format-paimon")]
-mod paimon_adapter;
-#[cfg(feature = "format-paimon")]
-mod paimon_source;
+// Support shared by the Parquet plugins' adapters, compiled once for all of
+// them behind their common `format-parquet` feature.
 #[cfg(feature = "format-parquet")]
+#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
 mod parquet_plugin_support;
 #[cfg(feature = "format-parquet")]
-#[cfg_attr(prisena_plugin_selected, allow(dead_code))]
+#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
 mod parquet_source;
 #[cfg(feature = "format-parquet")]
+#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
+mod remote_store;
+
 #[path = "plugin_factories.generated.rs"]
 mod plugin_factories;
 
 #[cfg(feature = "lifecycle-test-adapter")]
 mod test_adapter;
 
+// End-to-end tests of every compiled plugin through the Host API; each test
+// is gated on the plugin it drives.
+#[cfg(all(test, feature = "query"))]
+mod host_query_tests;
+
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use adapter::{WorkerAssembly, assemble_worker};
-use catalog::{CatalogError, CatalogErrorCode, CatalogMode, CompiledFormatSet};
+use catalog::{CatalogError, CatalogErrorCode};
+use plugin::CompiledPlugin;
 use prisena_format_plugin_contract::{
-    PlatformIdentity, WORKER_PACKAGE_DECLARATION_SCHEMA_V1, WorkerPackageDeclarationV1,
-    grpc::valid_wire_id, managed_function_catalog_sha256, managed_startup_contract_identity_v1,
+    BUILD_ID, PlatformIdentity, WORKER_PROTOCOL_VERSION, WorkerDescriptionV1,
+    WorkerPluginDescriptionV1, grpc::valid_wire_id,
 };
-#[cfg(any(
-    feature = "format-parquet",
-    feature = "format-csv",
-    feature = "format-avro",
-    feature = "format-orc",
-    feature = "format-paimon",
-    feature = "format-iceberg",
-    feature = "format-delta",
-    feature = "format-hudi"
-))]
 use session_admission::SessionAdmission;
-
-#[cfg(feature = "format-avro")]
-use avro_adapter::AvroAdapter;
-#[cfg(feature = "format-csv")]
-use csv_adapter::CsvAdapter;
-#[cfg(feature = "format-delta")]
-use delta_adapter::DeltaAdapter;
-#[cfg(feature = "format-hudi")]
-use hudi_adapter::HudiAdapter;
-#[cfg(feature = "format-iceberg")]
-use iceberg_adapter::IcebergAdapter;
-#[cfg(feature = "format-orc")]
-use orc_adapter::OrcAdapter;
-#[cfg(feature = "format-paimon")]
-use paimon_adapter::PaimonAdapter;
-
-#[cfg(all(prisena_plugin_selected, not(feature = "format-parquet")))]
-compile_error!("A selected Parquet plugin requires its format-parquet implementation");
-
-fn compiled_plugin_id() -> Option<&'static str> {
-    option_env!("PRISENA_COMPILED_PLUGIN_ID")
-}
-
-fn compiled_worker_id() -> Result<&'static str, NativeWorkerError> {
-    #[cfg(feature = "format-parquet")]
-    if let Some(plugin_id) = compiled_plugin_id() {
-        return plugin_factories::provider(plugin_id)
-            .ok_or_else(|| NativeWorkerError::new("unknownCompiledPlugin", plugin_id));
-    }
-    Ok(catalog::DEFAULT_WORKER_ID)
-}
 #[cfg(feature = "lifecycle-test-adapter")]
 use test_adapter::LifecycleTestAdapter;
+
+/// The plugin identity of the non-shipping lifecycle adapter that a default
+/// (featureless) workspace build compiles. The Host refuses it because its
+/// provider is not the one derived from its identity.
+pub const LIFECYCLE_TEST_PLUGIN_ID: &str = "lifecycle-test";
+
+const USAGE: &str = "usage: prisena-default-worker --describe | --plugin <id> --startup-fd <fd> --operation-control-fd <fd> --operation-data-fd <fd> --connection-epoch <n>";
 
 /// A bounded, path-free failure safe to write to the Worker's closed stderr.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -178,147 +116,185 @@ impl From<CatalogError> for NativeWorkerError {
     }
 }
 
-/// Run the exact native Worker process compiled into this executable.
-///
-/// Invalid feature combinations and incomplete production closures fail before
-/// the startup channel is opened or a Hello can be emitted.
-pub fn run_native_default_worker() -> Result<(), NativeWorkerError> {
-    let platform = native_platform();
-    let assembly = assemble_compiled_worker(&platform)?;
-    process::run(assembly, &platform)
+/// One plugin this binary can serve.
+#[derive(Clone, Copy)]
+enum ServedPlugin {
+    Declared(&'static CompiledPlugin),
+    /// The non-shipping lifecycle adapter, compiled only without any plugin.
+    #[cfg(feature = "lifecycle-test-adapter")]
+    LifecycleTest,
 }
 
-/// The exact package declaration of this compiled executable (ADR-0144). The
-/// Application Build Plan renders the package manifest and fixed inventory from
-/// it and then proves the staged bytes through real startup admission; nothing
-/// printed here grants runtime authority.
-pub fn package_declaration() -> Result<WorkerPackageDeclarationV1, NativeWorkerError> {
+impl ServedPlugin {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Declared(plugin) => plugin.manifest.id,
+            #[cfg(feature = "lifecycle-test-adapter")]
+            Self::LifecycleTest => LIFECYCLE_TEST_PLUGIN_ID,
+        }
+    }
+
+    fn provider_id(self) -> String {
+        match self {
+            Self::Declared(plugin) => plugin.manifest.provider_id(),
+            #[cfg(feature = "lifecycle-test-adapter")]
+            Self::LifecycleTest => catalog::DEFAULT_WORKER_ID.into(),
+        }
+    }
+
+    /// Assemble exactly this plugin's adapter and validate its catalog.
+    fn assemble(self, platform: &PlatformIdentity) -> Result<WorkerAssembly, NativeWorkerError> {
+        match self {
+            Self::Declared(plugin) => {
+                let adapter = (plugin.create)(Arc::new(SessionAdmission::default()));
+                assemble_worker(platform, adapter, Some(&plugin.manifest)).map_err(Into::into)
+            }
+            #[cfg(feature = "lifecycle-test-adapter")]
+            Self::LifecycleTest => {
+                assemble_worker(platform, Arc::new(LifecycleTestAdapter::default()), None)
+                    .map_err(Into::into)
+            }
+        }
+    }
+
+    fn describe(
+        self,
+        platform: &PlatformIdentity,
+    ) -> Result<WorkerPluginDescriptionV1, NativeWorkerError> {
+        let assembly = self.assemble(platform)?;
+        let catalog = assembly.catalog();
+        let (target_kind, target_shape, recognition) = match self {
+            Self::Declared(plugin) => (
+                plugin.manifest.target_kind(),
+                plugin.manifest.target_shape,
+                plugin.manifest.recognition(),
+            ),
+            #[cfg(feature = "lifecycle-test-adapter")]
+            Self::LifecycleTest => {
+                let [target] = catalog
+                    .operation_catalog()
+                    .inspection_target_kinds
+                    .as_slice()
+                else {
+                    return Err(NativeWorkerError::new("invalidPluginTarget", self.id()));
+                };
+                (
+                    target.clone(),
+                    prisena_format_plugin_contract::InspectionTargetShapeV1::File,
+                    prisena_format_plugin_contract::PluginRecognitionV1 {
+                        extensions: Vec::new(),
+                        magic_start_hex: None,
+                        magic_end_hex: None,
+                    },
+                )
+            }
+        };
+        Ok(WorkerPluginDescriptionV1 {
+            id: self.id().into(),
+            format_id: catalog.format_id().into(),
+            provider_id: self.provider_id(),
+            target_kind,
+            target_shape,
+            recognition,
+            functions: catalog.function_ids().to_vec(),
+            operation_catalog: catalog.operation_catalog().clone(),
+        })
+    }
+}
+
+/// Every plugin this binary can serve, in identity order.
+fn compiled_plugins() -> Vec<ServedPlugin> {
+    #[allow(unused_mut)]
+    let mut plugins = plugin_factories::COMPILED
+        .iter()
+        .map(ServedPlugin::Declared)
+        .collect::<Vec<_>>();
+    #[cfg(feature = "lifecycle-test-adapter")]
+    if plugins.is_empty() {
+        plugins.push(ServedPlugin::LifecycleTest);
+    }
+    plugins
+}
+
+/// The process entry point. Returns the exit status.
+pub fn run(arguments: Vec<OsString>) -> i32 {
+    let first = arguments.first().and_then(|argument| argument.to_str());
+    match (first, arguments.len()) {
+        (Some("--describe"), 1) => match describe_json() {
+            Ok(json) => {
+                println!("{json}");
+                0
+            }
+            Err(error) => {
+                eprintln!("prisena default worker: {error}");
+                1
+            }
+        },
+        (Some("--plugin"), length) if length >= 2 => {
+            let result = arguments[1]
+                .to_str()
+                .ok_or_else(|| NativeWorkerError::new("invalidArguments", "plugin"))
+                .and_then(|plugin_id| run_native_plugin(plugin_id, arguments[2..].to_vec()));
+            match result {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("prisena default worker: {error}");
+                    1
+                }
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    }
+}
+
+/// Describe every compiled plugin: its identity, format, provider, target,
+/// recognition, public Functions and exact operation catalog, plus this
+/// binary's build identity. The Host runs this once at application start;
+/// nothing here grants runtime authority by itself.
+pub fn describe_worker() -> Result<WorkerDescriptionV1, NativeWorkerError> {
     let platform = native_platform();
-    let assembly = assemble_compiled_worker(&platform)?;
-    let catalog = assembly.catalog();
-    Ok(WorkerPackageDeclarationV1 {
-        schema_version: WORKER_PACKAGE_DECLARATION_SCHEMA_V1.into(),
-        startup_contract: managed_startup_contract_identity_v1(&platform),
-        function_catalog_sha256: managed_function_catalog_sha256(),
-        platform,
-        worker_group_id: compiled_worker_id()?.into(),
-        format_ids: catalog.format_ids().to_vec(),
-        provided_function_ids: catalog.function_ids().to_vec(),
-        compiled_private_roles: catalog.compiled_private_roles().to_vec(),
-        build_groups: catalog.build_groups().to_vec(),
-        operation_catalog: catalog.operation_catalog().clone(),
+    let plugins = compiled_plugins();
+    if plugins.is_empty() {
+        return Err(NativeWorkerError::new("noCompiledPlugin", "plugins"));
+    }
+    Ok(WorkerDescriptionV1 {
+        build_id: BUILD_ID.into(),
+        protocol_version: WORKER_PROTOCOL_VERSION.into(),
+        plugins: plugins
+            .into_iter()
+            .map(|plugin| plugin.describe(&platform))
+            .collect::<Result<Vec<_>, _>>()?,
     })
 }
 
-/// Print the package declaration as one pretty JSON document and report
-/// whether the process should exit successfully. Only the build orchestrator
-/// asks for it, before any inherited stream or Job exists.
-pub fn print_package_declaration() -> i32 {
-    match package_declaration().and_then(|declaration| {
-        serde_json::to_string_pretty(&declaration).map_err(|_| NativeWorkerError {
-            code: "packageDeclarationUnserializable",
-            subject: "package-declaration".into(),
-        })
-    }) {
-        Ok(json) => {
-            println!("{json}");
-            0
-        }
-        Err(error) => {
-            eprintln!("prisena default worker: {error}");
-            1
-        }
-    }
+fn describe_json() -> Result<String, NativeWorkerError> {
+    let description = describe_worker()?;
+    serde_json::to_string_pretty(&description)
+        .map_err(|_| NativeWorkerError::new("descriptionUnserializable", "description"))
 }
 
-fn assemble_compiled_worker(
-    platform: &PlatformIdentity,
-) -> Result<WorkerAssembly, NativeWorkerError> {
-    let compiled = CompiledFormatSet::current();
-    if compiled_plugin_id().is_some()
-        && (compiled.formats().collect::<Vec<_>>() != [catalog::FormatId::Parquet]
-            || compiled.has_lifecycle_test_adapter())
-    {
-        return Err(NativeWorkerError::new(
-            "invalidCompiledPluginTopology",
-            "plugin",
-        ));
-    }
-    #[cfg(feature = "format-parquet")]
-    let compiled = {
-        let mut compiled = compiled;
-        compiled.select_plugin_functions(
-            catalog::FormatId::Parquet,
-            plugin_factories::functions(compiled_plugin_id().unwrap_or("parquet")).ok_or_else(
-                || CatalogError {
-                    code: CatalogErrorCode::InvalidFeatureTopology,
-                    subject: "parquet-plugin-functions".into(),
-                },
-            )?,
-        );
-        compiled
-    };
-    if compiled.has_lifecycle_test_adapter() && compiled.formats().len() == 0 {
-        #[cfg(feature = "lifecycle-test-adapter")]
-        {
-            return assemble_worker(
-                platform,
-                CatalogMode::LifecycleTest,
-                &compiled,
-                vec![Arc::new(LifecycleTestAdapter::default())],
-            )
-            .map_err(Into::into);
-        }
-        #[cfg(not(feature = "lifecycle-test-adapter"))]
-        unreachable!("the feature probe and compiled module must agree");
-    }
-    if compiled.is_valid_production_set() {
-        #[cfg(any(
-            feature = "format-parquet",
-            feature = "format-csv",
-            feature = "format-avro",
-            feature = "format-orc",
-            feature = "format-paimon",
-            feature = "format-iceberg",
-            feature = "format-delta",
-            feature = "format-hudi"
-        ))]
-        let admission = Arc::new(SessionAdmission::default());
-        let adapters: Vec<Arc<dyn adapter::DefaultFormatAdapter>> = vec![
-            #[cfg(feature = "format-avro")]
-            Arc::new(AvroAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-csv")]
-            Arc::new(CsvAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-delta")]
-            Arc::new(DeltaAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-hudi")]
-            Arc::new(HudiAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-parquet")]
-            plugin_factories::create(
-                compiled_plugin_id().unwrap_or("parquet"),
-                Arc::clone(&admission),
-            )
-            .ok_or_else(|| CatalogError {
-                code: CatalogErrorCode::InvalidFeatureTopology,
-                subject: "parquet-plugin".into(),
-            })?,
-            #[cfg(feature = "format-orc")]
-            Arc::new(OrcAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-paimon")]
-            Arc::new(PaimonAdapter::new(Arc::clone(&admission))),
-            #[cfg(feature = "format-iceberg")]
-            Arc::new(IcebergAdapter::new(Arc::clone(&admission))),
-        ];
-        // Each selected public format contributes one adapter. The catalog
-        // validates the exact Query/Generate closure before Hello.
-        return assemble_worker(platform, CatalogMode::Production, &compiled, adapters)
-            .map_err(Into::into);
-    }
-    Err(CatalogError {
-        code: CatalogErrorCode::InvalidFeatureTopology,
-        subject: "compiled-features".into(),
-    }
-    .into())
+/// Serve one compiled plugin in this process. An incomplete or inconsistent
+/// adapter fails before the startup channel is opened or a Hello is emitted.
+pub fn run_native_plugin(
+    plugin_id: &str,
+    descriptor_arguments: Vec<OsString>,
+) -> Result<(), NativeWorkerError> {
+    let platform = native_platform();
+    let plugin = compiled_plugins()
+        .into_iter()
+        .find(|plugin| plugin.id() == plugin_id)
+        .ok_or_else(|| NativeWorkerError::new("unknownPlugin", plugin_id))?;
+    let assembly = plugin.assemble(&platform)?;
+    process::run(
+        assembly,
+        &platform,
+        plugin.id(),
+        &plugin.provider_id(),
+        descriptor_arguments,
+    )
 }
 
 fn native_platform() -> PlatformIdentity {
@@ -330,14 +306,10 @@ fn native_platform() -> PlatformIdentity {
 
 fn catalog_error_code(code: CatalogErrorCode) -> &'static str {
     match code {
-        CatalogErrorCode::InvalidFeatureTopology => "invalidFeatureTopology",
         CatalogErrorCode::CatalogLimitExceeded => "catalogLimitExceeded",
         CatalogErrorCode::InvalidIdentifier => "invalidIdentifier",
         CatalogErrorCode::InvalidDigest => "invalidDigest",
-        CatalogErrorCode::EmptyCatalog => "emptyCatalog",
         CatalogErrorCode::EmptyAdapter => "emptyAdapter",
-        CatalogErrorCode::DuplicateAdapter => "duplicateAdapter",
-        CatalogErrorCode::DuplicateFormatOwner => "duplicateFormatOwner",
         CatalogErrorCode::DuplicateInspectionOwner => "duplicateInspectionOwner",
         CatalogErrorCode::DuplicateFunction => "duplicateFunction",
         CatalogErrorCode::DuplicateOperation => "duplicateOperation",
@@ -351,89 +323,70 @@ fn catalog_error_code(code: CatalogErrorCode) -> &'static str {
         CatalogErrorCode::ProfileDigestMismatch => "profileDigestMismatch",
         CatalogErrorCode::TargetKindMismatch => "targetKindMismatch",
         CatalogErrorCode::InvalidOperationCatalog => "invalidOperationCatalog",
-        CatalogErrorCode::IncompleteProductionClosure => "incompleteProductionClosure",
+        CatalogErrorCode::ManifestMismatch => "manifestMismatch",
     }
 }
 
-#[cfg(all(test, feature = "all-formats", not(feature = "lifecycle-test-adapter")))]
-mod production_tests {
+#[cfg(all(test, not(feature = "lifecycle-test-adapter")))]
+mod compiled_plugin_tests {
     use super::*;
 
     #[test]
-    fn all_inspection_formats_assemble_a_production_catalog() {
-        let assembly = assemble_compiled_worker(&native_platform()).unwrap();
+    fn description_lists_every_compiled_plugin_with_its_manifest_facts() {
+        let description = describe_worker().unwrap();
+        assert_eq!(description.build_id, BUILD_ID);
+        assert_eq!(description.protocol_version, WORKER_PROTOCOL_VERSION);
+        assert_eq!(description.plugins.len(), plugin_factories::COMPILED.len());
+        for (plugin, compiled) in description.plugins.iter().zip(plugin_factories::COMPILED) {
+            let manifest = &compiled.manifest;
+            assert_eq!(plugin.id, manifest.id);
+            assert_eq!(plugin.format_id, manifest.format_id);
+            assert_eq!(plugin.provider_id, manifest.provider_id());
+            assert_eq!(plugin.target_kind, manifest.target_kind());
+            assert_eq!(plugin.target_shape, manifest.target_shape);
+            assert_eq!(plugin.recognition, manifest.recognition());
+            assert!(plugin.functions.windows(2).all(|pair| pair[0] < pair[1]));
+            assert_eq!(
+                plugin.functions,
+                manifest
+                    .compiled_functions()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                plugin.operation_catalog.inspection_target_kinds,
+                [manifest.target_kind()]
+            );
+            assert!(
+                plugin
+                    .operation_catalog
+                    .operations
+                    .iter()
+                    .all(|operation| plugin.functions.contains(&operation.function_id))
+            );
+        }
+        let encoded = describe_json().unwrap();
         assert_eq!(
-            assembly.catalog().format_ids(),
-            [
-                "avro", "csv", "delta", "hudi", "iceberg", "orc", "paimon", "parquet"
-            ]
+            serde_json::from_str::<WorkerDescriptionV1>(&encoded).unwrap(),
+            description
         );
     }
-}
-
-#[cfg(all(
-    test,
-    feature = "format-parquet",
-    not(feature = "lifecycle-test-adapter")
-))]
-mod selected_package_tests {
-    use super::*;
 
     #[test]
-    fn package_lists_only_compiled_public_capabilities() {
-        let package = package_declaration().unwrap();
-        assert!(
-            package
-                .provided_function_ids
-                .contains(&"parquet.open".into())
+    fn only_compiled_plugins_can_be_served() {
+        assert_eq!(
+            run_native_plugin("telepathy", Vec::new())
+                .unwrap_err()
+                .code(),
+            "unknownPlugin"
         );
         assert_eq!(
-            package
-                .provided_function_ids
-                .contains(&"parquet.query".into()),
-            cfg!(feature = "query"),
+            run_native_plugin(LIFECYCLE_TEST_PLUGIN_ID, Vec::new())
+                .unwrap_err()
+                .code(),
+            "unknownPlugin"
         );
-        assert_eq!(
-            package
-                .provided_function_ids
-                .contains(&"parquet.generate".into()),
-            cfg!(feature = "generate-parquet"),
-        );
-        assert_eq!(
-            package
-                .operation_catalog
-                .operations
-                .iter()
-                .any(|operation| operation.operation_key == "parquet.generate.v1"),
-            cfg!(feature = "generate-parquet"),
-        );
-    }
-}
-
-#[cfg(all(
-    test,
-    feature = "format-delta",
-    not(feature = "lifecycle-test-adapter")
-))]
-mod delta_selection_tests {
-    use super::*;
-
-    #[test]
-    fn generated_table_can_be_selected_without_public_query() {
-        let package = package_declaration().unwrap();
-        assert_eq!(
-            package
-                .provided_function_ids
-                .contains(&"delta.generate".into()),
-            cfg!(feature = "generate-delta"),
-        );
-        assert_eq!(
-            package
-                .provided_function_ids
-                .contains(&"delta.query".into()),
-            cfg!(feature = "query"),
-        );
-        assert!(package.provided_function_ids.contains(&"delta.open".into()));
     }
 }
 
@@ -443,25 +396,54 @@ mod tests {
 
     #[test]
     fn current_default_build_assembles_only_the_nonshipping_adapter() {
-        let assembly = assemble_compiled_worker(&native_platform()).unwrap();
-        assert_eq!(assembly.catalog().format_ids(), ["parquet"]);
-        let mut expected = vec![
-            "adapter.parquet.lifecycle-test.v1".to_owned(),
-            "private-catalog.ec6c98d0f365d008c7a9687d7858921a8de7cb169bbe9da8e2aff6d21d3d92bd"
-                .to_owned(),
-        ];
-        for function in &prisena_format_plugin_contract::managed_function_catalog_v1().functions {
-            if assembly
+        let [plugin] = compiled_plugins()[..] else {
+            panic!("a featureless build compiles exactly the lifecycle adapter");
+        };
+        assert_eq!(plugin.id(), LIFECYCLE_TEST_PLUGIN_ID);
+        assert_eq!(plugin.provider_id(), catalog::DEFAULT_WORKER_ID);
+        let assembly = plugin.assemble(&native_platform()).unwrap();
+        assert_eq!(assembly.catalog().format_id(), "parquet");
+        assert!(
+            assembly
                 .catalog()
                 .function_ids()
-                .contains(&function.function_id)
-            {
-                expected.extend(function.uses.iter().cloned());
-            }
-        }
-        expected.sort();
-        expected.dedup();
-        assert_eq!(assembly.catalog().compiled_private_roles(), expected);
-        assert!(expected.contains(&"shared.query-engine".to_owned()));
+                .contains(&"parquet.query".to_owned())
+        );
+    }
+
+    #[test]
+    fn describe_output_round_trips_and_names_this_build() {
+        let description = describe_worker().unwrap();
+        assert_eq!(description.build_id, BUILD_ID);
+        assert_eq!(description.protocol_version, WORKER_PROTOCOL_VERSION);
+        let [plugin] = description.plugins.as_slice() else {
+            panic!("one lifecycle plugin");
+        };
+        assert_eq!(plugin.id, LIFECYCLE_TEST_PLUGIN_ID);
+        assert_eq!(plugin.format_id, "parquet");
+        assert_eq!(plugin.provider_id, catalog::DEFAULT_WORKER_ID);
+        assert_eq!(plugin.target_kind.as_str(), "parquetFile");
+        assert!(plugin.recognition.extensions.is_empty());
+        let encoded = describe_json().unwrap();
+        assert!(encoded.contains("\"operationCatalog\""));
+        assert_eq!(
+            serde_json::from_str::<WorkerDescriptionV1>(&encoded).unwrap(),
+            description
+        );
+    }
+
+    #[test]
+    fn arguments_select_describe_or_one_plugin() {
+        let arguments = |values: &[&str]| values.iter().map(OsString::from).collect::<Vec<_>>();
+        assert_eq!(run(arguments(&[])), 2);
+        assert_eq!(run(arguments(&["--describe", "extra"])), 2);
+        assert_eq!(run(arguments(&["--print-package-declaration"])), 2);
+        assert_eq!(run(arguments(&["--plugin"])), 2);
+        // An unknown plugin fails before any inherited descriptor is touched.
+        assert_eq!(run(arguments(&["--plugin", "telepathy"])), 1);
+        assert_eq!(
+            run_native_plugin("parquet", Vec::new()).unwrap_err().code(),
+            "unknownPlugin"
+        );
     }
 }

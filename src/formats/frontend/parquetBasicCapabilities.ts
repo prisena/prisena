@@ -3,7 +3,7 @@ import { normalizeOverview } from "../../api/decode";
 import type { ParquetMinimumOverview } from "../../types";
 import { parquetBasicFrontendModule } from "./parquetBasic";
 import { ParquetBasicOpenLoadingStatus } from "../../components/parquet-basic/ParquetBasicOpenLoadingStatus";
-import type { ParquetPluginCapabilities } from "./pluginCapabilities";
+import type { PluginCapabilities } from "./pluginCapabilities";
 
 export const PARQUET_BASIC_OPEN_RESULT_SCHEMA = "prisena-parquet-basic-open-result-v1";
 
@@ -61,4 +61,4 @@ export const parquetBasicCapabilities = Object.freeze({
       return renderCompleteFile(parquetBasicFrontendModule, input);
     },
   },
-} satisfies ParquetPluginCapabilities);
+} satisfies PluginCapabilities);

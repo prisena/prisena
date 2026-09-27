@@ -1,9 +1,9 @@
 import { errorMessage } from "../../shared/errors";
+import { hasFullParquetEvidence } from "../../shared/openEvidence";
 import { windowOffsetFor } from "../../shared/paging";
 import type { InspectionRoute } from "../../types";
 import { structureWindowRows } from "../../workbench/inspectionPaging";
 import {
-  addressedFileReference,
   addressedParquetPage,
   inspectionRouteKey,
   parquetRoutePage,
@@ -13,7 +13,6 @@ import { projectParquetPageIntrospect } from "./parquetActions";
 import {
   FormatFrontendError,
   type FormatCapabilities,
-  type FrontendScopeLease,
   type FormatSessionIOContribution,
   type ParquetScopedSessionIORuntime,
 } from "./types";
@@ -22,13 +21,11 @@ export interface ParquetSessionIO extends FormatSessionIOContribution {
   loadRowGroupPage(
     sessionId: string,
     offset: number,
-    fileReference?: string,
   ): Promise<void>;
   loadColumnChunkPage(
     sessionId: string,
     rowGroup: number,
     offset: number,
-    fileReference?: string,
     owner?: "route" | "outline",
   ): Promise<void>;
   loadParquetPagePage(
@@ -54,9 +51,8 @@ function metadataRequestKey(
   return JSON.stringify(parts.map((part) => part ?? null));
 }
 
-function parquetSubjectKey(fileReference?: string): string {
-  return fileReference === undefined ? "session" : `file:${fileReference}`;
-}
+/** The one structural subject a standalone Parquet Session owns. */
+const subjectKey = "session";
 
 function requireSelectedFormatFunction(
   formatFunctions: FormatCapabilities,
@@ -74,8 +70,7 @@ function requireSelectedFormatFunction(
 }
 
 /**
- * The one Parquet reader used by a standalone target and by table-owned
- * private Parquet children. The host supplies lifecycle and child-authority
+ * The Parquet reader of one standalone target. The host supplies lifecycle
  * checks; this adapter owns request identity, native calls and publication.
  */
 export function createParquetSessionIO(
@@ -83,54 +78,18 @@ export function createParquetSessionIO(
 ): ParquetSessionIO {
   const requireStructure = (
     sessionId: string,
-    standaloneFunctionId:
+    functionId:
       | "parquet.row-groups"
       | "parquet.column-chunks"
       | "parquet.pages",
-  ): boolean => {
-    const session = runtime.readSession(sessionId);
-    if (!session) return false;
-    if (session.overview.targetKind === "parquetFile") {
-      return requireSelectedFormatFunction(runtime.formatFunctions, standaloneFunctionId);
-    }
-    if (session.overview.targetKind === "paimonTable") {
-      return requireSelectedFormatFunction(
-        runtime.formatFunctions,
-        "paimon.child.parquet.structure",
-      );
-    }
-    if (session.overview.targetKind === "deltaTable") {
-      return requireSelectedFormatFunction(runtime.formatFunctions, "delta.child.parquet.structure");
-    }
-    if (session.overview.targetKind === "hudiTable") {
-      return requireSelectedFormatFunction(runtime.formatFunctions, "hudi.child.parquet.structure");
-    }
-    if (session.overview.targetKind === "icebergTable") {
-      return requireSelectedFormatFunction(runtime.formatFunctions, "iceberg.child.parquet.structure");
-    }
-    return true;
-  };
-
-  // Temporary adapter: a standalone request holds its producing Session/epoch
-  // until native completion; table-owned children keep their table authority.
-  const acquireStructureLease = (
-    sessionId: string,
-    fileReference: string | undefined,
-  ): FrontendScopeLease | null | undefined => {
-    const session = runtime.readSession(sessionId);
-    if (session?.overview.targetKind !== "parquetFile") return undefined;
-    return fileReference === undefined
-      ? runtime.acquireParquetSessionLease(sessionId) : null;
-  };
+  ): boolean => runtime.readSession(sessionId) !== null
+    && requireSelectedFormatFunction(runtime.formatFunctions, functionId);
 
   const loadRowGroupPage = async (
     sessionId: string,
     offset: number,
-    fileReference?: string,
   ) => {
     if (!requireStructure(sessionId, "parquet.row-groups")) return;
-    if (!await runtime.admitPrivateFileReference(sessionId, fileReference)) return;
-    const subjectKey = parquetSubjectKey(fileReference);
     const limit = structureWindowRows();
     const key = metadataRequestKey(
       "rowGroups",
@@ -139,7 +98,8 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
-    const lease = acquireStructureLease(sessionId, fileReference);
+    // A request holds its producing Session/epoch until native completion.
+    const lease = runtime.acquireParquetSessionLease(sessionId);
     if (lease === null) return;
     await runtime.metadataRequests.run(
       sessionId,
@@ -167,9 +127,8 @@ export function createParquetSessionIO(
             sessionId,
             offset,
             limit,
-            fileReference,
           );
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet({
             type: "metadata/row-groups-loaded",
             sessionId,
@@ -178,7 +137,7 @@ export function createParquetSessionIO(
             page,
           });
         } catch (error) {
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet({
             type: "metadata/row-groups-failed",
             sessionId,
@@ -190,19 +149,16 @@ export function createParquetSessionIO(
           });
         }
       },
-    ).finally(() => lease?.release());
+    ).finally(() => lease.release());
   };
 
   const loadColumnChunkPage = async (
     sessionId: string,
     rowGroup: number,
     offset: number,
-    fileReference?: string,
     owner: "route" | "outline" = "route",
   ) => {
     if (!requireStructure(sessionId, "parquet.column-chunks")) return;
-    if (!await runtime.admitPrivateFileReference(sessionId, fileReference)) return;
-    const subjectKey = parquetSubjectKey(fileReference);
     const routeOwned = owner === "route";
     const limit = structureWindowRows();
     if (
@@ -218,7 +174,7 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
-    const lease = acquireStructureLease(sessionId, fileReference);
+    const lease = runtime.acquireParquetSessionLease(sessionId);
     if (lease === null) return;
     await runtime.metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline-columns`,
@@ -272,9 +228,8 @@ export function createParquetSessionIO(
             rowGroup,
             offset,
             limit,
-            fileReference,
           );
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/column-chunks-loaded",
@@ -293,7 +248,7 @@ export function createParquetSessionIO(
                 page,
               });
         } catch (error) {
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/column-chunks-failed",
@@ -317,7 +272,7 @@ export function createParquetSessionIO(
               });
         }
       },
-    ).finally(() => lease?.release());
+    ).finally(() => lease.release());
   };
 
   const loadParquetPagePage = async (
@@ -329,9 +284,6 @@ export function createParquetSessionIO(
     owner: "route" | "outline" = "route",
   ) => {
     if (!requireStructure(sessionId, "parquet.pages")) return;
-    const fileReference = addressedFileReference(route);
-    if (!await runtime.admitPrivateFileReference(sessionId, fileReference)) return;
-    const subjectKey = parquetSubjectKey(fileReference);
     const routeOwned = owner === "route";
     const limit = structureWindowRows();
     if (
@@ -351,7 +303,7 @@ export function createParquetSessionIO(
       offset,
       limit,
     );
-    const lease = acquireStructureLease(sessionId, fileReference);
+    const lease = runtime.acquireParquetSessionLease(sessionId);
     if (lease === null) return;
     await runtime.metadataRequests.run(
       routeOwned ? sessionId : `${sessionId}:outline`,
@@ -411,9 +363,8 @@ export function createParquetSessionIO(
             column,
             offset,
             limit,
-            fileReference,
           );
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet(routeOwned
             ? { type: "metadata/pages-loaded", sessionId, requestId, route, page }
             : {
@@ -424,7 +375,7 @@ export function createParquetSessionIO(
                 page,
               });
         } catch (error) {
-          if (lease && !lease.current()) return;
+          if (!lease.current()) return;
           runtime.publishParquet(routeOwned
             ? {
                 type: "metadata/pages-failed",
@@ -450,7 +401,7 @@ export function createParquetSessionIO(
               });
         }
       },
-    ).finally(() => lease?.release());
+    ).finally(() => lease.release());
   };
 
   const loadParquetPageDetail = async (
@@ -469,25 +420,19 @@ export function createParquetSessionIO(
       || routePage.column !== column
       || routePage.parquetPage !== page
     ) return;
-    if (tab.route.root !== "file") return;
-    if (tab.route.file.kind === "parquetFile") {
-      if (tab.route.file.page.page === "plugin") return;
-      const projected = projectParquetPageIntrospect(
+    if (tab.route.root !== "file" || tab.route.file.page.page === "plugin"
+      || tab.route.file.page.page === "document") return;
+    const projected = projectParquetPageIntrospect(
+      runtime.formatFunctions,
+      tab.route.file.page,
+    );
+    if (
+      projected.kind !== "function"
+      || !requireSelectedFormatFunction(
         runtime.formatFunctions,
-        tab.route.file.page,
-      );
-      if (
-        projected.kind !== "function"
-        || !requireSelectedFormatFunction(
-          runtime.formatFunctions,
-          projected.functionId,
-        )
-      ) return;
-    } else if (!await runtime.admitNestedDetail(sessionId, tab.route)) {
-      return;
-    }
-    const fileReference = addressedFileReference(tab.route);
-    const subjectKey = parquetSubjectKey(fileReference);
+        projected.functionId,
+      )
+    ) return;
     const retained = tab.pageDetail;
     if (
       retained?.subjectKey === subjectKey
@@ -522,8 +467,7 @@ export function createParquetSessionIO(
         return;
       }
     }
-    const lease = tab.route.file.kind === "parquetFile"
-      ? runtime.acquireParquetTabLease(sessionId, tabId) : undefined;
+    const lease = runtime.acquireParquetTabLease(sessionId, tabId);
     if (lease === null) return;
     const requestId = runtime.nextDetailRequestId();
     if (!runtime.publishParquet({
@@ -536,7 +480,7 @@ export function createParquetSessionIO(
       column,
       page,
     })) {
-      lease?.release();
+      lease.release();
       return;
     }
     try {
@@ -546,9 +490,8 @@ export function createParquetSessionIO(
         rowGroup,
         column,
         page,
-        fileReference,
       );
-      if (lease && !lease.current()) return;
+      if (!lease.current()) return;
       runtime.publishParquet({
         type: "page-detail/loaded",
         sessionId,
@@ -561,7 +504,7 @@ export function createParquetSessionIO(
         data,
       });
     } catch (error) {
-      if (lease && !lease.current()) return;
+      if (!lease.current()) return;
       runtime.publishParquet({
         type: "page-detail/failed",
         sessionId,
@@ -574,7 +517,7 @@ export function createParquetSessionIO(
         error: errorMessage(error),
       });
     } finally {
-      lease?.release();
+      lease.release();
     }
   };
 
@@ -584,8 +527,8 @@ export function createParquetSessionIO(
   ) => {
     const session = runtime.readSession(sessionId);
     if (
-      session?.overview.targetKind !== "parquetFile"
-      || session.overview.openEvidence === "minimum"
+      !session
+      || !hasFullParquetEvidence(session.overview)
       || route.root !== "file"
       || route.file.kind !== "parquetFile"
       || !runtime.routeIsOpen(sessionId, route)

@@ -41,15 +41,13 @@ message ContractIdentity {
   optional string contract_sha256 = 4;
 }
 
-message ArtifactIdentity {
-  optional string manifest_sha256 = 1;
-  optional string content_sha256 = 2;
-}
-
 message LaneBinding {
+  // Field 3 carried the retired package artifact identity (ADR-0155). The
+  // Worker's build identity is proved once by the startup Hello instead.
+  reserved 3;
+  reserved "artifact";
   optional ContractIdentity contract = 1;
   optional string catalog_sha256 = 2;
-  optional ArtifactIdentity artifact = 3;
   optional string launch_nonce = 4;
   optional string worker_epoch = 5;
   optional string bootstrap_nonce = 6;
@@ -232,7 +230,8 @@ message SubmitJobRequest {
   optional SessionReference session = 4;
   optional string operation_key = 5;
   optional string function_id = 6;
-  optional string private_request_schema_sha256 = 7;
+  reserved 7;
+  reserved "private_request_schema_sha256";
   bytes inline_private_json = 8;
   optional TransferReference staged_input = 9;
   optional JobPolicySnapshot policy = 10;
@@ -311,7 +310,8 @@ message ResultReference {
   optional CallContext context = 1;
   optional JobReference job = 2;
   optional string result_id = 3;
-  optional string private_result_schema_sha256 = 4;
+  reserved 4;
+  reserved "private_result_schema_sha256";
   uint64 encoded_bytes = 5;
   bytes object_sha256 = 6;
   optional SessionReference published_session = 7;
@@ -422,14 +422,16 @@ message ProjectRetainedRequest {
   optional CallContext context = 1;
   optional SessionReference session = 2;
   optional string operation_key = 3;
-  optional string private_request_schema_sha256 = 4;
+  reserved 4;
+  reserved "private_request_schema_sha256";
   bytes inline_private_json = 5;
   optional TransferReference staged_input = 6;
   optional string transfer_id = 7;
 }
 
 message ProjectionChunk {
-  optional string private_result_schema_sha256 = 1;
+  reserved 1;
+  reserved "private_result_schema_sha256";
   optional TransferChunk transfer = 2;
 }
 

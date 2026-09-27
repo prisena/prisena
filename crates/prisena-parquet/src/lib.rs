@@ -11,11 +11,11 @@ pub mod quick_look;
 pub use capture::ParquetCaptureControl;
 
 pub use inspection::{
-    ParquetDataPreview, ParquetPageDetail, ParquetPagePage, ParquetPreviewScope, PreviewColumn,
-    PreviewSemantics, RowRangeSource, get_parquet_pages, inspect_parquet_page_detail,
-    inspect_parquet_page_detail_from_random_access, parquet_arrow_schema, preview_parquet_data,
-    preview_parquet_data_from_random_access, preview_referenced_parquet_data,
-    preview_referenced_parquet_data_from_random_access, random_access_async_file_reader,
+    PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, ParquetDataPreview, ParquetPageDetail,
+    ParquetPagePage, ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
+    get_parquet_pages, inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
+    parquet_arrow_schema, preview_parquet_data, preview_parquet_data_from_random_access,
+    random_access_async_file_reader,
 };
 
 use std::collections::BTreeSet;
@@ -101,11 +101,9 @@ where
 
 /// One physical Parquet file a Session has authorized reads of.
 ///
-/// A Parquet Session's subject is the file it opened. A Paimon Session mints one
-/// of these only when the validated walk resolves a File Reference, which is
-/// what extends containment to drill-in by construction (ADR-0026). Footer
-/// representation stays private so callers cannot reproduce Parquet evidence
-/// traversal outside this module.
+/// A Parquet Session's subject is the file it opened. Footer representation
+/// stays private so callers cannot reproduce Parquet evidence traversal outside
+/// this module.
 #[derive(Clone)]
 pub struct ParquetSubject {
     path: PathBuf,
@@ -134,51 +132,7 @@ struct OpenedFileWitness {
     inode: u64,
 }
 
-/// The bounded source identity an independent child Open can retain while queued.
-/// Contains no footer, structure arena, reader or file handle.
-#[derive(Clone)]
-pub struct ParquetSourceWitness {
-    path: PathBuf,
-    stamp: FileStamp,
-    object: Option<OpenedFileWitness>,
-    invalid: Arc<AtomicBool>,
-}
-impl ParquetSourceWitness {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-    pub fn ensure_unchanged(&self) -> CommandResult<()> {
-        if self.invalid.load(Ordering::Acquire) {
-            return Err(live_read_invalid_message());
-        }
-        let metadata = std::fs::symlink_metadata(&self.path).map_err(|e| e.to_string())?;
-        if !metadata.is_file()
-            || metadata.file_type().is_symlink()
-            || file_stamp(&metadata)? != self.stamp
-        {
-            self.invalid.store(true, Ordering::Release);
-            return Err(live_read_invalid_message());
-        }
-        Ok(())
-    }
-    pub fn matches(&self, other: &ParquetSubject) -> bool {
-        self.path == other.path
-            && self.stamp == other.stamp
-            && self.object.is_some()
-            && self.object == other.object_witness
-    }
-}
-
 impl ParquetSubject {
-    pub fn source_witness(&self) -> ParquetSourceWitness {
-        ParquetSourceWitness {
-            path: self.path.clone(),
-            stamp: self.stamp,
-            object: self.object_witness,
-            invalid: self.live_reads_invalid.clone(),
-        }
-    }
-
     /// The canonical path this subject opened.
     pub fn path(&self) -> &Path {
         &self.path
@@ -187,17 +141,6 @@ impl ParquetSubject {
     /// Whether a Workspace candidate names this exact opened Revision.
     pub fn matches_revision(&self, path: &Path, stamp: FileStamp) -> bool {
         self.path == path && self.stamp == stamp
-    }
-
-    /// Whether two retained subjects qualified the same canonical path witness.
-    /// Used when a Paimon child is explicitly reopened as an independent Target
-    /// so that operation cannot silently switch to later bytes.
-    pub fn same_revision(&self, other: &Self) -> bool {
-        self.path == other.path
-            && matches!(
-                (self.object_witness, other.object_witness),
-                (Some(left), Some(right)) if left == right
-            )
     }
 
     /// Monotonically close future live reads after another owner confirms that
@@ -400,46 +343,6 @@ pub struct ColumnChunk {
     pub bloom_filter: &'static str,
 }
 
-/// Validate and retain one Parquet file for later structure or preview reads.
-///
-/// Paimon uses this interface only after its validated walk has minted the
-/// corresponding File Reference. A standalone Parquet target should use
-/// [`inspect_parquet_file`] so overview construction remains in this module.
-pub fn load_parquet_subject(path: &Path) -> CommandResult<ParquetSubject> {
-    let policy = OpenBudgetPolicy::default();
-    load_parquet_subject_with_policy(path, &policy.parquet)
-}
-
-/// Capture one complete, immutable Parquet structure arena using the policy
-/// frozen for this Open attempt.
-pub fn load_parquet_subject_with_policy(
-    path: &Path,
-    policy: &ParquetOpenBudget,
-) -> CommandResult<ParquetSubject> {
-    load_parquet_subject_in_optional_pool(path, policy, policy.offset_index_bytes_per_session)
-}
-
-/// Capture one subject that draws its optional Offset Index content from a
-/// Session-wide pool a caller is allocating across several subjects.
-///
-/// A Paimon Session passes the pool it has left in stable active-identity
-/// order. Exhausting the pool never fails the Open: the subject keeps its
-/// complete required structure and records the optional content as not
-/// retained (ADR-0052).
-pub fn load_parquet_subject_in_optional_pool(
-    path: &Path,
-    policy: &ParquetOpenBudget,
-    optional_pool_remaining: u64,
-) -> CommandResult<ParquetSubject> {
-    load_parquet_subject_with_evidence(
-        path,
-        policy,
-        optional_pool_remaining,
-        Arc::new(UncontrolledCapture),
-    )
-    .map(|(subject, _, _)| subject)
-}
-
 /// Open one standalone Parquet target and construct its complete overview.
 pub fn inspect_parquet_file(
     path: &Path,
@@ -468,12 +371,8 @@ pub fn inspect_parquet_file_with_control(
     policy: &ParquetOpenBudget,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, ParquetOverview)> {
-    let (subject, footer_bytes, offset_index_warning) = load_parquet_subject_with_evidence(
-        path,
-        policy,
-        policy.offset_index_bytes_per_session,
-        Arc::clone(&control),
-    )?;
+    let (subject, footer_bytes, offset_index_warning) =
+        load_parquet_subject_with_evidence(path, policy, Arc::clone(&control))?;
     control.check_live()?;
     let mut overview = build_overview(
         &subject.path,
@@ -566,30 +465,6 @@ pub async fn inspect_parquet_file_from_random_access<Reader>(
 where
     Reader: ParquetRandomAccess + ?Sized,
 {
-    inspect_parquet_file_from_random_access_in_optional_pool(
-        reader,
-        provenance,
-        session_number,
-        policy,
-        policy.offset_index_bytes_per_session,
-    )
-    .await
-}
-
-/// Capture one remote Parquet child while drawing optional Offset Index
-/// content from a caller-owned Session pool. Paimon uses this in stable active
-/// file order so optional content from an early child cannot silently multiply
-/// the Session-wide allowance.
-pub async fn inspect_parquet_file_from_random_access_in_optional_pool<Reader>(
-    reader: &Reader,
-    provenance: RemoteParquetOverviewProvenance,
-    session_number: u64,
-    policy: &ParquetOpenBudget,
-    optional_pool_remaining: u64,
-) -> CommandResult<(ParquetSubject, ParquetOverview)>
-where
-    Reader: ParquetRandomAccess + ?Sized,
-{
     validate_remote_provenance(&provenance)?;
     let counted = CountingRandomAccess::new(reader);
     let file_size = counted.len();
@@ -604,13 +479,8 @@ where
             .map_err(|error| format!("The remote object is not readable Parquet: {error}"))?,
     );
     validate_remote_overview_bounds(&initial_metadata, policy)?;
-    let mut retention = retain_remote_offset_indexes(
-        &counted,
-        Arc::clone(&initial_metadata),
-        policy,
-        optional_pool_remaining,
-    )
-    .await;
+    let mut retention =
+        retain_remote_offset_indexes(&counted, Arc::clone(&initial_metadata), policy).await;
 
     let path = PathBuf::from(&provenance.source_path);
     let stamp = FileStamp {
@@ -761,7 +631,6 @@ async fn retain_remote_offset_indexes<Reader>(
     reader: &Reader,
     initial_metadata: Arc<ParquetMetaData>,
     policy: &ParquetOpenBudget,
-    optional_pool_remaining: u64,
 ) -> OffsetIndexRetention
 where
     Reader: ParquetRandomAccess + ?Sized,
@@ -782,14 +651,14 @@ where
             ),
         );
     }
-    if declared_bytes > optional_pool_remaining {
+    let session_allowance = policy.offset_index_bytes_per_session;
+    if declared_bytes > session_allowance {
         return OffsetIndexRetention::not_retained(
             initial_metadata,
             declared_bytes,
             0,
             format!(
-                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {}-byte Offset Index pool has {optional_pool_remaining} bytes left.",
-                policy.offset_index_bytes_per_session
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {session_allowance}-byte Offset Index pool has {session_allowance} bytes left."
             ),
         );
     }
@@ -980,7 +849,6 @@ pub fn get_column_chunks(
 fn load_parquet_subject_with_evidence(
     path: &Path,
     policy: &ParquetOpenBudget,
-    optional_pool_remaining: u64,
     control: Arc<dyn ParquetCaptureControl>,
 ) -> CommandResult<(ParquetSubject, u64, Option<String>)> {
     let reads = CaptureReads::new(control);
@@ -1031,12 +899,8 @@ fn load_parquet_subject_with_evidence(
     let builder =
         builder.map_err(|error| format!("The selected file is not readable Parquet: {error}"))?;
     let initial_metadata = Arc::clone(builder.metadata());
-    let mut retention = retain_bounded_offset_indexes(
-        &file,
-        Arc::clone(&initial_metadata),
-        policy,
-        optional_pool_remaining,
-    )?;
+    let mut retention =
+        retain_bounded_offset_indexes(&file, Arc::clone(&initial_metadata), policy)?;
     // Optional index decoding may downgrade a format error, but cancellation,
     // deadline and source-read refusal must always terminate the whole Open.
     reads.check_live()?;
@@ -1136,7 +1000,7 @@ impl OffsetIndexRetention {
 }
 
 /// Decide this subject's optional Offset Index content against its own limit
-/// and the Session-wide pool the caller has left.
+/// and the Session-wide Offset Index allowance.
 ///
 /// Exhausting either allowance is never an Open failure: the subject keeps a
 /// terminal not-retained disposition naming the declared size and the axis
@@ -1145,7 +1009,6 @@ fn retain_bounded_offset_indexes(
     capture_file: &CaptureFile,
     initial_metadata: Arc<ParquetMetaData>,
     policy: &ParquetOpenBudget,
-    optional_pool_remaining: u64,
 ) -> CommandResult<OffsetIndexRetention> {
     let declared_bytes = match declared_offset_index_bytes(&initial_metadata) {
         Ok(Some(bytes)) => bytes,
@@ -1168,14 +1031,14 @@ fn retain_bounded_offset_indexes(
             ),
         ));
     }
-    if declared_bytes > optional_pool_remaining {
+    let session_allowance = policy.offset_index_bytes_per_session;
+    if declared_bytes > session_allowance {
         return Ok(OffsetIndexRetention::not_retained(
             initial_metadata,
             declared_bytes,
             0,
             format!(
-                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {}-byte Offset Index pool has {optional_pool_remaining} bytes left.",
-                policy.offset_index_bytes_per_session
+                "Offset Index contents were not retained because the footer declares {declared_bytes} bytes and this Session's {session_allowance}-byte Offset Index pool has {session_allowance} bytes left."
             ),
         ));
     }
@@ -2561,22 +2424,20 @@ mod tests {
             "the fixture declares Offset Index content the default policy retains"
         );
 
-        // A Session pool with nothing left is the Paimon case: a later child in
-        // stable active-identity order must still open completely.
-        let (exhausted, _, warning) = load_parquet_subject_with_evidence(
-            &parquet_fixture(),
-            &policy.parquet,
-            0,
-            Arc::new(UncontrolledCapture),
-        )
-        .expect("an exhausted optional pool must not refuse the Open");
+        // A Session Offset Index pool with nothing left releases only the
+        // optional content: the subject must still open completely.
+        let mut exhausted_policy = policy.parquet.clone();
+        exhausted_policy.offset_index_bytes_per_session = 0;
+        let (exhausted, overview) =
+            inspect_parquet_file_with_policy(&parquet_fixture(), 40, &exhausted_policy)
+                .expect("an exhausted optional pool must not refuse the Open");
 
         assert_eq!(exhausted.offset_index_retained_bytes(), 0);
-        let warning = warning.expect("the released optional content should be explained");
-        assert!(
-            warning.contains("Offset Index contents were not retained"),
-            "{warning}"
-        );
+        let warning = overview
+            .warnings
+            .iter()
+            .find(|warning| warning.contains("Offset Index contents were not retained"))
+            .expect("the released optional content should be explained");
         assert!(
             warning.contains("Offset Index pool has 0 bytes left"),
             "{warning}"
@@ -2830,7 +2691,7 @@ mod tests {
             10,
         )
         .expect("Dictionary Page preview should return an explicit unavailable result");
-        let unavailable = serde_json::to_value(unavailable).unwrap();
+        let unavailable = inspection::preview_json(&unavailable);
         assert_eq!(unavailable["kind"], "unavailable");
         assert_eq!(unavailable["code"], "pageNotData");
     }
@@ -3220,8 +3081,8 @@ mod tests {
             7,
         )
         .expect("second Page window should load");
-        let first = serde_json::to_value(first).unwrap();
-        let second = serde_json::to_value(second).unwrap();
+        let first = inspection::preview_json(&first);
+        let second = inspection::preview_json(&second);
 
         assert_eq!(first["kind"], "rows");
         assert_eq!(first["semantics"], "pageRows");
@@ -3254,10 +3115,9 @@ mod tests {
     fn preview_scopes_validate_boundaries_and_clamp_collection_limits() {
         let (subject, _) = opened(5);
         let preview = |scope, offset, limit| {
-            serde_json::to_value(
-                preview_parquet_data(&subject, scope, offset, limit).expect("preview should load"),
+            inspection::preview_json(
+                &preview_parquet_data(&subject, scope, offset, limit).expect("preview should load"),
             )
-            .unwrap()
         };
 
         let file = preview(ParquetPreviewScope::File, 5_995, 200);
@@ -3785,7 +3645,7 @@ mod tests {
                     7,
                 ))
                 .expect("random-access preview");
-            let remote_json = serde_json::to_value(remote_preview).unwrap();
+            let remote_json = inspection::preview_json(&remote_preview);
             let columns = remote_json["columns"].as_array().expect("preview columns");
             for row in remote_json["rows"].as_array().expect("preview rows") {
                 assert_eq!(
@@ -3796,7 +3656,7 @@ mod tests {
             }
             assert_eq!(
                 remote_json,
-                serde_json::to_value(local_preview).unwrap(),
+                inspection::preview_json(&local_preview),
                 "random-access {scope:?} must match local Preview"
             );
         }

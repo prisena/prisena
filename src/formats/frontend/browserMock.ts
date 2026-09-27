@@ -1,60 +1,69 @@
-import { BUILT_PLUGIN_IDS } from "../../buildSelection";
+import { BUILD_GENERATE, BUILD_QUERY, BUILT_FORMAT_IDS, SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
+import { formatIdOfTargetKind, type PluginManifest } from "./catalog";
 import {
-  FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
-  COMPLETE_PLUGIN_SOURCE_CATALOG,
-} from "../../../src-tauri/resources/format-plugins/formatPluginStartup.generated";
-import {
-  ALL_FORMAT_FUNCTION_IDS,
-  MANAGED_FORMAT_CATALOG,
-} from "./catalog";
-import {
-  FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
+  FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
   type CapabilityDirectoryRootStatus,
-  type StartupAdmissionDiagnostic,
+  type FormatPluginDiagnostic,
   type WorkerAvailabilityStatus,
-  type WorkerLaunchPolicy,
   type WorkerRecoveryState,
 } from "./directory";
 import type { FormatCapabilityStoreDependencies } from "./store";
-import type { FileOverview, QueryResult, RetainedRun } from "../../types";
-import { BUNDLED_PARQUET_PLUGINS } from "./plugins.generated";
-import { admitOfferedRunPages } from "./pluginCapabilities";
+import type { DocumentOverview, FileOverview, WorkerPresentationBinding } from "../../types";
+import { pluginDeclaration } from "./pluginCapabilities";
+import type { PluginDefaults } from "./registry";
 
-// Browser Mock uses the selected contribution's routing identity while its
-// package, epoch and displayed origin remain explicitly mocked.
-const mockProviderId = (() => {
-  const selected = COMPLETE_PLUGIN_SOURCE_CATALOG.filter(plugin => BUILT_PLUGIN_IDS.includes(plugin.pluginId));
-  const plugin = selected.find(plugin => plugin.legacyDefault) ?? selected[0];
-  return plugin?.providerId ?? "prisena.default-worker.v1";
-})();
+/** The Settings defaults the Browser Mock realm's store last followed. */
+let browserMockPluginDefaults: PluginDefaults = Object.freeze({});
+
+/** The Browser Mock realm publishes new mock Sessions from the same defaults as its store. */
+export function followBrowserMockPluginDefaults(defaults: PluginDefaults): void {
+  browserMockPluginDefaults = Object.freeze({ ...defaults });
+}
+
+/**
+ * The Browser Mock's producer for one format: the Settings default when it
+ * names a selected plugin of that format, otherwise the format's first
+ * selected plugin by `open.order`. Its epoch and displayed origin remain
+ * explicitly mocked.
+ */
+export function browserMockDefaultPlugin(
+  formatId: string,
+  defaults: PluginDefaults = browserMockPluginDefaults,
+): PluginManifest | undefined {
+  const candidates = SELECTED_PLUGIN_MANIFESTS.filter((manifest) => manifest.formatId === formatId);
+  const preferred = defaults[formatId];
+  return candidates.find((manifest) => manifest.id === preferred) ?? candidates[0];
+}
 
 /**
  * The Browser Mock's stand-in for the native registry. It publishes the same
  * wire shape the native directory does and is decoded by the same strict
  * decoder and store, so browser scenarios exercise real frontend behavior.
- * It proves nothing about package verification, process loss or Window
- * propagation, and keeps the visible Browser Mock label for that reason.
+ * It proves nothing about process loss or Window propagation, and keeps the
+ * visible Browser Mock label for that reason.
  */
 export interface MutableMockWorkerEntry {
   entryReference: string;
   entryId: string;
+  pluginId: string;
+  providerId: string;
+  formatId: string;
   displayName: string;
   stateRevision: number;
-  launchPolicy: WorkerLaunchPolicy;
   status: WorkerAvailabilityStatus;
   recovery: WorkerRecoveryState;
   epochReference: string | null;
   epochOrdinal: number;
   expectedFunctionIds: readonly string[];
   verified: boolean;
-  diagnostics: StartupAdmissionDiagnostic[];
+  diagnostics: FormatPluginDiagnostic[];
 }
 
 export interface MutableMockDirectory {
   streamId: string;
   revision: number;
   rootStatus: CapabilityDirectoryRootStatus;
-  rootDiagnostics: StartupAdmissionDiagnostic[];
+  rootDiagnostics: FormatPluginDiagnostic[];
   workers: MutableMockWorkerEntry[];
 }
 
@@ -98,32 +107,51 @@ function scheduleWithTimers(run: () => void, delayMs: number): void {
   setTimeout(run, delayMs);
 }
 
+/**
+ * One mocked Worker per selected plugin. Each built format's Browser Mock
+ * producer comes first, so the first entry is the one scenarios drive.
+ */
+function mockWorkerPlugins(): readonly PluginManifest[] {
+  const producers = BUILT_FORMAT_IDS.flatMap((formatId) => {
+    const producer = browserMockDefaultPlugin(formatId);
+    return producer === undefined ? [] : [producer];
+  });
+  return [
+    ...producers,
+    ...SELECTED_PLUGIN_MANIFESTS.filter((manifest) => !producers.includes(manifest)),
+  ];
+}
+
 export function createBrowserMockCapabilityDirectory(
   options: BrowserMockCapabilityOptions = {},
 ): BrowserMockCapabilityDirectory {
   const schedule = options.schedule ?? scheduleWithTimers;
-  const identity = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES[0];
-  if (identity === undefined) throw new Error("Generated startup identities are empty");
   const initialStatus = options.initialStatus ?? "ready";
   const state: MutableMockDirectory = {
     streamId: options.streamId ?? "availability-browser-mock",
     revision: 1,
     rootStatus: "ready",
     rootDiagnostics: [],
-    workers: [{
-      entryReference: BROWSER_MOCK_WORKER_ENTRY_REFERENCE,
-      entryId: "default-format-worker",
-      displayName: "Prisena Default Format Worker",
-      stateRevision: 1,
-      launchPolicy: "lazy",
-      status: initialStatus,
-      recovery: "none",
-      epochReference: initialStatus === "ready" ? `${BROWSER_MOCK_WORKER_ENTRY_REFERENCE}:1` : null,
-      epochOrdinal: initialStatus === "ready" ? 1 : 0,
-      expectedFunctionIds: ALL_FORMAT_FUNCTION_IDS,
-      verified: initialStatus !== "checking",
-      diagnostics: [],
-    }],
+    workers: mockWorkerPlugins().map((manifest, index) => {
+      const entryReference = index === 0
+        ? BROWSER_MOCK_WORKER_ENTRY_REFERENCE : `${BROWSER_MOCK_WORKER_ENTRY_REFERENCE}-${manifest.id}`;
+      return {
+        entryReference,
+        entryId: `plugin-${manifest.id}`,
+        pluginId: manifest.id,
+        providerId: manifest.providerId,
+        formatId: manifest.formatId,
+        displayName: manifest.id,
+        stateRevision: 1,
+        status: initialStatus,
+        recovery: "none",
+        epochReference: initialStatus === "ready" ? `${entryReference}:1` : null,
+        epochOrdinal: initialStatus === "ready" ? 1 : 0,
+        expectedFunctionIds: pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE).functionIds,
+        verified: true,
+        diagnostics: [],
+      };
+    }),
   };
   const handlers = new Set<(payload: unknown) => void>();
   let readsBroken = false;
@@ -131,35 +159,25 @@ export function createBrowserMockCapabilityDirectory(
 
   function project(): unknown {
     return {
-      schemaVersion: FORMAT_PLUGIN_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
+      schemaVersion: FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
       streamId: state.streamId,
       revision: String(state.revision),
       root: {
         status: state.rootStatus,
-        startupContract: {
-          startupContractVersion: identity.startupContractVersion,
-          startupContractDigestSha256: identity.startupContractDigestSha256,
-        },
-        functionCatalogSha256: identity.functionCatalogSha256,
         diagnostics: state.rootDiagnostics.map((diagnostic) => ({ ...diagnostic })),
       },
       workers: state.workers.map((worker) => ({
         entryReference: worker.entryReference,
         entryId: worker.entryId,
+        pluginId: worker.pluginId,
         displayName: worker.displayName,
         stateRevision: String(worker.stateRevision),
-        launchPolicy: worker.launchPolicy,
         status: worker.status,
         recovery: worker.recovery,
         ...(worker.epochReference === null ? {} : { epochReference: worker.epochReference }),
         expectedFunctionIds: [...worker.expectedFunctionIds],
-        ...(worker.verified
-          ? {
-              verifiedPackageId: "prisena.default-worker.browser-mock",
-              verifiedWorkerGroupId: mockProviderId,
-            }
-          : {}),
-        verifiedFormatIds: worker.verified ? MANAGED_FORMAT_CATALOG.map((format) => format.formatId) : [],
+        ...(worker.verified ? { verifiedWorkerGroupId: worker.providerId } : {}),
+        verifiedFormatIds: worker.verified ? [worker.formatId] : [],
         verifiedFunctionIds: worker.verified ? [...worker.expectedFunctionIds] : [],
         diagnostics: worker.diagnostics.map((diagnostic) => ({ ...diagnostic })),
       })),
@@ -178,42 +196,30 @@ export function createBrowserMockCapabilityDirectory(
     emit(state.revision);
   }
 
-  function worker(): MutableMockWorkerEntry {
-    const entry = state.workers[0];
-    if (entry === undefined) throw new Error("Browser Mock directory has no worker");
-    return entry;
+  /** The Worker every scenario drives: the first format's Browser Mock producer. */
+  function driven(draft: MutableMockDirectory = state): MutableMockWorkerEntry | undefined {
+    return draft.workers[0];
   }
 
-  function fail(recovery: WorkerRecoveryState, code: StartupAdmissionDiagnostic["code"]): void {
+  function fail(recovery: WorkerRecoveryState, code: FormatPluginDiagnostic["code"]): void {
     publish((draft) => {
-      const entry = draft.workers[0]!;
+      const entry = driven(draft);
+      if (entry === undefined) return;
       entry.status = "failed";
       entry.recovery = recovery;
       entry.epochReference = null;
-      entry.verified = code !== "artifactIdentityMismatch";
+      entry.verified = code !== "workerIdentityMismatch";
       entry.stateRevision += 1;
-      entry.diagnostics = [{ code, subject: entry.entryId }];
+      entry.diagnostics = [{ code, subject: entry.pluginId }];
     });
-  }
-
-  function startAfterDelay(startedGeneration: number): void {
-    schedule(() => {
-      if (generation !== startedGeneration || worker().status !== "checking") return;
-      publish((draft) => {
-        const entry = draft.workers[0]!;
-        entry.status = entry.launchPolicy === "lazy" ? "notStarted" : "starting";
-        entry.verified = true;
-        entry.stateRevision += 1;
-      });
-      if (worker().status === "starting") finishStart(startedGeneration);
-    }, 600);
   }
 
   function finishStart(startedGeneration: number): void {
     schedule(() => {
-      if (generation !== startedGeneration || worker().status !== "starting") return;
+      if (generation !== startedGeneration || driven()?.status !== "starting") return;
       publish((draft) => {
-        const entry = draft.workers[0]!;
+        const entry = driven(draft);
+        if (entry === undefined) return;
         entry.epochOrdinal += 1;
         entry.epochReference = `${entry.entryReference}:${entry.epochOrdinal}`;
         entry.status = "ready";
@@ -224,7 +230,8 @@ export function createBrowserMockCapabilityDirectory(
 
   function beginLazyStart(startedGeneration: number): void {
     publish((draft) => {
-      const entry = draft.workers[0]!;
+      const entry = driven(draft);
+      if (entry === undefined) return;
       entry.status = "starting";
       entry.stateRevision += 1;
     });
@@ -254,22 +261,21 @@ export function createBrowserMockCapabilityDirectory(
       }
       generation += 1;
       const startedGeneration = generation;
-      publish((draft) => {
-        const target = draft.workers[0]!;
-        target.status = "checking";
-        target.recovery = "none";
-        target.diagnostics = [];
-        target.stateRevision += 1;
+      publish(() => {
+        entry.status = "starting";
+        entry.recovery = "none";
+        entry.verified = true;
+        entry.diagnostics = [];
+        entry.stateRevision += 1;
       });
       schedule(() => {
-        if (generation !== startedGeneration || worker().status !== "checking") return;
-        publish((draft) => {
-          const target = draft.workers[0]!;
-          target.status = "starting";
-          target.verified = true;
-          target.stateRevision += 1;
+        if (generation !== startedGeneration || entry.status !== "starting") return;
+        publish(() => {
+          entry.epochOrdinal += 1;
+          entry.epochReference = `${entry.entryReference}:${entry.epochOrdinal}`;
+          entry.status = "ready";
+          entry.stateRevision += 1;
         });
-        finishStart(startedGeneration);
       }, 500);
       return project();
     },
@@ -292,7 +298,8 @@ export function createBrowserMockCapabilityDirectory(
           publish((draft) => {
             draft.rootStatus = "ready";
             draft.rootDiagnostics = [];
-            const entry = draft.workers[0]!;
+            const entry = driven(draft);
+            if (entry === undefined) return;
             entry.status = "ready";
             entry.recovery = "none";
             entry.verified = true;
@@ -304,17 +311,17 @@ export function createBrowserMockCapabilityDirectory(
           return;
         case "lazyStart":
           publish((draft) => {
-            const entry = draft.workers[0]!;
-            entry.status = "checking";
+            const entry = driven(draft);
+            if (entry === undefined) return;
+            entry.status = "notStarted";
             entry.recovery = "none";
-            entry.verified = false;
+            entry.verified = true;
             entry.diagnostics = [];
             entry.epochReference = null;
             entry.stateRevision += 1;
           });
-          startAfterDelay(startedGeneration);
           schedule(() => {
-            if (generation === startedGeneration && worker().status === "notStarted") {
+            if (generation === startedGeneration && driven()?.status === "notStarted") {
               beginLazyStart(startedGeneration);
             }
           }, 1400);
@@ -325,21 +332,22 @@ export function createBrowserMockCapabilityDirectory(
         case "cleanupPending":
           fail("cleanupPending", "workerLaunchFailed");
           schedule(() => {
-            if (generation !== startedGeneration || worker().recovery !== "cleanupPending") return;
+            if (generation !== startedGeneration || driven()?.recovery !== "cleanupPending") return;
             publish((draft) => {
-              const entry = draft.workers[0]!;
+              const entry = driven(draft);
+              if (entry === undefined) return;
               entry.recovery = "retryable";
               entry.stateRevision += 1;
             });
           }, 1500);
           return;
         case "repairRequired":
-          fail("repairRequired", "artifactIdentityMismatch");
+          fail("repairRequired", "workerIdentityMismatch");
           return;
         case "rootFailed":
           publish((draft) => {
             draft.rootStatus = "failed";
-            draft.rootDiagnostics = [{ code: "inventoryUnavailable", subject: "inventory.json" }];
+            draft.rootDiagnostics = [{ code: "missingWorkerArtifact", subject: "prisena-default-worker" }];
           });
           return;
         case "syncFault":
@@ -353,7 +361,8 @@ export function createBrowserMockCapabilityDirectory(
         case "stopping":
           publish((draft) => {
             draft.rootStatus = "stopping";
-            const entry = draft.workers[0]!;
+            const entry = driven(draft);
+            if (entry === undefined) return;
             entry.status = "stopping";
             entry.stateRevision += 1;
           });
@@ -373,46 +382,79 @@ export function browserMockCapabilityDirectory(): BrowserMockCapabilityDirectory
 }
 
 /**
- * The Browser Mock's illustrative result, published as its producer would.
- * Only the default Parquet plugin's private Run model is the normalized
- * DataFusion result, so only that producer receives a private snapshot.
- * Every other Session keeps the development-format result and fixed pages.
+ * The selected plugin that publishes a Browser Mock Session of one target. A
+ * new Open follows the Settings default; `keptProviderId` keeps an existing
+ * Session's producer, as native Reopen and Open Latest do.
  */
-export function browserMockRun(overview: FileOverview, result: QueryResult): RetainedRun {
-  const producer = overview.worker;
-  const plugin = producer
-    ? BUNDLED_PARQUET_PLUGINS.find(item => item.declaration.providerId === producer.workerGroupId
-      && item.declaration.targetKind === overview.targetKind)
-    : undefined;
-  const query = plugin?.declaration.legacyDefault ? plugin.contributions.query : undefined;
-  if (!producer || !query) return result;
-  return Object.freeze({
-    kind: "plugin" as const,
-    providerId: producer.workerGroupId,
-    runId: result.runId,
-    status: "completed" as const,
-    durationMs: result.durationMs,
-    sql: result.sql,
-    targetBinding: result.targetBinding,
-    privateResult: result,
-    offeredRunPageKeys: admitOfferedRunPages(query, result),
-  });
+function browserMockProducer(targetKind: string, keptProviderId?: string): PluginManifest | undefined {
+  const formatId = formatIdOfTargetKind(targetKind);
+  if (formatId === undefined) return undefined;
+  const kept = keptProviderId === undefined ? undefined : SELECTED_PLUGIN_MANIFESTS.find(
+    (manifest) => manifest.formatId === formatId && manifest.providerId === keptProviderId,
+  );
+  return kept ?? browserMockDefaultPlugin(formatId);
 }
 
-/** The Worker binding a Browser Mock Session receives when it is published. */
-export function browserMockWorkerPresentationBinding(): {
-  workerGroupId: string;
-  entryReference: string;
-  epochReference: string;
-} | null {
+/** The producer's mocked Worker binding; none before its mocked epoch starts. */
+function producerBinding(producer: PluginManifest): WorkerPresentationBinding | null {
   const directory = browserMockCapabilityDirectory().current() as {
-    workers: { entryReference: string; epochReference?: string }[];
+    workers: { entryReference: string; pluginId: string; epochReference?: string }[];
   };
-  const entry = directory.workers[0];
+  const entry = directory.workers.find((worker) => worker.pluginId === producer.id);
   if (entry?.epochReference === undefined) return null;
   return {
-    workerGroupId: mockProviderId,
+    workerGroupId: producer.providerId,
     entryReference: entry.entryReference,
     epochReference: entry.epochReference,
   };
+}
+
+/** Only the source identity and Revision: what an Open-only producer publishes. */
+function minimumOpen(fixture: Exclude<FileOverview, DocumentOverview>): FileOverview {
+  return {
+    targetKind: fixture.targetKind,
+    openEvidence: "minimum",
+    sessionId: fixture.sessionId,
+    sourceName: fixture.sourceName,
+    sourcePath: fixture.sourcePath,
+    sourceRevision: fixture.sourceRevision,
+    fileSize: fixture.fileSize,
+    modifiedAt: fixture.modifiedAt,
+    warnings: [...fixture.warnings],
+    ...(fixture.sourceAccess ? { sourceAccess: fixture.sourceAccess } : {}),
+    ...(fixture.remoteReadSummary ? { remoteReadSummary: fixture.remoteReadSummary } : {}),
+    ...(fixture.worker ? { worker: fixture.worker } : {}),
+  };
+}
+
+/**
+ * The Open evidence one producer publishes for a Browser Mock fixture. The
+ * fixture keeps its full Open evidence only for a producer that declares
+ * metadata Preview; any other producer's Open publishes the minimum source
+ * identity, which is all the SDK's default presentation projection admits.
+ */
+export function browserMockOpenEvidence(fixture: FileOverview, producer: PluginManifest): FileOverview {
+  // A recorded Inspection Document is its producer's whole Open evidence.
+  if (fixture.openEvidence === "document") return fixture;
+  return pluginDeclaration(producer, BUILD_QUERY, BUILD_GENERATE).capabilities.includes("metadataPreview")
+    ? fixture : minimumOpen(fixture);
+}
+
+/**
+ * One Browser Mock Session as its producer would publish it: that producer's
+ * Open evidence and mocked Worker binding. `keepProducer` is Open Latest: the
+ * new Session keeps the source Session's plugin.
+ */
+export function browserMockPublishedOverview(
+  fixture: FileOverview,
+  options: { readonly keepProducer?: boolean } = {},
+): FileOverview {
+  const producer = browserMockProducer(
+    fixture.targetKind,
+    options.keepProducer ? fixture.worker?.workerGroupId : undefined,
+  );
+  if (producer === undefined) return fixture;
+  const evidence = browserMockOpenEvidence(fixture, producer);
+  const worker = producerBinding(producer);
+  return worker === null ? evidence : { ...evidence, worker };
 }

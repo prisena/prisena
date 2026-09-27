@@ -3,56 +3,49 @@ import { inspectorApi, RemoteSessionCommandError } from "../src/api";
 import {
   normalizeOpenAttempt,
   normalizeOverview,
-  normalizePaimonRowsPreview,
   normalizeParquetPageDetail,
-  normalizeParquetPreview,
   normalizeRemoteOperationError,
 } from "../src/api/decode";
 import {
   makeMockParquetPageDetail,
-  makeMockParquetPreview,
-  makeMockPaimonResourceVector,
   mockOverview,
-  mockPaimonOverview,
-  mockRowGroups,
 } from "../src/mockData";
-import type {
-  ParquetPreviewScope,
-} from "../src/types";
 
 const sessionId = mockOverview.sessionId;
 
 describe("Parquet inspection browser adapter", () => {
-  test("normalizes guarded remote Paimon Open evidence", async () => {
+  test("normalizes version-qualified remote Parquet Open evidence", async () => {
     const opened = await decoded(() => decodedPick({
       canceled: false,
       file: {
-        ...mockPaimonOverview,
-        sourcePath: "s3://warehouse/tables/orders",
+        ...mockOverview,
+        sourcePath: "s3://warehouse/tables/orders.parquet",
         sourceAccess: {
           kind: "remote",
-          connectionId: "connection.paimon",
-          connectionName: "Paimon objects",
-          connectionRevision: "revision.paimon.1",
+          connectionId: "connection.warehouse",
+          connectionName: "Warehouse objects",
+          connectionRevision: "revision.warehouse.1",
           transport: "httpsSystemTrust",
           guardStrength: "versionQualified",
           revisionFingerprint: "version·0a1b2c3d4e5f",
           httpWarning: false,
-          targetRevisionId: "remote-paimon-revision",
+          targetRevisionId: "remote-object-version",
         },
-        remoteReadSummary: nativeRemoteReadSummary("paimonOpen"),
+        remoteReadSummary: nativeRemoteReadSummary("parquetOpen"),
       },
     }));
 
     expect(opened.file).toMatchObject({
-      targetKind: "paimonTable",
-      sourcePath: "s3://warehouse/tables/orders",
+      targetKind: "parquetFile",
+      sourcePath: "s3://warehouse/tables/orders.parquet",
       sourceAccess: {
         kind: "remote",
-        connectionId: "connection.paimon",
+        connectionId: "connection.warehouse",
+        guardStrength: "versionQualified",
+        revisionFingerprint: "version·0a1b2c3d4e5f",
       },
       remoteReadSummary: {
-        operation: "paimonOpen",
+        operation: "parquetOpen",
         outcome: "succeeded",
       },
     });
@@ -77,9 +70,6 @@ describe("Parquet inspection browser adapter", () => {
         witnessedSubjects: 1,
         providerPaths: 1,
         opaqueHandles: 0,
-        paimonRetained: makeMockPaimonResourceVector(),
-        paimonReserved: makeMockPaimonResourceVector(),
-        paimonPhysicalWorkingBytes: 0,
         inFlightBlockingTasks: 0,
         openSubjects: 1,
         outstandingReservations: 1,
@@ -118,13 +108,11 @@ describe("Parquet inspection browser adapter", () => {
       elapsedMillis: 320,
       deadlineMillis: 60000,
     });
-    expect(snapshot.progress!.paimonRetained).toEqual(
-      makeMockPaimonResourceVector(),
-    );
-    expect(snapshot.progress!.paimonReserved).toEqual(
-      makeMockPaimonResourceVector(),
-    );
-    expect(snapshot.progress!.paimonPhysicalWorkingBytes).toBe(0);
+    expect(snapshot.progress).toMatchObject({
+      phase: "capturingMetadata",
+      metadataSourceReadBytes: 2048,
+      outstandingReservations: 1,
+    });
   });
 
   test("normalizes safe remote source and bounded read evidence", async () => {
@@ -208,38 +196,21 @@ describe("Parquet inspection browser adapter", () => {
     }
   });
 
-  test("retains the exact remote summary with Preview and Page Detail evidence", async () => {
+  test("retains the exact remote summary with Page Detail evidence", async () => {
     const remoteReadSummary = nativeRemoteReadSummary("liveRead");
-    const preview = await decoded(() => normalizeParquetPreview({
-      ...nativeRowsPreview({ kind: "file" }, 0, 3),
-      remoteReadSummary,
-    }, 0, 3, { kind: "file" }));
     const detail = await decoded(() => normalizeParquetPageDetail({
       ...makeMockParquetPageDetail(0, 6, 1),
       evidenceOrigin: "native",
       remoteReadSummary,
     }, 0, 6, 1));
 
-    expect(preview.remoteReadSummary).toMatchObject({
+    expect(detail.remoteReadSummary).toMatchObject({
       operation: "liveRead",
       logicalRequests: 7,
       httpAttempts: 8,
     });
-    expect(detail.remoteReadSummary).toEqual(preview.remoteReadSummary);
   });
 
-  test("Paimon logical Preview retains remote read evidence", async () => {
-    const preview = await decoded(() => normalizePaimonRowsPreview({
-      evidenceOrigin: "native", offset: 0, limit: 2, total: 2,
-      totalIsExact: true, totalColumns: 1, byteLimited: false,
-      columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
-      rows: [["1"], ["2"]], remoteReadSummary: nativeRemoteReadSummary("liveRead"),
-    }, 0, 2));
-    expect(preview).toMatchObject({
-      kind: "rows", semantics: "paimonLogicalRows", positions: { kind: "none" },
-      rows: [["1"], ["2"]], remoteReadSummary: { operation: "liveRead", outcome: "succeeded" },
-    });
-  });
   test("keeps the typed remote failure envelope decodable for Connection commands", () => {
     const safeMessage = "This Session's Connection Revision was revoked.";
     const envelope = normalizeRemoteOperationError({
@@ -295,7 +266,7 @@ describe("Parquet inspection browser adapter", () => {
     });
   });
 
-  test("returns bounded inline data without Run semantics", async () => {
+  test("replays the recorded Worker window as bounded inline data without Run semantics", async () => {
     const preview = await inspectorApi.previewParquetData(
       sessionId,
       { kind: "schemaField", fieldPath: "payment" },
@@ -309,20 +280,17 @@ describe("Parquet inspection browser adapter", () => {
     expect(preview.evidenceOrigin).toBe("browserMock");
     expect(preview.offset).toBe(50);
     expect(preview.limit).toBe(25);
-    expect(preview.rows).toHaveLength(25);
+    expect(preview.table.numRows).toBe(25);
     expect(preview.positions.rowGroupOrdinals).toHaveLength(25);
-    expect(preview.positions.rowGroupOrdinals.every((ordinal) => ordinal === 0)).toBe(true);
     expect(preview.positions.pageOrdinals).toEqual(Array.from({ length: 25 }, () => null));
-    expect(preview.positions.pageRowOffsets).toEqual(Array.from({ length: 25 }, () => null));
-    expect(preview.columns.map((column) => column.name)).toEqual([
-      "payment.type",
-      "payment.tip_amount",
-    ]);
+    expect(preview.columns.map((column) => column.name))
+      .toEqual(preview.table.schema.fields.map((field) => field.name));
+    expect(preview.warnings.at(-1)).toContain("Browser Mock replays");
     expect("runId" in preview).toBe(false);
     expect("planEvidence" in preview).toBe(false);
   });
 
-  test("does not present a Dictionary Page as logical rows", async () => {
+  test("replays the recorded unavailable window for a Page without logical rows", async () => {
     const preview = await inspectorApi.previewParquetData(
       sessionId,
       { kind: "page", rowGroup: 0, column: 6, page: 0 },
@@ -333,143 +301,34 @@ describe("Parquet inspection browser adapter", () => {
     expect(preview).toMatchObject({
       kind: "unavailable",
       evidenceOrigin: "browserMock",
-      code: "pageHasNoLogicalRows",
+      code: "pageNotData",
     });
   });
 
-  test("matches native Page and preview pagination bounds", async () => {
-    const allPages = await inspectorApi.getParquetPages(
+  test("keeps recorded Page ownership and clamps offsets past the recorded window", async () => {
+    const page = await inspectorApi.previewParquetData(
       sessionId,
-      0,
-      6,
-      10_000,
-      0,
+      { kind: "page", rowGroup: 0, column: 6, page: 1 },
+      1,
+      3,
     );
-    expect(allPages.offset).toBe(allPages.total);
-    expect(allPages.limit).toBe(100);
-    expect(allPages.items).toEqual([]);
+    expect(page.kind).toBe("rows");
+    if (page.kind !== "rows" || page.positions.kind !== "parquet") throw new Error("Expected Page rows");
+    expect(page.semantics).toBe("pageRows");
+    expect(page.positions.pageRowOffsets).toEqual([1, 2, 3]);
 
-    const preview = await inspectorApi.previewParquetData(
+    const beyond = await inspectorApi.previewParquetData(
       sessionId,
       { kind: "file" },
       mockOverview.rowCount + 10,
       1_000,
     );
-    expect(preview.kind).toBe("rows");
-    if (preview.kind !== "rows") throw new Error("Expected row preview");
-    if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
-    expect(preview.offset).toBe(mockOverview.rowCount);
-    expect(preview.limit).toBe(100);
-    expect(preview.rows).toEqual([]);
-    expect(preview.positions.rowGroupOrdinals).toEqual([]);
-    expect(preview.positions.pageOrdinals).toEqual([]);
-    expect(preview.positions.pageRowOffsets).toEqual([]);
-  });
-
-  test("identifies every preview row's native Row Group across a boundary", async () => {
-    const boundary = mockRowGroups[0]?.rows ?? 0;
-    const preview = await inspectorApi.previewParquetData(
-      sessionId,
-      { kind: "file" },
-      boundary - 2,
-      4,
-    );
-
-    expect(preview.kind).toBe("rows");
-    if (preview.kind !== "rows") throw new Error("Expected row preview");
-    if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
-    expect(preview.positions.rowGroupOrdinals).toEqual([0, 0, 1, 1]);
-    expect(preview.positions.pageOrdinals).toEqual([null, null, null, null]);
-    expect(preview.positions.pageRowOffsets).toEqual([null, null, null, null]);
-  });
-
-  test("maps Column Chunk values and Page rows only to evidenced physical Pages", async () => {
-    const column = await inspectorApi.previewParquetData(
-      sessionId,
-      { kind: "columnChunk", rowGroup: 0, column: 1 },
-      63_999,
-      3,
-    );
-    expect(column.kind).toBe("rows");
-    if (column.kind !== "rows") throw new Error("Expected column preview");
-    if (column.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
-    expect(column.positions.pageOrdinals).toEqual([0, 1, 1]);
-    expect(column.positions.pageRowOffsets).toEqual([63_999, 0, 1]);
-
-    const page = await inspectorApi.previewParquetData(
-      sessionId,
-      { kind: "page", rowGroup: 0, column: 1, page: 1 },
-      1,
-      3,
-    );
-    expect(page.kind).toBe("rows");
-    if (page.kind !== "rows") throw new Error("Expected Page preview");
-    if (page.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
-    expect(page.positions.pageOrdinals).toEqual([1, 1, 1]);
-    expect(page.positions.pageRowOffsets).toEqual([1, 2, 3]);
-  });
-
-  test("rejects native preview rows whose semantics or ownership do not match the requested scope", async () => {
-    const pageScope = {
-      kind: "page",
-      rowGroup: 0,
-      column: 1,
-      page: 1,
-    } as const satisfies ParquetPreviewScope;
-    const page = nativeRowsPreview(pageScope, 1, 3);
-    const column = nativeRowsPreview({
-      kind: "columnChunk",
-      rowGroup: 0,
-      column: 1,
-    }, 0, 3);
-    const logical = nativeRowsPreview({ kind: "file" }, 0, 3);
-    const { rowRangeSource: _rowRangeSource, ...pageWithoutRange } = page;
-
-    await expect(decoded(() => normalizeParquetPreview({ ...pageWithoutRange, semantics: "columnValues" }, 1, 3, pageScope))).rejects.toThrow("requested preview scope");
-    await expect(decoded(() => normalizeParquetPreview({
-        ...page,
-        pageOrdinals: page.pageOrdinals.map(() => pageScope.page + 1),
-      }, 1, 3, pageScope))).rejects.toThrow("requested physical Page");
-    await expect(decoded(() => normalizeParquetPreview({
-        ...page,
-        pageRowOffsets: page.pageRowOffsets.map((offset, index) => (
-          index === 0 && offset !== null ? offset + 1 : offset
-        )),
-      }, 1, 3, pageScope))).rejects.toThrow("Page-local row offset");
-    await expect(decoded(() => normalizeParquetPreview({
-        ...column,
-        pageOrdinals: column.pageOrdinals.map((ordinal, index) => (
-          index === 0 ? ordinal ?? 0 : ordinal
-        )),
-        pageRowOffsets: column.pageRowOffsets.map((offset, index) => (
-          index === 0 ? null : offset
-        )),
-      }, 0, 3, { kind: "columnChunk", rowGroup: 0, column: 1 }))).rejects.toThrow("Page ownership");
-    await expect(decoded(() => normalizeParquetPreview({
-        ...column,
-        pageRowOffsets: column.pageRowOffsets.map((offset, index) => (
-          index === 1 && offset !== null ? offset + 10 : offset
-        )),
-      }, 0, 3, { kind: "columnChunk", rowGroup: 0, column: 1 }))).rejects.toThrow("non-contiguous Page-local row offsets");
-    await expect(decoded(() => normalizeParquetPreview({
-        ...logical,
-        rowGroupOrdinals: logical.rowGroupOrdinals.map(() => 0),
-      }, 0, 3, { kind: "rowGroup", rowGroup: 1 }))).rejects.toThrow("requested Row Group");
-  });
-
-  test("admits native Physical File Rows returned through a Paimon File Reference", async () => {
-    const physicalFileRows = {
-      ...nativeRowsPreview({ kind: "file" }, 0, 3),
-      semantics: "physicalFileRows" as const,
-    };
-
-    const preview = await decoded(() => normalizeParquetPreview(physicalFileRows, 0, 3, { kind: "file" }, true));
-
-    expect(preview).toMatchObject({
-      kind: "rows",
-      evidenceOrigin: "native",
-      semantics: "physicalFileRows",
-    });
+    expect(beyond.kind).toBe("rows");
+    if (beyond.kind !== "rows" || beyond.positions.kind !== "parquet") throw new Error("Expected row preview");
+    expect(beyond.offset).toBe(beyond.total);
+    expect(beyond.limit).toBe(100);
+    expect(beyond.table.numRows).toBe(0);
+    expect(beyond.positions.rowGroupOrdinals).toEqual([]);
   });
 
   test("loads one bounded physical Page Detail without accepting offsets", async () => {
@@ -752,13 +611,6 @@ describe("Parquet inspection browser adapter", () => {
       mockOverview.rowGroupCount,
       0,
     )).rejects.toThrow("row group");
-    await expect(inspectorApi.getParquetPageDetail(
-      sessionId,
-      0,
-      0,
-      0,
-      "forged-file-reference",
-    )).rejects.toThrow("file reference");
     await expect(inspectorApi.previewParquetData(
       sessionId,
       { kind: "schemaField", fieldPath: "missing.field" },
@@ -780,27 +632,8 @@ function decodedPick(value: unknown) {
   if (file === null) throw new Error("Expected a decoded Overview");
   return { canceled: false, file };
 }
-function nativeRowsPreview(
-  scope: ParquetPreviewScope,
-  offset: number,
-  limit: number,
-) {
-  const preview = makeMockParquetPreview(scope, offset, limit, mockOverview);
-  if (preview.kind !== "rows") throw new Error("Expected mock row preview");
-  if (preview.positions.kind !== "parquet") throw new Error("Expected Parquet positions");
-  const { capturedColumns, totalColumns, positions, ...rows } = preview;
-  const { kind: _kind, ...nativePositions } = positions;
-  return {
-    ...rows,
-    ...nativePositions,
-    evidenceOrigin: "native",
-    capturedLeafColumns: capturedColumns,
-    totalLeafColumns: totalColumns,
-  };
-}
-
 function nativeRemoteReadSummary(
-  operation: "parquetOpen" | "paimonOpen" | "liveRead" | "query",
+  operation: "parquetOpen" | "liveRead" | "query",
 ) {
   return {
     policyVersion: 1,

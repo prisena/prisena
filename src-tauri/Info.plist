@@ -6,5 +6,7 @@
   <string>AppIcon</string>
   <key>CFBundleIconName</key>
   <string>AppIcon</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>26.0</string>
 </dict>
 </plist>

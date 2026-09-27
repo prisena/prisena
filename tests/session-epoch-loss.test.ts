@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview, mockPaimonOverview } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type { FileOverview, WorkerPresentationBinding } from "../src/types";
 import {
@@ -41,7 +41,7 @@ function directory(
 }
 
 const parquet = { ...mockOverview, sessionId: "session-parquet" };
-const paimon = { ...mockPaimonOverview, sessionId: "session-paimon" };
+const second = { ...mockOverview, sessionId: "session-second", sourceName: "second.parquet" };
 const legacy = { ...mockOverview, sessionId: "session-legacy", sourceName: "legacy.parquet" };
 
 describe("Session epoch loss", () => {
@@ -58,7 +58,7 @@ describe("Session epoch loss", () => {
   });
 
   test("marks every Session of an ended epoch lost atomically and leaves unbound Sessions alone", () => {
-    const opened2 = reduce(createInspectorWorkspaceState(), opened(parquet), opened(paimon), opened(legacy, null));
+    const opened2 = reduce(createInspectorWorkspaceState(), opened(parquet), opened(second), opened(legacy, null));
     for (const change of [
       directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]),
       directory([{ entryReference: BINDING.entryReference, epochReference: "worker-entry-1:2", status: "ready" }]),
@@ -66,7 +66,7 @@ describe("Session epoch loss", () => {
       directory([]),
     ]) {
       const lost = reduce(opened2, change);
-      for (const id of ["session-parquet", "session-paimon"]) {
+      for (const id of ["session-parquet", "session-second"]) {
         const session = getSessionState(lost, id);
         expect(session?.presentation).toEqual({
           state: "lost",
@@ -76,7 +76,7 @@ describe("Session epoch loss", () => {
         });
         expect(sessionIsLive(session!)).toBe(false);
         expect(session?.queryDraft).toBe("SELECT 1");
-        expect(session?.overview.sourceName).toBe(id === "session-parquet" ? parquet.sourceName : paimon.sourceName);
+        expect(session?.overview.sourceName).toBe(id === "session-parquet" ? parquet.sourceName : second.sourceName);
       }
       expect(getSessionState(lost, "session-legacy")?.presentation).toEqual({ state: "live" });
       expect(Object.keys(lost.tabs)).toHaveLength(3);
@@ -156,7 +156,7 @@ describe("Session epoch loss", () => {
   });
 
   test("turns a current resource report into last reported and keeps not reported honest", () => {
-    const state = reduce(createInspectorWorkspaceState(), opened(parquet), opened(paimon));
+    const state = reduce(createInspectorWorkspaceState(), opened(parquet), opened(second));
     const current: InspectorWorkspaceState = {
       ...state,
       sessions: {
@@ -166,14 +166,14 @@ describe("Session epoch loss", () => {
     };
     const lost = reduce(current, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
     expect(getSessionState(lost, "session-parquet")?.resourceReport).toBe("lastReported");
-    expect(getSessionState(lost, "session-paimon")?.resourceReport).toBe("notReported");
+    expect(getSessionState(lost, "session-second")?.resourceReport).toBe("notReported");
     expect(projectSessionState(lost, "session-parquet")?.tab.resourceReport).toBe("lastReported");
   });
 
   test("reopens a lost File Tab in its exact slot and copies only SQL and route intent", () => {
-    let state = reduce(createInspectorWorkspaceState(), opened(parquet), opened(paimon));
+    let state = reduce(createInspectorWorkspaceState(), opened(parquet), opened(second));
     const pane = state.panes[state.activePaneId]!;
-    expect(pane.tabIds).toEqual(["session-parquet", "session-paimon"]);
+    expect(pane.tabIds).toEqual(["session-parquet", "session-second"]);
     state = reduce(state, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
     const started = reduce(state, {
       type: "workspace/open-started",
@@ -182,10 +182,10 @@ describe("Session epoch loss", () => {
       replaceTabId: "session-parquet",
     });
     const startedPane = started.panes[state.activePaneId]!;
-    expect(startedPane.tabIds).toEqual(["opening-open-reopen", "session-paimon"]);
+    expect(startedPane.tabIds).toEqual(["opening-open-reopen", "session-second"]);
     expect(started.tabs["session-parquet"]).toBeUndefined();
     expect(started.sessions["session-parquet"]).toBeUndefined();
-    expect(started.sessions["session-paimon"]?.presentation.state).toBe("lost");
+    expect(started.sessions["session-second"]?.presentation.state).toBe("lost");
 
     const fresh: WorkerPresentationBinding = { ...BINDING, epochReference: "worker-entry-1:2" };
     const published = reduce(started, {
@@ -201,7 +201,7 @@ describe("Session epoch loss", () => {
       },
     });
     const publishedPane = published.panes[state.activePaneId]!;
-    expect(publishedPane.tabIds).toEqual(["session-parquet-2", "session-paimon"]);
+    expect(publishedPane.tabIds).toEqual(["session-parquet-2", "session-second"]);
     const reopened = getSessionState(published, "session-parquet-2")!;
     expect(reopened.presentation).toEqual({ state: "live" });
     expect(reopened.resourceReport).toBe("notReported");
@@ -216,7 +216,7 @@ describe("Session epoch loss", () => {
     // The new epoch keeps the reopened Session live while the old loss stands.
     const later = reduce(published, directory([{ entryReference: BINDING.entryReference, epochReference: "worker-entry-1:2", status: "ready" }], "9"));
     expect(getSessionState(later, "session-parquet-2")?.presentation.state).toBe("live");
-    expect(getSessionState(later, "session-paimon")?.presentation.state).toBe("lost");
+    expect(getSessionState(later, "session-second")?.presentation.state).toBe("lost");
   });
 
   test("does not hand a live File Tab's slot to an Open", () => {

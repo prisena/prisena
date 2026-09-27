@@ -1,0 +1,5 @@
+# The Browser Mock replays these frames recorded from the real Parquet Worker;
+# they are tracked fixtures despite the repository-wide `*.bin` rule.
+# Re-record them with the ignored `record_browser_mock_payloads` test in
+# crates/prisena-default-worker/src/host_query_tests.rs.
+!*.bin

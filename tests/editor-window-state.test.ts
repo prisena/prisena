@@ -1,19 +1,20 @@
 import { expect, test } from "bun:test";
-import { makeMockParquetPageDetail, makeMockParquetPreview, mockOverview, mockQueryResult } from "../src/mockData";
+import { makeMockParquetPageDetail, mockOverview } from "../src/mockData";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { findTabPaneId, sessionTabReferenceCount, findWorkspaceActivationSession } from "../src/workbench/workspaceSelectors";
 import { editorTabPlacement, projectEditorWindowState, workspacePaneIds } from "../src/workbench/editorWindowState";
 import { getLeafPaneIds } from "../src/workbench/layoutTree";
-import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
+import { mockQueryRun, recordedPreview } from "./tabularFixtures";
 
 function initial() {
   const state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
     overview: { ...mockOverview, sessionId: "file" }, openedAt: mockOverview.modifiedAt,
-    queryDraft: "SELECT count(*) FROM data", latestRun: mockQueryResult,
+    queryDraft: "SELECT count(*) FROM data", latestRun: mockQueryRun,
   } });
   return reduce(reduce(state, { type: "run/started", sessionId: "file", tabId: "file" }), {
-    type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryResult,
+    type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryRun,
   });
 }
 
@@ -35,7 +36,7 @@ test("a running query lands its immutable Run in the moved File Tab's window", (
   const held = state.tabs.file;
   state = reduce(state, { type: "editor-window/detach", tabId: "file", windowId: "editor-1" });
   expect(state.tabs.file).toBe(held);
-  state = reduce(state, { type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryResult });
+  state = reduce(state, { type: "run/succeeded", sessionId: "file", tabId: "file", query: mockQueryRun });
   const run = Object.values(state.tabs).filter((tab) => tab.kind === "run").at(-1)!;
   expect(findTabPaneId(state, run.id)).toBe(findTabPaneId(state, "file"));
   expect(sessionTabReferenceCount(state, "file")).toBeGreaterThan(1);
@@ -339,7 +340,7 @@ test("repeated detach and return keep one Tab with its in-flight Preview, retain
   }
 
   // The same owner callback can finish after any number of presentation moves.
-  const preview = makeMockParquetPreview(scope, 0, 50);
+  const preview = recordedPreview(scope, 0, 50);
   state = reduce(state, { type: "preview/loaded", ...previewRequest, data: preview });
   const completedTab = state.tabs.file;
   if (completedTab.kind !== "file") throw new Error("Expected the original File Tab");

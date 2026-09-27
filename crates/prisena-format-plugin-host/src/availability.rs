@@ -1,57 +1,36 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+//! The application-wide Worker Availability supervisor.
+//!
+//! One entry exists per plugin the Worker binary described at application
+//! start (ADR-0155). A described entry starts `notStarted`; the first
+//! authorized request for it spawns that plugin's process and waits for its
+//! build-identity Hello, and concurrent first requests join that one attempt.
+//! Failure, loss, cleanup and explicit Retry stay scoped to one entry and one
+//! epoch. A refused entry stays visible as failed and requires repair.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use prisena_format_plugin_contract::{
-    CAPABILITY_DIRECTORY_SCHEMA_V1, CapabilityDirectoryInvalidationV1,
+    CAPABILITY_DIRECTORY_SCHEMA_V2, CapabilityDirectoryInvalidationV1,
     CapabilityDirectoryRootStatusV1, CapabilityDirectoryRootV1, FormatCapabilityDirectoryV1,
-    InspectionTargetKindV1, MAX_ARTIFACT_FILES_PER_INVENTORY, MAX_ARTIFACT_FILES_PER_PACKAGE,
-    MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY, MAX_ARTIFACT_TOTAL_BYTES_PER_PACKAGE,
-    MAX_CAPABILITY_DIRECTORY_BYTES, MAX_FORMATS_PER_PROVIDER, MAX_FUNCTION_IMPLEMENTATIONS,
-    MAX_INVENTORY_BYTES, MAX_QUERY_TARGET_KINDS, MAX_RECOGNITION_BYTES_PER_CANDIDATE,
-    MAX_RECOGNITION_RULES_PER_INVENTORY, MAX_SELECTED_PACKAGES, OperationCatalogV1,
-    OperationClassV1, PluginInventoryV1, QualifiedFunctionImplementationV1, SelectedPackageV1,
-    SelectedWorkerDeclarationV1, SelectedWorkerOperationV1, StartupAdmissionDiagnostic,
-    StartupAdmissionDiagnosticCode, WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1,
-    WorkerLaunchPolicyV1, WorkerRecoveryStateV1,
+    InspectionTargetShapeV1, MAX_CAPABILITY_DIRECTORY_BYTES, OperationClassV1,
+    QualifiedFunctionImplementationV1, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
+    WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1,
 };
 
 use crate::WorkerConnection;
-use crate::admission::{
-    AdmissionOutcome, AdmittedPackage, AdmittedProvider, ExplicitInventoryProvider,
-    InventoryProvider, PendingWorkerInventory, admit_loaded_package, inventory_fs_code,
-    load_package_manifest, ready, valid_worker_display_name, validate_inventory_header,
-};
-use crate::catalog::HostCatalog;
+use crate::description::{DescribedPlugin, DescriptionOutcome, PluginEntry, WorkerDescription};
 use crate::diagnostic::diagnostic;
-use crate::recognition::{CompiledFormatRecognition, RecognitionCatalog};
-use crate::secure_fs::SecureDirectory;
-use crate::supervision::{StartedInventory, supervise_pending_workers};
-use crate::validation::{parse_decimal_u64, valid_digest, valid_id, valid_relative_path};
+use crate::recognition::RecognitionCatalog;
+use crate::supervision::{StartFailure, StartedWorker, start_worker};
 
 const MAX_PENDING_START_REQUESTS: usize = 4_096;
 const PROCESS_LOSS_MONITOR_MILLIS: u64 = 20;
 const STREAM_RANDOM_BYTES: usize = 16;
 
 type DirectoryListener = Arc<dyn Fn(CapabilityDirectoryInvalidationV1) + Send + Sync + 'static>;
-
-#[derive(Clone, Copy, Debug)]
-pub struct AvailabilitySupervisorConfig {
-    pub attach_operation_lanes: bool,
-    pub package_verification_timeout: Duration,
-}
-
-impl Default for AvailabilitySupervisorConfig {
-    fn default() -> Self {
-        Self {
-            attach_operation_lanes: true,
-            package_verification_timeout: Duration::from_millis(
-                prisena_format_plugin_contract::PACKAGE_VERIFICATION_TIMEOUT_MILLIS,
-            ),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AvailabilityErrorCode {
@@ -87,15 +66,22 @@ pub struct WorkerAvailabilityRequest {
     pub entry_reference: String,
 }
 
-/// A choice from this supervisor's trusted, fixed inventory. It binds an
-/// operation before source acceptance without claiming its package is ready.
-/// Only the supervisor can construct it; another inventory cannot reuse it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SelectedOperation {
+    operation_key: String,
+    function_id: String,
+    class: OperationClassV1,
+}
+
+/// A choice from this supervisor's described plugins. It binds an operation
+/// before source acceptance without claiming its Worker is running. Only the
+/// supervisor can construct it; another supervisor cannot reuse it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ValidatedOperationSelection {
     stream_id: String,
     entry_reference: String,
     worker_group_id: String,
-    operation: SelectedWorkerOperationV1,
+    operation: SelectedOperation,
 }
 
 impl ValidatedOperationSelection {
@@ -141,9 +127,6 @@ pub struct FormatCapabilitySupervisor {
 }
 
 struct SupervisorInner {
-    provider: ExplicitInventoryProvider,
-    catalog: HostCatalog,
-    config: AvailabilitySupervisorConfig,
     state: Mutex<SupervisorState>,
     changed: Condvar,
     listener: Mutex<Option<DirectoryListener>>,
@@ -154,9 +137,8 @@ struct SupervisorState {
     revision: u64,
     root_status: CapabilityDirectoryRootStatusV1,
     root_diagnostics: Vec<StartupAdmissionDiagnostic>,
-    resource_root: Option<SecureDirectory>,
+    executable: Option<PathBuf>,
     entries: Vec<EntryState>,
-    initial_started: bool,
     stopping: bool,
     next_request: u64,
     waiters: BTreeMap<u64, WaitingRequest>,
@@ -164,59 +146,75 @@ struct SupervisorState {
 }
 
 struct EntryState {
-    selection: SelectedPackageV1,
+    plugin_id: String,
     entry_reference: String,
     state_revision: u64,
     status: WorkerAvailabilityStatusV1,
     recovery: WorkerRecoveryStateV1,
     epoch_reference: Option<String>,
     diagnostics: Vec<StartupAdmissionDiagnostic>,
-    expected: Option<PackageExpectation>,
-    verified: Option<PackageFacts>,
-    pending: Option<PendingWorkerInventory>,
-    started: Option<StartedInventory>,
+    /// Routing identity: described, or for a refused entry the one derived
+    /// from its plugin identity.
+    provider_id: Option<String>,
+    expected_function_ids: Vec<String>,
+    plugin: Option<Arc<DescribedPlugin>>,
+    operations: Vec<SelectedOperation>,
+    started: Option<StartedWorker>,
     attempt: u64,
 }
 
-#[derive(Clone)]
-struct PackageExpectation {
-    package_id: String,
-    worker_group_id: String,
-    artifact: prisena_format_plugin_contract::ArtifactIdentity,
-    format_ids: Vec<String>,
-    inspection_target_kinds: Vec<InspectionTargetKindV1>,
-    provided_function_ids: Vec<String>,
-    function_ids: Vec<String>,
-    operations: Vec<SelectedWorkerOperationV1>,
-    artifact_paths: Vec<String>,
-    artifact_files: usize,
-    artifact_bytes: u64,
-    recognition_rule_count: usize,
-    recognition_magic_bytes: usize,
-}
+impl EntryState {
+    fn new(entry: PluginEntry) -> Self {
+        let mut state = Self {
+            plugin_id: entry.plugin_id().to_owned(),
+            entry_reference: random_reference("worker-entry"),
+            state_revision: 1,
+            status: WorkerAvailabilityStatusV1::NotStarted,
+            recovery: WorkerRecoveryStateV1::None,
+            epoch_reference: None,
+            diagnostics: Vec::new(),
+            provider_id: None,
+            expected_function_ids: Vec::new(),
+            plugin: None,
+            operations: Vec::new(),
+            started: None,
+            attempt: 0,
+        };
+        match entry {
+            PluginEntry::Described(plugin) => {
+                state.provider_id = Some(plugin.provider_id.clone());
+                state.expected_function_ids = plugin.functions.clone();
+                state.operations = plugin
+                    .operation_catalog
+                    .operations
+                    .iter()
+                    .map(|operation| SelectedOperation {
+                        operation_key: operation.operation_key.clone(),
+                        function_id: operation.function_id.clone(),
+                        class: operation.class,
+                    })
+                    .collect();
+                state.plugin = Some(Arc::new(*plugin));
+            }
+            PluginEntry::Refused(refused) => {
+                state.provider_id = refused.provider_id;
+                state.expected_function_ids = refused.expected_function_ids;
+                state.status = WorkerAvailabilityStatusV1::Failed;
+                state.recovery = WorkerRecoveryStateV1::RepairRequired;
+                state.diagnostics = vec![diagnostic(refused.code, refused.subject)];
+            }
+        }
+        state
+    }
 
-#[derive(Clone)]
-struct PackageFacts {
-    package_id: String,
-    worker_group_id: String,
-    artifact: prisena_format_plugin_contract::ArtifactIdentity,
-    format_ids: Vec<String>,
-    provided_function_ids: Vec<String>,
-    function_ids: Vec<String>,
-    operation_catalog: OperationCatalogV1,
-    recognitions: Vec<CompiledFormatRecognition>,
-    artifact_paths: Vec<String>,
-    artifact_files: usize,
-    artifact_bytes: u64,
-    recognition_rule_count: usize,
-    recognition_magic_bytes: usize,
-}
-
-struct VerificationSuccess {
-    package: AdmittedPackage,
-    artifact_paths: Vec<String>,
-    artifact_files: usize,
-    artifact_bytes: u64,
+    fn fail(&mut self, code: StartupAdmissionDiagnosticCode, subject: &str) {
+        self.status = WorkerAvailabilityStatusV1::Failed;
+        self.recovery = recovery_for(code);
+        self.epoch_reference = None;
+        self.started = None;
+        self.diagnostics = vec![diagnostic(code, subject)];
+        self.state_revision = self.state_revision.saturating_add(1);
+    }
 }
 
 struct WaitingRequest {
@@ -225,28 +223,37 @@ struct WaitingRequest {
     attempt: u64,
 }
 
-#[derive(Clone, Copy)]
-enum VerificationPurpose {
-    FirstUse,
-    Retry,
-}
-
 impl FormatCapabilitySupervisor {
-    pub fn new(provider: ExplicitInventoryProvider, catalog: HostCatalog) -> Self {
-        Self::with_config(provider, catalog, AvailabilitySupervisorConfig::default())
-    }
-
-    pub fn with_config(
-        provider: ExplicitInventoryProvider,
-        catalog: HostCatalog,
-        config: AvailabilitySupervisorConfig,
-    ) -> Self {
-        let state = load_fixed_inventory(&provider, &catalog, config.attach_operation_lanes);
+    /// Publish one entry per described plugin. A binary that could not be
+    /// described leaves no entry and fails the directory root instead.
+    pub fn new(description: WorkerDescription) -> Self {
+        let mut state = SupervisorState {
+            stream_id: random_reference("availability"),
+            revision: 1,
+            root_status: CapabilityDirectoryRootStatusV1::Ready,
+            root_diagnostics: Vec::new(),
+            executable: None,
+            entries: Vec::new(),
+            stopping: false,
+            next_request: 1,
+            waiters: BTreeMap::new(),
+            active_tasks: 0,
+        };
+        match description.outcome {
+            DescriptionOutcome::Unavailable { code, subject } => {
+                state.root_status = CapabilityDirectoryRootStatusV1::Failed;
+                state.root_diagnostics = vec![diagnostic(code, subject)];
+            }
+            DescriptionOutcome::Entries {
+                executable,
+                entries,
+            } => {
+                state.executable = Some(executable);
+                state.entries = entries.into_iter().map(EntryState::new).collect();
+            }
+        }
         Self {
             inner: Arc::new(SupervisorInner {
-                provider,
-                catalog,
-                config,
                 state: Mutex::new(state),
                 changed: Condvar::new(),
                 listener: Mutex::new(None),
@@ -261,41 +268,10 @@ impl FormatCapabilitySupervisor {
         *lock(&self.inner.listener) = Some(Arc::new(listener));
     }
 
-    /// Begin all fixed-entry artifact checks once. The bounded declaration and
-    /// ownership graph was established while loading the fixed inventory, so
-    /// each entry can finish and launch without waiting for a peer's artifact
-    /// tree or handshake.
-    pub fn start(&self) {
-        let checks = {
-            let mut state = lock(&self.inner.state);
-            if state.initial_started || state.stopping {
-                return;
-            }
-            state.initial_started = true;
-            if state.root_status != CapabilityDirectoryRootStatusV1::Ready {
-                return;
-            }
-            let checks = state
-                .entries
-                .iter()
-                .enumerate()
-                .filter_map(|(index, entry)| {
-                    (entry.status == WorkerAvailabilityStatusV1::Checking)
-                        .then_some((index, entry.attempt))
-                })
-                .collect::<Vec<_>>();
-            state.active_tasks = state.active_tasks.saturating_add(checks.len());
-            checks
-        };
-        for (index, attempt) in checks {
-            spawn_verification(Arc::clone(&self.inner), index, attempt, None, true);
-        }
-    }
-
     pub fn read_directory(&self) -> Result<FormatCapabilityDirectoryV1, AvailabilityError> {
         let directory = {
             let state = lock(&self.inner.state);
-            project_directory(&state, &self.inner.provider)
+            project_directory(&state)
         };
         let encoded = serde_json::to_vec(&directory)
             .map_err(|_| AvailabilityError::new(AvailabilityErrorCode::Internal, "directory"))?;
@@ -308,93 +284,28 @@ impl FormatCapabilitySupervisor {
         Ok(directory)
     }
 
-    pub fn directory_invalidation(&self) -> CapabilityDirectoryInvalidationV1 {
-        let state = lock(&self.inner.state);
-        invalidation(&state)
-    }
-
+    /// Offline recognition from every admitted plugin, usable while its
+    /// Worker is unstarted, starting or failed.
     pub fn recognition_catalog(&self) -> RecognitionCatalog {
         let state = lock(&self.inner.state);
-        let recognitions = state
-            .entries
-            .iter()
-            .filter_map(|entry| entry.verified.as_ref())
-            .flat_map(|verified| verified.recognitions.iter().cloned())
-            .collect();
-        RecognitionCatalog::new(recognitions)
+        RecognitionCatalog::new(
+            state
+                .entries
+                .iter()
+                .filter_map(|entry| Some(entry.plugin.as_ref()?.recognition.clone()))
+                .collect(),
+        )
     }
 
-    pub fn begin_function_request(
-        &self,
-        function_id: &str,
-        owner: impl Into<String>,
-    ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
-        let entry_index = {
-            let state = lock(&self.inner.state);
-            unique_entry(
-                state
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, entry)| {
-                        entry
-                            .selection
-                            .selected_functions
-                            .iter()
-                            .any(|candidate| candidate == function_id)
-                            .then_some(index)
-                    }),
-                "function",
-            )?
-        };
-        self.begin_entry_request(entry_index, owner.into())
-    }
-
-    pub fn begin_operation_request(
-        &self,
-        operation_key: &str,
-        owner: impl Into<String>,
-    ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
-        let selection = self.resolve_operation(operation_key)?;
-        self.begin_validated_operation_request(&selection, owner)
-    }
-
-    pub fn begin_function_request_for_provider(
-        &self,
-        worker_group_id: &str,
-        function_id: &str,
-        owner: impl Into<String>,
-    ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
-        let index = {
-            let state = lock(&self.inner.state);
-            unique_entry(
-                state
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, entry)| {
-                        entry
-                            .expected
-                            .as_ref()
-                            .is_some_and(|expected| {
-                                expected.worker_group_id == worker_group_id
-                                    && expected.function_ids.iter().any(|id| id == function_id)
-                            })
-                            .then_some(index)
-                    }),
-                "function",
-            )?
-        };
-        self.begin_entry_request(index, owner.into())
-    }
-
-    /// Legacy lookup succeeds only when the fixed inventory names one owner.
-    /// Worker liveness never breaks a tie or selects a fallback provider.
+    /// Unqualified lookup succeeds only when exactly one plugin declares the
+    /// operation. Worker liveness never breaks a tie or selects a fallback.
     pub fn resolve_operation(
         &self,
         operation_key: &str,
     ) -> Result<ValidatedOperationSelection, AvailabilityError> {
-        self.resolve_operation_selection(None, operation_key)
+        self.resolve_selection(None, None, |operation| {
+            operation.operation_key == operation_key
+        })
     }
 
     pub fn resolve_operation_for_provider(
@@ -402,7 +313,9 @@ impl FormatCapabilitySupervisor {
         worker_group_id: &str,
         operation_key: &str,
     ) -> Result<ValidatedOperationSelection, AvailabilityError> {
-        self.resolve_operation_selection(Some(worker_group_id), operation_key)
+        self.resolve_selection(Some(worker_group_id), None, |operation| {
+            operation.operation_key == operation_key
+        })
     }
 
     /// Resolve an accepted semantic operation without starting its provider.
@@ -411,38 +324,53 @@ impl FormatCapabilitySupervisor {
         worker_group_id: &str,
         function_id: &str,
     ) -> Result<ValidatedOperationSelection, AvailabilityError> {
-        self.resolve_selection(Some(worker_group_id), |operation| {
+        self.resolve_selection(Some(worker_group_id), Some(function_id), |operation| {
             operation.function_id == function_id
         })
     }
 
-    /// Settings can name a selected contribution even while it requires repair
-    /// or explicit retry. This inspects only trusted fixed-inventory facts.
-    pub fn declares_function_for_provider(&self, worker_group_id: &str, function_id: &str) -> bool {
+    /// Every described plugin that declares `function_id`, admitted or not, in
+    /// identity order. Settings can name a plugin even while it requires
+    /// repair or explicit retry.
+    pub fn plugins_declaring(&self, function_id: &str) -> Vec<String> {
+        let state = lock(&self.inner.state);
+        if state.root_status != CapabilityDirectoryRootStatusV1::Ready {
+            return Vec::new();
+        }
+        state
+            .entries
+            .iter()
+            .filter(|entry| {
+                entry
+                    .expected_function_ids
+                    .iter()
+                    .any(|id| id == function_id)
+            })
+            .map(|entry| entry.plugin_id.clone())
+            .collect()
+    }
+
+    /// Whether an admitted plugin opens a file-shaped target, so the native
+    /// File menu can offer Open File.
+    pub fn opens_file_targets(&self) -> bool {
         let state = lock(&self.inner.state);
         state.root_status == CapabilityDirectoryRootStatusV1::Ready
             && state.entries.iter().any(|entry| {
-                entry.expected.as_ref().is_some_and(|expected| {
-                    expected.worker_group_id == worker_group_id
-                        && expected.function_ids.iter().any(|id| id == function_id)
+                entry.plugin.as_ref().is_some_and(|plugin| {
+                    plugin.target_shape == InspectionTargetShapeV1::File
+                        && entry
+                            .operations
+                            .iter()
+                            .any(|operation| operation.class == OperationClassV1::Open)
                 })
             })
-    }
-
-    fn resolve_operation_selection(
-        &self,
-        provider: Option<&str>,
-        operation_key: &str,
-    ) -> Result<ValidatedOperationSelection, AvailabilityError> {
-        self.resolve_selection(provider, |operation| {
-            operation.operation_key == operation_key
-        })
     }
 
     fn resolve_selection(
         &self,
         provider: Option<&str>,
-        matches: impl Fn(&SelectedWorkerOperationV1) -> bool,
+        function_id: Option<&str>,
+        matches: impl Fn(&SelectedOperation) -> bool,
     ) -> Result<ValidatedOperationSelection, AvailabilityError> {
         let state = lock(&self.inner.state);
         if state.stopping {
@@ -457,23 +385,21 @@ impl FormatCapabilitySupervisor {
                 "inventory",
             ));
         }
+        // A refused entry has no admitted catalog; it still owns its declared
+        // Functions so a qualified request is explained as unavailable.
         let index = unique_entry(
             state
                 .entries
                 .iter()
                 .enumerate()
                 .filter_map(|(index, entry)| {
-                    entry
-                        .expected
-                        .as_ref()
-                        .is_some_and(|expected| {
-                            provider.is_none_or(|id| id == expected.worker_group_id)
-                                && expected.operations.iter().any(|operation| {
-                                    matches(operation)
-                                        && expected.function_ids.contains(&operation.function_id)
-                                })
-                        })
-                        .then_some(index)
+                    let owned = provider.is_none_or(|id| entry.provider_id.as_deref() == Some(id));
+                    let declared = entry.operations.iter().any(&matches)
+                        || function_id.is_some_and(|function| {
+                            entry.plugin.is_none()
+                                && entry.expected_function_ids.iter().any(|id| id == function)
+                        });
+                    (owned && declared).then_some(index)
                 }),
             "operation",
         )?;
@@ -487,13 +413,13 @@ impl FormatCapabilitySupervisor {
                 "worker",
             ));
         }
-        let expected = entry.expected.as_ref().expect("resolved an expected entry");
-        let mut operations = expected.operations.iter().filter(|operation| {
-            matches(operation) && expected.function_ids.contains(&operation.function_id)
-        });
+        let mut operations = entry
+            .operations
+            .iter()
+            .filter(|operation| matches(operation));
         let operation = operations
             .next()
-            .expect("resolved an expected operation")
+            .ok_or_else(|| AvailabilityError::new(AvailabilityErrorCode::Unavailable, "worker"))?
             .clone();
         if operations.next().is_some() {
             return Err(AvailabilityError::new(
@@ -504,7 +430,9 @@ impl FormatCapabilitySupervisor {
         Ok(ValidatedOperationSelection {
             stream_id: state.stream_id.clone(),
             entry_reference: entry.entry_reference.clone(),
-            worker_group_id: expected.worker_group_id.clone(),
+            worker_group_id: entry.provider_id.clone().ok_or_else(|| {
+                AvailabilityError::new(AvailabilityErrorCode::Internal, "provider")
+            })?,
             operation,
         })
     }
@@ -527,13 +455,8 @@ impl FormatCapabilitySupervisor {
                 .iter()
                 .position(|entry| {
                     entry.entry_reference == selection.entry_reference
-                        && entry.expected.as_ref().is_some_and(|expected| {
-                            expected.worker_group_id == selection.worker_group_id
-                                && expected
-                                    .function_ids
-                                    .contains(&selection.operation.function_id)
-                                && expected.operations.contains(&selection.operation)
-                        })
+                        && entry.provider_id.as_deref() == Some(selection.worker_group_id.as_str())
+                        && entry.operations.contains(&selection.operation)
                 })
                 .ok_or_else(|| {
                     AvailabilityError::new(AvailabilityErrorCode::SelectionMismatch, "operation")
@@ -547,7 +470,7 @@ impl FormatCapabilitySupervisor {
         entry_index: usize,
         owner: String,
     ) -> Result<WorkerAvailabilityRequest, AvailabilityError> {
-        let mut verification = None;
+        let mut launch = None;
         let (request, event) = {
             let mut state = lock(&self.inner.state);
             if state.stopping {
@@ -591,22 +514,21 @@ impl FormatCapabilitySupervisor {
             if state.entries[entry_index].status == WorkerAvailabilityStatusV1::NotStarted {
                 let entry = &mut state.entries[entry_index];
                 entry.attempt = entry.attempt.saturating_add(1);
-                entry.status = WorkerAvailabilityStatusV1::Checking;
+                entry.status = WorkerAvailabilityStatusV1::Starting;
                 entry.recovery = WorkerRecoveryStateV1::None;
                 entry.diagnostics.clear();
-                entry.pending = None;
                 entry.state_revision = entry.state_revision.saturating_add(1);
-                verification = Some((entry_index, entry.attempt));
+                launch = Some((entry_index, entry.attempt));
                 state.active_tasks = state.active_tasks.saturating_add(1);
                 event = Some(commit(&mut state));
             }
-            let request_attempt = state.entries[entry_index].attempt;
+            let attempt = state.entries[entry_index].attempt;
             state.waiters.insert(
                 request_id,
                 WaitingRequest {
                     owner,
                     entry_index,
-                    attempt: request_attempt,
+                    attempt,
                 },
             );
             (
@@ -620,14 +542,8 @@ impl FormatCapabilitySupervisor {
         if let Some(event) = event {
             emit(&self.inner, event);
         }
-        if let Some((index, attempt)) = verification {
-            spawn_verification(
-                Arc::clone(&self.inner),
-                index,
-                attempt,
-                Some(VerificationPurpose::FirstUse),
-                true,
-            );
+        if let Some((index, attempt)) = launch {
+            spawn_launch(Arc::clone(&self.inner), index, attempt);
         }
         Ok(request)
     }
@@ -659,31 +575,20 @@ impl FormatCapabilitySupervisor {
                     "worker-attempt",
                 ));
             }
-            let entry = &mut state.entries[entry_index];
+            let entry = &state.entries[entry_index];
             match entry.status {
                 WorkerAvailabilityStatusV1::Ready => {
-                    let verified = entry.verified.as_ref().ok_or_else(|| {
-                        AvailabilityError::new(AvailabilityErrorCode::Internal, "worker")
-                    })?;
-                    let started = entry.started.as_ref().ok_or_else(|| {
-                        AvailabilityError::new(AvailabilityErrorCode::Internal, "worker")
-                    })?;
-                    let connection = started
-                        .worker_connections()
-                        .into_iter()
-                        .find_map(|(worker_group_id, connection)| {
-                            (worker_group_id == verified.worker_group_id).then_some(connection)
-                        })
-                        .ok_or_else(|| {
-                            AvailabilityError::new(AvailabilityErrorCode::Unavailable, "worker")
-                        })?;
+                    let internal =
+                        || AvailabilityError::new(AvailabilityErrorCode::Internal, "worker");
                     let ready = ReadyWorker {
                         entry_reference: entry.entry_reference.clone(),
-                        worker_group_id: verified.worker_group_id.clone(),
-                        epoch_reference: entry.epoch_reference.clone().ok_or_else(|| {
-                            AvailabilityError::new(AvailabilityErrorCode::Internal, "epoch")
-                        })?,
-                        connection,
+                        worker_group_id: entry.provider_id.clone().ok_or_else(internal)?,
+                        epoch_reference: entry.epoch_reference.clone().ok_or_else(internal)?,
+                        connection: entry
+                            .started
+                            .as_ref()
+                            .map(StartedWorker::connection)
+                            .ok_or_else(internal)?,
                     };
                     state.waiters.remove(&request_id);
                     return Ok(ready);
@@ -702,9 +607,7 @@ impl FormatCapabilitySupervisor {
                         "worker",
                     ));
                 }
-                WorkerAvailabilityStatusV1::Checking
-                | WorkerAvailabilityStatusV1::NotStarted
-                | WorkerAvailabilityStatusV1::Starting => {
+                WorkerAvailabilityStatusV1::NotStarted | WorkerAvailabilityStatusV1::Starting => {
                     state = self
                         .inner
                         .changed
@@ -742,6 +645,9 @@ impl FormatCapabilitySupervisor {
         removed
     }
 
+    /// Start a replacement process for a `failed/retryable` entry whose prior
+    /// process group is already cleaned up. Nothing is re-described: the
+    /// replacement must reproduce the same Hello and gets a fresh epoch.
     pub fn retry_failed_entry(
         &self,
         entry_reference: &str,
@@ -762,61 +668,43 @@ impl FormatCapabilitySupervisor {
                 .ok_or_else(|| {
                     AvailabilityError::new(AvailabilityErrorCode::UnknownEntry, "entry")
                 })?;
-            if state.entries[index].state_revision != expected_state_revision {
+            let entry = &mut state.entries[index];
+            if entry.state_revision != expected_state_revision {
                 return Err(AvailabilityError::new(
                     AvailabilityErrorCode::StaleStateRevision,
                     "entry-revision",
                 ));
             }
-            if state.entries[index].status != WorkerAvailabilityStatusV1::Failed
-                || state.entries[index].recovery != WorkerRecoveryStateV1::Retryable
+            if entry.status != WorkerAvailabilityStatusV1::Failed
+                || entry.recovery != WorkerRecoveryStateV1::Retryable
+                || entry.plugin.is_none()
             {
                 return Err(AvailabilityError::new(
                     AvailabilityErrorCode::RetryNotAllowed,
                     "entry",
                 ));
             }
-            let attempt = {
-                let entry = &mut state.entries[index];
-                entry.attempt = entry.attempt.saturating_add(1);
-                entry.status = WorkerAvailabilityStatusV1::Checking;
-                entry.recovery = WorkerRecoveryStateV1::None;
-                entry.epoch_reference = None;
-                entry.diagnostics.clear();
-                entry.pending = None;
-                entry.state_revision = entry.state_revision.saturating_add(1);
-                entry.attempt
-            };
+            entry.attempt = entry.attempt.saturating_add(1);
+            entry.status = WorkerAvailabilityStatusV1::Starting;
+            entry.recovery = WorkerRecoveryStateV1::None;
+            entry.epoch_reference = None;
+            entry.diagnostics.clear();
+            entry.state_revision = entry.state_revision.saturating_add(1);
+            let attempt = entry.attempt;
             state.active_tasks = state.active_tasks.saturating_add(1);
-            let event = commit(&mut state);
-            (index, attempt, event)
+            (index, attempt, commit(&mut state))
         };
         emit(&self.inner, event.clone());
-        spawn_verification(
-            Arc::clone(&self.inner),
-            index,
-            attempt,
-            Some(VerificationPurpose::Retry),
-            true,
-        );
+        spawn_launch(Arc::clone(&self.inner), index, attempt);
         Ok(event)
     }
 
-    pub fn ready_connections(&self) -> Vec<(String, Arc<WorkerConnection>)> {
-        let state = lock(&self.inner.state);
-        state
-            .entries
-            .iter()
-            .filter_map(|entry| entry.started.as_ref())
-            .flat_map(StartedInventory::worker_connections)
-            .collect()
-    }
-
     pub fn shutdown_pending(&self) -> bool {
-        let state = lock(&self.inner.state);
-        !state.stopping
+        !lock(&self.inner.state).stopping
     }
 
+    /// Fence all new work, stop every started Worker within its deadlines and
+    /// wait for outstanding start, monitor and cleanup tasks.
     pub fn shutdown(&self) {
         let (started, event) = {
             let mut state = lock(&self.inner.state);
@@ -832,14 +720,12 @@ impl FormatCapabilitySupervisor {
                 entry.status = WorkerAvailabilityStatusV1::Stopping;
                 entry.recovery = WorkerRecoveryStateV1::None;
                 entry.epoch_reference = None;
-                entry.pending = None;
                 entry.state_revision = entry.state_revision.saturating_add(1);
                 if let Some(worker) = entry.started.take() {
                     started.push(worker);
                 }
             }
-            let event = commit(&mut state);
-            (started, event)
+            (started, commit(&mut state))
         };
         self.inner.changed.notify_all();
         emit(&self.inner, event);
@@ -863,922 +749,29 @@ impl FormatCapabilitySupervisor {
     }
 }
 
-fn load_fixed_inventory(
-    provider: &ExplicitInventoryProvider,
-    catalog: &HostCatalog,
-    require_operation_catalog: bool,
-) -> SupervisorState {
-    let stream_id = random_reference("availability");
-    let failure = |code| SupervisorState {
-        stream_id: stream_id.clone(),
-        revision: 1,
-        root_status: CapabilityDirectoryRootStatusV1::Failed,
-        root_diagnostics: vec![diagnostic(code, "inventory")],
-        resource_root: None,
-        entries: Vec::new(),
-        initial_started: false,
-        stopping: false,
-        next_request: 1,
-        waiters: BTreeMap::new(),
-        active_tasks: 0,
-    };
-    if !provider.resource_root().is_absolute()
-        || !valid_relative_path(provider.inventory_relative_path())
-    {
-        return failure(StartupAdmissionDiagnosticCode::InvalidInventoryLocation);
-    }
-    if catalog.sha256() != provider.expected_function_catalog_sha256() {
-        return failure(StartupAdmissionDiagnosticCode::FunctionCatalogMismatch);
-    }
-    let root = match SecureDirectory::open_root(provider.resource_root()) {
-        Ok(root) => root,
-        Err(error) => return failure(inventory_fs_code(error.kind)),
-    };
-    let bytes =
-        match root.read_file_bounded(provider.inventory_relative_path(), MAX_INVENTORY_BYTES) {
-            Ok(bytes) => bytes,
-            Err(error) => return failure(inventory_fs_code(error.kind)),
-        };
-    let inventory: PluginInventoryV1 = match serde_json::from_slice(&bytes) {
-        Ok(inventory) => inventory,
-        Err(_) => return failure(StartupAdmissionDiagnosticCode::InvalidInventory),
-    };
-    let mut header_diagnostics = Vec::new();
-    validate_inventory_header(&inventory, provider, &mut header_diagnostics);
-    if !header_diagnostics.is_empty() {
-        return failure(header_diagnostics[0].code);
-    }
-    if inventory.packages.len() > MAX_SELECTED_PACKAGES {
-        return failure(StartupAdmissionDiagnosticCode::InventoryBoundsExceeded);
-    }
-    let mut entry_ids = BTreeSet::new();
-    if inventory.packages.iter().any(|entry| {
-        !valid_id(&entry.entry_id)
-            || !valid_worker_display_name(&entry.display_name)
-            || !entry_ids.insert(entry.entry_id.clone())
-    }) {
-        return failure(StartupAdmissionDiagnosticCode::InvalidIdentifier);
-    }
-
-    let mut entries = inventory
-        .packages
-        .into_iter()
-        .map(|selection| {
-            let expected = package_expectation(&selection, catalog, require_operation_catalog).ok();
-            EntryState {
-                selection,
-                entry_reference: random_reference("worker-entry"),
-                state_revision: 1,
-                status: WorkerAvailabilityStatusV1::Checking,
-                recovery: WorkerRecoveryStateV1::None,
-                epoch_reference: None,
-                diagnostics: Vec::new(),
-                expected,
-                verified: None,
-                pending: None,
-                started: None,
-                attempt: 1,
-            }
-        })
-        .collect::<Vec<_>>();
-
-    let mut implicated = BTreeMap::<usize, StartupAdmissionDiagnosticCode>::new();
-    let mut manifest_paths = BTreeMap::<String, Vec<usize>>::new();
-    for (index, entry) in entries.iter().enumerate() {
-        if !valid_relative_path(&entry.selection.manifest_path) {
-            implicated
-                .entry(index)
-                .or_insert(StartupAdmissionDiagnosticCode::InvalidManifestPath);
-        } else {
-            manifest_paths
-                .entry(entry.selection.manifest_path.to_ascii_lowercase())
-                .or_default()
-                .push(index);
-        }
-        if !valid_digest(&entry.selection.expected_artifact.manifest_sha256)
-            || !valid_digest(&entry.selection.expected_artifact.content_sha256)
-        {
-            implicated
-                .entry(index)
-                .or_insert(StartupAdmissionDiagnosticCode::InvalidDigest);
-        }
-        if entry.selection.selected_functions.is_empty() {
-            implicated
-                .entry(index)
-                .or_insert(StartupAdmissionDiagnosticCode::EmptyFunctionSelection);
-        }
-        let mut functions = BTreeSet::new();
-        if entry.selection.selected_functions.iter().any(|function| {
-            !valid_id(function)
-                || catalog.function(function).is_none()
-                || !functions.insert(function.as_str())
-        }) {
-            implicated
-                .entry(index)
-                .or_insert(StartupAdmissionDiagnosticCode::UnknownFunction);
-        }
-        if let Err(code) = package_expectation(&entry.selection, catalog, require_operation_catalog)
-        {
-            implicated.entry(index).or_insert(code);
-        }
-    }
-    for indices in manifest_paths.values().filter(|indices| indices.len() > 1) {
-        for index in indices {
-            implicated
-                .entry(*index)
-                .or_insert(StartupAdmissionDiagnosticCode::DuplicateManifestPath);
-        }
-    }
-    for (index, code) in implicated {
-        fail_entry(
-            &mut entries[index],
-            code,
-            WorkerRecoveryStateV1::RepairRequired,
-        );
-    }
-
-    let root_failure = if entries.iter().any(|entry| entry.expected.is_none()) {
-        Some(StartupAdmissionDiagnosticCode::InvalidInventory)
-    } else {
-        validate_initial_declaration_graph(
-            &mut entries,
-            catalog,
-            provider.inventory_relative_path(),
-        )
-    };
-    if let Some(code) = root_failure {
-        for entry in &mut entries {
-            if entry.status == WorkerAvailabilityStatusV1::Checking {
-                fail_entry(entry, code, WorkerRecoveryStateV1::RepairRequired);
-            }
-        }
-    }
-    SupervisorState {
-        stream_id,
-        revision: 1,
-        root_status: if root_failure.is_some() {
-            CapabilityDirectoryRootStatusV1::Failed
-        } else {
-            CapabilityDirectoryRootStatusV1::Ready
-        },
-        root_diagnostics: root_failure
-            .map(|code| vec![diagnostic(code, "inventory")])
-            .unwrap_or_default(),
-        resource_root: Some(root),
-        entries,
-        initial_started: false,
-        stopping: false,
-        next_request: 1,
-        waiters: BTreeMap::new(),
-        active_tasks: 0,
-    }
-}
-
-fn package_expectation(
-    selection: &SelectedPackageV1,
-    catalog: &HostCatalog,
-    require_operations: bool,
-) -> Result<PackageExpectation, StartupAdmissionDiagnosticCode> {
-    let SelectedWorkerDeclarationV1 {
-        package_id,
-        worker_group_id,
-        format_ids,
-        inspection_target_kinds,
-        provided_function_ids,
-        operations,
-        artifact_paths,
-        artifact_file_count,
-        artifact_total_bytes,
-        recognition_rule_count,
-        recognition_magic_bytes,
-    } = selection
-        .expected_worker
-        .as_ref()
-        .ok_or(StartupAdmissionDiagnosticCode::InvalidInventory)?;
-    if !valid_id(package_id) || !valid_id(worker_group_id) {
-        return Err(StartupAdmissionDiagnosticCode::InvalidIdentifier);
-    }
-    let mut expected_formats = format_ids.clone();
-    expected_formats.sort();
-    if expected_formats.is_empty()
-        || expected_formats.len() > MAX_FORMATS_PER_PROVIDER
-        || expected_formats
-            .iter()
-            .any(|format| !valid_id(format) || catalog.format(format).is_none())
-        || expected_formats.windows(2).any(|pair| pair[0] == pair[1])
-    {
-        return Err(StartupAdmissionDiagnosticCode::InvalidIdentifier);
-    }
-    let expected_format_set = expected_formats.iter().collect::<BTreeSet<_>>();
-    let mut expected_targets = inspection_target_kinds.clone();
-    expected_targets.sort();
-    if expected_targets.len() > MAX_QUERY_TARGET_KINDS
-        || expected_targets.windows(2).any(|pair| pair[0] == pair[1])
-    {
-        return Err(StartupAdmissionDiagnosticCode::DuplicateFormatOwner);
-    }
-    let mut expected_provided = provided_function_ids.clone();
-    expected_provided.sort();
-    if expected_provided.is_empty()
-        || expected_provided.iter().any(|function| {
-            !valid_id(function)
-                || catalog.function(function).is_none_or(|definition| {
-                    !expected_format_set.contains(&definition.owner_format_id)
-                })
-        })
-        || expected_provided.windows(2).any(|pair| pair[0] == pair[1])
-    {
-        return Err(StartupAdmissionDiagnosticCode::UnknownFunction);
-    }
-    let expected_provided_set = expected_provided.iter().collect::<BTreeSet<_>>();
-    let mut selected = selection.selected_functions.clone();
-    selected.sort();
-    if selected.is_empty()
-        || selected.iter().any(|function| {
-            !valid_id(function)
-                || catalog.function(function).is_none()
-                || !expected_provided_set.contains(function)
-        })
-        || selected.windows(2).any(|pair| pair[0] == pair[1])
-    {
-        return Err(StartupAdmissionDiagnosticCode::FunctionNotProvided);
-    }
-    let mut expected_operations = operations.clone();
-    expected_operations.sort_by(|left, right| {
-        left.operation_key
-            .cmp(&right.operation_key)
-            .then_with(|| left.function_id.cmp(&right.function_id))
-    });
-    if (require_operations && expected_operations.is_empty())
-        || expected_operations.len() > MAX_FUNCTION_IMPLEMENTATIONS
-        || expected_operations.iter().any(|operation| {
-            !valid_id(&operation.operation_key)
-                || !expected_provided_set.contains(&operation.function_id)
-                || (operation.class == OperationClassV1::EngineExecution)
-                    != catalog
-                        .function(&operation.function_id)
-                        .is_some_and(|function| {
-                            function.build_group
-                                == prisena_format_plugin_contract::CoarseBuildGroupKind::Query
-                        })
-        })
-        || expected_operations
-            .windows(2)
-            .any(|pair| pair[0].operation_key == pair[1].operation_key)
-    {
-        return Err(StartupAdmissionDiagnosticCode::WorkerProtocolFailure);
-    }
-    let artifact_bytes = parse_decimal_u64(artifact_total_bytes)
-        .ok_or(StartupAdmissionDiagnosticCode::ArtifactBoundsExceeded)?;
-    if *artifact_file_count > MAX_ARTIFACT_FILES_PER_PACKAGE
-        || artifact_paths.len() != *artifact_file_count
-        || artifact_bytes > MAX_ARTIFACT_TOTAL_BYTES_PER_PACKAGE
-    {
-        return Err(StartupAdmissionDiagnosticCode::ArtifactBoundsExceeded);
-    }
-    let package_directory = Path::new(&selection.manifest_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .ok_or(StartupAdmissionDiagnosticCode::InvalidManifestPath)?;
-    let mut expected_artifact_paths = artifact_paths.clone();
-    expected_artifact_paths.sort();
-    let mut case_folded_paths = BTreeSet::new();
-    for artifact_path in &expected_artifact_paths {
-        let path = Path::new(artifact_path);
-        if !valid_relative_path(artifact_path)
-            || !path.starts_with(package_directory)
-            || path == Path::new(&selection.manifest_path)
-        {
-            return Err(StartupAdmissionDiagnosticCode::InvalidArtifactPath);
-        }
-        if !case_folded_paths.insert(artifact_path.to_ascii_lowercase()) {
-            return Err(StartupAdmissionDiagnosticCode::DuplicateArtifactPath);
-        }
-    }
-    Ok(PackageExpectation {
-        package_id: package_id.clone(),
-        worker_group_id: worker_group_id.clone(),
-        artifact: selection.expected_artifact.clone(),
-        format_ids: expected_formats,
-        inspection_target_kinds: expected_targets,
-        provided_function_ids: expected_provided,
-        function_ids: selected,
-        operations: expected_operations,
-        artifact_paths: expected_artifact_paths,
-        artifact_files: *artifact_file_count,
-        artifact_bytes,
-        recognition_rule_count: *recognition_rule_count,
-        recognition_magic_bytes: *recognition_magic_bytes,
-    })
-}
-
-fn spawn_verification(
-    inner: Arc<SupervisorInner>,
-    index: usize,
-    attempt: u64,
-    purpose: Option<VerificationPurpose>,
-    task_counted: bool,
-) {
+fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
     std::thread::spawn(move || {
         let inputs = {
             let state = lock(&inner.state);
-            if state.stopping
-                || state
-                    .entries
-                    .get(index)
-                    .is_none_or(|entry| entry.attempt != attempt)
-            {
-                None
-            } else {
-                state.resource_root.as_ref().and_then(|root| {
-                    root.try_clone().ok().map(|root| {
-                        (
-                            root,
-                            state.entries[index].selection.clone(),
-                            inner.provider.expected_startup_contract().clone(),
-                            inner.provider.host_platform().clone(),
-                        )
-                    })
-                })
-            }
-        };
-        let result = if let Some((root, selection, startup_contract, platform)) = inputs {
-            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-            let catalog = inner.catalog.clone();
-            let attach_operations = inner.config.attach_operation_lanes;
-            std::thread::spawn(move || {
-                let outcome = verify_entry(
-                    root,
-                    selection,
-                    &startup_contract,
-                    &platform,
-                    &catalog,
-                    attach_operations,
-                );
-                let _ = sender.send(outcome);
-            });
-            receiver
-                .recv_timeout(inner.config.package_verification_timeout)
-                .unwrap_or_else(|_| {
-                    Err(diagnostic(
-                        StartupAdmissionDiagnosticCode::PackageVerificationTimeout,
-                        "worker-entry",
-                    ))
-                })
-        } else {
-            Err(diagnostic(
-                StartupAdmissionDiagnosticCode::InventoryUnavailable,
-                "worker-entry",
-            ))
-        };
-
-        match purpose {
-            None => complete_initial_verification(&inner, index, attempt, result),
-            Some(purpose) => complete_reverification(&inner, index, attempt, purpose, result),
-        }
-        if task_counted {
-            finish_task(&inner);
-        }
-    });
-}
-
-fn verify_entry(
-    root: SecureDirectory,
-    selection: SelectedPackageV1,
-    startup_contract: &prisena_format_plugin_contract::StartupContractIdentity,
-    platform: &prisena_format_plugin_contract::PlatformIdentity,
-    catalog: &HostCatalog,
-    attach_operations: bool,
-) -> Result<VerificationSuccess, StartupAdmissionDiagnostic> {
-    let loaded = load_package_manifest(&root, &selection, startup_contract, platform)?;
-    let mut artifact_paths = loaded
-        .manifest
-        .artifact_files
-        .iter()
-        .map(|artifact| artifact.path.clone())
-        .collect::<Vec<_>>();
-    artifact_paths.sort();
-    let artifact_files = loaded.manifest.artifact_files.len();
-    let artifact_bytes = loaded
-        .manifest
-        .artifact_files
-        .iter()
-        .try_fold(0u64, |total, artifact| {
-            parse_decimal_u64(&artifact.bytes).and_then(|bytes| total.checked_add(bytes))
-        })
-        .ok_or_else(|| {
-            diagnostic(
-                StartupAdmissionDiagnosticCode::ArtifactBoundsExceeded,
-                "worker-entry",
-            )
-        })?;
-    let package = admit_loaded_package(&root, &loaded, catalog)?;
-    if !matches!(package.provider, AdmittedProvider::WorkerGroup { .. }) {
-        return Err(diagnostic(
-            StartupAdmissionDiagnosticCode::InvalidManifest,
-            "worker-entry",
-        ));
-    }
-    if attach_operations
-        && package
-            .verified_worker
-            .as_ref()
-            .and_then(|worker| worker.operation_catalog.as_ref())
-            .is_none()
-    {
-        return Err(diagnostic(
-            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-            "worker-entry",
-        ));
-    }
-    Ok(VerificationSuccess {
-        package,
-        artifact_paths,
-        artifact_files,
-        artifact_bytes,
-    })
-}
-
-fn complete_initial_verification(
-    inner: &Arc<SupervisorInner>,
-    index: usize,
-    attempt: u64,
-    result: Result<VerificationSuccess, StartupAdmissionDiagnostic>,
-) {
-    let (event, launch) = {
-        let mut state = lock(&inner.state);
-        if state.stopping
-            || state
-                .entries
-                .get(index)
-                .is_none_or(|entry| entry.attempt != attempt)
-        {
-            return;
-        }
-        let mut launch = false;
-        match result {
-            Ok(success) => {
-                let candidate =
-                    package_facts_from_success(&success, inner.config.attach_operation_lanes);
-                let identity_matches = candidate.as_ref().is_ok_and(|candidate| {
-                    state.entries[index]
-                        .expected
-                        .as_ref()
-                        .is_some_and(|expected| facts_match_expectation(candidate, expected))
+            let current = !state.stopping
+                && state.entries.get(index).is_some_and(|entry| {
+                    entry.attempt == attempt && entry.status == WorkerAvailabilityStatusV1::Starting
                 });
-                if !identity_matches {
-                    fail_entry(
-                        &mut state.entries[index],
-                        StartupAdmissionDiagnosticCode::ArtifactIdentityMismatch,
-                        WorkerRecoveryStateV1::RepairRequired,
-                    );
-                } else if let Err(code) = install_verified_entry(&mut state, inner, index, success)
-                {
-                    fail_entry(
-                        &mut state.entries[index],
-                        code,
-                        WorkerRecoveryStateV1::RepairRequired,
-                    );
-                } else {
-                    let has_waiter = state
-                        .waiters
-                        .values()
-                        .any(|waiting| waiting.entry_index == index);
-                    launch = state.entries[index].selection.launch_policy
-                        == WorkerLaunchPolicyV1::Eager
-                        || has_waiter;
-                    let entry = &mut state.entries[index];
-                    entry.status = if launch {
-                        WorkerAvailabilityStatusV1::Starting
-                    } else {
-                        WorkerAvailabilityStatusV1::NotStarted
-                    };
-                    entry.state_revision = entry.state_revision.saturating_add(1);
-                    if launch {
-                        state.active_tasks = state.active_tasks.saturating_add(1);
-                    }
-                }
-            }
-            Err(error) => {
-                let recovery = recovery_for(error.code);
-                fail_entry(&mut state.entries[index], error.code, recovery);
-            }
-        }
-        (commit(&mut state), launch.then_some((index, attempt)))
-    };
-    inner.changed.notify_all();
-    emit(inner, event);
-    if let Some((index, attempt)) = launch {
-        spawn_launch(Arc::clone(inner), index, attempt);
-    }
-}
-
-fn validate_initial_declaration_graph(
-    entries: &mut [EntryState],
-    catalog: &HostCatalog,
-    inventory_path: &str,
-) -> Option<StartupAdmissionDiagnosticCode> {
-    let mut implicated = BTreeMap::<usize, StartupAdmissionDiagnosticCode>::new();
-    let mut packages = BTreeMap::<String, Vec<usize>>::new();
-    let mut workers = BTreeMap::<String, Vec<usize>>::new();
-    let mut inspection_targets = BTreeMap::<InspectionTargetKindV1, Vec<usize>>::new();
-    let mut functions = BTreeMap::<String, Vec<usize>>::new();
-    let mut resource_paths = BTreeMap::<String, Vec<usize>>::new();
-    let mut selected = BTreeSet::<(usize, String)>::new();
-    let mut artifact_files = 0usize;
-    let mut artifact_bytes = 0u64;
-    let mut implementations = 0usize;
-    let mut recognition_rules = 0usize;
-    let mut recognition_bytes = 0usize;
-    for (index, entry) in entries.iter().enumerate() {
-        let Some(package) = entry.expected.as_ref() else {
-            continue;
+            current.then(|| {
+                (
+                    state.executable.clone(),
+                    state.entries[index].plugin.clone(),
+                )
+            })
         };
-        artifact_files = artifact_files.saturating_add(package.artifact_files);
-        artifact_bytes = artifact_bytes.saturating_add(package.artifact_bytes);
-        recognition_rules = recognition_rules.saturating_add(package.recognition_rule_count);
-        recognition_bytes = recognition_bytes.saturating_add(package.recognition_magic_bytes);
-        packages
-            .entry(package.package_id.clone())
-            .or_default()
-            .push(index);
-        workers
-            .entry(package.worker_group_id.clone())
-            .or_default()
-            .push(index);
-        for target in &package.inspection_target_kinds {
-            if *target != InspectionTargetKindV1::ParquetFile {
-                inspection_targets.entry(*target).or_default().push(index);
-            }
-        }
-        for function in &package.provided_function_ids {
-            if catalog.function(function).is_some_and(|definition| {
-                definition.owner_format_id != "parquet"
-                    && definition.build_group
-                        != prisena_format_plugin_contract::CoarseBuildGroupKind::Query
-            }) {
-                functions.entry(function.clone()).or_default().push(index);
-            }
-        }
-        for function in &package.function_ids {
-            selected.insert((index, function.clone()));
-        }
-        resource_paths
-            .entry(entry.selection.manifest_path.to_ascii_lowercase())
-            .or_default()
-            .push(index);
-        for artifact_path in &package.artifact_paths {
-            resource_paths
-                .entry(artifact_path.to_ascii_lowercase())
-                .or_default()
-                .push(index);
-        }
-        implementations = implementations.saturating_add(package.operations.len());
-    }
-    mark_collisions(
-        &packages,
-        StartupAdmissionDiagnosticCode::DuplicatePackage,
-        &mut implicated,
-    );
-    mark_collisions(
-        &workers,
-        StartupAdmissionDiagnosticCode::DuplicateWorkerGroup,
-        &mut implicated,
-    );
-    mark_collisions(
-        &inspection_targets,
-        StartupAdmissionDiagnosticCode::DuplicateFormatOwner,
-        &mut implicated,
-    );
-    mark_collisions(
-        &functions,
-        StartupAdmissionDiagnosticCode::DuplicateFunctionOwner,
-        &mut implicated,
-    );
-    mark_collisions(
-        &resource_paths,
-        StartupAdmissionDiagnosticCode::DuplicateArtifactPath,
-        &mut implicated,
-    );
-    if let Some(indices) = resource_paths.get(&inventory_path.to_ascii_lowercase()) {
-        for index in indices {
-            implicated.insert(
-                *index,
-                StartupAdmissionDiagnosticCode::DuplicateArtifactPath,
-            );
-        }
-    }
-    for (owner, function) in &selected {
-        let definition = catalog
-            .function(function)
-            .expect("individual admission validated every selected function");
-        for requirement in &definition.requires {
-            if !selected.contains(&(*owner, requirement.clone())) {
-                let provided_elsewhere = selected.iter().any(|(_, id)| id == requirement);
-                implicated.insert(
-                    *owner,
-                    if provided_elsewhere {
-                        StartupAdmissionDiagnosticCode::CrossProviderRequirement
-                    } else {
-                        StartupAdmissionDiagnosticCode::IncompleteFunctionClosure
-                    },
-                );
-            }
-        }
-    }
-
-    if artifact_files > MAX_ARTIFACT_FILES_PER_INVENTORY
-        || artifact_bytes > MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY
-        || implementations > MAX_FUNCTION_IMPLEMENTATIONS
-        || recognition_rules > MAX_RECOGNITION_RULES_PER_INVENTORY
-        || recognition_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE
-    {
-        for (index, entry) in entries.iter().enumerate() {
-            if entry.expected.is_some() {
-                let code = if recognition_rules > MAX_RECOGNITION_RULES_PER_INVENTORY
-                    || recognition_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE
-                {
-                    StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded
-                } else {
-                    StartupAdmissionDiagnosticCode::InventoryBoundsExceeded
-                };
-                implicated.insert(index, code);
-            }
-        }
-    }
-
-    let root_bound_failure = if artifact_files > MAX_ARTIFACT_FILES_PER_INVENTORY
-        || artifact_bytes > MAX_ARTIFACT_TOTAL_BYTES_PER_INVENTORY
-        || implementations > MAX_FUNCTION_IMPLEMENTATIONS
-    {
-        Some(StartupAdmissionDiagnosticCode::InventoryBoundsExceeded)
-    } else if recognition_rules > MAX_RECOGNITION_RULES_PER_INVENTORY
-        || recognition_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE
-    {
-        Some(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded)
-    } else {
-        None
-    };
-    for (index, code) in implicated {
-        if entries[index].status == WorkerAvailabilityStatusV1::Checking {
-            fail_entry(
-                &mut entries[index],
-                code,
-                WorkerRecoveryStateV1::RepairRequired,
-            );
-        }
-    }
-    root_bound_failure
-}
-
-fn mark_collisions<Key: Ord>(
-    values: &BTreeMap<Key, Vec<usize>>,
-    code: StartupAdmissionDiagnosticCode,
-    implicated: &mut BTreeMap<usize, StartupAdmissionDiagnosticCode>,
-) {
-    for indices in values.values().filter(|indices| indices.len() > 1) {
-        for index in indices {
-            implicated.insert(*index, code);
-        }
-    }
-}
-
-fn install_verified_entry(
-    state: &mut SupervisorState,
-    inner: &SupervisorInner,
-    index: usize,
-    success: VerificationSuccess,
-) -> Result<(), StartupAdmissionDiagnosticCode> {
-    let verified = package_facts_from_success(&success, inner.config.attach_operation_lanes)?;
-    let root = state
-        .resource_root
-        .as_ref()
-        .ok_or(StartupAdmissionDiagnosticCode::InventoryUnavailable)?
-        .try_clone()
-        .map_err(|error| inventory_fs_code(error.kind))?;
-    let pending = match ready(vec![success.package], &inner.provider, &inner.catalog, root) {
-        AdmissionOutcome::PendingWorkers(pending) => pending,
-        AdmissionOutcome::Ready(_) | AdmissionOutcome::Blocked(_) => {
-            return Err(StartupAdmissionDiagnosticCode::InvalidManifest);
-        }
-    };
-    let entry = &mut state.entries[index];
-    entry.verified = Some(verified);
-    entry.pending = Some(pending);
-    entry.recovery = WorkerRecoveryStateV1::None;
-    entry.epoch_reference = None;
-    entry.diagnostics.clear();
-    Ok(())
-}
-
-fn package_facts_from_success(
-    success: &VerificationSuccess,
-    _require_operation_catalog: bool,
-) -> Result<PackageFacts, StartupAdmissionDiagnosticCode> {
-    let operation_catalog = success
-        .package
-        .verified_worker
-        .as_ref()
-        .and_then(|worker| worker.operation_catalog.clone())
-        .ok_or(StartupAdmissionDiagnosticCode::WorkerProtocolFailure)?;
-    package_facts(
-        &success.package,
-        operation_catalog,
-        success.artifact_files,
-        success.artifact_bytes,
-        success.artifact_paths.clone(),
-    )
-}
-
-fn package_facts(
-    package: &AdmittedPackage,
-    operation_catalog: OperationCatalogV1,
-    artifact_files: usize,
-    artifact_bytes: u64,
-    artifact_paths: Vec<String>,
-) -> Result<PackageFacts, StartupAdmissionDiagnosticCode> {
-    let AdmittedProvider::WorkerGroup { worker_group_id } = &package.provider;
-    let mut format_ids = package
-        .formats
-        .iter()
-        .map(|format| format.format_id.clone())
-        .collect::<Vec<_>>();
-    format_ids.sort();
-    Ok(PackageFacts {
-        package_id: package.package_id.clone(),
-        worker_group_id: worker_group_id.clone(),
-        artifact: package.artifact.clone(),
-        format_ids,
-        provided_function_ids: package.provided_functions.iter().cloned().collect(),
-        function_ids: package.selected_functions.iter().cloned().collect(),
-        operation_catalog,
-        recognitions: package.recognitions.clone(),
-        artifact_paths,
-        artifact_files,
-        artifact_bytes,
-        recognition_rule_count: package.recognition_rule_count,
-        recognition_magic_bytes: package.recognition_magic_bytes,
-    })
-}
-
-fn complete_reverification(
-    inner: &Arc<SupervisorInner>,
-    index: usize,
-    attempt: u64,
-    purpose: VerificationPurpose,
-    result: Result<VerificationSuccess, StartupAdmissionDiagnostic>,
-) {
-    let (event, launch) = {
-        let mut state = lock(&inner.state);
-        if state.stopping
-            || state
-                .entries
-                .get(index)
-                .is_none_or(|entry| entry.attempt != attempt)
-        {
-            return;
-        }
-        let success = match result {
-            Ok(success) => success,
-            Err(error) => {
-                let recovery = recovery_for(error.code);
-                fail_entry(&mut state.entries[index], error.code, recovery);
-                let event = commit(&mut state);
-                drop(state);
-                inner.changed.notify_all();
-                emit(inner, event);
-                return;
-            }
-        };
-        let candidate =
-            match package_facts_from_success(&success, inner.config.attach_operation_lanes) {
-                Ok(candidate) => candidate,
-                Err(code) => {
-                    fail_entry(
-                        &mut state.entries[index],
-                        code,
-                        WorkerRecoveryStateV1::RepairRequired,
-                    );
-                    let event = commit(&mut state);
-                    drop(state);
-                    inner.changed.notify_all();
-                    emit(inner, event);
-                    return;
-                }
-            };
-        // The fixed inventory graph was validated before any launch. A retry
-        // can therefore remain local only if complete verification reproduces
-        // that immutable declaration exactly; changed ownership or aggregate
-        // facts are an artifact identity failure, never a new graph candidate.
-        let graph_error = if state.entries[index]
-            .expected
-            .as_ref()
-            .is_none_or(|expected| !facts_match_expectation(&candidate, expected))
-        {
-            Some(StartupAdmissionDiagnosticCode::ArtifactIdentityMismatch)
-        } else {
-            None
-        };
-        if let Some(code) = graph_error {
-            fail_entry(
-                &mut state.entries[index],
-                code,
-                WorkerRecoveryStateV1::RepairRequired,
-            );
-            let event = commit(&mut state);
-            drop(state);
-            inner.changed.notify_all();
-            emit(inner, event);
-            return;
-        }
-        if let Err(code) = install_verified_entry(&mut state, inner, index, success) {
-            fail_entry(
-                &mut state.entries[index],
-                code,
-                WorkerRecoveryStateV1::RepairRequired,
-            );
-            let event = commit(&mut state);
-            drop(state);
-            inner.changed.notify_all();
-            emit(inner, event);
-            return;
-        }
-        let has_waiter = state
-            .waiters
-            .values()
-            .any(|waiting| waiting.entry_index == index);
-        let should_launch = matches!(purpose, VerificationPurpose::Retry) || has_waiter;
-        let entry = &mut state.entries[index];
-        entry.status = if should_launch {
-            WorkerAvailabilityStatusV1::Starting
-        } else {
-            WorkerAvailabilityStatusV1::NotStarted
-        };
-        entry.state_revision = entry.state_revision.saturating_add(1);
-        if should_launch {
-            state.active_tasks = state.active_tasks.saturating_add(1);
-        }
-        (
-            commit(&mut state),
-            should_launch.then_some((index, attempt)),
-        )
-    };
-    inner.changed.notify_all();
-    emit(inner, event);
-    if let Some((index, attempt)) = launch {
-        spawn_launch(Arc::clone(inner), index, attempt);
-    }
-}
-
-fn facts_match_expectation(candidate: &PackageFacts, expected: &PackageExpectation) -> bool {
-    let mut inspection_target_kinds = candidate.operation_catalog.inspection_target_kinds.clone();
-    inspection_target_kinds.sort();
-    let mut operations = candidate
-        .operation_catalog
-        .operations
-        .iter()
-        .map(|operation| SelectedWorkerOperationV1 {
-            operation_key: operation.operation_key.clone(),
-            function_id: operation.function_id.clone(),
-            class: operation.class,
-        })
-        .collect::<Vec<_>>();
-    operations.sort_by(|left, right| {
-        left.operation_key
-            .cmp(&right.operation_key)
-            .then_with(|| left.function_id.cmp(&right.function_id))
-    });
-    candidate.package_id == expected.package_id
-        && candidate.worker_group_id == expected.worker_group_id
-        && candidate.artifact == expected.artifact
-        && candidate.format_ids == expected.format_ids
-        && inspection_target_kinds == expected.inspection_target_kinds
-        && candidate.provided_function_ids == expected.provided_function_ids
-        && candidate.function_ids == expected.function_ids
-        && operations == expected.operations
-        && candidate.artifact_paths == expected.artifact_paths
-        && candidate.artifact_files == expected.artifact_files
-        && candidate.artifact_bytes == expected.artifact_bytes
-        && candidate.recognition_rule_count == expected.recognition_rule_count
-        && candidate.recognition_magic_bytes == expected.recognition_magic_bytes
-}
-
-fn spawn_launch(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
-    std::thread::spawn(move || {
-        let pending = {
-            let mut state = lock(&inner.state);
-            if state.stopping
-                || state.entries.get(index).is_none_or(|entry| {
-                    entry.attempt != attempt || entry.status != WorkerAvailabilityStatusV1::Starting
-                })
-            {
-                None
-            } else {
-                state.entries[index].pending.take()
-            }
-        };
-        let result = pending
-            .map(|pending| supervise_pending_workers(pending, inner.config.attach_operation_lanes));
+        let result = inputs.map(|inputs| match inputs {
+            (Some(executable), Some(plugin)) => start_worker(&executable, &plugin),
+            _ => Err(StartFailure {
+                code: StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
+                subject: "worker".into(),
+                message: "no described Worker binary for this entry".into(),
+            }),
+        });
         complete_launch(&inner, index, attempt, result);
         finish_task(&inner);
     });
@@ -1788,9 +781,13 @@ fn complete_launch(
     inner: &Arc<SupervisorInner>,
     index: usize,
     attempt: u64,
-    result: Option<Result<StartedInventory, crate::BlockedInventory>>,
+    result: Option<Result<StartedWorker, StartFailure>>,
 ) {
-    let mut stale_started = None;
+    let Some(result) = result else {
+        return;
+    };
+    let mut stale = None;
+    let mut failure_log = None;
     let mut monitor = false;
     let event = {
         let mut state = lock(&inner.state);
@@ -1799,54 +796,37 @@ fn complete_launch(
                 entry.attempt == attempt && entry.status == WorkerAvailabilityStatusV1::Starting
             });
         if !current {
-            if let Some(Ok(started)) = result {
-                stale_started = Some(started);
-            }
+            stale = result.ok();
             None
         } else {
+            let entry = &mut state.entries[index];
             match result {
-                Some(Ok(started)) => {
-                    let entry = &mut state.entries[index];
-                    let worker_group_id = entry
-                        .verified
-                        .as_ref()
-                        .expect("starting entry is verified")
-                        .worker_group_id
-                        .clone();
-                    if let Some(epoch) = started.worker_epoch(&worker_group_id) {
-                        entry.epoch_reference = Some(format!("{}:{epoch}", entry.entry_reference));
-                        entry.started = Some(started);
-                        entry.status = WorkerAvailabilityStatusV1::Ready;
-                        entry.recovery = WorkerRecoveryStateV1::None;
-                        entry.diagnostics.clear();
-                        entry.state_revision = entry.state_revision.saturating_add(1);
-                        monitor = true;
-                        Some(commit(&mut state))
-                    } else {
-                        fail_entry(
-                            entry,
-                            StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
-                            WorkerRecoveryStateV1::Retryable,
-                        );
-                        stale_started = Some(started);
-                        Some(commit(&mut state))
-                    }
+                Ok(started) => {
+                    entry.epoch_reference = Some(format!(
+                        "{}:{}",
+                        entry.entry_reference,
+                        started.process_epoch()
+                    ));
+                    entry.started = Some(started);
+                    entry.status = WorkerAvailabilityStatusV1::Ready;
+                    entry.recovery = WorkerRecoveryStateV1::None;
+                    entry.diagnostics.clear();
+                    entry.state_revision = entry.state_revision.saturating_add(1);
+                    monitor = true;
                 }
-                Some(Err(blocked)) => {
-                    let code = blocked.diagnostics.first().map_or(
-                        StartupAdmissionDiagnosticCode::WorkerLaunchFailed,
-                        |value| value.code,
-                    );
-                    let recovery = recovery_for(code);
-                    fail_entry(&mut state.entries[index], code, recovery);
-                    Some(commit(&mut state))
+                Err(failure) => {
+                    entry.fail(failure.code, &failure.subject);
+                    failure_log = Some(failure.message);
                 }
-                None => None,
             }
+            Some(commit(&mut state))
         }
     };
-    if let Some(started) = stale_started {
+    if let Some(started) = stale {
         let _ = started.shutdown();
+    }
+    if let Some(message) = failure_log {
+        eprintln!("prisena format worker: {message}");
     }
     if let Some(event) = event {
         inner.changed.notify_all();
@@ -1857,6 +837,8 @@ fn complete_launch(
     }
 }
 
+/// Fence the epoch as soon as the process or a lane is lost; cleanup then
+/// makes the entry retryable.
 fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
     std::thread::spawn(move || {
         loop {
@@ -1874,7 +856,7 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                 let live = state.entries[index]
                     .started
                     .as_mut()
-                    .is_some_and(StartedInventory::worker_epochs_are_live);
+                    .is_some_and(StartedWorker::is_live);
                 if live {
                     None
                 } else {
@@ -1883,18 +865,20 @@ fn spawn_monitor(inner: Arc<SupervisorInner>, index: usize, attempt: u64) {
                     entry.status = WorkerAvailabilityStatusV1::Failed;
                     entry.recovery = WorkerRecoveryStateV1::CleanupPending;
                     entry.epoch_reference = None;
-                    entry.diagnostics = vec![safe_entry_diagnostic(
-                        &entry.selection.entry_id,
+                    entry.diagnostics = vec![diagnostic(
                         StartupAdmissionDiagnosticCode::WorkerProtocolFailure,
+                        entry.plugin_id.clone(),
                     )];
                     entry.state_revision = entry.state_revision.saturating_add(1);
+                    let plugin = entry.plugin_id.clone();
                     state.active_tasks = state.active_tasks.saturating_add(1);
-                    Some((started, commit(&mut state)))
+                    Some((started, plugin, commit(&mut state)))
                 }
             };
-            let Some((started, event)) = failure else {
+            let Some((started, plugin, event)) = failure else {
                 continue;
             };
+            eprintln!("prisena format worker: plugin {plugin} lost its process or a lane");
             inner.changed.notify_all();
             emit(&inner, event);
             spawn_cleanup(Arc::clone(&inner), index, attempt, started);
@@ -1907,7 +891,7 @@ fn spawn_cleanup(
     inner: Arc<SupervisorInner>,
     index: usize,
     attempt: u64,
-    started: Option<StartedInventory>,
+    started: Option<StartedWorker>,
 ) {
     std::thread::spawn(move || {
         if let Some(started) = started {
@@ -1938,31 +922,29 @@ fn spawn_cleanup(
     });
 }
 
-fn project_directory(
-    state: &SupervisorState,
-    provider: &ExplicitInventoryProvider,
-) -> FormatCapabilityDirectoryV1 {
+fn project_directory(state: &SupervisorState) -> FormatCapabilityDirectoryV1 {
     let workers = state
         .entries
         .iter()
         .map(|entry| {
-            let verified = entry.verified.as_ref();
+            let plugin = entry.plugin.as_deref();
             WorkerCapabilityEntryV1 {
                 entry_reference: entry.entry_reference.clone(),
-                entry_id: entry.selection.entry_id.clone(),
-                display_name: entry.selection.display_name.clone(),
+                entry_id: format!("plugin-{}", entry.plugin_id),
+                plugin_id: entry.plugin_id.clone(),
+                display_name: entry.plugin_id.clone(),
                 state_revision: entry.state_revision.to_string(),
-                launch_policy: entry.selection.launch_policy,
                 status: entry.status,
                 recovery: entry.recovery,
                 epoch_reference: entry.epoch_reference.clone(),
-                expected_function_ids: entry.selection.selected_functions.clone(),
-                verified_package_id: verified.map(|value| value.package_id.clone()),
-                verified_worker_group_id: verified.map(|value| value.worker_group_id.clone()),
-                verified_format_ids: verified
-                    .map_or_else(Vec::new, |value| value.format_ids.clone()),
-                verified_function_ids: verified
-                    .map_or_else(Vec::new, |value| value.function_ids.clone()),
+                expected_function_ids: entry.expected_function_ids.clone(),
+                verified_worker_group_id: plugin.map(|plugin| plugin.provider_id.clone()),
+                verified_format_ids: plugin
+                    .map(|plugin| vec![plugin.format_id.clone()])
+                    .unwrap_or_default(),
+                verified_function_ids: plugin
+                    .map(|plugin| plugin.functions.clone())
+                    .unwrap_or_default(),
                 diagnostics: entry.diagnostics.clone(),
             }
         })
@@ -1970,26 +952,21 @@ fn project_directory(
     let mut implementations = state
         .entries
         .iter()
-        .filter_map(|entry| {
-            entry.verified.as_ref().map(|verified| {
-                verified
-                    .operation_catalog
-                    .operations
-                    .iter()
-                    .map(|operation| QualifiedFunctionImplementationV1 {
-                        entry_reference: entry.entry_reference.clone(),
-                        worker_group_id: verified.worker_group_id.clone(),
-                        operation_key: operation.operation_key.clone(),
-                        function_id: operation.function_id.clone(),
-                        class: operation.class,
-                        operation_contract: verified.operation_catalog.operation_contract.clone(),
-                        request_schema_sha256: operation.request_schema_sha256.clone(),
-                        response_schema_sha256: operation.response_schema_sha256.clone(),
-                    })
-                    .collect::<Vec<_>>()
-            })
+        .filter_map(|entry| Some((entry, entry.plugin.as_deref()?)))
+        .flat_map(|(entry, plugin)| {
+            let catalog = &plugin.operation_catalog;
+            catalog
+                .operations
+                .iter()
+                .map(move |operation| QualifiedFunctionImplementationV1 {
+                    entry_reference: entry.entry_reference.clone(),
+                    worker_group_id: plugin.provider_id.clone(),
+                    operation_key: operation.operation_key.clone(),
+                    function_id: operation.function_id.clone(),
+                    class: operation.class,
+                    operation_contract: catalog.operation_contract.clone(),
+                })
         })
-        .flatten()
         .collect::<Vec<_>>();
     implementations.sort_by(|left, right| {
         left.operation_key
@@ -1997,13 +974,11 @@ fn project_directory(
             .then_with(|| left.entry_reference.cmp(&right.entry_reference))
     });
     FormatCapabilityDirectoryV1 {
-        schema_version: CAPABILITY_DIRECTORY_SCHEMA_V1.into(),
+        schema_version: CAPABILITY_DIRECTORY_SCHEMA_V2.into(),
         stream_id: state.stream_id.clone(),
         revision: state.revision.to_string(),
         root: CapabilityDirectoryRootV1 {
             status: state.root_status,
-            startup_contract: provider.expected_startup_contract().clone(),
-            function_catalog_sha256: provider.expected_function_catalog_sha256().clone(),
             diagnostics: state.root_diagnostics.clone(),
         },
         workers,
@@ -2011,33 +986,11 @@ fn project_directory(
     }
 }
 
-fn fail_entry(
-    entry: &mut EntryState,
-    code: StartupAdmissionDiagnosticCode,
-    recovery: WorkerRecoveryStateV1,
-) {
-    entry.status = WorkerAvailabilityStatusV1::Failed;
-    entry.recovery = recovery;
-    entry.epoch_reference = None;
-    entry.pending = None;
-    entry.started = None;
-    entry.diagnostics = vec![safe_entry_diagnostic(&entry.selection.entry_id, code)];
-    entry.state_revision = entry.state_revision.saturating_add(1);
-}
-
-fn safe_entry_diagnostic(
-    entry_id: &str,
-    code: StartupAdmissionDiagnosticCode,
-) -> StartupAdmissionDiagnostic {
-    diagnostic(code, entry_id)
-}
-
+/// A launch that did not produce a Hello can be retried after cleanup; a
+/// Worker from another build or with another catalog requires a rebuild.
 fn recovery_for(code: StartupAdmissionDiagnosticCode) -> WorkerRecoveryStateV1 {
     match code {
-        StartupAdmissionDiagnosticCode::ManifestUnavailable
-        | StartupAdmissionDiagnosticCode::ArtifactUnavailable
-        | StartupAdmissionDiagnosticCode::PackageVerificationTimeout
-        | StartupAdmissionDiagnosticCode::WorkerLaunchFailed
+        StartupAdmissionDiagnosticCode::WorkerLaunchFailed
         | StartupAdmissionDiagnosticCode::WorkerHelloTimeout
         | StartupAdmissionDiagnosticCode::WorkerShutdownFailure => WorkerRecoveryStateV1::Retryable,
         _ => WorkerRecoveryStateV1::RepairRequired,
@@ -2046,10 +999,6 @@ fn recovery_for(code: StartupAdmissionDiagnosticCode) -> WorkerRecoveryStateV1 {
 
 fn commit(state: &mut SupervisorState) -> CapabilityDirectoryInvalidationV1 {
     state.revision = state.revision.saturating_add(1);
-    invalidation(state)
-}
-
-fn invalidation(state: &SupervisorState) -> CapabilityDirectoryInvalidationV1 {
     CapabilityDirectoryInvalidationV1 {
         stream_id: state.stream_id.clone(),
         revision: state.revision.to_string(),
@@ -2110,4 +1059,343 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::time::Instant;
+
+    use prisena_format_plugin_contract::{
+        BUILD_ID, WORKER_PROTOCOL_VERSION, WorkerPluginDescriptionV1, WorkerStartupHelloV2,
+    };
+
+    use super::*;
+    use crate::description::tests::{description, platform, plugin_description};
+    use crate::description::{admit_description_bytes, describe_worker_binary};
+    use crate::{RecognitionOutcome, RecognitionRoot};
+
+    const PARQUET: &str = "prisena.plugin.parquet.v1";
+
+    fn supervisor_for(
+        executable: &Path,
+        plugins: Vec<WorkerPluginDescriptionV1>,
+        build_id: &str,
+    ) -> FormatCapabilitySupervisor {
+        let mut described = description(plugins);
+        described.build_id = build_id.into();
+        let description = admit_description_bytes(
+            executable,
+            &serde_json::to_vec(&described).unwrap(),
+            &platform(),
+        );
+        FormatCapabilitySupervisor::new(description)
+    }
+
+    fn wait_until(
+        supervisor: &FormatCapabilitySupervisor,
+        predicate: impl Fn(&WorkerCapabilityEntryV1) -> bool,
+    ) -> WorkerCapabilityEntryV1 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let entry = supervisor.read_directory().unwrap().workers.remove(0);
+            if predicate(&entry) {
+                return entry;
+            }
+            assert!(Instant::now() < deadline, "entry never settled: {entry:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn request_open(
+        supervisor: &FormatCapabilitySupervisor,
+    ) -> Result<ReadyWorker, AvailabilityError> {
+        let selection = supervisor.resolve_function_for_provider(PARQUET, "parquet.query")?;
+        let request = supervisor.begin_validated_operation_request(&selection, "window-1")?;
+        supervisor.wait_for_request(&request)
+    }
+
+    #[test]
+    fn described_plugins_publish_lazy_entries_with_their_catalogs() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let directory = supervisor.read_directory().unwrap();
+        assert_eq!(
+            directory.root.status,
+            CapabilityDirectoryRootStatusV1::Ready
+        );
+        assert_eq!(directory.schema_version, CAPABILITY_DIRECTORY_SCHEMA_V2);
+        let [worker] = directory.workers.as_slice() else {
+            panic!("one described plugin publishes one entry");
+        };
+        assert_eq!(worker.entry_id, "plugin-parquet");
+        assert_eq!(worker.plugin_id, "parquet");
+        assert_eq!(worker.status, WorkerAvailabilityStatusV1::NotStarted);
+        assert_eq!(worker.recovery, WorkerRecoveryStateV1::None);
+        assert_eq!(worker.verified_worker_group_id.as_deref(), Some(PARQUET));
+        assert_eq!(worker.verified_format_ids, ["parquet"]);
+        assert_eq!(worker.verified_function_ids, worker.expected_function_ids);
+        assert_eq!(
+            directory.implementations.len(),
+            plugin_description("parquet")
+                .operation_catalog
+                .operations
+                .len()
+        );
+        assert_eq!(supervisor.plugins_declaring("parquet.open"), ["parquet"]);
+        assert!(supervisor.plugins_declaring("parquet.pages").is_empty());
+        assert!(supervisor.opens_file_targets());
+
+        // Recognition works while the Worker has never started.
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(tree.path().join("data.parquet"), b"PAR1-body-PAR1").unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        assert!(matches!(
+            supervisor
+                .recognition_catalog()
+                .recognize_relative(&root, Path::new("data.parquet")),
+            RecognitionOutcome::Recognized { format_id, .. } if format_id == "parquet"
+        ));
+    }
+
+    #[test]
+    fn unqualified_lookup_rejects_two_providers_and_qualified_lookup_does_not() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![
+                plugin_description("parquet"),
+                plugin_description("parquet-basic"),
+            ],
+            BUILD_ID,
+        );
+        assert_eq!(
+            supervisor
+                .resolve_operation("lifecycle.open")
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::AmbiguousProvider
+        );
+        let selection = supervisor
+            .resolve_operation_for_provider(PARQUET, "lifecycle.open")
+            .unwrap();
+        assert_eq!(selection.worker_group_id(), PARQUET);
+        assert_eq!(selection.function_id(), "parquet.recognize");
+        assert_eq!(
+            supervisor
+                .resolve_operation_for_provider("prisena.plugin.unknown.v1", "lifecycle.open")
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::UnknownFunction
+        );
+    }
+
+    #[test]
+    fn an_undescribable_binary_fails_the_root_and_publishes_no_entry() {
+        let tree = tempfile::tempdir().unwrap();
+        let described =
+            describe_worker_binary(&tree.path().join("prisena-default-worker"), &platform());
+        let supervisor = FormatCapabilitySupervisor::new(described);
+        let directory = supervisor.read_directory().unwrap();
+        assert_eq!(
+            directory.root.status,
+            CapabilityDirectoryRootStatusV1::Failed
+        );
+        assert_eq!(
+            directory.root.diagnostics[0].code,
+            StartupAdmissionDiagnosticCode::MissingWorkerArtifact
+        );
+        assert!(directory.workers.is_empty());
+        assert_eq!(
+            supervisor
+                .resolve_operation("lifecycle.open")
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::RootUnavailable
+        );
+        assert!(supervisor.plugins_declaring("parquet.open").is_empty());
+        assert!(!supervisor.opens_file_targets());
+    }
+
+    #[test]
+    fn a_plugin_from_another_build_requires_repair_and_cannot_retry() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            "0123456789abcdef",
+        );
+        let worker = supervisor.read_directory().unwrap().workers.remove(0);
+        assert_eq!(worker.status, WorkerAvailabilityStatusV1::Failed);
+        assert_eq!(worker.recovery, WorkerRecoveryStateV1::RepairRequired);
+        assert_eq!(
+            worker.diagnostics[0].code,
+            StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+        );
+        assert_eq!(
+            worker.diagnostics[0].subject,
+            format!("worker-0123456789abcdef-host-{BUILD_ID}")
+        );
+        assert!(worker.verified_worker_group_id.is_none());
+        assert!(supervisor.implementations_are_empty());
+        // Settings may still name the refused plugin; requests explain it.
+        assert_eq!(supervisor.plugins_declaring("parquet.open"), ["parquet"]);
+        assert!(!supervisor.opens_file_targets());
+        assert_eq!(
+            supervisor
+                .resolve_function_for_provider(PARQUET, "parquet.open")
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::Unavailable
+        );
+        assert_eq!(
+            supervisor
+                .retry_failed_entry(
+                    &worker.entry_reference,
+                    worker.state_revision.parse().unwrap()
+                )
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::RetryNotAllowed
+        );
+    }
+
+    #[test]
+    fn a_failed_launch_is_retryable_and_retry_starts_a_fresh_attempt() {
+        let tree = tempfile::tempdir().unwrap();
+        let missing = tree.path().join("prisena-default-worker");
+        let supervisor = supervisor_for(&missing, vec![plugin_description("parquet")], BUILD_ID);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&events);
+        supervisor.set_directory_listener(move |event| captured.lock().unwrap().push(event));
+
+        assert_eq!(
+            request_open(&supervisor).unwrap_err().code,
+            AvailabilityErrorCode::Unavailable
+        );
+        let failed = wait_until(&supervisor, |entry| {
+            entry.status == WorkerAvailabilityStatusV1::Failed
+        });
+        assert_eq!(failed.recovery, WorkerRecoveryStateV1::Retryable);
+        assert_eq!(
+            failed.diagnostics[0].code,
+            StartupAdmissionDiagnosticCode::WorkerLaunchFailed
+        );
+        // Starting and Failed were each published.
+        assert!(events.lock().unwrap().len() >= 2);
+        // A failed entry never starts from an ordinary request.
+        assert_eq!(
+            request_open(&supervisor).unwrap_err().code,
+            AvailabilityErrorCode::Unavailable
+        );
+
+        let revision = failed.state_revision.parse::<u64>().unwrap();
+        assert_eq!(
+            supervisor
+                .retry_failed_entry(&failed.entry_reference, revision + 1)
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::StaleStateRevision
+        );
+        supervisor
+            .retry_failed_entry(&failed.entry_reference, revision)
+            .unwrap();
+        let retried = wait_until(&supervisor, |entry| {
+            entry.status == WorkerAvailabilityStatusV1::Failed
+                && entry.state_revision.parse::<u64>().unwrap() > revision
+        });
+        assert_eq!(retried.recovery, WorkerRecoveryStateV1::Retryable);
+        supervisor.shutdown();
+    }
+
+    #[test]
+    fn a_running_worker_from_another_build_is_refused_after_its_hello() {
+        let tree = tempfile::tempdir().unwrap();
+        let plugin = plugin_description("parquet");
+        let hello = WorkerStartupHelloV2 {
+            build_id: "fedcba9876543210".into(),
+            protocol_version: WORKER_PROTOCOL_VERSION.into(),
+            plugin_id: plugin.id.clone(),
+            provider_id: plugin.provider_id.clone(),
+            operation_catalog: plugin.operation_catalog.clone(),
+            launch_nonce: "0".repeat(64),
+            process_epoch: "epoch-0".into(),
+        };
+        let payload = serde_json::to_vec(&hello).unwrap();
+        let mut frame = (payload.len() as u32).to_be_bytes().to_vec();
+        frame.extend_from_slice(&payload);
+        let frame_path = tree.path().join("hello.frame");
+        std::fs::write(&frame_path, frame).unwrap();
+        // The fake Worker answers its startup channel (fd 198) with a Hello
+        // from another build and then idles until it is killed.
+        let executable = tree.path().join("prisena-default-worker");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n/bin/cat '{}' >&198\nexec /bin/sleep 30\n",
+                frame_path.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let supervisor = supervisor_for(&executable, vec![plugin], BUILD_ID);
+
+        assert_eq!(
+            request_open(&supervisor).unwrap_err().code,
+            AvailabilityErrorCode::Unavailable
+        );
+        let refused = wait_until(&supervisor, |entry| {
+            entry.status == WorkerAvailabilityStatusV1::Failed
+        });
+        assert_eq!(refused.recovery, WorkerRecoveryStateV1::RepairRequired);
+        assert_eq!(
+            refused.diagnostics[0].code,
+            StartupAdmissionDiagnosticCode::WorkerIdentityMismatch
+        );
+        assert_eq!(
+            refused.diagnostics[0].subject,
+            format!("worker-fedcba9876543210-host-{BUILD_ID}")
+        );
+        assert!(refused.epoch_reference.is_none());
+        supervisor.shutdown();
+    }
+
+    #[test]
+    fn shutdown_fences_every_entry_and_new_request() {
+        let supervisor = supervisor_for(
+            Path::new("/fake/prisena-default-worker"),
+            vec![plugin_description("parquet")],
+            BUILD_ID,
+        );
+        let selection = supervisor
+            .resolve_function_for_provider(PARQUET, "parquet.query")
+            .unwrap();
+        assert!(supervisor.shutdown_pending());
+        supervisor.shutdown();
+        assert!(!supervisor.shutdown_pending());
+        let directory = supervisor.read_directory().unwrap();
+        assert_eq!(
+            directory.root.status,
+            CapabilityDirectoryRootStatusV1::Stopping
+        );
+        assert_eq!(
+            directory.workers[0].status,
+            WorkerAvailabilityStatusV1::Stopping
+        );
+        assert_eq!(
+            supervisor
+                .begin_validated_operation_request(&selection, "window-1")
+                .unwrap_err()
+                .code,
+            AvailabilityErrorCode::ShuttingDown
+        );
+    }
+
+    impl FormatCapabilitySupervisor {
+        fn implementations_are_empty(&self) -> bool {
+            self.read_directory().unwrap().implementations.is_empty()
+        }
+    }
 }

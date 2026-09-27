@@ -1,6 +1,6 @@
-use prisena_format_plugin_contract::{
-    PlatformIdentity, managed_function_catalog_sha256, managed_startup_contract_identity_v1,
-};
+use std::ffi::OsString;
+
+use prisena_format_plugin_contract::PlatformIdentity;
 use prisena_format_worker_runtime::{
     JobRuntimePolicy, NativeWorkerProcessConfig, run_native_worker_process,
 };
@@ -8,24 +8,22 @@ use prisena_format_worker_runtime::{
 use crate::NativeWorkerError;
 use crate::adapter::WorkerAssembly;
 
+/// Serve one assembled plugin over the three streams the Host passed with
+/// `descriptor_arguments` (everything after `--plugin <id>`).
 pub(crate) fn run(
     assembly: WorkerAssembly,
     platform: &PlatformIdentity,
+    plugin_id: &str,
+    provider_id: &str,
+    descriptor_arguments: Vec<OsString>,
 ) -> Result<(), NativeWorkerError> {
-    let catalog = assembly.catalog();
     let config = NativeWorkerProcessConfig {
         platform: platform.clone(),
-        startup_contract: managed_startup_contract_identity_v1(platform),
-        function_catalog_sha256: managed_function_catalog_sha256(),
-        worker_group_id: crate::compiled_worker_id()?.into(),
-        format_ids: catalog.format_ids().to_vec(),
-        provided_function_ids: catalog.function_ids().to_vec(),
-        selected_function_ids: catalog.function_ids().to_vec(),
-        compiled_private_roles: catalog.compiled_private_roles().to_vec(),
-        build_groups: catalog.build_groups().to_vec(),
-        operation_catalog: catalog.operation_catalog().clone(),
+        plugin_id: plugin_id.into(),
+        worker_group_id: provider_id.into(),
+        operation_catalog: assembly.catalog().operation_catalog().clone(),
         job_policy: JobRuntimePolicy::default(),
     };
-    run_native_worker_process(config, assembly.runtime_adapter())
+    run_native_worker_process(config, assembly.runtime_adapter(), descriptor_arguments)
         .map_err(|error| NativeWorkerError::new(error.code(), error.subject()))
 }

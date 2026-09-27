@@ -2,7 +2,7 @@
 
 Archived on 2026-09-26 during documentation cleanup. This preserves the
 pre-cleanup text, with relative links rebased; it is historical evidence, not
-current implementation instructions. Current entry: [PARQUET_PLUGIN_REFACTOR.md](../PARQUET_PLUGIN_REFACTOR.md).
+current implementation instructions. Current entry: [PARQUET_PLUGIN_REFACTOR.md](PARQUET_PLUGIN_REFACTOR.md).
 
 Original UTF-8 SHA-256: `8886a61d19c8ef8fe9f5bf019c84372a5e38ea104339a8f5bc1b4d1bb0400d49`.
 
@@ -12,7 +12,7 @@ Original UTF-8 SHA-256: `8886a61d19c8ef8fe9f5bf019c84372a5e38ea104339a8f5bc1b4d1
 
 > **Status, 2026-09-26:** the #400 runtime round landed with the dated
 > [#410 report](parquet-plugin-native-acceptance-20260923.md). The
-> [#422 interface round](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md)
+> [#422 interface round](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md)
 > completed P01–P07 and deferred P08 on measured evidence. P09's
 > [final local native matrix](parquet-plugin-p09-native-acceptance-20260926.md)
 > passed on exact release-profile packages. This plan below is the original

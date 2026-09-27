@@ -18,8 +18,7 @@ export function formatCallabilityMessageKey(
         case "workerFailed": return "workerAvailability.functionWorkerFailed";
         case "workerStopping": return "workerAvailability.functionWorkerStopping";
         case "workerRejected": return "workerAvailability.functionWorkerRejected";
-        case "rootFailed":
-        case "rootRejected": return "workerAvailability.functionRootFailed";
+        case "rootFailed": return "workerAvailability.functionRootFailed";
         case "rootStopping": return "workerAvailability.functionRootStopping";
         case "syncFault": return "workerAvailability.functionSyncFault";
         case "notDeclared": return "workerAvailability.functionNotDeclared";

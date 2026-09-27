@@ -288,9 +288,58 @@ interfaces are still experimental.
   metadata interfaces selected by DataFusion 54.1.
 - Query planning, exact-plan execution, complete drain, and terminal-metric
   capture now live behind a focused Execution Run module.
+- Phases P0–P3 of the [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+  simplification (2026-09-27) replaced the removed V1 format/receipt systems
+  below with one format-generic plugin path: a single `prisena-default-worker`
+  binary compiles every selected plugin behind a `plugin-<id>` Cargo feature,
+  and the Host spawns one application-wide process per plugin with
+  `--plugin <id>`. `plugins/formats/<id>/plugin.json` (schema
+  `prisena-format-plugin-source-v3`) is now the only declaration of a plugin's
+  identity, format, target kind/shape, capabilities and recognition rules; one
+  Bun generator, `scripts/format-plugins.ts`, replaces the retired Rust assets
+  binary, `plugin_source.rs`, `plugins/contracts/*` and the three `.mjs`
+  identity scripts, and renders the frontend manifests, build-selection
+  constants, Generator registration and the Worker factory table. A
+  deterministic build identity (`BUILD_ID`, computed from the contract crate's
+  own sources) exchanged in `--describe` and the startup Hello replaces
+  receipts, `inventory.json` and per-file hashing; a mismatch fences the
+  Worker with an actionable error instead of admitting mixed code. `bun run
+  dev` and `bun run app:build` now run through the Tauri CLI, with a small
+  script building the Worker binary and staging it as a sidecar; see
+  [Building Prisena](docs/BUILD.md). Rust crates fell from about 159k to
+  68.4k lines and the lockfile from 844 to 664 packages. A disposable
+  `csv-probe` plugin (a manifest, an adapter and one `Cargo.toml` feature
+  line, Open-only, a new format id and target kind) proved the generic path
+  with exactly one hand-written shared edit; `docs/SIMPLIFICATION_PLAN.md`
+  tracks the remaining P4–P8 phases (shared Query, generic presentation,
+  generated types, transport, governance).
 
 ### Removed
 
+- Phase P4 of ADR-0155 (2026-09-27) made Query a runtime service: a plugin
+  supplies a DataFusion `TableProvider` for its Session through
+  `DefaultFormatAdapter::table_provider`, and the Worker's shared executor owns
+  the `SessionContext`, the read-only guard, frozen settings, row and byte
+  bounds, cancellation and result encoding. Query results and Data Preview
+  rows now travel as one framed payload (a JSON header followed by an Arrow
+  IPC stream) through a raw-bytes Tauri command, decoded once by the frontend
+  and rendered by one virtualized `ArrowGrid` and one shared Run presentation;
+  the per-plugin private Run result types and `definePluginQuery` are gone.
+  The verifier/auditor SQL-comment test directives became runtime controls
+  behind the `query-test-controls` feature (`testControls` in a build
+  configuration). The Browser Mock replays frames recorded from the real
+  Worker (`test-data/mock/`). An end-to-end test drives the real Parquet plugin
+  through the Host API and asserts Arrow rows.
+- Phase P5a of ADR-0155 (2026-09-27) added the format-neutral Inspection
+  Document (`prisena-model::document`: outline, pages and typed blocks with
+  explicit bounds), the generic Open envelope and page projections, and one
+  Workbench renderer for them, so a plugin can offer Open, Preview and Query
+  with no frontend code. CSV returned as exactly such a plugin
+  (`plugins/formats/csv`, `csv_adapter.rs` over `prisena-csv`): Overview,
+  Schema and Sample-rows pages, an Arrow-framed preview and SQL through the
+  shared executor, selected only by `build-configs/csv-development.json`; it
+  needed no CSV-specific edit in the Workbench, the shared types, the API
+  layer or the Host. Parquet's own pages stay bespoke until P5b.
 - Removed the integration tests and CI for rapid development. The GitHub
   Actions Silo workflow, the Silo controller and its script contract
   (`bun run test:silo`), the Parquet plugin package conformance lane
@@ -328,6 +377,21 @@ interfaces are still experimental.
   mark lived in `design/icon-system/`. They are archived on the throwaway
   branch `archive/icon-prototypes`; the registry, the ADRs and
   `docs/SEMANTIC_MARK_SYSTEM.md` carry the decisions.
+
+- [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+  (2026-09-27) removed every V1 development-format integration — the ORC,
+  Avro, CSV, Paimon, Iceberg, Delta Lake and Hudi crates, adapters, frontend
+  modules, components, decoders, fixtures, Browser Mock fixtures, vendored
+  `third_party/arrow-avro` and `third_party/hudi-rs`, and their tooling —
+  together with their adoption decisions (ADR-0022, ADR-0066, ADR-0082 through
+  ADR-0086, ADR-0090). Their source is preserved on the Git branch
+  `archive/v1-formats-20260926`. The same phases removed the receipt/package
+  admission system (`crates/prisena-format-plugin-build`, host `admission.rs`/
+  `secure_fs.rs`, `ApplicationBuildReceiptV4`, source manifests, atomic
+  staging, `inventory.json`, per-plugin packages and target directories, and
+  the three contract identities `frontend.parquet.v2` fingerprint,
+  `.schema2` wire profiles and build receipts), every `prisena:*` script and
+  `docs/APPLICATION_BUILD_PLAN.md`.
 
 ### Fixed
 

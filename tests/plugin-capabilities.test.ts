@@ -1,37 +1,46 @@
-import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
+import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { BUNDLED_FORMAT_FRONTEND_MODULES, bundledFormatFrontendModule, createFormatCapabilitiesFromDirectory,
-  validateFormatFrontendRegistry } from "../src/formats/frontend";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import {
+  BUNDLED_FORMAT_FRONTEND_MODULES,
+  bundledFormatFrontendModule,
+  createFormatCapabilitiesFromDirectory,
+  validateFormatFrontendRegistry,
+} from "../src/formats/frontend";
 import { defaultQueryForOverview } from "../src/queryDraft";
 import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
 import { createPluginSessionSlot } from "../src/workbench/pluginSessionSlot";
-import { admitOfferedRunPages, validatePluginCapabilities,
-  type ParquetPluginCapabilities, type PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
-import { pluginRunEvidenceRows, renderPluginRunOutlineDetail, renderPluginRunPage, renderPluginRunResult } from "../src/formats/frontend/pluginRunPresentation";
+import {
+  validatePluginCapabilities,
+  type PluginCapabilities,
+  type PluginCapabilityName,
+} from "../src/formats/frontend/pluginCapabilities";
 import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
 import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
-import { PARQUET_VERIFIER_FILE_KEY, PARQUET_VERIFIER_PROVIDER_ID,
-  parquetVerifierFrontendModule } from "../src/formats/frontend/parquetVerifier";
+import {
+  PARQUET_VERIFIER_FILE_KEY,
+  PARQUET_VERIFIER_PROVIDER_ID,
+  parquetVerifierFrontendModule,
+} from "../src/formats/frontend/parquetVerifier";
 import { parquetVerifierCapabilities } from "../src/formats/frontend/parquetVerifierCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { directoryWire, formatWorkerWire, implementationWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
+import { directoryWire, implementationWire, pluginWorkerWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
 import type { FormatFilePresentationInput, FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
-import type { InspectionRoute, ParquetFileRoute, PluginRunSnapshot } from "../src/types";
+import type { InspectionRoute, ParquetFileRoute } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
 import { createPluginFileSlot, pluginFileRouteIsAdmitted } from "../src/workbench/pluginFileSlot";
 import { emptyMetadata } from "../src/workbench/workspaceReducer";
-import { mockOverview, mockQueryResult } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 
-const full = BUNDLED_PARQUET_PLUGINS[0]!;
+const full = BUNDLED_PLUGINS[0]!;
 const basicProvider = "prisena.parquet.basic";
 
 function openOnly() {
-  return defineParquetPlugin({ ...full.declaration,
-    pluginId: "parquet-basic", providerId: basicProvider, legacyDefault: false,
+  return defineTestPlugin({ ...full.declaration,
+    pluginId: "parquet-basic", providerId: basicProvider,
     capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
   }, full.frontend, { open: full.contributions.open });
 }
@@ -41,106 +50,52 @@ describe("complete plugin capability contracts", () => {
     const optional = ["metadataPreview", "dataPreview", "query", "generate"] as const;
     for (let mask = 0; mask < 16; mask += 1) {
       const names: PluginCapabilityName[] = ["open"];
-      const implementations: ParquetPluginCapabilities = { open: full.contributions.open };
+      const implementations: PluginCapabilities = { open: full.contributions.open };
       for (let index = 0; index < optional.length; index += 1) {
         if (!(mask & (1 << index))) continue;
         const name = optional[index]!;
         names.push(name);
-        Object.assign(implementations, { [name]: full.contributions[name] });
+        // Query is declared with no contribution: the Worker runtime executes
+        // it and the Workbench presents every Run.
+        if (name !== "query") Object.assign(implementations, { [name]: full.contributions[name] });
       }
-      validatePluginCapabilities(names, implementations);
-      const plugin = defineParquetPlugin({ ...full.declaration,
+      validatePluginCapabilities(names, implementations, "parquet");
+      const plugin = defineTestPlugin({ ...full.declaration,
         pluginId: `capability-mask-${mask}`,
         providerId: `prisena.plugin.capability-mask-${mask}.v1`,
-        legacyDefault: false, capabilities: names,
+        capabilities: names,
         functionIds: full.declaration.functionIds.filter(id =>
           (names.includes("query") || id !== "parquet.query")
           && (names.includes("generate") || id !== "parquet.generate")),
       }, full.frontend, implementations);
       expect(plugin.frontend.descriptor.capabilities).toEqual(names);
-      expect(Boolean(plugin.contributions.query)).toBe(Boolean(mask & 4));
+      expect(plugin.declaration.capabilities.includes("query")).toBe(Boolean(mask & 4));
+      expect("query" in plugin.contributions).toBe(false);
       expect(Boolean(plugin.contributions.generate)).toBe(Boolean(mask & 8));
-      const missing = optional.find(name => !names.includes(name));
+      const missing = optional.find((name): name is Exclude<typeof name, "query"> =>
+        name !== "query" && !names.includes(name));
       if (missing) {
         expect(() => validatePluginCapabilities(names,
-          { ...implementations, [missing]: full.contributions[missing] }))
+          { ...implementations, [missing]: full.contributions[missing] }, "parquet"))
           .toThrow("no matching implementation");
       }
+      expect(() => validatePluginCapabilities(names,
+        { ...implementations, query: {} } as unknown as PluginCapabilities, "parquet"))
+        .toThrow("Plugin Query has no contribution");
     }
   });
 
-  test("a Run page renders the producer's private result without a shared QueryResult", () => {
-    const providerId = "prisena.plugin.private-run-test.v1";
-    const plugin = defineParquetPlugin({ ...full.declaration,
-      pluginId: "private-run-test", providerId, legacyDefault: false,
-    }, full.frontend, { ...full.contributions, query: {
-      ...full.contributions.query!,
-      pages: [{ key: "facts", label: () => "Facts", labelInQuickAccess: () => "Facts" }],
-      render: ({ run }) => createElement("strong", null,
-        (run.privateResult as { answer: number }).answer),
-      renderResult: ({ run, scrollTop }) => ({
-        rail: createElement("aside", null, `scroll ${scrollTop}`),
-        content: createElement("output", null,
-          (run.privateResult as { answer: number }).answer),
-      }),
-      evidenceRows: (run) => [{ term: "answer", value: { kind: "count",
-        value: (run.privateResult as { answer: number }).answer } }],
-      renderOutlineDetail: (run) => createElement("em", null,
-        (run.privateResult as { answer: number }).answer),
-    } });
-    const run: PluginRunSnapshot = {
-      kind: "plugin", providerId, runId: "run-private", status: "completed",
-      durationMs: 3, sql: "SELECT 7", targetBinding: null,
-      privateResult: { answer: 7 }, offeredRunPageKeys: ["facts"],
-    };
-    const page = { root: "run" as const, page: "plugin" as const, providerId, key: "facts" };
-    expect(renderToStaticMarkup(renderPluginRunPage(run, page, "tab-private", () => {}, [plugin])))
-      .toBe("<strong>7</strong>");
-    const result = renderPluginRunResult(run, "demo.parquet", "tab-private", 12, () => {},
-      [plugin]);
-    expect(renderToStaticMarkup(result.rail)).toBe("<aside>scroll 12</aside>");
-    expect(renderToStaticMarkup(result.content)).toBe("<output>7</output>");
-    expect(pluginRunEvidenceRows(run, () => "", [plugin])).toEqual([
-      { term: "answer", value: { kind: "count", value: 7 } },
-    ]);
-    expect(renderToStaticMarkup(renderPluginRunOutlineDetail(run, page, null, [plugin])))
-      .toBe("<em>7</em>");
-    expect(() => renderPluginRunPage(run, { ...page, providerId: "other" },
-      "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
-    expect(() => renderPluginRunPage(run, { ...page, key: "missing" },
-      "tab-private", () => {}, [plugin])).toThrow("outside its producing snapshot");
-    expect(() => renderPluginRunPage(run, page, "tab-private", () => {}, [full]))
-      .toThrow("no compiled producing plugin");
-    expect(() => renderPluginRunResult(run, "demo.parquet", "tab-private", 0,
-      () => {}, [full])).toThrow("no compiled producing plugin");
-    expect(() => renderPluginRunOutlineDetail(run, { ...page, providerId: "other" },
-      null, [plugin])).toThrow("outside its producing snapshot");
-  });
-
-  test("the decoded Run admits one immutable subset of declared pages", () => {
-    const query = full.contributions.query!;
-    const result = { ...mockQueryResult, runId: "run-no-plan",
-      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
-      batches: [], totalBatches: 0 };
-    const pages = admitOfferedRunPages(query, result);
-    expect(pages).toEqual(["summary"]);
-    expect(Object.isFrozen(pages)).toBe(true);
-    expect(admitOfferedRunPages(query, result)).toBe(pages);
-    expect(() => admitOfferedRunPages({ ...query, offeredPages: () => ["summary", "../foreign"] },
-      { ...result, runId: "run-invalid" })).toThrow("invalid Run page list");
-  });
-
   test("Open-only plugin publishes a minimal result without claiming absent metadata", async () => {
-    const basic = defineParquetPlugin({ ...full.declaration,
+    const basic = defineTestPlugin({ ...full.declaration,
       pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
-      legacyDefault: false, capabilities: ["open"],
+      capabilities: ["open"],
       functionIds: ["parquet.recognize", "parquet.open"],
     }, parquetBasicFrontendModule, parquetBasicCapabilities);
     const functions = ["parquet.recognize", "parquet.open"] as const;
     const wire = directoryWire({ implementations: functions.map(functionId => implementationWire({
       workerGroupId: PARQUET_BASIC_PROVIDER_ID, functionId,
       operationKey: `${functionId}.v1`, class: functionClass(functionId),
-    })) }, [formatWorkerWire("parquet", { verifiedWorkerGroupId: PARQUET_BASIC_PROVIDER_ID })]);
+    })) }, [pluginWorkerWire("parquet-basic", PARQUET_BASIC_PROVIDER_ID, functions)]);
     const capabilities = createFormatCapabilitiesFromDirectory(wire,
       [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
     const host = createFakeHost({
@@ -208,8 +163,8 @@ describe("complete plugin capability contracts", () => {
   });
 
   test("the verifier owns its private File route and refuses foreign pages", () => {
-    const verifier = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-verifier",
-      providerId: PARQUET_VERIFIER_PROVIDER_ID, legacyDefault: false,
+    const verifier = defineTestPlugin({ ...full.declaration, pluginId: "parquet-verifier",
+      providerId: PARQUET_VERIFIER_PROVIDER_ID,
       capabilities: ["open", "query", "generate"],
       functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
     }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
@@ -244,24 +199,24 @@ describe("complete plugin capability contracts", () => {
     const own = parquetVerifierCapabilities;
     for (const optional of [[], ["query"], ["generate"], ["query", "generate"]] as const) {
       const names: PluginCapabilityName[] = ["open", ...optional];
-      const implementations: ParquetPluginCapabilities = { open: own.open,
-        ...(optional.includes("query" as never) ? { query: own.query } : {}),
+      // Query declares no frontend contribution.
+      const implementations: PluginCapabilities = { open: own.open,
         ...(optional.includes("generate" as never) && own.generate ? { generate: own.generate } : {}) };
       if (optional.includes("generate" as never) && !own.generate) continue;
-      validatePluginCapabilities(names, implementations);
+      validatePluginCapabilities(names, implementations, "parquet");
     }
     // It has no metadata or data Preview implementation to declare.
     for (const preview of ["metadataPreview", "dataPreview"] as const) {
       expect(own[preview as keyof typeof own]).toBeUndefined();
-      expect(() => validatePluginCapabilities(["open", preview], { open: own.open }))
+      expect(() => validatePluginCapabilities(["open", preview], { open: own.open }, "parquet"))
         .toThrow("no matching implementation");
     }
   });
 
   test("an Open-only plugin owns an opaque File page without another Host page variant", () => {
-    const basic = defineParquetPlugin({ ...full.declaration,
+    const basic = defineTestPlugin({ ...full.declaration,
       pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
-      legacyDefault: false, capabilities: ["open"],
+      capabilities: ["open"],
       functionIds: ["parquet.recognize", "parquet.open"],
     }, parquetBasicFrontendModule, parquetBasicCapabilities);
     expect(() => validateFormatFrontendRegistry([
@@ -296,7 +251,7 @@ describe("complete plugin capability contracts", () => {
     const input = (page: ParquetFileRoute) => ({
       route: { kind: "parquetFile", page },
     }) as FormatFilePresentationInput;
-    const distinct = defineParquetPlugin(full.declaration, full.frontend, {
+    const distinct = defineTestPlugin(full.declaration, full.frontend, {
       ...full.contributions,
       open: { ...full.contributions.open, render: () => "full-open" },
       metadataPreview: { ...full.contributions.metadataPreview!, render: () => "full-metadata" },
@@ -304,7 +259,7 @@ describe("complete plugin capability contracts", () => {
     expect(distinct.frontend.renderFile?.(input({ page: "overview" }))).toBe("full-open");
     expect(distinct.frontend.renderFile?.(input({ page: "schema" }))).toBe("full-metadata");
     const basic = openOnly();
-    const limited = defineParquetPlugin(basic.declaration, basic.frontend, {
+    const limited = defineTestPlugin(basic.declaration, basic.frontend, {
       open: { ...basic.contributions.open, render: () => "basic-open" },
     });
     expect(limited.frontend.renderFile?.(input({ page: "overview" }))).toBe("basic-open");
@@ -313,12 +268,12 @@ describe("complete plugin capability contracts", () => {
 
   test("full and Open-only plugins coexist without inventing optional capabilities", () => {
     const basic = openOnly();
-    validatePluginCapabilities(full.declaration.capabilities, full.contributions);
-    validatePluginCapabilities(basic.declaration.capabilities, basic.contributions);
+    validatePluginCapabilities(full.declaration.capabilities, full.contributions, "parquet");
+    validatePluginCapabilities(basic.declaration.capabilities, basic.contributions, "parquet");
     const registry = validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
     expect(registry.get("parquetFile")).toHaveLength(2);
     expect(basic.frontend.descriptor.queryFunctionId).toBeUndefined();
-    expect(basic.contributions.query).toBeUndefined();
+    expect("query" in basic.contributions).toBe(false);
     expect(basic.contributions.generate).toBeUndefined();
     expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, full.frontend])).toThrow();
     expect(() => validateFormatFrontendRegistry([{
@@ -327,42 +282,30 @@ describe("complete plugin capability contracts", () => {
   });
 
   test("missing Open, decoder, renderer and generator options fail before activation", () => {
-    expect(() => validatePluginCapabilities([], { open: full.contributions.open })).toThrow("include Open");
+    expect(() => validatePluginCapabilities([], { open: full.contributions.open }, "parquet")).toThrow("include Open");
     expect(() => validatePluginCapabilities(["open"], {
       open: { ...full.contributions.open, resultSchemaVersion: "invalid" },
-    })).toThrow("schema version");
+    }, "parquet")).toThrow("schema version");
     for (const name of full.declaration.capabilities) {
+      if (name === "query") continue;
       const source = full.contributions[name]!;
-      for (const missing of ["decode", "render"] as const) {
-        const invalid = { ...full.contributions, [name]: { ...source, [missing]: undefined } } as unknown as ParquetPluginCapabilities;
-        expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid)).toThrow();
+      // Data Preview rows decode through the shared tabular decoder.
+      for (const missing of name === "dataPreview" ? ["render"] as const : ["decode", "render"] as const) {
+        const invalid = { ...full.contributions, [name]: { ...source, [missing]: undefined } } as unknown as PluginCapabilities;
+        expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid, "parquet")).toThrow();
       }
     }
-    expect(() => validatePluginCapabilities(["open"], { open: null } as unknown as ParquetPluginCapabilities)).toThrow();
-    for (const name of ["open", "dataPreview", "query", "generate"] as const) {
+    expect(() => validatePluginCapabilities(["open"], { open: null } as unknown as PluginCapabilities, "parquet")).toThrow();
+    for (const name of ["open", "dataPreview", "generate"] as const) {
       const source = full.contributions[name]!;
-      const invalid = { ...full.contributions, [name]: { ...source, renderLoading: undefined } } as unknown as ParquetPluginCapabilities;
-      expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid)).toThrow("loading renderer");
+      const invalid = { ...full.contributions, [name]: { ...source, renderLoading: undefined } } as unknown as PluginCapabilities;
+      expect(() => validatePluginCapabilities(full.declaration.capabilities, invalid, "parquet")).toThrow("loading renderer");
     }
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
-      { ...full.contributions, query: { ...full.contributions.query!, renderResult: undefined } } as unknown as ParquetPluginCapabilities))
-      .toThrow("Tool or loading renderer");
+      { ...full.contributions, query: { renderResult: () => null } } as unknown as PluginCapabilities, "parquet"))
+      .toThrow("Plugin Query has no contribution");
     expect(() => validatePluginCapabilities(full.declaration.capabilities,
-      { ...full.contributions, query: { ...full.contributions.query!, evidenceRows: undefined } } as unknown as ParquetPluginCapabilities))
-      .toThrow("Tool or loading renderer");
-    expect(() => validatePluginCapabilities(full.declaration.capabilities,
-      { ...full.contributions, query: { ...full.contributions.query!, renderLoading: undefined } } as unknown as ParquetPluginCapabilities))
-      .toThrow("Tool or loading renderer");
-    for (const pages of [undefined, [],
-      [full.contributions.query!.pages[0], full.contributions.query!.pages[0]],
-      [{ key: "../foreign", label: () => "foreign" }],
-      [{ key: "summary", label: null }]]) {
-      expect(() => validatePluginCapabilities(full.declaration.capabilities,
-        { ...full.contributions, query: { ...full.contributions.query!, pages } } as unknown as ParquetPluginCapabilities))
-        .toThrow("Run pages");
-    }
-    expect(() => validatePluginCapabilities(full.declaration.capabilities,
-      { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as ParquetPluginCapabilities)).toThrow("options");
+      { ...full.contributions, generate: { ...full.contributions.generate!, options: undefined } } as unknown as PluginCapabilities, "parquet")).toThrow("options");
   });
 
   test("a complete plugin must own state, actions, reads and navigation", () => {
@@ -377,17 +320,23 @@ describe("complete plugin capability contracts", () => {
   test("registration never invokes contributions and undeclared operations issue zero transport calls", async () => {
     let renderCalls = 0;
     const basic = openOnly();
-    const counted = defineParquetPlugin(basic.declaration, basic.frontend, {
+    const counted = defineTestPlugin(basic.declaration, basic.frontend, {
       open: { ...basic.contributions.open, render: () => { renderCalls++; return null; } },
     });
     const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, counted.frontend];
-    const functions = full.declaration.functionIds;
-    // Even an over-declared native fixture cannot manufacture missing frontend
-    // capabilities. A normal package additionally enforces its selected set.
-    const wire = directoryWire({ implementations: functions.map(functionId => implementationWire({
+    const wireFor = (functions: readonly string[]) => directoryWire({ implementations: functions.map(functionId => implementationWire({
       workerGroupId: basicProvider, functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
-    })) }, [formatWorkerWire("parquet", { verifiedWorkerGroupId: basicProvider })]);
-    const capabilities = createFormatCapabilitiesFromDirectory(wire, modules).forProvider({ workerGroupId: basicProvider });
+    })) }, [pluginWorkerWire("parquet-basic", basicProvider, functions)]);
+    // An over-declared native fixture cannot manufacture missing frontend
+    // capabilities: a Worker declaring Functions its plugin does not is
+    // rejected at its own scope.
+    const overDeclared = createFormatCapabilitiesFromDirectory(wireFor(full.declaration.functionIds), modules)
+      .forProvider({ workerGroupId: basicProvider });
+    expect(overDeclared.capability("parquet.open").callability).toMatchObject({
+      state: "unavailable", reason: "workerRejected", code: "undeclaredFunction",
+    });
+    const capabilities = createFormatCapabilitiesFromDirectory(wireFor(basic.declaration.functionIds), modules)
+      .forProvider({ workerGroupId: basicProvider });
     expect(capabilities.projectQuery("parquetFile").kind).toBe("notProvided");
     expect(renderCalls).toBe(0);
     const host = createFakeHost({
@@ -411,13 +360,13 @@ describe("complete plugin capability contracts", () => {
 });
 
 describe("a Parquet Session is presented only by its producing plugin", () => {
-  const verifier = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-verifier",
-    providerId: PARQUET_VERIFIER_PROVIDER_ID, legacyDefault: false,
+  const verifier = defineTestPlugin({ ...full.declaration, pluginId: "parquet-verifier",
+    providerId: PARQUET_VERIFIER_PROVIDER_ID,
     capabilities: ["open", "query", "generate"],
     functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
   }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
-  const basic = defineParquetPlugin({ ...full.declaration, pluginId: "parquet-basic",
-    providerId: PARQUET_BASIC_PROVIDER_ID, legacyDefault: false,
+  const basic = defineTestPlugin({ ...full.declaration, pluginId: "parquet-basic",
+    providerId: PARQUET_BASIC_PROVIDER_ID,
     capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
   }, parquetBasicFrontendModule, parquetBasicCapabilities);
   const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, verifier.frontend, basic.frontend];
@@ -430,9 +379,11 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
   });
 
   test("the first Query draft comes from the producer, never the default plugin", () => {
-    // Without the producer, a multi-plugin build selects the default module,
-    // which cannot read another plugin's minimum Open evidence.
-    expect(() => bundledFormatFrontendModule("parquetFile", undefined, modules)
+    // Without the producer, a multi-plugin build chooses no module, and the
+    // default plugin's module cannot read another plugin's minimum Open evidence.
+    expect(() => bundledFormatFrontendModule("parquetFile", undefined, modules))
+      .toThrow("No selected frontend module presents parquetFile");
+    expect(() => bundledFormatFrontendModule("parquetFile", { workerGroupId: full.declaration.providerId }, modules)
       .defaultQuery?.(minimum(PARQUET_VERIFIER_PROVIDER_ID))).toThrow("another target");
     expect(defaultQueryForOverview(minimum(PARQUET_VERIFIER_PROVIDER_ID), modules))
       .toBe("SELECT COUNT(*) AS total FROM data");

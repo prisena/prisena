@@ -10,12 +10,8 @@
  * while its sheet drew rows at `66px`, with the sticky head separately worth
  * `34` in one of them and nothing in the other.
  *
- * It was Paimon's (`paimonMatrixModel.ts`, ADR-0128) until the review of
- * 2026-09-12 found the format-neutral picture to be the less scalable of the
- * two grids — it drew every row of an un-elided account and had no keyboard at
- * all, and Parquet's 2,048 Row Groups × 256 Columns reach that bound more often
- * than Paimon's partitions do. There is one grid now, so its arithmetic lives
- * beside the rest of the shared picture's and carries no format's name.
+ * There is one grid, so its arithmetic lives beside the rest of the shared
+ * picture's and carries no format's name.
  *
  * Pure and React-free, like `quickLookModel`, and for the same reason: a
  * picture is a claim about evidence, and a claim that can only be checked by

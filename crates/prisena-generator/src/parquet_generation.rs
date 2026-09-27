@@ -6,8 +6,7 @@ use crate::{
 };
 
 /// Generate only standalone Parquet targets inside an already-owned staging
-/// tree. This entry point keeps the isolated Parquet Worker free of every
-/// unrelated table/file writer dependency.
+/// tree.
 pub fn generate_parquet(
     spec: &GenerationSpec,
     staging: &Path,
@@ -32,7 +31,7 @@ pub fn generate_parquet(
         let relative =
             Path::new(OutputFormat::Parquet.as_str()).join(format!("{}.parquet", table.as_str()));
         let output = staging.join(&relative);
-        let row_count = writers::parquet::write(&context, &output, false)?;
+        let row_count = writers::parquet::write(&context, &output)?;
         observer.checkpoint()?;
         let byte_count = fs::symlink_metadata(&output).map_err(writers::error)?.len();
         outputs.push(WrittenTarget {
@@ -59,17 +58,26 @@ mod tests {
     use crate::{FormatOptions, ScaleFactor, TpchTable};
 
     #[test]
-    fn parquet_validation_ignores_options_owned_by_absent_writers() {
-        let mut format_options = FormatOptions::default();
-        format_options.delta.data_file_rows = 0;
-        let spec = GenerationSpec {
+    fn parquet_validation_rejects_invalid_parquet_options() {
+        let mut spec = GenerationSpec {
             scale_factor: ScaleFactor::Tiny,
             tables: vec![TpchTable::Region],
             formats: vec![OutputFormat::Parquet],
-            format_options,
+            format_options: FormatOptions::default(),
         };
-
         assert!(spec.validate_parquet().is_ok());
+        assert!(spec.validate().is_ok());
+
+        spec.format_options.parquet.row_group_rows = 0;
+        assert!(spec.validate_parquet().is_err());
         assert!(spec.validate().is_err());
+    }
+
+    #[test]
+    fn format_options_accept_only_the_parquet_writer_controls() {
+        let options: FormatOptions = serde_json::from_str(r#"{"parquet":{"rowGroupRows":1024}}"#)
+            .expect("Parquet writer options decode");
+        assert_eq!(options.parquet.row_group_rows, 1024);
+        assert!(serde_json::from_str::<FormatOptions>(r#"{"otherWriter":{}}"#).is_err());
     }
 }

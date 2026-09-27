@@ -511,7 +511,6 @@ struct ClaimedPrivateRequest {
 
 struct ResultData {
     result_id: String,
-    schema_sha256: String,
     bytes: Option<Arc<Vec<u8>>>,
     encoded_bytes: u64,
     object_sha256: Vec<u8>,
@@ -600,7 +599,6 @@ impl JobRecord {
                 job_id: Some(self.id.clone()),
             }),
             result_id: Some(result.result_id.clone()),
-            private_result_schema_sha256: Some(result.schema_sha256.clone()),
             encoded_bytes: result.encoded_bytes,
             object_sha256: result.object_sha256.clone(),
             published_session: result.published_session_id.as_ref().map(|session_id| {
@@ -984,10 +982,7 @@ impl JobRuntime {
                 .get(operation_key)
                 .cloned()
                 .ok_or_else(|| Status::not_found("unknown operation"))?;
-            if request.function_id.as_deref() != Some(declaration.function_id.as_str())
-                || request.private_request_schema_sha256.as_deref()
-                    != Some(declaration.request_schema_sha256.0.as_str())
-            {
+            if request.function_id.as_deref() != Some(declaration.function_id.as_str()) {
                 return Err(Status::failed_precondition(
                     "operation declaration identity mismatch",
                 ));
@@ -1045,7 +1040,7 @@ impl JobRuntime {
                             ));
                         }
                         Some(session) => {
-                            session_target_kind = Some(session.target_kind);
+                            session_target_kind = Some(session.target_kind.clone());
                             session.source.clone()
                         }
                         None => return Err(Status::not_found("unknown Session")),
@@ -1096,14 +1091,14 @@ impl JobRuntime {
                     .query
                     .as_ref()
                     .ok_or_else(|| Status::failed_precondition("Query declaration is missing"))?;
-                let target_kind = session_target_kind.ok_or_else(|| {
+                let target_kind = session_target_kind.as_ref().ok_or_else(|| {
                     Status::failed_precondition("Query requires an owned Session Revision")
                 })?;
                 if !query.default_for_owned_session
                     || !query
                         .source_binding_kinds
                         .contains(&QuerySourceBindingKindV1::OwnedSessionRevision)
-                    || !query.accepted_target_kinds.contains(&target_kind)
+                    || !query.accepted_target_kinds.contains(target_kind)
                 {
                     return Err(Status::failed_precondition(
                         "Query declaration does not match the owned Session target",
@@ -1293,7 +1288,10 @@ impl JobRuntime {
                     worker_group_id: self.worker_group_id.clone(),
                     process_epoch,
                     admission_policy_revision,
-                    target_kind: declaration.opened_target_kind.or(session_target_kind),
+                    target_kind: declaration
+                        .opened_target_kind
+                        .clone()
+                        .or(session_target_kind),
                     session_id,
                     source_reference,
                     connection_revision,
@@ -2173,7 +2171,7 @@ impl JobRuntime {
     pub(crate) fn project_retained(
         self: &Arc<Self>,
         request: ProjectRetainedRequest,
-    ) -> Result<(String, Vec<u8>), Status> {
+    ) -> Result<Vec<u8>, Status> {
         let session_id = request
             .session
             .as_ref()
@@ -2187,9 +2185,7 @@ impl JobRuntime {
             .filter(|declaration| declaration.class == OperationClassV1::RetainedProjection)
             .cloned()
             .ok_or_else(|| Status::failed_precondition("operation is not a retained projection"))?;
-        if request.private_request_schema_sha256.as_deref()
-            != Some(declaration.request_schema_sha256.0.as_str())
-            || (request.staged_input.is_some() && !request.inline_private_json.is_empty())
+        if (request.staged_input.is_some() && !request.inline_private_json.is_empty())
             || request.inline_private_json.len() > declaration.max_request_bytes as usize
         {
             return Err(Status::invalid_argument("invalid projection request"));
@@ -2248,10 +2244,7 @@ impl JobRuntime {
         if result.private_result.len() > declaration.max_response_bytes as usize {
             return Err(Status::resource_exhausted("projection result is too large"));
         }
-        Ok((
-            declaration.response_schema_sha256.0.clone(),
-            result.private_result,
-        ))
+        Ok(result.private_result)
     }
 
     pub(crate) async fn shutdown(self: &Arc<Self>) -> bool {
@@ -2627,7 +2620,7 @@ impl JobRuntime {
                 job.worker_group_id.clone(),
                 job.process_epoch.clone(),
                 job.admission_policy_revision.clone(),
-                job.target_kind,
+                job.target_kind.clone(),
                 job.policy.revision.clone(),
                 job.policy.values,
                 job.query_settings.clone(),
@@ -2703,7 +2696,7 @@ impl JobRuntime {
                     &declaration.function_id,
                     &worker_group_id,
                     &process_epoch,
-                    target_kind,
+                    &target_kind,
                 )
                 .is_err()
                     || envelope.job_policy_revision != job_policy_revision
@@ -2851,6 +2844,7 @@ impl JobRuntime {
                     source,
                     target_kind: declaration
                         .opened_target_kind
+                        .clone()
                         .expect("validated Open declaration has a target kind"),
                 },
             );
@@ -2865,7 +2859,6 @@ impl JobRuntime {
         job.result_disposition = ResultDisposition::Available;
         job.result = Some(ResultData {
             result_id,
-            schema_sha256: declaration.response_schema_sha256.0,
             encoded_bytes: private_result.len() as u64,
             bytes: Some(Arc::new(private_result)),
             object_sha256,
@@ -3537,7 +3530,6 @@ fn unretired_identity_count(state: &RuntimeState) -> usize {
 fn result_reference_matches(result: &ResultData, reference: &ResultReference) -> bool {
     reference.encoded_bytes == result.encoded_bytes
         && reference.object_sha256 == result.object_sha256
-        && reference.private_result_schema_sha256.as_deref() == Some(result.schema_sha256.as_str())
         && reference
             .published_session
             .as_ref()
@@ -3729,7 +3721,7 @@ fn take_execution_locked(
             policy_revision: job.policy.revision.clone(),
             job_policy: job.policy.values,
             admission_policy_revision: job.admission_policy_revision.clone(),
-            target_kind: job.target_kind,
+            target_kind: job.target_kind.clone(),
             result_policy: AdapterResultPolicy {
                 rows: job.policy.values.result_rows,
                 batch_summaries: job.policy.values.result_batch_summaries,
@@ -4011,11 +4003,12 @@ mod tests {
         source_authority,
     };
     use prisena_format_plugin_contract::{
-        InspectionTargetKindV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
-        QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
-        QueryEvidenceOutcomeV1, QueryExecutionLocusV1, QueryProfileIdentityV1,
-        QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1, QueryWorkerBindingV1,
-        Sha256Digest, default_query_settings_v1, lifecycle_test_operation_catalog_v1,
+        InspectionTargetKindV1, InspectionTargetShapeV1, PlatformIdentity,
+        QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1, QueryEngineVersionV1,
+        QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1, QueryExecutionLocusV1,
+        QueryProfileIdentityV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
+        QueryWorkerBindingV1, Sha256Digest, default_query_settings_v1,
+        lifecycle_test_operation_catalog_v1,
     };
     use std::os::{unix::ffi::OsStrExt, unix::fs::MetadataExt};
     use std::path::Path;
@@ -4073,7 +4066,7 @@ mod tests {
             &next_table(4, 1)
         ));
         let next_format = JobProgress {
-            current_format: Some("csv".into()),
+            current_format: Some("second-format".into()),
             ..progress(0, 1, 3)
         };
         assert!(valid_generation_progress_transition(
@@ -4148,7 +4141,8 @@ mod tests {
                         output_key: "region-parquet".into(),
                         table: "region".into(),
                         format: "parquet".into(),
-                        target_kind: InspectionTargetKindV1::ParquetFile,
+                        target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                        target_shape: InspectionTargetShapeV1::File,
                         relative_output_path: "parquet/region.parquet".into(),
                         relative_open_path: "parquet/region.parquet".into(),
                     }],
@@ -4169,7 +4163,8 @@ mod tests {
                                 output_key: "region-parquet".into(),
                                 table: "region".into(),
                                 format: "parquet".into(),
-                                target_kind: InspectionTargetKindV1::ParquetFile,
+                                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                                target_shape: InspectionTargetShapeV1::File,
                                 row_count: 5,
                                 byte_count: 4,
                                 relative_output_path: "parquet/region.parquet".into(),
@@ -4264,7 +4259,8 @@ mod tests {
             target: QueryTargetBindingV1 {
                 target_kind: job
                     .target_kind
-                    .unwrap_or(InspectionTargetKindV1::ParquetFile),
+                    .clone()
+                    .unwrap_or(InspectionTargetKindV1::from_static("parquetFile")),
                 private_binding_schema: QueryProfileIdentityV1 {
                     profile_id: "target.lifecycle.v1".into(),
                     sha256: test_digest(b"target.lifecycle.v1"),
@@ -4388,7 +4384,6 @@ mod tests {
             }),
             operation_key: Some(operation_key.into()),
             function_id: Some(declaration.function_id.clone()),
-            private_request_schema_sha256: Some(declaration.request_schema_sha256.0.clone()),
             inline_private_json: payload.to_vec(),
             staged_input: None,
             policy: Some(JobPolicySnapshot {
@@ -6441,17 +6436,8 @@ mod tests {
             .unwrap()
             .source
             .clone();
-        let projection_schema = catalog
-            .operations
-            .iter()
-            .find(|operation| operation.operation_key == "lifecycle.project")
-            .unwrap()
-            .request_schema_sha256
-            .0
-            .clone();
         let projection_runtime = Arc::clone(&runtime);
         let projection_session = session_id.clone();
-        let first_projection_schema = projection_schema.clone();
         let projection = std::thread::spawn(move || {
             projection_runtime.project_retained(ProjectRetainedRequest {
                 context: None,
@@ -6459,7 +6445,6 @@ mod tests {
                     session_id: Some(projection_session),
                 }),
                 operation_key: Some("lifecycle.project".into()),
-                private_request_schema_sha256: Some(first_projection_schema),
                 inline_private_json: b"block-projection".to_vec(),
                 staged_input: None,
                 transfer_id: Some("projection-test".into()),
@@ -6483,7 +6468,6 @@ mod tests {
                         session_id: Some(session_id.clone()),
                     }),
                     operation_key: Some("lifecycle.project".into()),
-                    private_request_schema_sha256: Some(projection_schema.clone()),
                     inline_private_json: br#"{}"#.to_vec(),
                     staged_input: None,
                     transfer_id: Some("projection-saturated".into()),
@@ -6516,7 +6500,6 @@ mod tests {
                         session_id: Some(session_id),
                     }),
                     operation_key: Some("lifecycle.project".into()),
-                    private_request_schema_sha256: Some(projection_schema),
                     inline_private_json: br#"{}"#.to_vec(),
                     staged_input: None,
                     transfer_id: Some("projection-late".into()),

@@ -1,7 +1,7 @@
 import type { MessageKey } from "../../i18n";
 import type {
   GenerationFormat,
-  GenerationFormatOptions,
+  GenerationOptionValues,
 } from "../../types";
 
 interface FieldBase {
@@ -23,22 +23,23 @@ export interface GenerationOptionIssue {
   readonly special?: number;
 }
 
+/**
+ * One format's Generator options. The contribution alone knows its options'
+ * precise shape; shared code reads and writes them only through `fields`.
+ */
 export interface FormatGeneratorContribution<
   Format extends GenerationFormat = GenerationFormat,
+  Options extends GenerationOptionValues = GenerationOptionValues,
 > {
   readonly format: Format;
   readonly label: MessageKey;
   readonly note: MessageKey;
   readonly fields: readonly GenerationOptionField[];
-  createDefaultOptions(): GenerationFormatOptions[Format];
-  validate(
-    options: GenerationFormatOptions[Format],
-  ): readonly GenerationOptionIssue[];
+  createDefaultOptions(): Options;
+  validate(options: Options): readonly GenerationOptionIssue[];
 }
 
-export type AnyFormatGeneratorContribution = {
-  [Format in GenerationFormat]: FormatGeneratorContribution<Format>;
-}[GenerationFormat];
+export type AnyFormatGeneratorContribution = FormatGeneratorContribution;
 
 export const numberField = (
   key: string,

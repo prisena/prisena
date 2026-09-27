@@ -9,5 +9,6 @@
   "generate": [
     "parquet",
     "parquet-auditor"
-  ]
+  ],
+  "testControls": true
 }

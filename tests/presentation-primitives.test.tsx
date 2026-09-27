@@ -313,20 +313,20 @@ describe("the identity bar's actions", () => {
     const chip = (admit?: { operation: string; onActivate(): void }) => renderToStaticMarkup(
       <I18nProvider>
         <CoverageChip
-          coverage={{ kind: "onDemand", reason: "admitted by Stream Introspect", admit }}
+          coverage={{ kind: "onDemand", reason: "admitted by Page Introspect", admit }}
         />
       </I18nProvider>,
     );
 
     // Without an action the chip is a sentence, exactly as before.
-    expect(chip()).toContain("admitted by Stream Introspect");
+    expect(chip()).toContain("admitted by Page Introspect");
     expect(chip()).not.toContain("account-chip__admit");
 
     // With one, the operation it names becomes that operation — the page's own
     // control is still the primary offer; this is the same offer where the wait
     // is stated.
     const live = chip({ operation: "Introspect", onActivate: () => invoked.push("run") });
-    expect(live).toContain("admitted by Stream <button");
+    expect(live).toContain("admitted by Page <button");
     expect(live).toContain('class="account-chip__admit">Introspect</button>');
     // One inline context, because the chip is `inline-flex`: bare siblings
     // become flex items and the space between them is dropped.

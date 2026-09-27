@@ -70,9 +70,10 @@ or key means the registered default. Modified means the key is stored.
 
 Open retention ranges follow the actual policy invariants: a fixed 192 MiB
 Parquet subject must fit in its Session, which must fit below the fixed 512 MiB
-attempt high-water mark. The 25-second Open deadline floor includes the Paimon
-history deadline and validation reserve. Format-specific capture caps remain
-fixed. These retention accounts measure admitted structures, not allocator RSS.
+attempt high-water mark. The 25-second Open deadline floor is the admitted
+range of the persisted settings document and is kept unchanged so existing
+documents keep their meaning. Format-specific capture caps remain fixed.
+These retention accounts measure admitted structures, not allocator RSS.
 
 ## Worker Job policies
 

@@ -14,15 +14,15 @@ function opened() {
     session: { overview: { ...mockOverview, sessionId: "source", worker: producer }, openedAt: "2026-09-26" }
   });
 }
+/** A Run with `bytes` measured encoded bytes, or with none measured. */
 function query(state: InspectorWorkspaceState, id: string, bytes?: number) {
-  const run = Object.freeze({
-    ...mockParquetPluginRun(id, {
-      targetBinding: {
-        targetKind: "parquetFile", sourceName: mockOverview.sourceName, sourceRevision: mockOverview.sourceRevision,
-        sourceAccess: { kind: "local" },
-      }
-    }), ...(bytes === undefined ? {} : { encodedPayloadBytes: bytes })
+  const { encodedPayloadBytes: _recorded, ...unmeasured } = mockParquetPluginRun(id, {
+    targetBinding: {
+      targetKind: "parquetFile", sourceName: mockOverview.sourceName, sourceRevision: mockOverview.sourceRevision,
+      sourceAccess: { kind: "local" },
+    }
   });
+  const run = Object.freeze({ ...unmeasured, ...(bytes === undefined ? {} : { encodedPayloadBytes: bytes }) });
   state = reduce(state, { type: "run/started", sessionId: "source", tabId: "source" });
   state = reduce(state, { type: "run/succeeded", sessionId: "source", tabId: "source", query: run });
   const tab = Object.values(state.tabs).find(tab => tab.kind === "run" && tab.run.runId === id);
@@ -86,7 +86,7 @@ test("50 complete owner lifetimes retire leases and retained content without lea
 });
 
 test("unmeasured bytes stay unknown and diagnostics export no SQL, values or paths", () => {
-  const { state } = query(opened(), "safe-id");
+  const { state, run } = query(opened(), "safe-id");
   const report = inspectPluginRetention(state);
   expect(report.providers[0]).toMatchObject({ logicalRuns: 1, encodedBytes: 0, unknownEncodedRuns: 1 });
   const log = new PluginPerformanceLog(64);
@@ -99,7 +99,7 @@ test("unmeasured bytes stay unknown and diagnostics export no SQL, values or pat
   const exported = JSON.stringify(log.snapshot());
   expect(exported).not.toContain(mockOverview.sourcePath);
   expect(exported).not.toContain(state.sessions.source!.latestRun!.sql);
-  expect(exported).not.toContain("privateResult");
+  for (const column of run.columns) expect(exported).not.toContain(column.name);
   record("session/close-succeeded", createInspectorWorkspaceState(), 0);
   expect(log.snapshot().records.filter(record => record.stage === "retainedLogicalRuns").at(-1)?.calls).toBe(0);
   log.setEnabled(false);

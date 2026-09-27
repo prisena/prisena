@@ -1,20 +1,25 @@
 # Contributing
 
-Thank you for improving Prisena. The repository is a
-macOS data engineering application under development. Parquet is the current
-supported format; other formats are under development and disabled by default.
-There is no supported public release yet, and
-changes should still be reproducible, reviewable, and explicit about evidence.
+Thank you for improving Prisena. The repository is a macOS data engineering
+application under development. Parquet is the only supported format. There is
+no supported public release yet, and changes should still be reproducible,
+reviewable, and explicit about evidence.
 
 Before making a change, read:
 
 - [README](README.md) for current behavior and prerequisites;
 - [Product Map](docs/PRODUCT_MAP.md) for scope;
 - [Architecture](docs/ARCHITECTURE.md) for runtime contracts;
-- [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for the
-  native smoke workflow and delivery gates;
+- [Building Prisena](docs/BUILD.md) for commands, selection, and the build
+  identity;
+- [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for the native smoke workflow;
 - [Agent Guide](AGENTS.md) when using a coding agent;
 - [Security Policy](SECURITY.md) for capability and release constraints.
+
+Also read [`docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md`](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+and [`docs/SIMPLIFICATION_PLAN.md`](docs/SIMPLIFICATION_PLAN.md), which govern
+the current plugin architecture and record which phases are done, in progress
+(P4: shared Query, Arrow IPC results), and pending (P5–P8).
 
 ## Development environment
 
@@ -32,191 +37,79 @@ Required tools:
   the descriptor SHA-256 and rejects differing output;
 - registry access on the first build, or a populated local dependency cache.
 
-Ordinary development and tests need no Docker, GitHub CLI or external service.
-The digest-pinned Silo lane that used them was removed on 2026-09-26.
-
-The default build selects Parquet inspection, public Query and the Parquet
-Generator writer under [ADR-0149](docs/decisions/0149-focus-the-default-product-on-parquet.md).
-Explicit development configurations under `build-configs/` may select other
-inspection formats and any subset of the six Rust writers alongside optional
-public Query. ORC and Hudi remain
-eligible inspection and Query targets when selected, but their former C++/JVM generation
-helpers are no longer prepared or bundled. See the
-[Generator contract and verification](docs/DATA_GENERATOR.md). Build caches
-stay in project scratch and generated bundle resources stay untracked.
-
-## Plugin architecture and contracts
-
-Before adding a contribution or changing frontend ownership, read the
-[composition contract](docs/FORMAT_PLUGIN_COMPOSITION.md) and
-[same-build SDK](docs/FORMAT_PLUGIN_SDK.md). Complete Parquet plugins use V2
-source declarations, generated native/frontend registration and typed private
-File/Session/Run contributions. Other development formats retain their V1
-source declarations and named adapters; unknown-format extension and complete
-private-child migration remain separate work.
-
-The default selects `parquet`; basic, verifier and auditor are independent
-non-shipping development contributions. Each selected Parquet plugin has its
-own package, native adapter and application-wide Worker process. Other selected
-formats share the aggregate development Worker. The featureless `prisena-core`
-and Tauri Host link no format, engine, writer or Worker-runtime implementation.
-Internal DataFusion can remain in a Worker even when public Query is disabled.
-
-Current local Settings use V5 and retain all 20 Worker Job settings. Jobs/calls
-freeze their accepted policy and a default-plugin edit affects only new
-independent Open/Generate. Read the
-[native](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](docs/FORMAT_PLUGIN_STARTUP.md) and
-[frontend](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) contracts before changing
-source/output authority, Session/Run lifetime or Worker code. Current credentials
-use the [native-entry vault](docs/CREDENTIAL_VAULT.md).
-
-The archived [build](docs/FORMAT_PLUGIN_BUILDS.md),
-[capability](docs/FORMAT_PLUGIN_CAPABILITIES.md) and
-[migration](docs/FORMAT_PLUGIN_MIGRATION.md) documents preserve earlier evidence.
-They do not authorize retired selection flags, per-format migration providers,
-old credential paths or automatic fallback/replay.
-
-`bun run prisena:*` implement the configuration-bound
-[Application Build Plan](docs/APPLICATION_BUILD_PLAN.md) and are the only way
-to build or run the application: the `tauri` package script and
-`@tauri-apps/cli` are removed, so `bun run tauri dev/build` no longer exists.
-The Worker uses tonic/prost over two inherited Unix streams and the
-non-shipping lifecycle adapter exercises its common Job state, scheduling,
-cancellation and result receipt. Its focused Rust gates are:
+Ordinary development and tests need no Docker, GitHub CLI or external service;
+there is no CI workflow. Install locked frontend dependencies with:
 
 ```bash
-cargo test --locked -p prisena-format-plugin-contract
-cargo test --locked -p prisena-format-worker-runtime
-cargo test --locked -p prisena-format-plugin-host
-bun run default-worker:check
-bun run format-host:check
+bun install --frozen-lockfile
 ```
 
-These lanes exercise the common runtime, not the production adapters. Keep the
-featureless host dependency and behavior regression green with:
+Rust tests use the tracked `test-data/prisena-demo.parquet` fixture and do not
+require a sibling DataFusion checkout.
 
-```bash
-bun run format-host:check
-cargo test --locked -p prisena-core --lib
-cargo test --locked -p prisena --lib
-```
+## Plugin architecture
 
-`bun run prisena:plan|prepare|verify|dev|build` accept an optional
-`--config build-configs/<name>.json` after Bun's `--`; the default is
-`build-configs/default.json`. They resolve one Application Build Plan, use worktree-local
-host/Worker/frontend caches, hash closed current source, atomically
-stage the selected Worker packages and write
-phase-complete `prepared`/`development`/`application` receipts. A receipt
-proves only its named phase; the application receipt covers the host, the
-frontend and the assembled unsigned `.app`.
+Prisena selects repository-owned format plugins at build time
+([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+Before adding a plugin or changing composition, read
+[Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) and the
+[authoring SDK](docs/FORMAT_PLUGIN_SDK.md). Adding a format is:
 
-Format registration starts in `plugins/formats/<id>/plugin.json`. After a
-declaration or managed Function-contract edit, run:
+1. one `plugins/formats/<id>/plugin.json` declaration (schema
+   `prisena-format-plugin-source-v3`);
+2. one Rust adapter under `crates/prisena-default-worker/src/`;
+3. one `plugin-<id> = [...]` feature line in that crate's `Cargo.toml`;
+4. optionally, a frontend module under `src/formats/frontend/`.
+
+Nothing else in the repository enumerates plugins or formats. After adding or
+changing a declaration, run:
 
 ```bash
 bun run format-plugins:write
 bun run format-plugins:check
 ```
 
-Commit the declaration and all three tracked generated outputs together. The
-checker rejects unknown fields, unsafe/symlinked frontend paths, duplicate
-identity/order, Function drift and stale generated files. Adding native crates
-or dependencies still requires normal reviewed Cargo manifest and lockfile
-changes; the declaration is not a dependency installer.
+and commit the declaration with all of the tracked generated outputs together
+(`src/formats/frontend/manifests.generated.ts`,
+`src/formats/frontend/plugins.generated.ts`, `src/buildSelection.ts`,
+`src/formats/generator/bundled.generated.ts`,
+`crates/prisena-default-worker/src/plugin_factories.generated.rs`). Never
+hand-edit these files; `format-plugins:check` fails on drift.
 
-Ordinary `bun run build` and `bun run dev:browser` read the same Parquet
-default. Direct Bun tests intentionally exercise the full development catalog,
-and `cargo test --workspace` still compiles format crates under development.
-Those checks do not describe the default application's compiled capabilities.
+Read [the native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](docs/FORMAT_PLUGIN_STARTUP.md) and
+[frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) before changing
+source/output authority, Session/Run lifetime or Worker code. Current
+credentials use the [vault contract](docs/CREDENTIAL_VAULT.md).
 
-The [cutover evidence record](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
-links the exact #344, #353, #355, #356 and #357 gates, artifact identities and
-rollback record. [#323](https://github.com/prisena/prisena/issues/323)
-reconciles those dates and limits across the living documents. Browser Mock
-and Rust unit tests are distinct from a current real WKWebView
-picker/Open/Query/Generate/teardown pass; signing and notarization remain
-separate.
-
-The development profile uses limited debug information (`debug = 1`) to reduce
-local compilation work. Source locations remain available, but full local
-variable/type inspection requires `CARGO_PROFILE_DEV_DEBUG=2` on a direct
-Cargo command, for example `CARGO_PROFILE_DEV_DEBUG=2 cargo test --locked -p
-prisena-core --lib`; the Application Build Plan rejects `CARGO_PROFILE_*`
-overrides by name, so `bun run prisena:dev` always uses the tracked profile.
-Assertions, overflow checks, and release profiles retain Cargo's
-defaults; changing debug information once invalidates the build cache. The
-`sha2` package alone is optimized in the development profile because active
-tree admission rehashes the Worker artifacts on every verification.
-
-The current macOS desktop executable consumes `prisena_lib` as an `rlib`.
-The Tauri package emits only that Rust library instead of also producing unused
-`staticlib` and `cdylib` products. A future platform or external consumer that
-requires a C/static library must explicitly restore and verify its output;
-the desktop build does not establish mobile support.
-
-Install the locked frontend dependencies:
+## Build and run
 
 ```bash
-bun install --frozen-lockfile
+bun run dev          # build the Worker, then tauri dev (native development app)
+bun run dev:browser  # Vite only; Browser Mock, presentation only, never native proof
+bun run build        # frontend type-check and Vite bundle
+bun run app:build    # tauri build with the release Worker sidecar -> Prisena.app
+bun run worker:build # build the Worker binary alone (see docs/BUILD.md for flags)
 ```
 
-Rust tests use the tracked
-`test-data/prisena-demo.parquet` fixture and do not require a sibling
-DataFusion checkout.
+`bun run dev` and `bun run app:build` are Tauri CLI commands; `tauri.conf.json`
+builds the Worker before `tauri dev`/`tauri build` run, and Cargo decides
+freshness. There is no staging tree, receipt, or artifact hashing — see
+[Building Prisena](docs/BUILD.md) for the build identity that replaces them.
 
-## Development modes
-
-| Command | Mode | Evidence |
-| --- | --- | --- |
-| `bun run dev` / `./run-dev.sh` | Native development app; runs `bun run prisena:dev` | Prepares the selected Workers and current app icon, then starts Vite and the native host for real local inspection and DataFusion execution |
-| `bun run prisena:plan` | Application Build Plan | Prints the deterministic configuration-bound plan for the current macOS target and profile without compiling |
-| `bun run prisena:prepare` | Prepared phase | Builds the selected Worker packages, validates their declarations, renders and admits their inventory, then atomically replaces the active tree with a `prepared` receipt |
-| `bun run prisena:verify` | Active-tree verification | Rehashes current source and every active artifact, then repeats startup admission against the `prepared` receipt |
-| `bun run prisena:dev` | Development phase | Prepared phase plus the frontend dev server and the featureless host executable with a `development` receipt; arguments after a second `--` reach the host |
-| `bun run prisena:build` | Application phase | Prepared phase plus icon, frontend and release host builds and the exact per-target unsigned `Prisena.app` with an `application` receipt |
-| `bun run format-host:check` | Engine-free host gate | Resolves normal and build edges of `prisena-core` and `prisena` for macOS aarch64 and x86_64 and rejects engine, format, Worker-runtime and helper packages before the `cargo fmt` and `cargo check` steps |
-| `bun run default-worker:check` | Default Worker package gate | Checks each inspection feature and child closure, inspection-only and full binaries, optional Query/writer combinations, catalog failures, Clippy and the shell-free dependency graph |
-| `bun run frontend-selection:check` | Selected frontend bundle gate | Checks 20 default/development profiles, including complete-plugin capability combinations and table-private children; rejects retained unselected format roots |
-| `bun run dev:browser` | Browser-only Vite preview | Mock data only |
-| `bun run build` | TypeScript check and production frontend build | Compile-time verification, no native execution |
-| `bun run typecheck` | TypeScript check only | Run separately during native debug iteration |
-| `bun run icon` | Compile the tracked Icon Composer document | Generates ignored `Assets.car`, `AppIcon.icns`, and the derived `AppIcon.png` under `src-tauri/icons/`; dev and application builds run it before compiling the host and remove obsolete generated icons |
-| `./verify-local.sh` | Local automated checks | Frontend build/tests, Rust format/tests/Clippy, disposable Parquet fixture verification, and diff checks; native GUI acceptance remains separate |
-| `bun run test:frontend` | Bun frontend model tests | Workspace/Session ownership plus pure Plan Map and Metric Profile identity, ordering, navigation, and window behavior |
+| Command | What it checks |
+| --- | --- |
+| `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker-runtime or helper package |
+| `bun run default-worker:check` | Worker feature surface, leaf closures, and per-selection check/test/Clippy |
+| `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion for the default and development profiles |
+| `bun run plugin-imports:check` | Plugin import-boundary gate |
+| `bun run typecheck` | TypeScript check only, for fast iteration |
+| `bun run icon` | Compile the tracked Icon Composer document into `src-tauri/icons/` |
+| `./verify-local.sh` | Frontend build/tests, Rust format/tests/Clippy, disposable Parquet fixture verification, and a diff check |
+| `bun run test:frontend` | Bun frontend test suite under `tests/` |
 
 Never use the browser-only preview as proof that file selection, native IPC,
 Parquet parsing, or DataFusion execution works.
-
-`scripts/build-native-frontend.ts` (`bun run build:native`, which
-`bun run prisena:build` runs) skips the TypeScript check only under an explicit
-`TAURI_ENV_DEBUG=true`. Every other invocation checks types before bundling; a
-failed check stops the build. `bun run build` remains the checked frontend
-gate. Run `bun run typecheck` while developing and the ordinary verification
-matrix before a PR. The Vite dev-server path used by `bun run prisena:dev`
-omits typechecking and is unchanged.
-
-For build attribution, `scripts/measure-dev-build.mjs` captures one explicit
-command, wall time, macOS resource counters, source revision, build overrides,
-and Cargo `--timings` units in an ignored directory. It never changes the
-checkout, clears a cache, or retries a failed command. For example:
-
-```bash
-node scripts/measure-dev-build.mjs --label native-debug \
-  --cwd . --output-dir .scratch/build-runs/native-debug \
-  --cargo-target-dir .scratch/build-target \
-  -- cargo build --locked -p prisena --timings
-```
-
-Use a new output directory per run and serialize benchmark commands. Distinguish
-an empty target from warm dependencies/resources. Cargo reports compiler-unit
-duration including linking where applicable, not a separate linker stopwatch;
-overlapping unit durations cannot be summed as wall time. The harness records
-only allowlisted build environment variables, but command arguments and raw
-logs can contain arbitrary output: use non-secret commands. On macOS a
-restricted runner may need permission for `/usr/bin/time -lp` resource counters.
-See the [measured build attribution](docs/research/development-build-iteration.md)
-for the profile/hook comparison and its limitations.
 
 ## Change workflow
 
@@ -226,38 +119,29 @@ for the profile/hook comparison and its limitations.
 3. Keep frontend/native interfaces small and update both sides in one change.
 4. Add tests for new limits, parsing behavior, failure modes, or evidence
    semantics.
-5. Run the verification appropriate to the changed files.
+5. Run the verification appropriate to the changed files (see
+   [`AGENTS.md`](AGENTS.md#verification-matrix)).
 6. Update documentation in the same change.
 7. Review the final diff for generated files, credentials, and unrelated edits.
 
 ## Verification matrix
 
 The project is in rapid development, so automated tests are unit-level: in-crate
-`#[cfg(test)]` modules and the Bun suite under `tests/`. Rust integration-test
-targets (`crates/*/tests/`, `src-tauri/tests/`), the plugin package conformance
-lane, the Silo lane and the GitHub Actions workflow were removed on 2026-09-26.
-Every check below runs locally.
+`#[cfg(test)]` modules and the Bun suite under `tests/`. There is no
+integration-test target, conformance lane, Silo lane, or CI workflow (all
+removed 2026-09-26). Every check below runs locally.
 
 | Change | Required checks |
 | --- | --- |
 | Documentation only | Validate facts and relative links; run `git diff --check` |
 | TypeScript or React | `bun run build` |
-| Plan Map or Metric Profile model/interaction | `bun run test:frontend` and `bun run build` |
-| Theme, CSS, or layout | `bun run build` plus visual checks at `1440 x 920` and `1080 x 700`, light and dark |
-| Rust implementation | `cargo fmt`, `cargo test`, and Clippy commands below |
+| Theme, CSS, or layout | `bun run build` plus visual checks in light and dark |
+| Rust implementation | `cargo fmt`, `cargo test --workspace --locked`, and Clippy below |
 | Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
 | S3 transport, Connection, or remote Session | All Rust/frontend checks. No automated real S3-compatible lane exists; a remote release claim first needs one (see [Security](SECURITY.md)) |
-| Delivered macOS artifact | Clean `bun run prisena:build`, signing/notarization, then `scripts/ci/audit-release-artifact.sh <exact .app>` |
 | Fixture or generator | Generate a disposable file, run its smoke query, and run Rust checks |
 | Dependency or lockfile | Locked install/build/tests; review manifest and lockfile together |
-
-Frontend check:
-
-```bash
-bun run build
-bun run test:frontend
-```
 
 Rust checks, run from the repository root:
 
@@ -271,62 +155,41 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 discovers every host source file and there is no host feature matrix to
 verify.
 
-Native smoke workflow:
+### Native smoke workflow
 
-1. Start the app with `./run-dev.sh`.
+1. Start the app with `bun run dev`.
 2. Open `test-data/prisena-demo.parquet` twice and confirm that two independent
    File Tabs and native Session IDs coexist.
-3. Inspect File / Overview and expand nested Schema fields through structural
+3. Inspect Overview and expand nested Schema fields through structural
    breadcrumbs in each Session.
 4. Inspect Row Groups and Column Chunks; exercise paging and confirm state does
    not leak between Tabs.
-5. Move one Tab to a second Pane without rereading it; move the final Tab out of
-   a Pane and confirm the empty Split Tree leaf contracts.
-6. Open Latest Revision in the other Pane and confirm a new Session copies the
-   SQL draft and a valid route but no Run. Use a disposable file mutation to
-   confirm old cached evidence remains visible while later native I/O rejects a
-   stamp mismatch.
-7. Execute a read-only query against `data`; confirm success replaces only that
-   Session's Latest Run and enters Summary, while failure preserves it.
-8. Verify all native Plan phases and exercise Map, Profile, and Raw views;
+5. Move one Tab to a second Pane without rereading it; move the final Tab out
+   of a Pane and confirm the empty Split Tree leaf contracts.
+6. Execute a read-only query against `data`; confirm success replaces only
+   that Session's Latest Run and enters Summary, while failure preserves it.
+7. Verify all native Plan phases and exercise Map, Profile, and Raw views;
    confirm the executed phase contains terminal metrics from the completed Run.
-9. Verify total rows versus retained rows and total batches versus retained
-   batch descriptors.
-10. Close each Tab and verify that only its native Session is released. Check the
-    WebView console for errors.
+8. Close each Tab and verify that only its native Session is released. Check
+   the WebView console for errors.
 
-Frontend automated coverage currently includes pure Plan Map, Metric Profile,
-and Workspace state models; SSR Workbench-shell and Parquet detail-module
-semantics; Metric Profile listbox/option accessibility semantics; and
-Artifact-local Phase Pair evidence semantics. Native coverage includes real
-Parquet metadata, read-only SQL rejection, command-state execution, terminal
-metrics, registered Tauri MockRuntime IPC command payloads, bounded Plan/Result
-serialization, and metadata paging. There is no browser end-to-end suite,
-automated browser accessibility check, frontend linter, or frontend formatter.
-There is no CI workflow; the pinned Silo workflow was removed on 2026-09-26. Use
-[Local Acceptance](docs/LOCAL_ACCEPTANCE.md) to distinguish
-automated checks from the required manual Tauri GUI smoke.
-
-The current repeatable local gate passes with the frontend suite/build, Rust
-formatting/workspace tests, and Clippy warnings denied.
-Controlled Browser Mock checks cover the implemented Session interactions at
-both required sizes and themes without console warnings or errors. Native Tauri
-compilation and startup also pass, but real native file selection and the full
-GUI workflow remain a required manual smoke rather than an automated claim.
+Use [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for the current dated
+acceptance index and what is not yet accepted (signing, notarization, remote
+release, x86_64 native UI).
 
 ## Fixture changes
 
-The tracked Parquet fixture is part of the test interface. Generate a disposable
-copy from the repository root with:
+The tracked Parquet fixture is part of the test interface. Generate a
+disposable copy from the repository root with:
 
 ```bash
 cargo run -p prisena-parquet --locked --example generate_demo_parquet -- \
   /tmp/prisena-demo.parquet
 ```
 
-Only overwrite `test-data/prisena-demo.parquet` when the task
-explicitly changes the canonical fixture. A fixture change must include the
-generator change, a description of the structural difference, and successful
+Only overwrite `test-data/prisena-demo.parquet` when the task explicitly
+changes the canonical fixture. A fixture change must include the generator
+change, a description of the structural difference, and successful
 metadata/query smoke output.
 
 ## Coding and documentation standards
@@ -340,8 +203,6 @@ Project-specific coding rules live in [AGENTS.md](AGENTS.md). In particular:
 - large collections remain paged or virtualized;
 - native evidence is observed and correctly labeled, with every collection and
   length limit stated explicitly;
-- Workspace layout state must not own Inspection Session evidence, and equal
-  paths or Revisions must not be used to infer shared Tab state;
 - generated output is never hand-edited.
 
 Documentation uses GitHub-flavored Markdown, one H1 per file, descriptive link
@@ -377,12 +238,6 @@ New dependencies must earn their interface cost. Prefer platform, React,
 DataFusion, Arrow, Parquet, or Tauri capabilities already present. Explain why
 the dependency belongs in the native or WebView implementation, review its
 license and security posture, and use locked versions.
-
-The checked Avro reader uses the audited source under `third_party/arrow-avro`
-as recorded in [ADR-0090](docs/decisions/0090-fix-fragmented-avro-sync-markers.md).
-Changes there require its source verifier and the `prisena-avro` checked-reader
-unit tests. Preserve its existing read bounds when replacing or updating that
-snapshot.
 
 ## License
 

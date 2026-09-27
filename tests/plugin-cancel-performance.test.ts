@@ -44,7 +44,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     uploads.length = 0;
     hold = true;
     const running = native.runQuery(picked.file.sessionId,
-      "SELECT private_secret FROM data", undefined, undefined, undefined,
+      "SELECT private_secret FROM data",
       { attemptId: "cancel-attempt-1", onProgress() {} });
     await waitEntered;
     expect(await native.cancelQuery(picked.file.sessionId, "cancel-attempt-1")).toBe("accepted");

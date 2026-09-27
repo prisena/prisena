@@ -2,7 +2,7 @@
 
 Archived on 2026-09-26 during documentation cleanup. This preserves the
 pre-cleanup text, with relative links rebased; it is historical evidence, not
-current implementation instructions. Current entry: [PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
+current implementation instructions. Current entry: [PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
 
 Original UTF-8 SHA-256: `e511bf7bd8bf06e950c902cf22ff24f979ae1706d2ac29d022d420821aa84451`.
 
@@ -48,7 +48,7 @@ performance budget are separate. Starting baseline: `main@2295e5e`.
 
 This is the next implementation round after #400/#410. It refines the remaining
 interfaces and acceptance work under [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md),
-not a new plugin product model. The earlier [refactor record](../PARQUET_PLUGIN_REFACTOR.md)
+not a new plugin product model. The earlier [refactor record](PARQUET_PLUGIN_REFACTOR.md)
 and [native report](parquet-plugin-native-acceptance-20260923.md) retain
 their dated results and limitations.
 
