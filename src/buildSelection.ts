@@ -6,9 +6,6 @@
 import {
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
-  PLUGIN_MANIFEST_PARQUET_VERIFIER,
-  PLUGIN_MANIFEST_PARQUET_AUDITOR,
-  PLUGIN_MANIFEST_PARQUET_BASIC,
   type FormatId,
   type PluginId,
   type PluginManifest,
@@ -17,30 +14,21 @@ import {
 
 declare const __PRISENA_PLUGIN_SELECTED_PARQUET__: boolean;
 declare const __PRISENA_PLUGIN_SELECTED_CSV__: boolean;
-declare const __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__: boolean;
-declare const __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__: boolean;
-declare const __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__: boolean;
 declare const __PRISENA_QUERY__: boolean;
 declare const __PRISENA_GENERATE__: boolean;
 
 export const PLUGIN_SELECTED_PARQUET: boolean = typeof __PRISENA_PLUGIN_SELECTED_PARQUET__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_PARQUET__;
 export const PLUGIN_SELECTED_CSV: boolean = typeof __PRISENA_PLUGIN_SELECTED_CSV__ === "undefined" ? true : __PRISENA_PLUGIN_SELECTED_CSV__;
-export const PLUGIN_SELECTED_PARQUET_VERIFIER: boolean = typeof __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_VERIFIER__;
-export const PLUGIN_SELECTED_PARQUET_AUDITOR: boolean = typeof __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_AUDITOR__;
-export const PLUGIN_SELECTED_PARQUET_BASIC: boolean = typeof __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__ === "undefined" ? false : __PRISENA_PLUGIN_SELECTED_PARQUET_BASIC__;
 export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === "undefined" ? true : __PRISENA_QUERY__;
 export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === "undefined" ? true : __PRISENA_GENERATE__;
 
 /** A selected plugin contributes Generator options. */
-export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET || PLUGIN_SELECTED_PARQUET_VERIFIER || PLUGIN_SELECTED_PARQUET_AUDITOR);
+export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET);
 
 /** The build-selected plugin declarations in `open.order`. */
 export const SELECTED_PLUGIN_MANIFESTS: readonly PluginManifest[] = Object.freeze([
   ...(PLUGIN_SELECTED_PARQUET ? [PLUGIN_MANIFEST_PARQUET] : []),
   ...(PLUGIN_SELECTED_CSV ? [PLUGIN_MANIFEST_CSV] : []),
-  ...(PLUGIN_SELECTED_PARQUET_VERIFIER ? [PLUGIN_MANIFEST_PARQUET_VERIFIER] : []),
-  ...(PLUGIN_SELECTED_PARQUET_AUDITOR ? [PLUGIN_MANIFEST_PARQUET_AUDITOR] : []),
-  ...(PLUGIN_SELECTED_PARQUET_BASIC ? [PLUGIN_MANIFEST_PARQUET_BASIC] : []),
 ]);
 
 export const BUILT_PLUGIN_IDS: readonly PluginId[] = Object.freeze(

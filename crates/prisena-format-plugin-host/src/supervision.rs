@@ -926,7 +926,7 @@ mod tests {
         let request = request(&plugin);
         check_hello(&hello(&plugin, &request), &request, &plugin).unwrap();
         let mutations: [fn(&mut WorkerStartupHelloV2); 5] = [
-            |hello| hello.plugin_id = "parquet-basic".into(),
+            |hello| hello.plugin_id = "parquet-second".into(),
             |hello| hello.provider_id = "prisena.plugin.other.v1".into(),
             |hello| hello.launch_nonce = "f".repeat(64),
             |hello| hello.process_epoch = "epoch-8".into(),

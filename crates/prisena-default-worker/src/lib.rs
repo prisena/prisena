@@ -29,16 +29,13 @@ mod tabular_frame;
 #[allow(dead_code)]
 mod session_admission;
 
-// Support shared by the Parquet plugins' adapters, compiled once for all of
-// them behind their common `format-parquet` feature.
-#[cfg(feature = "format-parquet")]
-#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
+// The Parquet plugin's Worker glue, source bindings and S3 transport, kept
+// beside its adapter module and compiled with it behind `plugin-parquet`.
+#[cfg(feature = "plugin-parquet")]
 mod parquet_plugin_support;
-#[cfg(feature = "format-parquet")]
-#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
+#[cfg(feature = "plugin-parquet")]
 mod parquet_source;
-#[cfg(feature = "format-parquet")]
-#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
+#[cfg(feature = "plugin-parquet")]
 mod remote_store;
 
 #[path = "plugin_factories.generated.rs"]

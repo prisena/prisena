@@ -32,6 +32,26 @@ describe("build selection and the Query test controls", () => {
     expect(workerFeatures(noQuery, PLUGIN_MANIFESTS)).not.toContain("query-test-controls");
   });
 
+  test("the Parquet development configuration is the default selection plus the test controls", () => {
+    const { testControls, ...selection } = config("parquet-development.json");
+    expect(testControls).toBe(true);
+    expect(selection).toEqual(config("default.json"));
+    const parsed = parseBuildSelection(config("parquet-development.json"), PLUGIN_MANIFESTS);
+    expect(workerFeatures(parsed, PLUGIN_MANIFESTS))
+      .toEqual(["generate", "plugin-parquet", "query", "query-test-controls"]);
+    expect(frontendDefines(parsed, PLUGIN_MANIFESTS))
+      .toEqual(frontendDefines(parseBuildSelection(config("default.json"), PLUGIN_MANIFESTS), PLUGIN_MANIFESTS));
+  });
+
+  test("a selection names only plugins that plugins/formats declares", () => {
+    const raw = config("default.json");
+    // `parquet-second` is a synthetic identity with no declaration.
+    expect(() => parseBuildSelection({ ...raw, plugins: ["parquet", "parquet-second"] }, PLUGIN_MANIFESTS))
+      .toThrow("unknown plugin parquet-second (no plugins/formats/parquet-second/plugin.json)");
+    expect(() => parseBuildSelection({ ...raw, generate: ["parquet", "parquet-second"] }, PLUGIN_MANIFESTS))
+      .toThrow("generate names unselected plugin parquet-second");
+  });
+
   test("testControls is an optional boolean that changes no frontend constant", () => {
     const raw = config("default.json");
     expect(() => parseBuildSelection({ ...raw, testControls: "yes" }, PLUGIN_MANIFESTS))

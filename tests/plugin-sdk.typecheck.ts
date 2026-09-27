@@ -3,9 +3,12 @@
 import { defineCompleteFrontend, definePluginCapabilities } from "../src/formats/frontend/completePlugin";
 import { freezeRouteProjection, projectedFunction } from "../src/formats/frontend/types";
 import { definePlugin, pluginDeclaration, type PluginDeclaration } from "../src/formats/frontend/pluginCapabilities";
-import { PLUGIN_MANIFEST_PARQUET_BASIC } from "../src/formats/frontend/manifests.generated";
-import { parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
-import { parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
+import { PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
+import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+
+// Any plugin's own Open contribution; the declarations below decide which
+// other contributions the compiler demands.
+const open = parquetPluginCapabilities.open;
 
 type Session = { revision: string };
 type File = { expanded: boolean };
@@ -38,9 +41,9 @@ const wrongState = defineCompleteFrontend<Session, File>({
 });
 void wrongState;
 
-definePluginCapabilities(["open"] as const, { open: parquetBasicCapabilities.open });
+definePluginCapabilities(["open"] as const, { open });
 definePluginCapabilities(["open"] as const, {
-  open: parquetBasicCapabilities.open,
+  open,
   // @ts-expect-error An Open-only declaration cannot implement Query.
   query: {}
 });
@@ -49,14 +52,14 @@ definePluginCapabilities(["query"] as const, {});
 
 // Query is declared but contributes nothing: the Worker runtime executes it
 // from the plugin's table provider and the Workbench presents every Run.
-definePluginCapabilities(["open", "query"] as const, { open: parquetBasicCapabilities.open });
+definePluginCapabilities(["open", "query"] as const, { open });
 definePluginCapabilities(["open", "query"] as const, {
-  open: parquetBasicCapabilities.open,
+  open,
   // @ts-expect-error A plugin cannot contribute a private Run presentation.
   query: { renderResult: () => null }
 });
 // @ts-expect-error A declared data Preview needs its window presentation.
-definePluginCapabilities(["open", "dataPreview"] as const, { open: parquetBasicCapabilities.open });
+definePluginCapabilities(["open", "dataPreview"] as const, { open });
 
 defineCompleteFrontend({ file: { view: { kind: "source", render: ({ source }) => source.sourceName } } });
 defineCompleteFrontend({ file: minimal.file,
@@ -69,19 +72,24 @@ defineCompleteFrontend({ file: { view: { kind: "session", render: (input) => inp
 defineCompleteFrontend({ file: { view: { kind: "parquet", render: () => null } } });
 
 // Generated registration binds one manifest; every identity fact comes from it.
-const basicDeclaration = pluginDeclaration(PLUGIN_MANIFEST_PARQUET_BASIC, true, true);
-definePlugin(basicDeclaration, parquetBasicFrontendModule, { open: parquetBasicCapabilities.open });
+// An Open-only declaration binds a source-view definition with Open alone.
+const openOnlyDeclaration: PluginDeclaration = {
+  ...pluginDeclaration(PLUGIN_MANIFEST_PARQUET, false, false),
+  capabilities: ["open"],
+  functionIds: ["parquet.recognize", "parquet.open"],
+};
+definePlugin(openOnlyDeclaration, minimal, { open });
 const retargeted: PluginDeclaration = {
-  ...basicDeclaration,
+  ...openOnlyDeclaration,
   // @ts-expect-error A declaration's target is a generated manifest target kind.
   targetKind: "xlsxFile",
 };
 void retargeted;
 const reformatted: PluginDeclaration = {
-  ...basicDeclaration,
+  ...openOnlyDeclaration,
   // @ts-expect-error A declaration's format is a generated manifest format.
   formatId: "xlsx",
 };
 void reformatted;
 // @ts-expect-error Complete contributions always include Open.
-definePlugin(basicDeclaration, parquetBasicFrontendModule, {});
+definePlugin(openOnlyDeclaration, minimal, {});

@@ -7,10 +7,11 @@ import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCap
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
 
 const full = BUNDLED_PLUGINS[0]!;
-const basic = defineTestPlugin({ ...full.declaration, pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1",
+// An Open-only second plugin under a synthetic identity no manifest declares.
+const openOnly = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
   capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
 }, full.frontend, { open: full.contributions.open });
-const plugins = [full, basic];
+const plugins = [full, openOnly];
 const bindings = Object.fromEntries(plugins.map((plugin, index) => [plugin.declaration.providerId, {
   workerGroupId: plugin.declaration.providerId, entryReference: `plugin-entry-${index}`, epochReference: `plugin-entry-${index}:1`,
 }]));
@@ -24,7 +25,7 @@ async function fixture() {
       entryReference: bindings[plugin.declaration.providerId]!.entryReference,
       epochReference: bindings[plugin.declaration.providerId]!.epochReference,
     })));
-  const store = createFormatCapabilityStore({ modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend],
+  const store = createFormatCapabilityStore({ modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, openOnly.frontend],
     read: async () => wire, listen: async () => () => {}, retry: async () => ({}),
   });
   await store.start();
@@ -40,9 +41,9 @@ describe("whole-plugin defaults", () => {
     const a = store.getSnapshot().capabilities.forProvider(bindings[full.declaration.providerId]!);
     expect(a.projectQuery("parquetFile").kind).toBe("function");
     expect(a.projectGeneration("parquetFile").kind).toBe("function");
-    store.setDefaultPlugins({ parquet: "parquet-basic" });
+    store.setDefaultPlugins({ parquet: "parquet-second" });
     const current = store.getSnapshot().capabilities;
-    expect(current.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-basic");
+    expect(current.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-second");
     expect(current.projectQuery("parquetFile").kind).toBe("notProvided");
     expect(current.projectGeneration("parquetFile").kind).toBe("notProvided");
     expect(current.forProvider(bindings[full.declaration.providerId]!).frontendModule("parquetFile").descriptor.pluginId)
@@ -67,8 +68,8 @@ describe("whole-plugin defaults", () => {
       command: command => {
         if (command !== "pick_local_open_source") throw new Error(command);
         // The picker is already using A; changing the default cannot capture it.
-        chosen = basic;
-        store.setDefaultPlugins({ parquet: "parquet-basic" });
+        chosen = openOnly;
+        store.setDefaultPlugins({ parquet: "parquet-second" });
         return { kind: "accepted", formatId: "parquet", displayName: "fixture.parquet" };
       }, job: () => ({ privatePayload: parquetOpenResult() }),
     });
@@ -78,7 +79,7 @@ describe("whole-plugin defaults", () => {
     // Keep a stale A presentation deliberately. The next native resolution is B.
     store.setDefaultPlugins({ parquet: "parquet" });
     const second = (await api.pickSource("second", "file", ["parquet"])).file!;
-    expect(second.worker?.workerGroupId).toBe(basic.declaration.providerId);
+    expect(second.worker?.workerGroupId).toBe(openOnly.declaration.providerId);
     const before = host.calls.length;
     await expect(api.runQuery(second.sessionId, "SELECT 1")).rejects.toThrow();
     expect(host.calls).toHaveLength(before);
@@ -92,12 +93,12 @@ describe("whole-plugin defaults", () => {
     const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
     let selected = full;
     // The UI can lag the settings owner; native selection is authoritative.
-    store.setDefaultPlugins({ parquet: "parquet-basic" });
+    store.setDefaultPlugins({ parquet: "parquet-second" });
     const host = createFakeHost({
       workerBindings: bindings,
       defaultPlugin: () => {
         const chosen = selected;
-        selected = basic;
+        selected = openOnly;
         return { pluginId: chosen.declaration.pluginId, workerGroupId: chosen.declaration.providerId };
       },
       command: command => {

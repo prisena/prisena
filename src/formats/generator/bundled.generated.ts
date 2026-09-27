@@ -3,13 +3,11 @@
 import {
   BUILD_GENERATE,
   PLUGIN_SELECTED_PARQUET,
-  PLUGIN_SELECTED_PARQUET_VERIFIER,
-  PLUGIN_SELECTED_PARQUET_AUDITOR,
 } from "../../buildSelection";
 import type { AnyFormatGeneratorContribution } from "./types";
 import { parquetGeneratorContribution as generator0 } from "./parquet";
 
 /** One Generator contribution per format with a selected Generate plugin. */
 export const BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS: readonly AnyFormatGeneratorContribution[] = Object.freeze([
-  ...(BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET || PLUGIN_SELECTED_PARQUET_VERIFIER || PLUGIN_SELECTED_PARQUET_AUDITOR) ? [generator0] : []),
+  ...(BUILD_GENERATE && (PLUGIN_SELECTED_PARQUET) ? [generator0] : []),
 ]);

@@ -1635,8 +1635,8 @@ export interface DocumentPageRoute {
 }
 
 /**
- * A target's File Route: the Parquet page structure its bespoke plugins
- * present, a plugin's private page, or a page of an Inspection Document.
+ * A target's File Route: the Parquet page structure its bespoke plugin
+ * presents, a plugin's private page, or a page of an Inspection Document.
  */
 export type FileRoute = { kind: TargetKind; page: StandaloneParquetFileRoute | DocumentPageRoute };
 

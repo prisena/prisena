@@ -24,9 +24,8 @@ switching between command-line tools:
 3. What bounded result and Arrow evidence did that successful execution produce?
 
 Parquet is the default product's only format. The default application uses
-the complete `parquet` plugin; `parquet-basic`, `parquet-verifier` and
-`parquet-auditor` are development-only capability subsets of the same format,
-selected only by explicit [build configurations](../build-configs). CSV is a
+the complete `parquet` plugin, the only Parquet plugin; explicit
+[build configurations](../build-configs) add development selections. CSV is a
 development format selected by `build-configs/csv-development.json`: the first
 plugin presented through the generic Inspection Document path, with no
 frontend code of its own. It opens one local `.csv` or `.tsv` file under the
@@ -79,9 +78,9 @@ owner. Closing or refreshing the Root leaves open work intact.
 
 A failed or canceled Query remains an attempt on its File Tab and leaves the
 previous Latest successful Run intact. Each successful execution creates its own
-Run Tab; later Queries do not rewrite older Run evidence. Optional Run pages
-belong to the producing plugin: verifier/auditor Runs need not offer default
-Parquet Plan or Arrow pages.
+Run Tab; later Queries do not rewrite older Run evidence. Every plugin's Run
+uses the shared Run pages; a Run offers Plans and Arrow only when its own
+evidence retained them.
 
 Open Latest creates a new Session/File Tab. The previous Revision and Run
 provenance remain unchanged. Revision witnesses are not file copies or universal
@@ -137,19 +136,18 @@ Parquet writer's controls and output semantics.
 
 ## Plugins, defaults and recovery
 
-| Parquet plugin | Capabilities | Product role |
+| Plugin | Capabilities | Product role |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
-| `parquet-basic` | Open | Development-only minimum implementation |
-| `parquet-verifier` | Open, Query, Generate | Development-only independent Query/Generate verification |
-| `parquet-auditor` | All five capabilities | Development-only independent Metadata/Data Preview verification |
+| `csv` | Open, Metadata Preview, Data Preview, Query | Development-only document plugin (`csv-development.json`) |
 
-Settings stores one whole-plugin default for new independent Open/Generate.
+New independent Open/Generate for a format uses its only compiled plugin;
+for a build that compiles several, Settings stores one whole-plugin default.
 Changing it leaves accepted Jobs, existing Sessions, Reopen/Open Latest and Runs
 with their original producer. A missing capability stays visible and explained;
 the application does not silently borrow another plugin's operation.
 
-Each selected Parquet plugin has its own application-wide backend process and
+Each selected plugin has its own application-wide backend process and
 resource limits, compiled into the single `prisena-default-worker` binary
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
 Worker Availability shows its current state and explicit Retry. A failed
@@ -158,10 +156,11 @@ evidence remains readable. Retry starts a fresh epoch; explicit Reopen is
 required to obtain a new File Session. Other plugins remain independently
 usable.
 
-Plugins are repository-owned, statically compiled frontend/backend pairs using
-the [same-build SDK](FORMAT_PLUGIN_SDK.md). This is not a downloadable
-extension marketplace, frontend isolation boundary or independently versioned
-public SDK.
+Plugins are repository-owned and statically compiled: a backend adapter plus a
+frontend module from the [same-build SDK](FORMAT_PLUGIN_SDK.md), or, for a
+document plugin such as `csv`, the generic Inspection Document presentation.
+This is not a downloadable extension marketplace, frontend isolation boundary
+or independently versioned public SDK.
 
 ## Connections, credentials and settings
 

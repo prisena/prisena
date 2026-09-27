@@ -1,11 +1,11 @@
-//! Worker glue shared by the statically compiled Parquet plugin adapters.
+//! Worker glue of the statically compiled Parquet plugin.
 //!
-//! Each Parquet plugin owns its Session model, private request/result DTOs and
-//! routes in its own adapter module. What lives here is Parquet-specific and
-//! shared by those adapters: the Parquet target kind and operation scope, the
-//! Job-bound capture control for the public leaf reader, frozen Open-budget
-//! validation, generation progress and the framed Arrow Preview result.
-//! Format-neutral glue lives in `plugin_support.rs`.
+//! The plugin's adapter module (`parquet_adapter.rs`) owns its Session model,
+//! private request/result DTOs and routes. What lives here is the
+//! Parquet-specific glue kept beside it: the Parquet target kind and operation
+//! scope, the Job-bound capture control for the public leaf reader, frozen
+//! Open-budget validation, generation progress and the framed Arrow Preview
+//! result. Format-neutral glue lives in `plugin_support.rs`.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -30,12 +30,12 @@ use crate::tabular_frame::{PREVIEW_ROWS_SCHEMA, body_allowance, encode_frame, en
 
 const MIB: u64 = 1024 * 1024;
 
-/// The Inspection target every Parquet plugin declares in its manifest
+/// The Inspection target the Parquet plugin declares in its manifest
 /// (`targetKind`); the Worker checks that the two agree.
 pub(crate) const PARQUET_FILE: InspectionTargetKindV1 =
     InspectionTargetKindV1::from_static("parquetFile");
 
-/// One operation of a Parquet plugin, declared through the format-neutral
+/// One operation of the Parquet plugin, declared through the format-neutral
 /// builder with the Parquet format and target.
 pub(crate) fn parquet_operation(
     editor_profile_id: Option<&str>,

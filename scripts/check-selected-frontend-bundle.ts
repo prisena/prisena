@@ -114,13 +114,6 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   const requiredSources = [
     ...(plugins.includes("parquet")
       ? ["src/formats/frontend/parquet.ts", "src/components/parquet/ParquetStructureViews.tsx"] : []),
-    ...(plugins.includes("parquet-basic")
-      ? ["src/formats/frontend/parquetBasic.ts",
-        "src/components/parquet-basic/ParquetBasicOpenLoadingStatus.tsx"] : []),
-    ...(plugins.includes("parquet-auditor")
-      ? ["src/formats/frontend/parquetAuditor.tsx", "src/i18n/plugins/parquet-auditor.ts"] : []),
-    ...(plugins.includes("parquet-verifier")
-      ? ["src/formats/frontend/parquetVerifier.tsx"] : []),
     ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
   ];
   for (const source of requiredSources) {
@@ -138,11 +131,11 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: the deferred Generate view was not emitted`);
   }
   if (!plugins.includes("parquet")) {
-    // Independent plugins share no module, state or renderer with the default.
+    // A build without the default plugin carries none of its modules, state or renderers.
     for (const source of ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetCapabilities.tsx",
       "src/components/parquet/ParquetStructureViews.tsx"]) {
       assert.equal(rendered.get(source) ?? 0, 0,
-        `${profile.name}: default Parquet ${source} entered an independent plugin bundle`);
+        `${profile.name}: default Parquet ${source} entered a bundle without the parquet plugin`);
     }
   }
   // A frontend-less plugin compiles no frontend source of its own to audit.
@@ -174,23 +167,14 @@ async function main(): Promise<void> {
   process.chdir(repositoryRoot);
   const outputRoot = await mkdtemp(join(tmpdir(), "prisena-selected-frontend-"));
   try {
-    const basicConfig = join(outputRoot, "parquet-open-only.json");
-    const verifierConfig = join(outputRoot, "parquet-verifier-only.json");
-    const auditorConfig = join(outputRoot, "parquet-auditor-only.json");
-    await writeFile(auditorConfig, JSON.stringify({ schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-auditor"], formats: [], query: true, generate: ["parquet-auditor"] }));
-    await writeFile(basicConfig, JSON.stringify({
-      schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-basic"], formats: [], query: true, generate: [],
-    }));
-    await writeFile(verifierConfig, JSON.stringify({
-      schemaVersion: "prisena-build-selection-v2", plugins: ["parquet-verifier"], formats: [], query: true, generate: [],
+    // A document plugin alone: the default Parquet frontend and Generate leave the bundle.
+    const csvOnlyConfig = join(outputRoot, "csv-only.json");
+    await writeFile(csvOnlyConfig, JSON.stringify({
+      schemaVersion: "prisena-build-selection-v2", plugins: ["csv"], formats: [], query: true, generate: [],
     }));
     const profiles: Profile[] = [
-      { name: "parquet-open-only", configPath: basicConfig, plugins: ["parquet-basic"], query: false, generate: false },
-      { name: "parquet-two-plugins", configPath: join(repositoryRoot, "build-configs/parquet-plugins-development.json"), plugins: ["parquet", "parquet-basic"], query: true, generate: true },
-      { name: "parquet-verifier-only", configPath: verifierConfig, plugins: ["parquet-verifier"], query: true, generate: false },
-      { name: "parquet-auditor-only", configPath: auditorConfig, plugins: ["parquet-auditor"], query: true, generate: true },
-      { name: "parquet-auditor-pair", configPath: join(repositoryRoot, "build-configs/parquet-auditor-development.json"), plugins: ["parquet", "parquet-auditor"], query: true, generate: true },
-      { name: "parquet-verifier-pair", configPath: join(repositoryRoot, "build-configs/parquet-verifier-development.json"), plugins: ["parquet", "parquet-verifier"], query: true, generate: true },
+      { name: "csv-only", configPath: csvOnlyConfig, plugins: ["csv"], query: true, generate: false },
+      { name: "parquet-development", configPath: join(repositoryRoot, "build-configs/parquet-development.json"), plugins: ["parquet"], query: true, generate: true },
       { name: "parquet-preview-no-query", configPath: join(repositoryRoot, "build-configs/parquet-preview-no-query-development.json"), plugins: ["parquet"], query: false, generate: false },
       { name: "csv-development", configPath: join(repositoryRoot, "build-configs/csv-development.json"), plugins: ["parquet", "csv"], query: true, generate: true },
       { name: "default-parquet", query: true, generate: true },

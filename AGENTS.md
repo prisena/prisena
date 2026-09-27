@@ -28,12 +28,13 @@ source repository.
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and
 per-plugin packages with one format-generic plugin path, a single Worker
 binary and build-identity admission. `docs/SIMPLIFICATION_PLAN.md` is the
-execution plan and status ledger: P0–P3 (archive branch, V1-format removal,
-build-identity Hello, generalized `plugin.json`) are done; P4 (shared Query,
-Arrow IPC) is in progress; P5–P8 (Inspection Document + CSV proof, generated
-TypeScript types, Tauri Channel transport, governance consolidation) are
-pending. Read the plan before touching plugin composition, Query, or the
-documents named below.
+execution plan and status ledger: P0–P5a (archive branch, V1-format removal,
+build-identity Hello, generalized `plugin.json`, shared Query with Arrow IPC,
+the Inspection Document and the CSV plugin) are merged; P5b (Parquet's own
+pages onto Documents) is in progress; P6–P8 (generated TypeScript types, Tauri
+Channel transport, governance consolidation) are pending. Each stage lands as
+its own pull request. Read the plan before touching plugin composition, Query,
+Documents or the documents named below.
 
 ## Repository scope
 
@@ -44,8 +45,8 @@ documents named below.
 - The Cargo workspace root is the repository root. Shell-free leaf crates:
   `prisena-model` (pure contracts), `prisena-parquet` (Parquet evidence/readers),
   `prisena-query` (DataFusion execution), `prisena-generator` (TPC-H rows and
-  the Parquet writer), and `prisena-capture`/`prisena-csv` (inputs reserved for
-  the planned CSV plugin, P5 — not a supported format today).
+  the Parquet writer), and `prisena-capture`/`prisena-csv` (bounded capture and
+  CSV reading for the development `csv` plugin).
   `prisena-format-plugin-contract`/`-host`/`-worker-runtime` own the plugin
   contract, native admission and Worker runtime; `prisena-credential-vault`
   owns the SQLCipher vault; `prisena-default-worker` compiles every selected
@@ -53,11 +54,12 @@ documents named below.
 - **Format plugins (ADR-0155, ADR-0151, ADR-0153):** read
   `docs/FORMAT_PLUGIN_COMPOSITION.md` and `docs/FORMAT_PLUGIN_SDK.md` before
   changing plugin composition, Worker ownership, plugin frontend state, or Run
-  presentation. Parquet is the only format, declared by four
-  `plugins/formats/<id>/plugin.json` documents (schema
-  `prisena-format-plugin-source-v3`): `parquet` is the default; `parquet-basic`,
-  `parquet-verifier` and `parquet-auditor` are development-only capability
-  subsets (see FORMAT_PLUGIN_COMPOSITION.md for the table). Nothing else
+  presentation. Exactly two `plugins/formats/<id>/plugin.json` documents
+  (schema `prisena-format-plugin-source-v3`) exist: `parquet`, the default
+  product with its own frontend module, and `csv`, a development-only document
+  plugin with no frontend module (`build-configs/csv-development.json`).
+  Capability subsets and several plugins of one format are unit-tested with
+  synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration, one Rust adapter, one
   `plugin-<id>` feature line and, optionally, a frontend module.
 - **Removed formats:** ORC, Avro, CSV (as a product format), Paimon, Iceberg,
@@ -86,8 +88,10 @@ documents named below.
 Prisena is a macOS data engineering application under development. The default
 `build-configs/default.json` selects the full `parquet` plugin: local Parquet
 inspection, bounded Preview and Introspect, read-only SQL and Parquet
-test-data generation. Parquet is the only format; `parquet-basic`,
-`parquet-verifier` and `parquet-auditor` are development configurations of it.
+test-data generation. Parquet is the only product format;
+`build-configs/parquet-development.json` adds the Query hold/fail test
+controls, and `build-configs/csv-development.json` adds the development `csv`
+document plugin.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke

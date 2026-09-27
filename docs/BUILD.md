@@ -42,6 +42,18 @@ the full `parquet` plugin with Query and Generate. Choose another one with
 read; the script also accepts `--config`. Both parse it with the one
 `scripts/build-selection.ts`, so the halves cannot disagree.
 
+| Configuration | Selection |
+| --- | --- |
+| `default.json` | `parquet` with Query and Generate: the shipping product |
+| `parquet-development.json` | The default selection plus `testControls` |
+| `parquet-preview-no-query-development.json` | `parquet` without Query or Generate, plus `testControls` (Query compiled out, so the controls are too) |
+| `csv-development.json` | `parquet` and the `csv` document plugin, Query, Parquet Generate and `testControls` |
+
+```sh
+PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev
+bun run worker:build --config build-configs/csv-development.json
+```
+
 The two halves of one selection:
 
 - **Vite** (`vite.config.ts`) reads the plugin declarations from the generated
@@ -60,8 +72,8 @@ The two halves of one selection:
 
 The Worker's `default` feature is the non-shipping lifecycle adapter used by
 workspace unit tests. Each plugin feature enables only what its adapter needs
-(the Parquet plugins share `format-parquet`, and add the Parquet writer when
-`generate` is on). `bun run format-plugins:write` (`scripts/format-plugins.ts`)
+(`plugin-parquet` also adds the Parquet writer when `generate` is on).
+`bun run format-plugins:write` (`scripts/format-plugins.ts`)
 generates `crates/prisena-default-worker/src/plugin_factories.generated.rs`,
 which compiles each adapter behind its `plugin-<id>` feature with the manifest
 facts it describes; the generator refuses a declaration without its feature

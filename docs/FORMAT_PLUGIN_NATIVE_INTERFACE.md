@@ -6,19 +6,19 @@ defines complete Parquet plugin ownership; the
 [same-build SDK](FORMAT_PLUGIN_SDK.md) and
 [ADR-0154](decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 define authoring and contract identity. The default application selects only
-`parquet` inspection, Query and Parquet Generate. Other formats and the three
-additional Parquet plugins remain explicit development selections.
+`parquet` inspection, Query and Parquet Generate; the `csv` document plugin is
+an explicit development selection.
 
-Each selected complete Parquet plugin has its own immutable package, native
-adapter and lazily started application-wide process. Windows share that
-plugin's process; its scheduling, retained Sessions and resource limits are
-independent of other plugins. `parquet`, `parquet-basic`, `parquet-verifier` and
-`parquet-auditor` compile their respective adapter sources through the generated
-factory table. Shared Worker machinery lives in `parquet_plugin_support.rs`
-and the common runtime; format/query/generator leaf crates remain reusable.
-Other development formats retain their aggregate Worker. Frontend plugins share the Workbench
-rendering environment; backend process isolation does not imply frontend or OS
-sandbox isolation.
+Each selected plugin has its own native adapter and lazily started
+application-wide process, compiled into the one Worker binary
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+Windows share that plugin's process; its scheduling, retained Sessions and
+resource limits are independent of other plugins. `parquet` and `csv` compile
+their adapter sources through the generated factory table. Parquet-specific
+Worker glue lives in `parquet_plugin_support.rs`, format-neutral machinery in
+`plugin_support.rs` and the common runtime; format/query/generator leaf crates
+remain reusable. Frontend plugins share the Workbench rendering environment;
+backend process isolation does not imply frontend or OS sandbox isolation.
 
 The featureless Host in `crates/prisena-core/src/host.rs` owns the application
 Worker registry and Window-bound authority. Tauri exposes generic Job, Session,
@@ -599,10 +599,9 @@ Rust unit tests, generated/import checks and the engine-free Host dependency
 graph on both macOS targets. The prepared-package conformance lane and the Rust
 integration tests that started real Workers were removed on 2026-09-26. Query
 and Preview frames are checked end to end without UI by the Worker crate's
-`host_query_tests.rs`, which drives the real Parquet, verifier and auditor
-adapters through the Host API over an in-process gRPC runtime; it spawns no
-Worker process. Build or Browser Mock evidence alone does not establish native
-acceptance.
+`host_query_tests.rs`, which drives the real Parquet and CSV adapters through
+the Host API over an in-process gRPC runtime; it spawns no Worker process.
+Build or Browser Mock evidence alone does not establish native acceptance.
 
 - [P09 local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
   records the default and A+B package matrix, independent process failure/retry,

@@ -54,7 +54,7 @@ export function isParquetMetadataDecoders(
 
 /**
  * One compiled plugin's typed contributions. Metadata and data Preview are
- * either the Parquet page structure its bespoke plugins present or the
+ * either the Parquet page structure its bespoke plugin presents or the
  * generic Inspection Document path's deferred pages and `rows` windows
  * (ADR-0155, P5).
  *

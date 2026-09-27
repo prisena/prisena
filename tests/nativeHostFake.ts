@@ -358,19 +358,3 @@ export function parquetOpenResult(overrides: Record<string, unknown> = {}) {
     retainedAccount: {},
   };
 }
-
-/** Open-only plugin returns identity and Revision, without structural Preview evidence. */
-export function parquetBasicOpenResult() {
-  return {
-    schemaVersion: "prisena-parquet-basic-open-result-v1",
-    overview: {
-      sessionId: "session-job-private",
-      sourceName: "orders.parquet",
-      sourcePath: "/workspace/orders.parquet",
-      sourceRevision: "mtime·1",
-      fileSize: 4096,
-      modifiedAt: "2026-09-19T00:00:00Z",
-      warnings: [],
-    },
-  };
-}

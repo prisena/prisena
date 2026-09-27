@@ -11,7 +11,6 @@ import {
 import { SurfaceBoundary } from "../src/components/workbench/WorkbenchSurfaceBoundary";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
-import { parquetVerifierCapabilities } from "../src/formats/frontend/parquetVerifierCapabilities";
 import { validatePluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
 
 interface ViewModule {
@@ -116,7 +115,6 @@ describe("deferred heavy presentations", () => {
   test("the selected Plan and Generate pages stay declared while their code is deferred", async () => {
     validatePluginCapabilities(["open", "metadataPreview", "dataPreview", "query", "generate"],
       parquetPluginCapabilities, "parquet");
-    validatePluginCapabilities(["open", "query", "generate"], parquetVerifierCapabilities, "parquet");
     expect(typeof parquetPluginCapabilities.generate?.render).toBe("function");
     expect(parquetPluginCapabilities.generate?.render.name).toBe("DeferredGenerationTabPage");
     await expect(preloadDeferredPresentations()).resolves.toBeUndefined();

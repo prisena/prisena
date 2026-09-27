@@ -30,7 +30,7 @@ flowchart TB
   UI -->|"Window-owned commands and safe projections"| Host["Tauri shell + engine-free native Host"]
   Host -->|"--describe once, build-identity Hello per process"| WorkerBin
   WorkerBin -->|"--plugin parquet"| A["parquet plugin Worker process"]
-  WorkerBin -.->|"development selection"| B["parquet-basic / -verifier / -auditor Worker process"]
+  WorkerBin -.->|"development selection"| B["csv plugin Worker process"]
   A --> Reads["Authorized source reads / read-only Query"]
   A --> Writes["Create-only generated output"]
 ```
@@ -61,24 +61,22 @@ See the [composition](FORMAT_PLUGIN_COMPOSITION.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces for exact contracts.
 
-## Parquet plugins and the authoring SDK
+## Plugins and the authoring SDK
 
 | Plugin | Declared capabilities | Selection |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default product |
-| `parquet-basic` | Open | Development only |
-| `parquet-verifier` | Open, Query, Generate | Development only |
-| `parquet-auditor` | All five capabilities | Development only |
+| `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only |
 
-Parquet is the only format. The path is format-generic: a new format is one
-`plugins/formats/<id>/plugin.json` declaration (schema
+Parquet is the only product format. The path is format-generic: a new format
+is one `plugins/formats/<id>/plugin.json` declaration (schema
 `prisena-format-plugin-source-v3`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`recognition`/`open`/`native.adapter`), one Rust
 adapter, one `plugin-<id>` feature line and, optionally, a frontend module.
-Nothing else in the repository enumerates formats. CSV is the planned next
-format through this path (`docs/SIMPLIFICATION_PLAN.md`, phase P5); a
-disposable `csv-probe` plugin already proved the path with exactly one
-hand-written shared edit.
+Nothing else in the repository enumerates formats. CSV is the first plugin on
+the generic Inspection Document path (phase P5a of
+`docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe` plugin proved the
+path with exactly one hand-written shared edit.
 
 `defineCompleteFrontend<SessionState, FileState>` is the same-build authoring
 entry; Query needs no frontend definition beyond SQL defaults, because Runs are
@@ -102,9 +100,10 @@ authoring, generation and check instructions.
 The Cargo workspace root is the repository root:
 `prisena-model` (shared pure contracts), `prisena-parquet` (Parquet
 evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
-(TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (inputs
-reserved for the planned CSV plugin), `prisena-format-plugin-contract`/`-host`/
-`-worker-runtime` (the plugin contract, native admission and Worker runtime),
+(TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (bounded
+capture and CSV reading for the development `csv` plugin),
+`prisena-format-plugin-contract`/`-host`/`-worker-runtime` (the plugin
+contract, native admission and Worker runtime),
 `prisena-credential-vault` (the SQLCipher vault), and `prisena-default-worker`
 (compiles every selected plugin into one binary). `src-tauri` is the Tauri
 package. `spikes/` stays outside the workspace.

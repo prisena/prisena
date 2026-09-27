@@ -1496,7 +1496,7 @@ mod tests {
             .apply(
                 0,
                 prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
-                    plugin_id: Some("parquet-basic".to_owned()),
+                    plugin_id: Some("parquet-second".to_owned()),
                 },
             )
             .expect("commit the selected plugin");
@@ -1507,7 +1507,7 @@ mod tests {
         };
         let plugin = tauri::async_runtime::block_on(state.plugin_default("parquet"));
         let policy = tauri::async_runtime::block_on(state.frozen_worker_job_policy());
-        assert_eq!(plugin, Ok(Some("parquet-basic".to_owned())));
+        assert_eq!(plugin, Ok(Some("parquet-second".to_owned())));
         assert_eq!(
             tauri::async_runtime::block_on(state.plugin_default("csvProbe")),
             Ok(None)
@@ -1530,7 +1530,7 @@ mod tests {
             .apply(
                 0,
                 prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
-                    plugin_id: Some("parquet-basic".to_owned()),
+                    plugin_id: Some("parquet-second".to_owned()),
                 },
             )
             .expect("commit the selected plugin");
@@ -1543,7 +1543,7 @@ mod tests {
         let view = tauri::async_runtime::block_on(second.local_plugin_default_view())
             .expect("second process can read its local plugin selection");
         assert_eq!(view.document_revision, 1);
-        assert_eq!(view.plugin_id, "parquet-basic");
+        assert_eq!(view.plugin_id, "parquet-second");
     }
 
     #[test]

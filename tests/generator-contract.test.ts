@@ -102,7 +102,7 @@ describe("Generation snapshot decoding", () => {
     const bound = { ...snapshot(), plugin: producer };
     expect(decodeGenerationSnapshot(bound)).toEqual(bound);
     expect(acceptGenerationSnapshot(bound, { ...bound, plugin: producer })).toBe(true);
-    expect(acceptGenerationSnapshot(bound, { ...bound, plugin: { ...producer, pluginId: "parquet-basic" } })).toBe(false);
+    expect(acceptGenerationSnapshot(bound, { ...bound, plugin: { ...producer, pluginId: "parquet-second" } })).toBe(false);
     expect(acceptGenerationSnapshot(bound, snapshot())).toBe(false);
     for (const invalid of [
       { pluginId: "../unsafe", workerGroupId: producer.workerGroupId },

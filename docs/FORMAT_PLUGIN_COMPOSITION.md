@@ -27,22 +27,21 @@ plugin; native and ordinary browser builds resolve the same configuration.
 
 | Plugin | Declared capabilities | Selection |
 | --- | --- | --- |
-| `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default |
-| `parquet-basic` | Open | Development only |
-| `parquet-verifier` | Open, Query, Generate | Development only |
-| `parquet-auditor` | All five capability groups | Development only |
+| `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default (`default.json`; `parquet-development.json` adds the Query test controls) |
 | `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`csv-development.json`) |
 
-The four Parquet plugins share the `parquet` format and `parquetFile` target,
-and each has its own adapter, private Open/metadata models and frontend module;
-basic, verifier and auditor do not borrow the default plugin's private
-implementation. `csv` owns the `csv` format and `csvFile` target; its adapter
+These are the only two declarations. `parquet` owns the `parquet` format and
+`parquetFile` target with its own adapter, private Open/metadata models and
+frontend module. `csv` owns the `csv` format and `csvFile` target; its adapter
 returns an Inspection Document and the Workbench presents it with no CSV
-frontend code. Query is
-not private to any of them: a plugin that declares it supplies only a DataFusion
-table provider for its Session, the Worker runtime executes the SQL, and every
-Run uses the shared presentation. Open is mandatory. Missing optional
-capabilities stay visible and explained and issue no native call.
+frontend code. Query is not private to either: a plugin that declares it
+supplies only a DataFusion table provider for its Session, the Worker runtime
+executes the SQL, and every Run uses the shared presentation. Open is
+mandatory. Missing optional capabilities stay visible and explained and issue
+no native call. Capability subsets and several plugins of one format are
+exercised by unit tests with synthetic declarations and by the disposable
+`csv-probe` extension procedure recorded in `docs/SIMPLIFICATION_PLAN.md`,
+not by extra repository plugins.
 
 The path is format-generic: a new format adds a declaration, an adapter and
 one feature line, and nothing that exists names Parquet or CSV in order to
@@ -84,11 +83,12 @@ flowchart TD
 ```
 
 `pluginId` names an implementation; `formatId` names its data format. Several
-plugins can provide `parquetFile` and the same Function IDs, qualified by their
-producer (`prisena.plugin.<id>.v1`). An ambiguous lookup never chooses another
-healthy plugin. Declaration inspection, rendering and hover neither start a
-Worker nor read a source; the live capability directory determines
-requestability and native admission stays authoritative.
+plugins can provide one target and the same Function IDs, qualified by their
+producer (`prisena.plugin.<id>.v1`); the repository currently declares one
+plugin per format. An ambiguous lookup never chooses another healthy plugin.
+Declaration inspection, rendering and hover neither start a Worker nor read a
+source; the live capability directory determines requestability and native
+admission stays authoritative.
 
 New independent Open and Generate work for a format uses its only compiled
 plugin, otherwise the whole-plugin default. The schema-V5 Settings Document
@@ -230,13 +230,14 @@ Automated gates cover the declaration rules and generated drift
 frontend bundles, native Host dependency isolation, the Worker feature surface
 and per-selection builds (`default-worker:check`), and the Host's description
 admission, recognition and Hello checks as unit tests. The Worker crate's
-`host_query_tests.rs` drives the real Parquet, verifier and auditor adapters
-through the Host API (Workbench, Worker connection and an in-process gRPC
-runtime) to check Query and Preview frames end to end without UI; its
-`csv_documents` module does the same for the CSV plugin's document, deferred
-page, `rows` window, Query and revision refusals. The Browser Mock replays
-frames and documents recorded from that real Worker (`test-data/mock/*.bin`
-and `test-data/mock/documents/`) and remains presentation evidence only.
+`host_query_tests.rs` drives the real Parquet adapter through the Host API
+(Workbench, Worker connection and an in-process gRPC runtime) to check Query
+and Preview frames end to end without UI, including the Query hold/fail
+controls when `query-test-controls` is compiled; its `csv_documents` module
+does the same for the CSV plugin's document, deferred page, `rows` window,
+Query and revision refusals. The Browser Mock replays frames and documents
+recorded from that real Worker (`test-data/mock/*.bin` and
+`test-data/mock/documents/`) and remains presentation evidence only.
 
 The earlier [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 and [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md)

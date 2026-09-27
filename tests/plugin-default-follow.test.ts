@@ -41,10 +41,10 @@ describe("plugin default following in a second process", () => {
     if (!listener.onChanged) throw new Error("settings listener was not installed");
     listener.onChanged({ ...DEFAULT_SETTINGS_VIEW, documentRevision: 5,
       pluginDefaults: { parquet: { ...DEFAULT_SETTINGS_VIEW.pluginDefaults.parquet,
-        value: "parquet-verifier" } } });
+        value: "parquet-second" } } });
     resolveLocal({ documentRevision: 4, pluginDefaults: { parquet: "parquet" } });
     await flush();
-    expect(values).toEqual([null, "parquet-verifier"]);
+    expect(values).toEqual([null, "parquet-second"]);
     stop();
   });
 });

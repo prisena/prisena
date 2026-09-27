@@ -451,6 +451,22 @@ fn parquet_preview_returns_framed_arrow_rows_with_positions() {
         schema.fields().len()
     );
 
+    // A Row Group scope counts its positions from that Row Group.
+    let row_group = hosted.preview(
+        &session,
+        serde_json::json!({ "scope": { "kind": "rowGroup", "rowGroup": 1 }, "offset": 0, "limit": 3 }),
+    );
+    let (header, _, batches) = decode_frame(&row_group);
+    assert_eq!(
+        header["schemaVersion"],
+        crate::tabular_frame::PREVIEW_ROWS_SCHEMA
+    );
+    assert_eq!(rows(&batches), 3);
+    assert_eq!(
+        header["positions"]["rowGroupOrdinals"],
+        serde_json::json!([1, 1, 1])
+    );
+
     let dictionary_page = hosted.preview(
         &session,
         serde_json::json!({
@@ -467,34 +483,6 @@ fn parquet_preview_returns_framed_arrow_rows_with_positions() {
     } else {
         assert_eq!(header["semantics"], "pageRows");
     }
-}
-
-#[cfg(feature = "plugin-parquet-verifier")]
-#[test]
-fn verifier_queries_run_through_the_shared_query_service() {
-    select_five_rows("parquet-verifier");
-}
-
-#[cfg(feature = "plugin-parquet-auditor")]
-#[test]
-fn auditor_queries_and_previews_run_through_the_shared_paths() {
-    select_five_rows("parquet-auditor");
-    let hosted = HostedPlugin::start("parquet-auditor");
-    let session = hosted.open_demo();
-    let frame = hosted.preview(
-        &session,
-        serde_json::json!({ "scope": { "kind": "rowGroup", "rowGroup": 1 }, "offset": 0, "limit": 3 }),
-    );
-    let (header, _, batches) = decode_frame(&frame);
-    assert_eq!(
-        header["schemaVersion"],
-        crate::tabular_frame::PREVIEW_ROWS_SCHEMA
-    );
-    assert_eq!(rows(&batches), 3);
-    assert_eq!(
-        header["positions"]["rowGroupOrdinals"],
-        serde_json::json!([1, 1, 1])
-    );
 }
 
 #[cfg(all(feature = "plugin-parquet", feature = "query-test-controls"))]

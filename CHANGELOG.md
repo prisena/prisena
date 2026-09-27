@@ -393,6 +393,20 @@ interfaces are still experimental.
   `.schema2` wire profiles and build receipts), every `prisena:*` script and
   `docs/APPLICATION_BUILD_PLAN.md`.
 
+- Stage P5b-1 of ADR-0155 (2026-09-27) removed the three non-shipping Parquet
+  verification plugins, `parquet-basic` (Open only), `parquet-verifier` (Open,
+  Query, Generate) and `parquet-auditor` (all five capabilities): their
+  declarations, Worker adapters and `plugin-<id>` features, frontend modules,
+  component, message catalog, the three development build configurations that
+  selected them and their tests. The CSV document plugin and the `csv-probe`
+  procedure now serve their purpose; `plugins/formats/` declares only `parquet`
+  and `csv`, and the single-consumer `format-parquet` Worker feature folded
+  into `plugin-parquet`. `build-configs/parquet-development.json` (the default
+  selection plus `testControls`) keeps the Query hold/fail controls
+  exercisable, and the multi-plugin rules (several providers of one target,
+  the whole-plugin default, refusal of undeclared plugins, private File pages,
+  minimum-Open presentation) are unit-tested with synthetic declarations.
+
 ### Fixed
 
 - The app icon's front-plate outline again clears the 0.10 separation gate in

@@ -144,26 +144,26 @@ test('a new plugin cannot sidestep its scoped context through raw APIs or Workbe
 test('an Open-only plugin cannot alias the default frontend or its components', () => {
   const f = fixture();
   try {
-    f.plugin('parquet-basic', 'src/formats/frontend/parquetBasic.ts',
-      'src/formats/frontend/parquetBasicCapabilities.ts');
-    f.write('src/components/parquet-basic/BasicStatus.tsx', 'export const Status = () => null;\n');
+    f.plugin('parquet-minimal', 'src/formats/frontend/parquetMinimal.ts',
+      'src/formats/frontend/parquetMinimalCapabilities.ts');
+    f.write('src/components/parquet-minimal/MinimalStatus.tsx', 'export const Status = () => null;\n');
     f.write('src/components/parquet/DefaultStatus.tsx', 'export const Status = () => null;\n');
-    f.write('src/formats/frontend/parquetBasic.ts', 'export const frontend = {};\n');
-    f.write('src/formats/frontend/parquetBasicCapabilities.ts', `
-      import { Status } from '../../components/parquet-basic/BasicStatus';
+    f.write('src/formats/frontend/parquetMinimal.ts', 'export const frontend = {};\n');
+    f.write('src/formats/frontend/parquetMinimalCapabilities.ts', `
+      import { Status } from '../../components/parquet-minimal/MinimalStatus';
       export const capabilities = { Status };
     `);
     assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
-    f.write('src/formats/frontend/parquetBasic.ts', 'export { frontend } from "./parquet";\n');
-    f.write('src/formats/frontend/parquetBasicCapabilities.ts', `
+    f.write('src/formats/frontend/parquetMinimal.ts', 'export { frontend } from "./parquet";\n');
+    f.write('src/formats/frontend/parquetMinimalCapabilities.ts', `
       import { Status } from '../../components/parquet/DefaultStatus';
       export const capabilities = { Status };
     `);
     const issues = inspectPluginImportBoundaries(f.root);
     assert(issues.some(issue => issue.includes(
-      "parquet-basic: src/formats/frontend/parquetBasic.ts imports parquet's private src/formats/frontend/parquet.ts")));
+      "parquet-minimal: src/formats/frontend/parquetMinimal.ts imports parquet's private src/formats/frontend/parquet.ts")));
     assert(issues.some(issue => issue.includes(
-      'parquetBasicCapabilities.ts imports unowned component src/components/parquet/DefaultStatus.tsx')));
+      'parquetMinimalCapabilities.ts imports unowned component src/components/parquet/DefaultStatus.tsx')));
   } finally {
     f.close();
   }

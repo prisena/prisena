@@ -66,12 +66,10 @@ See [credential storage and acceptance](docs/CREDENTIAL_VAULT.md).
 | Parquet (`.parquet`, `.pq`) | Inspection, Preview, Introspect, SQL, and test-data generation enabled by default |
 | CSV (`.csv`, `.tsv`) | Development configuration only: Open under `csv-standard-v1`, Overview, Schema and sample rows pages, and SQL; no generation |
 
-Four Parquet plugins are declared under `plugins/formats/`: the default
-`parquet` plugin (all five capabilities) plus `parquet-basic`,
-`parquet-verifier` and `parquet-auditor`, which are development-only
-capability subsets used to verify the plugin path. The development `csv`
-plugin has no frontend module: the Workbench presents the Inspection Document
-its Worker returns. See the
+Two plugins are declared under `plugins/formats/`: the default `parquet`
+plugin (all five capabilities) and the development `csv` plugin, which has no
+frontend module: the Workbench presents the Inspection Document its Worker
+returns. See the
 [Product Map](docs/PRODUCT_MAP.md) for current scope and
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 for why the other formats left the tree.
