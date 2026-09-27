@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { pluginPerformanceLog } from "../src/api/pluginPerformance";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
-import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
 test("accepted Query cancel separates control acknowledgement from terminal drain", async () => {
   let releaseWait!: () => void;
@@ -14,7 +14,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
   const host = createFakeHost({
     command(command) {
       if (command === "pick_local_open_source") {
-        return { kind: "accepted", formatId: "parquet", displayName: "private_secret.parquet" };
+        return acceptedLocalSource("parquet", "private_secret.parquet");
       }
       throw new Error(`Unexpected command ${command}`);
     },

@@ -25,7 +25,7 @@ import { overviewFileRoute } from "../src/workbench/inspectionRoute";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
 import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
-import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, createFakeHost, functionClass, parquetOpenResult, queryRunEnvelope } from "./nativeHostFake";
 import { noopSessionActions } from "./sessionFixtures";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
@@ -220,7 +220,7 @@ describe("producer-qualified frontend routing", () => {
     const host = createFakeHost({
       workerBindings: { "parquet-a": producerA, "parquet-b": producerB },
       command: (command) => {
-        if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "orders.parquet" };
+        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "orders.parquet");
         throw new Error(`Unexpected command ${command}`);
       },
       projection: () => parquetDocument.projection(PARQUET_PAGES.rowGroups),
@@ -232,7 +232,7 @@ describe("producer-qualified frontend routing", () => {
         if (command === "dispatch_format_query") {
           queries += 1;
           return {
-            workerJobId: "same-private-query", queryRun: { runId: "same-private-query" },
+            workerJobId: "same-private-query", queryRun: queryRunEnvelope("same-private-query"),
             privatePayloadBytes: queryPayload(tamperPrivateRun ? "wrong-private-query" : "same-private-query",
               queries === 1 ? 1n : 99n),
           };

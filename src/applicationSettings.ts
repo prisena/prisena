@@ -6,18 +6,45 @@ import {
   type UnlistenFn,
 } from "@tauri-apps/api/event";
 import { isTauri } from "./api/realm";
+import { validateWire } from "./api/wire";
+import { editableCopy, type Editable } from "./shared/editable";
+import type {
+  ApplicationSettingsView,
+  EngineOptionView,
+  LocalPluginDefaultView,
+  PreferenceMutationRequest,
+  SettingsDomain,
+  WorkerJobSettingDeclarationV1,
+  WorkerJobSettingKindV1,
+  WorkerJobSettingScopeV1,
+  WorkerJobSettingUnitV1,
+  WorkerJobSettingEffectV1,
+  WorkerJobSettingsCatalogV1,
+} from "./generated/wire/types";
+import {
+  validateApplicationSettingsView,
+  validateLocalPluginDefaultView,
+} from "./generated/wire/validators";
+
+export type {
+  AppearanceMode,
+  ApplicationSettingsView,
+  CodeTheme,
+  EngineOptionDisposition,
+  EngineOptionView as EngineOption,
+  PreferenceMutationRequest as SettingsMutation,
+  SettingsDomain,
+  WorkerJobSettingConstraintV1 as WorkerJobSettingConstraint,
+  WorkerJobSettingDeclarationV1 as WorkerJobSettingDeclaration,
+  WorkerJobSettingEffectV1 as WorkerJobSettingEffect,
+  WorkerJobSettingKindV1 as WorkerJobSettingKind,
+  WorkerJobSettingScopeV1 as WorkerJobSettingScope,
+  WorkerJobSettingsCatalogV1 as WorkerJobSettingsCatalog,
+  WorkerJobSettingUnitV1 as WorkerJobSettingUnit,
+} from "./generated/wire/types";
 
 export const APPLICATION_SETTINGS_CHANGED_EVENT =
   "prisena://application-settings/changed";
-
-export type AppearanceMode = "system" | "light" | "dark";
-export type CodeTheme = "workbench" | "solarized" | "gruvbox" | "github";
-export type SettingsDomain =
-  | "appearance"
-  | "queryEngine"
-  | "openBudget"
-  | "evidence"
-  | "pluginDefaults";
 
 /**
  * When a committed change becomes observable. `immediate` lands in every
@@ -33,167 +60,19 @@ export type EffectTimingClass =
   | "nextAdmission"
   | "nextCall";
 
-export type WorkerJobSettingEffect = "nextJob" | "nextAdmission" | "nextCall";
-export type WorkerJobSettingKind =
-  | "unsignedInteger"
-  | "optionalUnsignedInteger";
-export type WorkerJobSettingUnit =
-  | "count"
-  | "mib"
-  | "seconds"
-  | "rows"
-  | "characters";
-export type WorkerJobSettingScope =
-  | "openJobs"
-  | "queryJobs"
-  | "generateJobs"
-  | "liveReadJobs"
-  | "allJobs"
-  | "workerAdmission"
-  | "controlCalls"
-  | "bulkCalls";
-
-export interface WorkerJobSettingDeclaration {
-  key: string;
-  kind: WorkerJobSettingKind;
-  unit: WorkerJobSettingUnit;
-  effect: WorkerJobSettingEffect;
-  scopes: WorkerJobSettingScope[];
-  default: number | null;
-  minimum: number;
-  maximum: number;
-}
-
-export interface WorkerJobSettingConstraint {
-  id: string;
-  kind: "lessThanOrEqual";
-  leftKey: string;
-  rightKey: string;
-}
-
-export interface WorkerJobSettingsCatalog {
-  schemaVersion: "prisena-worker-job-settings-catalog-v1";
-  settings: WorkerJobSettingDeclaration[];
-  constraints: WorkerJobSettingConstraint[];
-}
-
-/** One projected setting: the value in effect, whether stored, and its default. */
-export interface SettingProjection<T> {
-  value: T;
-  modified: boolean;
-  default: T;
-}
-
-export interface ApplicationSettingsView {
-  documentRevision: number;
-  pluginDefaults: { parquet: SettingProjection<string> };
-  appearance: {
-    mode: SettingProjection<AppearanceMode>;
-    codeTheme: SettingProjection<CodeTheme>;
-  };
-  queryEngine: {
-    memoryLimitMib: SettingProjection<number | null>;
-    diskSpill: SettingProjection<boolean>;
-    targetPartitions: SettingProjection<number>;
-    batchSize: SettingProjection<number>;
-    parquetPushdownFilters: SettingProjection<boolean>;
-  };
-  openBudget: {
-    sessionRetainedMib: SettingProjection<number>;
-    processRetainedMib: SettingProjection<number>;
-    processSessions: SettingProjection<number>;
-    openDeadlineSeconds: SettingProjection<number>;
-  };
-  evidence: {
-    /**
-     * How many rows one bounded collection retains and shows before paging.
-     *
-     * Its own domain rather than a field of Opening & Resources: those are
-     * capacity limits whose whole warning is that lowering them can make a
-     * source fail to open, and no window length can do that. It is a reading
-     * preference with a retention consequence, not a bound on an attempt.
-     */
-    windowRows: SettingProjection<number>;
-  };
-  workerJobs: {
-    catalog: WorkerJobSettingsCatalog;
-    application: {
-      catalogState: "verified" | "unresolved";
-      policyState: "applied" | "pending" | "unresolved";
-      appliedDocumentRevision: number | null;
-      constraint:
-        | "catalogUnresolved"
-        | "workerUnavailable"
-        | "acknowledgementPending"
-        | "acknowledgementTimedOut"
-        | "policyRejected"
-        | "workerProtocolFailed"
-        | null;
-    };
-    openConcurrency: SettingProjection<number>;
-    queryConcurrency: SettingProjection<number>;
-    generateConcurrency: SettingProjection<number>;
-    liveReadConcurrency: SettingProjection<number>;
-    queuedJobs: SettingProjection<number>;
-    queuedJobsPerWindow: SettingProjection<number>;
-    queuedParametersMib: SettingProjection<number>;
-    controlTimeoutSeconds: SettingProjection<number>;
-    transferTimeoutSeconds: SettingProjection<number>;
-    credentialWaitSeconds: SettingProjection<number>;
-    cancelDrainSeconds: SettingProjection<number>;
-    queryExecutionSeconds: SettingProjection<number | null>;
-    generateExecutionSeconds: SettingProjection<number | null>;
-    resultRows: SettingProjection<number>;
-    resultBatchSummaries: SettingProjection<number>;
-    resultCellCharacters: SettingProjection<number>;
-    resultPayloadMib: SettingProjection<number>;
-    unclaimedResultSeconds: SettingProjection<number>;
-    unclaimedResults: SettingProjection<number>;
-    unclaimedResultMib: SettingProjection<number>;
-  };
-}
-
 /**
- * Every admitted settings intent. Each exposed setting has its own named
- * variant, so no unvalidated configuration key can reach the native document.
+ * One projected setting: the value in effect, whether stored, and its
+ * default. Each instance the view carries is a generated type
+ * (`Uint64Setting`, `BooleanSetting`, ...); this generic names their common
+ * shape for the code that treats every setting alike.
  */
-export type SettingsMutation =
-  | { kind: "setParquetPlugin"; value: string | null }
-  | { kind: "setAppearanceMode"; value: AppearanceMode | null }
-  | { kind: "setCodeTheme"; value: CodeTheme | null }
-  | { kind: "setMemoryLimitMib"; value: number | null }
-  | { kind: "setDiskSpill"; value: boolean | null }
-  | { kind: "setTargetPartitions"; value: number | null }
-  | { kind: "setBatchSize"; value: number | null }
-  | { kind: "setParquetPushdownFilters"; value: boolean | null }
-  | { kind: "setSessionRetainedMib"; value: number | null }
-  | { kind: "setProcessRetainedMib"; value: number | null }
-  | { kind: "setProcessSessions"; value: number | null }
-  | { kind: "setOpenDeadlineSeconds"; value: number | null }
-  | { kind: "setEvidenceWindowRows"; value: number | null }
-  | { kind: "setWorkerOpenConcurrency"; value: number | null }
-  | { kind: "setWorkerQueryConcurrency"; value: number | null }
-  | { kind: "setWorkerGenerateConcurrency"; value: number | null }
-  | { kind: "setWorkerLiveReadConcurrency"; value: number | null }
-  | { kind: "setWorkerQueuedJobs"; value: number | null }
-  | { kind: "setWorkerQueuedJobsPerWindow"; value: number | null }
-  | { kind: "setWorkerQueuedParametersMib"; value: number | null }
-  | { kind: "setWorkerControlTimeoutSeconds"; value: number | null }
-  | { kind: "setWorkerTransferTimeoutSeconds"; value: number | null }
-  | { kind: "setWorkerCredentialWaitSeconds"; value: number | null }
-  | { kind: "setWorkerCancelDrainSeconds"; value: number | null }
-  | { kind: "setWorkerQueryExecutionSeconds"; value: number | null }
-  | { kind: "setWorkerGenerateExecutionSeconds"; value: number | null }
-  | { kind: "setWorkerResultRows"; value: number | null }
-  | { kind: "setWorkerResultBatchSummaries"; value: number | null }
-  | { kind: "setWorkerResultCellCharacters"; value: number | null }
-  | { kind: "setWorkerResultPayloadMib"; value: number | null }
-  | { kind: "setWorkerUnclaimedResultSeconds"; value: number | null }
-  | { kind: "setWorkerUnclaimedResults"; value: number | null }
-  | { kind: "setWorkerUnclaimedResultMib"; value: number | null }
-  | { kind: "resetDomain"; domain: SettingsDomain };
+export interface SettingProjection<T> {
+  readonly value: T;
+  readonly modified: boolean;
+  readonly default: T;
+}
 
-export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalog = {
+export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalogV1 = {
   schemaVersion: "prisena-worker-job-settings-catalog-v1",
   settings: [
     workerSetting("cancelDrainSeconds", "unsignedInteger", "seconds", "nextJob", ["allJobs"], 30, 1, 300),
@@ -235,14 +114,14 @@ export const WORKER_JOB_SETTINGS_CATALOG: WorkerJobSettingsCatalog = {
 
 function workerSetting(
   key: string,
-  kind: WorkerJobSettingKind,
-  unit: WorkerJobSettingUnit,
-  effect: WorkerJobSettingEffect,
-  scopes: WorkerJobSettingScope[],
+  kind: WorkerJobSettingKindV1,
+  unit: WorkerJobSettingUnitV1,
+  effect: WorkerJobSettingEffectV1,
+  scopes: WorkerJobSettingScopeV1[],
   defaultValue: number | null,
   minimum: number,
   maximum: number,
-): WorkerJobSettingDeclaration {
+): WorkerJobSettingDeclarationV1 {
   return {
     key,
     kind,
@@ -339,35 +218,15 @@ function projection<T>(value: T): SettingProjection<T> {
   return { value, modified: false, default: value };
 }
 
-/** Why an engine option is shown read-only rather than offered for editing. */
-export type EngineOptionDisposition =
-  | "editable"
-  | "unreachableUnderGuard"
-  | "notConsulted"
-  | "correctnessHazard"
-  | "fixedPolicy";
-
-/**
- * One engine option exactly as the pinned engine reports it. The description
- * is DataFusion's own text, so it is evidence rather than Prisena copy and is
- * never translated.
- */
-export interface EngineOption {
-  key: string;
-  value: string | null;
-  description: string;
-  disposition: EngineOptionDisposition;
-}
-
-export async function readEngineOptions(): Promise<EngineOption[]> {
+export async function readEngineOptions(): Promise<readonly EngineOptionView[]> {
   if (!isTauri()) return BROWSER_MOCK_ENGINE_OPTIONS;
-  return invoke<EngineOption[]>("read_engine_options");
+  return invoke<EngineOptionView[]>("read_engine_options");
 }
 
 // A representative slice of the pinned engine's inventory, carrying the same
 // shape and the engine's own wording. It is never evidence that the native
 // inventory matches.
-const BROWSER_MOCK_ENGINE_OPTIONS: EngineOption[] = [
+const BROWSER_MOCK_ENGINE_OPTIONS: readonly EngineOptionView[] = [
   {
     key: "datafusion.catalog.information_schema",
     value: "true",
@@ -437,202 +296,36 @@ export class SettingsMutationError extends Error {
   }
 }
 
+/**
+ * One native settings view: the generated validator, then what its schema
+ * cannot state — the offline Worker Job catalog this build compiled, each
+ * Worker Job setting inside its declared range with a coherent `modified`
+ * flag, the application state of the Job policy, and the plugin default's
+ * identity.
+ */
 export function decodeApplicationSettingsView(value: unknown): ApplicationSettingsView {
-  const root = exactRecord(value, [
-    "documentRevision",
-    "appearance",
-    "queryEngine",
-    "openBudget",
-    "evidence",
-    "workerJobs",
-    "pluginDefaults",
-  ]);
-  const documentRevision = nonNegativeInteger(root.documentRevision);
-  const pluginDefaults = exactRecord(root.pluginDefaults, ["parquet"]);
-  const appearance = exactRecord(root.appearance, ["mode", "codeTheme"]);
-  const queryEngine = exactRecord(root.queryEngine, [
-    "memoryLimitMib",
-    "diskSpill",
-    "targetPartitions",
-    "batchSize",
-    "parquetPushdownFilters",
-  ]);
-  const openBudget = exactRecord(root.openBudget, [
-    "sessionRetainedMib",
-    "processRetainedMib",
-    "processSessions",
-    "openDeadlineSeconds",
-  ]);
-  const evidence = exactRecord(root.evidence, ["windowRows"]);
-  const workerJobs = exactRecord(root.workerJobs, [
-    "catalog",
-    "application",
-    "openConcurrency",
-    "queryConcurrency",
-    "generateConcurrency",
-    "liveReadConcurrency",
-    "queuedJobs",
-    "queuedJobsPerWindow",
-    "queuedParametersMib",
-    "controlTimeoutSeconds",
-    "transferTimeoutSeconds",
-    "credentialWaitSeconds",
-    "cancelDrainSeconds",
-    "queryExecutionSeconds",
-    "generateExecutionSeconds",
-    "resultRows",
-    "resultBatchSummaries",
-    "resultCellCharacters",
-    "resultPayloadMib",
-    "unclaimedResultSeconds",
-    "unclaimedResults",
-    "unclaimedResultMib",
-  ]);
-  const application = decodeWorkerJobApplication(
-    workerJobs.application,
-    documentRevision,
-  );
-  if (!sameJsonValue(workerJobs.catalog, WORKER_JOB_SETTINGS_CATALOG)) {
+  let view: ApplicationSettingsView;
+  try {
+    view = validateWire(value, validateApplicationSettingsView, "Application settings");
+  } catch {
+    throw invalidSettings("applicationSettingsInvalid");
+  }
+  if (!sameJsonValue(view.workerJobs.catalog, WORKER_JOB_SETTINGS_CATALOG)) {
     throw invalidSettings("workerJobCatalogMismatch");
   }
-
-  const decoded: ApplicationSettingsView = {
-    documentRevision,
-    pluginDefaults: { parquet: decodeProjection(pluginDefaults.parquet, decodePluginId) },
-    appearance: {
-      mode: decodeProjection(appearance.mode, (candidate) =>
-        oneOf(candidate, ["system", "light", "dark"] as const)),
-      codeTheme: decodeProjection(appearance.codeTheme, (candidate) =>
-        oneOf(candidate, ["workbench", "solarized", "gruvbox", "github"] as const)),
-    },
-    queryEngine: {
-      memoryLimitMib: decodeProjection(queryEngine.memoryLimitMib, nullableInteger),
-      diskSpill: decodeProjection(queryEngine.diskSpill, booleanValue),
-      targetPartitions: decodeProjection(queryEngine.targetPartitions, nonNegativeInteger),
-      batchSize: decodeProjection(queryEngine.batchSize, nonNegativeInteger),
-      parquetPushdownFilters: decodeProjection(
-        queryEngine.parquetPushdownFilters,
-        booleanValue,
-      ),
-    },
-    openBudget: {
-      sessionRetainedMib: decodeProjection(
-        openBudget.sessionRetainedMib,
-        nonNegativeInteger,
-      ),
-      processRetainedMib: decodeProjection(
-        openBudget.processRetainedMib,
-        nonNegativeInteger,
-      ),
-      processSessions: decodeProjection(openBudget.processSessions, nonNegativeInteger),
-      openDeadlineSeconds: decodeProjection(
-        openBudget.openDeadlineSeconds,
-        nonNegativeInteger,
-      ),
-    },
-    evidence: {
-      windowRows: decodeProjection(evidence.windowRows, nonNegativeInteger),
-    },
-    workerJobs: {
-      catalog: structuredClone(WORKER_JOB_SETTINGS_CATALOG),
-      application,
-      openConcurrency: decodeProjection(workerJobs.openConcurrency, nonNegativeInteger),
-      queryConcurrency: decodeProjection(workerJobs.queryConcurrency, nonNegativeInteger),
-      generateConcurrency: decodeProjection(
-        workerJobs.generateConcurrency,
-        nonNegativeInteger,
-      ),
-      liveReadConcurrency: decodeProjection(
-        workerJobs.liveReadConcurrency,
-        nonNegativeInteger,
-      ),
-      queuedJobs: decodeProjection(workerJobs.queuedJobs, nonNegativeInteger),
-      queuedJobsPerWindow: decodeProjection(
-        workerJobs.queuedJobsPerWindow,
-        nonNegativeInteger,
-      ),
-      queuedParametersMib: decodeProjection(
-        workerJobs.queuedParametersMib,
-        nonNegativeInteger,
-      ),
-      controlTimeoutSeconds: decodeProjection(
-        workerJobs.controlTimeoutSeconds,
-        nonNegativeInteger,
-      ),
-      transferTimeoutSeconds: decodeProjection(
-        workerJobs.transferTimeoutSeconds,
-        nonNegativeInteger,
-      ),
-      credentialWaitSeconds: decodeProjection(
-        workerJobs.credentialWaitSeconds,
-        nonNegativeInteger,
-      ),
-      cancelDrainSeconds: decodeProjection(
-        workerJobs.cancelDrainSeconds,
-        nonNegativeInteger,
-      ),
-      queryExecutionSeconds: decodeProjection(
-        workerJobs.queryExecutionSeconds,
-        nullableInteger,
-      ),
-      generateExecutionSeconds: decodeProjection(
-        workerJobs.generateExecutionSeconds,
-        nullableInteger,
-      ),
-      resultRows: decodeProjection(workerJobs.resultRows, nonNegativeInteger),
-      resultBatchSummaries: decodeProjection(
-        workerJobs.resultBatchSummaries,
-        nonNegativeInteger,
-      ),
-      resultCellCharacters: decodeProjection(
-        workerJobs.resultCellCharacters,
-        nonNegativeInteger,
-      ),
-      resultPayloadMib: decodeProjection(
-        workerJobs.resultPayloadMib,
-        nonNegativeInteger,
-      ),
-      unclaimedResultSeconds: decodeProjection(
-        workerJobs.unclaimedResultSeconds,
-        nonNegativeInteger,
-      ),
-      unclaimedResults: decodeProjection(
-        workerJobs.unclaimedResults,
-        nonNegativeInteger,
-      ),
-      unclaimedResultMib: decodeProjection(
-        workerJobs.unclaimedResultMib,
-        nonNegativeInteger,
-      ),
-    },
-  };
-  validateDecodedWorkerJobs(decoded.workerJobs);
-  return decoded;
+  checkWorkerJobApplication(view.workerJobs.application, view.documentRevision);
+  for (const setting of [view.pluginDefaults.parquet.value, view.pluginDefaults.parquet.default]) {
+    decodePluginId(setting);
+  }
+  validateDecodedWorkerJobs(view.workerJobs);
+  return view;
 }
 
-function decodeWorkerJobApplication(
-  value: unknown,
+function checkWorkerJobApplication(
+  application: ApplicationSettingsView["workerJobs"]["application"],
   documentRevision: number,
-): ApplicationSettingsView["workerJobs"]["application"] {
-  const record = exactRecord(value, [
-    "catalogState",
-    "policyState",
-    "appliedDocumentRevision",
-    "constraint",
-  ]);
-  const catalogState = oneOf(record.catalogState, ["verified", "unresolved"] as const);
-  const policyState = oneOf(record.policyState, ["applied", "pending", "unresolved"] as const);
-  const appliedDocumentRevision = nullableInteger(record.appliedDocumentRevision);
-  const constraint = record.constraint === null
-    ? null
-    : oneOf(record.constraint, [
-      "catalogUnresolved",
-      "workerUnavailable",
-      "acknowledgementPending",
-      "acknowledgementTimedOut",
-      "policyRejected",
-      "workerProtocolFailed",
-    ] as const);
+): void {
+  const { catalogState, policyState, appliedDocumentRevision, constraint } = application;
   const coherent = policyState === "applied"
     ? catalogState === "verified"
       && appliedDocumentRevision === documentRevision
@@ -645,54 +338,6 @@ function decodeWorkerJobApplication(
         && appliedDocumentRevision === null
         && constraint === "catalogUnresolved";
   if (!coherent) throw invalidSettings("workerJobApplicationInvalid");
-  return { catalogState, policyState, appliedDocumentRevision, constraint };
-}
-
-function decodeProjection<T>(
-  value: unknown,
-  decode: (candidate: unknown) => T,
-): SettingProjection<T> {
-  const record = exactRecord(value, ["value", "modified", "default"]);
-  return {
-    value: decode(record.value),
-    modified: booleanValue(record.modified),
-    default: decode(record.default),
-  };
-}
-
-function exactRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw invalidSettings("applicationSettingsInvalid");
-  }
-  const actual = Object.keys(value).sort();
-  const expected = [...keys].sort();
-  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    throw invalidSettings("applicationSettingsInvalid");
-  }
-  return value as Record<string, unknown>;
-}
-
-function nonNegativeInteger(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw invalidSettings("applicationSettingsInvalid");
-  }
-  return value as number;
-}
-
-function nullableInteger(value: unknown): number | null {
-  return value === null ? null : nonNegativeInteger(value);
-}
-
-function booleanValue(value: unknown): boolean {
-  if (typeof value !== "boolean") throw invalidSettings("applicationSettingsInvalid");
-  return value;
-}
-
-function oneOf<const T extends readonly string[]>(value: unknown, options: T): T[number] {
-  if (typeof value !== "string" || !options.includes(value)) {
-    throw invalidSettings("applicationSettingsInvalid");
-  }
-  return value as T[number];
 }
 
 function sameJsonValue(left: unknown, right: unknown): boolean {
@@ -736,30 +381,36 @@ export async function readApplicationSettings(): Promise<ApplicationSettingsView
 
 /**
  * Narrow read-only fallback for local work in a second application process,
- * keyed like the full view's `pluginDefaults`.
+ * keyed like the full view's `pluginDefaults`: the frontend's reading of the
+ * native `LocalPluginDefaultView`.
  */
-export interface LocalPluginDefaultView {
+export interface LocalPluginDefaults {
   documentRevision: number;
   pluginDefaults: Readonly<Record<keyof ApplicationSettingsView["pluginDefaults"], string>>;
 }
 
-export async function readLocalPluginDefault(): Promise<LocalPluginDefaultView> {
+export async function readLocalPluginDefault(): Promise<LocalPluginDefaults> {
   if (!isTauri()) return {
     documentRevision: mockView.documentRevision,
     pluginDefaults: { parquet: mockView.pluginDefaults.parquet.value },
   };
   // The native fallback answers the one persisted schema-V5 default.
-  const view = exactRecord(await invoke<unknown>("read_local_plugin_default"),
-    ["documentRevision", "pluginId"]);
+  let view: LocalPluginDefaultView;
+  try {
+    view = validateWire(await invoke<unknown>("read_local_plugin_default"), validateLocalPluginDefaultView,
+      "Local plugin default");
+  } catch {
+    throw invalidSettings("applicationSettingsInvalid");
+  }
   return {
-    documentRevision: nonNegativeInteger(view.documentRevision),
+    documentRevision: view.documentRevision,
     pluginDefaults: { parquet: decodePluginId(view.pluginId) },
   };
 }
 
 export async function applyApplicationSettingsMutation(
   expectedDocumentRevision: number,
-  mutation: SettingsMutation,
+  mutation: PreferenceMutationRequest,
 ): Promise<ApplicationSettingsView> {
   if (!isTauri()) {
     return applyMockMutation(expectedDocumentRevision, mutation);
@@ -808,13 +459,14 @@ export async function connectApplicationSettingsChanges(
   });
 }
 
-function cloneView(view: ApplicationSettingsView): ApplicationSettingsView {
-  return structuredClone(view);
+/** The mock's own editable copy of a view. */
+function cloneView(view: ApplicationSettingsView): Editable<ApplicationSettingsView> {
+  return editableCopy(view);
 }
 
 function applyMockMutation(
   expectedDocumentRevision: number,
-  mutation: SettingsMutation,
+  mutation: PreferenceMutationRequest,
 ): Promise<ApplicationSettingsView> {
   if (expectedDocumentRevision !== mockView.documentRevision) {
     return Promise.reject(
@@ -841,7 +493,7 @@ function applyMockMutation(
     const target = MOCK_MUTATION_TARGETS[mutation.kind];
     const domain = next[target.section] as unknown as Record<
       string,
-      SettingProjection<unknown>
+      Editable<SettingProjection<unknown>>
     >;
     const projection = domain[target.field]!;
     const validation = validateMockValue(mutation, next);
@@ -866,12 +518,12 @@ function applyMockMutation(
   return Promise.resolve(published);
 }
 
-function isSettingProjection(value: unknown): value is SettingProjection<unknown> {
+function isSettingProjection(value: unknown): value is Editable<SettingProjection<unknown>> {
   return Boolean(value && typeof value === "object" && "modified" in value && "default" in value);
 }
 
 const MOCK_MUTATION_TARGETS: Record<
-  Exclude<SettingsMutation["kind"], "resetDomain">,
+  Exclude<PreferenceMutationRequest["kind"], "resetDomain">,
   {
     domain: SettingsDomain;
     section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs" | "pluginDefaults";
@@ -949,7 +601,7 @@ export const SETTING_RANGES = {
 } as const satisfies Record<string, { min: number; max: number | null }>;
 
 function validateMockValue(
-  mutation: Exclude<SettingsMutation, { kind: "resetDomain" }>,
+  mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" }>,
   next: ApplicationSettingsView,
 ): string | null {
   if (mutation.kind === "setParquetPlugin" && mutation.value !== null) {

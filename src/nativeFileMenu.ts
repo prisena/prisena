@@ -1,4 +1,5 @@
 import { listen, type EventCallback, type EventName, type Options, type UnlistenFn } from "@tauri-apps/api/event";
+import { validateNativeMenuEventTarget } from "./generated/wire/validators";
 
 export const NATIVE_MENU_OPEN_FILE_EVENT = "prisena://native-menu/open-file";
 export const NATIVE_MENU_OPEN_FOLDER_EVENT = "prisena://native-menu/open-folder";
@@ -14,14 +15,10 @@ export interface NativeFileMenuActions {
   openFolder(presentingWindow?: string): Promise<void>;
 }
 
+/** The Editor Window that asked (`null`: the owner itself); `undefined` refuses the payload. */
 function pickerOrigin(payload: unknown): string | null | undefined {
   if (payload === null) return null;
-  if (typeof payload !== "object" || Array.isArray(payload)) return undefined;
-  if (Object.keys(payload).length !== 1 || !("presentingWindow" in payload)) return undefined;
-  const { presentingWindow } = payload;
-  return typeof presentingWindow === "string" && /^[a-zA-Z0-9\-/:_]+$/.test(presentingWindow)
-    ? presentingWindow
-    : undefined;
+  return validateNativeMenuEventTarget(payload) ? payload.presentingWindow : undefined;
 }
 
 /**

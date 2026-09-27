@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { inspectorApi, type CredentialVaultAction, type CredentialVaultProjection } from "../src/api";
-import { normalizeCredentialVault, normalizeCredentialVaultOutcome } from "../src/api/decode";
+import { decodeCredentialVault, decodeCredentialVaultOutcome } from "../src/api/decode";
 import { manageBrowserCredentialVault } from "../src/api/browserFixtures";
 import { CredentialVaultControls } from "../src/components/connections/CredentialVaultControls";
 import { connectionsReducer, initialConnectionsState } from "../src/components/connections/connectionsState";
@@ -25,7 +25,7 @@ describe("Credential vault projection", () => {
       { state: "locked", mode: "masterPassword", cleanupRequired: false },
       { state: "unlocked", mode: "defaultKey", cleanupRequired: false },
       { state: "unavailable", mode: null, cleanupRequired: true },
-    ] as const) expect(normalizeCredentialVault(projection)).toEqual(projection);
+    ] as const) expect(decodeCredentialVault(projection)).toEqual(projection);
     for (const invalid of [
       null, {}, { state: "locked", mode: "defaultKey", cleanupRequired: false },
       { state: "uninitialized", mode: "masterPassword", cleanupRequired: false },
@@ -34,11 +34,11 @@ describe("Credential vault projection", () => {
       { ...master, cleanupRequired: 0 },
       { ...master, password: "must-never-cross-ipc" },
       { ...master, state: "typo" },
-    ]) expect(() => normalizeCredentialVault(invalid)).toThrow();
-    expect(normalizeCredentialVaultOutcome({ canceled: true, vault: master }))
+    ]) expect(() => decodeCredentialVault(invalid)).toThrow();
+    expect(decodeCredentialVaultOutcome({ canceled: true, vault: master }))
       .toEqual({ canceled: true, vault: master });
-    expect(() => normalizeCredentialVaultOutcome({ canceled: "false", vault: master })).toThrow();
-    expect(() => normalizeCredentialVaultOutcome({ canceled: false, vault: master, secret: "bad" })).toThrow();
+    expect(() => decodeCredentialVaultOutcome({ canceled: "false", vault: master })).toThrow();
+    expect(() => decodeCredentialVaultOutcome({ canceled: false, vault: master, secret: "bad" })).toThrow();
   });
 
   test("sends only a native action, without password or credential fields", async () => {
@@ -75,14 +75,16 @@ describe("Credential vault projection", () => {
       return () => { disconnected++; };
     };
     const disconnect = await connectCredentialVaultChanges((change) => { changes.push(change.invalidateChecks); }, listen);
+    // The Host always states whether the change invalidates Checks.
     emitter.send?.(master);
     emitter.send?.({ ...master, invalidateChecks: false });
     emitter.send?.({ ...master, invalidateChecks: true });
     emitter.send?.({ ...master, invalidateChecks: "false" });
-    emitter.send?.({ ...master, password: "rejected" });
-    emitter.send?.({ state: "locked" });
+    emitter.send?.({ ...master, invalidateChecks: true, password: "rejected" });
+    emitter.send?.({ state: "locked", invalidateChecks: true });
+    emitter.send?.({ state: "locked", mode: "defaultKey", cleanupRequired: false, invalidateChecks: true });
     emitter.send?.(null);
-    expect(changes).toEqual([true, false, true]);
+    expect(changes).toEqual([false, true]);
     disconnect();
     expect(disconnected).toBe(1);
   });

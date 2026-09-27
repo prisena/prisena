@@ -30,6 +30,7 @@ use prisena_format_plugin_host::{
     FrozenHostJobPolicy, HostJobRequest, HostJobResult, HostSubmission, PreparedHostJob,
     ValidatedOperationSelection, WorkerConnection, WorkerConnectionError, WorkerWireCounts,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::application_preferences::WorkerJobPolicyConstraint;
@@ -38,7 +39,7 @@ use crate::source_authority::{
     DelegatedSource, LocalSourceSelection, RemoteSourceSelection, ResolvedCredential,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SelectedHostErrorCode {
     InvalidIdentity,
@@ -61,7 +62,7 @@ pub enum SelectedHostErrorCode {
     WorkerEpochFailed,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SelectedHostError {
     pub code: SelectedHostErrorCode,
@@ -139,25 +140,27 @@ impl PrivateFormatPayload {
 
 const MAX_SQL_DRAFT_BYTES: usize = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SessionReferenceKind {
     File,
     Run,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum SessionPresentationState {
     Live,
     Lost,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HostSessionAttachment {
+    #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
     pub session_handle: String,
     pub worker: WorkerPresentationBinding,
+    #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
     pub source_reference: String,
 }
 
@@ -188,35 +191,34 @@ pub struct FormatResultReceipt {
     pub published_generation: Option<PublishedGenerationBinding>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum FormatJobTarget {
-    Opening { open_request_id: String },
-    Session { session_handle: String },
-    Generation { generation_id: String },
+    #[serde(rename_all = "camelCase")]
+    Opening {
+        #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
+        open_request_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Session {
+        #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
+        session_handle: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Generation {
+        #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
+        generation_id: String,
+    },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum WorkspaceSourceSelection {
-    StandaloneFile {
-        root_id: String,
-        entry_id: String,
-    },
-    TableRoot {
-        root_id: String,
-        entry_id: String,
-    },
+    #[serde(rename_all = "camelCase")]
+    StandaloneFile { root_id: String, entry_id: String },
+    #[serde(rename_all = "camelCase")]
+    TableRoot { root_id: String, entry_id: String },
+    #[serde(rename_all = "camelCase")]
     TableRootWithMetadata {
         root_id: String,
         root_entry_id: String,
@@ -275,11 +277,14 @@ pub struct FormatOperationDescriptor {
 /// These references can be shown to the renderer, but they are not routing
 /// authority. Native dispatch still resolves a Window-owned Host Session
 /// Handle and its private Worker Session identity.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkerPresentationBinding {
+    #[schemars(regex = "crate::host_api::HOST_REFERENCE_PATTERN")]
     pub worker_group_id: String,
+    #[schemars(regex = "crate::host_api::HOST_REFERENCE_PATTERN")]
     pub entry_reference: String,
+    #[schemars(regex = "crate::host_api::HOST_REFERENCE_PATTERN")]
     pub epoch_reference: String,
 }
 
@@ -292,46 +297,65 @@ pub struct DeliveredQueryRun {
     pub envelope: QueryRunEnvelopeV1,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GenerationDirectorySelection {
+    #[schemars(regex = "crate::host_api::JOB_TEXT_PATTERN", length(max = 256))]
     pub directory_id: String,
+    #[schemars(regex = "crate::host_api::JOB_TEXT_PATTERN", length(max = 4096))]
     pub display_path: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum SelectedGenerationDestination {
+    #[serde(rename_all = "camelCase")]
     Workspace { root_id: String },
+    #[serde(rename_all = "camelCase")]
     Selected { directory_id: String },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishedGeneratedOutput {
+    #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
     pub output_reference: String,
+    #[schemars(
+        regex = "crate::host_api::JOB_TEXT_PATTERN",
+        length(max = "crate::host_api::MAX_JOB_TEXT_CHARS")
+    )]
     pub table: String,
+    #[schemars(
+        regex = "crate::host_api::JOB_TEXT_PATTERN",
+        length(max = "crate::host_api::MAX_JOB_TEXT_CHARS")
+    )]
     pub format: String,
     pub target_kind: InspectionTargetKindV1,
     pub row_count: u64,
     pub byte_count: u64,
+    #[schemars(
+        regex = "crate::host_api::JOB_TEXT_PATTERN",
+        length(max = "crate::host_api::MAX_OUTPUT_PATH_CHARS")
+    )]
     pub relative_display_path: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishedGenerationBinding {
+    #[schemars(regex = "crate::host_api::WIRE_ID_PATTERN")]
     pub generation_id: String,
+    #[schemars(regex = "crate::host_api::HOST_ID_PATTERN")]
     pub job_id: String,
+    #[schemars(
+        regex = "crate::host_api::JOB_TEXT_PATTERN",
+        length(max = "crate::host_api::MAX_JOB_TEXT_CHARS")
+    )]
     pub directory_name: String,
     pub worker: WorkerPresentationBinding,
     pub total_rows: u64,
     pub total_bytes: u64,
+    #[schemars(length(min = 1, max = "crate::host_api::MAX_PUBLISHED_OUTPUTS"))]
     pub outputs: Vec<PublishedGeneratedOutput>,
 }
 

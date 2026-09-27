@@ -1,0 +1,780 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "GeneratedOutputV1": {
+      "additionalProperties": false,
+      "properties": {
+        "byteCount": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "format": {
+          "type": "string"
+        },
+        "outputKey": {
+          "type": "string"
+        },
+        "relativeOpenPath": {
+          "type": "string"
+        },
+        "relativeOutputPath": {
+          "type": "string"
+        },
+        "rowCount": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "table": {
+          "type": "string"
+        },
+        "targetKind": {
+          "type": "string"
+        },
+        "targetShape": {
+          "$ref": "#/definitions/InspectionTargetShapeV1",
+          "description": "Whether `relative_output_path` is one file or one directory tree."
+        }
+      },
+      "required": [
+        "byteCount",
+        "format",
+        "outputKey",
+        "relativeOpenPath",
+        "relativeOutputPath",
+        "rowCount",
+        "table",
+        "targetKind",
+        "targetShape"
+      ],
+      "type": "object"
+    },
+    "GenerationOutputDispositionV1": {
+      "enum": [
+        "notPublished",
+        "published",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "GenerationResultEnvelopeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "admissionPolicyRevision": {
+          "type": "string"
+        },
+        "directoryName": {
+          "type": "string"
+        },
+        "functionId": {
+          "type": "string"
+        },
+        "generationId": {
+          "type": "string"
+        },
+        "jobPolicy": {
+          "$ref": "#/definitions/WorkerJobPolicyV1"
+        },
+        "jobPolicyRevision": {
+          "type": "string"
+        },
+        "outputAuthorityId": {
+          "type": "string"
+        },
+        "outputDisposition": {
+          "$ref": "#/definitions/GenerationOutputDispositionV1"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/definitions/GeneratedOutputV1"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "schemaVersion": {
+          "const": "prisena-generation-result-envelope-v1",
+          "description": "[`GENERATION_RESULT_ENVELOPE_SCHEMA_V1`].",
+          "type": "string"
+        },
+        "totalBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worker": {
+          "$ref": "#/definitions/GenerationWorkerBindingV1"
+        }
+      },
+      "required": [
+        "admissionPolicyRevision",
+        "directoryName",
+        "functionId",
+        "generationId",
+        "jobPolicy",
+        "jobPolicyRevision",
+        "outputAuthorityId",
+        "outputDisposition",
+        "outputs",
+        "schemaVersion",
+        "totalBytes",
+        "totalRows",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "GenerationWorkerBindingV1": {
+      "additionalProperties": false,
+      "properties": {
+        "operationKey": {
+          "type": "string"
+        },
+        "processEpoch": {
+          "type": "string"
+        },
+        "workerGroupId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationKey",
+        "processEpoch",
+        "workerGroupId"
+      ],
+      "type": "object"
+    },
+    "InspectionTargetShapeV1": {
+      "description": "Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).",
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    },
+    "QueryEngineBindingV1": {
+      "additionalProperties": false,
+      "properties": {
+        "engineId": {
+          "type": "string"
+        },
+        "executionLocus": {
+          "$ref": "#/definitions/QueryExecutionLocusV1"
+        },
+        "version": {
+          "$ref": "#/definitions/QueryEngineVersionV1"
+        }
+      },
+      "required": [
+        "engineId",
+        "executionLocus",
+        "version"
+      ],
+      "type": "object"
+    },
+    "QueryEngineVersionV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "enum": [
+                "available"
+              ],
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "availability",
+            "version"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "availability": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "availability",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QueryEvidenceAvailabilityV1": {
+      "enum": [
+        "available",
+        "unavailable",
+        "notRetained"
+      ],
+      "type": "string"
+    },
+    "QueryEvidenceBindingV1": {
+      "enum": [
+        "sameExecution",
+        "planOnly"
+      ],
+      "type": "string"
+    },
+    "QueryEvidenceKindV1": {
+      "enum": [
+        "raw",
+        "map",
+        "profile",
+        "metrics",
+        "planOnly"
+      ],
+      "type": "string"
+    },
+    "QueryEvidenceOutcomeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/QueryEvidenceAvailabilityV1"
+        },
+        "executionBinding": {
+          "$ref": "#/definitions/QueryEvidenceBindingV1"
+        },
+        "kind": {
+          "$ref": "#/definitions/QueryEvidenceKindV1"
+        },
+        "profile": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "availability",
+        "executionBinding",
+        "kind",
+        "profile",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "QueryExecutionLocusV1": {
+      "enum": [
+        "workerProcess",
+        "computeEndpoint"
+      ],
+      "type": "string"
+    },
+    "QueryProfileIdentityV1": {
+      "additionalProperties": false,
+      "properties": {
+        "profileId": {
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "QueryResultCoverageV1": {
+      "additionalProperties": false,
+      "properties": {
+        "cellCharacterLimit": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completeExecution": {
+          "type": "boolean"
+        },
+        "resultPayloadBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultPayloadLimitBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedBatchSummaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedCells": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedPlanArtifacts": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalBatches": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalCells": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalPlanArtifacts": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cellCharacterLimit",
+        "completeExecution",
+        "resultPayloadBytes",
+        "resultPayloadLimitBytes",
+        "retainedBatchSummaries",
+        "retainedCells",
+        "retainedPlanArtifacts",
+        "retainedRows",
+        "totalBatches",
+        "totalCells",
+        "totalPlanArtifacts",
+        "totalRows"
+      ],
+      "type": "object"
+    },
+    "QueryRunEnvelopeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "admissionPolicyRevision": {
+          "type": "string"
+        },
+        "engine": {
+          "$ref": "#/definitions/QueryEngineBindingV1"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/definitions/QueryEvidenceOutcomeV1"
+          },
+          "type": "array"
+        },
+        "functionId": {
+          "type": "string"
+        },
+        "jobPolicy": {
+          "$ref": "#/definitions/WorkerJobPolicyV1"
+        },
+        "jobPolicyRevision": {
+          "type": "string"
+        },
+        "resultCoverage": {
+          "$ref": "#/definitions/QueryResultCoverageV1"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "schemaVersion": {
+          "const": "prisena-query-run-envelope-v1",
+          "description": "[`QUERY_RUN_ENVELOPE_SCHEMA_V1`].",
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/definitions/QuerySettingsSnapshotV1"
+        },
+        "target": {
+          "$ref": "#/definitions/QueryTargetBindingV1"
+        },
+        "worker": {
+          "$ref": "#/definitions/QueryWorkerBindingV1"
+        }
+      },
+      "required": [
+        "admissionPolicyRevision",
+        "engine",
+        "evidence",
+        "functionId",
+        "jobPolicy",
+        "jobPolicyRevision",
+        "resultCoverage",
+        "runId",
+        "schemaVersion",
+        "settings",
+        "target",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "QuerySettingValueV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            },
+            "valueKind": {
+              "enum": [
+                "boolean"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "value",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "valueKind": {
+              "enum": [
+                "integer"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "value",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "valueKind": {
+              "enum": [
+                "nullableInteger"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "value",
+            "valueKind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "valueKind": {
+              "enum": [
+                "choice"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "value",
+            "valueKind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuerySettingsSnapshotV1": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/definitions/QuerySettingValueV1"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "values"
+      ],
+      "type": "object"
+    },
+    "QueryTargetBindingV1": {
+      "additionalProperties": false,
+      "properties": {
+        "privateBindingSchema": {
+          "$ref": "#/definitions/QueryProfileIdentityV1"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "targetKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "privateBindingSchema",
+        "revision",
+        "targetKind"
+      ],
+      "type": "object"
+    },
+    "QueryWorkerBindingV1": {
+      "additionalProperties": false,
+      "properties": {
+        "operationKey": {
+          "type": "string"
+        },
+        "processEpoch": {
+          "type": "string"
+        },
+        "workerGroupId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationKey",
+        "processEpoch",
+        "workerGroupId"
+      ],
+      "type": "object"
+    },
+    "WorkerJobPolicyV1": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelDrainSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "credentialWaitSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "generateExecutionSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "openRead": {
+          "$ref": "#/definitions/WorkerOpenReadPolicyV1"
+        },
+        "queryExecutionSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "resultBatchSummaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultCellCharacters": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultPayloadMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resultRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unclaimedResultSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cancelDrainSeconds",
+        "credentialWaitSeconds",
+        "generateExecutionSeconds",
+        "openRead",
+        "queryExecutionSeconds",
+        "resultBatchSummaries",
+        "resultCellCharacters",
+        "resultPayloadMib",
+        "resultRows",
+        "unclaimedResultSeconds"
+      ],
+      "type": "object"
+    },
+    "WorkerOpenReadPolicyV1": {
+      "additionalProperties": false,
+      "properties": {
+        "evidenceWindowRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "openDeadlineSeconds": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processRetainedMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processSessions": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessionRetainedMib": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "evidenceWindowRows",
+        "openDeadlineSeconds",
+        "processRetainedMib",
+        "processSessions",
+        "sessionRetainedMib"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "One claimable Job result: its private payload (JSON text, or the byte length of a binary frame fetched separately) and the Host's envelopes.",
+  "properties": {
+    "generationResult": {
+      "$ref": "#/definitions/GenerationResultEnvelopeV1"
+    },
+    "privatePayloadBytes": {
+      "description": "The exact length of a binary private result (a tabular frame), whose bytes `fetch_format_job_result_payload` returns without JSON encoding.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "privatePayloadJson": {
+      "description": "A JSON private result, validated as JSON text.",
+      "type": "string"
+    },
+    "publishesSession": {
+      "type": "boolean"
+    },
+    "queryRun": {
+      "$ref": "#/definitions/QueryRunEnvelopeV1"
+    },
+    "workerJobId": {
+      "description": "Verified by core against the Host Job's frozen producer/epoch mapping. Private evidence keeps this worker-local identity; IPC Job IDs do not.",
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "publishesSession",
+    "workerJobId"
+  ],
+  "title": "FormatJobResultEnvelope",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

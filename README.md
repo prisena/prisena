@@ -189,6 +189,7 @@ and [Local Acceptance](docs/LOCAL_ACCEPTANCE.md) for native verification status.
 ```bash
 bun run build
 bun run test:frontend
+bun run wire:check
 bun run frontend-selection:check
 cargo test --workspace --locked
 ```

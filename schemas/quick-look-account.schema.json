@@ -1,0 +1,752 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "QuickLookAxisKind": {
+      "description": "The format's own words, as keys the frontend catalog renders.",
+      "enum": [
+        "rowGroup",
+        "column",
+        "page",
+        "pagePosition"
+      ],
+      "type": "string"
+    },
+    "QuickLookCell": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flags": {
+          "items": {
+            "$ref": "#/definitions/QuickLookFlag"
+          },
+          "type": "array"
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QuickLookIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load": {
+          "$ref": "#/definitions/QuickLookLoad"
+        },
+        "row": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "column",
+        "flags",
+        "identity",
+        "load",
+        "row"
+      ],
+      "type": "object"
+    },
+    "QuickLookCoverage": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "complete"
+              ],
+              "type": "string"
+            },
+            "leaves": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "leaves"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "notApplicable"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attempted": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "axis": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "notRetained"
+              ],
+              "type": "string"
+            },
+            "limit": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "attempted",
+            "axis",
+            "kind",
+            "limit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuickLookDetail": {
+      "description": "How much of one subject's layer the picture draws.\n\nTwo states and no third: the whole layer elided into ranges, or the whole layer member by member. Once a reader has asked for `All` nothing may be elided any more, on either axis, which is why there is no cap, no window and no opened range beside these.",
+      "oneOf": [
+        {
+          "description": "The Route's ask, and the default a request without the field parses as.",
+          "enum": [
+            "folded"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The strip's ask.",
+          "enum": [
+            "all"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "QuickLookFlag": {
+      "enum": [
+        "dictionary"
+      ],
+      "type": "string"
+    },
+    "QuickLookHead": {
+      "additionalProperties": false,
+      "properties": {
+        "folded": {
+          "description": "Present on a folded range: how many heads it stands for.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QuickLookIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "label": {
+          "description": "Verbatim evidence (a column path, `p3`); never translated.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "load": {
+          "$ref": "#/definitions/QuickLookLoad"
+        },
+        "short": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "folded",
+        "identity",
+        "key",
+        "label",
+        "load",
+        "short"
+      ],
+      "type": "object"
+    },
+    "QuickLookIdentity": {
+      "description": "Typed identity of a node the picture can open. Never a route.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "parquetRowGroup"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "parquetColumnChunk"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "column",
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "parquetPage"
+              ],
+              "type": "string"
+            },
+            "page": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "column",
+            "kind",
+            "page",
+            "rowGroup"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One leaf Column of the file, which is a node of the schema rather than of any one Row Group: its page is the Schema field page, addressed by the field id the Overview minted from the leaf's dotted path. The ordinal travels beside it because the picture's own axis is ordinal, and the two together are what a head opens.",
+          "properties": {
+            "column": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "fieldId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "parquetColumn"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "column",
+            "fieldId",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuickLookLeafKind": {
+      "enum": [
+        "page",
+        "file"
+      ],
+      "type": "string"
+    },
+    "QuickLookLoad": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deleteRecords": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "leaves": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "records": {
+          "description": "Null when this layer declares no such reading.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bytes",
+        "deleteRecords",
+        "leaves",
+        "records"
+      ],
+      "type": "object"
+    },
+    "QuickLookProvenance": {
+      "description": "A picture is always a projection of retained evidence, so this is the only provenance the account can carry.",
+      "enum": [
+        "accountDerived"
+      ],
+      "type": "string"
+    },
+    "QuickLookRecordWord": {
+      "enum": [
+        "rows",
+        "values"
+      ],
+      "type": "string"
+    },
+    "QuickLookRibbonHead": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chain": {
+          "description": "Consecutive memberless heads with `chain` are drawn joined by an arrow.",
+          "type": "boolean"
+        },
+        "key": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/QuickLookRibbonHeadKind"
+        },
+        "label": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "lead": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "members": {
+          "items": {
+            "$ref": "#/definitions/QuickLookRibbonMember"
+          },
+          "maxItems": 12,
+          "type": "array"
+        }
+      },
+      "required": [
+        "bytes",
+        "chain",
+        "key",
+        "kind",
+        "label",
+        "lead",
+        "members"
+      ],
+      "type": "object"
+    },
+    "QuickLookRibbonHeadKind": {
+      "enum": [
+        "footer",
+        "columnIndex",
+        "offsetIndex",
+        "bloomFilters"
+      ],
+      "type": "string"
+    },
+    "QuickLookRibbonMember": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "folded": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QuickLookIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "lead": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "folded",
+        "identity",
+        "key",
+        "label",
+        "lead"
+      ],
+      "type": "object"
+    },
+    "QuickLookRowFilter": {
+      "additionalProperties": false,
+      "description": "What a filter kept, counted in members and before anything folded.\n\n`matched` and `of` are member counts rather than drawn heads because the drawn heads are the fold's reading: a filtered account that folded 300 matching Row Groups into 24 ranges still matched 300 of them, and \"24 of 5,000\" would state the bound where the reader asked about the file.",
+      "properties": {
+        "matched": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "of": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "description": "The text the rows were matched against, trimmed as the subject carries it.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "matched",
+        "of",
+        "text"
+      ],
+      "type": "object"
+    },
+    "QuickLookScale": {
+      "additionalProperties": false,
+      "description": "The scale a filtered picture is coloured on: the WHOLE subject's load and the crossings it is spread over (the owner's decision of 2026-09-12).\n\nA filtered picture that recomputed its even share over the rows that survived would recolour every cell as the list shortened, and a coordinate that reads red beside three peers and yellow beside five hundred is a reading of the filter rather than of the table. So the share is the unfiltered subject's, published here because only the projection can still see the rows the filter dropped.\n\n`crossings` counts the crossings the whole subject's cells actually occupy, which is the denominator the frontend's own even share divides by — not the full rectangle of the two axes, because a sparse layout would then spread its load over crossings nothing was ever written at.",
+      "properties": {
+        "crossings": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "load": {
+          "$ref": "#/definitions/QuickLookLoad"
+        }
+      },
+      "required": [
+        "crossings",
+        "load"
+      ],
+      "type": "object"
+    },
+    "QuickLookSubject": {
+      "description": "Which node of the Session's retained structure the picture is drawn for.\n\nEvery format's subjects are named here rather than per crate so that a Session can reject one it does not own with the node's own word. A Parquet Page is deliberately absent: a leaf has no members to cross, so it is not a subject at all.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "target"
+              ],
+              "type": "string"
+            },
+            "rowFilter": {
+              "description": "The rows this subject is about, as the reader's own text.\n\nPart of the *subject* and never a state of one (the owner's decision of 2026-09-12): a filtered target has its own folded/all pair, its own remembered ask and its own bounds, so a picture is never both elided and partially filtered — and a table whose whole `all` is refused has an exit, because the bounds are computed on the rows that matched.\n\nAbsent — not empty — when the whole target is the subject, so `{ \"kind\": \"target\" }` is byte-identical on the wire in both directions for every reader that never filtered anything.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "parquetRowGroup"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "parquetColumnChunk"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "column",
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "cells": {
+      "items": {
+        "$ref": "#/definitions/QuickLookCell"
+      },
+      "maxItems": 32768,
+      "type": "array"
+    },
+    "columnKind": {
+      "$ref": "#/definitions/QuickLookAxisKind"
+    },
+    "columns": {
+      "items": {
+        "$ref": "#/definitions/QuickLookHead"
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "columnsNative": {
+      "type": "boolean"
+    },
+    "coverage": {
+      "$ref": "#/definitions/QuickLookCoverage"
+    },
+    "detail": {
+      "$ref": "#/definitions/QuickLookDetail"
+    },
+    "leafKind": {
+      "$ref": "#/definitions/QuickLookLeafKind"
+    },
+    "notes": {
+      "description": "Labels the account had to fold or shorten, as terms the caption states.",
+      "items": {
+        "pattern": "^[\\s\\S]+$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "provenance": {
+      "$ref": "#/definitions/QuickLookProvenance"
+    },
+    "recordWord": {
+      "$ref": "#/definitions/QuickLookRecordWord"
+    },
+    "ribbon": {
+      "description": "Only on a `target` subject; a layer beneath it inherits nothing.",
+      "items": {
+        "$ref": "#/definitions/QuickLookRibbonHead"
+      },
+      "maxItems": 16,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rowFilter": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/QuickLookRowFilter"
+        }
+      ],
+      "description": "What the subject's row filter kept, and only when it carries one, so an unfiltered account is byte-identical to the one this contract shipped before filters existed."
+    },
+    "rowKind": {
+      "$ref": "#/definitions/QuickLookAxisKind"
+    },
+    "rows": {
+      "description": "Bounded by the `detail`'s own maxima; the schema states the `all` ones.",
+      "items": {
+        "$ref": "#/definitions/QuickLookHead"
+      },
+      "maxItems": 2048,
+      "type": "array"
+    },
+    "rowsNative": {
+      "type": "boolean"
+    },
+    "scale": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/QuickLookScale"
+        }
+      ],
+      "description": "The whole subject's scale, published under the same condition and for the same reason: a picture the reader narrowed is still coloured on the table."
+    },
+    "subject": {
+      "$ref": "#/definitions/QuickLookSubject"
+    }
+  },
+  "required": [
+    "cells",
+    "columnKind",
+    "columns",
+    "columnsNative",
+    "coverage",
+    "detail",
+    "leafKind",
+    "notes",
+    "provenance",
+    "recordWord",
+    "ribbon",
+    "rowKind",
+    "rows",
+    "rowsNative",
+    "subject"
+  ],
+  "title": "QuickLookAccount",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

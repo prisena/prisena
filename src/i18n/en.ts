@@ -1459,6 +1459,8 @@ export const en = {
   // What one cell counts, which is not the same as what the axes are.
   "quickLook.leaf.page": "page",
   "quickLook.leafPlural.page": "pages",
+  "quickLook.leaf.file": "file",
+  "quickLook.leafPlural.file": "files",
 
   // The word each format uses for the thing it counts. A Parquet page holds
   // values, not rows, and calling both "rows" is how a repeated column's page
@@ -1585,6 +1587,7 @@ export const en = {
   // code, because which words a language capitalises in a label is the
   // language's decision and not a component's.
   "quickLook.leafTitle.page": "Pages",
+  "quickLook.leafTitle.file": "Files",
   "quickLook.recordTitle.rows": "Rows",
   "quickLook.recordTitle.values": "Values",
 

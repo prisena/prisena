@@ -13,6 +13,7 @@ import {
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { queryRunEnvelope } from "./nativeHostFake";
 
 function scripted(answers: Record<string, unknown[] | ((args: Record<string, unknown> | undefined) => unknown)>) {
   const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
@@ -173,16 +174,17 @@ describe("Worker Job protocol primitives", () => {
       fetch_format_job_result: [
         { workerJobId: "job-1", privatePayloadJson: "not json", publishesSession: false },
         { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, extra: 1 },
-        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, queryRun: { runId: "job-1" } },
-        { privatePayloadJson: "{}", publishesSession: false, queryRun: { runId: "job-1" } },
+        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, queryRun: queryRunEnvelope("job-1") },
+        { privatePayloadJson: "{}", publishesSession: false, queryRun: queryRunEnvelope("job-1") },
       ],
       acknowledge_format_job_result: [{ disposition: "claimed", attachment: { sessionHandle: "session-handle-1" } }],
     });
     await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("not JSON");
-    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("unknown fields");
-    expect((await fetchFormatJobResult("job-1", transport))?.queryRun).toEqual({ runId: "job-1" });
-    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("incomplete");
-    await expect(acknowledgeFormatJobResult("job-1", transport)).rejects.toThrow("incomplete");
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("has the undeclared field extra");
+    expect((await fetchFormatJobResult("job-1", transport))?.queryRun).toEqual(queryRunEnvelope("job-1"));
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("is missing workerJobId");
+    // A claimed Open names its whole attachment: handle, Worker binding and source.
+    await expect(acknowledgeFormatJobResult("job-1", transport)).rejects.toThrow("Job receipt");
   });
 
   test("projects retained evidence synchronously and closes Sessions by handle", async () => {

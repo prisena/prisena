@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "WorkspaceWindowEventKind": {
+      "enum": [
+        "focused",
+        "closed"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "A Workspace presentation window was focused or closed.",
+  "properties": {
+    "kind": {
+      "$ref": "#/definitions/WorkspaceWindowEventKind"
+    },
+    "nativeLabel": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "nativeLabel"
+  ],
+  "title": "WorkspaceWindowEvent",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

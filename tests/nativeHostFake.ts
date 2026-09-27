@@ -3,6 +3,13 @@ import {
   type FormatCapabilities,
 } from "../src/formats/frontend";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
+import type {
+  GenerationResultEnvelopeV1,
+  LocalOpenSourceResponse,
+  QueryRunEnvelopeV1,
+  SessionPresentationResponse,
+  WorkerPresentationBinding,
+} from "../src/generated/wire/types";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire } from "./formatCapabilityFixtures";
 import { parquetDocument } from "./documentFixtures";
 
@@ -16,6 +23,112 @@ import { parquetDocument } from "./documentFixtures";
 
 export type FakeHostCall = { command: string; args: Record<string, unknown> | undefined };
 
+const JOB_POLICY: QueryRunEnvelopeV1["jobPolicy"] = {
+  cancelDrainSeconds: 5,
+  credentialWaitSeconds: 30,
+  generateExecutionSeconds: null,
+  queryExecutionSeconds: null,
+  openRead: {
+    evidenceWindowRows: 100,
+    openDeadlineSeconds: 30,
+    processRetainedMib: 512,
+    processSessions: 32,
+    sessionRetainedMib: 64,
+  },
+  resultBatchSummaries: 4096,
+  resultCellCharacters: 65536,
+  resultPayloadMib: 64,
+  resultRows: 100000,
+  unclaimedResultSeconds: 60,
+};
+
+/** A complete Query Run envelope, as the Host returns it beside a Query's private result. */
+export function queryRunEnvelope(runId: string): QueryRunEnvelopeV1 {
+  const profile = (profileId: string, digit: string) => ({ profileId, sha256: digit.repeat(64) });
+  return {
+    schemaVersion: "prisena-query-run-envelope-v1",
+    runId,
+    functionId: "parquet.query",
+    worker: { workerGroupId: "worker-default", processEpoch: "epoch-1", operationKey: "parquet.query.v1" },
+    target: { targetKind: "parquetFile", privateBindingSchema: profile("target.parquet.v1", "4"), revision: "revision-1" },
+    engine: {
+      engineId: "datafusion",
+      version: { availability: "available", version: "54.1.0" },
+      executionLocus: "workerProcess",
+    },
+    jobPolicyRevision: "worker-job-policy-v1-1",
+    jobPolicy: JOB_POLICY,
+    admissionPolicyRevision: "worker-job-policy-v1-1",
+    settings: { schema: profile("settings.datafusion.v1", "5"), values: [] },
+    resultCoverage: {
+      totalRows: 2,
+      retainedRows: 2,
+      totalBatches: 1,
+      retainedBatchSummaries: 1,
+      totalCells: 2,
+      retainedCells: 2,
+      totalPlanArtifacts: 0,
+      retainedPlanArtifacts: 0,
+      cellCharacterLimit: 65536,
+      resultPayloadBytes: 1024,
+      resultPayloadLimitBytes: 64 * 1024 * 1024,
+      completeExecution: true,
+    },
+    evidence: [],
+  };
+}
+
+/** The facts of one generated output a test states. */
+export interface FakeGeneratedOutput {
+  table: string;
+  format: string;
+  targetKind: string;
+  rowCount: number;
+  byteCount: number;
+  relativeOpenPath: string;
+}
+
+/** A complete generation result envelope, as the Host returns it beside a Generate's private result. */
+export function generationResultEnvelope(facts: {
+  directoryName: string;
+  totalRows: number;
+  totalBytes: number;
+  outputs: readonly FakeGeneratedOutput[];
+}): GenerationResultEnvelopeV1 {
+  return {
+    schemaVersion: "prisena-generation-result-envelope-v1",
+    functionId: "parquet.generate",
+    generationId: "generation-test",
+    outputAuthorityId: "output-authority-test",
+    worker: { workerGroupId: "prisena.plugin.parquet.v1", processEpoch: "epoch-1", operationKey: "parquet.generate.v1" },
+    jobPolicyRevision: "worker-job-policy-v1-1",
+    jobPolicy: JOB_POLICY,
+    admissionPolicyRevision: "worker-job-policy-v1-1",
+    directoryName: facts.directoryName,
+    totalRows: facts.totalRows,
+    totalBytes: facts.totalBytes,
+    outputDisposition: "published",
+    outputs: facts.outputs.map((output, index) => ({
+      ...output,
+      outputKey: `output-${index + 1}`,
+      relativeOutputPath: output.relativeOpenPath,
+      targetShape: "file",
+    })),
+  };
+}
+
+/** A complete `pick_local_open_source` acceptance of one local file, as the Host sends it. */
+export function acceptedLocalSource(formatId: string, displayName: string): LocalOpenSourceResponse {
+  return {
+    kind: "accepted",
+    sourceReference: `source-${displayName}`,
+    formatId,
+    selection: "standaloneFile",
+    displayName,
+    displayPath: `/workspace/${displayName}`,
+  };
+}
+
 export interface FakeJobOutcome {
   /** The Worker's private result; JSON-encoded by the fake host. */
   privatePayload?: unknown;
@@ -23,8 +136,8 @@ export interface FakeJobOutcome {
   privatePayloadBytes?: Uint8Array;
   workerJobId?: string;
   publishesSession?: boolean;
-  queryRun?: Record<string, unknown>;
-  generationResult?: Record<string, unknown>;
+  queryRun?: QueryRunEnvelopeV1;
+  generationResult?: GenerationResultEnvelopeV1;
   /** A failure code makes the Job end `failed` without a result. */
   failureCode?: string;
   /** Extra readings before the terminal one, in order. */
@@ -101,6 +214,7 @@ export function createFakeHost(script: FakeHostScript) {
   const jobs = new Map<string, FakeJob>();
   const openings = new Map<string, { sourceReference: string; operationKey: string; workerGroupId: string }>();
   const sessionProviders = new Map<string, string>();
+  const sessionAttachments = new Map<string, { worker: WorkerPresentationBinding; sourceReference: string }>();
   let sequence = 0;
   let sources = 0;
   let handles = 0;
@@ -109,6 +223,11 @@ export function createFakeHost(script: FakeHostScript) {
     const value = args?.request;
     if (value === null || typeof value !== "object") throw new Error("command request is missing");
     return value as Record<string, unknown>;
+  }
+
+  function workerBinding(group: string): WorkerPresentationBinding {
+    return script.workerBindings?.[group]
+      ?? { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" };
   }
 
   function acceptSource(openRequestId: string, operationKey: string, workerGroupId = "prisena.plugin.parquet.v1"): string {
@@ -252,18 +371,18 @@ export function createFakeHost(script: FakeHostScript) {
           const sessionHandle = `session-handle-${String(handles).padStart(4, "0")}`;
           const group = opening?.workerGroupId ?? "prisena.plugin.parquet.v1";
           sessionProviders.set(sessionHandle, group);
-          return {
-            disposition: "claimed",
-            attachment: {
-              sessionHandle,
-              worker: script.workerBindings?.[group] ?? { workerGroupId: "prisena.plugin.parquet.v1", entryReference: "worker-entry-test", epochReference: "worker-entry-test:1" },
-              sourceReference: opening?.sourceReference ?? "source-unknown",
-            },
+          const attachment = {
+            sessionHandle,
+            worker: workerBinding(group),
+            sourceReference: opening?.sourceReference ?? "source-unknown",
           };
+          sessionAttachments.set(sessionHandle, attachment);
+          return { disposition: "claimed", attachment };
         }
         if (job.kind === "generation") {
-          const envelope = job.outcome.generationResult ?? {};
-          const outputs = (envelope.outputs as Array<Record<string, unknown>> | undefined) ?? [];
+          const envelope = job.outcome.generationResult;
+          if (!envelope) throw new Error("no generation result scripted");
+          const outputs = envelope.outputs;
           return {
             disposition: "claimed",
             publishedGeneration: {
@@ -300,8 +419,18 @@ export function createFakeHost(script: FakeHostScript) {
       }
       case "close_format_session":
         return true;
-      case "read_session_presentation":
-        return { state: "live" };
+      case "read_session_presentation": {
+        const attachment = sessionAttachments.get(String(args?.sessionHandle));
+        if (!attachment) throw '{"code":"ownerMismatch","subject":"session"}';
+        return {
+          state: "live",
+          sourceReference: attachment.sourceReference,
+          worker: attachment.worker,
+          sqlDraft: "",
+          fileReferences: 1,
+          runReferences: 0,
+        } satisfies SessionPresentationResponse;
+      }
       case "pick_local_open_source": {
         if (!script.command) throw new Error("no picker scripted");
         const answer = script.command(command, args) as Record<string, unknown>;

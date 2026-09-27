@@ -110,7 +110,7 @@ export function projectInspectionOutline(
     const id = outlineRowId(node.id);
     const listing = view.outline[node.id];
     const lazily = node.more !== undefined;
-    const expandable = node.children.length > 0 || (listing?.nodes.length ?? 0) > 0 || (lazily && readable);
+    const expandable = (node.children?.length ?? 0) > 0 || (listing?.nodes.length ?? 0) > 0 || (lazily && readable);
     const expanded = expandable && expandedIds.has(id);
     const pageId = nodePageId(node);
     const label = node.count === undefined ? node.label : labels.counted(node.label, node.count);
@@ -132,7 +132,7 @@ export function projectInspectionOutline(
       placeholder: false,
     });
     if (!expanded) return;
-    for (const child of node.children) appendNode(child, depth + 1);
+    for (const child of node.children ?? []) appendNode(child, depth + 1);
     for (const child of listing?.nodes ?? []) appendNode(child, depth + 1);
     if (!listing) return;
     const status = (suffix: string, text: string, listMore: string | null = null, ariaLabel?: string) => rows.push({
@@ -202,7 +202,7 @@ export function inspectionOutlineAncestorIds(
     for (const node of nodes) {
       if (nodePageId(node) === current) return trail;
       const here = [...trail, outlineRowId(node.id)];
-      const found = walk([...node.children, ...(view.outline[node.id]?.nodes ?? [])], here);
+      const found = walk([...(node.children ?? []), ...(view.outline[node.id]?.nodes ?? [])], here);
       if (found) return found;
     }
     return null;

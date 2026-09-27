@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { RetryFormatCapabilityEntryRequest } from "../../generated/wire/types";
 import type { FormatCapabilityStoreDependencies } from "./store";
 
 /** The application-wide invalidation hint emitted to every Window. */
@@ -22,7 +23,9 @@ export function nativeCapabilityDirectoryDependencies(): NativeCapabilityDirecto
       (event) => handler(event.payload),
     ),
     read: () => invoke<unknown>("read_format_capability_directory"),
-    retry: (request) => invoke<unknown>("retry_format_capability_entry", { request }),
+    retry: (request) => invoke<unknown>("retry_format_capability_entry", {
+      request: request satisfies RetryFormatCapabilityEntryRequest,
+    }),
   };
 }
 

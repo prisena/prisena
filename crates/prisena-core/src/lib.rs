@@ -7,6 +7,8 @@ pub mod application_preferences;
 pub mod application_settings;
 pub mod connection_registry;
 mod host;
+/// Every Tauri command and event payload (ADR-0155 decision 6).
+pub mod host_api;
 pub mod open_budget_config;
 pub mod remote_discovery;
 mod source_authority;

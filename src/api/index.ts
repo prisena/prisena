@@ -21,21 +21,18 @@ import {
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
-  RemoteSessionCommandError,
-  normalizeAwsBucketRegionResolutionResponse,
-  normalizeBucketDiscoveryResponse,
-  normalizeConnectionAvailability,
-  normalizeConnectionMutationOutcome,
-  normalizeConnectionRegistryRuntime,
-  normalizeCredentialVault,
-  normalizeCredentialVaultOutcome,
-  normalizeMountedRootCheckResponse,
-  normalizePortableSettingsExportResult,
-  normalizeRegistryReplacementResult,
-  normalizeRemoteOperationError,
-  record,
+  decodeAwsBucketRegionResolutionResponse,
+  decodeBucketDiscoveryResponse,
+  decodeConnectionCheckResponse,
+  decodeConnectionMutationOutcome,
+  decodeConnectionRegistryRuntime,
+  decodeConnectionRevocationResponse,
+  decodeCredentialVault,
+  decodeCredentialVaultOutcome,
+  decodeMountedRootCheckResponse,
+  decodePortableSettingsExportResult,
+  decodeRegistryReplacementResult,
   requiredNonNegativeInteger,
-  requiredUnsignedInteger,
   validateAwsBucketRegionResolutionRequest,
   validateBucketDiscoveryRequest,
 } from "./decode";
@@ -147,19 +144,6 @@ const pickArgs = (openRequestId: string, presentingWindow?: string) => (
     : { openRequestId, presentingWindow }
 );
 
-async function invokeRemoteSessionCommand<T>(
-  command: string,
-  args: Record<string, unknown>,
-): Promise<T> {
-  try {
-    return await invoke<T>(command, args);
-  } catch (error) {
-    const envelope = normalizeRemoteOperationError(error);
-    if (envelope) throw new RemoteSessionCommandError(envelope);
-    throw error;
-  }
-}
-
 /**
  * The Worker-backed data layer of a native Window. Its capability facade is
  * bound by the realm's bootstrap; the Browser Mock never reaches it.
@@ -194,12 +178,12 @@ export const inspectorApi = {
 
   async getCredentialVault(): Promise<CredentialVaultProjection> {
     if (!isTauri()) return mockDelay(getBrowserCredentialVault(), 100);
-    return normalizeCredentialVault(await invoke<unknown>("get_credential_vault"));
+    return decodeCredentialVault(await invoke<unknown>("get_credential_vault"));
   },
 
   async manageCredentialVault(action: CredentialVaultAction): Promise<CredentialVaultOutcome> {
     if (!isTauri()) return mockDelay(manageBrowserCredentialVault(action), 120);
-    return normalizeCredentialVaultOutcome(
+    return decodeCredentialVaultOutcome(
       await invoke<unknown>("manage_credential_vault", { action }),
     );
   },
@@ -211,7 +195,7 @@ export const inspectorApi = {
         registry: cloneBrowserConnectionRegistry(),
       }, 120);
     }
-    return normalizeConnectionRegistryRuntime(
+    return decodeConnectionRegistryRuntime(
       await invoke<unknown>("get_connection_registry"),
     );
   },
@@ -223,7 +207,7 @@ export const inspectorApi = {
         registry: cloneBrowserConnectionRegistry(),
       }, 120);
     }
-    return normalizeConnectionRegistryRuntime(
+    return decodeConnectionRegistryRuntime(
       await invoke<unknown>("recover_connection_registry"),
     );
   },
@@ -235,7 +219,7 @@ export const inspectorApi = {
         documentRevision: browserConnectionRegistry.documentRevision,
       }, 120);
     }
-    return normalizePortableSettingsExportResult(
+    return decodePortableSettingsExportResult(
       await invoke<unknown>("export_connection_settings"),
     );
   },
@@ -250,7 +234,7 @@ export const inspectorApi = {
     const raw = await invoke<unknown>("import_connection_settings", {
       expectedDocumentRevision,
     });
-    return raw === null ? null : normalizeRegistryReplacementResult(raw);
+    return raw === null ? null : decodeRegistryReplacementResult(raw);
   },
 
   async resetApplicationSettings(
@@ -281,7 +265,7 @@ export const inspectorApi = {
         registry: cloneBrowserConnectionRegistry(),
       }, 180);
     }
-    return normalizeRegistryReplacementResult(
+    return decodeRegistryReplacementResult(
       await invoke<unknown>("reset_application_settings", {
         expectedDocumentRevision,
       }),
@@ -296,7 +280,7 @@ export const inspectorApi = {
       throw new Error("Settings Document Revision is invalid");
     }
     if (!isTauri()) return mockDelay(browserConnectionMutation(mutation), 180);
-    return normalizeConnectionMutationOutcome(
+    return decodeConnectionMutationOutcome(
       await invoke<unknown>("apply_connection_mutation", { mutation }),
     );
   },
@@ -322,23 +306,11 @@ export const inspectorApi = {
         },
       }, 160);
     }
-    const raw = record(await invoke<unknown>("check_connection", {
+    return decodeConnectionCheckResponse(await invoke<unknown>("check_connection", {
       connectionId: request.connectionId,
       connectionRevision: request.connectionRevision,
       requestId: request.requestId,
-    }));
-    const outcome = record(raw.outcome);
-    if (raw.requestId !== request.requestId
-      || outcome.proof !== "localConstructionOnly") {
-      throw new Error("Native Connection Check returned an invalid response");
-    }
-    return {
-      requestId: request.requestId,
-      outcome: {
-        availability: normalizeConnectionAvailability(outcome.availability),
-        proof: "localConstructionOnly",
-      },
-    };
+    }), request);
   },
 
   async revokePreviousConnectionRevisions(
@@ -365,31 +337,14 @@ export const inspectorApi = {
         },
       }, 120);
     }
-    const raw = record(await invoke<unknown>(
+    return decodeConnectionRevocationResponse(await invoke<unknown>(
       "revoke_previous_connection_revisions",
       {
         connectionId: request.connectionId,
         currentConnectionRevision: request.currentConnectionRevision,
         requestId: request.requestId,
       },
-    ));
-    const outcome = record(raw.outcome);
-    if (raw.requestId !== request.requestId) {
-      throw new Error("Native Connection Revocation returned an invalid response");
-    }
-    return {
-      requestId: request.requestId,
-      outcome: {
-        revokedRevisionCount: requiredUnsignedInteger(
-          outcome.revokedRevisionCount,
-          "revokedRevisionCount",
-        ),
-        affectedActiveLeaseCount: requiredUnsignedInteger(
-          outcome.affectedActiveLeaseCount,
-          "affectedActiveLeaseCount",
-        ),
-      },
-    };
+    ), request);
   },
 
   async openMountedRoot(
@@ -501,7 +456,7 @@ export const inspectorApi = {
         ...(nextCursor ? { nextCursor } : {}),
       }, 220);
     }
-    return normalizeBucketDiscoveryResponse(
+    return decodeBucketDiscoveryResponse(
       await invoke<unknown>("discover_buckets", {
         connectionId: request.connectionId,
         connectionRevision: request.connectionRevision,
@@ -574,7 +529,7 @@ export const inspectorApi = {
         },
       }, 220);
     }
-    return normalizeAwsBucketRegionResolutionResponse(
+    return decodeAwsBucketRegionResolutionResponse(
       await invoke<unknown>("resolve_aws_bucket_region", {
         connectionId: request.connectionId,
         connectionRevision: request.connectionRevision,
@@ -632,7 +587,7 @@ export const inspectorApi = {
         },
       }, 220);
     }
-    return normalizeMountedRootCheckResponse(
+    return decodeMountedRootCheckResponse(
       await invoke<unknown>("check_mounted_root", {
         mountId: request.mountId,
         connectionRevision: request.connectionRevision,
@@ -953,7 +908,6 @@ export const inspectorApi = {
 // The public surface. Consumers import `api`; how it is arranged inside is
 // this layer's business, not theirs.
 export type * from "./types";
-export { RemoteSessionCommandError } from "./decode";
 export { createOpenRequestId, loadBrowserMockSeed, type BrowserMockSeed } from "./browserFixtures";
 export {
   acknowledgeFormatJobResult,

@@ -6,7 +6,6 @@ import { createFormatters } from "../src/format";
 import type { QuickLookTranslate } from "../src/components/quicklook/quickLookModel";
 import type { DocumentBlockRenderInput } from "../src/components/document/documentBlockRenderer";
 import {
-  QUICK_LOOK_SEED_SCHEMA,
   parquetIdentityLabel,
   parquetPageDescriptor,
   renderParquetQuickLook,
@@ -51,6 +50,9 @@ function quickLookBlocks(page: DocumentPage): Extract<DocumentBlock, { type: "cu
 const landing = mockOverview.document.pages[0]!;
 const rowGroup0 = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
 const columnChunk00 = recordedPage(parquetDocument, PARQUET_PAGES.columnChunk00, "column-chunk:0:0");
+
+/** The seed's `schemaVersion`, as the Worker records it (`QuickLookSeedV1`). */
+const QUICK_LOOK_SEED_SCHEMA = "prisena-parquet-quick-look-seed-v1";
 
 describe("the recorded document seeds the Quick Look block", () => {
   test("the landing, Row Group and Column Chunk pages each name the subject they draw", () => {

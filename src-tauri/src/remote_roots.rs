@@ -6,42 +6,24 @@
 
 use crate::connection_runtime::ApplicationRegistryState;
 use crate::format_plugin_runtime::FormatPluginRuntime;
-use crate::host::{PickWorkspaceRootResponse, RemoteWorkspaceBinding, SelectedHostState};
+use crate::host::{RemoteWorkspaceBinding, SelectedHostState};
 use prisena_core::connection_registry::{
     AccessIntent, ConnectionAuthorityError, ConnectionAvailability, RegistryDerivedTarget,
 };
+use prisena_core::host_api::{
+    BucketDiscoveryResponse, BucketRegionResolutionResponse, MountedRootCheckResponse,
+    OpenRootDisposition, PickWorkspaceRootResponse, RemoteCommandError,
+};
 use prisena_core::remote_discovery::{
-    BucketDiscoveryPage, MAX_BUCKET_DISCOVERY_PAGE_SIZE, RemoteDiscoveryError,
-    RemoteDiscoveryErrorCode, RemoteReadSummary, S3DiscoveryClient,
+    MAX_BUCKET_DISCOVERY_PAGE_SIZE, RemoteDiscoveryError, RemoteDiscoveryErrorCode,
+    RemoteReadSummary, S3DiscoveryClient,
 };
 use prisena_core::workspace_root::RemoteRootFacts;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, Runtime, State, WebviewWindow};
 
 const MAX_BUCKET_CURSORS: usize = 64;
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum OpenRootDisposition {
-    FocusOrOpen,
-    NewWindow,
-}
-
-/// One sanitized remote failure, in the shape the Connections sidebar reads:
-/// a fixed code, whether a retry may succeed, and a sentence.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RemoteCommandError {
-    request_id: String,
-    task_id: String,
-    code: RemoteDiscoveryErrorCode,
-    retryable: bool,
-    message: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    remote_read_summary: Option<RemoteReadSummary>,
-}
 
 fn remote_command_error(
     request_id: &str,
@@ -202,18 +184,6 @@ impl BucketCursorRegistry {
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BucketDiscoveryResponse {
-    request_id: String,
-    task_id: String,
-    capability: &'static str,
-    page: BucketDiscoveryPage,
-    remote_read_summary: RemoteReadSummary,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    next_cursor: Option<String>,
-}
-
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn discover_buckets<R: Runtime>(
@@ -308,20 +278,6 @@ pub(crate) async fn discover_buckets<R: Runtime>(
     })
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct BucketRegionResolutionResponse {
-    request_id: String,
-    task_id: String,
-    connection_id: String,
-    connection_revision: String,
-    bucket: String,
-    region: String,
-    proof: &'static str,
-    status: &'static str,
-    remote_read_summary: RemoteReadSummary,
-}
-
 #[tauri::command]
 pub(crate) async fn resolve_aws_bucket_region<R: Runtime>(
     window: WebviewWindow<R>,
@@ -382,20 +338,6 @@ pub(crate) async fn resolve_aws_bucket_region<R: Runtime>(
         status: "resolved",
         remote_read_summary: resolution.remote_read_summary,
     })
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MountedRootCheckResponse {
-    request_id: String,
-    task_id: String,
-    mount_id: String,
-    connection_revision: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    root_generation: Option<u64>,
-    proof: &'static str,
-    status: &'static str,
-    remote_read_summary: RemoteReadSummary,
 }
 
 /// Proves only that the exact current Connection Revision can complete one

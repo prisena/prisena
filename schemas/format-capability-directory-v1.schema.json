@@ -1,0 +1,302 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CapabilityDirectoryRootStatusV1": {
+      "enum": [
+        "ready",
+        "failed",
+        "stopping"
+      ],
+      "type": "string"
+    },
+    "CapabilityDirectoryRootV1": {
+      "additionalProperties": false,
+      "properties": {
+        "diagnostics": {
+          "items": {
+            "$ref": "#/definitions/StartupAdmissionDiagnostic"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/definitions/CapabilityDirectoryRootStatusV1"
+        }
+      },
+      "required": [
+        "diagnostics",
+        "status"
+      ],
+      "type": "object"
+    },
+    "OperationClassV1": {
+      "enum": [
+        "open",
+        "retainedProjection",
+        "liveRead",
+        "engineExecution",
+        "generation",
+        "control"
+      ],
+      "type": "string"
+    },
+    "OperationContractIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "operationContractDigestSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "operationContractVersion": {
+          "maxLength": 96,
+          "minLength": 1,
+          "type": "string"
+        },
+        "protobufDescriptorSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "semanticRevisionsSha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationContractDigestSha256",
+        "operationContractVersion",
+        "protobufDescriptorSha256",
+        "semanticRevisionsSha256"
+      ],
+      "type": "object"
+    },
+    "QualifiedFunctionImplementationV1": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/definitions/OperationClassV1"
+        },
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "functionId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        },
+        "operationContract": {
+          "$ref": "#/definitions/OperationContractIdentity"
+        },
+        "operationKey": {
+          "pattern": "^[a-z][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "class",
+        "entryReference",
+        "functionId",
+        "operationContract",
+        "operationKey",
+        "workerGroupId"
+      ],
+      "type": "object"
+    },
+    "StartupAdmissionDiagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/StartupAdmissionDiagnosticCode"
+        },
+        "subject": {
+          "description": "Safe ASCII context matching `[A-Za-z0-9][A-Za-z0-9._+-]{0,95}` without `..`. It never contains an absolute or relative filesystem path.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "StartupAdmissionDiagnosticCode": {
+      "description": "Why the Worker description, a described plugin or a plugin's process is not usable. The frontend mirrors these spellings.",
+      "enum": [
+        "invalidIdentifier",
+        "descriptionBoundsExceeded",
+        "missingWorkerArtifact",
+        "platformMismatch",
+        "functionOwnerMismatch",
+        "functionNotProvided",
+        "incompleteFunctionClosure",
+        "invalidRecognitionRule",
+        "recognitionBoundsExceeded",
+        "missingRecognitionRule",
+        "workerLaunchFailed",
+        "workerHelloTimeout",
+        "workerProtocolFailure",
+        "workerIdentityMismatch",
+        "workerShutdownFailure"
+      ],
+      "type": "string"
+    },
+    "WorkerAvailabilityStatusV1": {
+      "enum": [
+        "notStarted",
+        "starting",
+        "ready",
+        "failed",
+        "stopping"
+      ],
+      "type": "string"
+    },
+    "WorkerCapabilityEntryV1": {
+      "additionalProperties": false,
+      "properties": {
+        "diagnostics": {
+          "items": {
+            "$ref": "#/definitions/StartupAdmissionDiagnostic"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "displayName": {
+          "maxLength": 96,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "entryId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        },
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "expectedFunctionIds": {
+          "description": "The plugin's public Functions. A refused plugin keeps the valid Functions its description named so its failure stays explained.",
+          "items": {
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
+        "pluginId": {
+          "description": "The plugin identity this entry serves.",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "recovery": {
+          "$ref": "#/definitions/WorkerRecoveryStateV1"
+        },
+        "stateRevision": {
+          "description": "Decimal monotonic value scoped to this fixed entry.",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/definitions/WorkerAvailabilityStatusV1"
+        },
+        "verifiedFormatIds": {
+          "items": {
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "verifiedFunctionIds": {
+          "items": {
+            "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
+        "verifiedWorkerGroupId": {
+          "description": "The values below exist only for a plugin admitted from the Worker binary's `--describe` output.",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "diagnostics",
+        "displayName",
+        "entryId",
+        "entryReference",
+        "expectedFunctionIds",
+        "pluginId",
+        "recovery",
+        "stateRevision",
+        "status",
+        "verifiedFormatIds",
+        "verifiedFunctionIds"
+      ],
+      "type": "object"
+    },
+    "WorkerRecoveryStateV1": {
+      "enum": [
+        "none",
+        "cleanupPending",
+        "retryable",
+        "repairRequired"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "implementations": {
+      "items": {
+        "$ref": "#/definitions/QualifiedFunctionImplementationV1"
+      },
+      "maxItems": 512,
+      "type": "array"
+    },
+    "revision": {
+      "description": "Decimal monotonic process-lifetime value.",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "root": {
+      "$ref": "#/definitions/CapabilityDirectoryRootV1"
+    },
+    "schemaVersion": {
+      "const": "prisena-format-capability-directory-v2",
+      "description": "[`CAPABILITY_DIRECTORY_SCHEMA_V2`].",
+      "type": "string"
+    },
+    "streamId": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+      "type": "string"
+    },
+    "workers": {
+      "items": {
+        "$ref": "#/definitions/WorkerCapabilityEntryV1"
+      },
+      "maxItems": 32,
+      "type": "array"
+    }
+  },
+  "required": [
+    "implementations",
+    "revision",
+    "root",
+    "schemaVersion",
+    "streamId",
+    "workers"
+  ],
+  "title": "FormatCapabilityDirectoryV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Where the reader held the dragged Tab and how big that Tab is, in CSS pixels right and down from the Tab element's own top-left corner.",
+  "properties": {
+    "height": {
+      "format": "double",
+      "type": "number"
+    },
+    "width": {
+      "format": "double",
+      "type": "number"
+    },
+    "x": {
+      "format": "double",
+      "type": "number"
+    },
+    "y": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "height",
+    "width",
+    "x",
+    "y"
+  ],
+  "title": "EditorWindowTabOffset",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

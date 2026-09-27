@@ -19,6 +19,7 @@ export async function flushNativePluginPerformance(
   transport: NativeDiagnosticTransport = invoke,
 ): Promise<void> {
   if (!pluginPerformanceLog.enabled) return;
+  // The generated Rust `PluginPerformanceSnapshot`, which the native side parses.
   const snapshot = pluginPerformanceLog.snapshot();
   if (snapshot.records.length === 0 && snapshot.dropped === 0) return;
   pluginPerformanceLog.clear();

@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "The application-wide Connection registry change event: only a non-secret revision, so every Window rereads its own projections.",
+  "properties": {
+    "documentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "documentRevision"
+  ],
+  "title": "ConnectionRegistryChanged",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

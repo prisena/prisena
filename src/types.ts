@@ -1,11 +1,92 @@
+/**
+ * The frontend's shared types.
+ *
+ * Every type that crosses the WebView boundary is defined once in Rust and
+ * generated into `src/generated/wire/types.ts` (`bun run wire:write`); this
+ * module re-exports those under the names the Workbench uses and defines
+ * only frontend state: Sessions, Tabs, routes, Runs and the views composed
+ * from wire values.
+ */
 import type { Table } from "apache-arrow";
 import type {
   FormatId,
   PluginManifest,
   TargetKind,
 } from "./formats/frontend/manifests.generated";
+import type {
+  DocumentOperationRef,
+  DocumentOutlineNode,
+  DocumentOverviewV1,
+  DocumentPage,
+  DocumentPageDescriptor,
+  DocumentLinkTarget,
+  InspectionDocument,
+  PlanEvidence as WirePlanEvidence,
+  PlanEvidenceLimits,
+  RemoteReadSummary,
+  ResultColumn,
+  ArrowBatchSummary,
+  QueryRunCoverage,
+  ObservedEngineOption,
+  DocumentRowsAnnotation,
+  WorkerPresentationBinding,
+  WorkspaceEntry,
+  WorkspaceRootSummary,
+  RemoteRootFacts,
+  SelectedGenerationDestination,
+  GenerationDirectorySelection,
+} from "./generated/wire/types";
 import type { GeneratorController } from "./generator/useGenerator";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
+
+export type {
+  ArrowBatchSummary,
+  DataTypeFamily,
+  DocumentBadgeTone,
+  DocumentBlock,
+  DocumentBlockTool,
+  DocumentLinkTarget,
+  DocumentOperationRef,
+  DocumentOutlineNode,
+  DocumentPage,
+  DocumentPageDescriptor,
+  DocumentRowsAnnotation,
+  DocumentTableColumn,
+  DocumentTreeNode,
+  DocumentValue,
+  DocumentValueKind,
+  InspectionDocument,
+  ObservedEngineOption,
+  PlanArtifact,
+  PlanCompleteness,
+  PlanEvidenceLimits,
+  PlanMetricLabel,
+  PlanMetricUnit,
+  PlanNodeAttribute,
+  PlanPhase,
+  PlanPhaseFamily,
+  PlanProducer,
+  PlanProjection,
+  PlanProjectionEdge,
+  PlanProjectionNode,
+  QueryRunCoverage,
+  RawPlanEvidence,
+  RemoteReadLimitingAxis,
+  RemoteReadSummary,
+  ResultColumn,
+  RunMetric,
+  WorkerPresentationBinding,
+  WorkspaceEntry,
+  WorkspaceEntryPage,
+  WorkspaceEntryRecognition,
+  WorkspaceEntryRecognitionBatch,
+  WorkspaceRootKind,
+  WorkspaceStructuralKind,
+  RemoteRootFacts as WorkspaceRootRemoteFacts,
+  WorkspaceRootSummary as WorkspaceRoot,
+  SelectedGenerationDestination as GenerationDestination,
+  GenerationDirectorySelection as GenerationDirectory,
+} from "./generated/wire/types";
 
 export type InspectorErrorCategory =
   | "workspaceDiscovery"
@@ -14,24 +95,6 @@ export type InspectorErrorCategory =
   | "preview"
   | "query"
   | "sessionLifecycle";
-
-/**
- * The Data Type family a Format Adapter reports beside a rendered type label.
- *
- * These seven are the source identities the Semantic Mark Registry binds under
- * `storage.data-type` (`design/icon-system/bindings/storage.json`), and they
- * arrive from the Adapter as a typed fact: the Parquet crate classifies its own
- * type enum, and every preview classifies its Arrow type. Nothing on this side reads a label to decide; a family the payload does
- * not state decodes as `other`, which is a real mark rather than a guess.
- */
-export type DataTypeFamily =
-  | "number"
-  | "text"
-  | "temporal"
-  | "boolean"
-  | "nested"
-  | "binary"
-  | "other";
 
 /**
  * Which kind of Inspection Target a Session resolved: a plugin manifest's
@@ -66,115 +129,6 @@ export type RemoteReadOperation =
   | "bucketDiscovery"
   | "bucketRegionResolution";
 
-export type RemoteReadLimitingAxis =
-  | "operationDeadline"
-  | "logicalRequests"
-  | "httpAttempts"
-  | "admittedSourceBytes"
-  | "wireBodyBytes"
-  | "uniqueObjects"
-  | "listPages"
-  | "listItems"
-  | "concurrency"
-  | "rangeBytes";
-
-/** Bounded operation evidence, never a request log or raw provider payload. */
-export interface RemoteReadSummary {
-  policyVersion: number;
-  operation: RemoteReadOperation;
-  outcome: "succeeded" | "failed";
-  logicalRequests: number;
-  httpAttempts: number;
-  retries: number;
-  throttlingRetries: number;
-  admittedSourceBytes: number;
-  wireBodyBytes: number;
-  coalescingOverreadBytes: number;
-  discardedLateBodyBytes: number;
-  listPages: number;
-  listItems: number;
-  uniqueObjects: number;
-  cacheHitRequests: number;
-  cacheHitBytes: number;
-  cacheMissRequests: number;
-  cacheJoins: number;
-  cacheInsertions: number;
-  cacheEvictions: number;
-  cacheBypasses: number;
-  limitingAxis?: RemoteReadLimitingAxis;
-  byteLimited: boolean;
-  warnings: string[];
-  omittedWarningCount: number;
-}
-
-export type RemoteSessionOperation =
-  | "open"
-  | "preview"
-  | "pageDetail"
-  | "query";
-
-export type RemoteAvailabilityEffect =
-  | "none"
-  | "queryUnavailable"
-  | "sessionLiveReadsUnavailable";
-
-export type RemoteNextAction =
-  | "retrySameRevision"
-  | "openLatestRevision"
-  | "reopenFromCurrentRoot"
-  | "none";
-
-export type RemoteOperationErrorCode =
-  | "invalidScope"
-  | "credentialUnavailable"
-  | "credentialExpired"
-  | "revoked"
-  | "permissionDenied"
-  | "endpointUnavailable"
-  | "timeout"
-  | "throttled"
-  | "remoteRequestBudgetExceeded"
-  | "remoteByteBudgetExceeded"
-  | "remoteObjectBudgetExceeded"
-  | "revisionGuardUnavailable"
-  | "revisionGuardUnsupported"
-  | "objectChanged"
-  | "objectMissing"
-  | "objectVersionUnavailable"
-  | "snapshotExpired"
-  | "queryInputUnavailable"
-  | "notInValidatedClosure"
-  | "rangeUnsupported"
-  | "readOnlyViolation"
-  | "transportPolicyRejected"
-  | "protocolViolation"
-  | "canceled"
-  | "formatFailure"
-  | "admissionFailed"
-  | "queryFailed";
-
-export interface RemoteOperationErrorEnvelope {
-  code: RemoteOperationErrorCode;
-  operation: RemoteSessionOperation;
-  scope: string;
-  availabilityEffect: RemoteAvailabilityEffect;
-  nextAction: RemoteNextAction;
-  remoteReadSummary?: RemoteReadSummary;
-  safeMessage: string;
-}
-
-/**
- * Safe correlation from a Session Presentation Record to its Worker entry and
- * exact epoch (ADR-0145). It is not the Host Session Handle, selects no
- * dispatch target and only lets the frontend mark the Session lost when that
- * epoch ends.
- */
-export interface WorkerPresentationBinding {
-  workerGroupId: string;
-  entryReference: string;
-  epochReference: string;
-}
-
 /**
  * Whether a Worker resource report is from the live matching epoch, the final
  * retained observation after loss, or was never delivered. Missing data never
@@ -192,15 +146,12 @@ export type SessionPresentationState =
       directoryRevision: string;
     };
 
-/** What every Inspection Target can say about itself, whatever its kind. */
-export interface InspectionTargetIdentity {
-  sessionId: string;
-  sourceName: string;
-  sourcePath: string;
-  sourceRevision: string;
-  fileSize: number;
-  modifiedAt: string;
-  warnings: string[];
+/**
+ * What every Inspection Target can say about itself, whatever its kind: the
+ * identity its Open published (`DocumentOverviewV1`), with the Session
+ * Handle, and the facts the Workbench adds.
+ */
+export interface InspectionTargetIdentity extends DocumentOverviewV1 {
   /** Older browser fixtures may omit this; normalized native payloads never do. */
   sourceAccess?: SourceAccess;
   remoteReadSummary?: RemoteReadSummary;
@@ -376,135 +327,6 @@ export interface OpeningTarget {
   replay: OpeningReplay | null;
 }
 
-export interface ResultColumn {
-  name: string;
-  type: string;
-  typeFamily: DataTypeFamily;
-}
-
-export interface ArrowBatchSummary {
-  id: string;
-  partition: number;
-  sequence: number;
-  rows: number;
-  columns: number;
-  logicalBytes: number;
-  allocationBytes: number;
-  nullCount: number;
-  schemaFingerprint: string;
-  layoutSignature: string;
-}
-
-export type PlanPhaseFamily = "logical" | "physical" | "runtime";
-export type PlanCompleteness = "complete" | "truncated";
-
-export interface PlanProducer {
-  namespace: string;
-  engineVersion: string;
-}
-
-export interface PlanEvidenceLimits {
-  maxArtifacts: number;
-  maxRawBytes: number;
-  maxNodes: number;
-  maxEdges: number;
-  maxNodeKindBytes: number;
-  maxNodeLabelBytes: number;
-  maxAttributesPerNode: number;
-  maxAttributeNameBytes: number;
-  maxAttributeValueBytes: number;
-  maxMetricsPerNode: number;
-  maxMetricNameBytes: number;
-  maxMetricValueBytes: number;
-  maxMetricLabels: number;
-  maxMetricLabelNameBytes: number;
-  maxMetricLabelValueBytes: number;
-  maxWarningsPerScope: number;
-}
-
-export interface PlanPhase {
-  nativeId: string;
-  nativeName: string;
-  order: number;
-  family: PlanPhaseFamily;
-}
-
-export interface RawPlanEvidence {
-  mediaType: "text/plain";
-  text: string;
-  authoritative: true;
-  completeness: PlanCompleteness;
-  originalBytes: number;
-  capturedBytes: number;
-}
-
-export interface PlanNodeAttribute {
-  name: string;
-  value: string;
-}
-
-export interface PlanMetricLabel {
-  name: string;
-  value: string;
-}
-
-export type PlanMetricUnit =
-  | "rows"
-  | "bytes"
-  | "nanoseconds"
-  | "count"
-  | "timestamp"
-  | "ratio"
-  | "native";
-
-export interface RunMetric {
-  name: string;
-  value: string;
-  unit: PlanMetricUnit;
-  mode: "actual";
-  scope: "operator" | "operatorPartition";
-  aggregation: "engineDefined";
-  partition?: number;
-  labels: PlanMetricLabel[];
-}
-
-export interface PlanProjectionNode {
-  id: string;
-  nativeKind: string;
-  nativeLabel: string;
-  attributes: PlanNodeAttribute[];
-  metrics: RunMetric[];
-}
-
-export interface PlanProjectionEdge {
-  source: string;
-  target: string;
-  kind: "input";
-}
-
-export interface PlanProjection {
-  schema: {
-    name: "prisena.operator-graph";
-    version: 1;
-  };
-  derivedFrom: string;
-  completeness: PlanCompleteness;
-  roots: string[];
-  nodes: PlanProjectionNode[];
-  edges: PlanProjectionEdge[];
-  warnings: string[];
-}
-
-export interface PlanArtifact {
-  artifactId: string;
-  phase: PlanPhase;
-  executionBinding: "planOnly" | "sameExecutionInstance";
-  availability: "available";
-  raw: RawPlanEvidence;
-  projections: PlanProjection[];
-  warnings: string[];
-}
-
 export type PlanEvidenceDiagnostic =
   | { code: "invalidStructuredEnvelope" }
   | { code: "invalidPlanLimits" }
@@ -524,21 +346,19 @@ export type PlanEvidenceDiagnostic =
   | { code: "noReadablePlanEvidence" };
 
 /**
- * Normalized frontend plan contract. `origin` and `contract` are assigned by
- * src/api.ts (or an explicit browser fixture); all other fields mirror the
- * versioned native payload.
+ * The plan evidence a Run presents: the Worker's `PlanEvidence` as its Query
+ * header restated it, held to its own stated limits, plus where it came from
+ * and what the frontend could read of it. `origin`, `contract` and the
+ * diagnostics are assigned here, never by the Worker.
  */
-export interface PlanEvidence {
+export type PlanEvidence = Omit<WirePlanEvidence, "limits" | "schemaVersion"> & {
   schemaVersion: 1;
   origin: "native" | "browserMock";
   contract: "structured" | "legacyText" | "unavailable";
-  producer: PlanProducer;
   limits: PlanEvidenceLimits | null;
-  artifacts: PlanArtifact[];
-  warnings: string[];
   /** Frontend validation outcomes; never backend capture evidence. */
   normalizationDiagnostics?: PlanEvidenceDiagnostic[];
-}
+};
 
 /**
  * What a Run read. A Run Tab is decoupled from the Session that produced it, so
@@ -549,29 +369,6 @@ export interface RunTargetBinding {
   sourceName: string;
   sourceRevision: string;
   sourceAccess?: SourceAccess;
-}
-
-/** What bounded the retained rows of one Query Run, as its Worker reported. */
-export interface QueryRunCoverage {
-  totalRows: number;
-  retainedRows: number;
-  totalBatches: number;
-  retainedBatchSummaries: number;
-  rowLimit: number;
-  cellCharacterLimit: number;
-  truncatedCells: number;
-  payloadLimitBytes: number;
-  /** More rows were produced than the row bound retains. */
-  rowLimited: boolean;
-  /** Rows were dropped at the encoded payload bound. */
-  byteLimited: boolean;
-}
-
-/** One engine configuration entry the executing Worker observed. */
-export interface ObservedEngineOption {
-  key: string;
-  value: string | null;
-  description: string;
 }
 
 /**
@@ -608,159 +405,16 @@ export interface QueryRun {
 //
 // The format-neutral account a plugin publishes of one Session: an outline
 // tree and pages of typed blocks, rendered by the one Document renderer. The
-// Rust definition in `prisena-model` (`document.rs`) is authoritative; these
-// types mirror it and `src/formats/frontend/documentModel.ts` decodes every
-// payload against the same bounds. Values are evidence: text, paths and
-// revisions are shown verbatim.
+// types are generated from `prisena-model` (`document.rs`) and re-exported
+// above; `src/formats/frontend/documentModel.ts` validates every payload
+// with the generated validators plus the rules a schema cannot state. Values
+// are evidence: text, paths and revisions are shown verbatim.
 // ---------------------------------------------------------------------------
-
-/** A plugin Function the Workbench may call with the Session's handle. */
-export interface DocumentOperationRef {
-  readonly functionId: string;
-  readonly request: Readonly<Record<string, unknown>>;
-}
-
-/**
- * A page the document does not list: its route id, what to call it before it
- * is projected, and the operation returning it whole. A retained projection
- * reads no source; a live read runs only when the reader opens the page.
- */
-export interface DocumentPageDescriptor {
-  readonly id: string;
-  readonly title: string;
-  readonly breadcrumbs: readonly string[];
-  readonly load: DocumentOperationRef;
-}
-
-/** Where a link value leads. */
-export type DocumentLinkTarget =
-  /** A page the document lists. */
-  | { readonly kind: "page"; readonly pageId: string }
-  /** A page the document does not list. */
-  | { readonly kind: "deferredPage"; readonly page: DocumentPageDescriptor }
-  /** One window of a live read, read into the File Tab's Preview Tool. */
-  | { readonly kind: "rows"; readonly operation: DocumentOperationRef };
-
-export type DocumentValue =
-  | { readonly kind: "text"; readonly value: string }
-  | { readonly kind: "number"; readonly value: number }
-  | { readonly kind: "bytes"; readonly value: number }
-  /** Milliseconds. */
-  | { readonly kind: "duration"; readonly value: number }
-  /** RFC 3339 as the source reported it. */
-  | { readonly kind: "timestamp"; readonly value: string }
-  | { readonly kind: "boolean"; readonly value: boolean }
-  | { readonly kind: "path"; readonly value: string }
-  | { readonly kind: "revision"; readonly value: string }
-  | { readonly kind: "link"; readonly label: string; readonly target: DocumentLinkTarget }
-  | { readonly kind: "absent"; readonly reason: string };
-
-export type DocumentValueKind = Exclude<DocumentValue["kind"], "absent">;
-
-export interface DocumentTableColumn {
-  readonly id: string;
-  readonly label: string;
-  readonly kind: DocumentValueKind;
-}
-
-export interface DocumentTreeNode {
-  readonly label: string;
-  readonly value?: DocumentValue;
-  readonly children: readonly DocumentTreeNode[];
-}
-
-export type DocumentBadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
-
-/**
- * The Workbench Tool that presents a block: the Evidence Tool's compact
- * ledger (besides the page), the Preview Tool's one rows window or the
- * Physical entries Tool (instead of the page), or the page alone.
- */
-export type DocumentBlockTool = "evidence" | "preview" | "physical" | "none";
-
-export type DocumentBlock = (
-  | {
-      readonly type: "keyValues";
-      readonly title?: string;
-      readonly rows: readonly { readonly label: string; readonly value: DocumentValue }[];
-    }
-  | {
-      readonly type: "table";
-      readonly title?: string;
-      readonly columns: readonly DocumentTableColumn[];
-      readonly rows: readonly (readonly DocumentValue[])[];
-      /** The population position of the first row; 0 when absent. */
-      readonly offset?: number;
-      /** The whole population when the rows are a window of it. */
-      readonly total?: number;
-      /** The operation returning this page again with the next window. */
-      readonly more?: DocumentOperationRef;
-      /** The operation returning this page again with the previous window. */
-      readonly previous?: DocumentOperationRef;
-    }
-  | { readonly type: "tree"; readonly title?: string; readonly root: DocumentTreeNode }
-  | { readonly type: "code"; readonly title?: string; readonly language: string; readonly text: string }
-  | {
-      readonly type: "badges";
-      readonly items: readonly { readonly label: string; readonly tone: DocumentBadgeTone }[];
-    }
-  | { readonly type: "warnings"; readonly items: readonly string[] }
-  | {
-      readonly type: "rows";
-      readonly title?: string;
-      /** A live read returning one `prisena-document-rows-v1` frame per window. */
-      readonly operation: DocumentOperationRef;
-      readonly columnsHint?: readonly DocumentTableColumn[];
-    }
-  /** Rendered only by a renderer the producer's frontend declares for `kind`. */
-  | { readonly type: "custom"; readonly kind: string; readonly payload: unknown }
-) & {
-  /** The declared Tool; `documentBlockTool` resolves the default. */
-  readonly tool?: DocumentBlockTool;
-};
-
-export interface DocumentPage {
-  readonly id: string;
-  readonly title: string;
-  /** The trail from the target to this page, ending with its own crumb. */
-  readonly breadcrumbs: readonly string[];
-  readonly blocks: readonly DocumentBlock[];
-  /** A deferred page's retained projection; its blocks arrive through it. */
-  readonly load?: DocumentOperationRef;
-}
-
-export interface DocumentOutlineNode {
-  readonly id: string;
-  readonly label: string;
-  /** The listed page this node opens. */
-  readonly pageId?: string;
-  /** A page the document does not list, opened as a deferred page. */
-  readonly deferredPage?: DocumentPageDescriptor;
-  readonly count?: number;
-  readonly children: readonly DocumentOutlineNode[];
-  /** Children listed lazily, only when the reader asks the Outline for them. */
-  readonly more?: DocumentOperationRef;
-}
-
-export interface InspectionDocument {
-  readonly schemaVersion: "prisena-inspection-document-v1";
-  readonly title: string;
-  readonly outline: readonly DocumentOutlineNode[];
-  /** The first page is the Session's landing page. */
-  readonly pages: readonly DocumentPage[];
-}
 
 /** Lazily listed outline children (`prisena-document-outline-v1`). */
 export interface DocumentOutlineListing {
   readonly nodes: readonly DocumentOutlineNode[];
   readonly more: DocumentOperationRef | null;
-}
-
-/** One per-row fact beside a rows window, absent where unproven. */
-export interface DocumentRowsAnnotation {
-  readonly id: string;
-  readonly label: string;
-  readonly values: readonly (number | null)[];
 }
 
 /** One window of a `rows` block, decoded from its tabular frame. */
@@ -900,17 +554,6 @@ export interface SessionActions {
 
 export type PaneId = string;
 
-export type WorkspaceRootKind = "localDirectory" | "objectStore";
-
-/** The Connection an object-store Root was mounted under; never a credential. */
-export interface WorkspaceRootRemoteFacts {
-  mountId: string;
-  connectionId: string;
-  connectionName: string;
-  connectionRevision: string;
-  transport: "httpsSystemTrust" | "httpCleartext";
-}
-
 /** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
 export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
 export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
@@ -920,10 +563,6 @@ export type GenerationFormat = Extract<
   { readonly generator: { readonly entry: string } }
 >["formatId"];
 export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
-export type GenerationDestination =
-  | { kind: "workspace"; rootId: string }
-  | { kind: "selected"; directoryId: string };
-export interface GenerationDirectory { directoryId: string; displayPath: string }
 /** One format's writer options: the scalar fields its Generator contribution declares. */
 export type GenerationOptionValues = Record<string, string | number | boolean>;
 /**
@@ -932,7 +571,7 @@ export type GenerationOptionValues = Record<string, string | number | boolean>;
  */
 export type GenerationFormatOptions = Partial<Record<GenerationFormat, GenerationOptionValues>>;
 export interface GenerationRequest {
-  destination: GenerationDestination;
+  destination: SelectedGenerationDestination;
   directoryName: string;
   scaleFactor: GenerationScaleFactor;
   tables: GenerationTable[];
@@ -970,50 +609,8 @@ export interface GenerationSnapshot {
   error: GenerationFailure | null;
 }
 
-/** A discovery boundary. It never owns an Inspection Session or evidence. */
-export interface WorkspaceRoot {
-  kind: WorkspaceRootKind;
-  rootId: string;
-  displayName: string;
-  displayPath: string;
-  /** Present only for an object-store Root. */
-  remote?: WorkspaceRootRemoteFacts;
-}
-
-export type WorkspaceStructuralKind = "directory" | "file";
 /** A recognized Workspace entry names the format a selected plugin recognized it as. */
 export type WorkspaceCandidateKind = FormatId;
-export type WorkspaceEntryRecognition =
-  | { status: "checking" }
-  | { status: "candidate"; targetKind: WorkspaceCandidateKind }
-  | { status: "notTarget" }
-  | { status: "unavailable"; code: string; retryable: boolean };
-
-/** Opaque, read-only discovery reference returned by a Workspace Root. */
-export interface WorkspaceEntry {
-  entryId: string;
-  parentEntryId?: string;
-  structuralKind: WorkspaceStructuralKind;
-  recognition: WorkspaceEntryRecognition;
-  name: string;
-  relativeDisplayPath: string;
-}
-
-export interface WorkspaceEntryPage {
-  rootId: string;
-  parentEntryId?: string;
-  generation: number;
-  items: WorkspaceEntry[];
-  nextCursor?: string;
-  truncated: boolean;
-}
-
-export interface WorkspaceEntryRecognitionBatch {
-  rootId: string;
-  generation: number;
-  items: WorkspaceEntry[];
-  remaining: number;
-}
 
 export type WorkspaceActivation =
   | {
@@ -1042,7 +639,7 @@ export interface WorkspaceEntryBinding extends WorkspaceEntry {
   children: WorkspaceEntryCollectionBinding | null;
 }
 
-export interface WorkspaceRootBinding extends WorkspaceRoot {
+export interface WorkspaceRootBinding extends WorkspaceRootSummary {
   removing: boolean;
   entries: WorkspaceEntryCollectionBinding;
 }

@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FormatJobTarget": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "opening"
+              ],
+              "type": "string"
+            },
+            "openRequestId": {
+              "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "openRequestId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "session"
+              ],
+              "type": "string"
+            },
+            "sessionHandle": {
+              "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sessionHandle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "generationId": {
+              "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "generation"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "generationId",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "description": "`dispatch_format_operation`: one Job of an operation the directory names.",
+  "properties": {
+    "operationKey": {
+      "type": "string"
+    },
+    "privatePayloadJson": {
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/definitions/FormatJobTarget"
+    }
+  },
+  "required": [
+    "operationKey",
+    "privatePayloadJson",
+    "target"
+  ],
+  "title": "FormatDispatchRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

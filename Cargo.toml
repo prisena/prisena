@@ -12,6 +12,7 @@ members = [
     "crates/prisena-generator",
     "crates/prisena-parquet",
     "crates/prisena-query",
+    "crates/prisena-schemas",
     "src-tauri",
 ]
 resolver = "2"

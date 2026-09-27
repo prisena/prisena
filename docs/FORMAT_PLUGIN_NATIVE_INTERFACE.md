@@ -66,11 +66,21 @@ configurable Job policy.
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
 or universal Structure DTO. Private Open and metadata evidence remains bounded
-JSON decoded by its matching compiled frontend adapter. Query Runs and data
-Preview windows are [tabular result frames](#tabular-result-frames): a closed
-JSON header and an Arrow IPC stream, passed through the host as raw bytes and
+JSON: an Inspection Document payload whose Rust type in `prisena-model` is its
+only definition. Query Runs and document `rows` windows (data Preview
+included) are [tabular result frames](#tabular-result-frames): a closed JSON
+header and an Arrow IPC stream, passed through the host as raw bytes and
 decoded by the shared frontend decoder. Common Protobuf messages carry only
 identity, lifecycle, authority, policy and bounded payload envelopes.
+
+Every payload and command type that reaches the WebView is a Rust type with a
+`schemars` schema; `crates/prisena-schemas` exports those schemas to
+`schemas/` and `scripts/generate-types.ts` renders the TypeScript types and
+standalone validators under `src/generated/wire/` (`bun run wire:write`;
+`bun run wire:check` fails on drift). The frontend proves each reply with its
+generated validator and then checks only what a schema cannot state: UTF-8 byte
+bounds, cross-references, cross-field coherence and the echo of its request
+([architecture](ARCHITECTURE.md#types-across-the-webview-boundary)).
 
 ## Compiled plugins and the fixed process contract
 
@@ -138,11 +148,13 @@ Host and the Worker, and exchanged in `--describe` and the startup Hello
 together with the Worker protocol version, the plugin id and the operation
 catalog ([startup](FORMAT_PLUGIN_STARTUP.md), [build](BUILD.md)). A mismatch
 refuses the Worker with an actionable message. Private request and result
-payloads carry a plain `schemaVersion` string that their producer's decoder
-checks; there is no public declaration fingerprint, no per-plugin wire-profile
-digest and no build receipt. Changing a payload shape means changing its
-`schemaVersion` and both ends in the same build; there is no mixed-build
-fallback or independently distributed version-compatibility promise.
+payloads carry a plain `schemaVersion` string, a constant of their Rust type's
+schema that the generated validator checks; there is no public declaration
+fingerprint, no per-plugin wire-profile digest and no build receipt. Changing
+a payload shape means changing its Rust type (and its `schemaVersion`) and
+regenerating `schemas/` and `src/generated/wire/` in the same build; there is
+no mixed-build fallback or independently distributed version-compatibility
+promise.
 See [the SDK identity rules](FORMAT_PLUGIN_SDK.md#identity).
 
 ## Operation catalog
@@ -363,7 +375,7 @@ output.
 
 ### Tabular result frames
 
-Query Runs, data Preview windows and Inspection Document `rows` windows are
+Query Runs and Inspection Document `rows` windows (data Preview included) are
 delivered as one binary frame instead of JSON rows:
 
 ```text
@@ -373,33 +385,30 @@ delivered as one binary frame instead of JSON rows:
 | Part | Contract |
 | --- | --- |
 | Header length | At most 16 MiB; the header and stream together fit the Job's result allowance, and the frontend refuses a payload over 64 MiB |
-| Header | One closed JSON object. `schemaVersion` is `prisena-query-run-result-v2` for a Query Run, `prisena-preview-rows-v2` for a Preview window and `prisena-document-rows-v1` for a document `rows` window; unknown fields fail |
-| Stream | One Arrow IPC stream written by the Worker's `StreamWriter` from the retained record batches: schema, batches and end-of-stream marker, including for zero rows or an unavailable Preview |
+| Header | One closed JSON object: `prisena-model`'s `QueryRunResultHeaderV2` (`schemaVersion` `prisena-query-run-result-v2`) for a Query Run or `DocumentRowsHeaderV1` (`prisena-document-rows-v1`) for a document `rows` window; unknown fields fail |
+| Stream | One Arrow IPC stream written by the Worker's `StreamWriter` from the retained record batches: schema, batches and end-of-stream marker, including for zero rows |
 
 A Query header restates `runId` (the Worker Job), `sql` and `targetRevision`,
 and carries `engineVersion`, `planEvidence`, `columns` (engine label and family
 per Arrow field), the retained `batches` summaries, `observedEngineOptions` and
 `coverage`: `totalRows`, `retainedRows`, `totalBatches`,
 `retainedBatchSummaries`, `rowLimit`, `cellCharacterLimit`, `truncatedCells`,
-`payloadLimitBytes`, `rowLimited` and `byteLimited`. A Preview header carries
-its scope, row semantics, window offset/limit/total, `columns`, per-row Row
-Group and Page `positions`, captured/total leaf columns, `retainedRows`,
-`byteLimited`, `cellCharacterLimit`, `truncatedCells` and warnings, or
-`kind: "unavailable"` with a code and message. Top-level `Utf8`, `LargeUtf8`,
-`Utf8View`, `Binary`, `LargeBinary` and `BinaryView` cells longer than the
-frozen `resultCellCharacters` bound (default 4,096; always 4,096 for Preview)
-are cut in the Worker and counted; nested values are not cut.
+`payloadLimitBytes`, `rowLimited` and `byteLimited`. A document `rows`
+header is described [below](#inspection-document-payloads). Top-level `Utf8`,
+`LargeUtf8`, `Utf8View`, `Binary`, `LargeBinary` and `BinaryView` cells longer
+than the frozen `resultCellCharacters` bound (default 4,096; always 4,096 for a
+`rows` window) are cut in the Worker and counted; nested values are not cut.
 
 The host does not parse frames. `fetch_format_job_result` with
 `binaryPayload: true` returns the result envelope with the exact byte length
 (`privatePayloadBytes`) instead of `privatePayloadJson`;
 `fetch_format_job_result_payload` then returns the retained bytes as a raw
 `tauri::ipc::Response`, which the WebView receives as an `ArrayBuffer`.
-`src/api/tabularPayload.ts` validates the length, fatal UTF-8, the closed
-header, the IPC continuation marker, columns against the Arrow schema and
-coverage against the retained rows, and for a Query the Job, statement and
-source Revision it dispatched, before building one immutable
-`{header, table}`. Open, metadata reads and retained projections remain JSON;
+`src/api/tabularPayload.ts` validates the length, fatal UTF-8, the header
+against its generated validator, the IPC continuation marker, columns against
+the Arrow schema and coverage against the retained rows, and for a Query the
+Job, statement and source Revision it dispatched, before building one
+immutable `{header, table}`. Open, metadata reads and retained projections remain JSON;
 moving them, Tauri Channels and the removal of the two-call fetch and 150 ms
 polling are deferred to phase P7 of the
 [simplification plan](SIMPLIFICATION_PLAN.md).
@@ -416,7 +425,7 @@ operation classes and Host paths; nothing in the Host names a document:
 | Open | `open` | the Host's Open request | JSON `prisena-open-document-v1`: the common overview (Session id, source name, path, Revision, size, modification time, warnings) and the document |
 | Page | `retainedProjection`, or `liveRead` for a page the reader opens explicitly | the page's or descriptor's `load.request`, or a table's `more`/`previous` request | JSON `prisena-document-page-v1`: the whole page |
 | Outline listing | `retainedProjection` | an outline node's `more.request` | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
-| Custom block account | `retainedProjection` | the request the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
+| Custom block account | `retainedProjection` | the request the producer's renderer names | the plugin's private JSON, decoded only by that renderer (Parquet's Quick Look account is `prisena-model`'s `QuickLookAccount`, proven by its generated validator) |
 | `rows` window | `liveRead` | `{request, offset, limit}` with `limit` from 1 to 100 | a tabular frame with a `prisena-document-rows-v1` header: `offset`, `limit`, exact `total` or null, `columns`, `capturedColumns`, `totalColumns`, `retainedRows`, `byteLimited`, `cellCharacterLimit`, `truncatedCells`, `annotations` (at most 8, one value per retained row), `notes` (at most 16), `warnings` |
 
 The Worker validates every document, page and listing against the model's

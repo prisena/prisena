@@ -1,0 +1,181 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "PluginPerformanceOperation": {
+      "description": "The Workbench operation one duration belongs to.",
+      "enum": [
+        "job",
+        "open",
+        "metadataPreview",
+        "dataPreview",
+        "query",
+        "generate"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceOutcome": {
+      "description": "How the measured stage ended.",
+      "enum": [
+        "observed",
+        "failed",
+        "canceled"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceRealm": {
+      "description": "The realm whose own monotonic clock measured one duration.",
+      "enum": [
+        "webview",
+        "nativeHost",
+        "worker"
+      ],
+      "type": "string"
+    },
+    "PluginPerformanceRecord": {
+      "additionalProperties": false,
+      "description": "One bounded, data-free timing record. Deserialization admits the closed vocabulary; the native side checks the numeric and identity bounds the schema states before it prints a record.",
+      "properties": {
+        "attemptId": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:-]{0,95}$",
+          "type": "string"
+        },
+        "bytes": {
+          "format": "uint64",
+          "maximum": 1073741824,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "format": "uint64",
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "durationMs": {
+          "format": "double",
+          "maximum": 3600000.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "epochReference": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:-]{0,95}$",
+          "type": "string"
+        },
+        "jobId": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:-]{0,95}$",
+          "type": "string"
+        },
+        "operation": {
+          "$ref": "#/definitions/PluginPerformanceOperation"
+        },
+        "outcome": {
+          "$ref": "#/definitions/PluginPerformanceOutcome"
+        },
+        "providerId": {
+          "pattern": "^[A-Za-z][A-Za-z0-9._:-]{0,95}$",
+          "type": "string"
+        },
+        "realm": {
+          "$ref": "#/definitions/PluginPerformanceRealm"
+        },
+        "safeCode": {
+          "pattern": "^[A-Za-z][A-Za-z0-9]{0,63}$",
+          "type": "string"
+        },
+        "schemaVersion": {
+          "const": "prisena-plugin-performance-v1",
+          "type": "string"
+        },
+        "stage": {
+          "$ref": "#/definitions/PluginPerformanceStage"
+        }
+      },
+      "required": [
+        "durationMs",
+        "operation",
+        "realm",
+        "schemaVersion",
+        "stage"
+      ],
+      "type": "object"
+    },
+    "PluginPerformanceStage": {
+      "description": "The measured stage, or a retained-object count sampled with it.",
+      "enum": [
+        "dispatch",
+        "jobRead",
+        "firstJobReading",
+        "terminalObserved",
+        "resultBridge",
+        "jsonDecode",
+        "pluginDecode",
+        "ack",
+        "cancel",
+        "cancelControl",
+        "cancelDrain",
+        "statePublish",
+        "renderCommit",
+        "firstFrameOpportunity",
+        "renderProbeExpired",
+        "feedbackCommit",
+        "firstFeedbackFrame",
+        "cancelFeedbackCommit",
+        "firstCancelFeedbackFrame",
+        "frameApiSupport",
+        "frameGapMax",
+        "nativeDispatch",
+        "nativePoll",
+        "nativeFetch",
+        "nativeCancel",
+        "workerExecute",
+        "workerFinalize",
+        "truncated",
+        "retainedSessions",
+        "retainedLiveSessions",
+        "retainedFileTabs",
+        "retainedRunTabs",
+        "retainedLatestReferences",
+        "retainedLogicalRuns",
+        "retainedRunObjects",
+        "retainedPayloadObjects",
+        "retainedEncodedBytes",
+        "retainedUnknownBytes",
+        "retainedLiveLeases",
+        "controlReadTotal",
+        "controlWrittenTotal",
+        "bulkReadTotal",
+        "bulkWrittenTotal"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "One frontend batch of timing records, sent as JSON text.",
+  "properties": {
+    "dropped": {
+      "format": "uint64",
+      "maximum": 1000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/definitions/PluginPerformanceRecord"
+      },
+      "maxItems": 2048,
+      "type": "array"
+    },
+    "schemaVersion": {
+      "const": "prisena-plugin-performance-v1",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dropped",
+    "records",
+    "schemaVersion"
+  ],
+  "title": "PluginPerformanceSnapshot",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

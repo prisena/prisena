@@ -1,14 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { WorkspaceWindowEvent, WorkspaceWindowPlatform } from "../editorWindows";
+import type { EditorWindowScreenPoint, EditorWindowTabOffset } from "../generated/wire/types";
+import { validateWorkspaceWindowEvent } from "../generated/wire/validators";
+import { validateWire } from "./wire";
 import { readWorkspaceWindowGeometry } from "./workspaceWindowGeometry";
 
 export function decodeWorkspaceWindowEvent(raw: unknown): WorkspaceWindowEvent {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid Workspace window event");
-  const event = raw as Record<string, unknown>;
-  if ((event.kind !== "focused" && event.kind !== "closed")
-    || typeof event.nativeLabel !== "string" || !event.nativeLabel) throw new Error("Invalid Workspace window event");
-  return { kind: event.kind, nativeLabel: event.nativeLabel };
+  return validateWire(raw, validateWorkspaceWindowEvent, "Workspace window event");
 }
 
 async function control(command: string, nativeLabel: string): Promise<boolean> {
@@ -42,8 +41,9 @@ export function createNativeWorkspaceWindowPlatform(ownerLabel: string): Workspa
       // Native geometry also carries button state, and the gesture lease
       // carries more than the grab point. Send only the two positions admitted
       // by the presentation command's strict wire contract.
-      const position = screenPoint && { screenX: screenPoint.screenX, screenY: screenPoint.screenY };
-      const offset = tabOffset && {
+      const position: EditorWindowScreenPoint | undefined = screenPoint
+        && { screenX: screenPoint.screenX, screenY: screenPoint.screenY };
+      const offset: EditorWindowTabOffset | undefined = tabOffset && {
         x: tabOffset.x, y: tabOffset.y, width: tabOffset.width, height: tabOffset.height,
       };
       const result = await invoke<unknown>("present_editor_window", { nativeLabel, screenPoint: position, tabOffset: offset });

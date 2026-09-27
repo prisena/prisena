@@ -2,46 +2,38 @@
  * The strict decoder for one Quick Look Account (ADR-0087).
  *
  * A picture is a projection of what the Session already retained, so the
- * decoder's job is not to be lenient: an unknown axis word, a load that is not
- * a number, a cell that names a row the account does not carry, or an axis
- * longer than the projection is allowed to publish are all evidence that the
- * payload and this contract have drifted apart. Every one of them throws — a
- * half-decoded account would draw a picture that looks complete and is not,
- * which is the one failure the Account Grid's coverage vocabulary cannot state.
+ * decoder's job is not to be lenient. The account's Rust type generated its
+ * validator (closed shapes, axis words, non-negative readings, the `all`
+ * bounds); this module holds it to what that schema cannot state: the bounds
+ * of the account's own state of detail, UTF-8 byte bounds of verbatim
+ * evidence, cells that name a row the account does not carry, folded heads on
+ * an account that elides nothing, a ribbon beneath the target, and a row
+ * filter whose readings disagree with the rows drawn. Every one of them
+ * throws — a half-decoded account would draw a picture that looks complete
+ * and is not, which is the one failure the Account Grid's coverage vocabulary
+ * cannot state.
  */
+import { validateWire } from "../../api/wire";
+import {
+  validateQuickLookAccount,
+  validateQuickLookSeedV1,
+} from "../../generated/wire/validators";
 import type {
   QuickLookAccount,
-  QuickLookAxisKind,
   QuickLookCell,
-  QuickLookCoverage,
   QuickLookDetail,
-  QuickLookFlag,
   QuickLookHead,
   QuickLookIdentity,
-  QuickLookLeafKind,
   QuickLookLoad,
-  QuickLookRecordWord,
   QuickLookRequest,
-  QuickLookRibbonHead,
-  QuickLookRibbonMember,
-  QuickLookRowFilter,
-  QuickLookScale,
   QuickLookSubject,
 } from "./quickLookTypes";
 
 /**
- * The bounds one zero-I/O projection may publish, mirrored in
- * `docs/ARCHITECTURE.md` "Capacity and performance limits".
- *
- * They are here rather than in the native payload because they are the
- * contract, not a reading: a projection that exceeded one did not produce a
- * larger account, it produced an invalid one.
- *
- * Two sets, one per state of detail (ADR-0087, Phase 7). A `folded` account is
- * the whole layer elided into at most 24 × 48 ranges and never capped beneath
- * them; an `all` account elides nothing, so its bounds are the largest picture
- * a card will draw and beyond them the projection answers `notRetained` rather
- * than publishing a prefix.
+ * The bounds one zero-I/O projection may publish (`prisena-model`'s
+ * `QUICK_LOOK_*` constants), mirrored in `docs/ARCHITECTURE.md` "Capacity and
+ * performance limits". The schema states the `all` bounds; the folded ones
+ * depend on the account's own detail, and the byte bounds are UTF-8.
  */
 export const QUICK_LOOK_LIMITS = {
   foldedRows: 24,
@@ -83,290 +75,63 @@ function boundsOf(detail: QuickLookDetail): {
       };
 }
 
-const DETAILS = ["folded", "all"] as const satisfies readonly QuickLookDetail[];
-
-const AXIS_KINDS = [
-  "rowGroup", "column", "page", "pagePosition",
-] as const satisfies readonly QuickLookAxisKind[];
-
-const LEAF_KINDS = ["page"] as const satisfies readonly QuickLookLeafKind[];
-
-const RECORD_WORDS = ["rows", "values"] as const satisfies readonly QuickLookRecordWord[];
-
-const FLAGS = ["dictionary"] as const satisfies readonly QuickLookFlag[];
-
-const RIBBON_HEAD_KINDS = [
-  "footer", "columnIndex", "offsetIndex", "bloomFilters",
-] as const satisfies readonly QuickLookRibbonHead["kind"][];
-
-const SUBJECT_KINDS = [
-  "target",
-  "parquetRowGroup",
-  "parquetColumnChunk",
-] as const satisfies readonly QuickLookSubject["kind"][];
-
-const IDENTITY_KINDS = [
-  "parquetRowGroup", "parquetColumnChunk", "parquetPage", "parquetColumn",
-] as const satisfies readonly QuickLookIdentity["kind"][];
-
 const utf8 = new TextEncoder();
 
-function object(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`Quick Look ${label} must be an object`);
-  }
-  return value as Record<string, unknown>;
+function fail(message: string): never {
+  throw new Error(`Quick Look ${message}`);
 }
 
-function list(value: unknown, label: string): unknown[] {
-  if (!Array.isArray(value)) throw new Error(`Quick Look ${label} must be an array`);
-  return value;
-}
-
-function bounded(values: unknown[], limit: number, label: string): unknown[] {
-  if (values.length > limit) {
-    throw new Error(
-      `Quick Look ${label} carries ${values.length} items beyond its ${limit} limit`,
-    );
-  }
-  return values;
-}
-
-function string(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`Quick Look ${label} must be a non-empty string`);
-  }
-  return value;
+function bounded(values: readonly unknown[], limit: number, label: string): void {
+  if (values.length > limit) fail(`${label} carries ${values.length} items beyond its ${limit} limit`);
 }
 
 /** Verbatim evidence, bounded in the unit the contract states. */
-function evidenceText(value: unknown, limitBytes: number, label: string): string {
-  const text = string(value, label);
-  if (utf8.encode(text).length > limitBytes) {
-    throw new Error(`Quick Look ${label} exceeds ${limitBytes} UTF-8 bytes`);
-  }
-  return text;
-}
-
-function boolean(value: unknown, label: string): boolean {
-  if (typeof value !== "boolean") throw new Error(`Quick Look ${label} must be boolean`);
-  return value;
-}
-
-function unsignedInteger(value: unknown, label: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Quick Look ${label} must be a non-negative safe integer`);
-  }
-  return value as number;
-}
-
-function nullableUnsignedInteger(value: unknown, label: string): number | null {
-  return value === null || value === undefined ? null : unsignedInteger(value, label);
-}
-
-function enumValue<T extends string>(
-  value: unknown,
-  values: readonly T[],
-  label: string,
-): T {
-  if (typeof value !== "string" || !values.includes(value as T)) {
-    throw new Error(`Quick Look ${label} is unsupported`);
-  }
-  return value as T;
-}
-
-export function normalizeQuickLookSubject(value: unknown): QuickLookSubject {
-  const raw = object(value, "subject");
-  const kind = enumValue(raw.kind, SUBJECT_KINDS, "subject kind");
-  switch (kind) {
-    case "target":
-      // Absent stays absent: a target that carried `rowFilter: undefined`
-      // would key differently from one that carried no field at all, and the
-      // key is what the Session's map and the Tab's remembered ask are held
-      // under.
-      return raw.rowFilter === undefined || raw.rowFilter === null
-        ? { kind }
-        : { kind, rowFilter: rowFilterText(raw.rowFilter) };
-    case "parquetRowGroup":
-      return { kind, rowGroup: unsignedInteger(raw.rowGroup, "subject Row Group") };
-    case "parquetColumnChunk":
-      return {
-        kind,
-        rowGroup: unsignedInteger(raw.rowGroup, "subject Row Group"),
-        column: unsignedInteger(raw.column, "subject column"),
-      };
-  }
+function evidenceText(text: string, limitBytes: number, label: string): void {
+  if (utf8.encode(text).length > limitBytes) fail(`${label} exceeds ${limitBytes} UTF-8 bytes`);
 }
 
 /**
- * One row filter as a subject may carry it: non-empty once trimmed, and inside
- * the bound the native contract publishes.
+ * One row filter as a subject may carry it: inside the bound the native
+ * contract publishes, and non-empty once trimmed.
  *
  * The trim decides identity — `east` and `east ` are one subject — so a filter
  * that is empty after it is not a narrower subject at all, and admitting one
  * would draw the whole target under a filtered subject's key.
  */
-function rowFilterText(value: unknown): string {
-  const text = string(value, "subject row filter");
-  if (utf8.encode(text).length > QUICK_LOOK_LIMITS.rowFilterBytes) {
-    throw new Error(
-      `Quick Look subject row filter exceeds ${QUICK_LOOK_LIMITS.rowFilterBytes} UTF-8 bytes`,
-    );
-  }
-  if (text.trim().length === 0) {
-    throw new Error("Quick Look subject row filter is empty, which is not a narrower subject");
-  }
-  return text;
+function checkRowFilterText(text: string): void {
+  evidenceText(text, QUICK_LOOK_LIMITS.rowFilterBytes, "subject row filter");
+  if (text.trim().length === 0) fail("subject row filter is empty, which is not a narrower subject");
 }
 
-function normalizeLoad(value: unknown, label: string): QuickLookLoad {
-  const raw = object(value, `${label} load`);
-  return {
-    bytes: unsignedInteger(raw.bytes, `${label} bytes`),
-    records: nullableUnsignedInteger(raw.records, `${label} records`),
-    deleteRecords: nullableUnsignedInteger(raw.deleteRecords, `${label} delete records`),
-    leaves: unsignedInteger(raw.leaves, `${label} leaves`),
-  };
+function checkSubject(subject: QuickLookSubject): void {
+  if (subject.kind === "target" && subject.rowFilter !== undefined) checkRowFilterText(subject.rowFilter);
 }
 
-function normalizeIdentity(value: unknown): QuickLookIdentity | null {
-  if (value === null || value === undefined) return null;
-  const raw = object(value, "identity");
-  const kind = enumValue(raw.kind, IDENTITY_KINDS, "identity kind");
-  switch (kind) {
-    case "parquetRowGroup":
-      return { kind, rowGroup: unsignedInteger(raw.rowGroup, "identity Row Group") };
-    case "parquetColumnChunk":
-      return {
-        kind,
-        rowGroup: unsignedInteger(raw.rowGroup, "identity Row Group"),
-        column: unsignedInteger(raw.column, "identity column"),
-      };
-    case "parquetPage":
-      return {
-        kind,
-        rowGroup: unsignedInteger(raw.rowGroup, "identity Row Group"),
-        column: unsignedInteger(raw.column, "identity column"),
-        page: unsignedInteger(raw.page, "identity Page"),
-      };
-    // A leaf column's Schema field id is verbatim evidence — the column's own
-    // dotted path — so it is bounded in the unit a label is bounded in rather
-    // than left to whatever a deeply nested schema writes.
-    case "parquetColumn":
-      return {
-        kind,
-        column: unsignedInteger(raw.column, "identity column"),
-        fieldId: evidenceText(
-          raw.fieldId,
-          QUICK_LOOK_LIMITS.labelBytes,
-          "identity Schema field id",
-        ),
-      };
+function checkIdentity(identity: QuickLookIdentity | null): void {
+  // A leaf column's Schema field id is verbatim evidence — the column's own
+  // dotted path — so it is bounded in the unit a label is bounded in.
+  if (identity?.kind === "parquetColumn") {
+    evidenceText(identity.fieldId, QUICK_LOOK_LIMITS.labelBytes, "identity Schema field id");
   }
 }
 
-function normalizeHead(
-  value: unknown,
-  axis: string,
-  detail: QuickLookDetail,
-): QuickLookHead {
-  const raw = object(value, `${axis} head`);
-  const folded = nullableUnsignedInteger(raw.folded, `${axis} folded count`);
-  if (folded !== null && folded < 1) {
-    throw new Error(`Quick Look ${axis} range stands for no heads`);
-  }
+function checkHead(head: QuickLookHead, axis: string, detail: QuickLookDetail): void {
   // The owner's rule (ADR-0087, Phase 7): once the reader has asked for all,
   // nothing may be elided any more. A fold on an `all` account is exactly the
   // mixed state the rule forbids, and it would draw as a head the reader has
   // no way past.
-  if (folded !== null && detail === "all") {
-    throw new Error(`Quick Look ${axis} axis folds a head on an account that elides nothing`);
+  if (head.folded !== null && detail === "all") {
+    fail(`${axis} axis folds a head on an account that elides nothing`);
   }
-  const identity = normalizeIdentity(raw.identity);
   // A range stands for several heads, so it cannot carry one head's identity.
   // Publishing the first member's would make a fold silently openable as if it
   // were the thing it summarises.
-  if (folded !== null && identity !== null) {
-    throw new Error(`Quick Look ${axis} range carries a single head's identity`);
+  if (head.folded !== null && head.identity !== null) {
+    fail(`${axis} range carries a single head's identity`);
   }
-  return {
-    key: string(raw.key, `${axis} head key`),
-    label: evidenceText(raw.label, QUICK_LOOK_LIMITS.labelBytes, `${axis} head label`),
-    short: evidenceText(raw.short, QUICK_LOOK_LIMITS.labelBytes, `${axis} head short label`),
-    load: normalizeLoad(raw.load, `${axis} head`),
-    identity,
-    folded,
-  };
-}
-
-function normalizeCell(value: unknown, rows: number, columns: number): QuickLookCell {
-  const raw = object(value, "cell");
-  const row = unsignedInteger(raw.row, "cell row");
-  const column = unsignedInteger(raw.column, "cell column");
-  if (row >= rows || column >= columns) {
-    throw new Error("Quick Look cell addresses an axis position this account does not carry");
-  }
-  const load = normalizeLoad(raw.load, "cell");
-  const identity = normalizeIdentity(raw.identity);
-  // The shape, not one format's reading of it: a nested count is a population
-  // counted in one of the account's own axis words, beneath one cell that is
-  // one node. It can never exceed the leaves that cell holds, it is zero
-  // exactly when the cell holds nothing, and a cell that opens nothing stands
-  // for more than one node — which is the case the contract has no count for.
-  let nestedCount: QuickLookCell["nestedCount"];
-  if (raw.nestedCount !== undefined) {
-    const nested = object(raw.nestedCount, "cell nested count");
-    const kind = enumValue(nested.kind, AXIS_KINDS, "cell nested axis kind");
-    const count = unsignedInteger(nested.count, "cell nested count");
-    if (identity === null || count > load.leaves || (count === 0) !== (load.leaves === 0)) {
-      throw new Error("Quick Look nested count disagrees with the exact cell it counts");
-    }
-    nestedCount = { kind, count };
-  }
-  return {
-    row,
-    column,
-    load,
-    identity,
-    flags: list(raw.flags, "cell flags").map((flag) => enumValue(flag, FLAGS, "cell flag")),
-    ...(nestedCount ? { nestedCount } : {}),
-  };
-}
-
-function normalizeRibbonMember(value: unknown): QuickLookRibbonMember {
-  const raw = object(value, "ribbon member");
-  const folded = nullableUnsignedInteger(raw.folded, "ribbon member folded count");
-  if (folded !== null && folded < 1) {
-    throw new Error("Quick Look ribbon range stands for no members");
-  }
-  return {
-    key: string(raw.key, "ribbon member key"),
-    label: evidenceText(raw.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon member label"),
-    lead: evidenceText(raw.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon member lead"),
-    bytes: unsignedInteger(raw.bytes, "ribbon member bytes"),
-    identity: normalizeIdentity(raw.identity),
-    folded,
-  };
-}
-
-function normalizeRibbonHead(value: unknown): QuickLookRibbonHead {
-  const raw = object(value, "ribbon head");
-  const members = bounded(
-    list(raw.members, "ribbon head members"),
-    QUICK_LOOK_LIMITS.ribbonMembers,
-    "ribbon head members",
-  );
-  return {
-    key: string(raw.key, "ribbon head key"),
-    kind: enumValue(raw.kind, RIBBON_HEAD_KINDS, "ribbon head kind"),
-    label: evidenceText(raw.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon head label"),
-    lead: raw.lead === null || raw.lead === undefined
-      ? null
-      : evidenceText(raw.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon head lead"),
-    bytes: unsignedInteger(raw.bytes, "ribbon head bytes"),
-    members: members.map(normalizeRibbonMember),
-    chain: boolean(raw.chain, "ribbon head chain"),
-  };
+  checkIdentity(head.identity);
+  evidenceText(head.label, QUICK_LOOK_LIMITS.labelBytes, `${axis} head label`);
+  evidenceText(head.short, QUICK_LOOK_LIMITS.labelBytes, `${axis} head short label`);
 }
 
 /**
@@ -407,68 +172,43 @@ function sameLoad(left: QuickLookLoad, right: QuickLookLoad): boolean {
  * what it was asked: it would colour an unfiltered picture against a scale
  * nothing on screen is a part of.
  */
-function normalizeRowFilter(
-  value: Record<string, unknown>,
-  subject: QuickLookSubject,
-  rows: readonly QuickLookHead[],
-  columns: readonly QuickLookHead[],
-  cells: readonly QuickLookCell[],
-  coverage: QuickLookCoverage,
-): { rowFilter?: QuickLookRowFilter; scale?: QuickLookScale } {
+function checkRowFilter(account: QuickLookAccount): void {
+  const { subject, rows, columns, cells, coverage } = account;
   const asked = subject.kind === "target" ? subject.rowFilter : undefined;
-  const present = value.rowFilter !== undefined && value.rowFilter !== null;
-  const scaled = value.scale !== undefined && value.scale !== null;
-  if (present !== scaled) {
-    throw new Error(
-      "Quick Look row filter and scale are one reading of a narrowed subject and travel together",
-    );
+  if ((account.rowFilter === undefined) !== (account.scale === undefined)) {
+    fail("row filter and scale are one reading of a narrowed subject and travel together");
   }
-  if (!present) return {};
-  if (asked === undefined) {
-    throw new Error("Quick Look row filter arrived on a subject that asked for no filter");
-  }
-  const raw = object(value.rowFilter, "row filter");
-  const text = rowFilterText(raw.text);
-  if (text !== asked.trim()) {
-    throw new Error("Quick Look row filter states text the subject did not ask for");
-  }
-  const of = unsignedInteger(raw.of, "row filter member total");
-  const matched = unsignedInteger(raw.matched, "row filter matched members");
-  if (matched > of) {
-    throw new Error("Quick Look row filter matched more members than the subject has");
-  }
+  if (account.rowFilter === undefined || account.scale === undefined) return;
+  if (asked === undefined) fail("row filter arrived on a subject that asked for no filter");
+  const { text, matched, of } = account.rowFilter;
+  checkRowFilterText(text);
+  if (text !== asked.trim()) fail("row filter states text the subject did not ask for");
+  if (matched > of) fail("row filter matched more members than the subject has");
   // The drawn rows ARE the members that matched, one range at a time, so the
   // two readings have to agree — a picture that drew fewer than it counted
   // would be a capped account, which is the state the two-state rule forbids.
   const drawn = rows.reduce((total, row) => total + (row.folded ?? 1), 0);
   if (coverage.kind === "complete" && drawn !== matched) {
-    throw new Error("Quick Look row filter counts members the drawn rows do not stand for");
+    fail("row filter counts members the drawn rows do not stand for");
   }
   // The margins rule, enforced where a filter is where it is easiest to lose:
   // a head carries no reading of its own, so every margin is the null-
-  // preserving sum of the cells the account DRAWS for it. The column heads of a
-  // narrowed account are all kept, and a projection that kept their loads too
-  // would print a column total of the whole table beside a grid showing three
-  // rows of it — the footer and the margin disagreeing on one page.
-  for (const [at, head] of rows.entries()) {
+  // preserving sum of the cells the account DRAWS for it.
+  rows.forEach((head, at) => {
     if (!sameLoad(head.load, marginOf(cells.filter((cell) => cell.row === at)))) {
-      throw new Error("Quick Look row head does not weigh the cells this account draws for it");
+      fail("row head does not weigh the cells this account draws for it");
     }
-  }
-  for (const [at, head] of columns.entries()) {
+  });
+  columns.forEach((head, at) => {
     if (!sameLoad(head.load, marginOf(cells.filter((cell) => cell.column === at)))) {
-      throw new Error("Quick Look column head does not weigh the cells this account draws for it");
+      fail("column head does not weigh the cells this account draws for it");
     }
-  }
-  const scale = object(value.scale, "scale");
-  const load = normalizeLoad(scale.load, "scale");
-  const crossings = unsignedInteger(scale.crossings, "scale crossings");
+  });
   // The whole subject holds the drawn one: fewer crossings or a smaller load
   // than the picture in front of the reader would make every ratio on screen
   // larger than the table it claims to be a share of.
-  if (crossings < cells.length) {
-    throw new Error("Quick Look scale crosses fewer crossings than this account draws");
-  }
+  const { load, crossings } = account.scale;
+  if (crossings < cells.length) fail("scale crosses fewer crossings than this account draws");
   const drawnLoad = marginOf(cells);
   const holds = (whole: number | null, part: number | null): boolean =>
     whole === null || part === null || whole >= part;
@@ -478,105 +218,59 @@ function normalizeRowFilter(
     || !holds(load.records, drawnLoad.records)
     || !holds(load.deleteRecords, drawnLoad.deleteRecords)
   ) {
-    throw new Error("Quick Look scale weighs less than the rows this account draws");
-  }
-  return { rowFilter: { text, matched, of }, scale: { load, crossings } };
-}
-
-function normalizeCoverage(value: unknown): QuickLookCoverage {
-  const raw = object(value, "coverage");
-  const kind = enumValue(
-    raw.kind,
-    ["complete", "notApplicable", "notRetained", "unavailable"] as const,
-    "coverage kind",
-  );
-  switch (kind) {
-    case "complete":
-      return { kind, leaves: unsignedInteger(raw.leaves, "coverage leaves") };
-    case "notApplicable":
-      return { kind, reason: string(raw.reason, "coverage reason") };
-    case "notRetained":
-      return {
-        kind,
-        axis: string(raw.axis, "coverage axis"),
-        attempted: unsignedInteger(raw.attempted, "coverage attempted"),
-        limit: unsignedInteger(raw.limit, "coverage limit"),
-      };
-    case "unavailable":
-      return { kind, reason: string(raw.reason, "coverage reason") };
+    fail("scale weighs less than the rows this account draws");
   }
 }
 
-export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
-  const value = object(raw, "account");
-  const subject = normalizeQuickLookSubject(value.subject);
+function checkAccount(account: QuickLookAccount): void {
+  checkSubject(account.subject);
   // The account's own state of detail decides which bounds hold it: the folded
   // form is 24 × 48 by construction, the un-elided one is the largest picture a
-  // card will draw. Validating against one set for both would either admit a
-  // folded account nobody can draw or refuse an `all` account that is exactly
-  // what the reader asked for.
-  const detail = enumValue(value.detail, DETAILS, "detail");
-  const bounds = boundsOf(detail);
-  const rows = bounded(
-    list(value.rows, "row axis"),
-    bounds.rows,
-    "row axis",
-  ).map((head) => normalizeHead(head, "row", detail));
-  const columns = bounded(
-    list(value.columns, "column axis"),
-    bounds.columns,
-    "column axis",
-  ).map((head) => normalizeHead(head, "column", detail));
-  const cells = bounded(
-    list(value.cells, "cells"),
-    bounds.cells,
-    "cells",
-  ).map((cell) => normalizeCell(cell, rows.length, columns.length));
-  // A count beneath a crossing either of whose heads is a range would be a
-  // reading the fold invented: the cell stands for several members, and a
-  // distinct population is neither summed nor inherited from one of them.
-  for (const cell of cells) {
-    if (cell.nestedCount
-      && (rows[cell.row].folded !== null || columns[cell.column].folded !== null)) {
-      throw new Error("Quick Look nested count cannot describe a folded crossing");
+  // card will draw.
+  const bounds = boundsOf(account.detail);
+  bounded(account.rows, bounds.rows, "row axis");
+  bounded(account.columns, bounds.columns, "column axis");
+  bounded(account.cells, bounds.cells, "cells");
+  for (const head of account.rows) checkHead(head, "row", account.detail);
+  for (const head of account.columns) checkHead(head, "column", account.detail);
+  for (const cell of account.cells) {
+    if (cell.row >= account.rows.length || cell.column >= account.columns.length) {
+      fail("cell addresses an axis position this account does not carry");
     }
+    checkIdentity(cell.identity);
   }
   // The ribbon is the target's own lineage. A layer beneath it inherits
   // nothing, so a ribbon arriving on one is a projection that lost track of
   // whose metadata it was reading.
-  const ribbon = value.ribbon === null || value.ribbon === undefined
-    ? null
-    : bounded(
-        list(value.ribbon, "ribbon"),
-        QUICK_LOOK_LIMITS.ribbonHeads,
-        "ribbon",
-      ).map(normalizeRibbonHead);
-  if (ribbon !== null && subject.kind !== "target") {
-    throw new Error("Quick Look ribbon belongs to a target, not to a layer beneath it");
+  if (account.ribbon !== null) {
+    if (account.subject.kind !== "target") fail("ribbon belongs to a target, not to a layer beneath it");
+    for (const head of account.ribbon) {
+      evidenceText(head.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon head label");
+      if (head.lead !== null) evidenceText(head.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon head lead");
+      for (const member of head.members) {
+        evidenceText(member.label, QUICK_LOOK_LIMITS.labelBytes, "ribbon member label");
+        evidenceText(member.lead, QUICK_LOOK_LIMITS.leadBytes, "ribbon member lead");
+        checkIdentity(member.identity);
+      }
+    }
   }
-  if (value.provenance !== "accountDerived") {
-    throw new Error("Quick Look account provenance must be accountDerived");
+  checkRowFilter(account);
+}
+
+/** Decode one `parquet.quick-look` account. */
+export function decodeQuickLookAccount(raw: unknown): QuickLookAccount {
+  return validateWire(raw, validateQuickLookAccount, "Quick Look account", { check: checkAccount });
+}
+
+/** The subject a Quick Look block's seed asks for, or `null` for a seed this build cannot read. */
+export function decodeQuickLookSeed(payload: unknown): QuickLookSubject | null {
+  try {
+    return validateWire(payload, validateQuickLookSeedV1, "Quick Look seed", {
+      check: (seed) => checkSubject(seed.subject),
+    }).subject;
+  } catch {
+    return null;
   }
-  const coverage = normalizeCoverage(value.coverage);
-  const narrowed = normalizeRowFilter(value, subject, rows, columns, cells, coverage);
-  return {
-    subject,
-    detail,
-    rowKind: enumValue(value.rowKind, AXIS_KINDS, "row axis kind"),
-    columnKind: enumValue(value.columnKind, AXIS_KINDS, "column axis kind"),
-    rowsNative: boolean(value.rowsNative, "row axis nativeness"),
-    columnsNative: boolean(value.columnsNative, "column axis nativeness"),
-    leafKind: enumValue(value.leafKind, LEAF_KINDS, "leaf kind"),
-    recordWord: enumValue(value.recordWord, RECORD_WORDS, "record word"),
-    rows,
-    columns,
-    cells,
-    ribbon,
-    ...narrowed,
-    coverage,
-    provenance: "accountDerived",
-    notes: list(value.notes, "notes").map((note) => string(note, "note")),
-  };
 }
 
 /**

@@ -4,8 +4,8 @@ import { useI18n } from "../../i18n";
 import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
 import { QuickLookCard } from "../../components/quicklook/QuickLookCard";
 import {
-  normalizeQuickLookAccount,
-  normalizeQuickLookSubject,
+  decodeQuickLookSeed,
+  decodeQuickLookAccount,
   quickLookKey,
 } from "../../components/quicklook/quickLookDecode";
 import type { QuickLookTranslate } from "../../components/quicklook/quickLookModel";
@@ -29,21 +29,8 @@ import type { DocumentPageDescriptor } from "../../types";
  * the document's own links do.
  */
 
-/** The payload `parquet_document.rs` publishes: the subject to draw. */
-export const QUICK_LOOK_SEED_SCHEMA = "prisena-parquet-quick-look-seed-v1";
 /** The window the Worker's listings ask for; a drilled page starts there too. */
 const WINDOW_ROWS = 100;
-
-function decodeSeed(payload: unknown): QuickLookSubject | null {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
-  const raw = payload as Readonly<Record<string, unknown>>;
-  if (raw.schemaVersion !== QUICK_LOOK_SEED_SCHEMA || Object.keys(raw).length !== 2) return null;
-  try {
-    return normalizeQuickLookSubject(raw.subject);
-  } catch {
-    return null;
-  }
-}
 
 /** 64-bit FNV-1a over UTF-8, as the Worker keys a schema field's page. */
 export function schemaFieldPageId(path: string): string {
@@ -162,8 +149,11 @@ function ParquetQuickLookBlock({ input, subject }: {
         ? { ...previous, [key]: { ...previous[key]!, ...next, loading: false } }
         : previous);
     };
-    project({ functionId: "parquet.quick-look", request: { subject: request.subject, detail: request.detail } })
-      .then((value) => settle({ data: normalizeQuickLookAccount(value), error: null }))
+    project({
+      functionId: "parquet.quick-look",
+      request: { subject: request.subject, detail: request.detail } satisfies QuickLookRequest,
+    })
+      .then((value) => settle({ data: decodeQuickLookAccount(value), error: null }))
       .catch((error: unknown) => settle({ data: null, error: errorMessage(error) }));
   }, [project]);
 
@@ -212,7 +202,7 @@ function ParquetQuickLookBlock({ input, subject }: {
 
 /** The `parquet.quick-look` block renderer. */
 export function renderParquetQuickLook(input: DocumentBlockRenderInput): ReactNode {
-  const subject = decodeSeed(input.payload);
+  const subject = decodeQuickLookSeed(input.payload);
   if (subject === null) {
     return <ParquetQuickLookUnreadable />;
   }

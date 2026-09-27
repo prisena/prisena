@@ -441,7 +441,7 @@ const DISPOSITION_LABEL: Record<EngineOptionDisposition, MessageKey> = {
  */
 function EngineOptionInventory() {
   const { t } = useI18n();
-  const [options, setOptions] = useState<EngineOption[] | null>(null);
+  const [options, setOptions] = useState<readonly EngineOption[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState("");
 

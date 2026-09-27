@@ -87,9 +87,9 @@ describe("Query Run payloads", () => {
   test("keeps the header closed and consistent with its rows", () => {
     const frame = (patch: Record<string, unknown>) => tabularFrame(queryHeader(patch), ids());
     expect(decodeQueryRunPayload(frame({}), null).table.numRows).toBe(2);
-    expect(() => decodeQueryRunPayload(frame({ extra: true }), null)).toThrow("undeclared fields");
+    expect(() => decodeQueryRunPayload(frame({ extra: true }), null)).toThrow("has the undeclared field extra");
     expect(() => decodeQueryRunPayload(frame({ schemaVersion: "prisena-query-run-result-v1" }), null))
-      .toThrow("unsupported Query schema");
+      .toThrow('must be "prisena-query-run-result-v2" at /schemaVersion');
     expect(() => decodeQueryRunPayload(frame({ columns: [{ name: "other", type: "Int32", typeFamily: "number" }] }), null))
       .toThrow("Arrow schema");
     const coverage = queryHeader().coverage as Record<string, unknown>;
@@ -100,7 +100,8 @@ describe("Query Run payloads", () => {
     expect(decodeQueryRunPayload(frame({ coverage: { ...coverage, totalRows: 9, rowLimited: true } }), null)
       .header.coverage.totalRows).toBe(9);
     expect(() => decodeQueryRunPayload(frame({ observedEngineOptions: Array.from({ length: 1_025 },
-      (_, index) => ({ key: `k${index}`, value: null, description: "" })) }), null)).toThrow("bounded list");
+      (_, index) => ({ key: `k${index}`, value: null, description: "" })) }), null))
+      .toThrow("exceeds its bound of 1024 items at /observedEngineOptions");
     expect(QUERY_RUN_RESULT_SCHEMA).toBe("prisena-query-run-result-v2");
   });
 });

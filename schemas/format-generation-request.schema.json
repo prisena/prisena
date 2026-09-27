@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "SelectedGenerationDestination": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "workspace"
+              ],
+              "type": "string"
+            },
+            "rootId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "rootId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "directoryId": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "selected"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "directoryId",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "description": "`dispatch_format_generation`: one generation into a create-only output.",
+  "properties": {
+    "destination": {
+      "$ref": "#/definitions/SelectedGenerationDestination"
+    },
+    "directoryName": {
+      "type": "string"
+    },
+    "generationId": {
+      "type": "string"
+    },
+    "operationKey": {
+      "type": "string"
+    },
+    "privatePayloadJson": {
+      "type": "string"
+    },
+    "workerGroupId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "destination",
+    "directoryName",
+    "generationId",
+    "operationKey",
+    "privatePayloadJson"
+  ],
+  "title": "FormatGenerationRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

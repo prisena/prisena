@@ -4199,6 +4199,7 @@ dependencies = [
  "reqsign-core",
  "reqwest 0.12.28",
  "rustix",
+ "schemars 0.8.22",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4364,6 +4365,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "prisena-schemas"
+version = "0.1.0"
+dependencies = [
+ "prisena-core",
+ "prisena-format-plugin-contract",
+ "prisena-model",
+ "schemars 0.8.22",
+ "serde_json",
 ]
 
 [[package]]

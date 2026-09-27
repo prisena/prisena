@@ -1,0 +1,37 @@
+import { readFile } from "node:fs/promises";
+
+/**
+ * `bun test` is a development realm, as Vite's dev server is
+ * (`vite.config.ts`): it defines `__PRISENA_BROWSER_MOCK__` true and serves
+ * the Browser Mock's recordings under `/__prisena-mock/` from
+ * `test-data/mock/`, refusing any other path below it. Production builds do
+ * neither. Preloaded by `bunfig.toml` before any test module.
+ */
+
+const ROOT = new URL("../test-data/mock/", import.meta.url);
+const PREFIX = "/__prisena-mock/";
+/** One path segment of a recording, as the recording index names it. */
+const SEGMENT = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+Object.defineProperty(globalThis, "__PRISENA_BROWSER_MOCK__", { value: true });
+
+async function serveRecording(path: string): Promise<Response> {
+  const segments = path.slice(PREFIX.length).split("/");
+  if (segments.length > 8 || !segments.every((segment) => SEGMENT.test(segment))) {
+    return new Response(null, { status: 404 });
+  }
+  try {
+    return new Response(await readFile(new URL(segments.join("/"), ROOT)));
+  } catch {
+    return new Response(null, { status: 404 });
+  }
+}
+
+const networkFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const target = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return target.startsWith(PREFIX) ? serveRecording(target) : networkFetch(input, init);
+  },
+  networkFetch,
+);

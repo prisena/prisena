@@ -1,0 +1,462 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Addressing": {
+      "enum": [
+        "pathStyle",
+        "virtualHostedStyle"
+      ],
+      "type": "string"
+    },
+    "ConnectionEndpoint": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "awsRegional"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "defaultBucketRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            },
+            "signingRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "baseUrl",
+            "defaultBucketRegion",
+            "kind",
+            "signingRegion"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialChangeRequest": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "keepCurrent"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "replace"
+              ],
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/definitions/CredentialSourceRequest"
+            }
+          },
+          "required": [
+            "kind",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialSourceRequest": {
+      "description": "A requested credential source; a static secret is entered only in the native credential sheet, never through this request.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "vaultStatic"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "anonymous"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RegionBinding": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "connectionDefault"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "One Connection or Mounted Root mutation.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "addressing": {
+          "$ref": "#/definitions/Addressing"
+        },
+        "credentialSource": {
+          "$ref": "#/definitions/CredentialSourceRequest"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "endpoint": {
+          "$ref": "#/definitions/ConnectionEndpoint"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "createConnection"
+          ],
+          "type": "string"
+        },
+        "presentationOrder": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "addressing",
+        "credentialSource",
+        "displayName",
+        "endpoint",
+        "expectedDocumentRevision",
+        "kind",
+        "presentationOrder",
+        "transport"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "updateConnectionPresentation"
+          ],
+          "type": "string"
+        },
+        "presentationOrder": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connectionId",
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "presentationOrder"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "addressing": {
+          "$ref": "#/definitions/Addressing"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "credential": {
+          "$ref": "#/definitions/CredentialChangeRequest"
+        },
+        "endpoint": {
+          "$ref": "#/definitions/ConnectionEndpoint"
+        },
+        "expectedConnectionRevision": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "replaceConnectionAccess"
+          ],
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "addressing",
+        "connectionId",
+        "credential",
+        "endpoint",
+        "expectedConnectionRevision",
+        "expectedDocumentRevision",
+        "kind",
+        "transport"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "expectedConnectionRevision": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "deleteConnection"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "expectedConnectionRevision",
+        "expectedDocumentRevision",
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "connectionId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "createMountedRoot"
+          ],
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "regionBinding": {
+          "$ref": "#/definitions/RegionBinding"
+        }
+      },
+      "required": [
+        "bucket",
+        "connectionId",
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "prefix",
+        "regionBinding"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "updateMountedRoot"
+          ],
+          "type": "string"
+        },
+        "mountId": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "regionBinding": {
+          "$ref": "#/definitions/RegionBinding"
+        }
+      },
+      "required": [
+        "bucket",
+        "displayName",
+        "expectedDocumentRevision",
+        "kind",
+        "mountId",
+        "prefix",
+        "regionBinding"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "expectedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "forgetMountedRoot"
+          ],
+          "type": "string"
+        },
+        "mountId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expectedDocumentRevision",
+        "kind",
+        "mountId"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ConnectionMutationRequest",
+  "x-prisena-direction": "input"
+}

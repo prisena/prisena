@@ -1,23 +1,27 @@
+import type { EditorWindowScreenPoint } from "./generated/wire/types";
 import type { WorkbenchProps } from "./types";
 
-/** Where the reader let go of a Tab, in screen coordinates. */
-export interface EditorWindowPointer { screenX: number; screenY: number }
 /**
- * Where inside the Tab the reader held it, and how big that Tab was, in CSS
- * pixels from its top-left corner. The drag ghost hangs from the offset, so the
- * shell can place a new window's first Tab exactly where the ghost was
- * released, and grow that window out of the released Tab (ADR-0125).
+ * The Workspace windows' native geometry and events, and the offset of a
+ * dragged Tab (ADR-0125): generated from `prisena-core`'s `host_api`. The
+ * offset is where inside the Tab the reader held it, and how big that Tab
+ * was, in CSS pixels from its top-left corner; the drag ghost hangs from it,
+ * so the shell can place a new window's first Tab exactly where the ghost was
+ * released, and grow that window out of the released Tab.
  */
-export interface EditorWindowTabOffset { x: number; y: number; width: number; height: number }
-export interface WorkspaceWindowGeometry {
-  ownerNativeLabel: string;
-  pointer: EditorWindowPointer & { primaryButtonDown: boolean };
-  windows: Array<WindowRect & { nativeLabel: string }>;
-}
-export interface WorkspaceWindowEvent {
-  kind: "focused" | "closed";
-  nativeLabel: string;
-}
+export type {
+  EditorWindowTabOffset,
+  WorkspaceWindowEvent,
+  WorkspaceWindowGeometry,
+} from "./generated/wire/types";
+import type {
+  EditorWindowTabOffset,
+  WorkspaceWindowEvent,
+  WorkspaceWindowGeometry,
+} from "./generated/wire/types";
+
+/** Where the reader let go of a Tab, in screen coordinates. */
+export type EditorWindowPointer = EditorWindowScreenPoint;
 
 /** Native Window identity and control, separate from Workspace/Tab ownership. */
 export interface WorkspaceWindowPlatform {

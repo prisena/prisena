@@ -27,15 +27,18 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
 };
-use prisena_query::{
-    ArrowBatchSummary, ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
-    PlanEvidence, ResultColumn, execute_datafusion_run_with_limits_and_cooperation,
+use prisena_model::query_result::{
+    ObservedEngineOption, QUERY_RUN_RESULT_SCHEMA_V2, QueryRequestV1, QueryRunCoverage,
+    QueryRunResultHeaderV2,
 };
-use serde::{Deserialize, Serialize};
+use prisena_query::{
+    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
+    execute_datafusion_run_with_limits_and_cooperation,
+};
 
 use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use crate::plugin_support::{current_thread_runtime, decode, query_profile_identity};
-use crate::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, body_allowance, encode_frame, encode_header};
+use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
@@ -48,14 +51,6 @@ pub(crate) struct DataFusionSettings {
     pub parquet_pushdown_filters: bool,
     /// Internal execution bound; the public settings snapshot remains unchanged.
     pub enforce_batch_size_in_joins: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ObservedEngineOption {
-    pub key: String,
-    pub value: Option<String>,
-    pub description: String,
 }
 
 pub(crate) struct DataFusionQueryOutput {
@@ -107,13 +102,6 @@ impl DataFusionSettings {
     }
 }
 
-/// The one private request every Query operation accepts.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct QueryRequest {
-    sql: String,
-}
-
 /// Why a statement never reached execution, or why execution failed.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum QueryFailure {
@@ -134,7 +122,7 @@ pub(crate) fn execute_query_job(
         .query
         .as_ref()
         .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
-    let request = decode::<QueryRequest>(&job.private_request, "query")?;
+    let request = decode::<QueryRequestV1>(&job.private_request, "query")?;
     let session_id = job
         .session_id
         .clone()
@@ -298,36 +286,6 @@ struct QueryFrameFacts<'a> {
     payload_limit_bytes: u64,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct QueryRunResultHeader<'a> {
-    schema_version: &'static str,
-    run_id: &'a str,
-    sql: &'a str,
-    target_revision: &'a str,
-    engine_version: &'static str,
-    plan_evidence: &'a PlanEvidence,
-    columns: &'a [ResultColumn],
-    batches: &'a [ArrowBatchSummary],
-    observed_engine_options: &'a [ObservedEngineOption],
-    coverage: QueryRunCoverage,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct QueryRunCoverage {
-    total_rows: u64,
-    retained_rows: u64,
-    total_batches: u64,
-    retained_batch_summaries: u64,
-    row_limit: u64,
-    cell_character_limit: u64,
-    truncated_cells: u64,
-    payload_limit_bytes: u64,
-    row_limited: bool,
-    byte_limited: bool,
-}
-
 /// One encoded Query frame and the retained counts its envelope restates.
 pub(crate) struct QueryFrame {
     pub bytes: Vec<u8>,
@@ -347,8 +305,8 @@ fn encode_query_frame(
 ) -> Result<QueryFrame, AdapterFailure> {
     let header = |output: &DataFusionQueryOutput| {
         let execution = &output.execution;
-        encode_header(&QueryRunResultHeader {
-            schema_version: QUERY_RUN_RESULT_SCHEMA,
+        encode_header(&QueryRunResultHeaderV2 {
+            schema_version: QUERY_RUN_RESULT_SCHEMA_V2,
             run_id: facts.run_id,
             sql: facts.sql,
             target_revision: facts.target_revision,
@@ -749,7 +707,7 @@ mod tests {
         .unwrap();
         assert!(frame.bytes.len() as u64 <= limit);
         let (header, schema, batches) = crate::tabular_frame::decode_frame(&frame.bytes);
-        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
+        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA_V2);
         assert_eq!(header["coverage"]["totalRows"], 5_000);
         assert_eq!(header["coverage"]["byteLimited"], true);
         let retained = batches.iter().map(RecordBatch::num_rows).sum::<usize>() as u64;

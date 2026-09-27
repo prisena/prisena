@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "The whole-plugin default's choice for one new independent operation.",
+  "properties": {
+    "functionId": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "operationKey": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "pluginId": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "workerGroupId": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "functionId",
+    "operationKey",
+    "pluginId",
+    "workerGroupId"
+  ],
+  "title": "NewPluginOperationSelection",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

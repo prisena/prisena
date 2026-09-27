@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "WorkspacePointer": {
+      "additionalProperties": false,
+      "properties": {
+        "primaryButtonDown": {
+          "type": "boolean"
+        },
+        "screenX": {
+          "format": "double",
+          "type": "number"
+        },
+        "screenY": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "primaryButtonDown",
+        "screenX",
+        "screenY"
+      ],
+      "type": "object"
+    },
+    "WorkspaceWindowRect": {
+      "additionalProperties": false,
+      "properties": {
+        "nativeLabel": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "outerHeight": {
+          "format": "double",
+          "type": "number"
+        },
+        "outerWidth": {
+          "format": "double",
+          "type": "number"
+        },
+        "screenX": {
+          "format": "double",
+          "type": "number"
+        },
+        "screenY": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nativeLabel",
+        "outerHeight",
+        "outerWidth",
+        "screenX",
+        "screenY"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "This Workspace's native presentation rectangles in logical desktop coordinates with a top-left origin.",
+  "properties": {
+    "ownerNativeLabel": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "pointer": {
+      "$ref": "#/definitions/WorkspacePointer"
+    },
+    "windows": {
+      "items": {
+        "$ref": "#/definitions/WorkspaceWindowRect"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ownerNativeLabel",
+    "pointer",
+    "windows"
+  ],
+  "title": "WorkspaceWindowGeometry",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

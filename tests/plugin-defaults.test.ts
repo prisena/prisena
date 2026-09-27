@@ -4,7 +4,7 @@ import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilityStore } from "..
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
-import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, createFakeHost, functionClass, generationResultEnvelope, parquetOpenResult } from "./nativeHostFake";
 
 const full = BUNDLED_PLUGINS[0]!;
 // An Open-only second plugin under a synthetic identity no manifest declares.
@@ -70,7 +70,7 @@ describe("whole-plugin defaults", () => {
         // The picker is already using A; changing the default cannot capture it.
         chosen = openOnly;
         store.setDefaultPlugins({ parquet: "parquet-second" });
-        return { kind: "accepted", formatId: "parquet", displayName: "fixture.parquet" };
+        return acceptedLocalSource("parquet", "fixture.parquet");
       }, job: () => ({ privatePayload: parquetOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => store.getSnapshot().capabilities, transport: host.transport, wait: async () => {} });
@@ -107,11 +107,11 @@ describe("whole-plugin defaults", () => {
       },
       job: () => ({
         privatePayload: { schemaVersion: "prisena-parquet-generation-result-v1" },
-        generationResult: {
+        generationResult: generationResultEnvelope({
           directoryName: "tiny", totalRows: 5, totalBytes: 1024,
           outputs: [{ table: "region", format: "parquet", targetKind: "parquetFile", rowCount: 5,
             byteCount: 1024, relativeOpenPath: "parquet/region.parquet" }],
-        },
+        }),
       }),
     });
     const api = createNativeInspectorApi({ capabilities: () => store.getSnapshot().capabilities,

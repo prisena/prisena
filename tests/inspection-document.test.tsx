@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { inspectorApi } from "../src/api";
 import { replayDocumentRows } from "../src/api/browserMockDocuments";
 import {
-  BROWSER_MOCK_DOCUMENTS_SCHEMA,
   decodeRecordedDocumentIndex,
   recordedOperation,
 } from "../src/api/browserMockRecordings";
@@ -30,10 +29,7 @@ import {
   DOCUMENT_PAGE_SCHEMA,
   INSPECTION_DOCUMENT_SCHEMA,
   OPEN_DOCUMENT_SCHEMA,
-  decodeDocumentBlock,
   decodeDocumentPage,
-  decodeDocumentPageValue,
-  decodeInspectionDocument,
   decodeOpenDocument,
   decodeOutlineListing,
   resolveDocumentPage,
@@ -45,10 +41,13 @@ import { I18nProvider, interpolate, type MessageKey } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { ThemeProvider } from "../src/theme";
 import type {
+  DocumentBlock,
   DocumentOverview,
+  DocumentPage,
   DocumentRowsState,
   DocumentRowsWindow,
   DocumentSessionView,
+  InspectionDocument,
   InspectionRoute,
   InspectionSessionBinding,
   InspectorWorkspaceActions,
@@ -175,6 +174,21 @@ function decodeOpen(value: Json): DocumentOverview {
   return decodeOpenDocument(value, { targetKind: "csvFile" });
 }
 
+/** One synthetic document, decoded as the recorded Open would publish it. */
+function decodeInspectionDocument(document: JsonObject): InspectionDocument {
+  return decodeOpen({ ...clone(recordedOpen), document }).document;
+}
+
+/** One synthetic page, listed by an otherwise empty document. */
+function decodeDocumentPageValue(page: JsonObject): DocumentPage {
+  return decodeInspectionDocument(documentJson([page])).pages[0]!;
+}
+
+/** One synthetic block, on the page projection that carries it. */
+function decodeDocumentBlock(block: Json): DocumentBlock {
+  return decodeDocumentPage({ schemaVersion: DOCUMENT_PAGE_SCHEMA, page: pageJson("p", [block]) }, "p").blocks[0]!;
+}
+
 /** A synthetic document published by the same plugin, for navigation rules. */
 function syntheticOverview(document: JsonObject): DocumentOverview {
   return decodeOpenDocument({ ...clone(recordedOpen), document }, {
@@ -220,6 +234,7 @@ describe("Inspection Document decoding", () => {
       idBytes: constant("MAX_ID_BYTES"),
       labelBytes: constant("MAX_LABEL_BYTES"),
       textBytes: constant("MAX_TEXT_BYTES"),
+      timestampBytes: constant("MAX_TIMESTAMP_BYTES"),
       codeBytes: constant("MAX_CODE_BYTES"),
       requestBytes: constant("MAX_REQUEST_BYTES"),
       customPayloadBytes: constant("MAX_CUSTOM_PAYLOAD_BYTES"),
@@ -276,45 +291,46 @@ describe("Inspection Document decoding", () => {
       page: pageJson("schema", [], { load: { functionId: "csv.schema", request: {} } }),
     }, "schema")).toThrow("still deferred");
     expect(() => decodeDocumentPage({ ...clone(recordedSchemaPage), schemaVersion: "prisena-document-page-v2" }, "schema"))
-      .toThrow("unsupported schema version");
+      .toThrow('must be "prisena-document-page-v1" at /schemaVersion');
   });
 
   test("refuses an undeclared field at every level", () => {
     expect(() => decodeOpen(openWith((_document, open) => { open.extra = true; })))
       .toThrow("Open result has the undeclared field extra");
     expect(() => decodeOpen(openWith((_document, open) => { object(open.overview).rowCount = 2; })))
-      .toThrow("Open overview has the undeclared field rowCount");
+      .toThrow("has the undeclared field rowCount at /overview");
     expect(() => decodeOpen(openWith((document) => { document.theme = "dark"; })))
-      .toThrow("document has the undeclared field theme");
+      .toThrow("has the undeclared field theme at /document");
     expect(() => decodeOpen(openWith((document) => { object(array(document.pages)[0]).icon = "x"; })))
-      .toThrow("page has the undeclared field icon");
+      .toThrow("has the undeclared field icon at /document/pages/0");
     expect(() => decodeOpen(openWith((document) => {
       object(array(object(array(document.pages)[0]).blocks)[0]).collapsed = true;
-    }))).toThrow("badges block has the undeclared field collapsed");
+    }))).toThrow("has the undeclared field collapsed at /document/pages/0/blocks/0");
     expect(() => decodeOpen(openWith((document) => { object(array(document.outline)[1]).icon = "schema"; })))
-      .toThrow("outline node has the undeclared field icon");
+      .toThrow("has the undeclared field icon at /document/outline/1");
     expect(() => decodeDocumentBlock({
       type: "keyValues",
       rows: [{ label: "Size", value: { kind: "bytes", value: 1, unit: "KiB" } }],
-    })).toThrow("key-value value has the undeclared field unit");
+    })).toThrow("has the undeclared field unit at /page/blocks/0/rows/0/value");
     expect(() => decodeDocumentBlock({
       type: "rows", operation: { functionId: "csv.preview", request: {}, cache: true },
-    })).toThrow("rows operation has the undeclared field cache");
+    })).toThrow("has the undeclared field cache at /page/blocks/0/operation");
   });
 
   test("refuses unknown block types, value kinds and tones", () => {
-    expect(() => decodeDocumentBlock({ type: "chart", series: [] })).toThrow("unknown type chart");
+    expect(() => decodeDocumentBlock({ type: "chart", series: [] }))
+      .toThrow('names an unknown type "chart" at /page/blocks/0');
     expect(() => decodeDocumentBlock({ type: "keyValues", rows: [{ label: "Price", value: { kind: "currency", value: 2 } }] }))
-      .toThrow("unknown value kind");
+      .toThrow('names an unknown kind "currency" at /page/blocks/0/rows/0/value');
     expect(() => decodeDocumentBlock({ type: "badges", items: [{ label: "hot", tone: "loud" }] }))
-      .toThrow("unknown tone");
+      .toThrow("is not one of its allowed values at /page/blocks/0/items/0/tone");
     expect(() => decodeDocumentBlock({
       type: "table", columns: [{ id: "price", label: "Price", kind: "currency" }], rows: [],
-    })).toThrow("unknown value kind");
+    })).toThrow("is not one of its allowed values at /page/blocks/0/columns/0/kind");
     expect(() => decodeDocumentBlock({ type: "code", language: "Rust!", text: "fn main() {}" }))
-      .toThrow("invalid language");
+      .toThrow("does not match its pattern at /page/blocks/0/language");
     expect(() => decodeDocumentBlock({ type: "custom", kind: "Gauge Chart", payload: {} }))
-      .toThrow("invalid kind");
+      .toThrow("does not match its pattern at /page/blocks/0/kind");
   });
 
   test("counts label and text bounds in UTF-8 bytes, as the Worker does", () => {
@@ -326,43 +342,48 @@ describe("Inspection Document decoding", () => {
     // bound although the UTF-16 length is only 86.
     expect(decodeDocumentPageValue({ ...pageJson("p"), title: "€".repeat(85) }).title).toHaveLength(85);
     expect(() => decodeDocumentPageValue({ ...pageJson("p"), title: "€".repeat(86) }))
-      .toThrow("page title is not a bounded label");
-    expect(() => decodeDocumentPageValue({ ...pageJson("p"), title: "" })).toThrow("page title is not a bounded label");
+      .toThrow("page title exceeds its bound of 256 bytes");
+    expect(() => decodeDocumentPageValue({ ...pageJson("p"), title: "" }))
+      .toThrow("does not match its pattern at /document/pages/0/title");
     expect(() => decodeDocumentPageValue({ ...pageJson("p"), title: "Sche\u0007ma" }))
-      .toThrow("page title is not a bounded label");
+      .toThrow("does not match its pattern at /document/pages/0/title");
     // Text keeps line breaks; labels never do.
     expect(decodeDocumentBlock({ type: "code", language: "text", text: "a\nb\tc" })).toMatchObject({ text: "a\nb\tc" });
     expect(() => decodeDocumentPageValue({ ...pageJson("p"), title: "two\nlines" }))
-      .toThrow("page title is not a bounded label");
+      .toThrow("does not match its pattern at /document/pages/0/title");
     expect(decodeDocumentBlock({ type: "code", language: "text", text: "x".repeat(DOCUMENT_BOUNDS.codeBytes) }))
       .toMatchObject({ type: "code" });
     expect(() => decodeDocumentBlock({ type: "code", language: "text", text: "x".repeat(DOCUMENT_BOUNDS.codeBytes + 1) }))
-      .toThrow("code text is not bounded text");
+      .toThrow("must have at most 16384 characters at /page/blocks/0/text");
+    // The same bound in bytes: 5462 three-byte characters are 16386 bytes.
+    expect(() => decodeDocumentBlock({ type: "code", language: "text", text: "€".repeat(5_462) }))
+      .toThrow("code text exceeds its bound of 16384 bytes");
   });
 
   test("refuses every collection over its bound", () => {
     const pages = Array.from({ length: DOCUMENT_BOUNDS.pages + 1 }, (_, index) => pageJson(`p${index}`));
-    expect(() => decodeInspectionDocument(documentJson(pages))).toThrow("pages exceeds its bound of 256");
+    expect(() => decodeInspectionDocument(documentJson(pages))).toThrow("exceeds its bound of 256 items at /document/pages");
     const warnings = { type: "warnings", items: ["one"] };
     expect(() => decodeDocumentPageValue(pageJson("p", Array.from({ length: DOCUMENT_BOUNDS.pageBlocks + 1 }, () => warnings))))
-      .toThrow("page blocks exceeds its bound of 64");
+      .toThrow("exceeds its bound of 64 items at /document/pages/0/blocks");
     expect(() => decodeDocumentBlock({ type: "warnings", items: Array.from({ length: DOCUMENT_BOUNDS.warnings + 1 }, () => "w") }))
-      .toThrow("warnings exceeds its bound of 64");
-    expect(() => decodeDocumentBlock({ type: "warnings", items: [""] })).toThrow("warning is empty");
+      .toThrow("exceeds its bound of 64 items at /page/blocks/0/items");
+    expect(() => decodeDocumentBlock({ type: "warnings", items: [""] }))
+      .toThrow("does not match its pattern at /page/blocks/0/items/0");
     expect(() => decodeDocumentBlock({
       type: "badges", items: Array.from({ length: DOCUMENT_BOUNDS.badges + 1 }, () => ({ label: "b", tone: "info" })),
-    })).toThrow("badges exceeds its bound of 32");
+    })).toThrow("exceeds its bound of 32 items at /page/blocks/0/items");
     expect(() => decodeDocumentBlock({
       type: "keyValues",
       rows: Array.from({ length: DOCUMENT_BOUNDS.keyValueRows + 1 }, () => ({ label: "k", value: { kind: "text", value: "v" } })),
-    })).toThrow("key-value rows exceeds its bound of 256");
+    })).toThrow("exceeds its bound of 256 items at /page/blocks/0/rows");
     expect(() => decodeDocumentBlock({
       type: "table",
       columns: [{ id: "n", label: "n", kind: "number" }],
       rows: Array.from({ length: DOCUMENT_BOUNDS.tableRows + 1 }, (_, index) => [{ kind: "number", value: index }]),
-    })).toThrow("table rows exceeds its bound of 4096");
+    })).toThrow("exceeds its bound of 4096 items at /page/blocks/0/rows");
     expect(() => decodeDocumentPageValue({ ...pageJson("p"), breadcrumbs: Array.from({ length: 9 }, (_, index) => `c${index}`) }))
-      .toThrow("breadcrumbs exceeds its bound of 8");
+      .toThrow("exceeds its bound of 8 items at /document/pages/0/breadcrumbs");
     expect(() => decodeDocumentBlock({
       type: "rows", operation: { functionId: "csv.preview", request: { filter: "x".repeat(DOCUMENT_BOUNDS.requestBytes) } },
     })).toThrow("rows operation request exceeds its bound");
@@ -390,22 +411,23 @@ describe("Inspection Document decoding", () => {
     expect(() => decodeInspectionDocument(documentJson([pageJson("p")], [
       { id: "o", label: "O" }, { id: "o", label: "Again" },
     ]))).toThrow("outline repeats o");
-    expect(() => decodeInspectionDocument(documentJson([]))).toThrow("has no pages");
+    expect(() => decodeInspectionDocument(documentJson([]))).toThrow("must have at least 1 items at /document/pages");
     expect(() => decodeInspectionDocument({ ...documentJson([pageJson("p")]), schemaVersion: "prisena-inspection-document-v2" }))
-      .toThrow("unsupported schema version");
+      .toThrow('must be "prisena-inspection-document-v1" at /document/schemaVersion');
     expect(() => decodeDocumentPageValue(pageJson("p", [{ type: "warnings", items: ["w"] }], {
       load: { functionId: "csv.schema", request: {} },
     }))).toThrow("deferred page p carries blocks");
-    expect(() => decodeDocumentPageValue(pageJson("bad id"))).toThrow("page id is not a document identifier");
+    expect(() => decodeDocumentPageValue(pageJson("bad id"))).toThrow("does not match its pattern at /document/pages/0/id");
     expect(() => decodeDocumentPageValue(pageJson("p", [], { load: { functionId: "CSV.Schema", request: {} } })))
-      .toThrow("page load names an invalid Function");
+      .toThrow("does not match its pattern at /document/pages/0/load/functionId");
     const columns = [{ id: "name", label: "Name", kind: "text" }, { id: "rows", label: "Rows", kind: "number" }];
     expect(() => decodeDocumentBlock({ type: "table", columns, rows: [[{ kind: "text", value: "a" }]] }))
       .toThrow("table row 0 does not match its columns");
     expect(() => decodeDocumentBlock({
       type: "table", columns, rows: [[{ kind: "text", value: "a" }, { kind: "text", value: "2" }]],
     })).toThrow("table cell kind text does not match its column");
-    expect(() => decodeDocumentBlock({ type: "table", columns: [], rows: [] })).toThrow("table declares no columns");
+    expect(() => decodeDocumentBlock({ type: "table", columns: [], rows: [] }))
+      .toThrow("must have at least 1 items at /page/blocks/0/columns");
     expect(() => decodeDocumentBlock({ type: "table", columns: [columns[0]!, columns[0]!], rows: [] }))
       .toThrow("repeats the column name");
     expect(() => decodeDocumentBlock({
@@ -417,13 +439,16 @@ describe("Inspection Document decoding", () => {
       rows: [[{ kind: "text", value: "a" }, { kind: "absent", reason: "not counted" }]],
     })).toMatchObject({ total: 7 });
     expect(() => decodeDocumentBlock({ type: "keyValues", rows: [{ label: "Size", value: { kind: "bytes", value: -1 } }] }))
-      .toThrow("is not an exact count");
+      .toThrow("must be at least 0 at /page/blocks/0/rows/0/value/value");
     expect(() => decodeDocumentBlock({ type: "keyValues", rows: [{ label: "Size", value: { kind: "bytes", value: 1.5 } }] }))
-      .toThrow("is not an exact count");
+      .toThrow("must be integer at /page/blocks/0/rows/0/value/value");
+    expect(() => decodeDocumentBlock({
+      type: "keyValues", rows: [{ label: "Size", value: { kind: "bytes", value: DOCUMENT_BOUNDS.exactInteger + 1 } }],
+    })).toThrow("must be at most 9007199254740991 at /page/blocks/0/rows/0/value/value");
     expect(() => decodeOpen(openWith((_document, open) => { object(open.overview).fileSize = -4; })))
-      .toThrow("Open fileSize is not an exact count");
+      .toThrow("must be at least 0 at /overview/fileSize");
     expect(() => decodeOpen(openWith((_document, open) => { open.schemaVersion = "prisena-open-document-v0"; })))
-      .toThrow("unsupported schema version");
+      .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
   });
 
   test("names Functions only as <formatId>.<kebab-name>", () => {
@@ -474,15 +499,21 @@ describe("Browser Mock document replay", () => {
     expect(index.rows.map((entry) => [entry.functionId, entry.offset, entry.limit])).toEqual([["csv.preview", 0, 50]]);
     expect(index.query).toEqual({ sql: "SELECT * FROM data LIMIT 100", file: "query-run.bin" });
     const raw = object(fixtureJson("index.json"));
-    expect(decodeRecordedDocumentIndex({ ...raw, query: undefined }).query).toBeNull();
+    // A plugin without Query records `null`; the recorder always writes the field.
+    expect(decodeRecordedDocumentIndex({ ...raw, query: null }).query).toBeNull();
+    expect(() => decodeRecordedDocumentIndex({ ...raw, query: undefined })).toThrow("is missing query");
     expect(() => decodeRecordedDocumentIndex({ ...raw, query: { sql: "", file: "query-run.bin" } }))
-      .toThrow("names no statement");
+      .toThrow("does not match its pattern at /query/sql");
     expect(() => decodeRecordedDocumentIndex({ ...raw, query: { sql: "SELECT 1", file: "../x.bin" } }))
-      .toThrow("names an unsafe file");
-    expect(() => decodeRecordedDocumentIndex({ ...raw, open: "../open.json" })).toThrow("names an unsafe file");
+      .toThrow("does not match its pattern at /query/file");
+    expect(() => decodeRecordedDocumentIndex({ ...raw, open: "../open.json" }))
+      .toThrow("does not match its pattern at /open");
+    expect(() => decodeRecordedDocumentIndex({ ...raw, classes: { "csv.schema": "retainedProjection", "../x": "liveRead" } }))
+      .toThrow("does not match its pattern at /classes");
     expect(() => decodeRecordedDocumentIndex({ ...raw, schemaVersion: "prisena-browser-mock-documents-v0" }))
-      .toThrow("unsupported schema");
-    expect(raw.schemaVersion).toBe(BROWSER_MOCK_DOCUMENTS_SCHEMA);
+      .toThrow('must be "prisena-browser-mock-documents-v1" at /schemaVersion');
+    expect(() => decodeRecordedDocumentIndex({ ...raw, recordedAt: "yesterday" }))
+      .toThrow("has the undeclared field recordedAt");
   });
 
   test("finds a recording by Function and request, whatever the key order", () => {
@@ -869,7 +900,8 @@ describe("the Workbench's Document state transitions", () => {
     });
     expect(listing.nodes.map((node) => node.id)).toEqual(["a"]);
     expect(listing.more).toEqual({ functionId: "csv.schema", request: { offset: 1 } });
-    expect(() => decodeOutlineListing({ schemaVersion: DOCUMENT_PAGE_SCHEMA, nodes: [] })).toThrow("unsupported schema version");
+    expect(() => decodeOutlineListing({ schemaVersion: DOCUMENT_PAGE_SCHEMA, nodes: [] }))
+      .toThrow('must be "prisena-document-outline-v1" at /schemaVersion');
   });
 });
 

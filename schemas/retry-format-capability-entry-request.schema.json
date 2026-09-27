@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "`retry_format_capability_entry`.",
+  "properties": {
+    "entryReference": {
+      "type": "string"
+    },
+    "stateRevision": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "entryReference",
+    "stateRevision"
+  ],
+  "title": "RetryFormatCapabilityEntryRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

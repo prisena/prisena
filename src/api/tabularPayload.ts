@@ -1,8 +1,11 @@
 import { tableFromIPC, type Table } from "apache-arrow";
+import type { DocumentRowsHeaderV1, QueryRunResultHeaderV2 } from "../generated/wire/types";
+import {
+  validateDocumentRowsHeaderV1,
+  validateQueryRunResultHeaderV2,
+} from "../generated/wire/validators";
 import type {
   ArrowBatchSummary,
-  DataTypeFamily,
-  DocumentRowsAnnotation,
   DocumentRowsWindow,
   ObservedEngineOption,
   PlanEvidence,
@@ -12,7 +15,8 @@ import type {
   RunTargetBinding,
   RemoteReadSummary,
 } from "../types";
-import { normalizeStructuredPlanEvidence } from "./decode";
+import { presentPlanEvidence } from "./planEvidence";
+import { freezeWire, validateWire } from "./wire";
 
 /**
  * The one decoder of binary tabular results (ADR-0155, P4).
@@ -23,9 +27,12 @@ import { normalizeStructuredPlanEvidence } from "./decode";
  * [u32 big-endian header length][UTF-8 JSON header][Arrow IPC stream]
  * ```
  *
- * The header is a closed, bounded JSON object named by its `schemaVersion`;
- * the body is decoded once with `tableFromIPC` and kept as the immutable
- * Arrow table the grid reads. There is no per-format decoder.
+ * The header is one closed JSON object whose Rust type (`prisena-model`'s
+ * `QueryRunResultHeaderV2` or `DocumentRowsHeaderV1`) generated its validator;
+ * this module adds only what the header's schema cannot state: agreement with
+ * the Arrow body and with the request it answers. The body is decoded once
+ * with `tableFromIPC` and kept as the immutable Arrow table the grid reads.
+ * There is no per-format decoder.
  */
 
 export const QUERY_RUN_RESULT_SCHEMA = "prisena-query-run-result-v2";
@@ -35,26 +42,7 @@ export const MAX_TABULAR_PAYLOAD_BYTES = 64 * 1024 * 1024;
 /** The Worker's fixed ceiling of one frame header. */
 export const MAX_TABULAR_HEADER_BYTES = 16 * 1024 * 1024;
 
-const MAX_RESULT_COLUMNS = 4_096;
-const MAX_BATCH_SUMMARIES = 4_096;
-const MAX_OBSERVED_OPTIONS = 1_024;
-const MAX_IDENTITY_CHARS = 256;
-const MAX_TEXT_CHARS = 1024 * 1024;
-const MAX_RETAINED_ROWS = 100_000;
-const MAX_CELL_CHARACTERS = 65_536;
-/** The model's `rows` window bounds (`prisena-model` `document.rs`). */
-const MAX_DOCUMENT_ROWS_WINDOW = 100;
-const MAX_DOCUMENT_ROWS_COLUMNS = 1_024;
-const MAX_DOCUMENT_ROWS_WARNINGS = 64;
-const MAX_DOCUMENT_ROWS_ANNOTATIONS = 8;
-const MAX_DOCUMENT_ROWS_NOTES = 16;
-const ANNOTATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-
-const DATA_TYPE_FAMILIES: readonly DataTypeFamily[] = [
-  "number", "text", "temporal", "boolean", "nested", "binary", "other",
-];
-
-/** One decoded frame: its validated header and its Arrow rows. */
+/** One decoded frame: its header and its Arrow rows. */
 export interface TabularResult<Header> {
   readonly header: Header;
   readonly table: Table;
@@ -64,52 +52,6 @@ export interface TabularResult<Header> {
 
 function fail(message: string): never {
   throw new Error(`Tabular result ${message}`);
-}
-
-function record(value: unknown, subject: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) fail(`${subject} is not an object`);
-  return value as Record<string, unknown>;
-}
-
-/** Exactly `fields`, of which only `optional` may be absent. */
-function closed(value: unknown, subject: string, fields: readonly string[],
-  optional: readonly string[] = []): Record<string, unknown> {
-  const raw = record(value, subject);
-  const allowed = new Set(fields);
-  if (Object.keys(raw).some((key) => !allowed.has(key))) fail(`${subject} has undeclared fields`);
-  if (fields.some((field) => !optional.includes(field) && !(field in raw))) fail(`${subject} is incomplete`);
-  return raw;
-}
-
-function text(value: unknown, subject: string, maximum = MAX_IDENTITY_CHARS): string {
-  if (typeof value !== "string" || value.length > maximum) fail(`${subject} is not bounded text`);
-  return value;
-}
-
-function nonEmpty(value: unknown, subject: string, maximum = MAX_IDENTITY_CHARS): string {
-  const valueText = text(value, subject, maximum);
-  if (valueText.length === 0) fail(`${subject} is empty`);
-  return valueText;
-}
-
-function count(value: unknown, subject: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) fail(`${subject} is not a count`);
-  return value as number;
-}
-
-function flag(value: unknown, subject: string): boolean {
-  if (typeof value !== "boolean") fail(`${subject} is not a boolean`);
-  return value;
-}
-
-function list(value: unknown, subject: string, maximum: number): unknown[] {
-  if (!Array.isArray(value) || value.length > maximum) fail(`${subject} is not a bounded list`);
-  return value;
-}
-
-function oneOf<T extends string>(value: unknown, values: readonly T[], subject: string): T {
-  if (typeof value !== "string" || !values.includes(value as T)) fail(`${subject} is not supported`);
-  return value as T;
 }
 
 function bytesOf(payload: ArrayBuffer | Uint8Array): Uint8Array {
@@ -126,7 +68,7 @@ function bytesOf(payload: ArrayBuffer | Uint8Array): Uint8Array {
 export function decodeTabularFrame(
   payload: ArrayBuffer | Uint8Array,
   maximumBytes = MAX_TABULAR_PAYLOAD_BYTES,
-): TabularResult<Record<string, unknown>> {
+): TabularResult<unknown> {
   const bytes = bytesOf(payload);
   if (bytes.byteLength > maximumBytes) fail("exceeds its payload bound");
   if (bytes.byteLength < 4) fail("has no header length");
@@ -153,84 +95,25 @@ export function decodeTabularFrame(
   } catch {
     fail("body is not an Arrow IPC stream");
   }
-  return Object.freeze({ header: record(header, "header"), table, payloadBytes: bytes.byteLength });
+  return Object.freeze({ header, table, payloadBytes: bytes.byteLength });
 }
 
-function resultColumns(value: unknown, table: Table, maximum: number): ResultColumn[] {
-  const columns = list(value, "columns", maximum).map((candidate, index) => {
-    const column = closed(candidate, `column ${index}`, ["name", "type", "typeFamily"]);
-    return Object.freeze({
-      name: text(column.name, "column name"),
-      type: nonEmpty(column.type, "column type", 4_096),
-      typeFamily: oneOf(column.typeFamily, DATA_TYPE_FAMILIES, "column family"),
-    });
-  });
+/** The header's columns must name the Arrow schema's fields, in order. */
+function checkColumns(columns: readonly ResultColumn[], table: Table): void {
   const fields = table.schema.fields;
   if (fields.length !== columns.length || fields.some((field, index) => field.name !== columns[index]?.name)) {
     fail("columns disagree with the Arrow schema");
   }
-  return columns;
 }
 
-function batchSummaries(value: unknown): ArrowBatchSummary[] {
-  return list(value, "batches", MAX_BATCH_SUMMARIES).map((candidate, index) => {
-    const batch = closed(candidate, `batch ${index}`, [
-      "id", "partition", "sequence", "rows", "columns", "logicalBytes", "allocationBytes",
-      "nullCount", "schemaFingerprint", "layoutSignature",
-    ]);
-    return Object.freeze({
-      id: nonEmpty(batch.id, "batch id"),
-      partition: count(batch.partition, "batch partition"),
-      sequence: count(batch.sequence, "batch sequence"),
-      rows: count(batch.rows, "batch rows"),
-      columns: count(batch.columns, "batch columns"),
-      logicalBytes: count(batch.logicalBytes, "batch logical bytes"),
-      allocationBytes: count(batch.allocationBytes, "batch allocation bytes"),
-      nullCount: count(batch.nullCount, "batch null count"),
-      schemaFingerprint: nonEmpty(batch.schemaFingerprint, "batch schema fingerprint"),
-      layoutSignature: nonEmpty(batch.layoutSignature, "batch layout signature"),
-    });
-  });
-}
-
-function observedOptions(value: unknown): ObservedEngineOption[] {
-  return list(value, "observed engine options", MAX_OBSERVED_OPTIONS).map((candidate, index) => {
-    const option = closed(candidate, `engine option ${index}`, ["key", "value", "description"]);
-    return Object.freeze({
-      key: nonEmpty(option.key, "engine option key"),
-      value: option.value === null ? null : text(option.value, "engine option value", 4_096),
-      description: text(option.description, "engine option description", 4_096),
-    });
-  });
-}
-
-function queryCoverage(value: unknown, table: Table): QueryRunCoverage {
-  const raw = closed(value, "coverage", [
-    "totalRows", "retainedRows", "totalBatches", "retainedBatchSummaries", "rowLimit",
-    "cellCharacterLimit", "truncatedCells", "payloadLimitBytes", "rowLimited", "byteLimited",
-  ]);
-  const coverage: QueryRunCoverage = {
-    totalRows: count(raw.totalRows, "total rows"),
-    retainedRows: count(raw.retainedRows, "retained rows"),
-    totalBatches: count(raw.totalBatches, "total batches"),
-    retainedBatchSummaries: count(raw.retainedBatchSummaries, "retained batch summaries"),
-    rowLimit: count(raw.rowLimit, "row limit"),
-    cellCharacterLimit: count(raw.cellCharacterLimit, "cell character limit"),
-    truncatedCells: count(raw.truncatedCells, "truncated cells"),
-    payloadLimitBytes: count(raw.payloadLimitBytes, "payload limit"),
-    rowLimited: flag(raw.rowLimited, "row limited"),
-    byteLimited: flag(raw.byteLimited, "byte limited"),
-  };
+function checkQueryCoverage(coverage: QueryRunCoverage, table: Table): void {
   if (coverage.retainedRows !== table.numRows
     || coverage.retainedRows > coverage.totalRows
-    || coverage.retainedRows > Math.min(coverage.rowLimit, MAX_RETAINED_ROWS)
+    || coverage.retainedRows > coverage.rowLimit
     || coverage.retainedBatchSummaries > coverage.totalBatches
-    || coverage.cellCharacterLimit === 0 || coverage.cellCharacterLimit > MAX_CELL_CHARACTERS
-    || coverage.payloadLimitBytes === 0 || coverage.payloadLimitBytes > MAX_TABULAR_PAYLOAD_BYTES
     || (coverage.retainedRows < coverage.totalRows && !coverage.rowLimited && !coverage.byteLimited)) {
     fail("coverage is inconsistent with its rows");
   }
-  return Object.freeze(coverage);
 }
 
 export interface QueryRunHeader {
@@ -263,30 +146,31 @@ export function decodeQueryRunPayload(
   origin: PlanEvidence["origin"] = "native",
 ): TabularResult<QueryRunHeader> {
   const frame = decodeTabularFrame(payload);
-  const raw = closed(frame.header, "Query header", [
-    "schemaVersion", "runId", "sql", "targetRevision", "engineVersion", "planEvidence",
-    "columns", "batches", "observedEngineOptions", "coverage",
-  ]);
-  if (raw.schemaVersion !== QUERY_RUN_RESULT_SCHEMA) fail("names an unsupported Query schema");
-  const header: QueryRunHeader = {
-    runId: nonEmpty(raw.runId, "run id"),
-    sql: text(raw.sql, "sql", MAX_TEXT_CHARS),
-    targetRevision: nonEmpty(raw.targetRevision, "target revision"),
-    engineVersion: nonEmpty(raw.engineVersion, "engine version", 96),
-    planEvidence: { ...normalizeStructuredPlanEvidence(raw.planEvidence), origin },
-    columns: Object.freeze(resultColumns(raw.columns, frame.table, MAX_RESULT_COLUMNS)),
-    batches: Object.freeze(batchSummaries(raw.batches)),
-    observedEngineOptions: Object.freeze(observedOptions(raw.observedEngineOptions)),
-    coverage: queryCoverage(raw.coverage, frame.table),
-  };
-  if (header.batches.length !== header.coverage.retainedBatchSummaries) {
-    fail("batch summaries disagree with their coverage");
-  }
-  if (expected && (header.runId !== expected.runId || header.sql !== expected.sql
-    || header.targetRevision !== expected.targetRevision)) {
-    fail("disagrees with its accepted Run binding");
-  }
-  return Object.freeze({ header: Object.freeze(header), table: frame.table, payloadBytes: frame.payloadBytes });
+  const raw: QueryRunResultHeaderV2 = validateWire(frame.header, validateQueryRunResultHeaderV2, "Tabular result Query header", {
+    check: (header) => {
+      checkColumns(header.columns, frame.table);
+      checkQueryCoverage(header.coverage, frame.table);
+      if (header.batches.length !== header.coverage.retainedBatchSummaries) {
+        fail("batch summaries disagree with their coverage");
+      }
+      if (expected && (header.runId !== expected.runId || header.sql !== expected.sql
+        || header.targetRevision !== expected.targetRevision)) {
+        fail("disagrees with its accepted Run binding");
+      }
+    },
+  });
+  const header: QueryRunHeader = freezeWire({
+    runId: raw.runId,
+    sql: raw.sql,
+    targetRevision: raw.targetRevision,
+    engineVersion: raw.engineVersion,
+    planEvidence: presentPlanEvidence(raw.planEvidence, origin),
+    columns: raw.columns,
+    batches: raw.batches,
+    observedEngineOptions: raw.observedEngineOptions,
+    coverage: raw.coverage,
+  });
+  return Object.freeze({ header, table: frame.table, payloadBytes: frame.payloadBytes });
 }
 
 /** The Workbench's own facts of one delivered Run. */
@@ -343,61 +227,42 @@ export function decodeDocumentRowsPayload(
   origin: "native" | "browserMock" = "native",
 ): DocumentRowsWindow {
   const frame = decodeTabularFrame(payload);
-  const raw = closed(frame.header, "rows header", [
-    "schemaVersion", "offset", "limit", "total", "columns", "capturedColumns", "totalColumns",
-    "retainedRows", "byteLimited", "cellCharacterLimit", "truncatedCells", "annotations", "notes",
-    "warnings",
-  ]);
-  if (raw.schemaVersion !== DOCUMENT_ROWS_SCHEMA) fail("names an unsupported rows schema");
   const table = frame.table;
-  const offset = count(raw.offset, "rows offset");
-  const limit = count(raw.limit, "rows limit");
-  const total = raw.total === null ? null : count(raw.total, "rows total");
-  const retainedRows = count(raw.retainedRows, "retained rows");
-  const clampedOffset = total === null ? expected.offset : Math.min(expected.offset, total);
-  if (limit !== expected.limit || limit === 0 || limit > MAX_DOCUMENT_ROWS_WINDOW
-    || offset !== clampedOffset || retainedRows !== table.numRows || retainedRows > limit
-    || (total !== null && offset + retainedRows > total)) {
-    fail("does not match its rows window");
-  }
-  const columns = resultColumns(raw.columns, table, MAX_DOCUMENT_ROWS_COLUMNS);
-  const capturedColumns = count(raw.capturedColumns, "captured columns");
-  const totalColumns = count(raw.totalColumns, "total columns");
-  if (capturedColumns !== columns.length || capturedColumns > totalColumns) {
-    fail("returned inconsistent column counts");
-  }
-  const cellCharacterLimit = count(raw.cellCharacterLimit, "cell character limit");
-  if (cellCharacterLimit === 0 || cellCharacterLimit > MAX_CELL_CHARACTERS) fail("returned an invalid cell bound");
-  const ids = new Set<string>();
-  const annotations = list(raw.annotations, "annotations", MAX_DOCUMENT_ROWS_ANNOTATIONS)
-    .map((value): DocumentRowsAnnotation => {
-      const annotation = closed(value, "annotation", ["id", "label", "values"]);
-      const id = nonEmpty(annotation.id, "annotation id", 128);
-      if (!ANNOTATION_ID.test(id) || ids.has(id)) fail("repeats or misnames an annotation");
-      ids.add(id);
-      const values = list(annotation.values, "annotation values", MAX_DOCUMENT_ROWS_WINDOW)
-        .map((entry) => entry === null ? null : count(entry, "annotation value"));
-      if (values.length !== retainedRows) fail("annotation does not match its rows");
-      return Object.freeze({
-        id, label: nonEmpty(annotation.label, "annotation label"), values: Object.freeze(values),
-      });
-    });
+  const raw: DocumentRowsHeaderV1 = validateWire(frame.header, validateDocumentRowsHeaderV1, "Tabular result rows header", {
+    check: (header) => {
+      const clampedOffset = header.total === null ? expected.offset : Math.min(expected.offset, header.total);
+      if (header.limit !== expected.limit || header.offset !== clampedOffset
+        || header.retainedRows !== table.numRows || header.retainedRows > header.limit
+        || (header.total !== null && header.offset + header.retainedRows > header.total)) {
+        fail("does not match its rows window");
+      }
+      checkColumns(header.columns, table);
+      if (header.capturedColumns !== header.columns.length || header.capturedColumns > header.totalColumns) {
+        fail("returned inconsistent column counts");
+      }
+      const ids = new Set<string>();
+      for (const annotation of header.annotations) {
+        if (ids.has(annotation.id)) fail("repeats or misnames an annotation");
+        ids.add(annotation.id);
+        if (annotation.values.length !== header.retainedRows) fail("annotation does not match its rows");
+      }
+    },
+  });
+  // The header's evidence is frozen; the Arrow table is immutable by use.
   return Object.freeze({
     evidenceOrigin: origin,
-    offset,
-    limit,
-    total,
-    columns: Object.freeze(columns),
+    offset: raw.offset,
+    limit: raw.limit,
+    total: raw.total,
+    columns: freezeWire(raw.columns),
     table,
-    capturedColumns,
-    totalColumns,
-    byteLimited: flag(raw.byteLimited, "byte limited"),
-    cellCharacterLimit,
-    truncatedCells: count(raw.truncatedCells, "truncated cells"),
-    annotations: Object.freeze(annotations),
-    notes: Object.freeze(list(raw.notes, "notes", MAX_DOCUMENT_ROWS_NOTES)
-      .map((note) => nonEmpty(note, "note", 4_096))),
-    warnings: Object.freeze(list(raw.warnings, "warnings", MAX_DOCUMENT_ROWS_WARNINGS)
-      .map((warning) => nonEmpty(warning, "warning", 4_096))),
+    capturedColumns: raw.capturedColumns,
+    totalColumns: raw.totalColumns,
+    byteLimited: raw.byteLimited,
+    cellCharacterLimit: raw.cellCharacterLimit,
+    truncatedCells: raw.truncatedCells,
+    annotations: freezeWire(raw.annotations),
+    notes: freezeWire(raw.notes),
+    warnings: freezeWire(raw.warnings),
   });
 }

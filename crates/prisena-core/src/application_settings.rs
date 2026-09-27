@@ -15,6 +15,7 @@ use crate::application_preferences::{
     WorkerJobSetting, WorkerJobsSection,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -744,30 +745,34 @@ pub struct ConnectionRecord {
     pub credential_binding: CredentialBinding,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConnectionEndpoint {
     AwsRegional {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         region: String,
     },
     Custom {
         #[serde(rename = "baseUrl")]
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         base_url: String,
         #[serde(rename = "signingRegion")]
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         signing_region: String,
         #[serde(rename = "defaultBucketRegion")]
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         default_bucket_region: String,
     },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Addressing {
     PathStyle,
     VirtualHostedStyle,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum TransportSecurity {
     HttpsSystemTrust,
@@ -781,7 +786,7 @@ pub struct CredentialBinding {
     pub source: CredentialSource,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum CredentialSource {
     VaultStatic {},
@@ -799,10 +804,13 @@ pub struct MountedRootRecord {
     pub region_binding: RegionBinding,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum RegionBinding {
-    Fixed { region: String },
+    Fixed {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
+        region: String,
+    },
     ConnectionDefault,
 }
 

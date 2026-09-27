@@ -15,7 +15,9 @@
 use prisena_format_worker_runtime::AdapterFailure;
 use serde::Serialize;
 
-pub(crate) const QUERY_RUN_RESULT_SCHEMA: &str = "prisena-query-run-result-v2";
+#[cfg(test)]
+pub(crate) const QUERY_RUN_RESULT_SCHEMA: &str =
+    prisena_model::query_result::QUERY_RUN_RESULT_SCHEMA_V2;
 
 /// Fixed ceiling of one frame header, independent of the Job allowance.
 pub(crate) const MAX_FRAME_HEADER_BYTES: usize = 16 * 1024 * 1024;

@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "SessionPresentationState": {
+      "enum": [
+        "live",
+        "lost"
+      ],
+      "type": "string"
+    },
+    "WorkerPresentationBinding": {
+      "additionalProperties": false,
+      "description": "Safe presentation correlation for one exact admitted Worker epoch.\n\nThese references can be shown to the renderer, but they are not routing authority. Native dispatch still resolves a Window-owned Host Session Handle and its private Worker Session identity.",
+      "properties": {
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entryReference",
+        "epochReference",
+        "workerGroupId"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The reply of `read_session_presentation`.",
+  "properties": {
+    "fileReferences": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "latestRunId": {
+      "type": "string"
+    },
+    "runReferences": {
+      "format": "uint32",
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sourceReference": {
+      "type": "string"
+    },
+    "sqlDraft": {
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/definitions/SessionPresentationState"
+    },
+    "validatedRouteIntentJson": {
+      "type": "string"
+    },
+    "worker": {
+      "$ref": "#/definitions/WorkerPresentationBinding"
+    }
+  },
+  "required": [
+    "fileReferences",
+    "runReferences",
+    "sourceReference",
+    "sqlDraft",
+    "state",
+    "worker"
+  ],
+  "title": "SessionPresentationResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

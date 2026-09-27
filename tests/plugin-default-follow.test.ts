@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_SETTINGS_VIEW, type ApplicationSettingsView, type LocalPluginDefaultView } from "../src/applicationSettings";
+import { DEFAULT_SETTINGS_VIEW, type ApplicationSettingsView, type LocalPluginDefaults } from "../src/applicationSettings";
 import { followPluginDefaults } from "../src/formats/frontend/pluginDefaults";
 import type { FormatCapabilityStore } from "../src/formats/frontend/store";
 
@@ -31,7 +31,7 @@ describe("plugin default following in a second process", () => {
   test("an older fallback cannot replace a newer committed settings event", async () => {
     const { values, store } = recorder();
     const listener: { onChanged?: (view: ApplicationSettingsView) => void } = {};
-    let resolveLocal!: (value: LocalPluginDefaultView) => void;
+    let resolveLocal!: (value: LocalPluginDefaults) => void;
     const stop = followPluginDefaults(store, {
       connect: async (handler) => { listener.onChanged = handler; return () => {}; },
       readSettings: async () => { throw new Error("Connection registry is unavailable"); },

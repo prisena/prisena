@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "LocalPickKind": {
+      "description": "What the native picker shows.",
+      "enum": [
+        "file",
+        "directory"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "`pick_local_open_source`: one native picker, recognition and acceptance.",
+  "properties": {
+    "kind": {
+      "$ref": "#/definitions/LocalPickKind"
+    },
+    "openRequestId": {
+      "type": "string"
+    },
+    "operationKeys": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The chosen Open operation of each named format, by format.",
+      "type": "object"
+    },
+    "presentingWindow": {
+      "description": "The native label of the window that asked, when it is an Editor Window.",
+      "type": "string"
+    },
+    "workerGroupIds": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "The Worker group of each named format's chosen Open, by format.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "kind",
+    "openRequestId",
+    "operationKeys",
+    "workerGroupIds"
+  ],
+  "title": "LocalOpenSourceRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

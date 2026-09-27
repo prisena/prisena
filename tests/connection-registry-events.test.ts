@@ -6,7 +6,7 @@ import {
 } from "../src/connectionRegistryEvents";
 
 describe("Connection registry event adapter", () => {
-  test("admits only a safe document revision and disconnects exactly once", async () => {
+  test("admits only a closed, safe document revision and disconnects exactly once", async () => {
     // Held in an object: a `let` written only inside `listen` still reads as
     // its initializer to control-flow analysis, which made every `emitter.send?.(…)`
     // below a call on `never`.
@@ -23,7 +23,9 @@ describe("Connection registry event adapter", () => {
       listen,
     );
 
-    emitter.send?.({ documentRevision: 7, connectionId: "must-not-be-forwarded" });
+    emitter.send?.({ documentRevision: 7 });
+    // The event is closed: a field Rust never sends refuses the whole payload.
+    emitter.send?.({ documentRevision: 9, connectionId: "must-not-be-forwarded" });
     emitter.send?.({ documentRevision: -1 });
     emitter.send?.({ documentRevision: "8" });
     emitter.send?.(null);

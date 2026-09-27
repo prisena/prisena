@@ -81,8 +81,9 @@ describe("format capability directory decoder", () => {
     expect(directory.workers.map((worker) => worker.entryReference)).toEqual([ENTRY, "worker-entry-second"]);
     expect(directory.workers.map((worker) => worker.pluginId)).toEqual(["parquet", "parquet-second"]);
     expect(directory.workers[0]?.epochReference).toBe(EPOCH);
-    expect(directory.workers[1]?.epochReference).toBeNull();
-    expect(directory.workers[1]?.verifiedWorkerGroupId).toBeNull();
+    // Absent on the wire, absent in the decoded entry.
+    expect(directory.workers[1]?.epochReference).toBeUndefined();
+    expect(directory.workers[1]?.verifiedWorkerGroupId).toBeUndefined();
     expect(directory.implementations[0]?.operationKey).toBe("parquet.query.v1");
     expect(Object.isFrozen(directory)).toBe(true);
     expect(Object.isFrozen(directory.workers)).toBe(true);
@@ -136,6 +137,13 @@ describe("format capability directory decoder", () => {
         operationContract: { ...(implementationWire().operationContract as WireRecord), protobufDescriptorSha256: "short" },
       })],
     }))).toBe("invalidIdentity");
+    // 96 characters, but 192 UTF-8 bytes.
+    expect(decodeError(directoryWire({
+      implementations: [implementationWire({
+        operationContract: { ...(implementationWire().operationContract as WireRecord), operationContractVersion: "é".repeat(96) },
+      })],
+    }))).toBe("invalidIdentity");
+    expect(decodeError(directoryWire({}, [workerWire({ displayName: "é".repeat(49) })]))).toBe("invalidIdentifier");
   });
 
   test("accepts camelCase format prefixes in Function identifiers and operation keys", () => {

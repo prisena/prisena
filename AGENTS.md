@@ -140,8 +140,18 @@ module map, containment/revision rules and UI lifetime invariants.
 ## Frontend conventions
 
 - Keep TypeScript strict and avoid `any`.
-- Keep shared frontend contracts in `src/types.ts`; keep plugin-private DTOs and state types in the producing plugin module.
-- Keep `src/mockData.ts` structurally compatible with normalized native data.
+- Every type that crosses the WebView boundary (command requests and replies,
+  event payloads, Worker private payloads) is defined in Rust and generated
+  into `src/generated/wire/`; never hand-write its TypeScript mirror or a
+  normalizer. Decode a reply with its generated validator (`src/api/wire.ts`)
+  and add only the checks a schema cannot state (UTF-8 byte bounds,
+  cross-references, cross-field coherence, request echoes) at the call site.
+  A new field or bound is a Rust change followed by `bun run wire:write`.
+- Keep frontend-only state types in `src/types.ts`, which re-exports the wire
+  types; keep plugin-private state in the producing plugin module.
+- Keep `src/mockData.ts` structurally compatible with decoded native data. The
+  Browser Mock's recordings under `test-data/mock/` are served only by the dev
+  server; never import them as build assets.
 - Use React function components and hooks. Keep orchestration in `App.tsx`, but
   keep Workspace/Split Tree/Inspection Session transitions behind the focused
   reducer module under `src/workbench/` so presentation cannot recreate
@@ -177,10 +187,11 @@ Run commands from the repository root unless the command changes directory.
 | `bun install --frozen-lockfile` | Install locked frontend dependencies |
 | `bun run dev` | Build the Worker, then `tauri dev` (native development app) |
 | `bun run dev:browser` | Vite only; Browser Mock, presentation only |
-| `bun run build` | Frontend type-check plus Vite bundle |
+| `bun run build` | Frontend type-check plus Vite bundle, then the no-recordings check of `dist/` |
 | `bun run app:build` | `tauri build` with the Worker sidecar → `Prisena.app` |
 | `bun run worker:build` | Build the Worker binary alone |
 | `bun run format-plugins:write` / `:check` | Regenerate / verify generated plugin registration from `plugin.json` |
+| `bun run wire:write` / `wire:check` | Regenerate / verify `schemas/` and `src/generated/wire/` from the Rust wire types |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion gate |
 | `bun run format-host:check` | Engine-free Host dependency gate (`cargo tree`) |
@@ -209,7 +220,7 @@ the canonical fixture.
 | TypeScript, React, i18n, theme, or CSS | `bun run build` and browser visual smoke test |
 | Rust: Parquet metadata, inspection, or Page-header code | Rust format, unit tests, and Clippy |
 | Rust: Query/DataFusion code | Rust format, unit tests, and Clippy; native Query smoke |
-| Tauri command, payload, or capability | All frontend and Rust checks plus native smoke test |
+| Tauri command, payload, or capability | All frontend and Rust checks (including `bun run wire:check`) plus native smoke test |
 | Fixture generator or tracked Parquet | Generate and smoke-query a disposable fixture; run Rust checks |
 | Generate (Parquet writer) | Rust writer and Worker unit tests, frontend/native Generator checks |
 | Dependency or lockfile | Locked build/tests; review manifest and lockfile together |
@@ -241,6 +252,15 @@ does not create a new native acceptance.
   `design/icon-system/specimens.html` come from
   `scripts/semantic-marks/compile.ts` reading `design/icon-system/`; run
   `bun run marks:write` and commit them together.
+- `schemas/*.schema.json` come from `crates/prisena-schemas` (the registry of
+  Rust root types), and `src/generated/wire/types.ts` and
+  `src/generated/wire/validators.ts` from `scripts/generate-types.ts` reading
+  them; run `bun run wire:write` after changing a Rust wire type and commit all
+  three with it (`wire:check` and the `prisena-schemas` tests fail on drift).
+- `test-data/mock/documents/` holds real Worker replies recorded by the
+  ignored `record_browser_mock_payloads` test; re-record rather than edit them.
+  They never ship: `scripts/check-dist-assets.ts` fails a build output that
+  carries one.
 - Never commit secrets or machine-specific credentials; preserve unrelated
   user changes and keep changes focused.
 

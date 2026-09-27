@@ -14,6 +14,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "vite";
 import { pluginDefineName } from "./build-selection";
+import { checkBuildOutput, recordingsUnder, type Recording } from "./check-dist-assets";
 import { PLUGIN_MANIFESTS } from "../src/formats/frontend/manifests.generated";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,7 +47,7 @@ const documentPathSources = [
   "src/components/document/DocumentRenderer.tsx",
 ];
 
-async function inspectProfile(profile: Profile, outputRoot: string): Promise<void> {
+async function inspectProfile(profile: Profile, outputRoot: string, recordings: readonly Recording[]): Promise<void> {
   const rendered = new Map<string, number>();
   const initial = new Set<string>();
   let checkedConfig = false;
@@ -55,6 +56,8 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
     configResolved(config) {
       assert.equal(config.define.__PRISENA_QUERY__, String(profile.query), `${profile.name}: public Query selection`);
       assert.equal(config.define.__PRISENA_GENERATE__, String(profile.generate), `${profile.name}: Generate selection`);
+      // Only Vite's dev server serves the Browser Mock's recordings.
+      assert.equal(config.define.__PRISENA_BROWSER_MOCK__, "false", `${profile.name}: Browser Mock recordings in a build`);
       const selectedPlugins = profile.plugins ?? ["parquet"];
       for (const manifest of PLUGIN_MANIFESTS) {
         assert.equal(config.define[pluginDefineName(manifest.id)], String(selectedPlugins.includes(manifest.id)),
@@ -104,6 +107,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   }
 
   assert(checkedConfig, `${profile.name}: Vite did not resolve the selected build configuration`);
+  checkBuildOutput(join(outputRoot, profile.name), recordings);
   assert(rendered.size > 0, `${profile.name}: Rollup rendered no source modules`);
   const plugins = profile.plugins ?? ["parquet"];
   for (const [source, bytes] of rendered) {
@@ -156,7 +160,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   } else {
     assert.equal(rendered.get(generatorSource) ?? 0, 0, `${profile.name}: disabled Generate fixture was rendered`);
   }
-  process.stdout.write(`${profile.name}: ${rendered.size} source modules checked; unselected plugin roots absent\n`);
+  process.stdout.write(`${profile.name}: ${rendered.size} source modules checked; unselected plugin roots and Browser Mock recordings absent\n`);
 }
 
 async function main(): Promise<void> {
@@ -191,9 +195,10 @@ async function main(): Promise<void> {
     const requestedProfile = process.env.PRISENA_FRONTEND_AUDIT_PROFILE;
     const selectedProfiles = requestedProfile ? profiles.filter(profile => profile.name === requestedProfile) : profiles;
     assert(selectedProfiles.length > 0, "Unknown frontend audit profile");
+    const recordings = recordingsUnder();
     for (const profile of selectedProfiles) {
       try {
-        await inspectProfile(profile, outputRoot);
+        await inspectProfile(profile, outputRoot, recordings);
       } catch (error) {
         failures.push(error instanceof Error ? error : new Error(String(error)));
       }

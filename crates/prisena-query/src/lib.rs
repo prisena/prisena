@@ -29,8 +29,17 @@ use datafusion::physical_plan::{
 };
 use datafusion::prelude::SessionContext;
 use futures::StreamExt;
-use serde::Serialize;
 
+pub use prisena_model::query_result::{
+    ArrowBatchSummary, NativePlanEvidence, PlanArtifact, PlanEvidence, PlanEvidenceLimits,
+    PlanPhase, ResultColumn,
+};
+use prisena_model::query_result::{
+    ArtifactAvailability, ExecutionBinding, OPERATOR_GRAPH_SCHEMA, PLAN_TEXT_MEDIA_TYPE,
+    PlanCompleteness, PlanEdgeKind, PlanMetricAggregation, PlanMetricLabel, PlanMetricMode,
+    PlanMetricScope, PlanMetricUnit, PlanNodeAttribute, PlanPhaseFamily, PlanProducer,
+    PlanProjection, PlanProjectionEdge, PlanProjectionNode, PlanProjectionSchema, RunMetric,
+};
 use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
 
 pub use retention::{
@@ -38,56 +47,14 @@ pub use retention::{
 };
 
 // These are the hard maxima admitted by ADR-0142's validated Worker Job
-// settings. Individual Jobs normally retain the smaller configured values.
-const MAX_RETAINED_ROWS: usize = 100_000;
-const MAX_BATCH_SUMMARIES: usize = 4_096;
-const MAX_CELL_CHARS: usize = 65_536;
+// settings, stated once with the result header they bound. Individual Jobs
+// normally retain the smaller configured values.
+const MAX_RETAINED_ROWS: usize = prisena_model::query_result::MAX_RETAINED_ROWS as usize;
+const MAX_BATCH_SUMMARIES: usize = prisena_model::query_result::MAX_BATCH_SUMMARIES;
+const MAX_CELL_CHARS: usize = prisena_model::query_result::MAX_CELL_CHARACTERS as usize;
 /// The contract ceiling of one private result (64 MiB); a Job's frozen
 /// `resultPayloadMib` is normally smaller.
-const MAX_RESULT_BYTES: u64 = 64 * 1024 * 1024;
-
-const MAX_PLAN_ARTIFACTS: usize = 4;
-const MAX_PLAN_RAW_BYTES: usize = 1_048_576;
-const MAX_PLAN_NODES: usize = 2_048;
-const MAX_PLAN_EDGES: usize = 4_096;
-const MAX_NODE_KIND_BYTES: usize = 256;
-const MAX_NODE_LABEL_BYTES: usize = 4_096;
-const MAX_NODE_ATTRIBUTES: usize = 16;
-const MAX_ATTRIBUTE_NAME_BYTES: usize = 128;
-const MAX_ATTRIBUTE_VALUE_BYTES: usize = 4_096;
-const MAX_NODE_METRICS: usize = 64;
-const MAX_METRIC_NAME_BYTES: usize = 256;
-const MAX_METRIC_VALUE_BYTES: usize = 512;
-const MAX_METRIC_LABELS: usize = 16;
-const MAX_METRIC_LABEL_NAME_BYTES: usize = 128;
-const MAX_METRIC_LABEL_VALUE_BYTES: usize = 512;
-const MAX_WARNINGS_PER_SCOPE: usize = 16;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResultColumn {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub data_type: String,
-    /// The family of `data_type`, classified from the Arrow type rather than
-    /// from the label, so no presentation seam has to parse the label.
-    pub type_family: DataTypeFamily,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArrowBatchSummary {
-    pub id: String,
-    pub partition: usize,
-    pub sequence: usize,
-    pub rows: usize,
-    pub columns: usize,
-    pub logical_bytes: usize,
-    pub allocation_bytes: usize,
-    pub null_count: usize,
-    pub schema_fingerprint: String,
-    pub layout_signature: String,
-}
+const MAX_RESULT_BYTES: u64 = prisena_model::query_result::MAX_RESULT_PAYLOAD_BYTES;
 
 /// One terminal execution: plan evidence, totals over every produced row and
 /// batch, and the bounded retained rows.
@@ -141,230 +108,9 @@ impl ExecutionRetentionLimits {
     }
 }
 
-/// Versioned evidence bundle for one terminal execution run.
-///
-/// These limits apply only to the plan portion of the command payload. They do
-/// not claim a byte bound for the complete `QueryResult` response.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanEvidence {
-    schema_version: u16,
-    producer: PlanProducer,
-    limits: PlanEvidenceLimits,
-    artifacts: Vec<PlanArtifact>,
-    warnings: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanProducer {
-    namespace: &'static str,
-    engine_version: &'static str,
-}
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanEvidenceLimits {
-    max_artifacts: usize,
-    max_raw_bytes: usize,
-    max_nodes: usize,
-    max_edges: usize,
-    max_node_kind_bytes: usize,
-    max_node_label_bytes: usize,
-    max_attributes_per_node: usize,
-    max_attribute_name_bytes: usize,
-    max_attribute_value_bytes: usize,
-    max_metrics_per_node: usize,
-    max_metric_name_bytes: usize,
-    max_metric_value_bytes: usize,
-    max_metric_labels: usize,
-    max_metric_label_name_bytes: usize,
-    max_metric_label_value_bytes: usize,
-    max_warnings_per_scope: usize,
-}
-
-impl PlanEvidenceLimits {
-    const PRODUCTION: Self = Self {
-        max_artifacts: MAX_PLAN_ARTIFACTS,
-        max_raw_bytes: MAX_PLAN_RAW_BYTES,
-        max_nodes: MAX_PLAN_NODES,
-        max_edges: MAX_PLAN_EDGES,
-        max_node_kind_bytes: MAX_NODE_KIND_BYTES,
-        max_node_label_bytes: MAX_NODE_LABEL_BYTES,
-        max_attributes_per_node: MAX_NODE_ATTRIBUTES,
-        max_attribute_name_bytes: MAX_ATTRIBUTE_NAME_BYTES,
-        max_attribute_value_bytes: MAX_ATTRIBUTE_VALUE_BYTES,
-        max_metrics_per_node: MAX_NODE_METRICS,
-        max_metric_name_bytes: MAX_METRIC_NAME_BYTES,
-        max_metric_value_bytes: MAX_METRIC_VALUE_BYTES,
-        max_metric_labels: MAX_METRIC_LABELS,
-        max_metric_label_name_bytes: MAX_METRIC_LABEL_NAME_BYTES,
-        max_metric_label_value_bytes: MAX_METRIC_LABEL_VALUE_BYTES,
-        max_warnings_per_scope: MAX_WARNINGS_PER_SCOPE,
-    };
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanArtifact {
-    artifact_id: String,
-    phase: PlanPhase,
-    execution_binding: ExecutionBinding,
-    availability: ArtifactAvailability,
-    raw: NativePlanEvidence,
-    projections: Vec<PlanProjection>,
-    warnings: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanPhase {
-    native_id: &'static str,
-    native_name: &'static str,
-    order: u8,
-    family: PlanFamily,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum PlanFamily {
-    Logical,
-    Physical,
-    Runtime,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum ExecutionBinding {
-    PlanOnly,
-    SameExecutionInstance,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum ArtifactAvailability {
-    Available,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NativePlanEvidence {
-    media_type: &'static str,
-    text: String,
-    authoritative: bool,
-    completeness: EvidenceCompleteness,
-    original_bytes: usize,
-    captured_bytes: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum EvidenceCompleteness {
-    Complete,
-    Truncated,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanProjection {
-    schema: ProjectionSchema,
-    derived_from: String,
-    completeness: EvidenceCompleteness,
-    roots: Vec<String>,
-    nodes: Vec<ProjectedPlanNode>,
-    edges: Vec<PlanEdge>,
-    warnings: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct ProjectionSchema {
-    name: &'static str,
-    version: u16,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProjectedPlanNode {
-    id: String,
-    native_kind: String,
-    native_label: String,
-    attributes: Vec<PlanAttribute>,
-    metrics: Vec<RunMetric>,
-}
-
-#[derive(Serialize)]
-struct PlanAttribute {
-    name: String,
-    value: String,
-}
-
-#[derive(Serialize)]
-struct PlanEdge {
-    source: String,
-    target: String,
-    kind: PlanEdgeKind,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum PlanEdgeKind {
-    Input,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RunMetric {
-    name: String,
-    value: String,
-    unit: MetricUnit,
-    mode: MetricMode,
-    scope: MetricScope,
-    aggregation: MetricAggregation,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    partition: Option<usize>,
-    labels: Vec<MetricLabel>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum MetricUnit {
-    Rows,
-    Bytes,
-    Nanoseconds,
-    Count,
-    Timestamp,
-    Ratio,
-    Native,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum MetricMode {
-    Actual,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum MetricScope {
-    Operator,
-    OperatorPartition,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum MetricAggregation {
-    EngineDefined,
-}
-
-#[derive(Serialize)]
-struct MetricLabel {
-    name: String,
-    value: String,
-}
-
 struct ProjectionBuild {
-    nodes: Vec<ProjectedPlanNode>,
-    edges: Vec<PlanEdge>,
+    nodes: Vec<PlanProjectionNode>,
+    edges: Vec<PlanProjectionEdge>,
     roots: Vec<String>,
     warnings: BTreeSet<String>,
     truncated: bool,
@@ -390,15 +136,15 @@ impl ProjectionBuild {
 
     fn finish(self, artifact_id: &str) -> PlanProjection {
         PlanProjection {
-            schema: ProjectionSchema {
-                name: "prisena.operator-graph",
+            schema: PlanProjectionSchema {
+                name: OPERATOR_GRAPH_SCHEMA,
                 version: 1,
             },
             derived_from: artifact_id.to_string(),
             completeness: if self.truncated {
-                EvidenceCompleteness::Truncated
+                PlanCompleteness::Truncated
             } else {
-                EvidenceCompleteness::Complete
+                PlanCompleteness::Complete
             },
             roots: self.roots,
             nodes: self.nodes,
@@ -485,7 +231,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
             native_id: "logical.unoptimized",
             native_name: "Unoptimized Logical Plan",
             order: 0,
-            family: PlanFamily::Logical,
+            family: PlanPhaseFamily::Logical,
         },
         &unoptimized,
         limits,
@@ -496,7 +242,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
             native_id: "logical.optimized",
             native_name: "Optimized Logical Plan",
             order: 1,
-            family: PlanFamily::Logical,
+            family: PlanPhaseFamily::Logical,
         },
         &optimized,
         limits,
@@ -507,7 +253,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
             native_id: "physical.planned",
             native_name: "Planned Physical Plan",
             order: 2,
-            family: PlanFamily::Physical,
+            family: PlanPhaseFamily::Physical,
         },
         &physical,
         false,
@@ -562,7 +308,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
             native_id: "physical.executed",
             native_name: "Executed Physical Plan",
             order: 3,
-            family: PlanFamily::Runtime,
+            family: PlanPhaseFamily::Runtime,
         },
         &physical,
         true,
@@ -702,9 +448,9 @@ fn capture_native_text(text: String, max_bytes: usize) -> (NativePlanEvidence, O
     let (text, truncated) = truncate_utf8_bytes(text, max_bytes);
     let captured_bytes = text.len();
     let completeness = if truncated {
-        EvidenceCompleteness::Truncated
+        PlanCompleteness::Truncated
     } else {
-        EvidenceCompleteness::Complete
+        PlanCompleteness::Complete
     };
     let warning = truncated.then(|| {
         format!(
@@ -713,7 +459,7 @@ fn capture_native_text(text: String, max_bytes: usize) -> (NativePlanEvidence, O
     });
     (
         NativePlanEvidence {
-            media_type: "text/plain",
+            media_type: PLAN_TEXT_MEDIA_TYPE,
             text,
             authoritative: true,
             completeness,
@@ -766,7 +512,7 @@ fn project_logical(
         );
         mark_omitted_embedded_subqueries(node, &mut build, limits);
         let attributes = logical_attributes(node, &mut build, limits);
-        build.nodes.push(ProjectedPlanNode {
+        build.nodes.push(PlanProjectionNode {
             id: id.clone(),
             native_kind,
             native_label,
@@ -857,7 +603,7 @@ fn project_physical(
         } else {
             Vec::new()
         };
-        build.nodes.push(ProjectedPlanNode {
+        build.nodes.push(PlanProjectionNode {
             id: id.clone(),
             native_kind,
             native_label,
@@ -893,7 +639,7 @@ fn push_edge(
         );
         return;
     }
-    build.edges.push(PlanEdge {
+    build.edges.push(PlanProjectionEdge {
         source: parent,
         target: node_id.to_string(),
         kind: PlanEdgeKind::Input,
@@ -904,7 +650,7 @@ fn logical_attributes(
     plan: &LogicalPlan,
     build: &mut ProjectionBuild,
     limits: PlanEvidenceLimits,
-) -> Vec<PlanAttribute> {
+) -> Vec<PlanNodeAttribute> {
     let mut attributes = Vec::new();
     push_attribute(
         &mut attributes,
@@ -934,7 +680,7 @@ fn physical_attributes(
     plan: &dyn ExecutionPlan,
     build: &mut ProjectionBuild,
     limits: PlanEvidenceLimits,
-) -> Vec<PlanAttribute> {
+) -> Vec<PlanNodeAttribute> {
     let mut attributes = Vec::new();
     push_attribute(
         &mut attributes,
@@ -974,7 +720,7 @@ fn physical_schema_text(schema: SchemaRef) -> String {
 }
 
 fn push_attribute(
-    attributes: &mut Vec<PlanAttribute>,
+    attributes: &mut Vec<PlanNodeAttribute>,
     name: &str,
     value: String,
     build: &mut ProjectionBuild,
@@ -1004,7 +750,7 @@ fn push_attribute(
         build,
         limits,
     );
-    attributes.push(PlanAttribute { name, value });
+    attributes.push(PlanNodeAttribute { name, value });
 }
 
 fn physical_metrics(
@@ -1055,7 +801,7 @@ fn physical_metrics(
                 );
                 break;
             }
-            labels.push(MetricLabel {
+            labels.push(PlanMetricLabel {
                 name: bounded_projection_text(
                     label.name().to_string(),
                     limits.max_metric_label_name_bytes,
@@ -1076,13 +822,13 @@ fn physical_metrics(
             name,
             value,
             unit,
-            mode: MetricMode::Actual,
+            mode: PlanMetricMode::Actual,
             scope: if metric.partition().is_some() {
-                MetricScope::OperatorPartition
+                PlanMetricScope::OperatorPartition
             } else {
-                MetricScope::Operator
+                PlanMetricScope::Operator
             },
-            aggregation: MetricAggregation::EngineDefined,
+            aggregation: PlanMetricAggregation::EngineDefined,
             partition: metric.partition(),
             labels,
         });
@@ -1090,29 +836,33 @@ fn physical_metrics(
     output
 }
 
-fn metric_value(value: &MetricValue) -> (String, MetricUnit) {
+fn metric_value(value: &MetricValue) -> (String, PlanMetricUnit) {
     match value {
-        MetricValue::OutputRows(count) => (count.value().to_string(), MetricUnit::Rows),
-        MetricValue::ElapsedCompute(time) => (time.value().to_string(), MetricUnit::Nanoseconds),
-        MetricValue::SpillCount(count) => (count.value().to_string(), MetricUnit::Count),
-        MetricValue::SpilledBytes(bytes) | MetricValue::OutputBytes(bytes) => {
-            (bytes.value().to_string(), MetricUnit::Bytes)
+        MetricValue::OutputRows(count) => (count.value().to_string(), PlanMetricUnit::Rows),
+        MetricValue::ElapsedCompute(time) => {
+            (time.value().to_string(), PlanMetricUnit::Nanoseconds)
         }
-        MetricValue::OutputBatches(count) => (count.value().to_string(), MetricUnit::Count),
-        MetricValue::SpilledRows(count) => (count.value().to_string(), MetricUnit::Rows),
-        MetricValue::CurrentMemoryUsage(gauge) => (gauge.value().to_string(), MetricUnit::Bytes),
-        MetricValue::Count { count, .. } => (count.value().to_string(), MetricUnit::Count),
-        MetricValue::Gauge { gauge, .. } => (gauge.value().to_string(), MetricUnit::Native),
-        MetricValue::Time { time, .. } => (time.value().to_string(), MetricUnit::Nanoseconds),
+        MetricValue::SpillCount(count) => (count.value().to_string(), PlanMetricUnit::Count),
+        MetricValue::SpilledBytes(bytes) | MetricValue::OutputBytes(bytes) => {
+            (bytes.value().to_string(), PlanMetricUnit::Bytes)
+        }
+        MetricValue::OutputBatches(count) => (count.value().to_string(), PlanMetricUnit::Count),
+        MetricValue::SpilledRows(count) => (count.value().to_string(), PlanMetricUnit::Rows),
+        MetricValue::CurrentMemoryUsage(gauge) => {
+            (gauge.value().to_string(), PlanMetricUnit::Bytes)
+        }
+        MetricValue::Count { count, .. } => (count.value().to_string(), PlanMetricUnit::Count),
+        MetricValue::Gauge { gauge, .. } => (gauge.value().to_string(), PlanMetricUnit::Native),
+        MetricValue::Time { time, .. } => (time.value().to_string(), PlanMetricUnit::Nanoseconds),
         MetricValue::StartTimestamp(timestamp) | MetricValue::EndTimestamp(timestamp) => {
-            (timestamp.to_string(), MetricUnit::Timestamp)
+            (timestamp.to_string(), PlanMetricUnit::Timestamp)
         }
         MetricValue::Ratio { ratio_metrics, .. } => (
             format!("{}/{}", ratio_metrics.part(), ratio_metrics.total()),
-            MetricUnit::Ratio,
+            PlanMetricUnit::Ratio,
         ),
         MetricValue::PruningMetrics { .. } | MetricValue::Custom { .. } => {
-            (value.to_string(), MetricUnit::Native)
+            (value.to_string(), PlanMetricUnit::Native)
         }
     }
 }
@@ -1321,7 +1071,7 @@ mod tests {
             &executed.execution_binding,
             ExecutionBinding::SameExecutionInstance
         ));
-        assert_eq!(executed.raw.completeness, EvidenceCompleteness::Complete);
+        assert_eq!(executed.raw.completeness, PlanCompleteness::Complete);
         assert!(executed.raw.text.contains("output_rows"));
         assert!(
             executed
@@ -1503,7 +1253,7 @@ mod tests {
         assert_eq!(raw.text, "aé");
         assert_eq!(raw.original_bytes, 7);
         assert_eq!(raw.captured_bytes, 3);
-        assert_eq!(raw.completeness, EvidenceCompleteness::Truncated);
+        assert_eq!(raw.completeness, PlanCompleteness::Truncated);
         assert!(warning.is_some());
     }
 
@@ -1523,7 +1273,7 @@ mod tests {
         let projection = project_logical("run-test/plan/logical.test", plan, limits);
         assert_eq!(projection.nodes.len(), 1);
         assert!(projection.nodes[0].native_label.len() <= 4);
-        assert_eq!(projection.completeness, EvidenceCompleteness::Truncated);
+        assert_eq!(projection.completeness, PlanCompleteness::Truncated);
         assert!(!projection.warnings.is_empty());
     }
 
@@ -1543,7 +1293,7 @@ mod tests {
             PlanEvidenceLimits::PRODUCTION,
         );
 
-        assert_eq!(projection.completeness, EvidenceCompleteness::Truncated);
+        assert_eq!(projection.completeness, PlanCompleteness::Truncated);
         assert!(projection.warnings.iter().any(|warning| {
             warning.contains("embedded expression subquery") && warning.contains("omitted")
         }));

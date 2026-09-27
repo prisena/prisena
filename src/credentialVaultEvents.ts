@@ -1,7 +1,9 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { normalizeCredentialVault } from "./api/decode";
+import { decodeCredentialVault } from "./api/decode";
+import { validateWire } from "./api/wire";
 import type { CredentialVaultProjection } from "./api/types";
 import type { ConnectionRegistryListen } from "./connectionRegistryEvents";
+import { validateCredentialVaultChanged } from "./generated/wire/validators";
 
 export const CREDENTIAL_VAULT_CHANGED_EVENT = "prisena://credential-vault/changed";
 
@@ -16,15 +18,17 @@ export async function connectCredentialVaultChanges(
   listenForEvent: ConnectionRegistryListen = listen,
 ): Promise<UnlistenFn> {
   return listenForEvent(CREDENTIAL_VAULT_CHANGED_EVENT, (event) => {
-    if (!event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) return;
-    const { invalidateChecks = true, ...projection } = event.payload as Record<string, unknown>;
-    if (typeof invalidateChecks !== "boolean") return;
-    let vault: CredentialVaultProjection;
+    let change: CredentialVaultChanged;
     try {
-      vault = normalizeCredentialVault(projection);
+      const { invalidateChecks, ...projection } = validateWire(
+        event.payload,
+        validateCredentialVaultChanged,
+        "Credential vault change",
+      );
+      change = { ...decodeCredentialVault(projection), invalidateChecks };
     } catch {
       return;
     }
-    onChanged({ ...vault, invalidateChecks });
+    onChanged(change);
   });
 }

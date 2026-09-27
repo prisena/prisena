@@ -3,7 +3,6 @@ import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } fr
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
 import { mockOverview } from "./documentFixtures";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "../src/api/browserOpenRequests";
-import { normalizeOpenAttempt } from "../src/api/decode";
 import { monitorOpenRequests } from "../src/workbench/openAttemptMonitor";
 import { MAX_WINDOW_PENDING_OPENS } from "../src/shared/openPolicy";
 
@@ -75,11 +74,6 @@ describe("multiple source Open requests", () => {
       publish: snapshot => { observed.push(snapshot.openRequestId); if (snapshot.openRequestId === "C") current = false; },
     });
     expect(waits).toEqual([250]); expect(batches).toEqual([["A", "B", "C"]]); expect(observed).toEqual(["B", "C"]);
-  });
-  test("queued payloads carry no fabricated reading or source total", () => {
-    expect(normalizeOpenAttempt({ openRequestId: "A", status: "queued", progress: null, queuePosition: 1, waitingMillis: 500 }, "A").progress).toBeNull();
-    expect(() => normalizeOpenAttempt({ openRequestId: "A", status: "queued", progress: { completedUnits: 1 }, queuePosition: 1 }, "A")).toThrow();
-    expect(() => normalizeOpenAttempt({ openRequestId: "A", status: "queued", progress: null, queuePosition: 0 }, "A")).toThrow();
   });
 });
 

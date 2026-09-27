@@ -1,0 +1,129 @@
+//! Every root type that crosses the WebView boundary. A type reached from a
+//! root needs no entry of its own; its schema is part of each root's file.
+//!
+//! Outputs are what the frontend receives and validates: command responses,
+//! event payloads, the Worker's private payloads and the index of the Browser
+//! Mock's recordings of those payloads. Inputs are what the
+//! frontend constructs: command requests and the Worker's private requests.
+//! Commands with scalar parameters and the commands P7 retires keep their
+//! parameters in the Tauri package.
+
+use prisena_core::application_preferences::ApplicationSettingsView;
+use prisena_core::connection_registry::ConnectionMutationOutcome;
+use prisena_core::host_api::{
+    BucketDiscoveryResponse, BucketRegionResolutionResponse, ConnectionCheckResponse,
+    ConnectionMutationRequest, ConnectionRegistryChanged, ConnectionRegistryRuntimeProjection,
+    ConnectionRevocationResponse, CredentialVaultAction, CredentialVaultChanged,
+    CredentialVaultOutcome, CredentialVaultProjection, EditorWindowScreenPoint,
+    EditorWindowTabOffset, EngineOptionView, FormatDispatchRequest, FormatDispatchResponse,
+    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
+    FormatJobResultRequest, FormatJobSnapshot, FormatQueryRequest, FormatSubmissionRequest,
+    LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPluginDefaultView,
+    MountedRootCheckResponse, NativeMenuEventTarget, NewPluginOperationKind,
+    NewPluginOperationSelection, OpenRootDisposition, PickGenerationDirectoryResponse,
+    PickWorkspaceRootResponse, PluginPerformanceSnapshot, PortableSettingsExportResponse,
+    PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
+    PublishedGenerationOutputRequest, RegistryReplacementResponse, RemoteCommandError,
+    RetainedProjectionRequest, RetainedProjectionResponse, RetryFormatCapabilityEntryRequest,
+    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
+    WorkspaceWindowEvent, WorkspaceWindowGeometry,
+};
+use prisena_core::workspace_root::{
+    WorkspaceEntryPage, WorkspaceEntryRecognitionBatch, WorkspaceRootSummary,
+};
+use prisena_format_plugin_contract::{
+    CapabilityDirectoryInvalidationV1, FormatCapabilityDirectoryV1,
+};
+use prisena_model::browser_mock::BrowserMockDocumentIndexV1;
+use prisena_model::document::{
+    DocumentOutlineResultV1, DocumentPageResultV1, DocumentRowsHeaderV1, DocumentRowsRequestV1,
+    OpenDocumentResultV1,
+};
+use prisena_model::query_result::{QueryRequestV1, QueryRunResultHeaderV2};
+use prisena_model::quick_look::{QuickLookAccount, QuickLookRequest, QuickLookSeedV1};
+
+use crate::Root;
+
+pub fn roots() -> Vec<Root> {
+    vec![
+        // Worker private payloads: the Inspection Document and its rows windows.
+        Root::output::<OpenDocumentResultV1>(),
+        Root::output::<DocumentPageResultV1>(),
+        Root::output::<DocumentOutlineResultV1>(),
+        Root::output::<DocumentRowsHeaderV1>(),
+        Root::input::<DocumentRowsRequestV1>(),
+        // Worker private payloads: Query.
+        Root::output::<QueryRunResultHeaderV2<'static>>(),
+        Root::input::<QueryRequestV1>(),
+        // Worker private payloads: the Parquet plugin's Quick Look block.
+        Root::output::<QuickLookSeedV1>(),
+        Root::output::<QuickLookAccount>(),
+        Root::input::<QuickLookRequest>(),
+        // Worker Jobs and retained projections.
+        Root::input::<FormatDispatchRequest>(),
+        Root::input::<FormatQueryRequest>(),
+        Root::input::<FormatGenerationRequest>(),
+        Root::input::<FormatSubmissionRequest>(),
+        Root::input::<FormatJobIdRequest>(),
+        Root::input::<FormatJobResultRequest>(),
+        Root::input::<RetainedProjectionRequest>(),
+        Root::output::<FormatDispatchResponse>(),
+        Root::output::<FormatJobSnapshot>(),
+        Root::output::<FormatJobResultEnvelope>(),
+        Root::output::<FormatJobReceipt>(),
+        Root::output::<RetainedProjectionResponse>(),
+        // The Format Capability Directory.
+        Root::output::<FormatCapabilityDirectoryV1>(),
+        Root::output::<CapabilityDirectoryInvalidationV1>(),
+        Root::input::<RetryFormatCapabilityEntryRequest>(),
+        // Workspace Roots, sources, Sessions and generation outputs.
+        Root::output::<PickWorkspaceRootResponse>(),
+        Root::output::<WorkspaceRootSummary>(),
+        Root::output::<WorkspaceEntryPage>(),
+        Root::output::<WorkspaceEntryRecognitionBatch>(),
+        Root::input::<WorkspaceSourceRequest>(),
+        Root::input::<LocalOpenSourceRequest>(),
+        Root::output::<LocalOpenSourceResponse>(),
+        Root::input::<NewPluginOperationKind>(),
+        Root::output::<NewPluginOperationSelection>(),
+        Root::output::<SessionPresentationResponse>(),
+        Root::input::<SessionSourceReopenRequest>(),
+        Root::output::<PickGenerationDirectoryResponse>(),
+        Root::input::<PublishedGenerationOutputRequest>(),
+        Root::input::<PublishedGenerationDirectoryRequest>(),
+        Root::output::<NativeMenuEventTarget>(),
+        // Settings.
+        Root::output::<ApplicationSettingsView>(),
+        Root::input::<PreferenceMutationRequest>(),
+        Root::output::<LocalPluginDefaultView>(),
+        Root::output::<EngineOptionView>(),
+        // Connections and remote Roots.
+        Root::output::<ConnectionRegistryRuntimeProjection>(),
+        Root::input::<ConnectionMutationRequest>(),
+        Root::output::<ConnectionMutationOutcome>(),
+        Root::output::<ConnectionCheckResponse>(),
+        Root::output::<ConnectionRevocationResponse>(),
+        Root::output::<PortableSettingsExportResponse>(),
+        Root::output::<RegistryReplacementResponse>(),
+        Root::output::<ConnectionRegistryChanged>(),
+        Root::input::<OpenRootDisposition>(),
+        Root::output::<BucketDiscoveryResponse>(),
+        Root::output::<BucketRegionResolutionResponse>(),
+        Root::output::<MountedRootCheckResponse>(),
+        Root::output::<RemoteCommandError>(),
+        // The credential vault.
+        Root::output::<CredentialVaultProjection>(),
+        Root::input::<CredentialVaultAction>(),
+        Root::output::<CredentialVaultOutcome>(),
+        Root::output::<CredentialVaultChanged>(),
+        // Workspace windows.
+        Root::output::<WorkspaceWindowGeometry>(),
+        Root::output::<WorkspaceWindowEvent>(),
+        Root::input::<EditorWindowScreenPoint>(),
+        Root::input::<EditorWindowTabOffset>(),
+        // Opt-in diagnostics.
+        Root::input::<PluginPerformanceSnapshot>(),
+        // The browser development realm's recording index; never in production.
+        Root::output::<BrowserMockDocumentIndexV1>(),
+    ]
+}

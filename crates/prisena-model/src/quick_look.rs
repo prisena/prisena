@@ -29,9 +29,11 @@
 
 use std::collections::BTreeSet;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::CommandResult;
+use crate::wire::NON_EMPTY_PATTERN;
 
 // ---------------------------------------------------------------------------
 // Limits
@@ -74,13 +76,10 @@ pub const QUICK_LOOK_MAX_ROW_FILTER_BYTES: usize = 128;
 /// Session can reject one it does not own with the node's own word. A Parquet
 /// Page is deliberately absent: a leaf has no members to cross, so it is not a
 /// subject at all.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum QuickLookSubject {
+    #[serde(rename_all = "camelCase")]
     Target {
         /// The rows this subject is about, as the reader's own text.
         ///
@@ -95,15 +94,13 @@ pub enum QuickLookSubject {
         /// `{ "kind": "target" }` is byte-identical on the wire in both
         /// directions for every reader that never filtered anything.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_ROW_FILTER_BYTES"))]
         row_filter: Option<String>,
     },
-    ParquetRowGroup {
-        row_group: usize,
-    },
-    ParquetColumnChunk {
-        row_group: usize,
-        column: usize,
-    },
+    #[serde(rename_all = "camelCase")]
+    ParquetRowGroup { row_group: usize },
+    #[serde(rename_all = "camelCase")]
+    ParquetColumnChunk { row_group: usize, column: usize },
 }
 
 impl QuickLookSubject {
@@ -152,7 +149,7 @@ impl QuickLookSubject {
 /// layer member by member. Once a reader has asked for `All` nothing may be
 /// elided any more, on either axis, which is why there is no cap, no window and
 /// no opened range beside these.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookDetail {
     /// The Route's ask, and the default a request without the field parses as.
@@ -185,7 +182,7 @@ impl QuickLookDetail {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookRequest {
     pub subject: QuickLookSubject,
@@ -209,12 +206,40 @@ impl QuickLookRequest {
     }
 }
 
+/// `schemaVersion` of a [`QuickLookSeedV1`].
+pub const QUICK_LOOK_SEED_SCHEMA_V1: &str = "prisena-parquet-quick-look-seed-v1";
+
+crate::constant_schemas! {
+    /// The constant `schemaVersion` of a [`QuickLookSeedV1`].
+    quick_look_seed_schema = QUICK_LOOK_SEED_SCHEMA_V1;
+}
+
+/// The payload of a Quick Look `custom` block: the subject its renderer asks
+/// the plugin's Quick Look projection for.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuickLookSeedV1 {
+    /// [`QUICK_LOOK_SEED_SCHEMA_V1`].
+    #[schemars(schema_with = "quick_look_seed_schema")]
+    pub schema_version: String,
+    pub subject: QuickLookSubject,
+}
+
+impl QuickLookSeedV1 {
+    pub fn new(subject: QuickLookSubject) -> Self {
+        Self {
+            schema_version: QUICK_LOOK_SEED_SCHEMA_V1.into(),
+            subject,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Account
 // ---------------------------------------------------------------------------
 
 /// The format's own words, as keys the frontend catalog renders.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookAxisKind {
     RowGroup,
@@ -223,51 +248,47 @@ pub enum QuickLookAxisKind {
     PagePosition,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookLeafKind {
     Page,
     File,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookRecordWord {
     Rows,
     Values,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookFlag {
     Dictionary,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookLoad {
     pub bytes: u64,
     /// Null when this layer declares no such reading.
+    #[schemars(default)]
     pub records: Option<u64>,
+    #[schemars(default)]
     pub delete_records: Option<u64>,
     pub leaves: u64,
 }
 
 /// Typed identity of a node the picture can open. Never a route.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum QuickLookIdentity {
-    ParquetRowGroup {
-        row_group: usize,
-    },
-    ParquetColumnChunk {
-        row_group: usize,
-        column: usize,
-    },
+    #[serde(rename_all = "camelCase")]
+    ParquetRowGroup { row_group: usize },
+    #[serde(rename_all = "camelCase")]
+    ParquetColumnChunk { row_group: usize, column: usize },
+    #[serde(rename_all = "camelCase")]
     ParquetPage {
         row_group: usize,
         column: usize,
@@ -278,47 +299,60 @@ pub enum QuickLookIdentity {
     /// the field id the Overview minted from the leaf's dotted path. The
     /// ordinal travels beside it because the picture's own axis is ordinal, and
     /// the two together are what a head opens.
+    #[serde(rename_all = "camelCase")]
     ParquetColumn {
         column: usize,
+        #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
         field_id: String,
     },
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookHead {
+    #[schemars(regex = "NON_EMPTY_PATTERN")]
     pub key: String,
     /// Verbatim evidence (a column path, `p3`); never translated.
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
     pub label: String,
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
     pub short: String,
     pub load: QuickLookLoad,
+    #[schemars(default)]
     pub identity: Option<QuickLookIdentity>,
     /// Present on a folded range: how many heads it stands for.
+    #[schemars(default, range(min = 1))]
     pub folded: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookCell {
     pub row: usize,
     pub column: usize,
     pub load: QuickLookLoad,
+    #[schemars(default)]
     pub identity: Option<QuickLookIdentity>,
     pub flags: Vec<QuickLookFlag>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookRibbonMember {
+    #[schemars(regex = "NON_EMPTY_PATTERN")]
     pub key: String,
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
     pub label: String,
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LEAD_BYTES"))]
     pub lead: String,
     pub bytes: u64,
+    #[schemars(default)]
     pub identity: Option<QuickLookIdentity>,
+    #[schemars(default, range(min = 1))]
     pub folded: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookRibbonHeadKind {
     Footer,
@@ -327,33 +361,35 @@ pub enum QuickLookRibbonHeadKind {
     BloomFilters,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookRibbonHead {
+    #[schemars(regex = "NON_EMPTY_PATTERN")]
     pub key: String,
     pub kind: QuickLookRibbonHeadKind,
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_LABEL_BYTES"))]
     pub label: String,
+    #[schemars(default, length(min = 1, max = "QUICK_LOOK_MAX_LEAD_BYTES"))]
     pub lead: Option<String>,
     pub bytes: u64,
+    #[schemars(length(max = "QUICK_LOOK_MAX_RIBBON_MEMBERS"))]
     pub members: Vec<QuickLookRibbonMember>,
     /// Consecutive memberless heads with `chain` are drawn joined by an arrow.
     pub chain: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum QuickLookCoverage {
     Complete {
         leaves: u64,
     },
     NotApplicable {
+        #[schemars(regex = "NON_EMPTY_PATTERN")]
         reason: String,
     },
     NotRetained {
+        #[schemars(regex = "NON_EMPTY_PATTERN")]
         axis: String,
         attempted: u64,
         limit: u64,
@@ -366,10 +402,11 @@ pub enum QuickLookCoverage {
 /// drawn heads are the fold's reading: a filtered account that folded 300
 /// matching Row Groups into 24 ranges still matched 300 of them, and "24 of
 /// 5,000" would state the bound where the reader asked about the file.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookRowFilter {
     /// The text the rows were matched against, trimmed as the subject carries it.
+    #[schemars(length(min = 1, max = "QUICK_LOOK_MAX_ROW_FILTER_BYTES"))]
     pub text: String,
     pub matched: u64,
     pub of: u64,
@@ -389,7 +426,7 @@ pub struct QuickLookRowFilter {
 /// which is the denominator the frontend's own even share divides by — not the
 /// full rectangle of the two axes, because a sparse layout would then spread
 /// its load over crossings nothing was ever written at.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookScale {
     pub load: QuickLookLoad,
@@ -398,13 +435,13 @@ pub struct QuickLookScale {
 
 /// A picture is always a projection of retained evidence, so this is the only
 /// provenance the account can carry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum QuickLookProvenance {
     AccountDerived,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookAccount {
     pub subject: QuickLookSubject,
@@ -415,10 +452,15 @@ pub struct QuickLookAccount {
     pub columns_native: bool,
     pub leaf_kind: QuickLookLeafKind,
     pub record_word: QuickLookRecordWord,
+    /// Bounded by the `detail`'s own maxima; the schema states the `all` ones.
+    #[schemars(length(max = "QUICK_LOOK_ALL_MAX_ROWS"))]
     pub rows: Vec<QuickLookHead>,
+    #[schemars(length(max = "QUICK_LOOK_ALL_MAX_COLUMNS"))]
     pub columns: Vec<QuickLookHead>,
+    #[schemars(length(max = "QUICK_LOOK_ALL_MAX_CELLS"))]
     pub cells: Vec<QuickLookCell>,
     /// Only on a `target` subject; a layer beneath it inherits nothing.
+    #[schemars(default, length(max = "QUICK_LOOK_MAX_RIBBON_HEADS"))]
     pub ribbon: Option<Vec<QuickLookRibbonHead>>,
     /// What the subject's row filter kept, and only when it carries one, so an
     /// unfiltered account is byte-identical to the one this contract shipped
@@ -433,6 +475,7 @@ pub struct QuickLookAccount {
     pub coverage: QuickLookCoverage,
     pub provenance: QuickLookProvenance,
     /// Labels the account had to fold or shorten, as terms the caption states.
+    #[schemars(inner(regex = "NON_EMPTY_PATTERN"))]
     pub notes: Vec<String>,
 }
 
