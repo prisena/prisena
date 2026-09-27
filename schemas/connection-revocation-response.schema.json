@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "RevocationOutcome": {
+      "additionalProperties": false,
+      "description": "Bounded safe evidence from explicit prior-Revision revocation.",
+      "properties": {
+        "affectedActiveLeaseCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revokedRevisionCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "affectedActiveLeaseCount",
+        "revokedRevisionCount"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The reply of `revoke_previous_connection_revisions`.",
+  "properties": {
+    "outcome": {
+      "$ref": "#/definitions/RevocationOutcome"
+    },
+    "requestId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "requestId"
+  ],
+  "title": "ConnectionRevocationResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

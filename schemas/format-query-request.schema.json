@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "`dispatch_format_query`: one Query of a Session's own Function.",
+  "properties": {
+    "functionId": {
+      "type": "string"
+    },
+    "privatePayloadJson": {
+      "type": "string"
+    },
+    "sessionHandle": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "functionId",
+    "privatePayloadJson",
+    "sessionHandle"
+  ],
+  "title": "FormatQueryRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

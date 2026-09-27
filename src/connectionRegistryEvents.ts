@@ -5,12 +5,13 @@ import {
   type UnlistenFn,
 } from "@tauri-apps/api/event";
 
+import { validateConnectionRegistryChanged } from "./generated/wire/validators";
+
 export const CONNECTION_REGISTRY_CHANGED_EVENT =
   "prisena://connection-registry/changed";
 
-export interface ConnectionRegistryChanged {
-  documentRevision: number;
-}
+export type { ConnectionRegistryChanged } from "./generated/wire/types";
+import type { ConnectionRegistryChanged } from "./generated/wire/types";
 
 export type ConnectionRegistryListen = (
   event: EventName,
@@ -27,10 +28,7 @@ export async function connectConnectionRegistryChanges(
   listenForEvent: ConnectionRegistryListen = listen,
 ): Promise<UnlistenFn> {
   return listenForEvent(CONNECTION_REGISTRY_CHANGED_EVENT, (event) => {
-    const payload = event.payload;
-    if (!payload || typeof payload !== "object") return;
-    const documentRevision = Reflect.get(payload, "documentRevision");
-    if (!Number.isSafeInteger(documentRevision) || documentRevision < 0) return;
-    onChanged({ documentRevision });
+    if (!validateConnectionRegistryChanged(event.payload)) return;
+    onChanged({ documentRevision: event.payload.documentRevision });
   });
 }

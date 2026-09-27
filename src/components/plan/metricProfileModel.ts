@@ -18,7 +18,7 @@ export interface MetricKeyOption {
   scope: RunMetric["scope"];
   aggregation: RunMetric["aggregation"];
   partition?: number;
-  labels: PlanMetricLabel[];
+  labels: readonly PlanMetricLabel[];
   observationCount: number;
   reportedNodeCount: number;
 }

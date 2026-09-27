@@ -1,0 +1,164 @@
+//! The index of one document plugin's Browser Mock recording (development
+//! only).
+//!
+//! The Worker crate's `record_browser_mock_payloads` test is the only writer:
+//! it records a document plugin's real Worker replies under
+//! `test-data/mock/documents/<plugin>/` and names them in `index.json`, one
+//! [`BrowserMockDocumentIndexV1`]. The browser development realm is the only
+//! reader: the production bundle carries neither the recordings nor a way to
+//! fetch them.
+
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use schemars::r#gen::SchemaGenerator;
+use schemars::schema::{InstanceType, ObjectValidation, Schema, SchemaObject, StringValidation};
+use serde::{Deserialize, Serialize};
+
+use crate::document::{FUNCTION_ID_PATTERN, MAX_FUNCTION_ID_BYTES, MAX_ROWS_WINDOW};
+
+/// `schemaVersion` of [`BrowserMockDocumentIndexV1`].
+pub const BROWSER_MOCK_DOCUMENTS_SCHEMA_V1: &str = "prisena-browser-mock-documents-v1";
+/// Entries of each recorded list and of the class map.
+pub const MAX_RECORDED_OPERATIONS: usize = 256;
+/// Characters of the one recorded Query statement.
+pub const MAX_RECORDED_QUERY_CHARS: usize = 4_096;
+/// A plugin directory or a file inside it: one path segment, never `..`.
+pub const RECORDED_NAME_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$";
+/// The tracked source a recording was made from, relative to the repository.
+pub const RECORDED_SOURCE_PATTERN: &str =
+    "^test-data(/(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}){1,8}$";
+
+crate::constant_schemas! {
+    browser_mock_documents_schema = BROWSER_MOCK_DOCUMENTS_SCHEMA_V1;
+}
+
+/// What a recorded Function costs, as the real Worker's catalog states it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordedOperationClass {
+    RetainedProjection,
+    LiveRead,
+}
+
+/// The recorded JSON reply to one projected operation: a deferred page, an
+/// Outline listing or a custom block's account.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedOperation {
+    #[schemars(regex = "FUNCTION_ID_PATTERN", length(max = "MAX_FUNCTION_ID_BYTES"))]
+    pub function_id: String,
+    #[schemars(schema_with = "crate::wire::json_object")]
+    pub request: serde_json::Value,
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub file: String,
+}
+
+/// The recorded first window of one `rows` read, as its framed bytes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedRows {
+    #[schemars(regex = "FUNCTION_ID_PATTERN", length(max = "MAX_FUNCTION_ID_BYTES"))]
+    pub function_id: String,
+    #[schemars(schema_with = "crate::wire::json_object")]
+    pub request: serde_json::Value,
+    pub offset: u64,
+    #[schemars(range(min = 1, max = "MAX_ROWS_WINDOW"))]
+    pub limit: u64,
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub file: String,
+}
+
+/// The one Query the recorder ran against the recorded Session.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedQuery {
+    #[schemars(
+        regex = "crate::wire::NON_EMPTY_PATTERN",
+        length(max = "MAX_RECORDED_QUERY_CHARS")
+    )]
+    pub sql: String,
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub file: String,
+}
+
+/// One document plugin's recording: its Open result, the replies of every
+/// operation a bounded crawl met, the operation class of every recorded
+/// Function and, for a plugin with Query, one Run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserMockDocumentIndexV1 {
+    #[schemars(schema_with = "browser_mock_documents_schema")]
+    pub schema_version: String,
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub plugin_id: String,
+    #[schemars(regex = "RECORDED_SOURCE_PATTERN")]
+    pub source: String,
+    /// The Open result's file.
+    #[schemars(regex = "RECORDED_NAME_PATTERN")]
+    pub open: String,
+    /// Every recorded Function's operation class, by Function identity.
+    #[schemars(schema_with = "recorded_classes")]
+    pub classes: BTreeMap<String, RecordedOperationClass>,
+    #[schemars(length(max = "MAX_RECORDED_OPERATIONS"))]
+    pub projections: Vec<RecordedOperation>,
+    #[schemars(length(max = "MAX_RECORDED_OPERATIONS"))]
+    pub rows: Vec<RecordedRows>,
+    /// `null` for a plugin without Query.
+    #[schemars(default)]
+    pub query: Option<RecordedQuery>,
+}
+
+/// A bounded map from Function identity to its recorded class.
+fn recorded_classes(generator: &mut SchemaGenerator) -> Schema {
+    let names = SchemaObject {
+        instance_type: Some(InstanceType::String.into()),
+        string: Some(Box::new(StringValidation {
+            max_length: Some(MAX_FUNCTION_ID_BYTES as u32),
+            min_length: None,
+            pattern: Some(FUNCTION_ID_PATTERN.to_owned()),
+        })),
+        ..Default::default()
+    };
+    SchemaObject {
+        instance_type: Some(InstanceType::Object.into()),
+        object: Some(Box::new(ObjectValidation {
+            max_properties: Some(MAX_RECORDED_OPERATIONS as u32),
+            property_names: Some(Box::new(names.into())),
+            additional_properties: Some(Box::new(
+                generator.subschema_for::<RecordedOperationClass>(),
+            )),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The recordings the Browser Mock replays are indexed by this type, with
+    /// nothing it does not state.
+    #[test]
+    fn the_recorded_indexes_are_this_type() {
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-data/mock/documents");
+        let mut indexed = 0;
+        for entry in std::fs::read_dir(&root).unwrap() {
+            let directory = entry.unwrap().path();
+            let text = std::fs::read_to_string(directory.join("index.json")).unwrap();
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let index: BrowserMockDocumentIndexV1 = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(index.schema_version, BROWSER_MOCK_DOCUMENTS_SCHEMA_V1);
+            assert_eq!(
+                directory.file_name().and_then(|name| name.to_str()),
+                Some(index.plugin_id.as_str())
+            );
+            assert_eq!(serde_json::to_value(&index).unwrap(), value);
+            indexed += 1;
+        }
+        assert!(indexed > 0, "no Browser Mock recording under {root:?}");
+    }
+}

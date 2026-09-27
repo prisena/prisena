@@ -13,7 +13,7 @@ import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
 import type { PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, implementationWire, pluginWorkerWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
-import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
 import { sourceOnlyOpenResult, sourceOnlyPlugin } from "./sourceOnlyPlugin";
 import { mockOverview } from "./documentFixtures";
 import { documentView } from "./sessionFixtures";
@@ -87,9 +87,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
         workerGroupId: provider, entryReference: ENTRY, epochReference: EPOCH,
       } },
       command: (command) => {
-        if (command === "pick_local_open_source") return {
-          kind: "accepted", formatId: "parquet", displayName: "orders.parquet",
-        };
+        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "orders.parquet");
         throw new Error(`Unexpected command ${command}`);
       },
       job: () => ({ privatePayload: sourceOnlyOpenResult() }),
@@ -140,7 +138,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
     const host = createFakeHost({
       workerBindings: { [secondProvider]: { workerGroupId: secondProvider, entryReference: ENTRY, epochReference: EPOCH } },
       command: (command) => {
-        if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "second.parquet" };
+        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "second.parquet");
         throw new Error(`Unexpected command ${command}`);
       },
       job: () => ({ privatePayload: parquetOpenResult() }),

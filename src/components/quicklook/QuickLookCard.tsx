@@ -342,8 +342,6 @@ function accountCoverage(
           limit: formats.number(coverage.limit),
         }),
       };
-    case "unavailable":
-      return { kind: "unavailable", reason: coverage.reason };
   }
 }
 

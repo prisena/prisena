@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Which new operation `resolve_new_plugin_operation` chooses a plugin for.",
+  "enum": [
+    "open",
+    "generate"
+  ],
+  "title": "NewPluginOperationKind",
+  "type": "string",
+  "x-prisena-direction": "input"
+}

@@ -1,4 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
+import type {
+  FormatAckDisposition,
+  FormatDispatchRequest,
+  FormatDispatchResponse,
+  FormatGenerationRequest,
+  FormatJobIdRequest,
+  FormatJobReceipt,
+  FormatJobResultRequest,
+  FormatQueryRequest,
+  FormatSubmissionRequest,
+  RetainedProjectionRequest,
+  FormatJobResultEnvelope,
+  FormatJobSnapshot,
+  FormatJobState,
+  FormatJobTarget,
+  GenerationResultEnvelopeV1,
+  QueryRunEnvelopeV1,
+  SelectedGenerationDestination,
+} from "../generated/wire/types";
+import {
+  validateFormatDispatchResponse,
+  validateFormatJobReceipt,
+  validateFormatJobResultEnvelope,
+  validateFormatJobSnapshot,
+  validateRetainedProjectionResponse,
+} from "../generated/wire/validators";
+import { validateWire, WireValidationError } from "./wire";
 import {
   observePluginPerformance,
   pluginPerformanceNow,
@@ -16,7 +43,10 @@ import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
  * caller encodes and decodes, except tabular results (Query Runs and Preview
  * windows), whose binary frame is fetched as raw bytes and decoded by
  * `./tabularPayload`. The host-minted identities (job ids, Session Handles,
- * source references) are strings the frontend never constructs.
+ * source references) are strings the frontend never constructs. Every Host
+ * reply is proven by the validator generated from its Rust type
+ * (`prisena-core`'s `host_api`); what remains here are the payload byte
+ * bounds and the cross-field rules a schema cannot state.
  */
 
 /** The host bound on one private payload in either direction. */
@@ -25,64 +55,21 @@ export const FORMAT_JOB_POLL_INTERVAL_MS = 150;
 const WIRE_ID = /^[a-z][a-z0-9._-]{0,95}$/;
 const OPERATION_KEY = /^[a-z][a-z0-9._-]{0,127}$/;
 
-export type FormatJobTarget =
-  | { kind: "opening"; openRequestId: string }
-  | { kind: "session"; sessionHandle: string }
-  | { kind: "generation"; generationId: string };
-
-export type FormatDispatchDisposition =
-  | "accepted"
-  | "duplicate"
-  | "fenced"
-  | "unspecified"
-  | "uncertain";
-
-export interface FormatDispatchResponse {
-  submissionSequence: number;
-  disposition: FormatDispatchDisposition;
-  jobId?: string;
-}
-
-export type FormatJobState =
-  | "unseen"
-  | "queued"
-  | "awaitingCredentials"
-  | "running"
-  | "canceling"
-  | "succeeded"
-  | "failed"
-  | "canceled";
-
-export type FormatJobResultDisposition =
-  | "unavailable"
-  | "available"
-  | "claimed"
-  | "discarded"
-  | "expired";
-
-export type FormatGenerationOutputDisposition =
-  | "unavailable"
-  | "notPublished"
-  | "published"
-  | "unknown";
-
-/** One coalesced host reading of a Job; progress counters are exact decimals. */
-export interface FormatJobSnapshot {
-  jobId?: string;
-  state: FormatJobState;
-  resultDisposition: FormatJobResultDisposition;
-  phase?: string;
-  completed?: string;
-  total?: string;
-  currentTable?: string;
-  currentFormat?: string;
-  acknowledgedRows?: number;
-  completedOutputs?: number;
-  totalOutputs?: number;
-  generationOutputDisposition: FormatGenerationOutputDisposition;
-  failureCode?: string;
-  resultAvailable: boolean;
-}
+export type {
+  FormatAckDisposition,
+  FormatDispatchDisposition,
+  FormatDispatchResponse,
+  FormatGenerationOutputDisposition,
+  FormatJobReceipt,
+  FormatJobResultDisposition,
+  FormatJobSnapshot,
+  FormatJobState,
+  FormatJobTarget,
+  HostSessionAttachment as FormatSessionAttachment,
+  PublishedGeneratedOutput,
+  PublishedGenerationBinding,
+  WorkerPresentationBinding as WorkerPresentationBindingWire,
+} from "../generated/wire/types";
 
 export interface FormatJobResult {
   /** Host-verified worker-local identity; private evidence retains this original ID. */
@@ -92,8 +79,8 @@ export interface FormatJobResult {
   /** Exact UTF-8 bytes observed before JSON parsing; not a heap measurement. */
   encodedPayloadBytes: number;
   publishesSession: boolean;
-  queryRun?: Record<string, unknown>;
-  generationResult?: Record<string, unknown>;
+  queryRun?: QueryRunEnvelopeV1;
+  generationResult?: GenerationResultEnvelopeV1;
 }
 
 /** One binary private result (a tabular frame) and its host envelope. */
@@ -105,71 +92,15 @@ export interface FormatJobBinaryResult {
   /** Exact encoded size stated by the host envelope and matched by `payload`. */
   encodedPayloadBytes: number;
   publishesSession: boolean;
-  queryRun?: Record<string, unknown>;
-  generationResult?: Record<string, unknown>;
+  queryRun?: QueryRunEnvelopeV1;
+  generationResult?: GenerationResultEnvelopeV1;
 }
-
-export type FormatAckDisposition =
-  | "unspecified"
-  | "accepted"
-  | "installed"
-  | "alreadyApplied"
-  | "notFound"
-  | "fenced"
-  | "released"
-  | "retired"
-  | "claimed"
-  | "discarded"
-  | "unavailable";
-
-export interface WorkerPresentationBindingWire {
-  workerGroupId: string;
-  entryReference: string;
-  epochReference: string;
-}
-
-/** The opaque Host Session Handle an Open attached, with its presentation binding. */
-export interface FormatSessionAttachment {
-  sessionHandle: string;
-  worker: WorkerPresentationBindingWire;
-  sourceReference: string;
-}
-
-export interface PublishedGeneratedOutput {
-  outputReference: string;
-  table: string;
-  format: string;
-  targetKind: string;
-  rowCount: number;
-  byteCount: number;
-  relativeDisplayPath: string;
-}
-
-export interface PublishedGenerationBinding {
-  generationId: string;
-  jobId: string;
-  directoryName: string;
-  worker: WorkerPresentationBindingWire;
-  totalRows: number;
-  totalBytes: number;
-  outputs: PublishedGeneratedOutput[];
-}
-
-export interface FormatJobReceipt {
-  disposition: FormatAckDisposition;
-  attachment?: FormatSessionAttachment;
-  publishedGeneration?: PublishedGenerationBinding;
-}
-
-export type FormatGenerationDestination =
-  | { kind: "workspace"; rootId: string }
-  | { kind: "selected"; directoryId: string };
 
 export interface FormatGenerationDispatch {
   workerGroupId?: string;
   operationKey: string;
   generationId: string;
-  destination: FormatGenerationDestination;
+  destination: SelectedGenerationDestination;
   directoryName: string;
   privatePayload: unknown;
 }
@@ -283,7 +214,7 @@ export async function dispatchFormatOperation(
   validateTarget(target);
   const privatePayloadJson = encodePrivatePayload(privatePayload);
   return dispatchResponse(await hostCommand(transport, "dispatch_format_operation", {
-    request: { operationKey, target, privatePayloadJson },
+    request: { operationKey, target, privatePayloadJson } satisfies FormatDispatchRequest,
   }));
 }
 
@@ -297,7 +228,7 @@ export async function dispatchFormatQuery(
   id(sessionHandle, "sessionHandle");
   const privatePayloadJson = encodePrivatePayload(privatePayload);
   return dispatchResponse(await hostCommand(transport, "dispatch_format_query", {
-    request: { functionId, sessionHandle, privatePayloadJson },
+    request: { functionId, sessionHandle, privatePayloadJson } satisfies FormatQueryRequest,
   }));
 }
 
@@ -319,7 +250,7 @@ export async function dispatchFormatGeneration(
       destination: dispatch.destination,
       directoryName: dispatch.directoryName,
       privatePayloadJson,
-    },
+    } satisfies FormatGenerationRequest,
   }));
 }
 
@@ -329,7 +260,7 @@ export async function lookupFormatSubmission(
 ): Promise<FormatJobSnapshot> {
   sequence(submissionSequence);
   return jobSnapshot(await hostCommand(transport, "lookup_format_submission", {
-    request: { submissionSequence },
+    request: { submissionSequence } satisfies FormatSubmissionRequest,
   }));
 }
 
@@ -339,7 +270,7 @@ export async function cancelFormatSubmission(
 ): Promise<FormatAckDisposition> {
   sequence(submissionSequence);
   return receipt(await hostCommand(transport, "cancel_format_submission", {
-    request: { submissionSequence },
+    request: { submissionSequence } satisfies FormatSubmissionRequest,
   })).disposition;
 }
 
@@ -348,7 +279,9 @@ export async function pollFormatJob(
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatJobSnapshot | null> {
   id(jobId, "jobId");
-  const raw = await hostCommand<unknown>(transport, "poll_format_job", { request: { jobId } });
+  const raw = await hostCommand<unknown>(transport, "poll_format_job", {
+    request: { jobId } satisfies FormatJobIdRequest,
+  });
   return raw === null || raw === undefined ? null : jobSnapshot(raw);
 }
 
@@ -360,7 +293,9 @@ export async function cancelFormatJob(
   id(jobId, "jobId");
   const startedAt = pluginPerformanceNow(performanceContext);
   try {
-    const disposition = receipt(await hostCommand(transport, "cancel_format_job", { request: { jobId } })).disposition;
+    const disposition = receipt(await hostCommand(transport, "cancel_format_job", {
+      request: { jobId } satisfies FormatJobIdRequest,
+    })).disposition;
     observePluginPerformance(performanceContext, "cancel", startedAt, { jobId, calls: 1 });
     return disposition;
   } catch (error) {
@@ -379,7 +314,7 @@ export async function fetchFormatJobResult(
   let raw: unknown;
   try {
     raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
-      request: { jobId },
+      request: { jobId } satisfies FormatJobResultRequest,
     });
   } catch (error) {
     observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
@@ -388,21 +323,14 @@ export async function fetchFormatJobResult(
   }
   observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt, { jobId, calls: 1 });
   if (raw === null || raw === undefined) return null;
-  const envelope = exactRecord(raw, "Job result", [
-    "workerJobId",
-    "privatePayloadJson",
-    "publishesSession",
-    "queryRun",
-    "generationResult",
-  ], ["queryRun", "generationResult"]);
+  const envelope = resultEnvelope(raw);
   const privatePayloadJson = envelope.privatePayloadJson;
-  if (typeof privatePayloadJson !== "string") throw new Error("Job result private payload is invalid");
+  if (privatePayloadJson === undefined || envelope.privatePayloadBytes !== undefined) {
+    throw new Error("Job result private payload is invalid");
+  }
   const encodedBytes = new TextEncoder().encode(privatePayloadJson).byteLength;
   if (encodedBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
     throw new Error("Job result private payload exceeds its fixed bound");
-  }
-  if (typeof envelope.publishesSession !== "boolean") {
-    throw new Error("Job result session publication flag is invalid");
   }
   let privatePayload: unknown;
   const decodeStartedAt = pluginPerformanceNow(performanceContext);
@@ -416,14 +344,12 @@ export async function fetchFormatJobResult(
   observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
     { jobId, bytes: encodedBytes });
   return Object.freeze({
-    workerJobId: id(envelope.workerJobId, "workerJobId"),
+    workerJobId: envelope.workerJobId,
     privatePayload,
     encodedPayloadBytes: encodedBytes,
     publishesSession: envelope.publishesSession,
-    ...(envelope.queryRun === undefined ? {} : { queryRun: plainRecord(envelope.queryRun, "Query Run envelope") }),
-    ...(envelope.generationResult === undefined
-      ? {}
-      : { generationResult: plainRecord(envelope.generationResult, "Generation result envelope") }),
+    ...(envelope.queryRun === undefined ? {} : { queryRun: envelope.queryRun }),
+    ...(envelope.generationResult === undefined ? {} : { generationResult: envelope.generationResult }),
   });
 }
 
@@ -455,11 +381,11 @@ export async function fetchFormatJobBinaryResult(
   let payload: unknown;
   try {
     raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
-      request: { jobId, binaryPayload: true },
+      request: { jobId, binaryPayload: true } satisfies FormatJobResultRequest,
     });
     if (raw !== null && raw !== undefined) {
       payload = await hostCommand<unknown>(transport, "fetch_format_job_result_payload", {
-        request: { jobId },
+        request: { jobId } satisfies FormatJobIdRequest,
       });
     }
   } catch (error) {
@@ -470,33 +396,25 @@ export async function fetchFormatJobBinaryResult(
   observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
     { jobId, calls: raw === null || raw === undefined ? 1 : 2 });
   if (raw === null || raw === undefined) return null;
-  const envelope = exactRecord(raw, "Job result", [
-    "workerJobId",
-    "privatePayloadBytes",
-    "publishesSession",
-    "queryRun",
-    "generationResult",
-  ], ["queryRun", "generationResult"]);
-  const encodedPayloadBytes = count(envelope.privatePayloadBytes, "privatePayloadBytes");
+  const envelope = resultEnvelope(raw);
+  const encodedPayloadBytes = envelope.privatePayloadBytes;
+  if (encodedPayloadBytes === undefined || envelope.privatePayloadJson !== undefined) {
+    throw new Error("Job result private payload is invalid");
+  }
   if (encodedPayloadBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
     throw new Error("Job result private payload exceeds its fixed bound");
-  }
-  if (typeof envelope.publishesSession !== "boolean") {
-    throw new Error("Job result session publication flag is invalid");
   }
   const bytes = binaryBytes(payload);
   if (bytes.byteLength !== encodedPayloadBytes) {
     throw new Error("Job result payload length disagrees with its envelope");
   }
   return Object.freeze({
-    workerJobId: id(envelope.workerJobId, "workerJobId"),
+    workerJobId: envelope.workerJobId,
     payload: bytes,
     encodedPayloadBytes,
     publishesSession: envelope.publishesSession,
-    ...(envelope.queryRun === undefined ? {} : { queryRun: plainRecord(envelope.queryRun, "Query Run envelope") }),
-    ...(envelope.generationResult === undefined
-      ? {}
-      : { generationResult: plainRecord(envelope.generationResult, "Generation result envelope") }),
+    ...(envelope.queryRun === undefined ? {} : { queryRun: envelope.queryRun }),
+    ...(envelope.generationResult === undefined ? {} : { generationResult: envelope.generationResult }),
   });
 }
 
@@ -506,7 +424,7 @@ export async function acknowledgeFormatJobResult(
 ): Promise<FormatJobReceipt> {
   id(jobId, "jobId");
   return receipt(await hostCommand(transport, "acknowledge_format_job_result", {
-    request: { jobId },
+    request: { jobId } satisfies FormatJobIdRequest,
   }));
 }
 
@@ -516,7 +434,7 @@ export async function discardFormatJobResult(
 ): Promise<FormatAckDisposition> {
   id(jobId, "jobId");
   return receipt(await hostCommand(transport, "discard_format_job_result", {
-    request: { jobId },
+    request: { jobId } satisfies FormatJobIdRequest,
   })).disposition;
 }
 
@@ -531,12 +449,9 @@ export async function projectRetainedFormatEvidence(
   id(sessionHandle, "sessionHandle");
   const privatePayloadJson = encodePrivatePayload(privatePayload);
   const raw = await hostCommand<unknown>(transport, "project_retained_format_evidence", {
-    request: { operationKey, sessionHandle, privatePayloadJson },
+    request: { operationKey, sessionHandle, privatePayloadJson } satisfies RetainedProjectionRequest,
   });
-  const envelope = exactRecord(raw, "retained projection", ["privatePayloadJson"]);
-  if (typeof envelope.privatePayloadJson !== "string") {
-    throw new Error("Retained projection private payload is invalid");
-  }
+  const envelope = validateWire(raw, validateRetainedProjectionResponse, "Retained projection");
   if (new TextEncoder().encode(envelope.privatePayloadJson).byteLength > MAX_PRIVATE_PAYLOAD_BYTES) {
     throw new Error("Retained projection private payload exceeds its fixed bound");
   }
@@ -743,179 +658,36 @@ async function claimFetched<R, T>(
 }
 
 // ---------------------------------------------------------------------------
-// Wire validation
+// Wire validation: generated validators plus the cross-field rules
 // ---------------------------------------------------------------------------
 
-const DISPATCH_DISPOSITIONS = new Set<string>(["accepted", "duplicate", "fenced", "unspecified", "uncertain"]);
-const JOB_STATES = new Set<string>([
-  "unseen", "queued", "awaitingCredentials", "running", "canceling", "succeeded", "failed", "canceled",
-]);
-const RESULT_DISPOSITIONS = new Set<string>(["unavailable", "available", "claimed", "discarded", "expired"]);
-const OUTPUT_DISPOSITIONS = new Set<string>(["unavailable", "notPublished", "published", "unknown"]);
-const ACK_DISPOSITIONS = new Set<string>([
-  "unspecified", "accepted", "installed", "alreadyApplied", "notFound", "fenced", "released",
-  "retired", "claimed", "discarded", "unavailable",
-]);
-
 function dispatchResponse(raw: unknown): FormatDispatchResponse {
-  const envelope = exactRecord(raw, "Job dispatch", ["submissionSequence", "disposition", "jobId"], ["jobId"]);
-  const submissionSequence = envelope.submissionSequence;
-  if (!Number.isSafeInteger(submissionSequence) || (submissionSequence as number) < 0) {
-    throw new Error("Job dispatch submission sequence is invalid");
-  }
-  if (typeof envelope.disposition !== "string" || !DISPATCH_DISPOSITIONS.has(envelope.disposition)) {
-    throw new Error("Job dispatch disposition is invalid");
-  }
-  const jobId = envelope.jobId === undefined ? undefined : id(envelope.jobId, "jobId");
-  if (envelope.disposition === "uncertain" && jobId !== undefined) {
-    throw new Error("An uncertain Job dispatch cannot name a Job");
-  }
-  return Object.freeze({
-    submissionSequence: submissionSequence as number,
-    disposition: envelope.disposition as FormatDispatchDisposition,
-    ...(jobId === undefined ? {} : { jobId }),
+  return validateWire(raw, validateFormatDispatchResponse, "Job dispatch", {
+    check: (response) => {
+      if (response.disposition === "uncertain" && response.jobId !== undefined) {
+        throw new WireValidationError("Job dispatch", "cannot name a Job when it is uncertain");
+      }
+    },
   });
 }
 
 function jobSnapshot(raw: unknown): FormatJobSnapshot {
-  const envelope = exactRecord(raw, "Job snapshot", [
-    "jobId", "state", "resultDisposition", "phase", "completed", "total", "currentTable",
-    "currentFormat", "acknowledgedRows", "completedOutputs", "totalOutputs",
-    "generationOutputDisposition", "failureCode", "resultAvailable",
-  ], [
-    "jobId", "phase", "completed", "total", "currentTable", "currentFormat", "acknowledgedRows",
-    "completedOutputs", "totalOutputs", "failureCode",
-  ]);
-  if (typeof envelope.state !== "string" || !JOB_STATES.has(envelope.state)) {
-    throw new Error("Job snapshot state is invalid");
-  }
-  if (typeof envelope.resultDisposition !== "string" || !RESULT_DISPOSITIONS.has(envelope.resultDisposition)) {
-    throw new Error("Job snapshot result disposition is invalid");
-  }
-  if (
-    typeof envelope.generationOutputDisposition !== "string"
-    || !OUTPUT_DISPOSITIONS.has(envelope.generationOutputDisposition)
-  ) {
-    throw new Error("Job snapshot generation disposition is invalid");
-  }
-  if (typeof envelope.resultAvailable !== "boolean") {
-    throw new Error("Job snapshot result availability is invalid");
-  }
-  const completed = optionalDecimal(envelope.completed, "completed");
-  const total = optionalDecimal(envelope.total, "total");
-  if (completed !== undefined && total !== undefined && BigInt(completed) > BigInt(total)) {
-    throw new Error("Job snapshot progress exceeds its total");
-  }
-  const snapshot: FormatJobSnapshot = {
-    state: envelope.state as FormatJobState,
-    resultDisposition: envelope.resultDisposition as FormatJobResultDisposition,
-    generationOutputDisposition: envelope.generationOutputDisposition as FormatGenerationOutputDisposition,
-    resultAvailable: envelope.resultAvailable,
-  };
-  if (envelope.jobId !== undefined) snapshot.jobId = id(envelope.jobId, "jobId");
-  if (envelope.phase !== undefined) snapshot.phase = boundedText(envelope.phase, "phase");
-  if (completed !== undefined) snapshot.completed = completed;
-  if (total !== undefined) snapshot.total = total;
-  if (envelope.currentTable !== undefined) snapshot.currentTable = boundedText(envelope.currentTable, "currentTable");
-  if (envelope.currentFormat !== undefined) snapshot.currentFormat = boundedText(envelope.currentFormat, "currentFormat");
-  if (envelope.acknowledgedRows !== undefined) snapshot.acknowledgedRows = count(envelope.acknowledgedRows, "acknowledgedRows");
-  if (envelope.completedOutputs !== undefined) snapshot.completedOutputs = count(envelope.completedOutputs, "completedOutputs");
-  if (envelope.totalOutputs !== undefined) snapshot.totalOutputs = count(envelope.totalOutputs, "totalOutputs");
-  if (envelope.failureCode !== undefined) snapshot.failureCode = boundedText(envelope.failureCode, "failureCode");
-  return Object.freeze(snapshot);
+  return validateWire(raw, validateFormatJobSnapshot, "Job snapshot", {
+    check: (snapshot) => {
+      if (snapshot.completed !== undefined && snapshot.total !== undefined
+        && BigInt(snapshot.completed) > BigInt(snapshot.total)) {
+        throw new WireValidationError("Job snapshot", "progress exceeds its total");
+      }
+    },
+  });
 }
 
 function receipt(raw: unknown): FormatJobReceipt {
-  const envelope = exactRecord(raw, "Job receipt", ["disposition", "attachment", "publishedGeneration"], [
-    "attachment",
-    "publishedGeneration",
-  ]);
-  if (typeof envelope.disposition !== "string" || !ACK_DISPOSITIONS.has(envelope.disposition)) {
-    throw new Error("Job receipt disposition is invalid");
-  }
-  const value: FormatJobReceipt = { disposition: envelope.disposition as FormatAckDisposition };
-  if (envelope.attachment !== undefined) value.attachment = attachment(envelope.attachment);
-  if (envelope.publishedGeneration !== undefined) {
-    value.publishedGeneration = publishedGeneration(envelope.publishedGeneration);
-  }
-  return Object.freeze(value);
+  return validateWire(raw, validateFormatJobReceipt, "Job receipt");
 }
 
-function attachment(raw: unknown): FormatSessionAttachment {
-  const envelope = exactRecord(raw, "Session attachment", ["sessionHandle", "worker", "sourceReference"]);
-  return Object.freeze({
-    sessionHandle: id(envelope.sessionHandle, "sessionHandle"),
-    worker: workerBinding(envelope.worker),
-    sourceReference: id(envelope.sourceReference, "sourceReference"),
-  });
-}
-
-function workerBinding(raw: unknown): WorkerPresentationBindingWire {
-  const envelope = exactRecord(raw, "Worker binding", ["workerGroupId", "entryReference", "epochReference"]);
-  return Object.freeze({
-    workerGroupId: reference(envelope.workerGroupId, "workerGroupId"),
-    entryReference: reference(envelope.entryReference, "entryReference"),
-    epochReference: reference(envelope.epochReference, "epochReference"),
-  });
-}
-
-function publishedGeneration(raw: unknown): PublishedGenerationBinding {
-  const envelope = exactRecord(raw, "published generation", [
-    "generationId", "jobId", "directoryName", "worker", "totalRows", "totalBytes", "outputs",
-  ]);
-  if (!Array.isArray(envelope.outputs) || envelope.outputs.length === 0 || envelope.outputs.length > 64) {
-    throw new Error("Published generation outputs are outside their fixed bound");
-  }
-  return Object.freeze({
-    generationId: wireId(envelope.generationId, "generationId"),
-    jobId: id(envelope.jobId, "jobId"),
-    directoryName: boundedText(envelope.directoryName, "directoryName"),
-    worker: workerBinding(envelope.worker),
-    totalRows: count(envelope.totalRows, "totalRows"),
-    totalBytes: count(envelope.totalBytes, "totalBytes"),
-    outputs: Object.freeze(envelope.outputs.map((output) => {
-      const item = exactRecord(output, "published output", [
-        "outputReference", "table", "format", "targetKind", "rowCount", "byteCount", "relativeDisplayPath",
-      ]);
-      return Object.freeze({
-        outputReference: id(item.outputReference, "outputReference"),
-        table: boundedText(item.table, "table"),
-        format: boundedText(item.format, "format"),
-        targetKind: boundedText(item.targetKind, "targetKind"),
-        rowCount: count(item.rowCount, "rowCount"),
-        byteCount: count(item.byteCount, "byteCount"),
-        relativeDisplayPath: boundedText(item.relativeDisplayPath, "relativeDisplayPath", 1024),
-      });
-    })) as PublishedGeneratedOutput[],
-  });
-}
-
-function exactRecord(
-  value: unknown,
-  subject: string,
-  fields: readonly string[],
-  optional: readonly string[] = [],
-): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${subject} is not an object`);
-  }
-  const record = value as Record<string, unknown>;
-  const allowed = new Set(fields);
-  if (Object.keys(record).some((field) => !allowed.has(field))) {
-    throw new Error(`${subject} has unknown fields`);
-  }
-  const optionalSet = new Set(optional);
-  if (fields.some((field) => !optionalSet.has(field) && !(field in record))) {
-    throw new Error(`${subject} is incomplete`);
-  }
-  return record;
-}
-
-function plainRecord(value: unknown, subject: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`${subject} is not an object`);
-  }
-  return value as Record<string, unknown>;
+function resultEnvelope(raw: unknown): FormatJobResultEnvelope {
+  return validateWire(raw, validateFormatJobResultEnvelope, "Job result");
 }
 
 function id(value: unknown, subject: string): string {
@@ -959,26 +731,4 @@ function sequence(value: number): void {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error("Format submission sequence is invalid");
   }
-}
-
-function optionalDecimal(value: unknown, subject: string): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value) || value.length > 20) {
-    throw new Error(`Job snapshot ${subject} is not an exact decimal`);
-  }
-  return value;
-}
-
-function count(value: unknown, subject: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Format operation ${subject} is not a count`);
-  }
-  return value as number;
-}
-
-function boundedText(value: unknown, subject: string, maximum = 256): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > maximum || value.includes("\0")) {
-    throw new Error(`Format operation ${subject} is invalid`);
-  }
-  return value;
 }

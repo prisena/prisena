@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
+import type { ConfigEnv, Plugin, UserConfig } from "vite";
 import viteConfig from "../vite.config";
 import { PLUGIN_MANIFESTS } from "../src/formats/frontend/manifests.generated";
 
@@ -31,4 +32,53 @@ describe("Vite development boundary", () => {
 // unresolved demo imports. Only the real application entry may seed scanning.
 test("limits development dependency discovery to the application entry", () => {
   expect(viteConfig.optimizeDeps?.entries).toEqual(["index.html"]);
+});
+
+// The Browser Mock's recordings are development evidence (ADR-0155 P6): the
+// dev server serves them under `/__prisena-mock/`, and a build defines the
+// loader's guard false so `dist` carries none (`scripts/check-dist-assets.ts`).
+describe("Browser Mock recordings", () => {
+  type ConfigHook = (config: UserConfig, env: ConfigEnv) => UserConfig;
+  type Middleware = (
+    request: { url?: string },
+    response: { statusCode: number; setHeader(name: string, value: string): void; end(body?: unknown): void },
+    next: () => void,
+  ) => void;
+
+  const plugin = (viteConfig.plugins ?? []).flat().find((candidate): candidate is Plugin => (
+    typeof candidate === "object" && candidate !== null && "name" in candidate
+      && candidate.name === "prisena-browser-mock-recordings"
+  ));
+
+  test("are served only by the dev server", () => {
+    if (!plugin) throw new Error("vite.config.ts registers no recordings plugin");
+    const config = plugin.config as ConfigHook;
+    expect(config({}, { command: "build", mode: "production" }).define)
+      .toEqual({ __PRISENA_BROWSER_MOCK__: "false" });
+    expect(config({}, { command: "serve", mode: "development" }).define)
+      .toEqual({ __PRISENA_BROWSER_MOCK__: "true" });
+  });
+
+  test("serve a recording and refuse any other path below their prefix", async () => {
+    if (!plugin) throw new Error("vite.config.ts registers no recordings plugin");
+    let middleware: Middleware | undefined;
+    const configureServer = plugin.configureServer as (server: { middlewares: { use(handler: Middleware): void } }) => void;
+    configureServer({ middlewares: { use: (handler) => { middleware = handler; } } });
+    const serve = (url: string) => new Promise<number | "next">((resolve) => {
+      const response = {
+        statusCode: 200,
+        setHeader: () => {},
+        end() { resolve(this.statusCode); },
+      };
+      middleware?.({ url }, response, () => resolve("next"));
+    });
+    expect(await serve("/__prisena-mock/documents/csv/index.json")).toBe(200);
+    expect(await serve("/__prisena-mock/documents/csv/query-run.bin?cache=1")).toBe(200);
+    expect(await serve("/__prisena-mock/documents/../../package.json")).toBe(404);
+    expect(await serve("/__prisena-mock/documents/%2e%2e/%2e%2e/package.json")).toBe(404);
+    expect(await serve("/__prisena-mock/documents/csv/..%2fopen.json")).toBe(404);
+    expect(await serve("/__prisena-mock/documents/csv")).toBe(404);
+    expect(await serve("/__prisena-mock/documents/csv/missing.json")).toBe(404);
+    expect(await serve("/src/main.tsx")).toBe("next");
+  });
 });

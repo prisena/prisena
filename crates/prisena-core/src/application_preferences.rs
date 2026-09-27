@@ -7,6 +7,7 @@
 //! redundant entries. Validation rejects an out-of-range value rather than
 //! clamping it. Effect Timing is a presentation concern and is not stored here.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -63,7 +64,7 @@ pub const MIN_EVIDENCE_WINDOW_ROWS: u32 = worker_contract::MIN_EVIDENCE_WINDOW_R
 pub const MAX_EVIDENCE_WINDOW_ROWS: u32 = worker_contract::MAX_EVIDENCE_WINDOW_ROWS as u32;
 
 /// One admitted group of application-wide settings.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum SettingsDomain {
@@ -134,14 +135,14 @@ impl PluginDefaultsSection {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginDefaultsProjection {
     pub parquet: SettingProjection<String>,
 }
 
 /// The appearance the shell follows.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AppearanceMode {
     /// Follows the operating-system appearance.
@@ -154,7 +155,7 @@ pub enum AppearanceMode {
 /// The syntax palette the SQL editor and code evidence use. Each theme
 /// defines both a light and a dark rendition, so the code colours always
 /// resolve against whichever appearance the shell is showing.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum CodeTheme {
@@ -382,6 +383,59 @@ pub struct SettingProjection<T> {
     pub default: T,
 }
 
+/// Each instance is its own schema (TypeScript has no generated generics):
+/// `value` and `default` are `T`, all three fields always present.
+impl<T: JsonSchema> JsonSchema for SettingProjection<T> {
+    fn schema_name() -> String {
+        let pascal: String = T::schema_name()
+            .split('_')
+            .map(|segment| {
+                let mut characters = segment.chars();
+                characters
+                    .next()
+                    .map(|first| first.to_ascii_uppercase().to_string() + characters.as_str())
+                    .unwrap_or_default()
+            })
+            .collect();
+        format!("{pascal}Setting")
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        std::borrow::Cow::Owned(format!(
+            "prisena_core::application_preferences::SettingProjection<{}>",
+            T::schema_id()
+        ))
+    }
+
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        use schemars::schema::{InstanceType, Metadata, SchemaObject};
+        let value = generator.subschema_for::<T>();
+        let mut schema = SchemaObject {
+            instance_type: Some(InstanceType::Object.into()),
+            metadata: Some(Box::new(Metadata {
+                description: Some(
+                    "One projected setting: the value in effect, whether the document stores it, \
+                     and the registered default a reset restores."
+                        .into(),
+                ),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let object = schema.object();
+        object.properties.insert("value".into(), value.clone());
+        object
+            .properties
+            .insert("modified".into(), generator.subschema_for::<bool>());
+        object.properties.insert("default".into(), value);
+        object
+            .required
+            .extend(["value", "modified", "default"].map(String::from));
+        object.additional_properties = Some(Box::new(false.into()));
+        schema.into()
+    }
+}
+
 impl<T: Copy + PartialEq> SettingProjection<T> {
     fn new(stored: Option<T>, default: T) -> Self {
         Self {
@@ -393,7 +447,7 @@ impl<T: Copy + PartialEq> SettingProjection<T> {
 }
 
 /// The Appearance domain as the settings surface sees it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceProjection {
     pub mode: SettingProjection<AppearanceMode>,
@@ -401,7 +455,7 @@ pub struct AppearanceProjection {
 }
 
 /// The Query Engine domain as the settings surface sees it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryEngineProjection {
     pub memory_limit_mib: SettingProjection<Option<u64>>,
@@ -412,7 +466,7 @@ pub struct QueryEngineProjection {
 }
 
 /// The Opening & Resources domain as the settings surface sees it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenBudgetProjection {
     pub session_retained_mib: SettingProjection<u64>,
@@ -422,20 +476,20 @@ pub struct OpenBudgetProjection {
 }
 
 /// Every Evidence setting with its effective value, modified flag and default.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EvidenceProjection {
     pub window_rows: SettingProjection<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkerJobCatalogState {
     Verified,
     Unresolved,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkerJobPolicyState {
     Applied,
@@ -443,7 +497,7 @@ pub enum WorkerJobPolicyState {
     Unresolved,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkerJobPolicyConstraint {
     CatalogUnresolved,
@@ -454,12 +508,14 @@ pub enum WorkerJobPolicyConstraint {
     WorkerProtocolFailed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerJobApplicationProjection {
     pub catalog_state: WorkerJobCatalogState,
     pub policy_state: WorkerJobPolicyState,
+    #[schemars(default)]
     pub applied_document_revision: Option<u64>,
+    #[schemars(default)]
     pub constraint: Option<WorkerJobPolicyConstraint>,
 }
 
@@ -475,7 +531,7 @@ impl Default for WorkerJobApplicationProjection {
 }
 
 /// Every Worker Job setting plus the exact offline catalog that admitted it.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkerJobsProjection {
     pub catalog: WorkerJobSettingsCatalogV1,
@@ -504,7 +560,7 @@ pub struct WorkerJobsProjection {
 
 /// Every application-wide setting together with the Settings Document Revision
 /// a later mutation must present. This carries no Connection or secret material.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationSettingsView {
     pub document_revision: u64,

@@ -65,6 +65,41 @@ pub const WORKER_DESCRIBE_TIMEOUT_MILLIS: u64 = 10_000;
 pub const STARTUP_HELLO_TIMEOUT_MILLIS: u64 = 5_000;
 pub const STARTUP_SHUTDOWN_TIMEOUT_MILLIS: u64 = 2_000;
 pub const CAPABILITY_DIRECTORY_SCHEMA_V2: &str = "prisena-format-capability-directory-v2";
+/// Format identities one directory entry may state as verified.
+pub const MAX_DIRECTORY_FORMAT_IDS: usize = 32;
+
+/// An opaque Host reference (an entry, an epoch, a stream): safe ASCII of at
+/// most [`MAX_ID_BYTES`] bytes with no `..`.
+pub const SAFE_REFERENCE_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$";
+/// A stable identifier or diagnostic subject: safe ASCII of at most
+/// [`MAX_ID_BYTES`] bytes with no `..`, never a path.
+pub const SAFE_SUBJECT_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$";
+/// A plugin identity (see [`valid_plugin_id`]).
+pub const PLUGIN_ID_PATTERN: &str = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$";
+/// An operation key.
+pub const OPERATION_KEY_PATTERN: &str = "^[a-z][A-Za-z0-9._-]{0,127}$";
+/// A canonical unsigned decimal of at most twenty digits.
+pub const DECIMAL_PATTERN: &str = "^(0|[1-9][0-9]{0,19})$";
+/// A lowercase SHA-256 value.
+pub const SHA256_PATTERN: &str = "^[0-9a-f]{64}$";
+/// A display name: one non-empty line with no control character.
+pub const DISPLAY_NAME_PATTERN: &str = "^[^\\u0000-\\u001F\\u007F-\\u009F]+$";
+
+/// A string schema whose only value is `value`, such as a `schemaVersion`.
+pub(crate) fn constant_string_schema(value: &str) -> schemars::schema::Schema {
+    schemars::schema::SchemaObject {
+        instance_type: Some(schemars::schema::InstanceType::String.into()),
+        const_value: Some(value.into()),
+        ..Default::default()
+    }
+    .into()
+}
+
+fn capability_directory_schema(
+    _: &mut schemars::r#gen::SchemaGenerator,
+) -> schemars::schema::Schema {
+    constant_string_schema(CAPABILITY_DIRECTORY_SCHEMA_V2)
+}
 
 /// A plugin identity (`plugins/formats/<id>`): lowercase kebab-case of at most
 /// [`MAX_PLUGIN_ID_BYTES`] bytes.
@@ -134,7 +169,22 @@ pub fn plugin_provider_id(plugin_id: &str) -> String {
     Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(transparent)]
-pub struct Sha256Digest(pub String);
+pub struct Sha256Digest(#[schemars(schema_with = "sha256_schema")] pub String);
+
+/// The schema of a [`Sha256Digest`]. A transparent newtype takes its field's
+/// type schema and ignores the field's validation attributes, so the pattern
+/// is stated here.
+fn sha256_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    schemars::schema::SchemaObject {
+        instance_type: Some(schemars::schema::InstanceType::String.into()),
+        string: Some(Box::new(schemars::schema::StringValidation {
+            pattern: Some(SHA256_PATTERN.to_owned()),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+    .into()
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -149,6 +199,7 @@ pub struct StartupAdmissionDiagnostic {
     pub code: StartupAdmissionDiagnosticCode,
     /// Safe ASCII context matching `[A-Za-z0-9][A-Za-z0-9._+-]{0,95}` without
     /// `..`. It never contains an absolute or relative filesystem path.
+    #[schemars(regex = "SAFE_SUBJECT_PATTERN")]
     pub subject: String,
 }
 
@@ -211,41 +262,69 @@ pub enum CapabilityDirectoryRootStatusV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CapabilityDirectoryRootV1 {
     pub status: CapabilityDirectoryRootStatusV1,
+    #[schemars(length(max = "MAX_DIAGNOSTICS"))]
     pub diagnostics: Vec<StartupAdmissionDiagnostic>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkerCapabilityEntryV1 {
+    #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub entry_reference: String,
+    #[schemars(regex = "SAFE_SUBJECT_PATTERN")]
     pub entry_id: String,
     /// The plugin identity this entry serves.
+    #[schemars(regex = "PLUGIN_ID_PATTERN", length(max = "MAX_PLUGIN_ID_BYTES"))]
     pub plugin_id: String,
+    #[schemars(
+        regex = "DISPLAY_NAME_PATTERN",
+        length(max = "MAX_WORKER_DISPLAY_NAME_BYTES")
+    )]
     pub display_name: String,
     /// Decimal monotonic value scoped to this fixed entry.
+    #[schemars(regex = "DECIMAL_PATTERN")]
     pub state_revision: String,
     pub status: WorkerAvailabilityStatusV1,
     pub recovery: WorkerRecoveryStateV1,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub epoch_reference: Option<String>,
     /// The plugin's public Functions. A refused plugin keeps the valid
     /// Functions its description named so its failure stays explained.
+    #[schemars(
+        length(max = "MAX_FUNCTIONS_PER_PLUGIN"),
+        inner(regex = "SAFE_SUBJECT_PATTERN")
+    )]
     pub expected_function_ids: Vec<String>,
     /// The values below exist only for a plugin admitted from the Worker
     /// binary's `--describe` output.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "SAFE_SUBJECT_PATTERN")]
     pub verified_worker_group_id: Option<String>,
+    #[schemars(
+        length(max = "MAX_DIRECTORY_FORMAT_IDS"),
+        inner(regex = "SAFE_SUBJECT_PATTERN")
+    )]
     pub verified_format_ids: Vec<String>,
+    #[schemars(
+        length(max = "MAX_FUNCTIONS_PER_PLUGIN"),
+        inner(regex = "SAFE_SUBJECT_PATTERN")
+    )]
     pub verified_function_ids: Vec<String>,
+    #[schemars(length(max = "MAX_DIAGNOSTICS"))]
     pub diagnostics: Vec<StartupAdmissionDiagnostic>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QualifiedFunctionImplementationV1 {
+    #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub entry_reference: String,
+    #[schemars(regex = "SAFE_SUBJECT_PATTERN")]
     pub worker_group_id: String,
+    #[schemars(regex = "OPERATION_KEY_PATTERN")]
     pub operation_key: String,
+    #[schemars(regex = "SAFE_SUBJECT_PATTERN")]
     pub function_id: String,
     pub class: OperationClassV1,
     pub operation_contract: OperationContractIdentity,
@@ -254,19 +333,27 @@ pub struct QualifiedFunctionImplementationV1 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatCapabilityDirectoryV1 {
+    /// [`CAPABILITY_DIRECTORY_SCHEMA_V2`].
+    #[schemars(schema_with = "capability_directory_schema")]
     pub schema_version: String,
+    #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub stream_id: String,
     /// Decimal monotonic process-lifetime value.
+    #[schemars(regex = "DECIMAL_PATTERN")]
     pub revision: String,
     pub root: CapabilityDirectoryRootV1,
+    #[schemars(length(max = "MAX_WORKER_PLUGINS"))]
     pub workers: Vec<WorkerCapabilityEntryV1>,
+    #[schemars(length(max = "MAX_FUNCTION_IMPLEMENTATIONS"))]
     pub implementations: Vec<QualifiedFunctionImplementationV1>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CapabilityDirectoryInvalidationV1 {
+    #[schemars(regex = "SAFE_REFERENCE_PATTERN")]
     pub stream_id: String,
+    #[schemars(regex = "DECIMAL_PATTERN")]
     pub revision: String,
 }
 

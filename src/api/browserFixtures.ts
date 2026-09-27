@@ -13,6 +13,7 @@ import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
 import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
 import { mockSeedEntryId } from "../mockData";
 import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "./browserMockDocuments";
+import type { Editable } from "../shared/editable";
 import type { PickResult } from "./types";
 import type {
   DocumentOverview,
@@ -192,8 +193,8 @@ export function browserSession(sessionId: string): BrowserSessionRecord {
   return session;
 }
 
-export function cloneBrowserConnectionRegistry(): ConnectionRegistrySnapshot {
-  return JSON.parse(JSON.stringify(browserConnectionRegistry)) as ConnectionRegistrySnapshot;
+export function cloneBrowserConnectionRegistry(): Editable<ConnectionRegistrySnapshot> {
+  return JSON.parse(JSON.stringify(browserConnectionRegistry)) as Editable<ConnectionRegistrySnapshot>;
 }
 
 export function browserConnectionMutation(

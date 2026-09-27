@@ -390,7 +390,7 @@ function WorkerAvailabilityRow({
       <p className="worker-availability__entry-facts">
         <span>{formatCount === 1 ? t("workerAvailability.formatsOne") : t("workerAvailability.formatsMany", { count: count(formatCount) })}</span>
         <span>{t("workerAvailability.functionsMany", { count: count(functionCount) })}</span>
-        <span>{entry.epochReference === null ? t("workerAvailability.noEpoch") : t("workerAvailability.epoch", { epoch: entry.epochReference })}</span>
+        <span>{entry.epochReference === undefined ? t("workerAvailability.noEpoch") : t("workerAvailability.epoch", { epoch: entry.epochReference })}</span>
         {diagnostic !== null && (
           <code>{t("workerAvailability.diagnostic", { code: diagnostic.code, subject: diagnostic.subject })}</code>
         )}

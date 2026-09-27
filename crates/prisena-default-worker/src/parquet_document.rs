@@ -32,6 +32,7 @@ use prisena_model::document::{
     MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, MAX_TREE_NODES,
     OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeNode, Value, ValueKind,
 };
+use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_parquet::{
     ColumnChunk, ColumnChunkPage, PageDecodedEntries, PagePayloadSectionKind, ParquetOverview,
     ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage, ParquetStructureCounts,
@@ -48,9 +49,6 @@ pub(crate) const ROW_GROUPS: &str = "row-groups";
 
 /// The `custom` block kind of the Quick Look picture.
 pub(crate) const QUICK_LOOK_KIND: &str = "parquet.quick-look";
-/// `schemaVersion` of the Quick Look block's payload: the subject its
-/// renderer asks `parquet.quick-look` for.
-pub(crate) const QUICK_LOOK_SEED_SCHEMA: &str = "prisena-parquet-quick-look-seed-v1";
 
 // ---------------------------------------------------------------------------
 // Bounded text
@@ -394,10 +392,11 @@ fn preview_rows(title: &str, scope: serde_json::Value, hint: Option<Vec<TableCol
     }
 }
 
-fn quick_look(subject: serde_json::Value) -> Block {
+fn quick_look(subject: QuickLookSubject) -> Block {
     Block::Custom {
         kind: QUICK_LOOK_KIND.into(),
-        payload: json!({ "schemaVersion": QUICK_LOOK_SEED_SCHEMA, "subject": subject }),
+        payload: serde_json::to_value(QuickLookSeedV1::new(subject))
+            .expect("a Quick Look seed serializes"),
         tool: None,
     }
 }
@@ -574,7 +573,7 @@ fn overview_page(
         text(&overview.codec_summary.join(", "))
     };
     let mut blocks = vec![
-        quick_look(json!({ "kind": "target" })),
+        quick_look(QuickLookSubject::target()),
         facts(
             "Source",
             vec![
@@ -1160,9 +1159,9 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
         chunks.limit.max(1),
         chunks.total,
     );
-    let mut blocks = vec![quick_look(
-        json!({ "kind": "parquetRowGroup", "rowGroup": ordinal }),
-    )];
+    let mut blocks = vec![quick_look(QuickLookSubject::ParquetRowGroup {
+        row_group: ordinal,
+    })];
     blocks.extend(row_group_facts(group));
     blocks.push(Block::Table {
         title: Some("Column Chunks".into()),
@@ -1356,9 +1355,10 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         pages.total,
     );
     let mut blocks = vec![
-        quick_look(
-            json!({ "kind": "parquetColumnChunk", "rowGroup": row_group, "column": column_ordinal }),
-        ),
+        quick_look(QuickLookSubject::ParquetColumnChunk {
+            row_group,
+            column: column_ordinal,
+        }),
         location(row_group, None),
     ];
     blocks.extend(column_chunk_facts(chunk));

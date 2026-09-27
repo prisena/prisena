@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "GenerationDirectorySelection": {
+      "additionalProperties": false,
+      "properties": {
+        "directoryId": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        },
+        "displayPath": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directoryId",
+        "displayPath"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The reply of the generation directory picker.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "$ref": "#/definitions/GenerationDirectorySelection"
+        },
+        "kind": {
+          "enum": [
+            "selected"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "kind"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "PickGenerationDirectoryResponse",
+  "x-prisena-direction": "output"
+}

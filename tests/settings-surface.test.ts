@@ -5,6 +5,7 @@ import {
   WORKER_JOB_SETTINGS_CATALOG,
   type SettingsDomain,
 } from "../src/applicationSettings";
+import { editableCopy } from "../src/shared/editable";
 import {
   evidenceWindowRows,
   resetEvidenceWindowRows,
@@ -268,7 +269,7 @@ describe("Settings search model", () => {
   });
 
   test("the modified filter hides every unstored setting", () => {
-    const view = structuredClone(DEFAULT_SETTINGS_VIEW);
+    const view = editableCopy(DEFAULT_SETTINGS_VIEW);
     view.queryEngine.batchSize.modified = true;
     const result = filterSettings(
       SETTINGS_CATALOG,

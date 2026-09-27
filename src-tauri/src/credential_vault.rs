@@ -2,8 +2,11 @@
 use prisena_core::connection_registry::{
     NativeCredentialPayload, NativeCredentialStore, NativeCredentialStoreError,
 };
+use prisena_core::host_api::{
+    ConnectionRegistryChanged, CredentialVaultAction, CredentialVaultChanged, CredentialVaultMode,
+    CredentialVaultOutcome, CredentialVaultProjection, CredentialVaultStateKind,
+};
 use prisena_credential_vault::{ProtectionMode, VaultError, VaultOwner, VaultState};
-use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, Runtime, State, WebviewWindow};
@@ -16,33 +19,6 @@ const DEFAULT_WARNING: &str = "Anyone who obtains the credential database can de
 pub(crate) struct CredentialVaultState {
     owner: Arc<Mutex<Option<VaultOwner>>>,
     presentation: Arc<tokio::sync::Mutex<()>>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct VaultProjection {
-    state: &'static str,
-    mode: Option<ProtectionMode>,
-    cleanup_required: bool,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum VaultAction {
-    Initialize,
-    Unlock,
-    Lock,
-    ChangePassword,
-    EnableMasterPassword,
-    UseDefaultKey,
-    Reset,
-    RetryCleanup,
-}
-
-#[derive(Serialize)]
-pub(crate) struct VaultManagementResult {
-    canceled: bool,
-    vault: VaultProjection,
 }
 
 impl CredentialVaultState {
@@ -78,25 +54,25 @@ impl CredentialVaultState {
         .map_err(|_| "vaultUnavailable".to_owned())?
     }
 
-    pub(crate) async fn projection(&self) -> VaultProjection {
+    pub(crate) async fn projection(&self) -> CredentialVaultProjection {
         self.with_owner(|owner| {
             let status = owner.status();
-            Ok(VaultProjection {
+            Ok(CredentialVaultProjection {
                 state: match status.state {
-                    VaultState::Uninitialized => "uninitialized",
+                    VaultState::Uninitialized => CredentialVaultStateKind::Uninitialized,
                     VaultState::Locked if status.mode == Some(ProtectionMode::DefaultKey) => {
-                        "unavailable"
+                        CredentialVaultStateKind::Unavailable
                     }
-                    VaultState::Locked => "locked",
-                    VaultState::Unlocked => "unlocked",
+                    VaultState::Locked => CredentialVaultStateKind::Locked,
+                    VaultState::Unlocked => CredentialVaultStateKind::Unlocked,
                 },
-                mode: status.mode,
+                mode: status.mode.map(vault_mode),
                 cleanup_required: status.cleanup_required,
             })
         })
         .await
-        .unwrap_or(VaultProjection {
-            state: "unavailable",
+        .unwrap_or(CredentialVaultProjection {
+            state: CredentialVaultStateKind::Unavailable,
             mode: None,
             cleanup_required: false,
         })
@@ -168,10 +144,10 @@ impl CredentialVaultState {
     ) -> Result<bool, String> {
         let status = self.projection().await;
         let action = match status.state {
-            "uninitialized" => VaultAction::Initialize,
-            "locked" => VaultAction::Unlock,
-            "unlocked" => return Ok(true),
-            _ => return Err("vaultUnavailable".to_owned()),
+            CredentialVaultStateKind::Uninitialized => CredentialVaultAction::Initialize,
+            CredentialVaultStateKind::Locked => CredentialVaultAction::Unlock,
+            CredentialVaultStateKind::Unlocked => return Ok(true),
+            CredentialVaultStateKind::Unavailable => return Err("vaultUnavailable".to_owned()),
         };
         let outcome = self.perform(window, action).await;
         self.emit(window, false).await;
@@ -182,12 +158,12 @@ impl CredentialVaultState {
         let projection = self.projection().await;
         let _ = window.app_handle().emit(
             CHANGED,
-            serde_json::json!({
-                "state": projection.state,
-                "mode": projection.mode,
-                "cleanupRequired": projection.cleanup_required,
-                "invalidateChecks": invalidate_checks,
-            }),
+            CredentialVaultChanged {
+                state: projection.state,
+                mode: projection.mode,
+                cleanup_required: projection.cleanup_required,
+                invalidate_checks,
+            },
         );
     }
 
@@ -195,22 +171,22 @@ impl CredentialVaultState {
     async fn perform<R: Runtime>(
         &self,
         window: &WebviewWindow<R>,
-        action: VaultAction,
+        action: CredentialVaultAction,
     ) -> Result<bool, String> {
         use crate::macos_vault_sheet::{VaultAnswer, VaultPrompt, present};
         let status = self.projection().await;
-        if status.state == "unavailable" {
+        if status.state == CredentialVaultStateKind::Unavailable {
             return Err("vaultUnavailable".to_owned());
         }
-        if matches!(action, VaultAction::Lock) {
+        if matches!(action, CredentialVaultAction::Lock) {
             self.with_owner(|v| v.lock()).await?;
             return Ok(false);
         }
-        if matches!(action, VaultAction::RetryCleanup) {
+        if matches!(action, CredentialVaultAction::RetryCleanup) {
             self.with_owner(|v| v.retry_cleanup()).await?;
             return Ok(false);
         }
-        if matches!(action, VaultAction::Reset) {
+        if matches!(action, CredentialVaultAction::Reset) {
             let confirm = present(window, VaultPrompt {
                 title: "Reset credential storage?",
                 message: "The old database will be archived, not decrypted. All saved credentials must be entered again. Connection addresses remain. Existing tasks retain credentials they already received. Archived default-key databases remain decryptable with the public key.",
@@ -220,44 +196,47 @@ impl CredentialVaultState {
                 return Ok(true);
             }
         }
-        let creating = matches!(action, VaultAction::Initialize | VaultAction::Reset);
+        let creating = matches!(
+            action,
+            CredentialVaultAction::Initialize | CredentialVaultAction::Reset
+        );
         let prompt = match action {
-            VaultAction::Initialize | VaultAction::Reset => VaultPrompt {
+            CredentialVaultAction::Initialize | CredentialVaultAction::Reset => VaultPrompt {
                 title: "Protect saved credentials",
                 message: "Choose a master password. It is required after restart or manual lock. A forgotten password cannot recover saved credentials. Use a long, unique passphrase (at least 12 characters).",
                 fields: vec!["Master password", "Confirm password"],
                 accept: "Use master password",
                 alternative: Some("Skip: use default key"),
             },
-            VaultAction::Unlock => VaultPrompt {
+            CredentialVaultAction::Unlock => VaultPrompt {
                 title: "Unlock credentials",
                 message: "Enter the master password to allow new credential use. Local files do not require unlocking.",
                 fields: vec!["Master password"],
                 accept: "Unlock",
                 alternative: None,
             },
-            VaultAction::ChangePassword => VaultPrompt {
+            CredentialVaultAction::ChangePassword => VaultPrompt {
                 title: "Change master password",
                 message: "Verify the current password and enter a new one. Existing tasks are unaffected. Older backups retain their original password.",
                 fields: vec!["Current password", "New password", "Confirm password"],
                 accept: "Change password",
                 alternative: None,
             },
-            VaultAction::EnableMasterPassword => VaultPrompt {
+            CredentialVaultAction::EnableMasterPassword => VaultPrompt {
                 title: "Enable master password",
                 message: "Protect this credential database with a long, unique master password. Already copied default-key databases remain readable.",
                 fields: vec!["New password", "Confirm password"],
                 accept: "Enable protection",
                 alternative: None,
             },
-            VaultAction::UseDefaultKey => VaultPrompt {
+            CredentialVaultAction::UseDefaultKey => VaultPrompt {
                 title: "Remove master-password protection",
                 message: DEFAULT_WARNING,
                 fields: vec!["Current password"],
                 accept: "Verify password",
                 alternative: None,
             },
-            VaultAction::Lock | VaultAction::RetryCleanup => unreachable!(),
+            CredentialVaultAction::Lock | CredentialVaultAction::RetryCleanup => unreachable!(),
         };
         match present(window, prompt).await? {
             VaultAnswer::Canceled => Ok(true),
@@ -265,7 +244,7 @@ impl CredentialVaultState {
                 if !confirm_default(window).await? {
                     return Ok(true);
                 }
-                if matches!(action, VaultAction::Reset) {
+                if matches!(action, CredentialVaultAction::Reset) {
                     self.with_owner(|v| v.reset(None)).await?;
                 } else {
                     self.with_owner(|v| v.initialize(None)).await?;
@@ -275,38 +254,40 @@ impl CredentialVaultState {
             VaultAnswer::Alternative => Err("vaultInvalidData".to_owned()),
             VaultAnswer::Accepted(mut fields) => {
                 match action {
-                    VaultAction::Initialize | VaultAction::Reset => {
+                    CredentialVaultAction::Initialize | CredentialVaultAction::Reset => {
                         let password = confirmed_password(&mut fields, 0, 1)?;
-                        if matches!(action, VaultAction::Reset) {
+                        if matches!(action, CredentialVaultAction::Reset) {
                             self.with_owner(move |v| v.reset(Some(password))).await?;
                         } else {
                             self.with_owner(move |v| v.initialize(Some(password)))
                                 .await?;
                         }
                     }
-                    VaultAction::Unlock => {
+                    CredentialVaultAction::Unlock => {
                         let password = take_password(&mut fields, 0)?;
                         self.with_owner(move |v| v.unlock(password)).await?;
                     }
-                    VaultAction::ChangePassword => {
+                    CredentialVaultAction::ChangePassword => {
                         let new = confirmed_password(&mut fields, 1, 2)?;
                         let current = take_password(&mut fields, 0)?;
                         self.with_owner(move |v| v.change_password(current, new))
                             .await?;
                     }
-                    VaultAction::EnableMasterPassword => {
+                    CredentialVaultAction::EnableMasterPassword => {
                         let new = confirmed_password(&mut fields, 0, 1)?;
                         self.with_owner(move |v| v.enable_master_password(new))
                             .await?;
                     }
-                    VaultAction::UseDefaultKey => {
+                    CredentialVaultAction::UseDefaultKey => {
                         let current = take_password(&mut fields, 0)?;
                         if !confirm_default(window).await? {
                             return Ok(true);
                         }
                         self.with_owner(move |v| v.use_default_key(current)).await?;
                     }
-                    VaultAction::Lock | VaultAction::RetryCleanup => unreachable!(),
+                    CredentialVaultAction::Lock | CredentialVaultAction::RetryCleanup => {
+                        unreachable!()
+                    }
                 }
                 Ok(false)
             }
@@ -317,7 +298,7 @@ impl CredentialVaultState {
     async fn perform<R: Runtime>(
         &self,
         _: &WebviewWindow<R>,
-        _: VaultAction,
+        _: CredentialVaultAction,
     ) -> Result<bool, String> {
         Err("vaultSheetUnavailable".to_owned())
     }
@@ -402,10 +383,18 @@ fn safe_error(error: VaultError) -> String {
     .to_owned()
 }
 
+/// The vault crate's protection mode as the engine-free Host names it.
+fn vault_mode(mode: ProtectionMode) -> CredentialVaultMode {
+    match mode {
+        ProtectionMode::MasterPassword => CredentialVaultMode::MasterPassword,
+        ProtectionMode::DefaultKey => CredentialVaultMode::DefaultKey,
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn get_credential_vault(
     state: State<'_, CredentialVaultState>,
-) -> Result<VaultProjection, String> {
+) -> Result<CredentialVaultProjection, String> {
     Ok(state.projection().await)
 }
 
@@ -413,8 +402,8 @@ pub(crate) async fn get_credential_vault(
 pub(crate) async fn manage_credential_vault<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, CredentialVaultState>,
-    action: VaultAction,
-) -> Result<VaultManagementResult, String> {
+    action: CredentialVaultAction,
+) -> Result<CredentialVaultOutcome, String> {
     let _guard = state
         .presentation
         .try_lock()
@@ -426,10 +415,12 @@ pub(crate) async fn manage_credential_vault<R: Runtime>(
     if let Ok((revision, _)) = registry.worker_job_policy().await {
         let _ = window.app_handle().emit(
             "prisena://connection-registry/changed",
-            serde_json::json!({"documentRevision": revision}),
+            ConnectionRegistryChanged {
+                document_revision: revision,
+            },
         );
     }
-    Ok(VaultManagementResult {
+    Ok(CredentialVaultOutcome {
         canceled: result?,
         vault: state.projection().await,
     })
@@ -461,12 +452,12 @@ mod tests {
     #[test]
     fn action_wire_rejects_passwords_as_commands() {
         assert!(
-            serde_json::from_value::<VaultAction>(
+            serde_json::from_value::<CredentialVaultAction>(
                 serde_json::json!({"action":"unlock","password":"sentinel"})
             )
             .is_err()
         );
-        assert!(serde_json::from_str::<VaultAction>("\"unlock\"").is_ok());
+        assert!(serde_json::from_str::<CredentialVaultAction>("\"unlock\"").is_ok());
     }
 
     #[tokio::test]
@@ -538,7 +529,10 @@ mod tests {
             .unwrap()
             .unwrap();
         state.with_owner(|v| v.lock()).await.unwrap();
-        assert_eq!(state.projection().await.state, "locked");
+        assert_eq!(
+            state.projection().await.state,
+            CredentialVaultStateKind::Locked
+        );
         assert_eq!(
             authority
                 .check_current(&connection.connection_id, &connection.connection_revision)

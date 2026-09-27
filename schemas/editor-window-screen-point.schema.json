@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "The admitted drop point in logical desktop coordinates with a top-left origin, matching this Workspace's native geometry projection.",
+  "properties": {
+    "screenX": {
+      "format": "double",
+      "type": "number"
+    },
+    "screenY": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "screenX",
+    "screenY"
+  ],
+  "title": "EditorWindowScreenPoint",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

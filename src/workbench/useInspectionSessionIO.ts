@@ -88,7 +88,7 @@ function linkValues(block: DocumentBlock): readonly DocumentValue[] {
       const values: DocumentValue[] = [];
       const walk = (node: typeof block.root) => {
         if (node.value) values.push(node.value);
-        node.children.forEach(walk);
+        node.children?.forEach(walk);
       };
       walk(block.root);
       return values;
@@ -110,7 +110,7 @@ function findOutlineNode(session: InspectionSessionState, nodeId: string): Docum
   const walk = (nodes: readonly DocumentOutlineNode[]): DocumentOutlineNode | null => {
     for (const node of nodes) {
       if (node.id === nodeId) return node;
-      const found = walk(node.children);
+      const found = walk(node.children ?? []);
       if (found) return found;
     }
     return null;

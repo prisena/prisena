@@ -1,0 +1,170 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RemoteRootFacts": {
+      "additionalProperties": false,
+      "description": "The registry identity one Mounted Root Window was opened from (ADR-0140).",
+      "properties": {
+        "connectionId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionName": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionRevision": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "mountId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "connectionId",
+        "connectionName",
+        "connectionRevision",
+        "mountId",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
+    },
+    "WorkspaceRootKind": {
+      "enum": [
+        "localDirectory",
+        "objectStore"
+      ],
+      "type": "string"
+    },
+    "WorkspaceRootSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "displayPath": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/WorkspaceRootKind"
+        },
+        "remote": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RemoteRootFacts"
+            }
+          ],
+          "description": "The Connection facts an object-store Root was mounted under; absent for a local directory. Never a credential or an endpoint secret."
+        },
+        "rootId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "displayName",
+        "displayPath",
+        "kind",
+        "rootId"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The reply of a Root picker or a Mounted Root open.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "boundCaller"
+          ],
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/definitions/WorkspaceRootSummary"
+        }
+      },
+      "required": [
+        "kind",
+        "root"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "focusedExisting"
+          ],
+          "type": "string"
+        },
+        "windowId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "windowId"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "openedWindow"
+          ],
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/definitions/WorkspaceRootSummary"
+        },
+        "windowId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "root",
+        "windowId"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "PickWorkspaceRootResponse",
+  "x-prisena-direction": "output"
+}

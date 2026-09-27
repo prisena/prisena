@@ -1,0 +1,148 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DocumentOperationRef": {
+      "additionalProperties": false,
+      "description": "A plugin Function the Workbench may call with the Session's handle. The Host's authority and capability checks apply to the call as to any other.",
+      "properties": {
+        "functionId": {
+          "description": "`<formatId>.<name>`, one of the producing plugin's own Functions.",
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "request": {
+          "additionalProperties": true,
+          "description": "The plugin-private request object, sent as the Function's request (a deferred page) or as the `request` of a [`DocumentRowsRequestV1`]. Its encoding is bounded by [`MAX_REQUEST_BYTES`].",
+          "type": "object"
+        }
+      },
+      "required": [
+        "functionId",
+        "request"
+      ],
+      "type": "object"
+    },
+    "DocumentOutlineNode": {
+      "additionalProperties": false,
+      "description": "One node of the document's navigation tree.",
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/definitions/DocumentOutlineNode"
+          },
+          "maxItems": 1024,
+          "type": "array"
+        },
+        "count": {
+          "description": "How many members the node stands for, when the plugin counted them.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deferredPage": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentPageDescriptor"
+            }
+          ],
+          "description": "A page the document does not list, opened as a deferred page. A node names `pageId` or `deferredPage`, never both."
+        },
+        "id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "more": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          ],
+          "description": "Children listed lazily: a retained projection returning a [`DocumentOutlineResultV1`], asked for only when the reader asks the Outline for them."
+        },
+        "pageId": {
+          "description": "The listed page this node opens; a grouping node opens none.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "DocumentPageDescriptor": {
+      "additionalProperties": false,
+      "description": "A page a document does not list: what the Workbench needs to open it as a route, name it before it is projected, and project it through `load`.",
+      "properties": {
+        "breadcrumbs": {
+          "description": "Outermost first, ending with the page's own crumb.",
+          "items": {
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "id": {
+          "description": "The page's identifier; the projected page carries the same one.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "load": {
+          "$ref": "#/definitions/DocumentOperationRef",
+          "description": "The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it."
+        },
+        "title": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "breadcrumbs",
+        "id",
+        "load",
+        "title"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Lazily listed outline children, returned by the retained projection an outline node's `more` names (`prisena-document-outline-v1`). The nodes follow those already listed; `more` lists the ones after them. A listed node opens a deferred page or nothing: it cannot name a document page.",
+  "properties": {
+    "more": {
+      "$ref": "#/definitions/DocumentOperationRef"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/definitions/DocumentOutlineNode"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    },
+    "schemaVersion": {
+      "const": "prisena-document-outline-v1",
+      "description": "[`DOCUMENT_OUTLINE_SCHEMA_V1`].",
+      "type": "string"
+    }
+  },
+  "required": [
+    "nodes",
+    "schemaVersion"
+  ],
+  "title": "DocumentOutlineResultV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

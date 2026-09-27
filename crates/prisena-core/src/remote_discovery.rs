@@ -18,6 +18,7 @@ use crate::connection_registry::{
 use hmac::{Hmac, Mac};
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use schemars::JsonSchema;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -36,7 +37,7 @@ const REQUEST_ATTEMPTS: u32 = 3;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RemoteDiscoveryOperation {
     BucketDiscovery,
@@ -45,14 +46,14 @@ pub enum RemoteDiscoveryOperation {
     LiveRead,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadOutcome {
     Succeeded,
     Failed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RemoteReadLimitingAxis {
     OperationDeadline,
@@ -64,7 +65,10 @@ pub enum RemoteReadLimitingAxis {
 
 /// The bounded ledger one discovery operation publishes with its result. The
 /// host keeps no cache, so every cache counter is an honest zero.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+/// Warnings one remote read summary may carry; the rest are counted.
+pub const MAX_REMOTE_READ_WARNINGS: usize = 16;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteReadSummary {
     pub policy_version: u32,
@@ -91,6 +95,7 @@ pub struct RemoteReadSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limiting_axis: Option<RemoteReadLimitingAxis>,
     pub byte_limited: bool,
+    #[schemars(length(max = "MAX_REMOTE_READ_WARNINGS"))]
     pub warnings: Vec<String>,
     pub omitted_warning_count: u64,
 }
@@ -127,7 +132,7 @@ impl RemoteReadSummary {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RemoteDiscoveryErrorCode {
     InvalidRequest,
@@ -186,22 +191,23 @@ impl RemoteDiscoveryError {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BucketCandidate {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BucketPagingSemantics {
     ServiceContinuation,
     BoundedSnapshot,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BucketDiscoveryPage {
     pub connection_revision: String,

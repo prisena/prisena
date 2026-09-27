@@ -331,6 +331,20 @@ interfaces are still experimental.
   explained, not offered. The Browser Mock replays the recorded Parquet
   document, listings, Quick Look accounts, rows windows and Query Run, with
   each Function's recorded class. Query and Generate are unchanged.
+- Phase P6 of ADR-0155 (2026-09-28) made Rust the only definition of every
+  type that crosses the WebView boundary. The Tauri command and event types
+  moved into `prisena-core` (`host_api`) and the Query result header and plan
+  evidence into `prisena-model`; each derives `schemars::JsonSchema` with its
+  bounds. The new `prisena-schemas` crate exports 67 root schemas to
+  `schemas/`, and `scripts/generate-types.ts` renders readonly TypeScript types
+  and standalone ajv validators into `src/generated/wire/` (`bun run
+  wire:write`; `bun run wire:check` fails on drift). The hand-written mirrors
+  in `src/types.ts` and the normalizers of `src/api/decode.ts`,
+  `tabularPayload.ts` and `documentModel.ts` became generated-validator calls
+  plus the checks a schema cannot state, and generation removed drift such as
+  a Quick Look `nestedCount` Rust never sent. The Browser Mock recordings are
+  served only by Vite's dev server under `/__prisena-mock/` and no longer ship:
+  `bun run build` fails when `dist/` holds one.
 
 ### Removed
 

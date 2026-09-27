@@ -177,6 +177,7 @@ describe("Workspace discovery browser adapter", () => {
             return {
               requestId: "request.region.1",
               taskId: "task.mount.1",
+              connectionId: "connection.aws",
               connectionRevision: "revision.aws.1",
               bucket: "warehouse",
               region: "us-west-2",

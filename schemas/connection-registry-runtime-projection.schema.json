@@ -1,0 +1,410 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Addressing": {
+      "enum": [
+        "pathStyle",
+        "virtualHostedStyle"
+      ],
+      "type": "string"
+    },
+    "ConnectionAvailability": {
+      "description": "Sanitized current-source availability. Restored records begin unchecked.",
+      "enum": [
+        "unchecked",
+        "ready",
+        "missing",
+        "locked",
+        "expired",
+        "unavailable",
+        "misconfigured",
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "ConnectionEndpoint": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "awsRegional"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "defaultBucketRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            },
+            "signingRegion": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "baseUrl",
+            "defaultBucketRegion",
+            "kind",
+            "signingRegion"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConnectionProjection": {
+      "additionalProperties": false,
+      "description": "One current Connection without credential material or a reusable client.",
+      "properties": {
+        "addressing": {
+          "$ref": "#/definitions/Addressing"
+        },
+        "availability": {
+          "$ref": "#/definitions/ConnectionAvailability"
+        },
+        "connectionId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionRevision": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "credentialBindingId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "credentialSource": {
+          "$ref": "#/definitions/CredentialSource"
+        },
+        "displayName": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "endpoint": {
+          "$ref": "#/definitions/ConnectionEndpoint"
+        },
+        "presentationOrder": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "addressing",
+        "availability",
+        "connectionId",
+        "connectionRevision",
+        "credentialBindingId",
+        "credentialSource",
+        "displayName",
+        "endpoint",
+        "presentationOrder",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "ConnectionRegistrySnapshot": {
+      "additionalProperties": false,
+      "description": "One safe, immutable registry projection for a renderer or native caller.",
+      "properties": {
+        "connectionDeletionTombstoneCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "connections": {
+          "items": {
+            "$ref": "#/definitions/ConnectionProjection"
+          },
+          "type": "array"
+        },
+        "credentialCleanupTombstoneCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "documentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mountedRoots": {
+          "items": {
+            "$ref": "#/definitions/MountedRootProjection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connectionDeletionTombstoneCount",
+        "connections",
+        "credentialCleanupTombstoneCount",
+        "documentRevision",
+        "mountedRoots"
+      ],
+      "type": "object"
+    },
+    "CredentialSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "vaultStatic"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "anonymous"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MountedRootProjection": {
+      "additionalProperties": false,
+      "description": "One durable Mounted Root Specification, not a live Window Root.",
+      "properties": {
+        "bucket": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "displayName": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "mountId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "regionBinding": {
+          "$ref": "#/definitions/RegionBinding"
+        }
+      },
+      "required": [
+        "bucket",
+        "connectionId",
+        "displayName",
+        "mountId",
+        "prefix",
+        "regionBinding"
+      ],
+      "type": "object"
+    },
+    "RegionBinding": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "fixed"
+              ],
+              "type": "string"
+            },
+            "region": {
+              "pattern": "^[\\s\\S]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "connectionDefault"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The Connection registry as the Settings surface reads it.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "$ref": "#/definitions/ConnectionRegistrySnapshot"
+        },
+        "status": {
+          "enum": [
+            "ready"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "registry",
+        "status"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "secondProcessLock"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "unsupportedVersion"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "status"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "documentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "recoveryRequired"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "documentRevision",
+        "status"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "damaged"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "unavailable"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ConnectionRegistryRuntimeProjection",
+  "x-prisena-direction": "output"
+}

@@ -42,15 +42,32 @@ import type {
 } from "../types";
 import type { MountedRootOpenResult, OpenRootDisposition, PickResult, WorkspaceRootPickResult } from "./types";
 import {
-  normalizeWorkerPresentationBinding,
-  normalizeWorkspaceEntryPage,
-  normalizeWorkspaceEntryRecognitionBatch,
-  normalizeWorkspaceRoot,
-  record,
+  decodeWorkspaceEntryPage,
+  decodeWorkspaceEntryRecognitionBatch,
+  decodeWorkspaceRoot,
   requiredNonNegativeInteger,
-  requiredText,
-  text,
 } from "./decode";
+import {
+  validateLocalOpenSourceResponse,
+  validateNewPluginOperationSelection,
+  validatePickGenerationDirectoryResponse,
+  validatePickWorkspaceRootResponse,
+  validateSessionPresentationResponse,
+} from "../generated/wire/validators";
+import type {
+  DocumentRowsRequestV1,
+  LocalOpenSourceRequest,
+  LocalOpenSourceResponse,
+  NewPluginOperationKind,
+  OpenRootDisposition as WireOpenRootDisposition,
+  PublishedGenerationDirectoryRequest,
+  PublishedGenerationOutputRequest,
+  QueryRequestV1,
+  SessionSourceReopenRequest,
+  WorkspaceSourceRequest,
+  WorkspaceSourceSelection,
+} from "../generated/wire/types";
+import { validateWire } from "./wire";
 import {
   FormatJobFailure,
   claimFormatJobBinaryResult,
@@ -81,7 +98,7 @@ import {
   type PluginPerformanceContext,
 } from "./pluginPerformance";
 import { flushNativePluginPerformance } from "./pluginPerformanceNative";
-import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
+import { requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
 import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
@@ -283,22 +300,26 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return projection.implementation;
   }
 
-  async function newImplementation(format: FormatId, kind: "open" | "generate", workerGroupId?: string): Promise<QualifiedFunctionImplementation> {
+  async function newImplementation(format: FormatId, kind: NewPluginOperationKind, workerGroupId?: string): Promise<QualifiedFunctionImplementation> {
     const functionId = requiredFunction(format, kind);
     if (workerGroupId !== undefined) return implementation(functionId, { workerGroupId });
     // This native snapshot is taken once for the new request. Session-derived
     // operations supply their producer above and never consult mutable defaults.
-    const selected = record(await host<unknown>("resolve_new_plugin_operation", { formatId: format, kind }));
-    const group = requiredText(selected.workerGroupId, "selected plugin provider");
-    const nativeFunction = requiredText(selected.functionId, "selected plugin function");
-    const pluginId = requiredText(selected.pluginId, "selected plugin identity");
+    const selected = validateWire(
+      await host<unknown>("resolve_new_plugin_operation", { formatId: format, kind }),
+      validateNewPluginOperationSelection,
+      "Native plugin choice",
+    );
+    const group = selected.workerGroupId;
+    const nativeFunction = selected.functionId;
+    const pluginId = selected.pluginId;
     const producer = dependencies.capabilities().forProvider({ workerGroupId: group })
       .frontendModule(requiredTargetKind(format)).descriptor;
     if (nativeFunction !== functionId || producer.pluginId !== pluginId || producer.formatId !== format) {
       throw new Error("The native plugin choice does not match its compiled frontend");
     }
     const impl = implementation(functionId, { workerGroupId: group });
-    if (impl.operationKey !== requiredText(selected.operationKey, "selected plugin operation")) {
+    if (impl.operationKey !== selected.operationKey) {
       throw new Error("The native plugin operation does not match its admitted declaration");
     }
     return impl;
@@ -448,8 +469,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (attachment === undefined) {
         throw new Error(`The Open did not attach a Session (${claimed.receipt.disposition})`);
       }
-      const worker = normalizeWorkerPresentationBinding(attachment.worker);
-      if (worker === null) throw new Error("The Open attached no Worker binding");
+      const worker = attachment.worker;
       if (worker.workerGroupId !== impl.workerGroupId || worker.entryReference !== impl.entryReference) {
         throw new Error("The Open attached a different provider than the accepted selection");
       }
@@ -535,8 +555,12 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
 
   async function sessionIsLive(handle: string): Promise<boolean> {
     try {
-      const raw = record(await host<unknown>("read_session_presentation", { sessionHandle: handle }));
-      return raw.state === "live";
+      const presentation = validateWire(
+        await host<unknown>("read_session_presentation", { sessionHandle: handle }),
+        validateSessionPresentationResponse,
+        "Session presentation",
+      );
+      return presentation.state === "live";
     } catch {
       return false;
     }
@@ -549,7 +573,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return { cache, entry };
   }
 
-  function workspaceSelection(rootId: string, entry: WorkspaceEntry): Record<string, unknown> {
+  function workspaceSelection(rootId: string, entry: WorkspaceEntry): WorkspaceSourceSelection {
     if (entry.structuralKind !== "file") throw new Error("A file format source must be a file");
     return { kind: "standaloneFile", rootId, entryId: entry.entryId };
   }
@@ -564,17 +588,27 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     if (!workspaces.has(root.rootId)) workspaces.set(root.rootId, { root, entries: new Map() });
   }
 
-  /** Register a caller-bound Root before discovery can return its entries. */
-  function workspaceRootOpenResult(envelope: Record<string, unknown>): MountedRootOpenResult {
-    if (envelope.kind === "boundCaller" && envelope.root != null) {
-      const root = normalizeWorkspaceRoot(envelope.root);
-      rememberRoot(root);
-      return { kind: "boundCaller", root };
+  /** Decode one Root picker or Mounted Root reply, registering a caller-bound Root. */
+  function workspaceRootPickResult(value: unknown): WorkspaceRootPickResult {
+    const response = validateWire(value, validatePickWorkspaceRootResponse, "Native Workspace Root open");
+    switch (response.kind) {
+      case "canceled":
+        return { kind: "canceled" };
+      case "boundCaller": {
+        const root = decodeWorkspaceRoot(response.root);
+        rememberRoot(root);
+        return { kind: "boundCaller", root };
+      }
+      case "focusedExisting":
+      case "openedWindow":
+        return { kind: response.kind, windowId: response.windowId };
     }
-    if (envelope.kind === "focusedExisting" || envelope.kind === "openedWindow") {
-      return { kind: envelope.kind, windowId: requiredText(envelope.windowId, "windowId") };
-    }
-    throw new Error("Native Workspace Root open returned an invalid response");
+  }
+
+  function workspaceRootOpenResult(value: unknown): MountedRootOpenResult {
+    const result = workspaceRootPickResult(value);
+    if (result.kind === "canceled") throw new Error("Native Workspace Root open returned an invalid response");
+    return result;
   }
 
   // -------------------------------------------------------------------------
@@ -696,12 +730,14 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return generation === null ? null : generationSnapshot(generation);
     },
     async pickGenerationDirectory() {
-      const raw = record(await host<unknown>("pick_generation_directory"));
-      if (raw.kind === "canceled") return null;
-      if (raw.kind !== "selected") throw new Error("Native generation directory picker returned an invalid response");
-      const directory = decodeGenerationDirectory(raw.directory);
-      if (directory) pickedDirectories.set(directory.directoryId, directory);
-      return directory;
+      const response = validateWire(
+        await host<unknown>("pick_generation_directory"),
+        validatePickGenerationDirectoryResponse,
+        "Native generation directory picker",
+      );
+      if (response.kind === "canceled") return null;
+      pickedDirectories.set(response.directory.directoryId, response.directory);
+      return response.directory;
     },
     async startGeneration(input) {
       const request = validateGenerationRequest(input);
@@ -778,7 +814,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       try {
         const impl = await selectOpenImplementation(opening, formatId);
         await host("accept_published_generation_output", {
-          request: { operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, outputReference: outputId, openRequestId },
+          request: {
+            operationKey: impl.operationKey, workerGroupId: impl.workerGroupId, outputReference: outputId, openRequestId,
+          } satisfies PublishedGenerationOutputRequest,
         });
       } catch (error) {
         settleOpening(opening, error);
@@ -789,7 +827,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (generation === null || generation.generationId !== jobId) {
         throw new Error("That generation is not known to this Window");
       }
-      await host("reveal_published_generation", { request: { generationId: jobId } });
+      await host("reveal_published_generation", {
+        request: { generationId: jobId } satisfies PublishedGenerationDirectoryRequest,
+      });
     },
   } : {
     getGenerationState: async () => null,
@@ -808,26 +848,26 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     generator,
 
     async pickWorkspaceRoot(): Promise<WorkspaceRootPickResult> {
-      const envelope = record(await host<unknown>("pick_local_workspace_root"));
-      if (envelope.kind === "canceled") return { kind: "canceled" };
-      return workspaceRootOpenResult(envelope);
+      return workspaceRootPickResult(await host<unknown>("pick_local_workspace_root"));
     },
 
     async openMountedRoot(mountId: string, disposition: OpenRootDisposition = "focusOrOpen"): Promise<MountedRootOpenResult> {
       if (mountId.length === 0) throw new Error("Mounted Root identity is required");
-      return workspaceRootOpenResult(record(await host<unknown>("open_mounted_root", { mountId, disposition })));
+      return workspaceRootOpenResult(await host<unknown>("open_mounted_root", {
+        mountId, disposition: disposition satisfies WireOpenRootDisposition,
+      }));
     },
 
     async getWindowWorkspaceRoot(): Promise<WorkspaceRoot | null> {
       const raw = await host<unknown>("get_window_workspace_root");
       if (raw == null) return null;
-      const root = normalizeWorkspaceRoot(raw);
+      const root = decodeWorkspaceRoot(raw);
       rememberRoot(root);
       return root;
     },
 
     async listWorkspaceEntries(rootId: string, parentEntryId: string | undefined, cursor: string | undefined, limit: number): Promise<WorkspaceEntryPage> {
-      const page = normalizeWorkspaceEntryPage(
+      const page = decodeWorkspaceEntryPage(
         await host<unknown>("list_workspace_entries", {
           rootId,
           parentEntryId: parentEntryId ?? null,
@@ -842,7 +882,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     },
 
     async recognizeWorkspaceEntries(rootId: string, generation: number): Promise<WorkspaceEntryRecognitionBatch> {
-      const batch = normalizeWorkspaceEntryRecognitionBatch(
+      const batch = decodeWorkspaceEntryRecognitionBatch(
         await host<unknown>("recognize_workspace_entries", { rootId, generation, limit: 16 }),
         rootId,
         generation,
@@ -896,7 +936,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const selection = workspaceSelection(rootId, entry);
         opening.implementation = chosen;
         await host("accept_workspace_entry_source", {
-          request: { operationKey: chosen.operationKey, workerGroupId: chosen.workerGroupId, openRequestId, selection },
+          request: {
+            operationKey: chosen.operationKey, workerGroupId: chosen.workerGroupId, openRequestId, selection,
+          } satisfies WorkspaceSourceRequest,
         });
       } catch (error) {
         settleOpening(opening, error);
@@ -913,7 +955,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       workerGroupId?: string,
     ): Promise<PickResult> {
       const opening = trackOpening(openRequestId, null);
-      let accepted: Record<string, unknown>;
+      let accepted: Extract<LocalOpenSourceResponse, { kind: "accepted" }>;
       const selections = new Map<FormatId, QualifiedFunctionImplementation>();
       try {
         for (const format of formats) selections.set(format, await newImplementation(format, "open", workerGroupId));
@@ -921,34 +963,33 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
           opening.status = "canceled";
           return { canceled: true, file: null };
         }
-        const raw = record(await host<unknown>("pick_local_open_source", {
+        const raw = validateWire(await host<unknown>("pick_local_open_source", {
           request: {
             openRequestId,
             kind,
             operationKeys: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.operationKey])),
             workerGroupIds: Object.fromEntries([...selections].map(([format, selected]) => [format, selected.workerGroupId])),
             ...(presentingWindow === undefined ? {} : { presentingWindow }),
-          },
-        }));
+          } satisfies LocalOpenSourceRequest,
+        }), validateLocalOpenSourceResponse, "Native source picker");
         if (raw.kind === "canceled") {
           opening.status = "canceled";
           return { canceled: true, file: null };
         }
         if (raw.kind === "notRecognized") {
-          throw new Error(`${text(raw.displayPath)} is not a ${formats.join("/")} source`);
+          throw new Error(`${raw.displayPath} is not a ${formats.join("/")} source`);
         }
         if (raw.kind === "unavailable") {
-          throw new Error(`${text(raw.displayPath)} could not be read (${text(raw.code)})`);
+          throw new Error(`${raw.displayPath} could not be read (${raw.code})`);
         }
-        if (raw.kind !== "accepted") throw new Error("Native source picker returned an invalid response");
         accepted = raw;
       } catch (error) {
         settleOpening(opening, error);
       }
-      const formatId = builtFormat(text(accepted.formatId), "Picked source");
+      const formatId = builtFormat(accepted.formatId, "Picked source");
       opening.implementation = selections.get(formatId) ?? null;
       if (opening.implementation === null) throw new Error("The picker accepted an unselected format");
-      opening.sourceName = text(accepted.displayName) || null;
+      opening.sourceName = accepted.displayName || null;
       return { canceled: false, file: await openTracked(opening, formatId) };
     },
 
@@ -957,7 +998,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
         await selectOpenImplementation(opening, owner.formatId, owner.worker.workerGroupId);
-        await host("reopen_session_source", { request: { sessionHandle: owner.handle, openRequestId } });
+        await host("reopen_session_source", {
+          request: { sessionHandle: owner.handle, openRequestId } satisfies SessionSourceReopenRequest,
+        });
       } catch (error) {
         settleOpening(opening, error);
       }
@@ -1047,7 +1090,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       try {
         const outcome = await runFormatJob(
           () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
-            { request: operation.request, offset, limit }, transport),
+            { request: operation.request, offset, limit } satisfies DocumentRowsRequestV1, transport),
           { transport, wait, performance: performanceContext },
         );
         return (await claimFormatJobBinaryResult(outcome.jobId,
@@ -1092,7 +1135,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
         const startedAt = now();
         const outcome = await runFormatJob(
-          () => dispatchFormatQuery(functionId, owner.handle, { sql }, transport),
+          () => dispatchFormatQuery(functionId, owner.handle, { sql } satisfies QueryRequestV1, transport),
           {
             transport, wait, performance: performanceContext,
             onJob(jobId) {
@@ -1198,17 +1241,11 @@ function decodeOpenResult(
   payload: unknown,
   origin: SourceOrigin,
 ): DocumentOverview {
-  const result = record(payload);
-  const published = record(result.overview);
-  return decodeOpenDocument({
-    ...result,
-    overview: { ...published, sessionId: "session-handle-pending" },
-  }, {
-    targetKind,
-    sourceAccess: origin.kind === "local"
-      ? { kind: "local" }
-      : remoteSourceAccess(origin.facts, typeof published.sourceRevision === "string" ? published.sourceRevision : ""),
-  });
+  const overview = decodeOpenDocument(payload, { targetKind });
+  const sourceAccess: SourceAccess = origin.kind === "local"
+    ? { kind: "local" }
+    : remoteSourceAccess(origin.facts, overview.sourceRevision);
+  return Object.freeze({ ...overview, sourceAccess });
 }
 
 /**

@@ -1510,7 +1510,7 @@ describe("a Run's evidence projection", () => {
       },
       remoteReadSummary: {
         policyVersion: 1,
-        operation: "query",
+        operation: "liveRead",
         outcome: "succeeded",
         logicalRequests: 7,
         httpAttempts: 8,

@@ -130,6 +130,7 @@ pub struct WorkerJobSettingDeclarationV1 {
     pub unit: WorkerJobSettingUnitV1,
     pub effect: WorkerJobSettingEffectV1,
     pub scopes: Vec<WorkerJobSettingScopeV1>,
+    #[schemars(default)]
     pub default: Option<u64>,
     pub minimum: u64,
     pub maximum: u64,
@@ -166,7 +167,9 @@ pub struct WorkerJobSettingsV1 {
     pub transfer_timeout_seconds: u64,
     pub credential_wait_seconds: u64,
     pub cancel_drain_seconds: u64,
+    #[schemars(default)]
     pub query_execution_seconds: Option<u64>,
+    #[schemars(default)]
     pub generate_execution_seconds: Option<u64>,
     pub result_rows: u64,
     pub result_batch_summaries: u64,
@@ -245,7 +248,9 @@ impl Default for WorkerOpenReadPolicyV1 {
 pub struct WorkerJobPolicyV1 {
     pub credential_wait_seconds: u64,
     pub cancel_drain_seconds: u64,
+    #[schemars(default)]
     pub query_execution_seconds: Option<u64>,
+    #[schemars(default)]
     pub generate_execution_seconds: Option<u64>,
     pub result_rows: u64,
     pub result_batch_summaries: u64,

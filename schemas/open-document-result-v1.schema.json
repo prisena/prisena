@@ -1,0 +1,983 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DocumentBadge": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "tone": {
+          "$ref": "#/definitions/DocumentBadgeTone"
+        }
+      },
+      "required": [
+        "label",
+        "tone"
+      ],
+      "type": "object"
+    },
+    "DocumentBadgeTone": {
+      "enum": [
+        "neutral",
+        "info",
+        "success",
+        "warning",
+        "danger"
+      ],
+      "type": "string"
+    },
+    "DocumentBlock": {
+      "description": "One typed block of a page, tagged by `type` (a `custom` block's own `kind` names its registered renderer). Every block may name the Tool that presents it; see [`Block::tool`] for the defaults.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A labelled list of typed values (the Account Grid's facts).",
+          "properties": {
+            "rows": {
+              "items": {
+                "$ref": "#/definitions/DocumentKeyValueRow"
+              },
+              "maxItems": 256,
+              "type": "array"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "keyValues"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "rows",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A bounded table of typed values. The rows are one window of a population: `offset` is the population position of the first row (0 when absent) and `total` counts the whole population when the rows do not cover it. `more` and `previous` name the operations that return this page again with the next or the previous window.",
+          "properties": {
+            "columns": {
+              "items": {
+                "$ref": "#/definitions/DocumentTableColumn"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "more": {
+              "$ref": "#/definitions/DocumentOperationRef"
+            },
+            "offset": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "previous": {
+              "$ref": "#/definitions/DocumentOperationRef"
+            },
+            "rows": {
+              "items": {
+                "items": {
+                  "$ref": "#/definitions/DocumentValue"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "maxItems": 4096,
+              "type": "array"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "total": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "table"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "columns",
+            "rows",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A labelled hierarchy.",
+          "properties": {
+            "root": {
+              "$ref": "#/definitions/DocumentTreeNode"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "tree"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "root",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Source text shown verbatim in a monospace face, never reformatted.",
+          "properties": {
+            "language": {
+              "pattern": "^[a-z][a-z0-9+-]{0,31}$",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 16384,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "code"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "language",
+            "text",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Short labelled facts with a tone.",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/definitions/DocumentBadge"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "badges"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "items",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Caveats the reader must see.",
+          "properties": {
+            "items": {
+              "items": {
+                "maxLength": 4096,
+                "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "warnings"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "items",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An Arrow-framed tabular window loaded lazily, and only on an explicit reader action, through the plugin's live read `operation`.",
+          "properties": {
+            "columnsHint": {
+              "description": "The columns the window will carry, when the plugin knows them before any row is read.",
+              "items": {
+                "$ref": "#/definitions/DocumentTableColumn"
+              },
+              "maxItems": 4096,
+              "type": "array"
+            },
+            "operation": {
+              "$ref": "#/definitions/DocumentOperationRef"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "rows"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "operation",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An escape hatch rendered only by a renderer the plugin's frontend registered for `kind`; any other Workbench shows it as an explained placeholder.",
+          "properties": {
+            "kind": {
+              "pattern": "^[a-z][A-Za-z0-9.-]{0,63}$",
+              "type": "string"
+            },
+            "payload": {
+              "description": "Its encoding is bounded by [`MAX_CUSTOM_PAYLOAD_BYTES`]."
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "type": {
+              "enum": [
+                "custom"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "payload",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DocumentBlockTool": {
+      "description": "Which Workbench Tool presents a block besides (or, for `preview` and `physical`, instead of) the page: the Evidence Tool's compact ledger, the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page only.",
+      "enum": [
+        "evidence",
+        "preview",
+        "physical",
+        "none"
+      ],
+      "type": "string"
+    },
+    "DocumentKeyValueRow": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/DocumentValue"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DocumentLinkTarget": {
+      "description": "Where a [`Value::Link`] leads.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A page the document lists.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "page"
+              ],
+              "type": "string"
+            },
+            "pageId": {
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "pageId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A page the document does not list.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "deferredPage"
+              ],
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/definitions/DocumentPageDescriptor"
+            }
+          },
+          "required": [
+            "kind",
+            "page"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One window of a live read, read into the File Tab's Preview Tool.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "rows"
+              ],
+              "type": "string"
+            },
+            "operation": {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          },
+          "required": [
+            "kind",
+            "operation"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DocumentOperationRef": {
+      "additionalProperties": false,
+      "description": "A plugin Function the Workbench may call with the Session's handle. The Host's authority and capability checks apply to the call as to any other.",
+      "properties": {
+        "functionId": {
+          "description": "`<formatId>.<name>`, one of the producing plugin's own Functions.",
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "request": {
+          "additionalProperties": true,
+          "description": "The plugin-private request object, sent as the Function's request (a deferred page) or as the `request` of a [`DocumentRowsRequestV1`]. Its encoding is bounded by [`MAX_REQUEST_BYTES`].",
+          "type": "object"
+        }
+      },
+      "required": [
+        "functionId",
+        "request"
+      ],
+      "type": "object"
+    },
+    "DocumentOutlineNode": {
+      "additionalProperties": false,
+      "description": "One node of the document's navigation tree.",
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/definitions/DocumentOutlineNode"
+          },
+          "maxItems": 1024,
+          "type": "array"
+        },
+        "count": {
+          "description": "How many members the node stands for, when the plugin counted them.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deferredPage": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentPageDescriptor"
+            }
+          ],
+          "description": "A page the document does not list, opened as a deferred page. A node names `pageId` or `deferredPage`, never both."
+        },
+        "id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "more": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          ],
+          "description": "Children listed lazily: a retained projection returning a [`DocumentOutlineResultV1`], asked for only when the reader asks the Outline for them."
+        },
+        "pageId": {
+          "description": "The listed page this node opens; a grouping node opens none.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "DocumentOverviewV1": {
+      "additionalProperties": false,
+      "description": "The common Session identity an Open result publishes beside its document.",
+      "properties": {
+        "fileSize": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modifiedAt": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "sessionId": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "sourceName": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "sourcePath": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "sourceRevision": {
+          "maxLength": 4096,
+          "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "maxLength": 4096,
+            "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        }
+      },
+      "required": [
+        "fileSize",
+        "modifiedAt",
+        "sessionId",
+        "sourceName",
+        "sourcePath",
+        "sourceRevision",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "DocumentPage": {
+      "additionalProperties": false,
+      "description": "One page of typed blocks.",
+      "properties": {
+        "blocks": {
+          "items": {
+            "$ref": "#/definitions/DocumentBlock"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "breadcrumbs": {
+          "description": "The crumbs from the target to this page, outermost first and ending with this page's own; the Workbench shows the title when it is empty.",
+          "items": {
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "id": {
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "load": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentOperationRef"
+            }
+          ],
+          "description": "A deferred page: its blocks are empty here and the Workbench projects them through this retained projection, which returns this page whole as a [`DocumentPageResultV1`]."
+        },
+        "title": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "blocks",
+        "breadcrumbs",
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "DocumentPageDescriptor": {
+      "additionalProperties": false,
+      "description": "A page a document does not list: what the Workbench needs to open it as a route, name it before it is projected, and project it through `load`.",
+      "properties": {
+        "breadcrumbs": {
+          "description": "Outermost first, ending with the page's own crumb.",
+          "items": {
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "id": {
+          "description": "The page's identifier; the projected page carries the same one.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "load": {
+          "$ref": "#/definitions/DocumentOperationRef",
+          "description": "The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it."
+        },
+        "title": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "breadcrumbs",
+        "id",
+        "load",
+        "title"
+      ],
+      "type": "object"
+    },
+    "DocumentTableColumn": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Unique within its table; any bounded text, such as a source column name.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/DocumentValueKind",
+          "description": "The kind of the column's values; a cell may also be `absent`."
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ],
+      "type": "object"
+    },
+    "DocumentTreeNode": {
+      "additionalProperties": false,
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/definitions/DocumentTreeNode"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/DocumentValue"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "DocumentValue": {
+      "description": "One typed value. The frontend formats numbers, byte counts, durations and timestamps through its i18n formatters and shows text, paths and revisions exactly as written.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].",
+          "properties": {
+            "kind": {
+              "enum": [
+                "number"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A byte count.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bytes"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A duration in milliseconds.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "duration"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An RFC 3339 instant as the source reported it.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "timestamp"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 64,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "boolean"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "path"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "revision"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A way on from this value: another page, a page the document does not list, or a rows window. Following one is a reader action; a link to a page performs no source read unless its descriptor's `load` is a live read, and a rows link reads only when activated.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "link"
+              ],
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/definitions/DocumentLinkTarget"
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "target"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No value, and why: the source did not report one, or it was not read.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "absent"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DocumentValueKind": {
+      "description": "The kind of a [`Value`], for a table column.",
+      "enum": [
+        "text",
+        "number",
+        "bytes",
+        "duration",
+        "timestamp",
+        "boolean",
+        "path",
+        "revision",
+        "link"
+      ],
+      "type": "string"
+    },
+    "InspectionDocument": {
+      "additionalProperties": false,
+      "description": "One Session's structure and metadata as outline and pages.",
+      "properties": {
+        "outline": {
+          "items": {
+            "$ref": "#/definitions/DocumentOutlineNode"
+          },
+          "maxItems": 1024,
+          "type": "array"
+        },
+        "pages": {
+          "description": "The first page is the Session's landing page.",
+          "items": {
+            "$ref": "#/definitions/DocumentPage"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+        },
+        "schemaVersion": {
+          "const": "prisena-inspection-document-v1",
+          "description": "[`INSPECTION_DOCUMENT_SCHEMA_V1`].",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "outline",
+        "pages",
+        "schemaVersion",
+        "title"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The Open result of a document plugin (`prisena-open-document-v1`).",
+  "properties": {
+    "document": {
+      "$ref": "#/definitions/InspectionDocument"
+    },
+    "overview": {
+      "$ref": "#/definitions/DocumentOverviewV1"
+    },
+    "schemaVersion": {
+      "const": "prisena-open-document-v1",
+      "description": "[`OPEN_DOCUMENT_SCHEMA_V1`].",
+      "type": "string"
+    }
+  },
+  "required": [
+    "document",
+    "overview",
+    "schemaVersion"
+  ],
+  "title": "OpenDocumentResultV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

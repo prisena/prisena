@@ -12,9 +12,12 @@ import {
   applyApplicationSettingsMutation,
   connectApplicationSettingsChanges,
   readApplicationSettings,
+  type AppearanceMode,
+  type CodeTheme,
 } from "../applicationSettings";
 
-export type ThemeMode = "system" | "light" | "dark";
+/** The appearance setting's mode (`AppearanceMode`, defined in Rust). */
+export type ThemeMode = AppearanceMode;
 type ResolvedTheme = Exclude<ThemeMode, "system">;
 
 interface ThemeContextValue {
@@ -24,7 +27,7 @@ interface ThemeContextValue {
 }
 
 /** The code palette in effect, projected onto the document for the CSS tokens. */
-export type CodeTheme = "workbench" | "solarized" | "gruvbox" | "github";
+export type { CodeTheme };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const darkModeQuery = "(prefers-color-scheme: dark)";

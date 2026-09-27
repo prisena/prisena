@@ -10,6 +10,10 @@ use crate::{
 };
 
 pub const QUERY_RUN_ENVELOPE_SCHEMA_V1: &str = "prisena-query-run-envelope-v1";
+
+fn query_run_envelope_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    crate::constant_string_schema(QUERY_RUN_ENVELOPE_SCHEMA_V1)
+}
 pub const MAX_QUERY_TARGET_KINDS: usize = 16;
 pub const MAX_QUERY_SOURCE_BINDINGS: usize = 8;
 pub const MAX_QUERY_SETTINGS: usize = 64;
@@ -114,18 +118,15 @@ pub struct QueryProfileIdentityV1 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "valueKind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "valueKind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum QuerySettingDescriptorV1 {
+    #[serde(rename_all = "camelCase")]
     Boolean {
         key: String,
         display_name: String,
         default: bool,
     },
+    #[serde(rename_all = "camelCase")]
     Integer {
         key: String,
         display_name: String,
@@ -133,13 +134,16 @@ pub enum QuerySettingDescriptorV1 {
         maximum: i64,
         default: i64,
     },
+    #[serde(rename_all = "camelCase")]
     NullableInteger {
         key: String,
         display_name: String,
         minimum: i64,
         maximum: i64,
+        #[schemars(default)]
         default: Option<i64>,
     },
+    #[serde(rename_all = "camelCase")]
     Choice {
         key: String,
         display_name: String,
@@ -169,17 +173,25 @@ impl QuerySettingDescriptorV1 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "valueKind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "valueKind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum QuerySettingValueV1 {
-    Boolean { key: String, value: bool },
-    Integer { key: String, value: i64 },
-    NullableInteger { key: String, value: Option<i64> },
-    Choice { key: String, value: String },
+    Boolean {
+        key: String,
+        value: bool,
+    },
+    Integer {
+        key: String,
+        value: i64,
+    },
+    NullableInteger {
+        key: String,
+        #[schemars(default)]
+        value: Option<i64>,
+    },
+    Choice {
+        key: String,
+        value: String,
+    },
 }
 
 impl QuerySettingValueV1 {
@@ -279,12 +291,7 @@ pub struct QueryTargetBindingV1 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "availability",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "availability", rename_all = "camelCase", deny_unknown_fields)]
 pub enum QueryEngineVersionV1 {
     Available { version: String },
     Unavailable { reason: String },
@@ -313,6 +320,7 @@ pub struct QueryEvidenceOutcomeV1 {
     pub profile: QueryProfileIdentityV1,
     pub execution_binding: QueryEvidenceBindingV1,
     pub availability: QueryEvidenceAvailabilityV1,
+    #[schemars(default)]
     pub reason: Option<String>,
 }
 
@@ -336,6 +344,8 @@ pub struct QueryResultCoverageV1 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueryRunEnvelopeV1 {
+    /// [`QUERY_RUN_ENVELOPE_SCHEMA_V1`].
+    #[schemars(schema_with = "query_run_envelope_schema")]
     pub schema_version: String,
     pub run_id: String,
     pub function_id: String,

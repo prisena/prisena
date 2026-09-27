@@ -6,24 +6,26 @@
 //! this module.
 
 use prisena_core::application_preferences::{
-    AppearanceMode, ApplicationSettingsView, CodeTheme, EffectiveEvidence, EffectiveOpenBudget,
-    EffectiveQueryEngine, EvidenceSetting, OpenBudgetSetting, QueryEngineSetting, SettingsDomain,
-    WorkerJobSetting,
+    AppearanceMode, ApplicationSettingsView, EffectiveEvidence, EffectiveOpenBudget,
+    EffectiveQueryEngine,
 };
 use prisena_core::application_settings::{
-    Addressing, ConnectionEndpoint, DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES,
-    RecoverableSettings, RegionBinding, SettingsRecoveryError, SettingsSnapshot, SettingsStartup,
-    TransportSecurity, UnsupportedSettings,
+    DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES, RecoverableSettings,
+    SettingsRecoveryError, SettingsSnapshot, SettingsStartup, UnsupportedSettings,
 };
 use prisena_core::connection_registry::{
-    ConnectionAuthority, ConnectionAuthorityError, ConnectionChangeIntent, ConnectionCheckOutcome,
-    ConnectionMutationOutcome, ConnectionRegistrySnapshot, CredentialChangeIntent,
-    CredentialSourceIntent, NativeCredentialPresentationError, NativeCredentialStoreError,
-    NativeCredentialStoreOperation, PreferenceMutation, RevocationOutcome,
+    ConnectionAuthority, ConnectionAuthorityError, ConnectionChangeIntent,
+    ConnectionMutationOutcome, ConnectionRegistrySnapshot, NativeCredentialPresentationError,
+    NativeCredentialStoreError, NativeCredentialStoreOperation,
+};
+use prisena_core::host_api::{
+    ConnectionCheckResponse, ConnectionMutationRequest, ConnectionRegistryChanged,
+    ConnectionRegistryRuntimeProjection, ConnectionRevocationResponse, EngineOptionView,
+    LocalPluginDefaultView, PortableSettingsExportResponse, PreferenceMutationRequest,
+    RegistryReplacementResponse,
 };
 use prisena_format_plugin_host::FrozenHostJobPolicy;
 use prisena_format_plugin_host::contract::WorkerOpenReadPolicyV1;
-use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -70,13 +72,6 @@ struct LocalExecutionSettings {
     query_engine: EffectiveQueryEngine,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct LocalPluginDefaultView {
-    document_revision: u64,
-    plugin_id: String,
-}
-
 impl LocalExecutionSettings {
     fn from_authority(authority: &ConnectionAuthority) -> Self {
         Self {
@@ -114,190 +109,6 @@ impl LocalExecutionSettings {
         )
         .map_err(|_| "workerJobPolicyInvalid".to_owned())
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "status",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub(crate) enum ConnectionRegistryRuntimeProjection {
-    Ready {
-        registry: ConnectionRegistrySnapshot,
-    },
-    SecondProcessLock,
-    UnsupportedVersion {
-        schema_version: u64,
-    },
-    RecoveryRequired {
-        document_revision: u64,
-    },
-    Damaged,
-    Unavailable,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum ConnectionMutationRequest {
-    CreateConnection {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "displayName")]
-        display_name: String,
-        #[serde(rename = "presentationOrder")]
-        presentation_order: u32,
-        endpoint: ConnectionEndpoint,
-        addressing: Addressing,
-        transport: TransportSecurity,
-        #[serde(rename = "credentialSource")]
-        credential_source: CredentialSourceRequest,
-    },
-    UpdateConnectionPresentation {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "connectionId")]
-        connection_id: String,
-        #[serde(rename = "displayName")]
-        display_name: String,
-        #[serde(rename = "presentationOrder")]
-        presentation_order: u32,
-    },
-    ReplaceConnectionAccess {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "connectionId")]
-        connection_id: String,
-        #[serde(rename = "expectedConnectionRevision")]
-        expected_connection_revision: String,
-        endpoint: ConnectionEndpoint,
-        addressing: Addressing,
-        transport: TransportSecurity,
-        credential: CredentialChangeRequest,
-    },
-    DeleteConnection {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "connectionId")]
-        connection_id: String,
-        #[serde(rename = "expectedConnectionRevision")]
-        expected_connection_revision: String,
-    },
-    CreateMountedRoot {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "connectionId")]
-        connection_id: String,
-        #[serde(rename = "displayName")]
-        display_name: String,
-        bucket: String,
-        prefix: String,
-        #[serde(rename = "regionBinding")]
-        region_binding: RegionBinding,
-    },
-    UpdateMountedRoot {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "mountId")]
-        mount_id: String,
-        #[serde(rename = "displayName")]
-        display_name: String,
-        bucket: String,
-        prefix: String,
-        #[serde(rename = "regionBinding")]
-        region_binding: RegionBinding,
-    },
-    ForgetMountedRoot {
-        #[serde(rename = "expectedDocumentRevision")]
-        expected_document_revision: u64,
-        #[serde(rename = "mountId")]
-        mount_id: String,
-    },
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum CredentialSourceRequest {
-    VaultStatic {},
-    Anonymous {},
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum CredentialChangeRequest {
-    KeepCurrent {},
-    Replace { source: CredentialSourceRequest },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) enum PreferenceMutationRequest {
-    SetParquetPlugin { value: Option<String> },
-    SetAppearanceMode { value: Option<AppearanceMode> },
-    SetCodeTheme { value: Option<CodeTheme> },
-    SetMemoryLimitMib { value: Option<u64> },
-    SetDiskSpill { value: Option<bool> },
-    SetTargetPartitions { value: Option<u32> },
-    SetBatchSize { value: Option<u32> },
-    SetParquetPushdownFilters { value: Option<bool> },
-    SetSessionRetainedMib { value: Option<u64> },
-    SetProcessRetainedMib { value: Option<u64> },
-    SetProcessSessions { value: Option<u32> },
-    SetOpenDeadlineSeconds { value: Option<u64> },
-    SetEvidenceWindowRows { value: Option<u32> },
-    SetWorkerOpenConcurrency { value: Option<u64> },
-    SetWorkerQueryConcurrency { value: Option<u64> },
-    SetWorkerGenerateConcurrency { value: Option<u64> },
-    SetWorkerLiveReadConcurrency { value: Option<u64> },
-    SetWorkerQueuedJobs { value: Option<u64> },
-    SetWorkerQueuedJobsPerWindow { value: Option<u64> },
-    SetWorkerQueuedParametersMib { value: Option<u64> },
-    SetWorkerControlTimeoutSeconds { value: Option<u64> },
-    SetWorkerTransferTimeoutSeconds { value: Option<u64> },
-    SetWorkerCredentialWaitSeconds { value: Option<u64> },
-    SetWorkerCancelDrainSeconds { value: Option<u64> },
-    SetWorkerQueryExecutionSeconds { value: Option<u64> },
-    SetWorkerGenerateExecutionSeconds { value: Option<u64> },
-    SetWorkerResultRows { value: Option<u64> },
-    SetWorkerResultBatchSummaries { value: Option<u64> },
-    SetWorkerResultCellCharacters { value: Option<u64> },
-    SetWorkerResultPayloadMib { value: Option<u64> },
-    SetWorkerUnclaimedResultSeconds { value: Option<u64> },
-    SetWorkerUnclaimedResults { value: Option<u64> },
-    SetWorkerUnclaimedResultMib { value: Option<u64> },
-    ResetDomain { domain: SettingsDomain },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ConnectionCheckResponse {
-    request_id: String,
-    outcome: ConnectionCheckOutcome,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ConnectionRevocationResponse {
-    request_id: String,
-    outcome: RevocationOutcome,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub(crate) enum PortableSettingsExportResponse {
-    Canceled,
-    Exported { document_revision: u64 },
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RegistryReplacementResponse {
-    changed: bool,
-    registry: ConnectionRegistrySnapshot,
 }
 
 pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
@@ -674,7 +485,7 @@ pub(crate) async fn read_local_plugin_default(
 }
 
 #[tauri::command]
-pub(crate) async fn read_engine_options() -> Result<Vec<serde_json::Value>, String> {
+pub(crate) async fn read_engine_options() -> Result<Vec<EngineOptionView>, String> {
     // A complete, producer-qualified inventory has no Settings read path yet.
     // The engine-free Host must not present missing evidence as an empty inventory
     // or start a Query to manufacture it. Run-scoped observations stay on the Run.
@@ -1087,14 +898,9 @@ fn emit_connection_registry_changed<R: Runtime>(
     owner_window: &WebviewWindow<R>,
     document_revision: u64,
 ) {
-    #[derive(Clone, Copy, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Change {
-        document_revision: u64,
-    }
     let _ = owner_window.app_handle().emit(
         CONNECTION_REGISTRY_CHANGED_EVENT,
-        Change { document_revision },
+        ConnectionRegistryChanged { document_revision },
     );
 }
 
@@ -1183,299 +989,11 @@ fn validate_request_id(request_id: &str) -> Result<(), String> {
     }
 }
 
-impl ConnectionMutationRequest {
-    fn requires_native_static_handoff(&self) -> bool {
-        matches!(
-            self,
-            Self::CreateConnection {
-                credential_source: CredentialSourceRequest::VaultStatic {},
-                ..
-            } | Self::ReplaceConnectionAccess {
-                credential: CredentialChangeRequest::Replace {
-                    source: CredentialSourceRequest::VaultStatic {},
-                },
-                ..
-            }
-        )
-    }
-}
-
-impl From<PreferenceMutationRequest> for PreferenceMutation {
-    fn from(request: PreferenceMutationRequest) -> Self {
-        match request {
-            PreferenceMutationRequest::SetParquetPlugin { value } => {
-                Self::SetParquetPlugin { plugin_id: value }
-            }
-            PreferenceMutationRequest::SetAppearanceMode { value } => {
-                Self::SetAppearanceMode { mode: value }
-            }
-            PreferenceMutationRequest::SetCodeTheme { value } => {
-                Self::SetCodeTheme { theme: value }
-            }
-            PreferenceMutationRequest::SetMemoryLimitMib { value } => Self::SetQueryEngineSetting {
-                setting: QueryEngineSetting::MemoryLimitMib(value),
-            },
-            PreferenceMutationRequest::SetDiskSpill { value } => Self::SetQueryEngineSetting {
-                setting: QueryEngineSetting::DiskSpill(value),
-            },
-            PreferenceMutationRequest::SetTargetPartitions { value } => {
-                Self::SetQueryEngineSetting {
-                    setting: QueryEngineSetting::TargetPartitions(value),
-                }
-            }
-            PreferenceMutationRequest::SetBatchSize { value } => Self::SetQueryEngineSetting {
-                setting: QueryEngineSetting::BatchSize(value),
-            },
-            PreferenceMutationRequest::SetParquetPushdownFilters { value } => {
-                Self::SetQueryEngineSetting {
-                    setting: QueryEngineSetting::ParquetPushdownFilters(value),
-                }
-            }
-            PreferenceMutationRequest::SetSessionRetainedMib { value } => {
-                Self::SetOpenBudgetSetting {
-                    setting: OpenBudgetSetting::SessionRetainedMib(value),
-                }
-            }
-            PreferenceMutationRequest::SetProcessRetainedMib { value } => {
-                Self::SetOpenBudgetSetting {
-                    setting: OpenBudgetSetting::ProcessRetainedMib(value),
-                }
-            }
-            PreferenceMutationRequest::SetProcessSessions { value } => Self::SetOpenBudgetSetting {
-                setting: OpenBudgetSetting::ProcessSessions(value),
-            },
-            PreferenceMutationRequest::SetOpenDeadlineSeconds { value } => {
-                Self::SetOpenBudgetSetting {
-                    setting: OpenBudgetSetting::OpenDeadlineSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetEvidenceWindowRows { value } => {
-                Self::SetEvidenceSetting {
-                    setting: EvidenceSetting::WindowRows(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerOpenConcurrency { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::OpenConcurrency(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerQueryConcurrency { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::QueryConcurrency(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerGenerateConcurrency { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::GenerateConcurrency(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerLiveReadConcurrency { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::LiveReadConcurrency(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerQueuedJobs { value } => Self::SetWorkerJobSetting {
-                setting: WorkerJobSetting::QueuedJobs(value),
-            },
-            PreferenceMutationRequest::SetWorkerQueuedJobsPerWindow { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::QueuedJobsPerWindow(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerQueuedParametersMib { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::QueuedParametersMib(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerControlTimeoutSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::ControlTimeoutSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerTransferTimeoutSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::TransferTimeoutSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerCredentialWaitSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::CredentialWaitSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerCancelDrainSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::CancelDrainSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerQueryExecutionSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::QueryExecutionSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerGenerateExecutionSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::GenerateExecutionSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerResultRows { value } => Self::SetWorkerJobSetting {
-                setting: WorkerJobSetting::ResultRows(value),
-            },
-            PreferenceMutationRequest::SetWorkerResultBatchSummaries { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::ResultBatchSummaries(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerResultCellCharacters { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::ResultCellCharacters(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerResultPayloadMib { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::ResultPayloadMib(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerUnclaimedResultSeconds { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::UnclaimedResultSeconds(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerUnclaimedResults { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::UnclaimedResults(value),
-                }
-            }
-            PreferenceMutationRequest::SetWorkerUnclaimedResultMib { value } => {
-                Self::SetWorkerJobSetting {
-                    setting: WorkerJobSetting::UnclaimedResultMib(value),
-                }
-            }
-            PreferenceMutationRequest::ResetDomain { domain } => {
-                Self::ResetSettingsDomain { domain }
-            }
-        }
-    }
-}
-
-impl From<CredentialSourceRequest> for CredentialSourceIntent {
-    fn from(source: CredentialSourceRequest) -> Self {
-        match source {
-            CredentialSourceRequest::VaultStatic {} => Self::VaultStatic,
-            CredentialSourceRequest::Anonymous {} => Self::Anonymous,
-        }
-    }
-}
-
-impl From<CredentialChangeRequest> for CredentialChangeIntent {
-    fn from(change: CredentialChangeRequest) -> Self {
-        match change {
-            CredentialChangeRequest::KeepCurrent {} => Self::KeepCurrent,
-            CredentialChangeRequest::Replace { source } => Self::Replace(source.into()),
-        }
-    }
-}
-
-impl From<ConnectionMutationRequest> for ConnectionChangeIntent {
-    fn from(request: ConnectionMutationRequest) -> Self {
-        match request {
-            ConnectionMutationRequest::CreateConnection {
-                expected_document_revision,
-                display_name,
-                presentation_order,
-                endpoint,
-                addressing,
-                transport,
-                credential_source,
-            } => Self::CreateConnection {
-                expected_document_revision,
-                display_name,
-                presentation_order,
-                endpoint,
-                addressing,
-                transport,
-                credential_source: credential_source.into(),
-            },
-            ConnectionMutationRequest::UpdateConnectionPresentation {
-                expected_document_revision,
-                connection_id,
-                display_name,
-                presentation_order,
-            } => Self::UpdateConnectionPresentation {
-                expected_document_revision,
-                connection_id,
-                display_name,
-                presentation_order,
-            },
-            ConnectionMutationRequest::ReplaceConnectionAccess {
-                expected_document_revision,
-                connection_id,
-                expected_connection_revision,
-                endpoint,
-                addressing,
-                transport,
-                credential,
-            } => Self::ReplaceConnectionAccess {
-                expected_document_revision,
-                connection_id,
-                expected_connection_revision,
-                endpoint,
-                addressing,
-                transport,
-                credential: credential.into(),
-            },
-            ConnectionMutationRequest::DeleteConnection {
-                expected_document_revision,
-                connection_id,
-                expected_connection_revision,
-            } => Self::DeleteConnection {
-                expected_document_revision,
-                connection_id,
-                expected_connection_revision,
-            },
-            ConnectionMutationRequest::CreateMountedRoot {
-                expected_document_revision,
-                connection_id,
-                display_name,
-                bucket,
-                prefix,
-                region_binding,
-            } => Self::CreateMountedRoot {
-                expected_document_revision,
-                connection_id,
-                display_name,
-                bucket,
-                prefix,
-                region_binding,
-            },
-            ConnectionMutationRequest::UpdateMountedRoot {
-                expected_document_revision,
-                mount_id,
-                display_name,
-                bucket,
-                prefix,
-                region_binding,
-            } => Self::UpdateMountedRoot {
-                expected_document_revision,
-                mount_id,
-                display_name,
-                bucket,
-                prefix,
-                region_binding,
-            },
-            ConnectionMutationRequest::ForgetMountedRoot {
-                expected_document_revision,
-                mount_id,
-            } => Self::ForgetMountedRoot {
-                expected_document_revision,
-                mount_id,
-            },
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_core::application_preferences::WorkerJobSetting;
+    use prisena_core::connection_registry::PreferenceMutation;
 
     #[test]
     fn unavailable_engine_inventory_is_not_reported_as_empty_engine_evidence() {

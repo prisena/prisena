@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "`lookup_format_submission` and `cancel_format_submission`.",
+  "properties": {
+    "submissionSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "submissionSequence"
+  ],
+  "title": "FormatSubmissionRequest",
+  "type": "object",
+  "x-prisena-direction": "input"
+}

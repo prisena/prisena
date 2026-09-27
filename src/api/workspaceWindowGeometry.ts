@@ -1,36 +1,30 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { WorkspaceWindowGeometry } from "../editorWindows";
+import { validateWorkspaceWindowGeometry } from "../generated/wire/validators";
+import { validateWire } from "./wire";
 
-function object(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid Workspace window geometry");
-  return value as Record<string, unknown>;
-}
-
-function coordinate(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Invalid Workspace window coordinate");
-  return value;
-}
-
+/**
+ * One native geometry reading: its generated validator, then what its schema
+ * cannot state — finite coordinates, positive extents and unique labels.
+ */
 export function decodeWorkspaceWindowGeometry(raw: unknown): WorkspaceWindowGeometry {
-  const value = object(raw);
-  const pointer = object(value.pointer);
-  if (typeof value.ownerNativeLabel !== "string" || !value.ownerNativeLabel
-    || typeof pointer.primaryButtonDown !== "boolean") throw new Error("Invalid Workspace window owner or pointer");
-  if (!Array.isArray(value.windows)) throw new Error("Invalid Workspace window list");
-  const labels = new Set<string>();
-  return {
-    ownerNativeLabel: value.ownerNativeLabel,
-    pointer: { screenX: coordinate(pointer.screenX), screenY: coordinate(pointer.screenY), primaryButtonDown: pointer.primaryButtonDown },
-    windows: value.windows.map((rawWindow: unknown) => {
-      const window = object(rawWindow);
-      if (typeof window.nativeLabel !== "string" || !window.nativeLabel || labels.has(window.nativeLabel)) throw new Error("Invalid Workspace window identity");
-      labels.add(window.nativeLabel);
-      const outerWidth = coordinate(window.outerWidth);
-      const outerHeight = coordinate(window.outerHeight);
-      if (outerWidth <= 0 || outerHeight <= 0) throw new Error("Invalid Workspace window extent");
-      return { nativeLabel: window.nativeLabel, screenX: coordinate(window.screenX), screenY: coordinate(window.screenY), outerWidth, outerHeight };
-    }),
-  };
+  return validateWire(raw, validateWorkspaceWindowGeometry, "Workspace window geometry", {
+    check: (geometry) => {
+      const finite = (value: number) => Number.isFinite(value);
+      if (!finite(geometry.pointer.screenX) || !finite(geometry.pointer.screenY)) {
+        throw new Error("Invalid Workspace window coordinate");
+      }
+      const labels = new Set<string>();
+      for (const window of geometry.windows) {
+        if (labels.has(window.nativeLabel)) throw new Error("Invalid Workspace window identity");
+        labels.add(window.nativeLabel);
+        if (![window.screenX, window.screenY, window.outerWidth, window.outerHeight].every(finite)) {
+          throw new Error("Invalid Workspace window coordinate");
+        }
+        if (window.outerWidth <= 0 || window.outerHeight <= 0) throw new Error("Invalid Workspace window extent");
+      }
+    },
+  });
 }
 
 /** Always invoked in the Workspace owner's realm; the native caller owns its list. */

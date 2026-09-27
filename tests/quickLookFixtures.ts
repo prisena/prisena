@@ -1,6 +1,6 @@
 import {
   QUICK_LOOK_LIMITS,
-  normalizeQuickLookAccount,
+  decodeQuickLookAccount,
 } from "../src/components/quicklook/quickLookDecode";
 import type {
   QuickLookAccount,
@@ -25,7 +25,7 @@ import { operation, parquetDocument } from "./documentFixtures";
  */
 
 export function recordedQuickLook(request: QuickLookRequest): QuickLookAccount {
-  return normalizeQuickLookAccount(parquetDocument.projection(
+  return decodeQuickLookAccount(parquetDocument.projection(
     operation("parquet.quick-look", { subject: request.subject, detail: request.detail }),
   ));
 }
@@ -187,7 +187,6 @@ export function withDetail(whole: QuickLookAccount, request: QuickLookRequest): 
         load: sumLoads(covered.map((cell) => cell.load)),
         identity: one?.identity ?? null,
         flags: [...new Set(covered.flatMap((cell) => cell.flags))],
-        ...(one?.nestedCount ? { nestedCount: one.nestedCount } : {}),
       });
     }
   }

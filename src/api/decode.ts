@@ -1,1221 +1,145 @@
 /**
- * Turns unknown values from the native boundary into typed evidence.
+ * The api layer's boundary decoders: one generated validator per reply, plus
+ * the rules its schema cannot state.
  *
- * Nothing here performs I/O: every function takes a value that has already
- * crossed the boundary and either proves its shape or fails loudly. That is
- * what lets this whole layer be tested without a Tauri host, and what keeps a
- * malformed response from reaching a view as a half-typed object.
+ * Every reply type is defined in Rust and generated (`src/generated/wire/`).
+ * What remains here is what only the caller knows: that a reply answers the
+ * request it was sent for (echoed identities, the Root, parent and generation
+ * of a listing), cross-field coherence the Host guarantees (a vault state and
+ * its mode, a cursor and `hasMore`, a read summary's operation and outcome)
+ * and bounds a JSON Schema cannot express. Nothing here performs I/O, so the
+ * layer is tested without a Tauri host.
  */
-import { isBuiltFormatId } from "../buildSelection";
 import type {
-  OpenAttemptPhase,
-  OpenAttemptSnapshot,
-  PlanArtifact,
-  PlanCompleteness,
-  PlanEvidence,
-  PlanEvidenceDiagnostic,
-  PlanEvidenceLimits,
-  PlanMetricUnit,
-  PlanProjection,
-  PlanProjectionNode,
-  RemoteAvailabilityEffect,
-  RemoteNextAction,
-  RemoteOperationErrorCode,
-  RemoteOperationErrorEnvelope,
-  RemoteReadLimitingAxis,
-  RemoteReadOperation,
-  RemoteReadProgress,
+  BucketDiscoveryResponse,
+  BucketRegionResolutionResponse,
+  ConnectionCheckResponse,
+  ConnectionMutationOutcome,
+  ConnectionRegistryRuntimeProjection,
+  ConnectionRevocationResponse,
+  CredentialVaultOutcome,
+  CredentialVaultProjection,
+  MountedRootCheckResponse,
+  PortableSettingsExportResponse,
+  RegistryReplacementResponse,
+  RemoteDiscoveryOperation,
   RemoteReadSummary,
-  RemoteSessionOperation,
-  RunMetric,
-  SourceAccess,
-  WorkspaceCandidateKind,
-  WorkspaceEntry,
   WorkspaceEntryPage,
-  WorkspaceEntryRecognition,
   WorkspaceEntryRecognitionBatch,
-  WorkspaceRoot,
-  WorkspaceStructuralKind,
-  WorkerPresentationBinding,
-} from "../types";
+  WorkspaceRootSummary,
+} from "../generated/wire/types";
+import {
+  validateBucketDiscoveryResponse,
+  validateBucketRegionResolutionResponse,
+  validateConnectionCheckResponse,
+  validateConnectionMutationOutcome,
+  validateConnectionRegistryRuntimeProjection,
+  validateConnectionRevocationResponse,
+  validateCredentialVaultOutcome,
+  validateCredentialVaultProjection,
+  validateMountedRootCheckResponse,
+  validatePortableSettingsExportResponse,
+  validateRegistryReplacementResponse,
+  validateWorkspaceEntryPage,
+  validateWorkspaceEntryRecognitionBatch,
+  validateWorkspaceRootSummary,
+} from "../generated/wire/validators";
 import type {
   AwsBucketRegionResolutionRequest,
-  AwsBucketRegionResolutionResponse,
-  BucketCandidate,
   BucketDiscoveryRequest,
-  BucketDiscoveryResponse,
-  ConnectionAvailability,
-  ConnectionEndpoint,
-  ConnectionMutationOutcome,
-  ConnectionMutationTarget,
-  ConnectionProjection,
-  ConnectionRegistryRuntime,
-  ConnectionRegistrySnapshot,
-  CredentialSource,
-  CredentialVaultProjection,
-  CredentialVaultOutcome,
+  ConnectionCheckRequest,
+  ConnectionRevocationRequest,
   MountedRootCheckRequest,
-  MountedRootCheckResponse,
-  MountedRootProjection,
-  MountedRootRegionBinding,
-  Page,
-  PortableSettingsExportResult,
-  RegistryReplacementResult,
 } from "./types";
-
-export class RemoteSessionCommandError extends Error {
-  readonly envelope: RemoteOperationErrorEnvelope;
-
-  constructor(envelope: RemoteOperationErrorEnvelope) {
-    super(envelope.safeMessage);
-    this.name = "RemoteSessionCommandError";
-    this.envelope = envelope;
-  }
-}
+import { validateWire } from "./wire";
 
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
   }
 }
-export const number = (value: unknown, fallback = 0) =>
-  typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-export const text = (value: unknown, fallback = "") =>
-  typeof value === "string" ? value : fallback;
-
-export const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-
-export const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-
-export function normalizeSourceAccess(value: unknown): SourceAccess {
-  const raw = record(value);
-  if (raw.kind === "local") {
-    if (Object.keys(raw).length !== 1) throw new Error("Local source access contains an unknown field");
-    return { kind: "local" };
-  }
-  if (raw.kind !== "remote") {
-    throw new Error("Inspection source returned an unsupported access kind");
-  }
-  const fields = new Set(["kind", "connectionId", "connectionName", "connectionRevision", "transport", "guardStrength", "revisionFingerprint", "httpWarning", "targetRevisionId"]);
-  if (Object.keys(raw).length !== fields.size || Object.keys(raw).some((field) => !fields.has(field))) throw new Error("Remote source access contains an unknown or missing field");
-  const transport = raw.transport;
-  if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
-    throw new Error("Remote source returned an unsupported transport policy");
-  }
-  const guardStrength = raw.guardStrength;
-  if (guardStrength !== "versionQualified" && guardStrength !== "etagConditioned") {
-    throw new Error("Remote source returned an unsupported revision guard");
-  }
-  const revisionFingerprint = requiredText(
-    raw.revisionFingerprint,
-    "revisionFingerprint",
-  );
-  const expectedFingerprintPrefix = guardStrength === "versionQualified"
-    ? "version·"
-    : "etag·";
-  if (
-    !revisionFingerprint.startsWith(expectedFingerprintPrefix)
-    || revisionFingerprint.length !== expectedFingerprintPrefix.length + 12
-    || !/^[0-9a-f]{12}$/.test(revisionFingerprint.slice(expectedFingerprintPrefix.length))
-  ) {
-    throw new Error("Remote source returned an invalid revision fingerprint");
-  }
-  if (typeof raw.httpWarning !== "boolean" || raw.httpWarning !== (transport === "httpCleartext")) throw new Error("Remote source returned an inconsistent HTTP warning");
-  return {
-    kind: "remote",
-    connectionId: requiredText(raw.connectionId, "connectionId"),
-    connectionName: requiredText(raw.connectionName, "connectionName"),
-    connectionRevision: requiredText(raw.connectionRevision, "connectionRevision"),
-    transport,
-    guardStrength,
-    revisionFingerprint,
-    httpWarning: raw.httpWarning,
-    targetRevisionId: requiredText(raw.targetRevisionId, "targetRevisionId"),
-  };
+function refuse(subject: string, detail: string): never {
+  throw new Error(`${subject} ${detail}`);
 }
 
-function normalizeRemoteReadSummary(
-  value: unknown,
-  expectedOutcome: "succeeded" | "failed" = "succeeded",
-): RemoteReadSummary | undefined {
-  if (value === undefined || value === null) return undefined;
-  const raw = record(value);
-  const operation = raw.operation;
-  if (
-    operation !== "parquetOpen"
-    && operation !== "fileOpen"
-    && operation !== "liveRead"
-    && operation !== "query"
-    && operation !== "mountedRootCheck"
-    && operation !== "bucketDiscovery"
-    && operation !== "bucketRegionResolution"
-  ) {
-    throw new Error("Remote read summary returned an unsupported operation");
+/** A remote read summary states the operation it answers and how it ended. */
+function checkReadSummary(
+  summary: RemoteReadSummary,
+  operation: RemoteDiscoveryOperation,
+  subject: string,
+): void {
+  if (summary.operation !== operation || summary.outcome !== "succeeded") {
+    refuse(subject, "returned a read summary for another operation or outcome");
   }
-  if (raw.outcome !== expectedOutcome) {
-    throw new Error("Remote read summary returned an inconsistent terminal outcome");
-  }
-  const limitingAxis = raw.limitingAxis;
-  if (
-    limitingAxis !== undefined
-    && limitingAxis !== "operationDeadline"
-    && limitingAxis !== "logicalRequests"
-    && limitingAxis !== "httpAttempts"
-    && limitingAxis !== "admittedSourceBytes"
-    && limitingAxis !== "wireBodyBytes"
-    && limitingAxis !== "uniqueObjects"
-    && limitingAxis !== "listPages"
-    && limitingAxis !== "listItems"
-    && limitingAxis !== "concurrency"
-    && limitingAxis !== "rangeBytes"
-  ) {
-    throw new Error("Remote read summary returned an unsupported limiting axis");
-  }
-  const counter = (candidate: unknown) => Math.max(0, Math.floor(number(candidate)));
-  return {
-    policyVersion: counter(raw.policyVersion),
-    operation: operation as RemoteReadOperation,
-    outcome: expectedOutcome,
-    logicalRequests: counter(raw.logicalRequests),
-    httpAttempts: counter(raw.httpAttempts),
-    retries: counter(raw.retries),
-    throttlingRetries: counter(raw.throttlingRetries),
-    admittedSourceBytes: counter(raw.admittedSourceBytes),
-    wireBodyBytes: counter(raw.wireBodyBytes),
-    coalescingOverreadBytes: counter(raw.coalescingOverreadBytes),
-    discardedLateBodyBytes: counter(raw.discardedLateBodyBytes),
-    listPages: counter(raw.listPages),
-    listItems: counter(raw.listItems),
-    uniqueObjects: counter(raw.uniqueObjects),
-    cacheHitRequests: counter(raw.cacheHitRequests),
-    cacheHitBytes: counter(raw.cacheHitBytes),
-    cacheMissRequests: counter(raw.cacheMissRequests),
-    cacheJoins: counter(raw.cacheJoins),
-    cacheInsertions: counter(raw.cacheInsertions),
-    cacheEvictions: counter(raw.cacheEvictions),
-    cacheBypasses: counter(raw.cacheBypasses),
-    ...(limitingAxis === undefined
-      ? {}
-      : { limitingAxis: limitingAxis as RemoteReadLimitingAxis }),
-    byteLimited: raw.byteLimited === true,
-    warnings: array(raw.warnings).slice(0, 16).map((warning) => text(warning)).filter(Boolean),
-    omittedWarningCount: counter(raw.omittedWarningCount),
-  };
 }
 
-const REMOTE_SESSION_OPERATIONS = [
-  "open",
-  "preview",
-  "pageDetail",
-  "query",
-] as const satisfies readonly RemoteSessionOperation[];
-const REMOTE_AVAILABILITY_EFFECTS = [
-  "none",
-  "queryUnavailable",
-  "sessionLiveReadsUnavailable",
-] as const satisfies readonly RemoteAvailabilityEffect[];
-const REMOTE_NEXT_ACTIONS = [
-  "retrySameRevision",
-  "openLatestRevision",
-  "reopenFromCurrentRoot",
-  "none",
-] as const satisfies readonly RemoteNextAction[];
-const REMOTE_OPERATION_ERROR_CODES = [
-  "invalidScope",
-  "credentialUnavailable",
-  "credentialExpired",
-  "revoked",
-  "permissionDenied",
-  "endpointUnavailable",
-  "timeout",
-  "throttled",
-  "remoteRequestBudgetExceeded",
-  "remoteByteBudgetExceeded",
-  "remoteObjectBudgetExceeded",
-  "revisionGuardUnavailable",
-  "revisionGuardUnsupported",
-  "objectChanged",
-  "objectMissing",
-  "objectVersionUnavailable",
-  "snapshotExpired",
-  "queryInputUnavailable",
-  "notInValidatedClosure",
-  "rangeUnsupported",
-  "readOnlyViolation",
-  "transportPolicyRejected",
-  "protocolViolation",
-  "canceled",
-  "formatFailure",
-  "admissionFailed",
-  "queryFailed",
-] as const satisfies readonly RemoteOperationErrorCode[];
+// ---------------------------------------------------------------------------
+// Workspace Roots
+// ---------------------------------------------------------------------------
 
-export function normalizeRemoteOperationError(
-  value: unknown,
-): RemoteOperationErrorEnvelope | null {
-  const raw = record(value);
-  if (!("code" in raw) || !("operation" in raw) || !("safeMessage" in raw)) {
-    return null;
-  }
-  const safeMessage = requiredText(raw.safeMessage, "remote safeMessage");
-  const scope = requiredText(raw.scope, "remote scope");
-  if (
-    [...safeMessage].length > 512
-    || /[\r\n]/.test(safeMessage)
-    || [...scope].length > 256
-  ) {
-    throw new Error("Native remote operation returned an invalid error envelope");
-  }
-  return {
-    code: requiredEnum(raw.code, REMOTE_OPERATION_ERROR_CODES, "remote error code"),
-    operation: requiredEnum(
-      raw.operation,
-      REMOTE_SESSION_OPERATIONS,
-      "remote operation",
-    ),
-    scope,
-    availabilityEffect: requiredEnum(
-      raw.availabilityEffect,
-      REMOTE_AVAILABILITY_EFFECTS,
-      "remote availability effect",
-    ),
-    nextAction: requiredEnum(
-      raw.nextAction,
-      REMOTE_NEXT_ACTIONS,
-      "remote next action",
-    ),
-    remoteReadSummary: normalizeRemoteReadSummary(raw.remoteReadSummary, "failed"),
-    safeMessage,
-  };
+export function decodeWorkspaceRoot(value: unknown): WorkspaceRootSummary {
+  return validateWire(value, validateWorkspaceRootSummary, "Workspace Root", {
+    check: (root) => {
+      if ((root.kind === "objectStore") !== (root.remote !== undefined)) {
+        refuse("Workspace Root", "carries Connection facts exactly when it is an object store");
+      }
+    },
+  });
 }
 
-const SAFE_WORKER_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$/;
-
-/**
- * The safe Worker/epoch correlation a Worker-owned Session publishes with.
- * Every native Open attaches one; it is never a handle or dispatch authority.
- */
-export function normalizeWorkerPresentationBinding(
-  value: unknown,
-): WorkerPresentationBinding | null {
-  if (value === undefined || value === null) return null;
-  const raw = record(value);
-  const admitted = new Set(["workerGroupId", "entryReference", "epochReference"]);
-  const unknown = Object.keys(raw).find((key) => !admitted.has(key));
-  if (unknown) throw new Error(`Worker presentation binding contains unknown field ${unknown}`);
-  const field = (key: "workerGroupId" | "entryReference" | "epochReference"): string => {
-    const text = requiredText(raw[key], key);
-    if (!SAFE_WORKER_REFERENCE.test(text) || text.includes("..")) {
-      throw new Error(`Worker presentation binding ${key} is not a safe reference`);
-    }
-    return text;
-  };
-  return {
-    workerGroupId: field("workerGroupId"),
-    entryReference: field("entryReference"),
-    epochReference: field("epochReference"),
-  };
-}
-
-export function requiredText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`Workspace response is missing ${field}`);
-  }
-  return value;
-}
-
-function optionalText(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-export function normalizeWorkspaceRoot(value: unknown): WorkspaceRoot {
-  const raw = record(value);
-  if (raw.kind !== "localDirectory" && raw.kind !== "objectStore") {
-    throw new Error("Workspace root returned an unsupported kind");
-  }
-  const root: WorkspaceRoot = {
-    kind: raw.kind,
-    rootId: requiredText(raw.rootId, "rootId"),
-    displayName: requiredText(raw.displayName, "displayName"),
-    displayPath: requiredText(raw.displayPath, "displayPath"),
-  };
-  if (raw.kind === "objectStore") {
-    const remote = record(raw.remote);
-    const transport = remote.transport;
-    if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
-      throw new Error("Workspace root returned an unsupported transport policy");
-    }
-    root.remote = {
-      mountId: requiredText(remote.mountId, "mountId"),
-      connectionId: requiredText(remote.connectionId, "connectionId"),
-      connectionName: requiredText(remote.connectionName, "connectionName"),
-      connectionRevision: requiredText(remote.connectionRevision, "connectionRevision"),
-      transport,
-    };
-  } else if (raw.remote !== undefined) {
-    throw new Error("A local Workspace root carries no Connection facts");
-  }
-  return root;
-}
-
-function normalizeWorkspaceEntry(value: unknown): WorkspaceEntry {
-  const raw = record(value);
-  const structuralKind = normalizeWorkspaceStructuralKind(raw.structuralKind);
-  const recognition = normalizeWorkspaceEntryRecognition(raw.recognition);
-  const relativeDisplayPath = raw.relativeDisplayPath === ""
-    ? ""
-    : requiredText(raw.relativeDisplayPath, "relativeDisplayPath");
-  return {
-    entryId: requiredText(raw.entryId, "entryId"),
-    parentEntryId: optionalText(raw.parentEntryId),
-    structuralKind,
-    recognition,
-    name: requiredText(raw.name, "name"),
-    relativeDisplayPath,
-  };
-}
-
-function normalizeWorkspaceStructuralKind(value: unknown): WorkspaceStructuralKind {
-  if (value !== "directory" && value !== "file") {
-    throw new Error("Workspace entry returned an unsupported structural kind");
-  }
-  return value;
-}
-
-/** A recognized entry names a format some selected plugin recognizes. */
-function normalizeWorkspaceCandidateKind(value: unknown): WorkspaceCandidateKind {
-  if (typeof value !== "string" || !isBuiltFormatId(value)) {
-    throw new Error("Workspace entry returned an unsupported target kind");
-  }
-  return value;
-}
-
-function normalizeWorkspaceEntryRecognition(value: unknown): WorkspaceEntryRecognition {
-  const raw = record(value);
-  if (raw.status === "checking" || raw.status === "notTarget") {
-    return { status: raw.status };
-  }
-  if (raw.status === "candidate") {
-    return {
-      status: "candidate",
-      targetKind: normalizeWorkspaceCandidateKind(raw.targetKind),
-    };
-  }
-  if (raw.status === "unavailable") {
-    return {
-      status: "unavailable",
-      code: requiredText(raw.code, "recognition.code"),
-      retryable: raw.retryable === true,
-    };
-  }
-  throw new Error("Workspace entry returned an unsupported recognition status");
-}
-
-export function normalizeWorkspaceEntryPage(
+export function decodeWorkspaceEntryPage(
   value: unknown,
   expectedRootId: string,
   expectedParentEntryId: string | undefined,
 ): WorkspaceEntryPage {
-  const raw = record(value);
-  const rootId = requiredText(raw.rootId, "rootId");
-  const parentEntryId = optionalText(raw.parentEntryId);
-  if (rootId !== expectedRootId || parentEntryId !== expectedParentEntryId) {
-    throw new Error("Workspace entry page does not match the requested parent");
-  }
-  if (!Number.isSafeInteger(raw.generation) || number(raw.generation, -1) < 0) {
-    throw new Error("Workspace entry page returned an invalid generation");
-  }
-  const items = array(raw.items).map(normalizeWorkspaceEntry);
-  if (items.some((item) => item.parentEntryId !== expectedParentEntryId)) {
-    throw new Error("Workspace entry page contains an entry under another parent");
-  }
-  return {
-    rootId,
-    parentEntryId,
-    generation: raw.generation as number,
-    items,
-    nextCursor: optionalText(raw.nextCursor),
-    truncated: raw.truncated === true,
-  };
+  return validateWire(value, validateWorkspaceEntryPage, "Workspace entry page", {
+    check: (page) => {
+      if (page.rootId !== expectedRootId || page.parentEntryId !== expectedParentEntryId) {
+        refuse("Workspace entry page", "does not match the requested parent");
+      }
+      if (page.items.some((item) => item.parentEntryId !== expectedParentEntryId)) {
+        refuse("Workspace entry page", "contains an entry under another parent");
+      }
+    },
+  });
 }
 
-export function normalizeWorkspaceEntryRecognitionBatch(
+export function decodeWorkspaceEntryRecognitionBatch(
   value: unknown,
   expectedRootId: string,
   expectedGeneration: number,
 ): WorkspaceEntryRecognitionBatch {
-  const raw = record(value);
-  const rootId = requiredText(raw.rootId, "rootId");
-  if (rootId !== expectedRootId || raw.generation !== expectedGeneration) {
-    throw new Error("Workspace recognition batch is stale or belongs to another Root");
-  }
-  if (!Number.isSafeInteger(raw.remaining) || number(raw.remaining, -1) < 0) {
-    throw new Error("Workspace recognition batch returned an invalid remaining count");
-  }
-  return {
-    rootId,
-    generation: expectedGeneration,
-    items: array(raw.items).map(normalizeWorkspaceEntry),
-    remaining: raw.remaining as number,
-  };
-}
-
-const OPEN_ATTEMPT_PHASES: readonly OpenAttemptPhase[] = [
-  "bindingRevision",
-  "capturingMetadata",
-  "capturingChildren",
-  "finalValidation",
-  "admission",
-  "publishing",
-  "canceling",
-];
-
-const OPEN_ATTEMPT_STATUSES = [
-  "selecting",
-  "queued",
-  "running",
-  "canceling",
-  "succeeded",
-  "failed",
-  "canceled",
-] as const;
-
-function requiredOpenAttemptBoolean(value: unknown, field: string): boolean {
-  if (typeof value !== "boolean") {
-    throw new Error(`Open attempt returned an invalid ${field}`);
-  }
-  return value;
-}
-
-function normalizeRemoteReadProgress(value: unknown): RemoteReadProgress | undefined {
-  if (value === undefined || value === null) return undefined;
-  const raw = record(value);
-  const operation = raw.operation;
-  if (
-    operation !== "parquetOpen"
-    && operation !== "fileOpen"
-    && operation !== "liveRead"
-    && operation !== "query"
-    && operation !== "mountedRootCheck"
-    && operation !== "bucketDiscovery"
-    && operation !== "bucketRegionResolution"
-  ) {
-    throw new Error("Open attempt returned an invalid remote operation");
-  }
-  const progressCounter = (candidate: unknown, field: string) => {
-    const counter = record(candidate);
-    return {
-      completed: requiredNonNegativeInteger(counter.completed, `${field}.completed`),
-      limit: optionalNonNegativeInteger(counter.limit, `${field}.limit`),
-    };
-  };
-  return {
-    policyVersion: requiredNonNegativeInteger(raw.policyVersion, "remote policyVersion"),
-    operation,
-    logicalRequests: progressCounter(raw.logicalRequests, "logicalRequests"),
-    httpAttempts: progressCounter(raw.httpAttempts, "httpAttempts"),
-    admittedSourceBytes: progressCounter(raw.admittedSourceBytes, "admittedSourceBytes"),
-    wireBodyBytes: progressCounter(raw.wireBodyBytes, "wireBodyBytes"),
-    objectsObserved: progressCounter(raw.objectsObserved, "objectsObserved"),
-    listPages: progressCounter(raw.listPages, "listPages"),
-    listItems: progressCounter(raw.listItems, "listItems"),
-    retries: requiredNonNegativeInteger(raw.retries, "remote retries"),
-    cacheHitRequests: requiredNonNegativeInteger(
-      raw.cacheHitRequests,
-      "remote cacheHitRequests",
-    ),
-    cacheHitBytes: requiredNonNegativeInteger(raw.cacheHitBytes, "remote cacheHitBytes"),
-    elapsedMillis: requiredNonNegativeInteger(raw.elapsedMillis, "remote elapsedMillis"),
-    deadlineMillis: requiredNonNegativeInteger(raw.deadlineMillis, "remote deadlineMillis"),
-  };
-}
-
-export function normalizeOpenAttempt(
-  value: unknown,
-  expectedOpenRequestId: string,
-): OpenAttemptSnapshot {
-  const raw = record(value);
-  const openRequestId = requiredText(raw.openRequestId, "openRequestId");
-  if (openRequestId !== expectedOpenRequestId) {
-    throw new Error("Open attempt response does not match the requested correlation ID");
-  }
-  if (
-    typeof raw.status !== "string"
-    || !OPEN_ATTEMPT_STATUSES.includes(
-      raw.status as typeof OPEN_ATTEMPT_STATUSES[number],
-    )
-  ) {
-    throw new Error("Open attempt returned an invalid status");
-  }
-  const status = raw.status as OpenAttemptSnapshot["status"];
-  const queuePosition = optionalNonNegativeInteger(raw.queuePosition, "queuePosition");
-  if (queuePosition === 0 || (queuePosition !== undefined && status !== "queued")) throw new Error("Invalid queue position");
-  if (raw.waitReason !== undefined && raw.waitReason !== "readers" && raw.waitReason !== "query") throw new Error("Invalid Open wait reason");
-  const common = {
-    openRequestId, status, queuePosition,
-    ...(raw.plugin === undefined ? {} : {
-      plugin: {
-        pluginId: requiredText(record(raw.plugin).pluginId, "pluginId"),
-        workerGroupId: requiredText(record(raw.plugin).workerGroupId, "workerGroupId"),
-      },
-    }),
-    waitingMillis: optionalNonNegativeInteger(raw.waitingMillis, "waitingMillis"),
-    waitReason: raw.waitReason as "readers" | "query" | undefined,
-    deadlineMillis: optionalNonNegativeInteger(raw.deadlineMillis, "deadlineMillis"),
-    sourceName: optionalText(raw.sourceName), failure: optionalText(raw.failure),
-  };
-  if (status === "queued" || status === "selecting") {
-    if (raw.progress != null || raw.remoteReadProgress !== undefined) throw new Error("Waiting Open cannot report capture readings");
-    return { ...common, progress: null };
-  }
-  if (raw.progress === null) return { ...common, progress: null };
-  const progress = record(raw.progress);
-  if (
-    typeof progress.phase !== "string"
-    || !OPEN_ATTEMPT_PHASES.includes(progress.phase as OpenAttemptPhase)
-  ) {
-    throw new Error("Open attempt returned an invalid phase");
-  }
-  return {
-    ...common,
-    progress: {
-      phase: progress.phase as OpenAttemptPhase,
-      completedUnits: requiredNonNegativeInteger(
-        progress.completedUnits,
-        "completedUnits",
-      ),
-      totalUnits: optionalNonNegativeInteger(progress.totalUnits, "totalUnits"),
-      cancelRequested: requiredOpenAttemptBoolean(
-        progress.cancelRequested,
-        "cancelRequested",
-      ),
-      deadlineExceeded: requiredOpenAttemptBoolean(
-        progress.deadlineExceeded,
-        "deadlineExceeded",
-      ),
-      sealed: requiredOpenAttemptBoolean(progress.sealed, "sealed"),
-      elapsedMillis: requiredNonNegativeInteger(
-        progress.elapsedMillis,
-        "elapsedMillis",
-      ),
-      retainedBytes: requiredNonNegativeInteger(
-        progress.retainedBytes,
-        "retainedBytes",
-      ),
-      reservedRetainedBytes: requiredNonNegativeInteger(
-        progress.reservedRetainedBytes,
-        "reservedRetainedBytes",
-      ),
-      workingBytes: requiredNonNegativeInteger(
-        progress.workingBytes,
-        "workingBytes",
-      ),
-      accountedHighWaterBytes: requiredNonNegativeInteger(
-        progress.accountedHighWaterBytes,
-        "accountedHighWaterBytes",
-      ),
-      metadataSourceReadBytes: requiredNonNegativeInteger(
-        progress.metadataSourceReadBytes,
-        "metadataSourceReadBytes",
-      ),
-      witnessedSubjects: requiredNonNegativeInteger(
-        progress.witnessedSubjects,
-        "witnessedSubjects",
-      ),
-      providerPaths: requiredNonNegativeInteger(
-        progress.providerPaths,
-        "providerPaths",
-      ),
-      opaqueHandles: requiredNonNegativeInteger(
-        progress.opaqueHandles,
-        "opaqueHandles",
-      ),
-      inFlightBlockingTasks: requiredNonNegativeInteger(
-        progress.inFlightBlockingTasks,
-        "inFlightBlockingTasks",
-      ),
-      openSubjects: requiredNonNegativeInteger(
-        progress.openSubjects,
-        "openSubjects",
-      ),
-      outstandingReservations: requiredNonNegativeInteger(
-        progress.outstandingReservations,
-        "outstandingReservations",
-      ),
-    },
-    remoteReadProgress: normalizeRemoteReadProgress(raw.remoteReadProgress),
-    failure: optionalText(raw.failure),
-  };
-}
-
-export function requiredNonNegativeInteger(value: unknown, field: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Native response returned an invalid ${field}`);
-  }
-  return value as number;
-}
-
-function optionalNonNegativeInteger(
-  value: unknown,
-  field: string,
-): number | undefined {
-  return value === null || value === undefined
-    ? undefined
-    : requiredNonNegativeInteger(value, field);
-}
-
-function requiredEnum<T extends string>(
-  value: unknown,
-  values: readonly T[],
-  field: string,
-): T {
-  if (typeof value !== "string" || !values.includes(value as T)) {
-    throw new Error(`Native response returned an invalid ${field}`);
-  }
-  return value as T;
-}
-
-const PLAN_METRIC_UNITS: readonly PlanMetricUnit[] = [
-  "rows",
-  "bytes",
-  "nanoseconds",
-  "count",
-  "timestamp",
-  "ratio",
-  "native",
-];
-
-function normalizePlanCompleteness(value: unknown): PlanCompleteness {
-  return value === "complete" ? "complete" : "truncated";
-}
-
-const PLAN_LIMIT_KEYS = [
-  "maxArtifacts",
-  "maxRawBytes",
-  "maxNodes",
-  "maxEdges",
-  "maxNodeKindBytes",
-  "maxNodeLabelBytes",
-  "maxAttributesPerNode",
-  "maxAttributeNameBytes",
-  "maxAttributeValueBytes",
-  "maxMetricsPerNode",
-  "maxMetricNameBytes",
-  "maxMetricValueBytes",
-  "maxMetricLabels",
-  "maxMetricLabelNameBytes",
-  "maxMetricLabelValueBytes",
-  "maxWarningsPerScope",
-] as const satisfies readonly (keyof PlanEvidenceLimits)[];
-
-function normalizePlanLimits(value: unknown): PlanEvidenceLimits | null {
-  const raw = record(value);
-  if (!PLAN_LIMIT_KEYS.every((key) => isNonNegativeInteger(raw[key]))) return null;
-  return Object.fromEntries(
-    PLAN_LIMIT_KEYS.map((key) => [key, raw[key]]),
-  ) as unknown as PlanEvidenceLimits;
-}
-
-interface Normalized<T> {
-  value: T | null;
-  lossy: boolean;
-}
-
-interface NormalizedList<T> {
-  items: T[];
-  lossy: boolean;
-}
-
-interface ProjectionNormalizationDiagnostic {
-  code: "droppedProjection" | "lossyProjection";
-  projectionIndex: number;
-}
-
-interface NormalizedArtifact {
-  value: PlanArtifact | null;
-  lossy: boolean;
-  projectionDiagnostics: ProjectionNormalizationDiagnostic[];
-}
-
-function normalizeArray(value: unknown, maximum?: number): NormalizedList<unknown> {
-  if (!Array.isArray(value)) return { items: [], lossy: true };
-  if (maximum === undefined || value.length <= maximum) {
-    return { items: value, lossy: false };
-  }
-  return { items: value.slice(0, maximum), lossy: true };
-}
-
-function normalizeStringList(value: unknown, maximum?: number): NormalizedList<string> {
-  const normalized = normalizeArray(value, maximum);
-  const items: string[] = [];
-  let lossy = normalized.lossy;
-  for (const item of normalized.items) {
-    if (typeof item === "string") {
-      items.push(item);
-    } else {
-      lossy = true;
-    }
-  }
-  return { items, lossy };
-}
-
-function normalizeNameValueList(
-  value: unknown,
-  maximum: number,
-  maxNameBytes: number,
-  maxValueBytes: number,
-): NormalizedList<{ name: string; value: string }> {
-  const normalized = normalizeArray(value, maximum);
-  const items: Array<{ name: string; value: string }> = [];
-  let lossy = normalized.lossy;
-  for (const candidate of normalized.items) {
-    const item = record(candidate);
-    if (
-      typeof item.name === "string" &&
-      typeof item.value === "string" &&
-      utf8ByteLength(item.name) <= maxNameBytes &&
-      utf8ByteLength(item.value) <= maxValueBytes
-    ) {
-      items.push({ name: item.name, value: item.value });
-    } else {
-      lossy = true;
-    }
-  }
-  return { items, lossy };
-}
-
-function normalizeRunMetric(
-  value: unknown,
-  limits: PlanEvidenceLimits,
-): Normalized<RunMetric> {
-  const raw = record(value);
-  const rawUnit = text(raw.unit);
-  const name = text(raw.name);
-  const scope = raw.scope;
-  const partition = raw.partition;
-  if (
-    !name ||
-    typeof raw.value !== "string" ||
-    !PLAN_METRIC_UNITS.includes(rawUnit as PlanMetricUnit) ||
-    raw.mode !== "actual" ||
-    (scope !== "operator" && scope !== "operatorPartition") ||
-    raw.aggregation !== "engineDefined" ||
-    utf8ByteLength(name) > limits.maxMetricNameBytes ||
-    utf8ByteLength(raw.value) > limits.maxMetricValueBytes ||
-    (partition !== undefined && !isNonNegativeInteger(partition)) ||
-    (scope === "operatorPartition") !== (partition !== undefined)
-  ) {
-    return { value: null, lossy: true };
-  }
-
-  const labels = normalizeNameValueList(
-    raw.labels,
-    limits.maxMetricLabels,
-    limits.maxMetricLabelNameBytes,
-    limits.maxMetricLabelValueBytes,
-  );
-  return {
-    value: {
-      name,
-      value: raw.value,
-      unit: rawUnit as PlanMetricUnit,
-      mode: "actual",
-      scope,
-      aggregation: "engineDefined",
-      partition,
-      labels: labels.items,
-    },
-    lossy: labels.lossy,
-  };
-}
-
-function normalizePlanNode(
-  value: unknown,
-  artifactId: string,
-  limits: PlanEvidenceLimits,
-): Normalized<PlanProjectionNode> {
-  const raw = record(value);
-  const id = text(raw.id);
-  const idPrefix = artifactId + "/node/";
-  if (
-    !id.startsWith(idPrefix) ||
-    id.length === idPrefix.length ||
-    typeof raw.nativeKind !== "string" ||
-    typeof raw.nativeLabel !== "string" ||
-    utf8ByteLength(raw.nativeKind) > limits.maxNodeKindBytes ||
-    utf8ByteLength(raw.nativeLabel) > limits.maxNodeLabelBytes
-  ) {
-    return { value: null, lossy: true };
-  }
-
-  const attributes = normalizeNameValueList(
-    raw.attributes,
-    limits.maxAttributesPerNode,
-    limits.maxAttributeNameBytes,
-    limits.maxAttributeValueBytes,
-  );
-  const rawMetrics = normalizeArray(raw.metrics, limits.maxMetricsPerNode);
-  const metrics: RunMetric[] = [];
-  let lossy = attributes.lossy || rawMetrics.lossy;
-  for (const candidate of rawMetrics.items) {
-    const metric = normalizeRunMetric(candidate, limits);
-    if (metric.value) metrics.push(metric.value);
-    lossy ||= metric.lossy;
-  }
-
-  return {
-    value: {
-      id,
-      nativeKind: raw.nativeKind,
-      nativeLabel: raw.nativeLabel,
-      attributes: attributes.items,
-      metrics,
-    },
-    lossy,
-  };
-}
-
-function normalizePlanProjection(
-  value: unknown,
-  artifactId: string,
-  limits: PlanEvidenceLimits,
-): Normalized<PlanProjection> {
-  const raw = record(value);
-  const schema = record(raw.schema);
-  if (
-    schema.name !== "prisena.operator-graph" ||
-    schema.version !== 1 ||
-    text(raw.derivedFrom) !== artifactId
-  ) {
-    return { value: null, lossy: true };
-  }
-
-  const rawNodes = normalizeArray(raw.nodes, limits.maxNodes);
-  const seenNodeIds = new Set<string>();
-  const nodes: PlanProjectionNode[] = [];
-  let lossy =
-    rawNodes.lossy ||
-    (raw.completeness !== "complete" && raw.completeness !== "truncated");
-  for (const candidate of rawNodes.items) {
-    const node = normalizePlanNode(candidate, artifactId, limits);
-    if (!node.value || seenNodeIds.has(node.value.id)) {
-      lossy = true;
-      continue;
-    }
-    nodes.push(node.value);
-    seenNodeIds.add(node.value.id);
-    lossy ||= node.lossy;
-  }
-
-  const nodeIds = new Set(nodes.map((node) => node.id));
-  const rawRoots = normalizeArray(raw.roots, limits.maxNodes);
-  const roots: string[] = [];
-  const seenRoots = new Set<string>();
-  lossy ||= rawRoots.lossy;
-  for (const candidate of rawRoots.items) {
-    if (
-      typeof candidate === "string" &&
-      nodeIds.has(candidate) &&
-      !seenRoots.has(candidate)
-    ) {
-      roots.push(candidate);
-      seenRoots.add(candidate);
-    } else {
-      lossy = true;
-    }
-  }
-
-  const rawEdges = normalizeArray(raw.edges, limits.maxEdges);
-  const edges: PlanProjection["edges"] = [];
-  lossy ||= rawEdges.lossy;
-  for (const candidate of rawEdges.items) {
-    const item = record(candidate);
-    const source = text(item.source);
-    const target = text(item.target);
-    if (item.kind === "input" && nodeIds.has(source) && nodeIds.has(target)) {
-      edges.push({ source, target, kind: "input" });
-    } else {
-      lossy = true;
-    }
-  }
-
-  const warnings = normalizeStringList(raw.warnings, limits.maxWarningsPerScope);
-  lossy ||= warnings.lossy;
-
-  return {
-    value: {
-      schema: { name: "prisena.operator-graph", version: 1 },
-      derivedFrom: artifactId,
-      completeness:
-        normalizePlanCompleteness(raw.completeness) === "complete" && !lossy
-          ? "complete"
-          : "truncated",
-      roots,
-      nodes,
-      edges,
-      warnings: warnings.items,
-    },
-    lossy,
-  };
-}
-
-function normalizePlanArtifact(
-  value: unknown,
-  limits: PlanEvidenceLimits,
-): NormalizedArtifact {
-  const raw = record(value);
-  const phase = record(raw.phase);
-  const nativeId = text(phase.nativeId);
-  const artifactId = text(raw.artifactId);
-  const family = phase.family;
-  const rawEvidence = record(raw.raw);
-  if (
-    !artifactId ||
-    !nativeId ||
-    (family !== "logical" && family !== "physical" && family !== "runtime") ||
-    typeof phase.nativeName !== "string" ||
-    !isNonNegativeInteger(phase.order) ||
-    (raw.executionBinding !== "planOnly" && raw.executionBinding !== "sameExecutionInstance") ||
-    raw.availability !== "available" ||
-    rawEvidence.mediaType !== "text/plain" ||
-    rawEvidence.authoritative !== true ||
-    typeof rawEvidence.text !== "string" ||
-    (rawEvidence.completeness !== "complete" &&
-      rawEvidence.completeness !== "truncated") ||
-    !isNonNegativeInteger(rawEvidence.originalBytes) ||
-    !isNonNegativeInteger(rawEvidence.capturedBytes)
-  ) {
-    return { value: null, lossy: true, projectionDiagnostics: [] };
-  }
-
-  const rawText = rawEvidence.text;
-  const capturedTextBytes = utf8ByteLength(rawText);
-  if (
-    rawEvidence.capturedBytes !== capturedTextBytes ||
-    rawEvidence.capturedBytes > rawEvidence.originalBytes ||
-    rawEvidence.capturedBytes > limits.maxRawBytes ||
-    (rawEvidence.completeness === "complete" &&
-      rawEvidence.capturedBytes !== rawEvidence.originalBytes)
-  ) {
-    return { value: null, lossy: true, projectionDiagnostics: [] };
-  }
-
-  const rawProjections = normalizeArray(raw.projections);
-  const projections: PlanProjection[] = [];
-  const projectionDiagnostics: ProjectionNormalizationDiagnostic[] = [];
-  for (const [projectionIndex, candidate] of rawProjections.items.entries()) {
-    const projection = normalizePlanProjection(candidate, artifactId, limits);
-    if (!projection.value) {
-      projectionDiagnostics.push({ code: "droppedProjection", projectionIndex });
-      continue;
-    }
-    projections.push(projection.value);
-    if (projection.lossy) {
-      projectionDiagnostics.push({ code: "lossyProjection", projectionIndex });
-    }
-  }
-  const warnings = normalizeStringList(raw.warnings, limits.maxWarningsPerScope);
-
-  return {
-    value: {
-      artifactId,
-      phase: {
-        nativeId,
-        nativeName: phase.nativeName,
-        order: phase.order,
-        family,
-      },
-      executionBinding: raw.executionBinding,
-      availability: "available",
-      raw: {
-        mediaType: "text/plain",
-        text: rawText,
-        authoritative: true,
-        completeness: rawEvidence.completeness,
-        originalBytes: rawEvidence.originalBytes,
-        capturedBytes: rawEvidence.capturedBytes,
-      },
-      projections,
-      warnings: warnings.items,
-    },
-    lossy: rawProjections.lossy || warnings.lossy,
-    projectionDiagnostics,
-  };
-}
-
-/**
- * The structured plan evidence a Query result header restates, bounded by
- * its own declared limits. Evidence that cannot be read stays explicitly
- * unavailable rather than being guessed.
- */
-export function normalizeStructuredPlanEvidence(value: unknown): PlanEvidence {
-  const raw = record(value);
-  const diagnostics: PlanEvidenceDiagnostic[] = [];
-  if (raw.schemaVersion === 1) {
-    const limits = normalizePlanLimits(raw.limits);
-    if (!limits) {
-      diagnostics.push({ code: "invalidPlanLimits" });
-    } else if (!Array.isArray(raw.artifacts)) {
-      diagnostics.push({ code: "invalidStructuredEnvelope" });
-    } else {
-      const boundedArtifacts = normalizeArray(raw.artifacts, limits.maxArtifacts);
-      const artifacts: PlanArtifact[] = [];
-      const seenArtifactIds = new Set<string>();
-      let envelopeLossy = boundedArtifacts.lossy;
-
-      for (
-        let artifactIndex = boundedArtifacts.items.length;
-        artifactIndex < raw.artifacts.length;
-        artifactIndex += 1
-      ) {
-        diagnostics.push({ code: "droppedArtifact", artifactIndex });
+  return validateWire(value, validateWorkspaceEntryRecognitionBatch, "Workspace recognition batch", {
+    check: (batch) => {
+      if (batch.rootId !== expectedRootId || batch.generation !== expectedGeneration) {
+        refuse("Workspace recognition batch", "is stale or belongs to another Root");
       }
-
-      for (const [artifactIndex, candidate] of boundedArtifacts.items.entries()) {
-        const artifact = normalizePlanArtifact(candidate, limits);
-        if (!artifact.value || seenArtifactIds.has(artifact.value.artifactId)) {
-          diagnostics.push({ code: "droppedArtifact", artifactIndex });
-          continue;
-        }
-        seenArtifactIds.add(artifact.value.artifactId);
-        artifacts.push(artifact.value);
-        if (artifact.lossy) {
-          diagnostics.push({ code: "lossyArtifact", artifactIndex });
-        }
-        for (const projectionDiagnostic of artifact.projectionDiagnostics) {
-          diagnostics.push({
-            ...projectionDiagnostic,
-            artifactIndex,
-          });
-        }
-      }
-
-      const producer = record(raw.producer);
-      const producerNamespace =
-        typeof producer.namespace === "string" ? producer.namespace : "unknown";
-      const producerVersion =
-        typeof producer.engineVersion === "string"
-          ? producer.engineVersion
-          : "unknown";
-      const warnings = normalizeStringList(
-        raw.warnings,
-        limits.maxWarningsPerScope,
-      );
-      envelopeLossy ||=
-        warnings.lossy ||
-        typeof producer.namespace !== "string" ||
-        typeof producer.engineVersion !== "string";
-      if (envelopeLossy) {
-        diagnostics.push({ code: "lossyStructuredEnvelope" });
-      }
-
-      artifacts.sort((left, right) => left.phase.order - right.phase.order);
-      if (artifacts.length > 0) {
-        return {
-          schemaVersion: 1,
-          origin: "native",
-          contract: "structured",
-          producer: {
-            namespace: producerNamespace,
-            engineVersion: producerVersion,
-          },
-          limits,
-          artifacts,
-          warnings: warnings.items,
-          normalizationDiagnostics: diagnostics,
-        };
-      }
-    }
-  } else if (value !== null && value !== undefined) {
-    diagnostics.push({ code: "invalidStructuredEnvelope" });
-  }
-
-  return unavailablePlanEvidence([
-    ...diagnostics,
-    { code: "noReadablePlanEvidence" },
-  ]);
+    },
+  });
 }
 
-function unavailablePlanEvidence(
-  diagnostics: PlanEvidenceDiagnostic[],
-): PlanEvidence {
-  return {
-    schemaVersion: 1,
-    origin: "native",
-    contract: "unavailable",
-    producer: { namespace: "unknown", engineVersion: "unknown" },
-    limits: null,
-    artifacts: [],
-    warnings: [],
-    normalizationDiagnostics: diagnostics,
-  };
-}
+// ---------------------------------------------------------------------------
+// Remote Roots
+// ---------------------------------------------------------------------------
 
-function utf8ByteLength(value: string) {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
-
-export function normalizeBucketDiscoveryResponse(
+export function decodeBucketDiscoveryResponse(
   value: unknown,
   expected: BucketDiscoveryRequest,
 ): BucketDiscoveryResponse {
-  const raw = record(value);
-  const page = record(raw.page);
-  if (
-    raw.requestId !== expected.requestId
-    || raw.taskId !== expected.taskId
-    || raw.capability !== "available"
-    || page.connectionRevision !== expected.connectionRevision
-    || (page.paging !== "serviceContinuation" && page.paging !== "boundedSnapshot")
-    || typeof page.hasMore !== "boolean"
-    || !Array.isArray(page.buckets)
-  ) {
-    throw new Error("Native Bucket Discovery returned an invalid response");
-  }
-  const buckets = page.buckets.map((value): BucketCandidate => {
-    const bucket = record(value);
-    if (
-      typeof bucket.name !== "string"
-      || bucket.name.length === 0
-      || (bucket.region !== undefined && typeof bucket.region !== "string")
-    ) {
-      throw new Error("Native Bucket Discovery returned an invalid candidate");
-    }
-    return {
-      name: bucket.name,
-      ...(typeof bucket.region === "string" ? { region: bucket.region } : {}),
-    };
-  });
-  const nextCursor = raw.nextCursor;
-  if (nextCursor !== undefined && (typeof nextCursor !== "string" || nextCursor.length === 0)) {
-    throw new Error("Native Bucket Discovery returned an invalid cursor");
-  }
-  if (page.hasMore !== (nextCursor !== undefined)) {
-    throw new Error("Native Bucket Discovery returned inconsistent pagination");
-  }
-  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
-  if (remoteReadSummary?.operation !== "bucketDiscovery") {
-    throw new Error("Native Bucket Discovery returned an invalid read summary");
-  }
-  return {
-    requestId: expected.requestId,
-    taskId: expected.taskId,
-    capability: "available",
-    page: {
-      connectionRevision: expected.connectionRevision,
-      buckets,
-      paging: page.paging,
-      hasMore: page.hasMore,
+  const subject = "Native Bucket Discovery";
+  return validateWire(value, validateBucketDiscoveryResponse, subject, {
+    check: (response) => {
+      if (response.requestId !== expected.requestId || response.taskId !== expected.taskId
+        || response.page.connectionRevision !== expected.connectionRevision) {
+        refuse(subject, "returned a response for another request");
+      }
+      if (response.page.hasMore !== (response.nextCursor !== undefined)) {
+        refuse(subject, "returned inconsistent pagination");
+      }
+      checkReadSummary(response.remoteReadSummary, "bucketDiscovery", subject);
     },
-    remoteReadSummary,
-    ...(typeof nextCursor === "string" ? { nextCursor } : {}),
-  };
+  });
 }
 
 export function validateBucketDiscoveryRequest(request: BucketDiscoveryRequest): void {
@@ -1232,40 +156,24 @@ export function validateBucketDiscoveryRequest(request: BucketDiscoveryRequest):
   }
 }
 
-export function normalizeAwsBucketRegionResolutionResponse(
+export function decodeAwsBucketRegionResolutionResponse(
   value: unknown,
   expected: AwsBucketRegionResolutionRequest,
-): AwsBucketRegionResolutionResponse {
-  const raw = record(value);
-  const region = raw.region;
-  if (
-    raw.requestId !== expected.requestId
-    || raw.taskId !== expected.taskId
-    || raw.connectionRevision !== expected.connectionRevision
-    || raw.bucket !== expected.bucket
-    || raw.status !== "resolved"
-    || raw.proof !== "awsHeadBucketRegionHeader"
-    || typeof region !== "string"
-    || region.length === 0
-    || region.length > 128
-    || !/^[A-Za-z0-9._-]+$/.test(region)
-  ) {
-    throw new Error("Native AWS bucket-region resolution returned an invalid response");
-  }
-  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
-  if (
-    remoteReadSummary?.operation !== "bucketRegionResolution"
-    || remoteReadSummary.admittedSourceBytes !== 0
-  ) {
-    throw new Error("Native AWS bucket-region resolution returned an invalid read summary");
-  }
-  return {
-    ...expected,
-    status: "resolved",
-    proof: "awsHeadBucketRegionHeader",
-    region,
-    remoteReadSummary,
-  };
+): BucketRegionResolutionResponse {
+  const subject = "Native AWS bucket-region resolution";
+  return validateWire(value, validateBucketRegionResolutionResponse, subject, {
+    check: (response) => {
+      if (response.requestId !== expected.requestId || response.taskId !== expected.taskId
+        || response.connectionId !== expected.connectionId
+        || response.connectionRevision !== expected.connectionRevision
+        || response.bucket !== expected.bucket) {
+        refuse(subject, "returned a response for another request");
+      }
+      checkReadSummary(response.remoteReadSummary, "bucketRegionResolution", subject);
+      // Resolving a region reads no object bytes.
+      if (response.remoteReadSummary.admittedSourceBytes !== 0) refuse(subject, "returned an invalid read summary");
+    },
+  });
 }
 
 export function validateAwsBucketRegionResolutionRequest(
@@ -1284,309 +192,100 @@ export function validateAwsBucketRegionResolutionRequest(
   }
 }
 
-export function normalizeMountedRootCheckResponse(
+export function decodeMountedRootCheckResponse(
   value: unknown,
   expected: MountedRootCheckRequest,
 ): MountedRootCheckResponse {
-  const raw = record(value);
-  if (
-    raw.requestId !== expected.requestId
-    || raw.taskId !== expected.taskId
-    || raw.mountId !== expected.mountId
-    || raw.connectionRevision !== expected.connectionRevision
-    || raw.rootGeneration !== expected.rootGeneration
-    || raw.status !== "available"
-    || raw.proof !== "headBucket"
-  ) {
-    throw new Error("Native Mounted Root Check returned an invalid response");
-  }
-  const remoteReadSummary = normalizeRemoteReadSummary(raw.remoteReadSummary);
-  if (remoteReadSummary?.operation !== "mountedRootCheck") {
-    throw new Error("Native Mounted Root Check returned an invalid response");
-  }
-  return {
-    ...expected,
-    status: "available",
-    proof: "headBucket",
-    remoteReadSummary,
-  };
-}
-
-function normalizeConnectionEndpoint(value: unknown): ConnectionEndpoint {
-  const raw = record(value);
-  if (raw.kind === "awsRegional") {
-    return { kind: "awsRegional", region: requiredText(raw.region, "region") };
-  }
-  if (raw.kind === "custom") {
-    return {
-      kind: "custom",
-      baseUrl: requiredText(raw.baseUrl, "baseUrl"),
-      signingRegion: requiredText(raw.signingRegion, "signingRegion"),
-      defaultBucketRegion: requiredText(
-        raw.defaultBucketRegion,
-        "defaultBucketRegion",
-      ),
-    };
-  }
-  throw new Error("Native Connection endpoint is invalid");
-}
-
-function normalizeCredentialSource(value: unknown): CredentialSource {
-  const raw = record(value);
-  if ((raw.kind === "vaultStatic" || raw.kind === "anonymous")
-    && Object.keys(raw).length === 1) return { kind: raw.kind };
-  throw new Error("Native Credential Source is invalid");
-}
-
-export function normalizeCredentialVault(value: unknown): CredentialVaultProjection {
-  const raw = record(value);
-  if (Object.keys(raw).length !== 3 || !("state" in raw) || !("mode" in raw)
-    || typeof raw.cleanupRequired !== "boolean") {
-    throw new Error("Native credential vault projection is invalid");
-  }
-  switch (raw.state) {
-    case "uninitialized":
-      if (raw.mode === null) return { state: raw.state, mode: null, cleanupRequired: raw.cleanupRequired };
-      break;
-    case "locked":
-      if (raw.mode === "masterPassword") return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
-      break;
-    case "unlocked":
-      if (raw.mode === "masterPassword" || raw.mode === "defaultKey") {
-        return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
+  const subject = "Native Mounted Root Check";
+  return validateWire(value, validateMountedRootCheckResponse, subject, {
+    check: (response) => {
+      if (response.requestId !== expected.requestId || response.taskId !== expected.taskId
+        || response.mountId !== expected.mountId
+        || response.connectionRevision !== expected.connectionRevision
+        || response.rootGeneration !== expected.rootGeneration) {
+        refuse(subject, "returned a response for another request");
       }
-      break;
-    case "unavailable":
-      if (raw.mode === null || raw.mode === "masterPassword" || raw.mode === "defaultKey") {
-        return { state: raw.state, mode: raw.mode, cleanupRequired: raw.cleanupRequired };
+      checkReadSummary(response.remoteReadSummary, "mountedRootCheck", subject);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Credential vault
+// ---------------------------------------------------------------------------
+
+/** An uninitialized vault has no mode; a locked one is master-password protected. */
+function checkVault(vault: CredentialVaultProjection): void {
+  const coherent = vault.state === "uninitialized"
+    ? vault.mode === null
+    : vault.state === "locked"
+      ? vault.mode === "masterPassword"
+      : vault.state === "unlocked"
+        ? vault.mode !== null
+        : true;
+  if (!coherent) refuse("Native credential vault projection", "is invalid");
+}
+
+export function decodeCredentialVault(value: unknown): CredentialVaultProjection {
+  return validateWire(value, validateCredentialVaultProjection, "Native credential vault projection", {
+    check: checkVault,
+  });
+}
+
+export function decodeCredentialVaultOutcome(value: unknown): CredentialVaultOutcome {
+  return validateWire(value, validateCredentialVaultOutcome, "Native credential vault outcome", {
+    check: (outcome) => checkVault(outcome.vault),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Connections and Settings documents
+// ---------------------------------------------------------------------------
+
+export function decodeConnectionRegistryRuntime(value: unknown): ConnectionRegistryRuntimeProjection {
+  return validateWire(value, validateConnectionRegistryRuntimeProjection, "Native Connection registry");
+}
+
+export function decodePortableSettingsExportResult(value: unknown): PortableSettingsExportResponse {
+  return validateWire(value, validatePortableSettingsExportResponse, "Native portable settings export result");
+}
+
+export function decodeRegistryReplacementResult(value: unknown): RegistryReplacementResponse {
+  return validateWire(value, validateRegistryReplacementResponse, "Native settings replacement result");
+}
+
+export function decodeConnectionMutationOutcome(value: unknown): ConnectionMutationOutcome {
+  return validateWire(value, validateConnectionMutationOutcome, "Native Connection mutation outcome");
+}
+
+export function decodeConnectionCheckResponse(
+  value: unknown,
+  expected: ConnectionCheckRequest,
+): ConnectionCheckResponse {
+  return validateWire(value, validateConnectionCheckResponse, "Native Connection Check", {
+    check: (response) => {
+      if (response.requestId !== expected.requestId) refuse("Native Connection Check", "returned an invalid response");
+    },
+  });
+}
+
+export function decodeConnectionRevocationResponse(
+  value: unknown,
+  expected: ConnectionRevocationRequest,
+): ConnectionRevocationResponse {
+  return validateWire(value, validateConnectionRevocationResponse, "Native Connection Revocation", {
+    check: (response) => {
+      if (response.requestId !== expected.requestId) {
+        refuse("Native Connection Revocation", "returned an invalid response");
       }
-  }
-  throw new Error("Native credential vault projection is invalid");
+    },
+  });
 }
 
-export function normalizeCredentialVaultOutcome(value: unknown): CredentialVaultOutcome {
-  const raw = record(value);
-  if (Object.keys(raw).length !== 2 || typeof raw.canceled !== "boolean") {
-    throw new Error("Native credential vault outcome is invalid");
-  }
-  return { canceled: raw.canceled, vault: normalizeCredentialVault(raw.vault) };
-}
-
-function normalizeRegionBinding(value: unknown): MountedRootRegionBinding {
-  const raw = record(value);
-  if (raw.kind === "connectionDefault") return { kind: "connectionDefault" };
-  if (raw.kind === "fixed") {
-    return { kind: "fixed", region: requiredText(raw.region, "region") };
-  }
-  throw new Error("Native Mounted Root region binding is invalid");
-}
-
-export function normalizeConnectionAvailability(value: unknown): ConnectionAvailability {
-  switch (value) {
-    case "unchecked":
-    case "ready":
-    case "missing":
-    case "locked":
-    case "expired":
-    case "unavailable":
-    case "misconfigured":
-    case "revoked":
-      return value;
-    default:
-      throw new Error("Native Connection availability is invalid");
-  }
-}
-
-export function requiredUnsignedInteger(value: unknown, label: string): number {
+/** A caller's own non-negative safe integer, refused before any native call. */
+export function requiredNonNegativeInteger(value: unknown, field: string): number {
   if (!Number.isSafeInteger(value) || (value as number) < 0) {
-    throw new Error(`Native ${label} is invalid`);
+    throw new Error(`Native response returned an invalid ${field}`);
   }
   return value as number;
-}
-
-function normalizeConnectionProjection(value: unknown): ConnectionProjection {
-  const raw = record(value);
-  const addressing = raw.addressing;
-  const transport = raw.transport;
-  if (addressing !== "pathStyle" && addressing !== "virtualHostedStyle") {
-    throw new Error("Native Connection addressing is invalid");
-  }
-  if (transport !== "httpsSystemTrust" && transport !== "httpCleartext") {
-    throw new Error("Native Connection transport is invalid");
-  }
-  return {
-    connectionId: requiredText(raw.connectionId, "connectionId"),
-    displayName: requiredText(raw.displayName, "displayName"),
-    presentationOrder: requiredUnsignedInteger(
-      raw.presentationOrder,
-      "presentationOrder",
-    ),
-    connectionRevision: requiredText(
-      raw.connectionRevision,
-      "connectionRevision",
-    ),
-    endpoint: normalizeConnectionEndpoint(raw.endpoint),
-    addressing,
-    transport,
-    credentialBindingId: requiredText(
-      raw.credentialBindingId,
-      "credentialBindingId",
-    ),
-    credentialSource: normalizeCredentialSource(raw.credentialSource),
-    availability: normalizeConnectionAvailability(raw.availability),
-  };
-}
-
-function normalizeMountedRootProjection(value: unknown): MountedRootProjection {
-  const raw = record(value);
-  if (typeof raw.prefix !== "string") {
-    throw new Error("Native Mounted Root prefix is invalid");
-  }
-  return {
-    mountId: requiredText(raw.mountId, "mountId"),
-    connectionId: requiredText(raw.connectionId, "connectionId"),
-    displayName: requiredText(raw.displayName, "displayName"),
-    bucket: requiredText(raw.bucket, "bucket"),
-    prefix: raw.prefix,
-    regionBinding: normalizeRegionBinding(raw.regionBinding),
-  };
-}
-
-function normalizeConnectionRegistry(value: unknown): ConnectionRegistrySnapshot {
-  const raw = record(value);
-  if (!Array.isArray(raw.connections) || !Array.isArray(raw.mountedRoots)) {
-    throw new Error("Native Connection registry is invalid");
-  }
-  return {
-    documentRevision: requiredUnsignedInteger(
-      raw.documentRevision,
-      "documentRevision",
-    ),
-    connections: raw.connections.map(normalizeConnectionProjection),
-    mountedRoots: raw.mountedRoots.map(normalizeMountedRootProjection),
-    connectionDeletionTombstoneCount: requiredUnsignedInteger(
-      raw.connectionDeletionTombstoneCount,
-      "connectionDeletionTombstoneCount",
-    ),
-    credentialCleanupTombstoneCount: requiredUnsignedInteger(
-      raw.credentialCleanupTombstoneCount,
-      "credentialCleanupTombstoneCount",
-    ),
-  };
-}
-
-export function normalizeConnectionRegistryRuntime(value: unknown): ConnectionRegistryRuntime {
-  const raw = record(value);
-  switch (raw.status) {
-    case "ready":
-      return { status: "ready", registry: normalizeConnectionRegistry(raw.registry) };
-    case "secondProcessLock":
-    case "damaged":
-    case "unavailable":
-      return { status: raw.status };
-    case "unsupportedVersion":
-      return {
-        status: "unsupportedVersion",
-        schemaVersion: requiredUnsignedInteger(raw.schemaVersion, "schemaVersion"),
-      };
-    case "recoveryRequired":
-      return {
-        status: "recoveryRequired",
-        documentRevision: requiredUnsignedInteger(
-          raw.documentRevision,
-          "documentRevision",
-        ),
-      };
-    default:
-      throw new Error("Native Connection registry status is invalid");
-  }
-}
-
-export function normalizePortableSettingsExportResult(
-  value: unknown,
-): PortableSettingsExportResult {
-  const raw = record(value);
-  if (raw.kind === "canceled") return { kind: "canceled" };
-  if (raw.kind === "exported") {
-    return {
-      kind: "exported",
-      documentRevision: requiredUnsignedInteger(
-        raw.documentRevision,
-        "documentRevision",
-      ),
-    };
-  }
-  throw new Error("Native portable settings export result is invalid");
-}
-
-export function normalizeRegistryReplacementResult(
-  value: unknown,
-): RegistryReplacementResult {
-  const raw = record(value);
-  if (typeof raw.changed !== "boolean") {
-    throw new Error("Native settings replacement result is invalid");
-  }
-  return {
-    changed: raw.changed,
-    registry: normalizeConnectionRegistry(raw.registry),
-  };
-}
-
-function normalizeConnectionMutationTarget(value: unknown): ConnectionMutationTarget {
-  const raw = record(value);
-  switch (raw.kind) {
-    case "connection":
-      return {
-        kind: "connection",
-        connectionId: requiredText(raw.connectionId, "connectionId"),
-        connectionRevision: requiredText(
-          raw.connectionRevision,
-          "connectionRevision",
-        ),
-        credentialBindingId: requiredText(
-          raw.credentialBindingId,
-          "credentialBindingId",
-        ),
-      };
-    case "mountedRoot":
-      return {
-        kind: "mountedRoot",
-        mountId: requiredText(raw.mountId, "mountId"),
-        connectionId: requiredText(raw.connectionId, "connectionId"),
-      };
-    case "deletedConnection":
-      return {
-        kind: "deletedConnection",
-        connectionId: requiredText(raw.connectionId, "connectionId"),
-      };
-    case "forgottenMountedRoot":
-      return {
-        kind: "forgottenMountedRoot",
-        mountId: requiredText(raw.mountId, "mountId"),
-      };
-    default:
-      throw new Error("Native Connection mutation target is invalid");
-  }
-}
-
-export function normalizeConnectionMutationOutcome(value: unknown): ConnectionMutationOutcome {
-  const raw = record(value);
-  if (raw.kind === "nativeStaticCredentialHandoffRequired") {
-    return { kind: "nativeStaticCredentialHandoffRequired" };
-  }
-  if (raw.kind === "nativeStaticCredentialCanceled") {
-    return { kind: "nativeStaticCredentialCanceled" };
-  }
-  if (raw.kind !== "applied" || typeof raw.changed !== "boolean") {
-    throw new Error("Native Connection mutation outcome is invalid");
-  }
-  return {
-    kind: "applied",
-    documentRevision: requiredUnsignedInteger(
-      raw.documentRevision,
-      "documentRevision",
-    ),
-    changed: raw.changed,
-    target: normalizeConnectionMutationTarget(raw.target),
-  };
 }

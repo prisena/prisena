@@ -1,9 +1,32 @@
+import type {
+  PluginPerformanceOperation,
+  PluginPerformanceOutcome,
+  PluginPerformanceRealm,
+  PluginPerformanceRecord,
+  PluginPerformanceSnapshot,
+  PluginPerformanceStage,
+} from "../generated/wire/types";
+import { everyMember } from "../shared/everyMember";
+
 /**
  * Opt-in, bounded, data-free plugin timings. Each realm records only its own
  * monotonic durations; a later report correlates identities without comparing
  * absolute clocks between the WebView, native Host and Worker.
+ *
+ * A record is the Rust `PluginPerformanceRecord` (`prisena-core` `host_api`),
+ * whose closed vocabulary is generated here; the bounds below are the ones
+ * its schema states, checked before a record is kept.
  */
-export const PLUGIN_PERFORMANCE_SCHEMA = "prisena-plugin-performance-v1" as const;
+export type {
+  PluginPerformanceOperation,
+  PluginPerformanceOutcome,
+  PluginPerformanceRealm,
+  PluginPerformanceRecord,
+  PluginPerformanceSnapshot,
+  PluginPerformanceStage,
+};
+
+export const PLUGIN_PERFORMANCE_SCHEMA: PluginPerformanceRecord["schemaVersion"] = "prisena-plugin-performance-v1";
 export const MAX_PLUGIN_PERFORMANCE_RECORDS = 2048;
 const MAX_DURATION_MS = 60 * 60 * 1000;
 const MAX_OBSERVED_BYTES = 1024 * 1024 * 1024;
@@ -15,50 +38,13 @@ const allowedFields = new Set([
   "jobId", "epochReference", "durationMs", "bytes", "calls", "outcome", "safeCode",
 ]);
 
-export type PluginPerformanceRealm = "webview" | "nativeHost" | "worker";
-export type PluginPerformanceOperation =
-  | "job" | "open" | "metadataPreview" | "dataPreview" | "query" | "generate";
-export type PluginPerformanceStage =
-  | "dispatch" | "jobRead" | "firstJobReading" | "terminalObserved"
-  | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel"
-  | "cancelControl" | "cancelDrain"
-  | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired"
-  | "feedbackCommit" | "firstFeedbackFrame"
-  | "cancelFeedbackCommit" | "firstCancelFeedbackFrame"
-  | "frameApiSupport" | "frameGapMax"
-  | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel"
-  | "workerExecute" | "workerFinalize" | "truncated"
-  | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases"
-  | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal";
-export type PluginPerformanceOutcome = "observed" | "failed" | "canceled";
-
-export interface PluginPerformanceRecord {
-  readonly schemaVersion: typeof PLUGIN_PERFORMANCE_SCHEMA;
-  readonly realm: PluginPerformanceRealm;
-  readonly operation: PluginPerformanceOperation;
-  readonly stage: PluginPerformanceStage;
-  readonly durationMs: number;
-  readonly providerId?: string;
-  readonly epochReference?: string;
-  readonly attemptId?: string;
-  readonly jobId?: string;
-  readonly bytes?: number;
-  readonly calls?: number;
-  readonly outcome?: PluginPerformanceOutcome;
-  readonly safeCode?: string;
-}
-
-export interface PluginPerformanceSnapshot {
-  readonly schemaVersion: typeof PLUGIN_PERFORMANCE_SCHEMA;
-  readonly dropped: number;
-  readonly records: readonly PluginPerformanceRecord[];
-}
-
-const realms: ReadonlySet<string> = new Set(["webview", "nativeHost", "worker"]);
-const operations: ReadonlySet<string> = new Set([
+const realms: ReadonlySet<string> = new Set(everyMember<PluginPerformanceRealm>()([
+  "webview", "nativeHost", "worker",
+]));
+const operations: ReadonlySet<string> = new Set(everyMember<PluginPerformanceOperation>()([
   "job", "open", "metadataPreview", "dataPreview", "query", "generate",
-]);
-const stages: ReadonlySet<string> = new Set([
+]));
+const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>()([
   "dispatch", "jobRead", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
   "cancelControl", "cancelDrain",
@@ -70,8 +56,10 @@ const stages: ReadonlySet<string> = new Set([
   "workerExecute", "workerFinalize",
   "retainedSessions", "retainedLiveSessions", "retainedFileTabs", "retainedRunTabs", "retainedLatestReferences", "retainedLogicalRuns", "retainedRunObjects", "retainedPayloadObjects", "retainedEncodedBytes", "retainedUnknownBytes", "retainedLiveLeases",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",
-]);
-const outcomes: ReadonlySet<string> = new Set(["observed", "failed", "canceled"]);
+]));
+const outcomes: ReadonlySet<string> = new Set(everyMember<PluginPerformanceOutcome>()([
+  "observed", "failed", "canceled",
+]));
 
 function optionalId(value: unknown): value is string | undefined {
   return value === undefined || (typeof value === "string" && ID.test(value));

@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Where a Mounted Root opens.",
+  "enum": [
+    "focusOrOpen",
+    "newWindow"
+  ],
+  "title": "OpenRootDisposition",
+  "type": "string",
+  "x-prisena-direction": "input"
+}

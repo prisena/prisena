@@ -423,7 +423,7 @@ function deriveCallability(
       state: "requestable",
       workerStatus: status,
       entryReference: reference,
-      epochReference: worker.entry.epochReference,
+      epochReference: worker.entry.epochReference ?? null,
     }),
     worker,
   };

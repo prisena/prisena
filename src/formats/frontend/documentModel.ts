@@ -1,5 +1,15 @@
+import { freezeWire, utf8ByteLength, validateWire } from "../../api/wire";
+import {
+  validateDocumentOutlineResultV1,
+  validateDocumentPageResultV1,
+  validateOpenDocumentResultV1,
+} from "../../generated/wire/validators";
 import type {
-  DocumentBadgeTone,
+  DocumentOutlineResultV1,
+  DocumentPageResultV1,
+  OpenDocumentResultV1,
+} from "../../generated/wire/types";
+import type {
   DocumentBlock,
   DocumentBlockTool,
   DocumentLinkTarget,
@@ -14,7 +24,6 @@ import type {
   DocumentTableColumn,
   DocumentTreeNode,
   DocumentValue,
-  DocumentValueKind,
   FileRoute,
   InspectionDocument,
   SourceAccess,
@@ -23,12 +32,16 @@ import type {
 } from "../../types";
 
 /**
- * The frontend's strict decoder of Inspection Documents (ADR-0155 decision 5).
+ * The frontend's decoder of Inspection Documents (ADR-0155 decision 5).
  *
- * The Rust model in `crates/prisena-model/src/document.rs` is authoritative;
- * this module mirrors its closed shapes and every bound, so a payload the
- * Worker would have refused is refused here too, before the Workbench keeps
- * it. Nothing here renders or reads a Session.
+ * The Rust model in `crates/prisena-model/src/document.rs` is the only
+ * definition. Every payload is first proven by the validator generated from
+ * it (shapes, closed objects, enumerations, collection bounds, identifier and
+ * text patterns), then by the rules a schema cannot state, checked here as
+ * `InspectionDocumentV1::validate` checks them: UTF-8 byte bounds, whole-tree
+ * node and depth bounds, table shape, Tool admission and references to listed
+ * pages. A payload the Worker would have refused is refused here too, before
+ * the Workbench keeps it. Nothing here renders or reads a Session.
  */
 
 export const INSPECTION_DOCUMENT_SCHEMA = "prisena-inspection-document-v1";
@@ -54,6 +67,7 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   idBytes: 128,
   labelBytes: 256,
   textBytes: 4_096,
+  timestampBytes: 64,
   codeBytes: 16 * 1024,
   requestBytes: 4 * 1024,
   customPayloadBytes: 64 * 1024,
@@ -75,90 +89,17 @@ function fail(message: string): never {
   throw new DocumentDecodeError(message);
 }
 
-type JsonRecord = Readonly<Record<string, unknown>>;
-
-function record(value: unknown, subject: string): JsonRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) fail(`${subject} is not an object`);
-  return value as JsonRecord;
-}
-
-/** Exactly the declared fields; an optional one may be absent or null. */
-function closed(value: unknown, subject: string, required: readonly string[],
-  optional: readonly string[] = []): JsonRecord {
-  const raw = record(value, subject);
-  const allowed = new Set([...required, ...optional]);
-  for (const key of Object.keys(raw)) {
-    if (!allowed.has(key)) fail(`${subject} has the undeclared field ${key}`);
-  }
-  for (const key of required) {
-    if (!(key in raw)) fail(`${subject} is missing ${key}`);
-  }
-  return raw;
-}
-
-function present(raw: JsonRecord, key: string): boolean {
-  return raw[key] !== undefined && raw[key] !== null;
-}
-
 /** UTF-8 byte length, counted as the Worker counts it. */
-export function utf8Length(value: string): number {
-  let bytes = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
-      bytes += 4;
-      index += 1;
-    } else bytes += 3;
-  }
-  return bytes;
-}
+export const utf8Length = utf8ByteLength;
 
-/** Rust's `char::is_control`: C0, DEL and C1. */
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-const CONTROL_EXCEPT_LINES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
-
-function label(value: unknown, subject: string): string {
-  if (typeof value !== "string" || value.length === 0 || utf8Length(value) > DOCUMENT_BOUNDS.labelBytes
-    || CONTROL.test(value)) fail(`${subject} is not a bounded label`);
-  return value;
-}
-
-function text(value: unknown, maximum: number, subject: string): string {
-  if (typeof value !== "string" || utf8Length(value) > maximum || CONTROL_EXCEPT_LINES.test(value)) {
-    fail(`${subject} is not bounded text`);
-  }
-  return value;
-}
-
-/** Non-empty bounded text: a warning or a note. */
-function statement(value: unknown, subject: string): string {
-  const item = text(value, DOCUMENT_BOUNDS.textBytes, subject);
-  if (item.length === 0) fail(`${subject} is empty`);
-  return item;
+function bytes(value: string, maximum: number, subject: string): void {
+  if (utf8ByteLength(value) > maximum) fail(`${subject} exceeds its bound of ${maximum} bytes`);
 }
 
 const DOCUMENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 export function validDocumentId(value: string): boolean {
   return DOCUMENT_ID.test(value) && value.length <= DOCUMENT_BOUNDS.idBytes;
-}
-
-function identifier(value: unknown, subject: string): string {
-  if (typeof value !== "string" || !validDocumentId(value)) fail(`${subject} is not a document identifier`);
-  return value;
-}
-
-function exactInteger(value: unknown, subject: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) fail(`${subject} is not an exact count`);
-  return value as number;
-}
-
-function list(value: unknown, maximum: number, subject: string): readonly unknown[] {
-  if (!Array.isArray(value)) fail(`${subject} is not a list`);
-  if (value.length > maximum) fail(`${subject} exceeds its bound of ${maximum}`);
-  return value;
 }
 
 const FUNCTION_ID = /^[a-z][a-z0-9]{0,63}\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -170,155 +111,174 @@ export function validDocumentFunctionId(value: string): boolean {
 
 function encodedLength(value: unknown): number {
   try {
-    return utf8Length(JSON.stringify(value) ?? "");
+    return utf8ByteLength(JSON.stringify(value) ?? "");
   } catch {
     return Number.POSITIVE_INFINITY;
   }
 }
 
-function operation(value: unknown, subject: string): DocumentOperationRef {
-  const raw = closed(value, subject, ["functionId", "request"]);
-  if (typeof raw.functionId !== "string" || !validDocumentFunctionId(raw.functionId)) {
-    fail(`${subject} names an invalid Function`);
-  }
-  const request = record(raw.request, `${subject} request`);
-  if (encodedLength(request) > DOCUMENT_BOUNDS.requestBytes) fail(`${subject} request exceeds its bound`);
-  return Object.freeze({ functionId: raw.functionId, request: Object.freeze({ ...request }) });
-}
-
-function crumbs(value: unknown): readonly string[] {
-  return Object.freeze(list(value, DOCUMENT_BOUNDS.breadcrumbs, "breadcrumbs")
-    .map((crumb) => label(crumb, "breadcrumb")));
-}
-
-/** A page a document does not list, as a link or an outline node names it. */
-export function decodePageDescriptor(value: unknown): DocumentPageDescriptor {
-  const raw = closed(value, "page descriptor", ["id", "title", "breadcrumbs", "load"]);
-  return Object.freeze({
-    id: identifier(raw.id, "page descriptor id"),
-    title: label(raw.title, "page descriptor title"),
-    breadcrumbs: crumbs(raw.breadcrumbs),
-    load: operation(raw.load, "page descriptor load"),
-  });
-}
-
-/**
- * The listed pages a decode may admit links to. A deferred page is decoded
- * against its document's; an Open document against its own.
- */
+/** The listed pages a decode may admit links to; `null` admits none. */
 type ListedPages = ReadonlySet<string>;
 
-function linkTarget(value: unknown, listed: ListedPages | null): DocumentLinkTarget {
-  const kind = record(value, "link target").kind;
-  switch (kind) {
-    case "page": {
-      const raw = closed(value, "link target", ["kind", "pageId"]);
-      const pageId = identifier(raw.pageId, "link page");
-      if (listed !== null && !listed.has(pageId)) fail(`link names the unknown page ${pageId}`);
-      return Object.freeze({ kind, pageId });
+/** The semantic rules of one payload, walked once. */
+class DocumentRules {
+  constructor(private readonly listed: ListedPages | null) {}
+
+  operation(operation: DocumentOperationRef, subject: string): void {
+    if (encodedLength(operation.request) > DOCUMENT_BOUNDS.requestBytes) fail(`${subject} request exceeds its bound`);
+  }
+
+  crumbs(crumbs: readonly string[]): void {
+    for (const crumb of crumbs) bytes(crumb, DOCUMENT_BOUNDS.labelBytes, "breadcrumb");
+  }
+
+  descriptor(page: DocumentPageDescriptor): void {
+    bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page descriptor title");
+    this.crumbs(page.breadcrumbs);
+    this.operation(page.load, "page descriptor load");
+  }
+
+  link(target: DocumentLinkTarget): void {
+    switch (target.kind) {
+      case "page":
+        if (this.listed !== null && !this.listed.has(target.pageId)) fail(`link names the unknown page ${target.pageId}`);
+        return;
+      case "deferredPage":
+        this.descriptor(target.page);
+        return;
+      case "rows":
+        this.operation(target.operation, "rows link");
     }
-    case "deferredPage": {
-      const raw = closed(value, "link target", ["kind", "page"]);
-      return Object.freeze({ kind, page: decodePageDescriptor(raw.page) });
+  }
+
+  value(value: DocumentValue, subject: string): void {
+    switch (value.kind) {
+      case "text":
+      case "path":
+      case "revision":
+        bytes(value.value, DOCUMENT_BOUNDS.textBytes, subject);
+        return;
+      case "timestamp":
+        bytes(value.value, DOCUMENT_BOUNDS.timestampBytes, subject);
+        return;
+      case "link":
+        bytes(value.label, DOCUMENT_BOUNDS.labelBytes, `${subject} label`);
+        this.link(value.target);
+        return;
+      case "absent":
+        bytes(value.reason, DOCUMENT_BOUNDS.labelBytes, `${subject} reason`);
     }
-    case "rows": {
-      const raw = closed(value, "link target", ["kind", "operation"]);
-      return Object.freeze({ kind, operation: operation(raw.operation, "rows link") });
+  }
+
+  columns(columns: readonly DocumentTableColumn[], subject: string): void {
+    const seen = new Set<string>();
+    for (const column of columns) {
+      bytes(column.id, DOCUMENT_BOUNDS.labelBytes, "column id");
+      bytes(column.label, DOCUMENT_BOUNDS.labelBytes, "column label");
+      if (seen.has(column.id)) fail(`${subject} repeats the column ${column.id}`);
+      seen.add(column.id);
     }
-    default:
-      return fail("link names an unknown target");
+  }
+
+  tree(root: DocumentTreeNode): void {
+    let nodes = 0;
+    const walk = (node: DocumentTreeNode, depth: number) => {
+      nodes += 1;
+      if (nodes > DOCUMENT_BOUNDS.treeNodes) fail("tree exceeds its node bound");
+      if (depth > DOCUMENT_BOUNDS.treeDepth) fail("tree exceeds its depth bound");
+      bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "tree label");
+      if (node.value !== undefined) this.value(node.value, "tree value");
+      for (const child of node.children ?? []) walk(child, depth + 1);
+    };
+    walk(root, 1);
+  }
+
+  block(block: DocumentBlock): void {
+    if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
+    const tool = documentBlockTool(block);
+    const admitted = block.type === "rows" ? tool === "preview" || tool === "none" : tool !== "preview";
+    if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
+    switch (block.type) {
+      case "keyValues":
+        for (const row of block.rows) {
+          bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
+          this.value(row.value, "key-value value");
+        }
+        return;
+      case "table": {
+        this.columns(block.columns, "table columns");
+        block.rows.forEach((row, index) => {
+          if (row.length !== block.columns.length) fail(`table row ${index} does not match its columns`);
+          row.forEach((cell, column) => {
+            this.value(cell, "table cell");
+            if (cell.kind !== "absent" && cell.kind !== block.columns[column]!.kind) {
+              fail(`table cell kind ${cell.kind} does not match its column`);
+            }
+          });
+        });
+        if (block.total !== undefined && (block.offset ?? 0) + block.rows.length > block.total) {
+          fail("table total is smaller than its window");
+        }
+        if (block.more !== undefined) this.operation(block.more, "table more");
+        if (block.previous !== undefined) this.operation(block.previous, "table previous");
+        return;
+      }
+      case "tree":
+        this.tree(block.root);
+        return;
+      case "code":
+        bytes(block.text, DOCUMENT_BOUNDS.codeBytes, "code text");
+        return;
+      case "badges":
+        for (const badge of block.items) bytes(badge.label, DOCUMENT_BOUNDS.labelBytes, "badge");
+        return;
+      case "warnings":
+        for (const warning of block.items) bytes(warning, DOCUMENT_BOUNDS.textBytes, "warning");
+        return;
+      case "rows":
+        this.operation(block.operation, "rows operation");
+        if (block.columnsHint !== undefined) this.columns(block.columnsHint, "rows columns hint");
+        return;
+      case "custom":
+        if (encodedLength(block.payload) > DOCUMENT_BOUNDS.customPayloadBytes) fail("custom payload exceeds its bound");
+    }
+  }
+
+  page(page: DocumentPage): void {
+    bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page title");
+    this.crumbs(page.breadcrumbs);
+    if (page.load !== undefined) {
+      this.operation(page.load, "page load");
+      if (page.blocks.length > 0) fail(`deferred page ${page.id} carries blocks`);
+    }
+    for (const block of page.blocks) this.block(block);
+    const previews = page.blocks.filter((block) => block.type === "rows" && documentBlockTool(block) === "preview");
+    if (previews.length > 1) fail(`page ${page.id} presents more than one rows block in the Preview Tool`);
+  }
+
+  /**
+   * One outline level. `pages` holds the document's page ids, or `null` for
+   * a lazily listed result, whose nodes open deferred pages or nothing.
+   */
+  outline(nodes: readonly DocumentOutlineNode[], pages: ReadonlySet<string> | null): void {
+    const ids = new Set<string>();
+    const walk = (node: DocumentOutlineNode, depth: number) => {
+      if (ids.size + 1 > DOCUMENT_BOUNDS.outlineNodes) fail("outline exceeds its node bound");
+      if (depth > DOCUMENT_BOUNDS.outlineDepth) fail("outline exceeds its depth bound");
+      if (ids.has(node.id)) fail(`outline repeats ${node.id}`);
+      ids.add(node.id);
+      bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "outline label");
+      if (node.pageId !== undefined && node.deferredPage !== undefined) fail(`outline node ${node.id} opens two pages`);
+      if (node.pageId !== undefined && (pages === null || !pages.has(node.pageId))) {
+        fail(`outline names the unknown page ${node.pageId}`);
+      }
+      if (node.deferredPage !== undefined) this.descriptor(node.deferredPage);
+      if (node.more !== undefined) this.operation(node.more, "outline more");
+      for (const child of node.children ?? []) walk(child, depth + 1);
+    };
+    for (const node of nodes) walk(node, 1);
   }
 }
-
-const VALUE_KINDS: readonly DocumentValueKind[] = [
-  "text", "number", "bytes", "duration", "timestamp", "boolean", "path", "revision", "link",
-];
-
-function valueKind(value: unknown, subject: string): DocumentValueKind {
-  if (typeof value !== "string" || !VALUE_KINDS.includes(value as DocumentValueKind)) {
-    fail(`${subject} names an unknown value kind`);
-  }
-  return value as DocumentValueKind;
-}
-
-function documentValue(value: unknown, subject: string, listed: ListedPages | null): DocumentValue {
-  const kind = record(value, subject).kind;
-  switch (kind) {
-    case "text":
-    case "path":
-    case "revision": {
-      const raw = closed(value, subject, ["kind", "value"]);
-      return Object.freeze({ kind, value: text(raw.value, DOCUMENT_BOUNDS.textBytes, subject) });
-    }
-    case "number": {
-      const raw = closed(value, subject, ["kind", "value"]);
-      if (typeof raw.value !== "number" || !Number.isFinite(raw.value)) fail(`${subject} is not a finite number`);
-      return Object.freeze({ kind, value: raw.value });
-    }
-    case "bytes":
-    case "duration": {
-      const raw = closed(value, subject, ["kind", "value"]);
-      return Object.freeze({ kind, value: exactInteger(raw.value, subject) });
-    }
-    case "timestamp": {
-      const raw = closed(value, subject, ["kind", "value"]);
-      if (typeof raw.value !== "string" || raw.value.length === 0 || utf8Length(raw.value) > 64
-        || CONTROL.test(raw.value)) fail(`${subject} is not a timestamp`);
-      return Object.freeze({ kind, value: raw.value });
-    }
-    case "boolean": {
-      const raw = closed(value, subject, ["kind", "value"]);
-      if (typeof raw.value !== "boolean") fail(`${subject} is not a boolean`);
-      return Object.freeze({ kind, value: raw.value });
-    }
-    case "link": {
-      const raw = closed(value, subject, ["kind", "label", "target"]);
-      return Object.freeze({ kind, label: label(raw.label, `${subject} label`), target: linkTarget(raw.target, listed) });
-    }
-    case "absent": {
-      const raw = closed(value, subject, ["kind", "reason"]);
-      return Object.freeze({ kind, reason: label(raw.reason, `${subject} reason`) });
-    }
-    default:
-      return fail(`${subject} names an unknown value kind`);
-  }
-}
-
-function optionalTitle(raw: JsonRecord): { readonly title?: string } {
-  return present(raw, "title") ? { title: label(raw.title, "block title") } : {};
-}
-
-function columns(value: unknown, maximum: number, subject: string): readonly DocumentTableColumn[] {
-  const seen = new Set<string>();
-  return Object.freeze(list(value, maximum, subject).map((candidate, index) => {
-    const raw = closed(candidate, `${subject} ${index}`, ["id", "label", "kind"]);
-    const id = label(raw.id, "column id");
-    if (seen.has(id)) fail(`${subject} repeats the column ${id}`);
-    seen.add(id);
-    return Object.freeze({ id, label: label(raw.label, "column label"), kind: valueKind(raw.kind, "column kind") });
-  }));
-}
-
-function treeNode(value: unknown, depth: number, counter: { nodes: number }, listed: ListedPages | null): DocumentTreeNode {
-  counter.nodes += 1;
-  if (counter.nodes > DOCUMENT_BOUNDS.treeNodes) fail("tree exceeds its node bound");
-  if (depth > DOCUMENT_BOUNDS.treeDepth) fail("tree exceeds its depth bound");
-  const raw = closed(value, "tree node", ["label"], ["value", "children"]);
-  const children = present(raw, "children")
-    ? list(raw.children, DOCUMENT_BOUNDS.treeNodes, "tree children")
-      .map((child) => treeNode(child, depth + 1, counter, listed))
-    : [];
-  return Object.freeze({
-    label: label(raw.label, "tree label"),
-    ...(present(raw, "value") ? { value: documentValue(raw.value, "tree value", listed) } : {}),
-    children: Object.freeze(children),
-  });
-}
-
-const BADGE_TONES: readonly DocumentBadgeTone[] = ["neutral", "info", "success", "warning", "danger"];
-const BLOCK_TOOLS: readonly DocumentBlockTool[] = ["evidence", "preview", "physical", "none"];
-const CUSTOM_KIND = /^[a-z][a-zA-Z0-9.-]{0,63}$/;
-const CODE_LANGUAGE = /^[a-z][a-z0-9+-]{0,31}$/;
 
 /** The Tool that presents a block: its own, else its kind's default. */
 export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
@@ -328,206 +288,17 @@ export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
   return "none";
 }
 
-function blockTool(raw: JsonRecord): { readonly tool?: DocumentBlockTool } {
-  if (!present(raw, "tool")) return {};
-  if (typeof raw.tool !== "string" || !BLOCK_TOOLS.includes(raw.tool as DocumentBlockTool)) {
-    fail("block names an unknown Tool");
-  }
-  return { tool: raw.tool as DocumentBlockTool };
-}
-
-/** A `rows` block is read into the Preview Tool or on its page; no other block is. */
-function admitTool(block: DocumentBlock): DocumentBlock {
-  const tool = documentBlockTool(block);
-  const admitted = block.type === "rows" ? tool === "preview" || tool === "none" : tool !== "preview";
-  if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
-  return block;
-}
-
-export function decodeDocumentBlock(value: unknown, listed: ListedPages | null = null): DocumentBlock {
-  const type = record(value, "block").type;
-  switch (type) {
-    case "keyValues": {
-      const raw = closed(value, "keyValues block", ["type", "rows"], ["title", "tool"]);
-      return admitTool(Object.freeze({
-        type,
-        ...optionalTitle(raw),
-        rows: Object.freeze(list(raw.rows, DOCUMENT_BOUNDS.keyValueRows, "key-value rows").map((row) => {
-          const entry = closed(row, "key-value row", ["label", "value"]);
-          return Object.freeze({
-            label: label(entry.label, "key-value label"),
-            value: documentValue(entry.value, "key-value value", listed),
-          });
-        })),
-        ...blockTool(raw),
-      }));
-    }
-    case "table": {
-      const raw = closed(value, "table block", ["type", "columns", "rows"],
-        ["title", "offset", "total", "more", "previous", "tool"]);
-      const tableColumns = columns(raw.columns, DOCUMENT_BOUNDS.tableColumns, "table columns");
-      if (tableColumns.length === 0) fail("table declares no columns");
-      const rows = list(raw.rows, DOCUMENT_BOUNDS.tableRows, "table rows").map((row, index) => {
-        const cells = list(row, DOCUMENT_BOUNDS.tableColumns, `table row ${index}`);
-        if (cells.length !== tableColumns.length) fail(`table row ${index} does not match its columns`);
-        return Object.freeze(cells.map((cell, column) => {
-          const decoded = documentValue(cell, "table cell", listed);
-          if (decoded.kind !== "absent" && decoded.kind !== tableColumns[column]!.kind) {
-            fail(`table cell kind ${decoded.kind} does not match its column`);
-          }
-          return decoded;
-        }));
-      });
-      const offset = present(raw, "offset") ? exactInteger(raw.offset, "table offset") : undefined;
-      const total = present(raw, "total") ? exactInteger(raw.total, "table total") : undefined;
-      if (total !== undefined && (offset ?? 0) + rows.length > total) fail("table total is smaller than its window");
-      return admitTool(Object.freeze({
-        type,
-        ...optionalTitle(raw),
-        columns: tableColumns,
-        rows: Object.freeze(rows),
-        ...(offset === undefined ? {} : { offset }),
-        ...(total === undefined ? {} : { total }),
-        ...(present(raw, "more") ? { more: operation(raw.more, "table more") } : {}),
-        ...(present(raw, "previous") ? { previous: operation(raw.previous, "table previous") } : {}),
-        ...blockTool(raw),
-      }));
-    }
-    case "tree": {
-      const raw = closed(value, "tree block", ["type", "root"], ["title", "tool"]);
-      return admitTool(Object.freeze({
-        type, ...optionalTitle(raw), root: treeNode(raw.root, 1, { nodes: 0 }, listed), ...blockTool(raw),
-      }));
-    }
-    case "code": {
-      const raw = closed(value, "code block", ["type", "language", "text"], ["title", "tool"]);
-      if (typeof raw.language !== "string" || !CODE_LANGUAGE.test(raw.language)) fail("code names an invalid language");
-      return admitTool(Object.freeze({
-        type,
-        ...optionalTitle(raw),
-        language: raw.language,
-        text: text(raw.text, DOCUMENT_BOUNDS.codeBytes, "code text"),
-        ...blockTool(raw),
-      }));
-    }
-    case "badges": {
-      const raw = closed(value, "badges block", ["type", "items"], ["tool"]);
-      return admitTool(Object.freeze({
-        type,
-        items: Object.freeze(list(raw.items, DOCUMENT_BOUNDS.badges, "badges").map((item) => {
-          const badge = closed(item, "badge", ["label", "tone"]);
-          if (typeof badge.tone !== "string" || !BADGE_TONES.includes(badge.tone as DocumentBadgeTone)) {
-            fail("badge names an unknown tone");
-          }
-          return Object.freeze({ label: label(badge.label, "badge"), tone: badge.tone as DocumentBadgeTone });
-        })),
-        ...blockTool(raw),
-      }));
-    }
-    case "warnings": {
-      const raw = closed(value, "warnings block", ["type", "items"], ["tool"]);
-      return admitTool(Object.freeze({
-        type,
-        items: Object.freeze(list(raw.items, DOCUMENT_BOUNDS.warnings, "warnings")
-          .map((warning) => statement(warning, "warning"))),
-        ...blockTool(raw),
-      }));
-    }
-    case "rows": {
-      const raw = closed(value, "rows block", ["type", "operation"], ["title", "columnsHint", "tool"]);
-      return admitTool(Object.freeze({
-        type,
-        ...optionalTitle(raw),
-        operation: operation(raw.operation, "rows operation"),
-        ...(present(raw, "columnsHint")
-          ? { columnsHint: columns(raw.columnsHint, DOCUMENT_BOUNDS.columnsHint, "rows columns hint") }
-          : {}),
-        ...blockTool(raw),
-      }));
-    }
-    case "custom": {
-      const raw = closed(value, "custom block", ["type", "kind", "payload"], ["tool"]);
-      if (typeof raw.kind !== "string" || !CUSTOM_KIND.test(raw.kind)) fail("custom block names an invalid kind");
-      if (encodedLength(raw.payload) > DOCUMENT_BOUNDS.customPayloadBytes) fail("custom payload exceeds its bound");
-      return admitTool(Object.freeze({ type, kind: raw.kind, payload: raw.payload, ...blockTool(raw) }));
-    }
-    default:
-      return fail(`block names an unknown type ${String(type)}`);
-  }
-}
-
-/** One page, whole or deferred; its links to listed pages name `listed` ones. */
-export function decodeDocumentPageValue(value: unknown, listed: ListedPages | null = null): DocumentPage {
-  const raw = closed(value, "page", ["id", "title", "breadcrumbs", "blocks"], ["load"]);
-  const blocks = list(raw.blocks, DOCUMENT_BOUNDS.pageBlocks, "page blocks")
-    .map((block) => decodeDocumentBlock(block, listed));
-  const load = present(raw, "load") ? operation(raw.load, "page load") : undefined;
-  const id = identifier(raw.id, "page id");
-  if (load !== undefined && blocks.length > 0) fail(`deferred page ${id} carries blocks`);
-  const previews = blocks.filter((block) => block.type === "rows" && documentBlockTool(block) === "preview");
-  if (previews.length > 1) fail(`page ${id} presents more than one rows block in the Preview Tool`);
-  return Object.freeze({
-    id,
-    title: label(raw.title, "page title"),
-    breadcrumbs: crumbs(raw.breadcrumbs),
-    blocks: Object.freeze(blocks),
-    ...(load === undefined ? {} : { load }),
-  });
-}
-
-/**
- * One outline node and its listed descendants. `pages` holds the document's
- * page ids, or `null` for a lazily listed result, whose nodes open deferred
- * pages or nothing.
- */
-function outlineNode(value: unknown, depth: number, ids: Set<string>, pages: ReadonlySet<string> | null): DocumentOutlineNode {
-  if (ids.size + 1 > DOCUMENT_BOUNDS.outlineNodes) fail("outline exceeds its node bound");
-  if (depth > DOCUMENT_BOUNDS.outlineDepth) fail("outline exceeds its depth bound");
-  const raw = closed(value, "outline node", ["id", "label"], ["pageId", "deferredPage", "count", "children", "more"]);
-  const id = identifier(raw.id, "outline id");
-  if (ids.has(id)) fail(`outline repeats ${id}`);
-  ids.add(id);
-  const pageId = present(raw, "pageId") ? identifier(raw.pageId, "outline page") : undefined;
-  const deferredPage = present(raw, "deferredPage") ? decodePageDescriptor(raw.deferredPage) : undefined;
-  if (pageId !== undefined && deferredPage !== undefined) fail(`outline node ${id} opens two pages`);
-  if (pageId !== undefined && (pages === null || !pages.has(pageId))) fail(`outline names the unknown page ${pageId}`);
-  const children = present(raw, "children")
-    ? list(raw.children, DOCUMENT_BOUNDS.outlineNodes, "outline children")
-      .map((child) => outlineNode(child, depth + 1, ids, pages))
-    : [];
-  return Object.freeze({
-    id,
-    label: label(raw.label, "outline label"),
-    ...(pageId === undefined ? {} : { pageId }),
-    ...(deferredPage === undefined ? {} : { deferredPage }),
-    ...(present(raw, "count") ? { count: exactInteger(raw.count, "outline count") } : {}),
-    children: Object.freeze(children),
-    ...(present(raw, "more") ? { more: operation(raw.more, "outline more") } : {}),
-  });
-}
-
-/** Decode one whole document, refusing any bound or reference violation. */
-export function decodeInspectionDocument(value: unknown): InspectionDocument {
-  const raw = closed(value, "document", ["schemaVersion", "title", "outline", "pages"]);
-  if (raw.schemaVersion !== INSPECTION_DOCUMENT_SCHEMA) fail("names an unsupported schema version");
-  const rawPages = list(raw.pages, DOCUMENT_BOUNDS.pages, "pages");
-  if (rawPages.length === 0) fail("has no pages");
+/** Hold one whole document to the rules beyond its schema. */
+function checkDocument(document: InspectionDocument): void {
+  bytes(document.title, DOCUMENT_BOUNDS.labelBytes, "title");
   const pageIds = new Set<string>();
-  for (const page of rawPages) {
-    const id = identifier(record(page, "page").id, "page id");
-    if (pageIds.has(id)) fail(`repeats the page ${id}`);
-    pageIds.add(id);
+  for (const page of document.pages) {
+    if (pageIds.has(page.id)) fail(`repeats the page ${page.id}`);
+    pageIds.add(page.id);
   }
-  const pages = rawPages.map((page) => decodeDocumentPageValue(page, pageIds));
-  const outlineIds = new Set<string>();
-  const outline = list(raw.outline, DOCUMENT_BOUNDS.outlineNodes, "outline")
-    .map((node) => outlineNode(node, 1, outlineIds, pageIds));
-  return Object.freeze({
-    schemaVersion: INSPECTION_DOCUMENT_SCHEMA,
-    title: label(raw.title, "title"),
-    outline: Object.freeze(outline),
-    pages: Object.freeze(pages),
-  });
+  const rules = new DocumentRules(pageIds);
+  for (const page of document.pages) rules.page(page);
+  rules.outline(document.outline, pageIds);
 }
 
 /** The listed page ids of one document. */
@@ -544,25 +315,19 @@ export function decodeDocumentPage(
   expectedPageId: string,
   document: InspectionDocument | null = null,
 ): DocumentPage {
-  const raw = closed(value, "page projection", ["schemaVersion", "page"]);
-  if (raw.schemaVersion !== DOCUMENT_PAGE_SCHEMA) fail("page projection names an unsupported schema version");
-  const page = decodeDocumentPageValue(raw.page, document === null ? null : listedPageIds(document));
+  const result: DocumentPageResultV1 = validateWire(value, validateDocumentPageResultV1, "Inspection Document page projection");
+  const page = result.page;
+  new DocumentRules(document === null ? null : listedPageIds(document)).page(page);
   if (page.load !== undefined) fail(`projected page ${page.id} is still deferred`);
   if (page.id !== expectedPageId) fail(`projected page ${page.id} is not the requested ${expectedPageId}`);
-  return page;
+  return freezeWire(page);
 }
 
 /** One lazily listed outline result (`prisena-document-outline-v1`). */
 export function decodeOutlineListing(value: unknown): DocumentOutlineListing {
-  const raw = closed(value, "outline listing", ["schemaVersion", "nodes"], ["more"]);
-  if (raw.schemaVersion !== DOCUMENT_OUTLINE_SCHEMA) fail("outline listing names an unsupported schema version");
-  const ids = new Set<string>();
-  const nodes = list(raw.nodes, DOCUMENT_BOUNDS.outlineNodes, "outline listing")
-    .map((node) => outlineNode(node, 1, ids, null));
-  return Object.freeze({
-    nodes: Object.freeze(nodes),
-    more: present(raw, "more") ? operation(raw.more, "outline listing more") : null,
-  });
+  const result: DocumentOutlineResultV1 = validateWire(value, validateDocumentOutlineResultV1, "Inspection Document outline listing");
+  new DocumentRules(null).outline(result.nodes, null);
+  return freezeWire({ nodes: result.nodes, more: result.more ?? null });
 }
 
 /** The trusted identity facts the Workbench adds to a published overview. */
@@ -574,30 +339,20 @@ export interface OpenDocumentIdentity {
 
 /**
  * Decode one Open result (`prisena-open-document-v1`) into the Session's
- * overview: the closed common identity plus the validated document.
+ * overview: the published identity plus the validated document.
  */
 export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentity): DocumentOverview {
-  const raw = closed(value, "Open result", ["schemaVersion", "overview", "document"]);
-  if (raw.schemaVersion !== OPEN_DOCUMENT_SCHEMA) fail("Open result names an unsupported schema version");
-  const overview = closed(raw.overview, "Open overview", [
-    "sessionId", "sourceName", "sourcePath", "sourceRevision", "fileSize", "modifiedAt", "warnings",
-  ]);
-  const identityText = (key: string) => {
-    const valueText = text(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
-    if (valueText.length === 0) fail(`Open ${key} is empty`);
-    return valueText;
-  };
-  return Object.freeze({
+  const result: OpenDocumentResultV1 = validateWire(value, validateOpenDocumentResultV1, "Inspection Document Open result");
+  const overview = result.overview;
+  for (const key of ["sessionId", "sourceName", "sourcePath", "sourceRevision", "modifiedAt"] as const) {
+    bytes(overview[key], DOCUMENT_BOUNDS.textBytes, `Open ${key}`);
+  }
+  for (const warning of overview.warnings) bytes(warning, DOCUMENT_BOUNDS.textBytes, "Open warning");
+  checkDocument(result.document);
+  return freezeWire({
     targetKind: identity.targetKind,
-    sessionId: identityText("sessionId"),
-    sourceName: identityText("sourceName"),
-    sourcePath: identityText("sourcePath"),
-    sourceRevision: identityText("sourceRevision"),
-    fileSize: exactInteger(overview.fileSize, "Open fileSize"),
-    modifiedAt: identityText("modifiedAt"),
-    warnings: list(overview.warnings, DOCUMENT_BOUNDS.warnings, "Open warnings")
-      .map((warning) => text(warning, DOCUMENT_BOUNDS.textBytes, "Open warning")),
-    document: decodeInspectionDocument(raw.document),
+    ...overview,
+    document: result.document,
     ...(identity.sourceAccess ? { sourceAccess: identity.sourceAccess } : {}),
     ...(identity.worker ? { worker: identity.worker } : {}),
   });

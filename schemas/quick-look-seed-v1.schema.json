@@ -1,0 +1,101 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "QuickLookSubject": {
+      "description": "Which node of the Session's retained structure the picture is drawn for.\n\nEvery format's subjects are named here rather than per crate so that a Session can reject one it does not own with the node's own word. A Parquet Page is deliberately absent: a leaf has no members to cross, so it is not a subject at all.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "target"
+              ],
+              "type": "string"
+            },
+            "rowFilter": {
+              "description": "The rows this subject is about, as the reader's own text.\n\nPart of the *subject* and never a state of one (the owner's decision of 2026-09-12): a filtered target has its own folded/all pair, its own remembered ask and its own bounds, so a picture is never both elided and partially filtered — and a table whose whole `all` is refused has an exit, because the bounds are computed on the rows that matched.\n\nAbsent — not empty — when the whole target is the subject, so `{ \"kind\": \"target\" }` is byte-identical on the wire in both directions for every reader that never filtered anything.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "parquetRowGroup"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "column": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "parquetColumnChunk"
+              ],
+              "type": "string"
+            },
+            "rowGroup": {
+              "format": "uint",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "column",
+            "kind",
+            "rowGroup"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "description": "The payload of a Quick Look `custom` block: the subject its renderer asks the plugin's Quick Look projection for.",
+  "properties": {
+    "schemaVersion": {
+      "const": "prisena-parquet-quick-look-seed-v1",
+      "description": "[`QUICK_LOOK_SEED_SCHEMA_V1`].",
+      "type": "string"
+    },
+    "subject": {
+      "$ref": "#/definitions/QuickLookSubject"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "subject"
+  ],
+  "title": "QuickLookSeedV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

@@ -11,12 +11,14 @@ is no staging tree, inventory, package manifest, receipt or artifact hashing.
 | Command | What it does |
 | --- | --- |
 | `bun run dev` | `run-dev.sh`: checks Bun/Cargo, builds the Worker, then `tauri dev` (Vite dev server plus the debug Host) |
-| `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior |
-| `bun run build` | Frontend type check and Vite bundle into `dist/` |
+| `bun run dev:browser` | Vite only; the Browser Mock proves presentation, never native behavior, and replays the recordings under `test-data/mock/` that only this dev server serves |
+| `bun run build` | Frontend type check and Vite bundle into `dist/`, then `scripts/check-dist-assets.ts`: the bundle may hold no Browser Mock recording |
 | `bun run app:build` | `tauri build --config src-tauri/tauri.bundle.conf.json`: release Worker sidecar, frontend, release Host and `Prisena.app` |
 | `bun run worker:build` | `scripts/build-worker.ts`: the Worker alone (`--config <path>`, `--release`, `--sidecar`) |
 | `bun run format-host:check` | `cargo tree` proof that the Host reaches no engine, format, Worker runtime or helper on both macOS targets |
 | `bun run default-worker:check` | Worker feature surface, leaf closures and per-selection check/test/Clippy |
+| `bun run wire:write` | Export `schemas/*.schema.json` from the Rust wire types (`cargo run -p prisena-schemas -- write`), then render `src/generated/wire/` (`scripts/generate-types.ts write`) |
+| `bun run wire:check` | Render both steps in memory and fail on any drift from the checked-in files |
 
 `tauri.conf.json` runs `bun run scripts/build-worker.ts && bun run dev:browser`
 before `tauri dev` and `bun run icon && bun run scripts/build-worker.ts --release
@@ -79,6 +81,36 @@ which compiles each adapter behind its `plugin-<id>` feature with the manifest
 facts it describes; the generator refuses a declaration without its feature
 line, and `default-worker:check` keeps the feature set equal to the declared
 plugins.
+
+## Generated wire types
+
+Every type that crosses the WebView boundary is defined once, in Rust, and
+derives `schemars::JsonSchema`
+([architecture](ARCHITECTURE.md#types-across-the-webview-boundary)).
+`crates/prisena-schemas` lists the root types (`src/registry.rs`) and writes
+one draft-07 schema per root under `schemas/`; `scripts/generate-types.ts`
+turns them into `src/generated/wire/types.ts` and the standalone ajv 8
+validators in `src/generated/wire/validators.ts`. The generator's two tools,
+`json-schema-to-typescript` and `ajv`, are pinned development dependencies;
+the validators need no runtime package and compile nothing at runtime. All
+three outputs are checked in and never edited by hand. After changing a Rust
+wire type run `bun run wire:write` and commit `schemas/` and
+`src/generated/wire/` with it; `bun run wire:check` and the
+`prisena-schemas` unit tests fail on drift.
+
+## Browser Mock recordings
+
+`test-data/mock/documents/<plugin>/` holds real Worker replies recorded by the
+Worker crate's ignored `record_browser_mock_payloads` test, named by an
+`index.json` of the Rust type `BrowserMockDocumentIndexV1`. Vite's dev server
+alone serves them, read-only, under `/__prisena-mock/` (the
+`prisena-browser-mock-recordings` plugin in `vite.config.ts`); `bun test`
+serves them the same way through its preload (`bunfig.toml`,
+`tests/browserMockRealm.ts`). Every build defines `__PRISENA_BROWSER_MOCK__`
+false, which removes the loader, and `scripts/check-dist-assets.ts` fails a
+build output that holds a recording's name or bytes, any `.bin` file or the
+recordings' path. `bun run build:bundle` runs it on `dist/`, and
+`bun run frontend-selection:check` on every profile it builds.
 
 ## Where the Worker lives
 

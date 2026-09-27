@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::application_settings::TransportSecurity;
@@ -39,12 +40,15 @@ pub trait WorkspaceFormatRecognizer: Send + Sync {
     ) -> Result<Arc<dyn BoundWorkspaceFormatRecognizer>, String>;
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceRootSummary {
     pub kind: WorkspaceRootKind,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub root_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub display_name: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub display_path: String,
     /// The Connection facts an object-store Root was mounted under; absent
     /// for a local directory. Never a credential or an endpoint secret.
@@ -52,7 +56,7 @@ pub struct WorkspaceRootSummary {
     pub remote: Option<RemoteRootFacts>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceRootKind {
     LocalDirectory,
@@ -60,49 +64,59 @@ pub enum WorkspaceRootKind {
 }
 
 /// The registry identity one Mounted Root Window was opened from (ADR-0140).
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteRootFacts {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub mount_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_name: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_revision: String,
     pub transport: TransportSecurity,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEntryPage {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub root_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub parent_entry_id: Option<String>,
     pub generation: u64,
     pub items: Vec<WorkspaceEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub next_cursor: Option<String>,
     pub truncated: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEntry {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub entry_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub parent_entry_id: Option<String>,
     pub structural_kind: WorkspaceStructuralKind,
     pub recognition: WorkspaceEntryRecognition,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub name: String,
     pub relative_display_path: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceStructuralKind {
     Directory,
     File,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum WorkspaceEntryRecognition {
     Checking,
@@ -112,14 +126,16 @@ pub enum WorkspaceEntryRecognition {
     },
     NotTarget,
     Unavailable {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         code: String,
         retryable: bool,
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEntryRecognitionBatch {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub root_id: String,
     pub generation: u64,
     pub items: Vec<WorkspaceEntry>,

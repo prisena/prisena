@@ -71,7 +71,7 @@ export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
         directoryRevision: admitted.directory.revision,
         workers: admitted.workers.map((worker) => ({
           entryReference: worker.entry.entryReference,
-          epochReference: worker.entry.epochReference,
+          epochReference: worker.entry.epochReference ?? null,
           status: worker.entry.status,
         })),
       });

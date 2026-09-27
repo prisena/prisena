@@ -1,0 +1,3 @@
+[test]
+# The Browser Mock's development realm: recordings served under /__prisena-mock/.
+preload = ["./tests/browserMockRealm.ts"]

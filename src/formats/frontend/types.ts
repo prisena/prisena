@@ -13,13 +13,15 @@ import {
 } from "./catalog";
 import type {
   FormatCapabilityDirectory,
+  OperationClass,
   QualifiedFunctionImplementation,
+  WorkerAvailabilityStatus,
 } from "./directory";
 export type { Translate } from "../../components/workbench/PaneNavigation";
 export type { FormatFunctionId, FormatId } from "./catalog";
 
 /** A Worker state under which activation may create a bounded host request. */
-export type RequestableWorkerStatus = "notStarted" | "starting" | "ready";
+export type RequestableWorkerStatus = Extract<WorkerAvailabilityStatus, "notStarted" | "starting" | "ready">;
 
 /**
  * Why a declared Function cannot be requested right now. Each reason names the
@@ -287,7 +289,7 @@ export function notApplicableFormatNativeAction<Action extends string>(
 }
 
 /** What one document operation costs: zero source I/O, or a source read. */
-export type DocumentOperationClass = "retainedProjection" | "liveRead";
+export type DocumentOperationClass = Extract<OperationClass, "retainedProjection" | "liveRead">;
 
 /**
  * The class the producer's directory implementation states for one Function a

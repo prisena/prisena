@@ -76,6 +76,20 @@ and commit the declaration with all of the tracked generated outputs together
 `crates/prisena-default-worker/src/plugin_factories.generated.rs`). Never
 hand-edit these files; `format-plugins:check` fails on drift.
 
+Every type that crosses the WebView boundary (Tauri command requests and
+replies, event payloads, Worker private payloads) is a Rust type whose schema
+`crates/prisena-schemas` exports; the frontend's types and validators are
+generated from it. After changing such a type, run:
+
+```bash
+bun run wire:write
+bun run wire:check
+```
+
+and commit the Rust change with `schemas/` and `src/generated/wire/`. Never
+hand-edit these files or write a TypeScript mirror of a wire type;
+`wire:check` fails on drift.
+
 Read [the native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
 [startup](docs/FORMAT_PLUGIN_STARTUP.md) and
 [frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) before changing
@@ -87,7 +101,7 @@ credentials use the [vault contract](docs/CREDENTIAL_VAULT.md).
 ```bash
 bun run dev          # build the Worker, then tauri dev (native development app)
 bun run dev:browser  # Vite only; Browser Mock, presentation only, never native proof
-bun run build        # frontend type-check and Vite bundle
+bun run build        # frontend type-check, Vite bundle, no-recordings check of dist/
 bun run app:build    # tauri build with the release Worker sidecar -> Prisena.app
 bun run worker:build # build the Worker binary alone (see docs/BUILD.md for flags)
 ```
@@ -103,9 +117,10 @@ freshness. There is no staging tree, receipt, or artifact hashing — see
 | `bun run default-worker:check` | Worker feature surface, leaf closures, and per-selection check/test/Clippy |
 | `bun run frontend-selection:check` | Selected-bundle inclusion/exclusion for the default and development profiles |
 | `bun run plugin-imports:check` | Plugin import-boundary gate |
+| `bun run wire:check` | The Rust wire types, `schemas/` and `src/generated/wire/` agree (`wire:write` regenerates both) |
 | `bun run typecheck` | TypeScript check only, for fast iteration |
 | `bun run icon` | Compile the tracked Icon Composer document into `src-tauri/icons/` |
-| `./verify-local.sh` | Frontend build/tests, Rust format/tests/Clippy, disposable Parquet fixture verification, and a diff check |
+| `./verify-local.sh` | Frontend build/tests, generated wire types, Rust format/tests/Clippy, disposable Parquet fixture verification, and a diff check |
 | `bun run test:frontend` | Bun frontend test suite under `tests/` |
 
 Never use the browser-only preview as proof that file selection, native IPC,
@@ -137,7 +152,7 @@ removed 2026-09-26). Every check below runs locally.
 | TypeScript or React | `bun run build` |
 | Theme, CSS, or layout | `bun run build` plus visual checks in light and dark |
 | Rust implementation | `cargo fmt`, `cargo test --workspace --locked`, and Clippy below |
-| Tauri command or payload | Frontend build, all Rust checks, and native smoke workflow |
+| Tauri command or payload | Frontend build, `bun run wire:check`, all Rust checks, and native smoke workflow |
 | Tauri capability/security config | All automated checks, native smoke workflow, and Security review |
 | S3 transport, Connection, or remote Session | All Rust/frontend checks. No automated real S3-compatible lane exists; a remote release claim first needs one (see [Security](SECURITY.md)) |
 | Fixture or generator | Generate a disposable file, run its smoke query, and run Rust checks |

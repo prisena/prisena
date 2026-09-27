@@ -1,0 +1,16 @@
+[package]
+name = "prisena-schemas"
+version = "0.1.0"
+description = "The JSON Schemas of every type that crosses the WebView boundary, exported from the Rust types; TypeScript types and validators are generated from them"
+authors = ["Prisena contributors"]
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+# Only engine-free crates: exporting the schemas compiles no engine or format.
+[dependencies]
+prisena-core = { path = "../prisena-core" }
+prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
+prisena-model = { path = "../prisena-model" }
+schemars = "0.8.22"
+serde_json = "1"

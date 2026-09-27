@@ -1,0 +1,660 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "AppearanceMode": {
+      "description": "The appearance the shell follows.",
+      "oneOf": [
+        {
+          "enum": [
+            "light",
+            "dark"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Follows the operating-system appearance.",
+          "enum": [
+            "system"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "AppearanceModeSetting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/AppearanceMode"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "#/definitions/AppearanceMode"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "AppearanceProjection": {
+      "additionalProperties": false,
+      "description": "The Appearance domain as the settings surface sees it.",
+      "properties": {
+        "codeTheme": {
+          "$ref": "#/definitions/CodeThemeSetting"
+        },
+        "mode": {
+          "$ref": "#/definitions/AppearanceModeSetting"
+        }
+      },
+      "required": [
+        "codeTheme",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "BooleanSetting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "type": "boolean"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "CodeTheme": {
+      "description": "The syntax palette the SQL editor and code evidence use. Each theme defines both a light and a dark rendition, so the code colours always resolve against whichever appearance the shell is showing.",
+      "oneOf": [
+        {
+          "enum": [
+            "solarized",
+            "gruvbox",
+            "github"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The workbench's own palette, adapted from the Code-OSS defaults.",
+          "enum": [
+            "workbench"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "CodeThemeSetting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/CodeTheme"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "$ref": "#/definitions/CodeTheme"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "EvidenceProjection": {
+      "additionalProperties": false,
+      "description": "Every Evidence setting with its effective value, modified flag and default.",
+      "properties": {
+        "windowRows": {
+          "$ref": "#/definitions/Uint32Setting"
+        }
+      },
+      "required": [
+        "windowRows"
+      ],
+      "type": "object"
+    },
+    "NullableUint64Setting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "OpenBudgetProjection": {
+      "additionalProperties": false,
+      "description": "The Opening & Resources domain as the settings surface sees it.",
+      "properties": {
+        "openDeadlineSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "processRetainedMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "processSessions": {
+          "$ref": "#/definitions/Uint32Setting"
+        },
+        "sessionRetainedMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        }
+      },
+      "required": [
+        "openDeadlineSeconds",
+        "processRetainedMib",
+        "processSessions",
+        "sessionRetainedMib"
+      ],
+      "type": "object"
+    },
+    "PluginDefaultsProjection": {
+      "additionalProperties": false,
+      "properties": {
+        "parquet": {
+          "$ref": "#/definitions/StringSetting"
+        }
+      },
+      "required": [
+        "parquet"
+      ],
+      "type": "object"
+    },
+    "QueryEngineProjection": {
+      "additionalProperties": false,
+      "description": "The Query Engine domain as the settings surface sees it.",
+      "properties": {
+        "batchSize": {
+          "$ref": "#/definitions/Uint32Setting"
+        },
+        "diskSpill": {
+          "$ref": "#/definitions/BooleanSetting"
+        },
+        "memoryLimitMib": {
+          "$ref": "#/definitions/NullableUint64Setting"
+        },
+        "parquetPushdownFilters": {
+          "$ref": "#/definitions/BooleanSetting"
+        },
+        "targetPartitions": {
+          "$ref": "#/definitions/Uint32Setting"
+        }
+      },
+      "required": [
+        "batchSize",
+        "diskSpill",
+        "memoryLimitMib",
+        "parquetPushdownFilters",
+        "targetPartitions"
+      ],
+      "type": "object"
+    },
+    "StringSetting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Uint32Setting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Uint64Setting": {
+      "additionalProperties": false,
+      "description": "One projected setting: the value in effect, whether the document stores it, and the registered default a reset restores.",
+      "properties": {
+        "default": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modified": {
+          "type": "boolean"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "default",
+        "modified",
+        "value"
+      ],
+      "type": "object"
+    },
+    "WorkerJobApplicationProjection": {
+      "additionalProperties": false,
+      "properties": {
+        "appliedDocumentRevision": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "catalogState": {
+          "$ref": "#/definitions/WorkerJobCatalogState"
+        },
+        "constraint": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WorkerJobPolicyConstraint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "policyState": {
+          "$ref": "#/definitions/WorkerJobPolicyState"
+        }
+      },
+      "required": [
+        "appliedDocumentRevision",
+        "catalogState",
+        "constraint",
+        "policyState"
+      ],
+      "type": "object"
+    },
+    "WorkerJobCatalogState": {
+      "enum": [
+        "verified",
+        "unresolved"
+      ],
+      "type": "string"
+    },
+    "WorkerJobPolicyConstraint": {
+      "enum": [
+        "catalogUnresolved",
+        "workerUnavailable",
+        "acknowledgementPending",
+        "acknowledgementTimedOut",
+        "policyRejected",
+        "workerProtocolFailed"
+      ],
+      "type": "string"
+    },
+    "WorkerJobPolicyState": {
+      "enum": [
+        "applied",
+        "pending",
+        "unresolved"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingConstraintKindV1": {
+      "enum": [
+        "lessThanOrEqual"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingConstraintV1": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/WorkerJobSettingConstraintKindV1"
+        },
+        "leftKey": {
+          "type": "string"
+        },
+        "rightKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "leftKey",
+        "rightKey"
+      ],
+      "type": "object"
+    },
+    "WorkerJobSettingDeclarationV1": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effect": {
+          "$ref": "#/definitions/WorkerJobSettingEffectV1"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/WorkerJobSettingKindV1"
+        },
+        "maximum": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minimum": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/definitions/WorkerJobSettingScopeV1"
+          },
+          "type": "array"
+        },
+        "unit": {
+          "$ref": "#/definitions/WorkerJobSettingUnitV1"
+        }
+      },
+      "required": [
+        "default",
+        "effect",
+        "key",
+        "kind",
+        "maximum",
+        "minimum",
+        "scopes",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "WorkerJobSettingEffectV1": {
+      "enum": [
+        "nextJob",
+        "nextAdmission",
+        "nextCall"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingKindV1": {
+      "enum": [
+        "unsignedInteger",
+        "optionalUnsignedInteger"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingScopeV1": {
+      "enum": [
+        "openJobs",
+        "queryJobs",
+        "generateJobs",
+        "liveReadJobs",
+        "allJobs",
+        "workerAdmission",
+        "controlCalls",
+        "bulkCalls"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingUnitV1": {
+      "enum": [
+        "count",
+        "mib",
+        "seconds",
+        "rows",
+        "characters"
+      ],
+      "type": "string"
+    },
+    "WorkerJobSettingsCatalogV1": {
+      "additionalProperties": false,
+      "properties": {
+        "constraints": {
+          "items": {
+            "$ref": "#/definitions/WorkerJobSettingConstraintV1"
+          },
+          "type": "array"
+        },
+        "schemaVersion": {
+          "type": "string"
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/definitions/WorkerJobSettingDeclarationV1"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "constraints",
+        "schemaVersion",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "WorkerJobsProjection": {
+      "additionalProperties": false,
+      "description": "Every Worker Job setting plus the exact offline catalog that admitted it.",
+      "properties": {
+        "application": {
+          "$ref": "#/definitions/WorkerJobApplicationProjection"
+        },
+        "cancelDrainSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "catalog": {
+          "$ref": "#/definitions/WorkerJobSettingsCatalogV1"
+        },
+        "controlTimeoutSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "credentialWaitSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "generateConcurrency": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "generateExecutionSeconds": {
+          "$ref": "#/definitions/NullableUint64Setting"
+        },
+        "liveReadConcurrency": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "openConcurrency": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "queryConcurrency": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "queryExecutionSeconds": {
+          "$ref": "#/definitions/NullableUint64Setting"
+        },
+        "queuedJobs": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "queuedJobsPerWindow": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "queuedParametersMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "resultBatchSummaries": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "resultCellCharacters": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "resultPayloadMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "resultRows": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "transferTimeoutSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "unclaimedResultMib": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "unclaimedResultSeconds": {
+          "$ref": "#/definitions/Uint64Setting"
+        },
+        "unclaimedResults": {
+          "$ref": "#/definitions/Uint64Setting"
+        }
+      },
+      "required": [
+        "application",
+        "cancelDrainSeconds",
+        "catalog",
+        "controlTimeoutSeconds",
+        "credentialWaitSeconds",
+        "generateConcurrency",
+        "generateExecutionSeconds",
+        "liveReadConcurrency",
+        "openConcurrency",
+        "queryConcurrency",
+        "queryExecutionSeconds",
+        "queuedJobs",
+        "queuedJobsPerWindow",
+        "queuedParametersMib",
+        "resultBatchSummaries",
+        "resultCellCharacters",
+        "resultPayloadMib",
+        "resultRows",
+        "transferTimeoutSeconds",
+        "unclaimedResultMib",
+        "unclaimedResultSeconds",
+        "unclaimedResults"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Every application-wide setting together with the Settings Document Revision a later mutation must present. This carries no Connection or secret material.",
+  "properties": {
+    "appearance": {
+      "$ref": "#/definitions/AppearanceProjection"
+    },
+    "documentRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "evidence": {
+      "$ref": "#/definitions/EvidenceProjection"
+    },
+    "openBudget": {
+      "$ref": "#/definitions/OpenBudgetProjection"
+    },
+    "pluginDefaults": {
+      "$ref": "#/definitions/PluginDefaultsProjection"
+    },
+    "queryEngine": {
+      "$ref": "#/definitions/QueryEngineProjection"
+    },
+    "workerJobs": {
+      "$ref": "#/definitions/WorkerJobsProjection"
+    }
+  },
+  "required": [
+    "appearance",
+    "documentRevision",
+    "evidence",
+    "openBudget",
+    "pluginDefaults",
+    "queryEngine",
+    "workerJobs"
+  ],
+  "title": "ApplicationSettingsView",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

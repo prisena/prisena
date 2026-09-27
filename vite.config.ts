@@ -1,5 +1,5 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { dirname, extname, relative, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { frontendDefines, parseBuildSelection } from "./scripts/build-selection";
@@ -63,8 +63,72 @@ function omitUnselectedPluginImports(): Plugin {
   };
 }
 
+/** Where the dev server serves `test-data/mock/`; the loader fetches it. */
+const BROWSER_MOCK_RECORDINGS_PATH = "/__prisena-mock/";
+/** One path segment of a recording, as the recording index names it. */
+const RECORDING_SEGMENT = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/**
+ * The Browser Mock's recordings (`test-data/mock/`) are development evidence,
+ * never product assets. The dev server (`bun run dev:browser`, the native
+ * development frontend, `dev-smoke`) serves them read-only under
+ * `/__prisena-mock/`; a request for anything else below that path, such as a
+ * traversal or a directory, is refused rather than falling through to the
+ * application's HTML. `__PRISENA_BROWSER_MOCK__` tells the loader whether its
+ * realm serves them: `true` for the dev server and `false` for every build
+ * (`bun run build`, `app:build`), whose loader is then removed and whose
+ * `dist` holds no recording.
+ */
+function serveBrowserMockRecordings(): Plugin {
+  const root = realpathSync(resolve(repositoryRoot, "test-data/mock"));
+  return {
+    name: "prisena-browser-mock-recordings",
+    config(_, { command }) {
+      return { define: { __PRISENA_BROWSER_MOCK__: JSON.stringify(command === "serve") } };
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const path = request.url?.split("?")[0] ?? "";
+        if (!path.startsWith(BROWSER_MOCK_RECORDINGS_PATH)) {
+          next();
+          return;
+        }
+        const refuse = () => {
+          response.statusCode = 404;
+          response.end();
+        };
+        let segments: string[];
+        try {
+          segments = decodeURIComponent(path.slice(BROWSER_MOCK_RECORDINGS_PATH.length)).split("/");
+        } catch {
+          refuse();
+          return;
+        }
+        if (segments.length > 8 || !segments.every((segment) => RECORDING_SEGMENT.test(segment))) {
+          refuse();
+          return;
+        }
+        let file: string;
+        try {
+          file = realpathSync(resolve(root, ...segments));
+        } catch {
+          refuse();
+          return;
+        }
+        if (!file.startsWith(`${root}${sep}`) || !statSync(file).isFile()) {
+          refuse();
+          return;
+        }
+        response.setHeader("Content-Type", file.endsWith(".json") ? "application/json" : "application/octet-stream");
+        response.setHeader("Cache-Control", "no-store");
+        response.end(readFileSync(file));
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [omitUnselectedPluginImports(), react()],
+  plugins: [omitUnselectedPluginImports(), serveBrowserMockRecordings(), react()],
   define: frontendDefines(selection, PLUGIN_MANIFESTS),
   optimizeDeps: {
     // The application has one HTML entry. Experiments may retain upstream

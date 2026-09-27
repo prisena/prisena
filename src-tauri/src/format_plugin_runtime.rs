@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use prisena_core::host_api::RetryFormatCapabilityEntryRequest;
 use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
     WorkspaceFormatRecognizer,
@@ -17,7 +18,6 @@ use prisena_format_plugin_host::{
     RecognitionOutcome, RecognitionRejectionCode, RecognitionRoot, WorkerDescription,
     describe_worker_binary, worker_executable_beside,
 };
-use serde::Deserialize;
 use tauri::{AppHandle, Emitter};
 use tauri::{Runtime, State};
 
@@ -305,13 +305,6 @@ pub(crate) fn read_format_capability_directory(
         .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?
         .read_directory()
         .map_err(availability_error)
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct RetryFormatCapabilityEntryRequest {
-    entry_reference: String,
-    state_revision: String,
 }
 
 #[tauri::command]

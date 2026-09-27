@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "RemoteRootFacts": {
+      "additionalProperties": false,
+      "description": "The registry identity one Mounted Root Window was opened from (ADR-0140).",
+      "properties": {
+        "connectionId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionName": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "connectionRevision": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "mountId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "transport": {
+          "$ref": "#/definitions/TransportSecurity"
+        }
+      },
+      "required": [
+        "connectionId",
+        "connectionName",
+        "connectionRevision",
+        "mountId",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "TransportSecurity": {
+      "enum": [
+        "httpsSystemTrust",
+        "httpCleartext"
+      ],
+      "type": "string"
+    },
+    "WorkspaceRootKind": {
+      "enum": [
+        "localDirectory",
+        "objectStore"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "displayName": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "displayPath": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/definitions/WorkspaceRootKind"
+    },
+    "remote": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/RemoteRootFacts"
+        }
+      ],
+      "description": "The Connection facts an object-store Root was mounted under; absent for a local directory. Never a credential or an endpoint secret."
+    },
+    "rootId": {
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "displayName",
+    "displayPath",
+    "kind",
+    "rootId"
+  ],
+  "title": "WorkspaceRootSummary",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

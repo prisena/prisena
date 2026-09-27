@@ -1,17 +1,27 @@
 /**
- * The native capability-directory vocabulary this frontend decodes
- * (ADR-0155). Hand-written mirrors of the Host's closed Rust enums: a change
- * on either side changes both in the same commit. Nothing here names a format.
+ * The native capability-directory vocabulary this frontend presents
+ * (ADR-0155). The types are generated from the Host's Rust enums; the runtime
+ * lists below enumerate each generated union once, and a value missing from
+ * or foreign to a list fails the type check. Nothing here names a format.
  */
+import type {
+  CapabilityDirectoryRootStatusV1,
+  FormatCapabilityDirectoryV1,
+  OperationClassV1,
+  StartupAdmissionDiagnosticCode,
+  WorkerAvailabilityStatusV1,
+  WorkerRecoveryStateV1,
+} from "../../generated/wire/types";
+import { everyMember } from "../../shared/everyMember";
 
-export const FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION =
-  "prisena-format-capability-directory-v2" as const;
+export const FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION: FormatCapabilityDirectoryV1["schemaVersion"] =
+  "prisena-format-capability-directory-v2";
 
 export const FORMAT_OPERATION_CONTRACT_VERSION =
   "prisena-format-operation-contract-v2" as const;
 
 /** Exact camelCase spellings of the Host's plugin diagnostics, in wire order. */
-export const FORMAT_PLUGIN_DIAGNOSTIC_CODES = Object.freeze([
+export const FORMAT_PLUGIN_DIAGNOSTIC_CODES = everyMember<StartupAdmissionDiagnosticCode>()([
   "invalidIdentifier",
   "descriptionBoundsExceeded",
   "missingWorkerArtifact",
@@ -27,40 +37,40 @@ export const FORMAT_PLUGIN_DIAGNOSTIC_CODES = Object.freeze([
   "workerProtocolFailure",
   "workerIdentityMismatch",
   "workerShutdownFailure",
-] as const);
+]);
 
-export const WORKER_AVAILABILITY_STATUSES = Object.freeze([
+export const WORKER_AVAILABILITY_STATUSES = everyMember<WorkerAvailabilityStatusV1>()([
   "notStarted",
   "starting",
   "ready",
   "failed",
   "stopping",
-] as const);
+]);
 
-export const WORKER_RECOVERY_STATES = Object.freeze([
+export const WORKER_RECOVERY_STATES = everyMember<WorkerRecoveryStateV1>()([
   "none",
   "cleanupPending",
   "retryable",
   "repairRequired",
-] as const);
+]);
 
-export const CAPABILITY_ROOT_STATUSES = Object.freeze([
+export const CAPABILITY_ROOT_STATUSES = everyMember<CapabilityDirectoryRootStatusV1>()([
   "ready",
   "failed",
   "stopping",
-] as const);
+]);
 
-export const OPERATION_CLASSES = Object.freeze([
+export const OPERATION_CLASSES = everyMember<OperationClassV1>()([
   "open",
   "retainedProjection",
   "liveRead",
   "engineExecution",
   "generation",
   "control",
-] as const);
+]);
 
-export type FormatPluginDiagnosticCode = (typeof FORMAT_PLUGIN_DIAGNOSTIC_CODES)[number];
-export type WorkerAvailabilityStatus = (typeof WORKER_AVAILABILITY_STATUSES)[number];
-export type WorkerRecoveryState = (typeof WORKER_RECOVERY_STATES)[number];
-export type CapabilityDirectoryRootStatus = (typeof CAPABILITY_ROOT_STATUSES)[number];
-export type OperationClass = (typeof OPERATION_CLASSES)[number];
+export type FormatPluginDiagnosticCode = StartupAdmissionDiagnosticCode;
+export type WorkerAvailabilityStatus = WorkerAvailabilityStatusV1;
+export type WorkerRecoveryState = WorkerRecoveryStateV1;
+export type CapabilityDirectoryRootStatus = CapabilityDirectoryRootStatusV1;
+export type OperationClass = OperationClassV1;

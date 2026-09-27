@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "../../shared/classNames";
+import type { PlanCompleteness } from "../../types";
 
 export type PlanEvidenceProvenance =
   | "authoritative"
@@ -8,7 +9,7 @@ export type PlanEvidenceProvenance =
   | "native"
   | "legacy";
 
-export type PlanEvidenceCompleteness = "complete" | "truncated";
+export type PlanEvidenceCompleteness = PlanCompleteness;
 
 export function PlanEvidenceBadge({
   children,

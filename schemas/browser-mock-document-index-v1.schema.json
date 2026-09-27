@@ -1,0 +1,169 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "RecordedOperation": {
+      "additionalProperties": false,
+      "description": "The recorded JSON reply to one projected operation: a deferred page, an Outline listing or a custom block's account.",
+      "properties": {
+        "file": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "functionId": {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "request": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "functionId",
+        "request"
+      ],
+      "type": "object"
+    },
+    "RecordedOperationClass": {
+      "description": "What a recorded Function costs, as the real Worker's catalog states it.",
+      "enum": [
+        "retainedProjection",
+        "liveRead"
+      ],
+      "type": "string"
+    },
+    "RecordedQuery": {
+      "additionalProperties": false,
+      "description": "The one Query the recorder ran against the recorded Session.",
+      "properties": {
+        "file": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "sql": {
+          "maxLength": 4096,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "sql"
+      ],
+      "type": "object"
+    },
+    "RecordedRows": {
+      "additionalProperties": false,
+      "description": "The recorded first window of one `rows` read, as its framed bytes.",
+      "properties": {
+        "file": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "functionId": {
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "limit": {
+          "format": "uint64",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "request": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "functionId",
+        "limit",
+        "offset",
+        "request"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "One document plugin's recording: its Open result, the replies of every operation a bounded crawl met, the operation class of every recorded Function and, for a plugin with Query, one Run.",
+  "properties": {
+    "classes": {
+      "additionalProperties": {
+        "$ref": "#/definitions/RecordedOperationClass"
+      },
+      "description": "Every recorded Function's operation class, by Function identity.",
+      "maxProperties": 256,
+      "propertyNames": {
+        "maxLength": 96,
+        "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "open": {
+      "description": "The Open result's file.",
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "pluginId": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "projections": {
+      "items": {
+        "$ref": "#/definitions/RecordedOperation"
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "query": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RecordedQuery"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`null` for a plugin without Query."
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/definitions/RecordedRows"
+      },
+      "maxItems": 256,
+      "type": "array"
+    },
+    "schemaVersion": {
+      "const": "prisena-browser-mock-documents-v1",
+      "type": "string"
+    },
+    "source": {
+      "pattern": "^test-data(/(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}){1,8}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "classes",
+    "open",
+    "pluginId",
+    "projections",
+    "query",
+    "rows",
+    "schemaVersion",
+    "source"
+  ],
+  "title": "BrowserMockDocumentIndexV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

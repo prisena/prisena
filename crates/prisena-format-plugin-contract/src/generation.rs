@@ -16,6 +16,12 @@ pub const MAX_GENERATION_PATH_COMPONENTS: usize = 24;
 pub const MAX_GENERATION_COMPONENT_BYTES: usize = 128;
 pub const MAX_GENERATION_RESULT_ENVELOPE_BYTES: usize = 256 * 1024;
 
+fn generation_result_envelope_schema(
+    _: &mut schemars::r#gen::SchemaGenerator,
+) -> schemars::schema::Schema {
+    crate::constant_string_schema(GENERATION_RESULT_ENVELOPE_SCHEMA_V1)
+}
+
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
 )]
@@ -52,6 +58,8 @@ pub struct GeneratedOutputV1 {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GenerationResultEnvelopeV1 {
+    /// [`GENERATION_RESULT_ENVELOPE_SCHEMA_V1`].
+    #[schemars(schema_with = "generation_result_envelope_schema")]
     pub schema_version: String,
     pub generation_id: String,
     pub function_id: String,
@@ -64,6 +72,7 @@ pub struct GenerationResultEnvelopeV1 {
     pub admission_policy_revision: String,
     pub total_rows: u64,
     pub total_bytes: u64,
+    #[schemars(length(max = "MAX_GENERATED_OUTPUTS"))]
     pub outputs: Vec<GeneratedOutputV1>,
 }
 

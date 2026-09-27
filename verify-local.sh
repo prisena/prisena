@@ -24,6 +24,9 @@ echo "== Frontend build =="
 echo "== Frontend tests =="
 (cd "$repository_dir" && bun run test:frontend)
 
+echo "== Generated wire types =="
+(cd "$repository_dir" && bun run wire:check)
+
 echo "== Rust format =="
 (cd "$repository_dir" && cargo fmt --all -- --check)
 

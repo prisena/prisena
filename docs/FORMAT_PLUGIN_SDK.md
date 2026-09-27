@@ -123,7 +123,11 @@ operations carry belong to the adapter; so does the payload of a `custom`
 block, with its own `schemaVersion`, decoded only by the plugin's renderer.
 What crosses to the Workbench otherwise is shared: the Inspection Document
 payloads below, and binary frames with shared headers for Query Runs and rows
-windows (`tabular_frame.rs`, decoded by `src/api/tabularPayload.ts`). Shared leaf crates
+windows (`tabular_frame.rs`, decoded by `src/api/tabularPayload.ts`). A
+plugin that gives its `custom` payload a Rust type registers it in
+`crates/prisena-schemas/src/registry.rs` and runs `bun run wire:write`; its
+renderer then decodes with the generated validator, as Parquet's Quick Look
+does with `QuickLookSeedV1` and `QuickLookAccount`. Shared leaf crates
 (`prisena-parquet`, `prisena-query`, `prisena-generator`) remain available. A
 plugin whose adapter is one module needs nothing more; further support modules
 are declared in the Worker's `lib.rs` behind the plugin's own `plugin-<id>`
@@ -179,8 +183,11 @@ deferred pages, links, lazily listed outline nodes, Tool placement and a
 custom block.
 
 The model is `crates/prisena-model/src/document.rs` (serde and JSON Schema; it
-is authoritative) and its strict frontend decoder
-`src/formats/frontend/documentModel.ts`:
+is the only definition). Its TypeScript types and validators are generated
+into `src/generated/wire/` (`bun run wire:write`), and
+`src/formats/frontend/documentModel.ts` decodes with those validators plus the
+rules a schema cannot state (UTF-8 byte bounds, whole-tree node and depth
+totals, table shape, Tool admission, links to listed pages):
 
 | Element | Shape |
 | --- | --- |
@@ -195,7 +202,9 @@ is authoritative) and its strict frontend decoder
 
 Every collection and string is bounded, and `validate()` refuses a payload
 before it leaves the Worker; the frontend decoder refuses the same violations
-and any undeclared field. Byte bounds count UTF-8 bytes.
+and any undeclared field. Byte bounds count UTF-8 bytes. A new field or bound
+is a change to the Rust type followed by `bun run wire:write`; nothing on the
+frontend restates it.
 
 | Bound | Limit |
 | --- | --- |
@@ -274,9 +283,11 @@ Tabs, Runs, Documents and Arrow tables, never a format's pages:
 The Browser Mock replays recorded Worker responses, never hand-written ones:
 `test-data/mock/documents/<plugin-id>/` holds the Open result, every page,
 outline listing and custom-block projection a walk reaches, the first window
-of every rows read and one Query frame, named by `index.json` together with
-each Function's directory class. The Worker crate's ignored
-`record_browser_mock_payloads` test re-records them from a copy under
+of every rows read and one Query frame, named by `index.json` (the Rust
+`BrowserMockDocumentIndexV1`) together with each Function's directory class.
+Only Vite's dev server serves them, and a production build carries none
+([Building Prisena](BUILD.md#browser-mock-recordings)). The Worker crate's
+ignored `record_browser_mock_payloads` test re-records them from a copy under
 `/tmp/prisena-browser-mock/`, so no checkout path enters a fixture:
 
 ```sh
@@ -369,14 +380,17 @@ One identity guards a build: the contract crate's `BUILD_ID`, exchanged with
 the protocol version, plugin and operation catalog in `--describe` and the
 startup Hello ([Building Prisena](BUILD.md)). There is no declaration
 fingerprint, no per-plugin wire profile digest and no build receipt. Private
-payloads carry the `schemaVersion` strings their producer writes and its
-decoder checks; change them, and the decoder, when a payload's meaning
-changes. No independently distributed version range is promised.
+payloads carry the `schemaVersion` strings their producer writes, a constant
+of their Rust type's schema that the generated validator checks; change the
+Rust type (and the string, when a payload's meaning changes) and regenerate
+with `bun run wire:write`. No independently distributed version range is
+promised.
 
 ## Checks
 
 ```sh
 bun run format-plugins:check
+bun run wire:check
 bun run typecheck
 bun run plugin-imports:check
 bun run frontend-selection:check
@@ -386,8 +400,10 @@ bun run default-worker:check
 together with the unit tests of the crates and frontend modules a plugin
 touches (`tests/format-plugins-generator.test.ts` covers the declaration
 rules; `tests/inspection-document.test.tsx` covers the document decoder,
-renderer and state; `tests/inspection-session-io.test.ts` walks the recorded
-Parquet document from Open to Page detail and rows, counting every read). Nothing automated executes a plugin's private requests against a built
+renderer and state; `tests/wire-validators.test.ts` holds every recorded
+Worker payload to its generated validator; `tests/inspection-session-io.test.ts`
+walks the recorded Parquet document from Open to Page detail and rows, counting
+every read). Nothing automated executes a plugin's private requests against a built
 Worker or reads back generated output; exercise a changed capability natively.
 
 ## Retention and diagnostics
@@ -430,6 +446,7 @@ this guide.
 | Failure | Action |
 | --- | --- |
 | `format-plugins:check` reports stale outputs | Run `format-plugins:write` and review the complete generated diff |
+| `wire:check` reports a stale schema or generated file | A Rust wire type changed: run `bun run wire:write` and review `schemas/` and `src/generated/wire/` together |
 | `format-plugins` names a declaration rule | Fix the declaration; the message names the plugin and field |
 | `--describe` fails with `manifestMismatch` | The adapter's contribution disagrees with its declaration (format, target or Functions) |
 | A plugin entry is `repairRequired` at startup | Read the `prisena format worker:` log line; rebuild after changing the Worker |

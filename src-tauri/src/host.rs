@@ -16,22 +16,31 @@ use prisena_core::application_preferences::{
     EffectiveQueryEngine, WorkerJobApplicationProjection, WorkerJobCatalogState,
     WorkerJobPolicyConstraint, WorkerJobPolicyState,
 };
+use prisena_core::host_api::{
+    FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
+    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
+    FormatJobResultRequest, FormatJobSnapshot, FormatQueryRequest, FormatSubmissionRequest,
+    LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
+    NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
+    PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceOperation,
+    PluginPerformanceOutcome, PluginPerformanceStage, PublishedGenerationDirectoryRequest,
+    PublishedGenerationOutputRequest, RetainedProjectionRequest, RetainedProjectionResponse,
+    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
+};
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
     WorkspaceFormatRecognition, WorkspaceFormatRecognizer, WorkspaceRootSummary,
 };
 use prisena_core::{
-    FormatJobTarget, GenerationDirectorySelection, HostSessionAttachment, LocalSourceSelection,
-    PrivateFormatPayload, ProcessWorkbenchRuntime, PublishedGenerationBinding,
-    SelectedGenerationDestination, SelectedHostError, SessionPresentationState,
-    SessionReferenceKind, Workbench, WorkerPresentationBinding, WorkspaceSourceSelection,
+    FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, ProcessWorkbenchRuntime,
+    PublishedGenerationBinding, SelectedHostError, SessionReferenceKind, Workbench,
+    WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc::valid_wire_id;
 use prisena_format_plugin_host::contract::grpc_wire::{
-    AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, ResultReference,
-    SubmissionDisposition,
+    GenerationOutputDisposition, JobState, ResultDisposition, ResultReference,
 };
 use prisena_format_plugin_host::contract::{
     QueryImplementationDeclarationV1, QuerySettingDescriptorV1, QuerySettingValueV1,
@@ -280,7 +289,7 @@ impl SelectedHostState {
         &self,
         app: &AppHandle<R>,
         caller_window_id: &str,
-        disposition: remote_roots::OpenRootDisposition,
+        disposition: prisena_core::host_api::OpenRootDisposition,
         binding: RemoteWorkspaceBinding,
     ) -> Result<PickWorkspaceRootResponse, String> {
         let RemoteWorkspaceBinding {
@@ -309,12 +318,14 @@ impl SelectedHostState {
             .get(caller_window_id)
             .cloned()
             .ok_or_else(|| "selectedWorkspaceOwnerUnavailable".to_owned())?;
-        let bind_here = matches!(disposition, remote_roots::OpenRootDisposition::FocusOrOpen)
-            && caller
-                .workspace()
-                .current()
-                .map_err(command_error)?
-                .is_none();
+        let bind_here = matches!(
+            disposition,
+            prisena_core::host_api::OpenRootDisposition::FocusOrOpen
+        ) && caller
+            .workspace()
+            .current()
+            .map_err(command_error)?
+            .is_none();
         if bind_here {
             let root = caller
                 .workspace()
@@ -451,108 +462,6 @@ impl SelectedHostState {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatOperationCommandRequest {
-    operation_key: String,
-    target: FormatJobTarget,
-    private_payload_json: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatQueryCommandRequest {
-    function_id: String,
-    session_handle: String,
-    private_payload_json: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatGenerationCommandRequest {
-    #[serde(default)]
-    worker_group_id: Option<String>,
-    operation_key: String,
-    generation_id: String,
-    destination: SelectedGenerationDestination,
-    directory_name: String,
-    private_payload_json: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PublishedGenerationOutputRequest {
-    #[serde(default)]
-    worker_group_id: Option<String>,
-    operation_key: String,
-    output_reference: String,
-    open_request_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PublishedGenerationDirectoryRequest {
-    generation_id: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FormatOperationCommandResponse {
-    submission_sequence: u64,
-    disposition: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    job_id: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FormatJobPollResponse {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    job_id: Option<String>,
-    state: &'static str,
-    result_disposition: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    phase: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    completed: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current_table: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current_format: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    acknowledged_rows: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    completed_outputs: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total_outputs: Option<u32>,
-    generation_output_disposition: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    failure_code: Option<String>,
-    result_available: bool,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FormatJobResultResponse {
-    /// Verified by core against the Host Job's frozen producer/epoch mapping.
-    /// Private evidence keeps this worker-local identity; IPC Job IDs do not.
-    worker_job_id: String,
-    /// A JSON private result, validated as JSON text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    private_payload_json: Option<String>,
-    /// The exact length of a binary private result (a tabular frame), whose
-    /// bytes `fetch_format_job_result_payload` returns without JSON encoding.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    private_payload_bytes: Option<u64>,
-    publishes_session: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    query_run: Option<prisena_format_plugin_host::contract::QueryRunEnvelopeV1>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    generation_result: Option<prisena_format_plugin_host::contract::GenerationResultEnvelopeV1>,
-}
-
 fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static str> {
     reference
         .job
@@ -563,54 +472,12 @@ fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static
         .ok_or("formatPluginPrivateResponseInvalid")
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FormatJobAckResponse {
-    disposition: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    attachment: Option<HostSessionAttachment>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    published_generation: Option<PublishedGenerationBinding>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatJobIdRequest {
-    job_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatJobResultRequest {
-    job_id: String,
-    /// The caller decodes this result as a binary tabular frame (a Query Run
-    /// or a Data Preview window) and reads its bytes through
-    /// `fetch_format_job_result_payload`; the envelope then omits the JSON
-    /// text and states the byte length instead.
-    #[serde(default)]
-    binary_payload: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FormatSubmissionRequest {
-    submission_sequence: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RetainedProjectionCommandRequest {
-    operation_key: String,
-    session_handle: String,
-    private_payload_json: String,
-}
-
 #[tauri::command]
 async fn lookup_format_submission<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatSubmissionRequest,
-) -> Result<FormatJobPollResponse, String> {
+) -> Result<FormatJobSnapshot, String> {
     let workbench = state.workbench(window.label())?;
     tauri::async_runtime::spawn_blocking(move || {
         workbench
@@ -627,7 +494,7 @@ async fn retry_format_submission<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatSubmissionRequest,
-) -> Result<FormatOperationCommandResponse, String> {
+) -> Result<FormatDispatchResponse, String> {
     let workbench = state.workbench(window.label())?;
     let submission = tauri::async_runtime::spawn_blocking(move || {
         workbench.submit_prepared(request.submission_sequence)
@@ -635,9 +502,9 @@ async fn retry_format_submission<R: Runtime>(
     .await
     .map_err(|_| "formatPluginRetryFailed".to_owned())?
     .map_err(command_error)?;
-    Ok(FormatOperationCommandResponse {
+    Ok(FormatDispatchResponse {
         submission_sequence: submission.sequence,
-        disposition: submission_disposition_name(submission.disposition),
+        disposition: submission.disposition.into(),
         job_id: submission.job_id,
     })
 }
@@ -647,7 +514,7 @@ async fn cancel_format_submission<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatSubmissionRequest,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     let workbench = state.workbench(window.label())?;
     let disposition = tauri::async_runtime::spawn_blocking(move || {
         workbench.cancel_submission(request.submission_sequence)
@@ -655,8 +522,8 @@ async fn cancel_format_submission<R: Runtime>(
     .await
     .map_err(|_| "formatPluginCancelFailed".to_owned())?
     .map_err(command_error)?;
-    Ok(FormatJobAckResponse {
-        disposition: ack_disposition_name(disposition),
+    Ok(FormatJobReceipt {
+        disposition: disposition.into(),
         attachment: None,
         published_generation: None,
     })
@@ -667,7 +534,7 @@ async fn retire_format_submissions<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatSubmissionRequest,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     let workbench = state.workbench(window.label())?;
     let disposition = tauri::async_runtime::spawn_blocking(move || {
         workbench.retire_submissions(request.submission_sequence)
@@ -675,17 +542,11 @@ async fn retire_format_submissions<R: Runtime>(
     .await
     .map_err(|_| "formatPluginRetirementFailed".to_owned())?
     .map_err(command_error)?;
-    Ok(FormatJobAckResponse {
-        disposition: ack_disposition_name(disposition),
+    Ok(FormatJobReceipt {
+        disposition: disposition.into(),
         attachment: None,
         published_generation: None,
     })
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RetainedProjectionCommandResponse {
-    private_payload_json: String,
 }
 
 #[tauri::command]
@@ -694,12 +555,12 @@ async fn dispatch_format_operation<R: Runtime>(
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: FormatOperationCommandRequest,
-) -> Result<FormatOperationCommandResponse, String> {
+    request: FormatDispatchRequest,
+) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_operation = match &request.target {
-        FormatJobTarget::Opening { .. } => "open",
-        _ => "job",
+        FormatJobTarget::Opening { .. } => PluginPerformanceOperation::Open,
+        _ => PluginPerformanceOperation::Job,
     };
     let workbench = state.workbench(window.label())?;
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
@@ -749,15 +610,15 @@ async fn dispatch_format_operation<R: Runtime>(
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
         match dispatch_workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatOperationCommandResponse {
+            Ok(submission) => Ok(FormatDispatchResponse {
                 submission_sequence: submission.sequence,
-                disposition: submission_disposition_name(submission.disposition),
+                disposition: submission.disposition.into(),
                 job_id: submission.job_id,
             }),
             Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatOperationCommandResponse {
+                Ok(FormatDispatchResponse {
                     submission_sequence: sequence,
-                    disposition: "uncertain",
+                    disposition: FormatDispatchDisposition::Uncertain,
                     job_id: None,
                 })
             }
@@ -770,10 +631,10 @@ async fn dispatch_format_operation<R: Runtime>(
     crate::plugin_performance::observe(
         diagnostic_started,
         diagnostic_operation,
-        "nativeDispatch",
+        PluginPerformanceStage::NativeDispatch,
         response.job_id.as_deref(),
         None,
-        "observed",
+        PluginPerformanceOutcome::Observed,
     );
     Ok(response)
 }
@@ -784,8 +645,8 @@ async fn dispatch_format_generation<R: Runtime>(
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: FormatGenerationCommandRequest,
-) -> Result<FormatOperationCommandResponse, String> {
+    request: FormatGenerationRequest,
+) -> Result<FormatDispatchResponse, String> {
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
     let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
@@ -821,15 +682,15 @@ async fn dispatch_format_generation<R: Runtime>(
             policy,
         )?;
         match workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatOperationCommandResponse {
+            Ok(submission) => Ok(FormatDispatchResponse {
                 submission_sequence: submission.sequence,
-                disposition: submission_disposition_name(submission.disposition),
+                disposition: submission.disposition.into(),
                 job_id: submission.job_id,
             }),
             Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatOperationCommandResponse {
+                Ok(FormatDispatchResponse {
                     submission_sequence: sequence,
-                    disposition: "uncertain",
+                    disposition: FormatDispatchDisposition::Uncertain,
                     job_id: None,
                 })
             }
@@ -847,8 +708,8 @@ async fn dispatch_format_query<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: FormatQueryCommandRequest,
-) -> Result<FormatOperationCommandResponse, String> {
+    request: FormatQueryRequest,
+) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
     let workbench = state.workbench(window.label())?;
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
@@ -880,15 +741,15 @@ async fn dispatch_format_query<R: Runtime>(
             policy,
         )?;
         match workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatOperationCommandResponse {
+            Ok(submission) => Ok(FormatDispatchResponse {
                 submission_sequence: submission.sequence,
-                disposition: submission_disposition_name(submission.disposition),
+                disposition: submission.disposition.into(),
                 job_id: submission.job_id,
             }),
             Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatOperationCommandResponse {
+                Ok(FormatDispatchResponse {
                     submission_sequence: sequence,
-                    disposition: "uncertain",
+                    disposition: FormatDispatchDisposition::Uncertain,
                     job_id: None,
                 })
             }
@@ -900,11 +761,11 @@ async fn dispatch_format_query<R: Runtime>(
     .map_err(command_error)?;
     crate::plugin_performance::observe(
         diagnostic_started,
-        "query",
-        "nativeDispatch",
+        PluginPerformanceOperation::Query,
+        PluginPerformanceStage::NativeDispatch,
         response.job_id.as_deref(),
         None,
-        "observed",
+        PluginPerformanceOutcome::Observed,
     );
     Ok(response)
 }
@@ -969,7 +830,7 @@ async fn poll_format_job<R: Runtime>(
     state: State<'_, SelectedHostState>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatJobIdRequest,
-) -> Result<Option<FormatJobPollResponse>, String> {
+) -> Result<Option<FormatJobSnapshot>, String> {
     let workbench = state.workbench(window.label())?;
     let credential_workbench = Arc::clone(&workbench);
     let credential_job_id = request.job_id.clone();
@@ -1010,11 +871,15 @@ async fn poll_format_job<R: Runtime>(
     .map_err(|_| "formatPluginPollFailed".to_owned())?;
     crate::plugin_performance::observe(
         diagnostic_started,
-        "job",
-        "nativePoll",
+        PluginPerformanceOperation::Job,
+        PluginPerformanceStage::NativePoll,
         Some(&diagnostic_job_id),
         None,
-        if result.is_ok() { "observed" } else { "failed" },
+        if result.is_ok() {
+            PluginPerformanceOutcome::Observed
+        } else {
+            PluginPerformanceOutcome::Failed
+        },
     );
     result
 }
@@ -1024,7 +889,7 @@ async fn cancel_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatJobIdRequest,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     let workbench = state.workbench(window.label())?;
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_job_id = request.job_id.clone();
@@ -1035,14 +900,14 @@ async fn cancel_format_job<R: Runtime>(
             .map_err(command_error)?;
     crate::plugin_performance::observe(
         diagnostic_started,
-        "job",
-        "nativeCancel",
+        PluginPerformanceOperation::Job,
+        PluginPerformanceStage::NativeCancel,
         Some(&diagnostic_job_id),
         None,
-        "observed",
+        PluginPerformanceOutcome::Observed,
     );
-    Ok(FormatJobAckResponse {
-        disposition: ack_disposition_name(disposition),
+    Ok(FormatJobReceipt {
+        disposition: disposition.into(),
         attachment: None,
         published_generation: None,
     })
@@ -1053,7 +918,7 @@ async fn fetch_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatJobResultRequest,
-) -> Result<Option<FormatJobResultResponse>, String> {
+) -> Result<Option<FormatJobResultEnvelope>, String> {
     let workbench = state.workbench(window.label())?;
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_job_id = request.job_id.clone();
@@ -1086,7 +951,7 @@ async fn fetch_format_job_result<R: Runtime>(
                 })?;
             (Some(json), None)
         };
-        Ok(Some(FormatJobResultResponse {
+        Ok(Some(FormatJobResultEnvelope {
             worker_job_id,
             private_payload_json,
             private_payload_bytes,
@@ -1100,7 +965,7 @@ async fn fetch_format_job_result<R: Runtime>(
     let bytes = result
         .as_ref()
         .ok()
-        .and_then(|value: &Option<FormatJobResultResponse>| {
+        .and_then(|value: &Option<FormatJobResultEnvelope>| {
             value.as_ref().map(|response| {
                 response.private_payload_bytes.unwrap_or_else(|| {
                     response
@@ -1112,11 +977,15 @@ async fn fetch_format_job_result<R: Runtime>(
         });
     crate::plugin_performance::observe(
         diagnostic_started,
-        "job",
-        "nativeFetch",
+        PluginPerformanceOperation::Job,
+        PluginPerformanceStage::NativeFetch,
         Some(&diagnostic_job_id),
         bytes,
-        if result.is_ok() { "observed" } else { "failed" },
+        if result.is_ok() {
+            PluginPerformanceOutcome::Observed
+        } else {
+            PluginPerformanceOutcome::Failed
+        },
     );
     result
 }
@@ -1149,7 +1018,7 @@ async fn acknowledge_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatJobIdRequest,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     change_format_job_result(window, state, request, true).await
 }
 
@@ -1158,7 +1027,7 @@ async fn discard_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatJobIdRequest,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     change_format_job_result(window, state, request, false).await
 }
 
@@ -1167,7 +1036,7 @@ async fn change_format_job_result<R: Runtime>(
     state: State<'_, SelectedHostState>,
     request: FormatJobIdRequest,
     acknowledge: bool,
-) -> Result<FormatJobAckResponse, String> {
+) -> Result<FormatJobReceipt, String> {
     let workbench = state.workbench(window.label())?;
     let receipt = tauri::async_runtime::spawn_blocking(move || {
         let snapshot = workbench
@@ -1192,8 +1061,8 @@ async fn change_format_job_result<R: Runtime>(
     })
     .await
     .map_err(|_| "formatPluginReceiptFailed".to_owned())??;
-    Ok(FormatJobAckResponse {
-        disposition: ack_disposition_name(receipt.disposition),
+    Ok(FormatJobReceipt {
+        disposition: receipt.disposition.into(),
         attachment: receipt.attachment,
         published_generation: receipt.published_generation,
     })
@@ -1203,8 +1072,8 @@ async fn change_format_job_result<R: Runtime>(
 async fn project_retained_format_evidence<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
-    request: RetainedProjectionCommandRequest,
-) -> Result<RetainedProjectionCommandResponse, String> {
+    request: RetainedProjectionRequest,
+) -> Result<RetainedProjectionResponse, String> {
     serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
         .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
     let workbench = state.workbench(window.label())?;
@@ -1225,7 +1094,7 @@ async fn project_retained_format_evidence<R: Runtime>(
         .ok()
         .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
         .ok_or_else(|| "formatPluginPrivateResponseInvalid".to_owned())?;
-    Ok(RetainedProjectionCommandResponse {
+    Ok(RetainedProjectionResponse {
         private_payload_json,
     })
 }
@@ -1252,39 +1121,6 @@ async fn close_inspection_session<R: Runtime>(
     session_handle: String,
 ) -> Result<bool, String> {
     close_format_session(window, state, session_handle).await
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub(crate) enum PickWorkspaceRootResponse {
-    Canceled,
-    BoundCaller {
-        root: WorkspaceRootSummary,
-    },
-    FocusedExisting {
-        window_id: String,
-    },
-    OpenedWindow {
-        window_id: String,
-        root: WorkspaceRootSummary,
-    },
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-enum PickGenerationDirectoryResponse {
-    Canceled,
-    Selected {
-        directory: GenerationDirectorySelection,
-    },
 }
 
 #[tauri::command]
@@ -1500,26 +1336,13 @@ fn close_workspace_path<R: Runtime>(
     Ok(removed)
 }
 
-/// One Explorer entry (or entry pair) accepted as an Open source. The
-/// frontend chooses the Open operation from the live capability directory;
-/// the host resolves the entry to its canonical path and installs the source.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkspaceSourceCommandRequest {
-    #[serde(default)]
-    worker_group_id: Option<String>,
-    operation_key: String,
-    open_request_id: String,
-    selection: WorkspaceSourceSelection,
-}
-
 #[tauri::command]
 async fn accept_workspace_entry_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     registry: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: WorkspaceSourceCommandRequest,
+    request: WorkspaceSourceRequest,
 ) -> Result<String, String> {
     let selected = format_plugins
         .select_operation(&request.operation_key, request.worker_group_id.as_deref())?;
@@ -1563,54 +1386,6 @@ async fn accept_workspace_entry_source<R: Runtime>(
     .map_err(command_error)
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum LocalPickKind {
-    File,
-    Directory,
-}
-
-/// A native picker followed by host recognition and source installation. The
-/// map names the Open operation the frontend selected for each format it can
-/// currently request; an unrequestable format is refused before the picker
-/// result becomes authority.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LocalOpenSourceCommandRequest {
-    #[serde(default)]
-    worker_group_ids: BTreeMap<String, String>,
-    open_request_id: String,
-    kind: LocalPickKind,
-    operation_keys: BTreeMap<String, String>,
-    /// The Editor Window the reader asked from, when one did (ADR-0121); the
-    /// picker sheet is presented on it only if it is this owner's own child.
-    #[serde(default)]
-    presenting_window: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum LocalSourceSelectionKind {
-    StandaloneFile,
-    TableRoot,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum NewPluginOperationKind {
-    Open,
-    Generate,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct NewPluginOperationSelection {
-    plugin_id: String,
-    worker_group_id: String,
-    function_id: String,
-    operation_key: String,
-}
-
 /// Resolve the plugin for new independent work on `format_id` once, before any
 /// picker, startup or queue wait: its only described plugin, otherwise the
 /// Settings default. The frontend retains this immutable request choice and
@@ -1638,39 +1413,12 @@ async fn resolve_new_plugin_operation(
     })
 }
 
-#[derive(Debug, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-enum LocalOpenSourceResponse {
-    Canceled,
-    NotRecognized {
-        display_path: String,
-    },
-    Unavailable {
-        display_path: String,
-        code: String,
-        retryable: bool,
-    },
-    Accepted {
-        source_reference: String,
-        format_id: String,
-        selection: LocalSourceSelectionKind,
-        display_name: String,
-        display_path: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        metadata_relative_path: Option<String>,
-    },
-}
-
 #[tauri::command]
 async fn pick_local_open_source<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
-    request: LocalOpenSourceCommandRequest,
+    request: LocalOpenSourceRequest,
 ) -> Result<LocalOpenSourceResponse, String> {
     if !valid_wire_id(&request.open_request_id, 96) {
         return Err(r#"{"code":"invalidIdentity","subject":"open-request"}"#.to_owned());
@@ -1719,7 +1467,7 @@ async fn pick_local_open_source<R: Runtime>(
 fn accept_picked_path(
     workbench: &Workbench,
     recognizer: &format_plugin_runtime::FormatPluginRuntime,
-    request: &LocalOpenSourceCommandRequest,
+    request: &LocalOpenSourceRequest,
     path: &std::path::Path,
 ) -> Result<LocalOpenSourceResponse, String> {
     let metadata =
@@ -1782,21 +1530,6 @@ fn accept_picked_path(
         display_path,
         metadata_relative_path,
     })
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionPresentationResponse {
-    state: SessionPresentationState,
-    worker: WorkerPresentationBinding,
-    source_reference: String,
-    file_references: u32,
-    run_references: u32,
-    sql_draft: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    latest_run_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    validated_route_intent_json: Option<String>,
 }
 
 fn private_payload_json(payload: PrivateFormatPayload) -> Result<String, String> {
@@ -1939,17 +1672,6 @@ fn begin_session_reopen<R: Runtime>(
     })
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionSourceReopenRequest {
-    #[serde(default)]
-    worker_group_id: Option<String>,
-    session_handle: String,
-    open_request_id: String,
-    #[serde(default)]
-    operation_key: Option<String>,
-}
-
 /// Install one attached Session's source under a new Opening: the Session's
 /// own Open operation for Open Latest Revision, or a file-format Open
 /// operation that reads one member of the table source. Returns the new
@@ -2035,7 +1757,7 @@ fn command_error(error: SelectedHostError) -> String {
 
 fn project_job_snapshot(
     snapshot: prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot,
-) -> Result<FormatJobPollResponse, String> {
+) -> Result<FormatJobSnapshot, String> {
     let state =
         JobState::try_from(snapshot.state).map_err(|_| "formatPluginJobStateInvalid".to_owned())?;
     let result_disposition = ResultDisposition::try_from(snapshot.result_disposition)
@@ -2044,10 +1766,10 @@ fn project_job_snapshot(
         GenerationOutputDisposition::try_from(snapshot.generation_output_disposition)
             .map_err(|_| "formatPluginGenerationStateInvalid".to_owned())?;
     let progress = snapshot.progress;
-    Ok(FormatJobPollResponse {
+    Ok(FormatJobSnapshot {
         job_id: snapshot.job.and_then(|job| job.job_id),
-        state: job_state_name(state),
-        result_disposition: result_disposition_name(result_disposition),
+        state: state.into(),
+        result_disposition: result_disposition.into(),
         phase: progress
             .as_ref()
             .and_then(|progress| progress.phase.clone()),
@@ -2070,69 +1792,10 @@ fn project_job_snapshot(
             .as_ref()
             .and_then(|progress| progress.completed_outputs),
         total_outputs: progress.and_then(|progress| progress.total_outputs),
-        generation_output_disposition: generation_output_disposition_name(
-            generation_output_disposition,
-        ),
+        generation_output_disposition: generation_output_disposition.into(),
         failure_code: snapshot.failure.and_then(|failure| failure.code),
         result_available: snapshot.result.is_some(),
     })
-}
-
-fn submission_disposition_name(disposition: SubmissionDisposition) -> &'static str {
-    match disposition {
-        SubmissionDisposition::Accepted => "accepted",
-        SubmissionDisposition::Duplicate => "duplicate",
-        SubmissionDisposition::Fenced => "fenced",
-        SubmissionDisposition::Unspecified => "unspecified",
-    }
-}
-
-fn job_state_name(state: JobState) -> &'static str {
-    match state {
-        JobState::Unspecified => "unseen",
-        JobState::Queued => "queued",
-        JobState::AwaitingCredentials => "awaitingCredentials",
-        JobState::Running => "running",
-        JobState::Canceling => "canceling",
-        JobState::Succeeded => "succeeded",
-        JobState::Failed => "failed",
-        JobState::Canceled => "canceled",
-    }
-}
-
-fn result_disposition_name(disposition: ResultDisposition) -> &'static str {
-    match disposition {
-        ResultDisposition::Unspecified => "unavailable",
-        ResultDisposition::Available => "available",
-        ResultDisposition::Claimed => "claimed",
-        ResultDisposition::Discarded => "discarded",
-        ResultDisposition::Expired => "expired",
-    }
-}
-
-fn generation_output_disposition_name(disposition: GenerationOutputDisposition) -> &'static str {
-    match disposition {
-        GenerationOutputDisposition::Unspecified => "unavailable",
-        GenerationOutputDisposition::NotPublished => "notPublished",
-        GenerationOutputDisposition::Published => "published",
-        GenerationOutputDisposition::Unknown => "unknown",
-    }
-}
-
-fn ack_disposition_name(disposition: AckDisposition) -> &'static str {
-    match disposition {
-        AckDisposition::Unspecified => "unspecified",
-        AckDisposition::Accepted => "accepted",
-        AckDisposition::Installed => "installed",
-        AckDisposition::AlreadyApplied => "alreadyApplied",
-        AckDisposition::NotFound => "notFound",
-        AckDisposition::Fenced => "fenced",
-        AckDisposition::Released => "released",
-        AckDisposition::Retired => "retired",
-        AckDisposition::Claimed => "claimed",
-        AckDisposition::Discarded => "discarded",
-        AckDisposition::Unavailable => "unavailable",
-    }
 }
 
 fn build_workbench_window<R: Runtime>(
@@ -2230,8 +1893,9 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let directory = app.state::<editor_windows::EditorWindowDirectory>();
     if let Some((native_label, owner)) = directory.focused_window_menu_target(app) {
         if let Some(window) = app.get_webview_window(&owner) {
-            let payload = (native_label != owner)
-                .then(|| serde_json::json!({ "presentingWindow": native_label }));
+            let payload = (native_label != owner).then_some(NativeMenuEventTarget {
+                presenting_window: native_label,
+            });
             let _ = window.emit(event, payload);
         }
         return;
@@ -2432,7 +2096,7 @@ mod tests {
 
     #[test]
     fn generic_command_request_is_closed_and_carries_no_operation_class() {
-        let request: FormatOperationCommandRequest = serde_json::from_value(serde_json::json!({
+        let request: FormatDispatchRequest = serde_json::from_value(serde_json::json!({
             "operationKey": "private.project",
             "target": { "kind": "session", "sessionHandle": "handle-1" },
             "privatePayloadJson": "{}"
@@ -2444,7 +2108,7 @@ mod tests {
             FormatJobTarget::Session { ref session_handle } if session_handle == "handle-1"
         ));
         assert!(
-            serde_json::from_value::<FormatOperationCommandRequest>(serde_json::json!({
+            serde_json::from_value::<FormatDispatchRequest>(serde_json::json!({
                 "operationKey": "private.project",
                 "target": { "kind": "session", "sessionHandle": "handle-1" },
                 "privatePayloadJson": "{}",
@@ -2456,9 +2120,9 @@ mod tests {
 
     #[test]
     fn fenced_submission_omits_the_absent_job_identity() {
-        let response = FormatOperationCommandResponse {
+        let response = FormatDispatchResponse {
             submission_sequence: 7,
-            disposition: "fenced",
+            disposition: FormatDispatchDisposition::Fenced,
             job_id: None,
         };
         let value = serde_json::to_value(response).unwrap();
@@ -2468,7 +2132,7 @@ mod tests {
 
     #[test]
     fn fetched_open_result_exposes_no_private_worker_session_identity() {
-        let response = FormatJobResultResponse {
+        let response = FormatJobResultEnvelope {
             worker_job_id: "worker-job-1".into(),
             private_payload_json: Some("{}".into()),
             private_payload_bytes: None,
@@ -2501,7 +2165,7 @@ mod tests {
             }))
             .is_err()
         );
-        let value = serde_json::to_value(FormatJobResultResponse {
+        let value = serde_json::to_value(FormatJobResultEnvelope {
             worker_job_id: "worker-job-1".into(),
             private_payload_json: None,
             private_payload_bytes: Some(4_096),
@@ -2599,7 +2263,7 @@ mod tests {
 
     #[test]
     fn provider_hints_belong_to_source_selection_not_session_job_dispatch() {
-        let picked: LocalOpenSourceCommandRequest = serde_json::from_value(serde_json::json!({
+        let picked: LocalOpenSourceRequest = serde_json::from_value(serde_json::json!({
             "openRequestId": "open-selected", "kind": "file",
             "operationKeys": { "parquet": "parquet.open.v1" },
             "workerGroupIds": { "parquet": "parquet-provider-a" }
@@ -2613,13 +2277,13 @@ mod tests {
             "functionId": "parquet.query", "sessionHandle": "session-a",
             "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
         });
-        assert!(serde_json::from_value::<FormatQueryCommandRequest>(query).is_err());
+        assert!(serde_json::from_value::<FormatQueryRequest>(query).is_err());
         let live = serde_json::json!({
             "operationKey": "parquet.preview.v1",
             "target": { "kind": "session", "sessionHandle": "session-a" },
             "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
         });
-        assert!(serde_json::from_value::<FormatOperationCommandRequest>(live).is_err());
+        assert!(serde_json::from_value::<FormatDispatchRequest>(live).is_err());
     }
 
     #[test]

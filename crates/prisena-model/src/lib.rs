@@ -8,6 +8,9 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+/// The index of one document plugin's Browser Mock recording (development
+/// only): what the recorder wrote and the browser development realm replays.
+pub mod browser_mock;
 mod data_type_family;
 /// The format-neutral Inspection Document (ADR-0155 P5): outline, pages of
 /// typed blocks, bounds, validation and the Open/page/rows envelopes.
@@ -15,6 +18,9 @@ pub mod document;
 mod evidence_contract;
 mod open_budget;
 mod physical_detail_budget;
+/// The Query Run result frame header and the plan evidence it restates
+/// (ADR-0155 decision 4).
+pub mod query_result;
 /// The Quick Look Account contract and its format-neutral assembly (ADR-0087).
 ///
 /// A whole module rather than a flat re-export: the picture's shapes, its
@@ -23,6 +29,9 @@ mod physical_detail_budget;
 pub mod quick_look;
 mod remote_read_budget;
 mod run_evidence_budget;
+/// Schema vocabulary of the types that cross the WebView boundary (ADR-0155
+/// decision 6): string patterns, constant `schemaVersion` schemas.
+pub mod wire;
 
 pub use data_type_family::DataTypeFamily;
 pub use evidence_contract::{

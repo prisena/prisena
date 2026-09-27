@@ -910,10 +910,12 @@ const AXIS_PLURAL_KEY: Record<QuickLookAxisKind, MessageKey> = {
 
 const LEAF_KEY: Record<QuickLookLeafKind, MessageKey> = {
   page: "quickLook.leaf.page",
+  file: "quickLook.leaf.file",
 };
 
 const LEAF_PLURAL_KEY: Record<QuickLookLeafKind, MessageKey> = {
   page: "quickLook.leafPlural.page",
+  file: "quickLook.leafPlural.file",
 };
 
 /**
@@ -925,6 +927,7 @@ const LEAF_PLURAL_KEY: Record<QuickLookLeafKind, MessageKey> = {
  */
 const LEAF_TITLE_KEY: Record<QuickLookLeafKind, MessageKey> = {
   page: "quickLook.leafTitle.page",
+  file: "quickLook.leafTitle.file",
 };
 
 const RECORD_KEY: Record<QuickLookRecordWord, MessageKey> = {

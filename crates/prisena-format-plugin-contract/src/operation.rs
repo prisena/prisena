@@ -73,6 +73,7 @@ pub const fn managed_operation_protocol_policy_v1() -> OperationProtocolPolicyV1
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationContractIdentity {
+    #[schemars(length(min = 1, max = "crate::MAX_ID_BYTES"))]
     pub operation_contract_version: String,
     pub operation_contract_digest_sha256: Sha256Digest,
     pub protobuf_descriptor_sha256: Sha256Digest,
@@ -145,8 +146,10 @@ pub struct OperationDeclarationV1 {
     pub required_authority: Vec<OperationAuthorityKindV1>,
     /// The target kind minted by an Open operation. Other operation classes
     /// leave this absent and use an EngineExecution's accepted target kinds.
+    #[schemars(default)]
     pub opened_target_kind: Option<InspectionTargetKindV1>,
     /// Present exactly for an engine-backed Query implementation.
+    #[schemars(default)]
     pub query: Option<QueryImplementationDeclarationV1>,
 }
 

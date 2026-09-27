@@ -134,6 +134,45 @@ is a deliberate dependency policy with its own validation gate. Frontend
 libraries supply presentation mechanics; Code-OSS remains a behavioral
 reference, not an imported Workbench owner.
 
+## Types across the WebView boundary
+
+Rust is the only definition of every type that crosses the WebView boundary
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+decision 6, phase P6): Tauri command requests and replies, event payloads and
+Worker private payloads. Command and event types live in `prisena-core`
+(`host_api` and the modules that own them), private payloads in
+`prisena-model` (`document`, `query_result`, `quick_look`) and the plugin
+contract crate. Each derives `schemars::JsonSchema` and states its bounds next
+to its fields: lengths, list sizes, integer ranges (64-bit counts capped at
+2^53 − 1), patterns and constant `schemaVersion` strings.
+
+`crates/prisena-schemas` registers the 67 root types (43 the frontend
+receives, 24 it sends) and exports them as `schemas/<root>.schema.json`
+(draft-07; closed objects; tagged enums as `oneOf`; a field Rust always
+serializes is required and, for an `Option`, nullable, while a field Rust skips
+when absent is optional and never `null`). `scripts/generate-types.ts` renders
+`src/generated/wire/types.ts` (deeply readonly TypeScript) and
+`src/generated/wire/validators.ts` (standalone ajv 8 code: strict, first error
+only, no runtime schema compilation, string lengths in UTF-16 code units).
+Both are checked in and never edited: `bun run wire:write` regenerates them and
+`bun run wire:check` fails on drift.
+
+Every reply passes its generated validator (`src/api/wire.ts`) and then the
+rules a schema cannot state, at its call site: UTF-8 byte bounds,
+cross-references (a link to a listed page, an implementation naming a Worker
+entry), cross-field coherence (a vault state and its mode, a cursor and
+`hasMore`), whole-tree node and depth totals, u64 decimal revisions and the
+echo of the request it answers. Requests are typed by the generated input
+types and validated by Rust deserialization. `src/types.ts` keeps only
+frontend-only state and re-exports the wire types.
+
+The Browser Mock replays payloads the real Worker recorded under
+`test-data/mock/` (indexed by `BrowserMockDocumentIndexV1`). Only Vite's dev
+server serves them, under `/__prisena-mock/`; every build defines
+`__PRISENA_BROWSER_MOCK__` false, and `scripts/check-dist-assets.ts` (run by
+`bun run build:bundle` and `bun run frontend-selection:check`) fails a build
+output that holds a recording or names that path.
+
 ## Native transport, admission and recovery
 
 Host and Worker communicate through two tonic/prost gRPC connections over
@@ -286,7 +325,7 @@ whole-application memory ceiling.
 ## What is not current
 
 Directory-backed datasets, an unknown-format extension proof beyond the
-`csv-probe` exercise, generated TypeScript types, Tauri Channel transport, and
+`csv-probe` exercise, Tauri Channel transport, and
 signing/notarization/remote-release acceptance are not implemented. See
 `docs/SIMPLIFICATION_PLAN.md` for phases P4 (shared Query) through P8
 (governance). The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)

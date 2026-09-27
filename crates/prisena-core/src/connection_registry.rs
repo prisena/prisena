@@ -17,6 +17,7 @@ use crate::application_settings::{
     MountedRootRecord, NativeSettings, PortablePreferenceSections, PortableSettingsError,
     RegionBinding, SettingsApplyError, SettingsMutation, TransportSecurity,
 };
+use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ pub struct ConnectionAuthority {
 }
 
 /// One safe, immutable registry projection for a renderer or native caller.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionRegistrySnapshot {
     pub document_revision: u64,
@@ -70,35 +71,43 @@ pub enum PreferenceMutation {
 }
 
 /// One current Connection without credential material or a reusable client.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionProjection {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub display_name: String,
     pub presentation_order: u32,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_revision: String,
     pub endpoint: ConnectionEndpoint,
     pub addressing: Addressing,
     pub transport: TransportSecurity,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub credential_binding_id: String,
     pub credential_source: CredentialSource,
     pub availability: ConnectionAvailability,
 }
 
 /// One durable Mounted Root Specification, not a live Window Root.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MountedRootProjection {
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub mount_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub connection_id: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub display_name: String,
+    #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
     pub bucket: String,
     pub prefix: String,
     pub region_binding: RegionBinding,
 }
 
 /// Sanitized current-source availability. Restored records begin unchecked.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionAvailability {
     Unchecked,
@@ -112,14 +121,14 @@ pub enum ConnectionAvailability {
 }
 
 /// The only claim made by a Connection Check.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionCheckProof {
     LocalConstructionOnly,
 }
 
 /// One safe Connection Check outcome. It is not remote authentication proof.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionCheckOutcome {
     pub availability: ConnectionAvailability,
@@ -198,7 +207,7 @@ pub enum AccessLeaseError {
 }
 
 /// Bounded safe evidence from explicit prior-Revision revocation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RevocationOutcome {
     pub revoked_revision_count: usize,
@@ -506,7 +515,7 @@ pub struct PreparedNativeStaticChange {
 }
 
 /// Safe result of the deep registry mutation entry point.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConnectionMutationOutcome {
     Applied(ConnectionMutationReceipt),
@@ -515,7 +524,7 @@ pub enum ConnectionMutationOutcome {
 }
 
 /// One durable or exact-no-op registry result.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionMutationReceipt {
     pub document_revision: u64,
@@ -524,26 +533,33 @@ pub struct ConnectionMutationReceipt {
 }
 
 /// Native identities affected by one registry transition.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ConnectionMutationTarget {
+    #[serde(rename_all = "camelCase")]
     Connection {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         connection_id: String,
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         connection_revision: String,
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         credential_binding_id: String,
     },
+    #[serde(rename_all = "camelCase")]
     MountedRoot {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         mount_id: String,
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         connection_id: String,
     },
+    #[serde(rename_all = "camelCase")]
     DeletedConnection {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         connection_id: String,
     },
+    #[serde(rename_all = "camelCase")]
     ForgottenMountedRoot {
+        #[schemars(regex = "prisena_model::wire::NON_EMPTY_PATTERN")]
         mount_id: String,
     },
 }

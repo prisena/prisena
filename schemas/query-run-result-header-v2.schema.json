@@ -1,0 +1,902 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ArrowBatchSummary": {
+      "additionalProperties": false,
+      "description": "One produced record batch, summarized.",
+      "properties": {
+        "allocationBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "columns": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "layoutSignature": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "logicalBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nullCount": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partition": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaFingerprint": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "sequence": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocationBytes",
+        "columns",
+        "id",
+        "layoutSignature",
+        "logicalBytes",
+        "nullCount",
+        "partition",
+        "rows",
+        "schemaFingerprint",
+        "sequence"
+      ],
+      "type": "object"
+    },
+    "ArtifactAvailability": {
+      "enum": [
+        "available"
+      ],
+      "type": "string"
+    },
+    "DataTypeFamily": {
+      "description": "One of the seven Data Type families of the Semantic Mark Registry.\n\nSerialises to the registry's source identity (`number`, `text`, …), which is what `storageMarkFor(\"data-type\", family)` resolves on the other side.",
+      "oneOf": [
+        {
+          "description": "Integers, floats and decimals of any width or precision.",
+          "enum": [
+            "number"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Character strings, enumerations, UUIDs and JSON text.",
+          "enum": [
+            "text"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Dates, times, timestamps, intervals and durations.",
+          "enum": [
+            "temporal"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Two-valued or three-valued logic.",
+          "enum": [
+            "boolean"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Structs, lists, maps, unions and other containers of other types.",
+          "enum": [
+            "nested"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Byte strings, fixed-length or not, and BSON.",
+          "enum": [
+            "binary"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A type the vocabulary does not place, including null.",
+          "enum": [
+            "other"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ExecutionBinding": {
+      "enum": [
+        "planOnly",
+        "sameExecutionInstance"
+      ],
+      "type": "string"
+    },
+    "ObservedEngineOption": {
+      "additionalProperties": false,
+      "description": "One engine configuration entry the executing Worker observed.",
+      "properties": {
+        "description": {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 256,
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 4096,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "description",
+        "key",
+        "value"
+      ],
+      "type": "object"
+    },
+    "PlanArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "availability": {
+          "$ref": "#/definitions/ArtifactAvailability"
+        },
+        "executionBinding": {
+          "$ref": "#/definitions/ExecutionBinding"
+        },
+        "phase": {
+          "$ref": "#/definitions/PlanPhase"
+        },
+        "projections": {
+          "items": {
+            "$ref": "#/definitions/PlanProjection"
+          },
+          "type": "array"
+        },
+        "raw": {
+          "$ref": "#/definitions/RawPlanEvidence"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifactId",
+        "availability",
+        "executionBinding",
+        "phase",
+        "projections",
+        "raw",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PlanCompleteness": {
+      "enum": [
+        "complete",
+        "truncated"
+      ],
+      "type": "string"
+    },
+    "PlanEdgeKind": {
+      "enum": [
+        "input"
+      ],
+      "type": "string"
+    },
+    "PlanEvidence": {
+      "additionalProperties": false,
+      "description": "Versioned plan evidence of one terminal execution run. The limits apply to the plan evidence only, not to the complete result.",
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/definitions/PlanArtifact"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        "limits": {
+          "$ref": "#/definitions/PlanEvidenceLimits"
+        },
+        "producer": {
+          "$ref": "#/definitions/PlanProducer"
+        },
+        "schemaVersion": {
+          "const": 1,
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifacts",
+        "limits",
+        "producer",
+        "schemaVersion",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PlanEvidenceLimits": {
+      "additionalProperties": false,
+      "description": "The plan evidence limits the producer applied.",
+      "properties": {
+        "maxArtifacts": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributeNameBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributeValueBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxAttributesPerNode": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxEdges": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricLabelNameBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricLabelValueBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricLabels": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricNameBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricValueBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxMetricsPerNode": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodeKindBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodeLabelBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxNodes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxRawBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxWarningsPerScope": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "maxArtifacts",
+        "maxAttributeNameBytes",
+        "maxAttributeValueBytes",
+        "maxAttributesPerNode",
+        "maxEdges",
+        "maxMetricLabelNameBytes",
+        "maxMetricLabelValueBytes",
+        "maxMetricLabels",
+        "maxMetricNameBytes",
+        "maxMetricValueBytes",
+        "maxMetricsPerNode",
+        "maxNodeKindBytes",
+        "maxNodeLabelBytes",
+        "maxNodes",
+        "maxRawBytes",
+        "maxWarningsPerScope"
+      ],
+      "type": "object"
+    },
+    "PlanMetricAggregation": {
+      "enum": [
+        "engineDefined"
+      ],
+      "type": "string"
+    },
+    "PlanMetricLabel": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "PlanMetricMode": {
+      "enum": [
+        "actual"
+      ],
+      "type": "string"
+    },
+    "PlanMetricScope": {
+      "enum": [
+        "operator",
+        "operatorPartition"
+      ],
+      "type": "string"
+    },
+    "PlanMetricUnit": {
+      "enum": [
+        "rows",
+        "bytes",
+        "nanoseconds",
+        "count",
+        "timestamp",
+        "ratio",
+        "native"
+      ],
+      "type": "string"
+    },
+    "PlanNodeAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "PlanPhase": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "$ref": "#/definitions/PlanPhaseFamily"
+        },
+        "nativeId": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "nativeName": {
+          "type": "string"
+        },
+        "order": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "nativeId",
+        "nativeName",
+        "order"
+      ],
+      "type": "object"
+    },
+    "PlanPhaseFamily": {
+      "enum": [
+        "logical",
+        "physical",
+        "runtime"
+      ],
+      "type": "string"
+    },
+    "PlanProducer": {
+      "additionalProperties": false,
+      "properties": {
+        "engineVersion": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "engineVersion",
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "PlanProjection": {
+      "additionalProperties": false,
+      "description": "A bounded operator graph built directly from the engine's plan objects.",
+      "properties": {
+        "completeness": {
+          "$ref": "#/definitions/PlanCompleteness"
+        },
+        "derivedFrom": {
+          "type": "string"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/definitions/PlanProjectionEdge"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/definitions/PlanProjectionNode"
+          },
+          "maxItems": 2048,
+          "type": "array"
+        },
+        "roots": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2048,
+          "type": "array"
+        },
+        "schema": {
+          "$ref": "#/definitions/PlanProjectionSchema"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "completeness",
+        "derivedFrom",
+        "edges",
+        "nodes",
+        "roots",
+        "schema",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "PlanProjectionEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/PlanEdgeKind"
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "target"
+      ],
+      "type": "object"
+    },
+    "PlanProjectionNode": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "items": {
+            "$ref": "#/definitions/PlanNodeAttribute"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "metrics": {
+          "items": {
+            "$ref": "#/definitions/RunMetric"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "nativeKind": {
+          "type": "string"
+        },
+        "nativeLabel": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attributes",
+        "id",
+        "metrics",
+        "nativeKind",
+        "nativeLabel"
+      ],
+      "type": "object"
+    },
+    "PlanProjectionSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "prisena.operator-graph",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "QueryRunCoverage": {
+      "additionalProperties": false,
+      "description": "What bounded the retained rows of one Query Run.",
+      "properties": {
+        "byteLimited": {
+          "description": "Rows were dropped at the encoded payload bound.",
+          "type": "boolean"
+        },
+        "cellCharacterLimit": {
+          "format": "uint64",
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "payloadLimitBytes": {
+          "format": "uint64",
+          "maximum": 67108864,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retainedBatchSummaries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retainedRows": {
+          "format": "uint64",
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowLimit": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowLimited": {
+          "description": "More rows were produced than the row bound retains.",
+          "type": "boolean"
+        },
+        "totalBatches": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncatedCells": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "byteLimited",
+        "cellCharacterLimit",
+        "payloadLimitBytes",
+        "retainedBatchSummaries",
+        "retainedRows",
+        "rowLimit",
+        "rowLimited",
+        "totalBatches",
+        "totalRows",
+        "truncatedCells"
+      ],
+      "type": "object"
+    },
+    "RawPlanEvidence": {
+      "additionalProperties": false,
+      "description": "The authoritative native plan text, bounded in UTF-8 bytes.",
+      "properties": {
+        "authoritative": {
+          "const": true,
+          "type": "boolean"
+        },
+        "capturedBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "completeness": {
+          "$ref": "#/definitions/PlanCompleteness"
+        },
+        "mediaType": {
+          "const": "text/plain",
+          "type": "string"
+        },
+        "originalBytes": {
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "maxLength": 1048576,
+          "type": "string"
+        }
+      },
+      "required": [
+        "authoritative",
+        "capturedBytes",
+        "completeness",
+        "mediaType",
+        "originalBytes",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ResultColumn": {
+      "additionalProperties": false,
+      "description": "One result column: the Arrow field's name, its exact type label and the family classified from the Arrow type (never from the label). A Query frame and a `rows` window describe their columns alike.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "typeFamily": {
+          "$ref": "#/definitions/DataTypeFamily"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "typeFamily"
+      ],
+      "type": "object"
+    },
+    "RunMetric": {
+      "additionalProperties": false,
+      "description": "One terminal operator metric.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/definitions/PlanMetricAggregation"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/definitions/PlanMetricLabel"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/definitions/PlanMetricMode"
+        },
+        "name": {
+          "pattern": "^[\\s\\S]+$",
+          "type": "string"
+        },
+        "partition": {
+          "description": "Present exactly for an `operatorPartition` metric.",
+          "format": "uint",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/definitions/PlanMetricScope"
+        },
+        "unit": {
+          "$ref": "#/definitions/PlanMetricUnit"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "aggregation",
+        "labels",
+        "mode",
+        "name",
+        "scope",
+        "unit",
+        "value"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The JSON header of one Query Run frame. It borrows the execution output, so the Worker encodes it without copying the plan evidence.",
+  "properties": {
+    "batches": {
+      "items": {
+        "$ref": "#/definitions/ArrowBatchSummary"
+      },
+      "maxItems": 4096,
+      "type": "array"
+    },
+    "columns": {
+      "description": "One per Arrow field, in schema order.",
+      "items": {
+        "$ref": "#/definitions/ResultColumn"
+      },
+      "maxItems": 4096,
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/definitions/QueryRunCoverage"
+    },
+    "engineVersion": {
+      "maxLength": 96,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "observedEngineOptions": {
+      "items": {
+        "$ref": "#/definitions/ObservedEngineOption"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    },
+    "planEvidence": {
+      "$ref": "#/definitions/PlanEvidence"
+    },
+    "runId": {
+      "description": "The Worker-local Job identity; the frontend requires the accepted one.",
+      "maxLength": 256,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": "prisena-query-run-result-v2",
+      "description": "[`QUERY_RUN_RESULT_SCHEMA_V2`].",
+      "type": "string"
+    },
+    "sql": {
+      "description": "The accepted statement, restated.",
+      "maxLength": 1048576,
+      "type": "string"
+    },
+    "targetRevision": {
+      "description": "The Session's source Revision, restated.",
+      "maxLength": 256,
+      "pattern": "^[\\s\\S]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "batches",
+    "columns",
+    "coverage",
+    "engineVersion",
+    "observedEngineOptions",
+    "planEvidence",
+    "runId",
+    "schemaVersion",
+    "sql",
+    "targetRevision"
+  ],
+  "title": "QueryRunResultHeaderV2",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

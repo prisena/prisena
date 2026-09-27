@@ -1,0 +1,247 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "RemoteDiscoveryOperation": {
+      "enum": [
+        "bucketDiscovery",
+        "bucketRegionResolution",
+        "mountedRootCheck",
+        "liveRead"
+      ],
+      "type": "string"
+    },
+    "RemoteReadLimitingAxis": {
+      "enum": [
+        "operationDeadline",
+        "httpAttempts",
+        "listPages",
+        "listItems",
+        "wireBodyBytes"
+      ],
+      "type": "string"
+    },
+    "RemoteReadOutcome": {
+      "enum": [
+        "succeeded",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "RemoteReadSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "admittedSourceBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "byteLimited": {
+          "type": "boolean"
+        },
+        "cacheBypasses": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheEvictions": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheHitBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheHitRequests": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheInsertions": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheJoins": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cacheMissRequests": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coalescingOverreadBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "discardedLateBodyBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "httpAttempts": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limitingAxis": {
+          "$ref": "#/definitions/RemoteReadLimitingAxis"
+        },
+        "listItems": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "listPages": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "logicalRequests": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omittedWarningCount": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "operation": {
+          "$ref": "#/definitions/RemoteDiscoveryOperation"
+        },
+        "outcome": {
+          "$ref": "#/definitions/RemoteReadOutcome"
+        },
+        "policyVersion": {
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "throttlingRetries": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uniqueObjects": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "wireBodyBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "admittedSourceBytes",
+        "byteLimited",
+        "cacheBypasses",
+        "cacheEvictions",
+        "cacheHitBytes",
+        "cacheHitRequests",
+        "cacheInsertions",
+        "cacheJoins",
+        "cacheMissRequests",
+        "coalescingOverreadBytes",
+        "discardedLateBodyBytes",
+        "httpAttempts",
+        "listItems",
+        "listPages",
+        "logicalRequests",
+        "omittedWarningCount",
+        "operation",
+        "outcome",
+        "policyVersion",
+        "retries",
+        "throttlingRetries",
+        "uniqueObjects",
+        "warnings",
+        "wireBodyBytes"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The reply of `check_mounted_root`.",
+  "properties": {
+    "connectionRevision": {
+      "type": "string"
+    },
+    "mountId": {
+      "type": "string"
+    },
+    "proof": {
+      "const": "headBucket",
+      "type": "string"
+    },
+    "remoteReadSummary": {
+      "$ref": "#/definitions/RemoteReadSummary"
+    },
+    "requestId": {
+      "type": "string"
+    },
+    "rootGeneration": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "status": {
+      "const": "available",
+      "type": "string"
+    },
+    "taskId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "connectionRevision",
+    "mountId",
+    "proof",
+    "remoteReadSummary",
+    "requestId",
+    "status",
+    "taskId"
+  ],
+  "title": "MountedRootCheckResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

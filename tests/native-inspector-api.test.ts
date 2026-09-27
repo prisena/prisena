@@ -3,7 +3,7 @@ import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
-import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript } from "./nativeHostFake";
+import { completeNativeCapabilities, createFakeHost, generationResultEnvelope, parquetOpenResult, queryRunEnvelope, type FakeHostScript } from "./nativeHostFake";
 
 const capabilities = completeNativeCapabilities();
 
@@ -72,7 +72,10 @@ describe("native inspector data layer", () => {
         job: () => ({ privatePayload: parquetOpenResult() }),
         command: (command, args) => {
           if (command === "pick_local_workspace_root" || command === "open_mounted_root") {
-            return { kind, windowId: "window-other", root: foreignRoot };
+            // Only an opened Window names the Root it opened; a focused one names its Window.
+            return kind === "openedWindow"
+              ? { kind, windowId: "window-other", root: foreignRoot }
+              : { kind, windowId: "window-other" };
           }
           if (command === "list_workspace_entries" && args?.rootId === foreignRoot.rootId) {
             return { rootId: foreignRoot.rootId, generation: 1, truncated: false, items: [entries[0]] };
@@ -255,7 +258,7 @@ describe("native inspector data layer", () => {
             runId: "job-2", sql: "select 1", targetRevision: "mtime·1",
             table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
           }),
-          queryRun: { runId: "job-2" },
+          queryRun: queryRunEnvelope("job-2"),
         };
       },
     });
@@ -364,7 +367,7 @@ describe("native inspector data layer", () => {
           privatePayloadBytes: queryFrame({
             runId: "job-2", sql: "SELECT 1", targetRevision: "mtime·1",
             table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
-          }), queryRun: { runId: "job-2" } },
+          }), queryRun: queryRunEnvelope("job-2") },
       command: workspaceCommands,
     });
     const native = createNativeInspectorApi({
@@ -487,10 +490,10 @@ describe("native inspector data layer", () => {
             { state: "running", phase: "generating", completed: "0", total: "1", currentTable: "region", currentFormat: "parquet", acknowledgedRows: 3, completedOutputs: 0, totalOutputs: 1 },
           ],
           privatePayload: { schemaVersion: "prisena-parquet-generation-result-v1" },
-          generationResult: {
+          generationResult: generationResultEnvelope({
             directoryName: "tpch-tiny", totalRows: 5, totalBytes: 1024,
             outputs: [{ table: "region", format: "parquet", targetKind: "parquetFile", rowCount: 5, byteCount: 1024, relativeOpenPath: "parquet/region.parquet" }],
-          },
+          }),
         };
       },
     });

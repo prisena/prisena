@@ -3,7 +3,7 @@ import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { pluginPerformanceLog } from "../src/api/pluginPerformance";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
 import { tableFromArrays } from "apache-arrow";
-import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 import { documentRowsFrame, tabularFrame } from "./tabularFixtures";
 
 /** The file-scope rows read the recorded Parquet document names. */
@@ -14,7 +14,7 @@ test("real native Open and document rows paths export correlated, data-free stag
   const host = createFakeHost({
     command(command) {
       if (command === "pick_local_open_source") {
-        return { kind: "accepted", formatId: "parquet", displayName: "private_secret.parquet" };
+        return acceptedLocalSource("parquet", "private_secret.parquet");
       }
       throw new Error(`Unexpected command ${command}`);
     },
@@ -76,7 +76,7 @@ test("rejected private Preview data flushes failure stages without its secret te
   const host = createFakeHost({
     command(command) {
       if (command === "pick_local_open_source") {
-        return { kind: "accepted", formatId: "parquet", displayName: "fixture.parquet" };
+        return acceptedLocalSource("parquet", "fixture.parquet");
       }
       throw new Error(`Unexpected command ${command}`);
     },

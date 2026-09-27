@@ -1,0 +1,242 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DataTypeFamily": {
+      "description": "One of the seven Data Type families of the Semantic Mark Registry.\n\nSerialises to the registry's source identity (`number`, `text`, …), which is what `storageMarkFor(\"data-type\", family)` resolves on the other side.",
+      "oneOf": [
+        {
+          "description": "Integers, floats and decimals of any width or precision.",
+          "enum": [
+            "number"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Character strings, enumerations, UUIDs and JSON text.",
+          "enum": [
+            "text"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Dates, times, timestamps, intervals and durations.",
+          "enum": [
+            "temporal"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Two-valued or three-valued logic.",
+          "enum": [
+            "boolean"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Structs, lists, maps, unions and other containers of other types.",
+          "enum": [
+            "nested"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Byte strings, fixed-length or not, and BSON.",
+          "enum": [
+            "binary"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A type the vocabulary does not place, including null.",
+          "enum": [
+            "other"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "DocumentRowsAnnotation": {
+      "additionalProperties": false,
+      "description": "One per-row fact about the retained rows of a `rows` window that is not data, such as which structural unit of the source holds each row: one value per retained row, absent where the plugin cannot prove it. The Workbench shows annotations beside the rows as metadata columns and never as data columns of the Arrow table.",
+      "properties": {
+        "id": {
+          "description": "Unique within its window.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ResultColumn": {
+      "additionalProperties": false,
+      "description": "One result column: the Arrow field's name, its exact type label and the family classified from the Arrow type (never from the label). A Query frame and a `rows` window describe their columns alike.",
+      "properties": {
+        "name": {
+          "maxLength": 256,
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        },
+        "typeFamily": {
+          "$ref": "#/definitions/DataTypeFamily"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "typeFamily"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The JSON header of a `rows` window's tabular frame.",
+  "properties": {
+    "annotations": {
+      "description": "Per-row facts beside the rows, one value per retained row.",
+      "items": {
+        "$ref": "#/definitions/DocumentRowsAnnotation"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
+    "byteLimited": {
+      "description": "Rows were dropped at the encoded response bound.",
+      "type": "boolean"
+    },
+    "capturedColumns": {
+      "description": "Columns carried, and columns the source has; a wider source carries a prefix of at most [`MAX_ROWS_COLUMNS`].",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cellCharacterLimit": {
+      "description": "Top-level string and binary cells were cut to this many characters.",
+      "format": "uint64",
+      "maximum": 65536,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "columns": {
+      "description": "One per Arrow field, in schema order.",
+      "items": {
+        "$ref": "#/definitions/ResultColumn"
+      },
+      "maxItems": 1024,
+      "type": "array"
+    },
+    "limit": {
+      "description": "The requested window size.",
+      "format": "uint64",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "notes": {
+      "description": "Facts about the window that are not warnings, such as what its rows are rows of.",
+      "items": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "offset": {
+      "description": "The window's first row, clamped to the population when it is known.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "retainedRows": {
+      "description": "Rows in the Arrow stream.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schemaVersion": {
+      "const": "prisena-document-rows-v1",
+      "description": "[`DOCUMENT_ROWS_SCHEMA_V1`].",
+      "type": "string"
+    },
+    "total": {
+      "description": "The whole row population, when the plugin knows it exactly.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "totalColumns": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncatedCells": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "warnings": {
+      "items": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 64,
+      "type": "array"
+    }
+  },
+  "required": [
+    "annotations",
+    "byteLimited",
+    "capturedColumns",
+    "cellCharacterLimit",
+    "columns",
+    "limit",
+    "notes",
+    "offset",
+    "retainedRows",
+    "schemaVersion",
+    "total",
+    "totalColumns",
+    "truncatedCells",
+    "warnings"
+  ],
+  "title": "DocumentRowsHeaderV1",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

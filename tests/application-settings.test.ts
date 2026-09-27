@@ -9,6 +9,7 @@ import {
   SettingsMutationError,
   type ApplicationSettingsView,
 } from "../src/applicationSettings";
+import { editableCopy } from "../src/shared/editable";
 
 // These exercise the Browser Mock contract only. They are never evidence that
 // the native settings document behaves the same way.
@@ -182,7 +183,7 @@ describe("Application settings (Browser Mock)", () => {
     expect(decodeApplicationSettingsView(DEFAULT_SETTINGS_VIEW)).toEqual(
       DEFAULT_SETTINGS_VIEW,
     );
-    const pending = structuredClone(DEFAULT_SETTINGS_VIEW);
+    const pending = editableCopy(DEFAULT_SETTINGS_VIEW);
     pending.documentRevision = 2;
     pending.workerJobs.application = {
       catalogState: "verified",
@@ -209,7 +210,7 @@ describe("Application settings (Browser Mock)", () => {
     expect(() => decodeApplicationSettingsView(malformed)).toThrow(
       SettingsMutationError,
     );
-    const inconsistent = structuredClone(DEFAULT_SETTINGS_VIEW);
+    const inconsistent = editableCopy(DEFAULT_SETTINGS_VIEW);
     inconsistent.workerJobs.application.policyState = "pending";
     expect(() => decodeApplicationSettingsView(inconsistent)).toThrow(
       SettingsMutationError,

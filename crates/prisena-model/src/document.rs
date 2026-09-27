@@ -38,7 +38,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::DataTypeFamily;
+use crate::wire::{LABEL_PATTERN, STATEMENT_PATTERN, TEXT_PATTERN};
 
 /// `schemaVersion` of an [`InspectionDocumentV1`].
 pub const INSPECTION_DOCUMENT_SCHEMA_V1: &str = "prisena-inspection-document-v1";
@@ -50,6 +50,41 @@ pub const DOCUMENT_PAGE_SCHEMA_V1: &str = "prisena-document-page-v1";
 pub const DOCUMENT_OUTLINE_SCHEMA_V1: &str = "prisena-document-outline-v1";
 /// `schemaVersion` of a `rows` block window's frame header.
 pub const DOCUMENT_ROWS_SCHEMA_V1: &str = "prisena-document-rows-v1";
+
+crate::constant_schemas! {
+    /// The constant `schemaVersion` of an [`InspectionDocumentV1`].
+    inspection_document_schema = INSPECTION_DOCUMENT_SCHEMA_V1;
+    /// The constant `schemaVersion` of an [`OpenDocumentResultV1`].
+    open_document_schema = OPEN_DOCUMENT_SCHEMA_V1;
+    /// The constant `schemaVersion` of a [`DocumentPageResultV1`].
+    document_page_schema = DOCUMENT_PAGE_SCHEMA_V1;
+    /// The constant `schemaVersion` of a [`DocumentOutlineResultV1`].
+    document_outline_schema = DOCUMENT_OUTLINE_SCHEMA_V1;
+    /// The constant `schemaVersion` of a [`DocumentRowsHeaderV1`].
+    document_rows_schema = DOCUMENT_ROWS_SCHEMA_V1;
+}
+
+/// A page or outline identifier (see [`valid_document_id`]).
+pub const DOCUMENT_ID_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._:-]*$";
+/// `<formatId>.<kebab-name>` (see [`valid_function_id`]).
+pub const FUNCTION_ID_PATTERN: &str = "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$";
+/// Bytes of a Function identity.
+pub const MAX_FUNCTION_ID_BYTES: usize = 96;
+/// A `custom` block's renderer kind.
+pub const CUSTOM_KIND_PATTERN: &str = "^[a-z][A-Za-z0-9.-]{0,63}$";
+/// A `code` block's language.
+pub const CODE_LANGUAGE_PATTERN: &str = "^[a-z][a-z0-9+-]{0,31}$";
+/// Bytes of a `timestamp` value.
+pub const MAX_TIMESTAMP_BYTES: usize = 64;
+/// A `rows` window annotation identifier.
+pub const ANNOTATION_ID_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$";
+/// Characters of a `rows` column name or annotation label.
+pub const MAX_ROWS_NAME_CHARS: usize = 256;
+/// Characters of a `rows` column type label, note or warning.
+pub const MAX_ROWS_TEXT_CHARS: usize = 4_096;
+/// The characters one top-level string or binary cell of a `rows` window may
+/// keep.
+pub const MAX_ROWS_CELL_CHARACTERS: u64 = 65_536;
 
 /// Pages in one document.
 pub const MAX_DOCUMENT_PAGES: usize = 256;
@@ -105,23 +140,32 @@ pub const MAX_EXACT_INTEGER: u64 = (1 << 53) - 1;
 /// One Session's structure and metadata as outline and pages.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "InspectionDocument")]
 pub struct InspectionDocumentV1 {
     /// [`INSPECTION_DOCUMENT_SCHEMA_V1`].
+    #[schemars(schema_with = "inspection_document_schema")]
     pub schema_version: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub title: String,
+    #[schemars(length(max = "MAX_OUTLINE_NODES"))]
     pub outline: Vec<OutlineNode>,
     /// The first page is the Session's landing page.
+    #[schemars(length(min = 1, max = "MAX_DOCUMENT_PAGES"))]
     pub pages: Vec<Page>,
 }
 
 /// One node of the document's navigation tree.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentOutlineNode")]
 pub struct OutlineNode {
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
     pub id: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     /// The listed page this node opens; a grouping node opens none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
     pub page_id: Option<String>,
     /// A page the document does not list, opened as a deferred page. A node
     /// names `pageId` or `deferredPage`, never both.
@@ -131,6 +175,7 @@ pub struct OutlineNode {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_OUTLINE_NODES"))]
     pub children: Vec<OutlineNode>,
     /// Children listed lazily: a retained projection returning a
     /// [`DocumentOutlineResultV1`], asked for only when the reader asks the
@@ -143,11 +188,18 @@ pub struct OutlineNode {
 /// route, name it before it is projected, and project it through `load`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentPageDescriptor")]
 pub struct PageDescriptor {
     /// The page's identifier; the projected page carries the same one.
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
     pub id: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub title: String,
     /// Outermost first, ending with the page's own crumb.
+    #[schemars(
+        length(max = "MAX_BREADCRUMBS"),
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
+    )]
     pub breadcrumbs: Vec<String>,
     /// The operation returning the page whole as a [`DocumentPageResultV1`]:
     /// a retained projection, or a live read the reader starts by opening it.
@@ -157,12 +209,20 @@ pub struct PageDescriptor {
 /// One page of typed blocks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentPage")]
 pub struct Page {
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
     pub id: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub title: String,
     /// The crumbs from the target to this page, outermost first and ending
     /// with this page's own; the Workbench shows the title when it is empty.
+    #[schemars(
+        length(max = "MAX_BREADCRUMBS"),
+        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
+    )]
     pub breadcrumbs: Vec<String>,
+    #[schemars(length(max = "MAX_PAGE_BLOCKS"))]
     pub blocks: Vec<Block>,
     /// A deferred page: its blocks are empty here and the Workbench projects
     /// them through this retained projection, which returns this page whole
@@ -175,11 +235,15 @@ pub struct Page {
 /// Host's authority and capability checks apply to the call as to any other.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentOperationRef")]
 pub struct OperationRef {
     /// `<formatId>.<name>`, one of the producing plugin's own Functions.
+    #[schemars(regex = "FUNCTION_ID_PATTERN", length(max = "MAX_FUNCTION_ID_BYTES"))]
     pub function_id: String,
     /// The plugin-private request object, sent as the Function's request (a
     /// deferred page) or as the `request` of a [`DocumentRowsRequestV1`].
+    /// Its encoding is bounded by [`MAX_REQUEST_BYTES`].
+    #[schemars(schema_with = "crate::wire::json_object")]
     pub request: serde_json::Value,
 }
 
@@ -189,6 +253,7 @@ pub struct OperationRef {
 /// keeps the block on its page only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentBlockTool")]
 pub enum BlockTool {
     Evidence,
     Preview,
@@ -201,12 +266,15 @@ pub enum BlockTool {
 /// presents it; see [`Block::tool`] for the defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentBlock")]
 pub enum Block {
     /// A labelled list of typed values (the Account Grid's facts).
     #[serde(rename_all = "camelCase")]
     KeyValues {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
+        #[schemars(length(max = "MAX_KEY_VALUE_ROWS"))]
         rows: Vec<KeyValueRow>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -219,8 +287,14 @@ pub enum Block {
     #[serde(rename_all = "camelCase")]
     Table {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
+        #[schemars(length(min = 1, max = "MAX_TABLE_COLUMNS"))]
         columns: Vec<TableColumn>,
+        #[schemars(
+            length(max = "MAX_TABLE_ROWS"),
+            inner(length(max = "MAX_TABLE_COLUMNS"))
+        )]
         rows: Vec<Vec<Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         offset: Option<u64>,
@@ -237,6 +311,7 @@ pub enum Block {
     #[serde(rename_all = "camelCase")]
     Tree {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
         root: TreeNode,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -246,8 +321,11 @@ pub enum Block {
     #[serde(rename_all = "camelCase")]
     Code {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
+        #[schemars(regex = "CODE_LANGUAGE_PATTERN")]
         language: String,
+        #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_CODE_BYTES"))]
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -255,6 +333,7 @@ pub enum Block {
     /// Short labelled facts with a tone.
     #[serde(rename_all = "camelCase")]
     Badges {
+        #[schemars(length(max = "MAX_BADGES"))]
         items: Vec<Badge>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -262,6 +341,10 @@ pub enum Block {
     /// Caveats the reader must see.
     #[serde(rename_all = "camelCase")]
     Warnings {
+        #[schemars(
+            length(max = "MAX_WARNINGS"),
+            inner(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))
+        )]
         items: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -271,11 +354,13 @@ pub enum Block {
     #[serde(rename_all = "camelCase")]
     Rows {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         title: Option<String>,
         operation: OperationRef,
         /// The columns the window will carry, when the plugin knows them
         /// before any row is read.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(length(max = "MAX_COLUMNS_HINT"))]
         columns_hint: Option<Vec<TableColumn>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -285,7 +370,9 @@ pub enum Block {
     /// placeholder.
     #[serde(rename_all = "camelCase")]
     Custom {
+        #[schemars(regex = "CUSTOM_KIND_PATTERN")]
         kind: String,
+        /// Its encoding is bounded by [`MAX_CUSTOM_PAYLOAD_BYTES`].
         payload: serde_json::Value,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
@@ -294,16 +381,21 @@ pub enum Block {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentKeyValueRow")]
 pub struct KeyValueRow {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     pub value: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentTableColumn")]
 pub struct TableColumn {
     /// Unique within its table; any bounded text, such as a source column name.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub id: String,
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     /// The kind of the column's values; a cell may also be `absent`.
     pub kind: ValueKind,
@@ -311,23 +403,29 @@ pub struct TableColumn {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentTreeNode")]
 pub struct TreeNode {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_TREE_NODES"))]
     pub children: Vec<TreeNode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentBadge")]
 pub struct Badge {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub label: String,
     pub tone: BadgeTone,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentBadgeTone")]
 pub enum BadgeTone {
     Neutral,
     Info,
@@ -341,8 +439,10 @@ pub enum BadgeTone {
 /// revisions exactly as written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentValue")]
 pub enum Value {
     Text {
+        #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
         value: String,
     },
     /// A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].
@@ -359,15 +459,18 @@ pub enum Value {
     },
     /// An RFC 3339 instant as the source reported it.
     Timestamp {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_TIMESTAMP_BYTES"))]
         value: String,
     },
     Boolean {
         value: bool,
     },
     Path {
+        #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
         value: String,
     },
     Revision {
+        #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
         value: String,
     },
     /// A way on from this value: another page, a page the document does not
@@ -375,26 +478,28 @@ pub enum Value {
     /// page performs no source read unless its descriptor's `load` is a live
     /// read, and a rows link reads only when activated.
     Link {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         label: String,
         target: LinkTarget,
     },
     /// No value, and why: the source did not report one, or it was not read.
     Absent {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         reason: String,
     },
 }
 
 /// Where a [`Value::Link`] leads.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentLinkTarget")]
 pub enum LinkTarget {
     /// A page the document lists.
-    Page { page_id: String },
+    #[serde(rename_all = "camelCase")]
+    Page {
+        #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
+        page_id: String,
+    },
     /// A page the document does not list.
     DeferredPage { page: PageDescriptor },
     /// One window of a live read, read into the File Tab's Preview Tool.
@@ -404,6 +509,7 @@ pub enum LinkTarget {
 /// The kind of a [`Value`], for a table column.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentValueKind")]
 pub enum ValueKind {
     Text,
     Number,
@@ -556,12 +662,21 @@ impl Block {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentOverviewV1 {
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub session_id: String,
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub source_name: String,
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub source_path: String,
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub source_revision: String,
     pub file_size: u64,
+    #[schemars(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
     pub modified_at: String,
+    #[schemars(
+        length(max = "MAX_WARNINGS"),
+        inner(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))
+    )]
     pub warnings: Vec<String>,
 }
 
@@ -570,6 +685,7 @@ pub struct DocumentOverviewV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenDocumentResultV1 {
     /// [`OPEN_DOCUMENT_SCHEMA_V1`].
+    #[schemars(schema_with = "open_document_schema")]
     pub schema_version: String,
     pub overview: DocumentOverviewV1,
     pub document: InspectionDocumentV1,
@@ -581,6 +697,7 @@ pub struct OpenDocumentResultV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentPageResultV1 {
     /// [`DOCUMENT_PAGE_SCHEMA_V1`].
+    #[schemars(schema_with = "document_page_schema")]
     pub schema_version: String,
     pub page: Page,
 }
@@ -593,7 +710,9 @@ pub struct DocumentPageResultV1 {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentOutlineResultV1 {
     /// [`DOCUMENT_OUTLINE_SCHEMA_V1`].
+    #[schemars(schema_with = "document_outline_schema")]
     pub schema_version: String,
+    #[schemars(length(max = "MAX_OUTLINE_NODES"))]
     pub nodes: Vec<OutlineNode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more: Option<OperationRef>,
@@ -604,21 +723,17 @@ pub struct DocumentOutlineResultV1 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentRowsRequestV1 {
+    #[schemars(schema_with = "crate::wire::json_object")]
     pub request: serde_json::Value,
     pub offset: u64,
     /// 1..=[`MAX_ROWS_WINDOW`].
+    #[schemars(range(min = 1, max = "MAX_ROWS_WINDOW"))]
     pub limit: u64,
 }
 
-/// One column of a `rows` window: the Arrow field's name and exact type label.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DocumentRowsColumn {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub data_type: String,
-    pub type_family: DataTypeFamily,
-}
+/// One column of a `rows` window: the Arrow field's name and exact type label,
+/// described as a Query frame describes its columns.
+pub type DocumentRowsColumn = crate::query_result::ResultColumn;
 
 /// One per-row fact about the retained rows of a `rows` window that is not
 /// data, such as which structural unit of the source holds each row: one
@@ -628,8 +743,12 @@ pub struct DocumentRowsColumn {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentRowsAnnotation {
+    /// Unique within its window.
+    #[schemars(regex = "ANNOTATION_ID_PATTERN")]
     pub id: String,
+    #[schemars(length(min = 1, max = "MAX_ROWS_NAME_CHARS"))]
     pub label: String,
+    #[schemars(length(max = "MAX_ROWS_WINDOW"))]
     pub values: Vec<Option<u64>>,
 }
 
@@ -638,14 +757,18 @@ pub struct DocumentRowsAnnotation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocumentRowsHeaderV1 {
     /// [`DOCUMENT_ROWS_SCHEMA_V1`].
+    #[schemars(schema_with = "document_rows_schema")]
     pub schema_version: String,
     /// The window's first row, clamped to the population when it is known.
     pub offset: u64,
     /// The requested window size.
+    #[schemars(range(min = 1, max = "MAX_ROWS_WINDOW"))]
     pub limit: u64,
     /// The whole row population, when the plugin knows it exactly.
+    #[schemars(default)]
     pub total: Option<u64>,
     /// One per Arrow field, in schema order.
+    #[schemars(length(max = "MAX_ROWS_COLUMNS"))]
     pub columns: Vec<DocumentRowsColumn>,
     /// Columns carried, and columns the source has; a wider source carries a
     /// prefix of at most [`MAX_ROWS_COLUMNS`].
@@ -656,13 +779,23 @@ pub struct DocumentRowsHeaderV1 {
     /// Rows were dropped at the encoded response bound.
     pub byte_limited: bool,
     /// Top-level string and binary cells were cut to this many characters.
+    #[schemars(range(min = 1, max = "MAX_ROWS_CELL_CHARACTERS"))]
     pub cell_character_limit: u64,
     pub truncated_cells: u64,
     /// Per-row facts beside the rows, one value per retained row.
+    #[schemars(length(max = "MAX_ROWS_ANNOTATIONS"))]
     pub annotations: Vec<DocumentRowsAnnotation>,
     /// Facts about the window that are not warnings, such as what its rows
     /// are rows of.
+    #[schemars(
+        length(max = "MAX_ROWS_NOTES"),
+        inner(length(min = 1, max = "MAX_ROWS_TEXT_CHARS"))
+    )]
     pub notes: Vec<String>,
+    #[schemars(
+        length(max = "MAX_WARNINGS"),
+        inner(length(min = 1, max = "MAX_ROWS_TEXT_CHARS"))
+    )]
     pub warnings: Vec<String>,
 }
 
@@ -1366,6 +1499,7 @@ impl DocumentRowsHeaderV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DataTypeFamily;
 
     fn facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
         Block::KeyValues {
@@ -2039,16 +2173,19 @@ mod tests {
         let wire = serde_json::to_value(&schema).unwrap();
         let text = wire.to_string();
         for name in [
-            "InspectionDocumentV1",
-            "Block",
-            "Value",
-            "OperationRef",
-            "LinkTarget",
-            "PageDescriptor",
-            "BlockTool",
+            "InspectionDocument",
+            "DocumentBlock",
+            "DocumentValue",
+            "DocumentOperationRef",
+            "DocumentLinkTarget",
+            "DocumentPageDescriptor",
+            "DocumentBlockTool",
         ] {
             assert!(text.contains(name), "{name} is described");
         }
+        // The schema states the constant schema version and the bounds.
+        assert!(text.contains(OPEN_DOCUMENT_SCHEMA_V1));
+        assert!(text.contains(&format!("\"maxItems\":{MAX_DOCUMENT_PAGES}")));
         assert!(text.contains("keyValues") && text.contains("columnsHint"));
         let outline = serde_json::to_value(schemars::schema_for!(DocumentOutlineResultV1))
             .unwrap()

@@ -8,6 +8,10 @@
 //! owner. Nothing here selects a Workbench from a renderer-supplied label.
 
 use crate::workspace_webview::workspace_webview_builder;
+use prisena_core::host_api::{
+    EditorWindowScreenPoint, EditorWindowTabOffset, WorkspacePointer, WorkspaceWindowEvent,
+    WorkspaceWindowEventKind, WorkspaceWindowGeometry, WorkspaceWindowRect,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -311,20 +315,6 @@ pub(crate) struct EditorWindowDirectory {
     next_window_sequence: Arc<AtomicU64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum WorkspaceWindowEventKind {
-    Focused,
-    Closed,
-}
-
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkspaceWindowEvent {
-    kind: WorkspaceWindowEventKind,
-    native_label: String,
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -548,32 +538,6 @@ fn owner_label<R: Runtime>(window: &WebviewWindow<R>) -> Result<String, String> 
     Ok(label)
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceWindowGeometry {
-    owner_native_label: String,
-    pointer: WorkspacePointer,
-    windows: Vec<WorkspaceWindowRect>,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkspacePointer {
-    screen_x: f64,
-    screen_y: f64,
-    primary_button_down: bool,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkspaceWindowRect {
-    native_label: String,
-    screen_x: f64,
-    screen_y: f64,
-    outer_width: f64,
-    outer_height: f64,
-}
-
 /// Read only this Workspace's native presentation rectangles. Editor Windows
 /// call the owner's closure, so inherited child IPC never chooses an owner or
 /// grants access to another Workspace's windows.
@@ -659,42 +623,6 @@ pub(crate) async fn get_workspace_window_geometry<R: Runtime>(
     {
         let _ = directory;
         Err("Native Editor Window geometry is not available on this platform".to_owned())
-    }
-}
-
-/// The admitted drop point in logical desktop coordinates with a top-left
-/// origin, matching this Workspace's native geometry projection.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct EditorWindowScreenPoint {
-    screen_x: f64,
-    screen_y: f64,
-}
-
-/// Where the reader held the dragged Tab and how big that Tab is, in CSS pixels
-/// right and down from the Tab element's own top-left corner (ADR-0125).
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct EditorWindowTabOffset {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-/// A grab point lies inside the dragged Tab, and a Tab is never wider than the
-/// display its strip is on. The bound refuses only values no Tab element can
-/// produce.
-const MAX_TAB_GRAB_OFFSET: f64 = 4096.0;
-
-impl EditorWindowTabOffset {
-    fn is_admissible(&self) -> bool {
-        [self.x, self.y]
-            .iter()
-            .all(|value| value.is_finite() && *value >= 0.0 && *value <= MAX_TAB_GRAB_OFFSET)
-            && [self.width, self.height]
-                .iter()
-                .all(|value| value.is_finite() && *value > 0.0 && *value <= MAX_TAB_GRAB_OFFSET)
     }
 }
 
@@ -924,6 +852,7 @@ pub(crate) fn observe_window_event<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prisena_core::host_api::MAX_TAB_GRAB_OFFSET;
 
     #[cfg(target_os = "macos")]
     #[test]

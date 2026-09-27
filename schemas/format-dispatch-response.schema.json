@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FormatDispatchDisposition": {
+      "description": "How a dispatch ended; `uncertain` names only a prepared sequence.",
+      "enum": [
+        "accepted",
+        "duplicate",
+        "fenced",
+        "unspecified",
+        "uncertain"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The reply of every dispatch and of a submission retry.",
+  "properties": {
+    "disposition": {
+      "$ref": "#/definitions/FormatDispatchDisposition"
+    },
+    "jobId": {
+      "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+      "type": "string"
+    },
+    "submissionSequence": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "disposition",
+    "submissionSequence"
+  ],
+  "title": "FormatDispatchResponse",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

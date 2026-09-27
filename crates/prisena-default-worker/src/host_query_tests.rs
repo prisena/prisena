@@ -870,8 +870,8 @@ struct DocumentRecorder<'a> {
     session: String,
     directory: PathBuf,
     recorded: std::collections::BTreeSet<String>,
-    projections: Vec<serde_json::Value>,
-    rows: Vec<serde_json::Value>,
+    projections: Vec<prisena_model::browser_mock::RecordedOperation>,
+    rows: Vec<prisena_model::browser_mock::RecordedRows>,
     pages: usize,
     rows_links: usize,
 }
@@ -903,9 +903,12 @@ impl DocumentRecorder<'_> {
             serde_json::to_vec(&value).unwrap(),
         )
         .unwrap();
-        self.projections.push(serde_json::json!({
-            "functionId": operation.function_id, "request": operation.request, "file": file,
-        }));
+        self.projections
+            .push(prisena_model::browser_mock::RecordedOperation {
+                function_id: operation.function_id.clone(),
+                request: operation.request.clone(),
+                file,
+            });
         Some(value)
     }
 
@@ -930,10 +933,13 @@ impl DocumentRecorder<'_> {
         assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
         let file = self.file("rows", "bin");
         std::fs::write(self.directory.join(&file), &frame).unwrap();
-        self.rows.push(serde_json::json!({
-            "functionId": operation.function_id, "request": operation.request,
-            "offset": 0, "limit": 50, "file": file,
-        }));
+        self.rows.push(prisena_model::browser_mock::RecordedRows {
+            function_id: operation.function_id.clone(),
+            request: operation.request.clone(),
+            offset: 0,
+            limit: 50,
+            file,
+        });
     }
 
     /// Record one page and what it leads to: its rows windows, the next
@@ -1067,6 +1073,10 @@ fn record_document_payloads(
     query: &str,
     extra: impl FnOnce(&mut DocumentRecorder<'_>),
 ) {
+    use prisena_model::browser_mock::{
+        BROWSER_MOCK_DOCUMENTS_SCHEMA_V1, BrowserMockDocumentIndexV1, RecordedOperationClass,
+        RecordedQuery,
+    };
     use prisena_model::document::OpenDocumentResultV1;
     let hosted = HostedPlugin::start(plugin_id);
     // Record from a copy at a neutral location so no checkout path enters a
@@ -1133,7 +1143,10 @@ fn record_document_payloads(
         let (header, _, _) = decode_frame(&frame);
         assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
         std::fs::write(directory.join("query-run.bin"), &frame).unwrap();
-        serde_json::json!({ "sql": query, "file": "query-run.bin" })
+        RecordedQuery {
+            sql: query.to_owned(),
+            file: "query-run.bin".to_owned(),
+        }
     });
     let (projections, rows) = (recorder.projections, recorder.rows);
     // The operation class of every recorded Function, as the Worker's
@@ -1141,37 +1154,36 @@ fn record_document_payloads(
     // mock Workbench decides what a read costs exactly as native does.
     let classes = projections
         .iter()
-        .chain(&rows)
-        .filter_map(|entry| entry["functionId"].as_str())
+        .map(|entry| &entry.function_id)
+        .chain(rows.iter().map(|entry| &entry.function_id))
         .map(|function| {
             let class = if hosted.live_reads.iter().any(|live| live == function) {
-                "liveRead"
+                RecordedOperationClass::LiveRead
             } else {
-                "retainedProjection"
+                RecordedOperationClass::RetainedProjection
             };
-            (function.to_owned(), serde_json::Value::from(class))
+            (function.clone(), class)
         })
-        .collect::<serde_json::Map<_, _>>();
-    let index = serde_json::json!({
-        "schemaVersion": "prisena-browser-mock-documents-v1",
-        "pluginId": plugin_id,
-        "source": format!("test-data/{source}"),
-        "open": "open.json",
-        "classes": classes,
-        "projections": projections,
-        "rows": rows,
-        "query": query,
-    });
+        .collect();
+    let (projection_count, rows_count) = (projections.len(), rows.len());
+    let index = BrowserMockDocumentIndexV1 {
+        schema_version: BROWSER_MOCK_DOCUMENTS_SCHEMA_V1.to_owned(),
+        plugin_id: plugin_id.to_owned(),
+        source: format!("test-data/{source}"),
+        open: "open.json".to_owned(),
+        classes,
+        projections,
+        rows,
+        query,
+    };
+    // Through a JSON value, whose map orders keys as every recording has.
+    let index = serde_json::to_value(&index).unwrap();
     std::fs::write(
         directory.join("index.json"),
         format!("{}\n", serde_json::to_string_pretty(&index).unwrap()),
     )
     .unwrap();
-    eprintln!(
-        "{plugin_id}: {} projections, {} rows windows",
-        projections.len(),
-        rows.len()
-    );
+    eprintln!("{plugin_id}: {projection_count} projections, {rows_count} rows windows");
 }
 
 #[cfg(feature = "plugin-csv")]

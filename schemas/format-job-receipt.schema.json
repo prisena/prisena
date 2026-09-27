@@ -1,0 +1,186 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FormatAckDisposition": {
+      "enum": [
+        "unspecified",
+        "accepted",
+        "installed",
+        "alreadyApplied",
+        "notFound",
+        "fenced",
+        "released",
+        "retired",
+        "claimed",
+        "discarded",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "HostSessionAttachment": {
+      "additionalProperties": false,
+      "properties": {
+        "sessionHandle": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "sourceReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerPresentationBinding"
+        }
+      },
+      "required": [
+        "sessionHandle",
+        "sourceReference",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "PublishedGeneratedOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "byteCount": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "format": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        },
+        "outputReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "relativeDisplayPath": {
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        },
+        "rowCount": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "table": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        },
+        "targetKind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "byteCount",
+        "format",
+        "outputReference",
+        "relativeDisplayPath",
+        "rowCount",
+        "table",
+        "targetKind"
+      ],
+      "type": "object"
+    },
+    "PublishedGenerationBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "directoryName": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$",
+          "type": "string"
+        },
+        "generationId": {
+          "pattern": "^(?!.*\\.\\.)[a-z][a-z0-9._-]{0,95}$",
+          "type": "string"
+        },
+        "jobId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._+-]{1,96}$",
+          "type": "string"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/definitions/PublishedGeneratedOutput"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array"
+        },
+        "totalBytes": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalRows": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worker": {
+          "$ref": "#/definitions/WorkerPresentationBinding"
+        }
+      },
+      "required": [
+        "directoryName",
+        "generationId",
+        "jobId",
+        "outputs",
+        "totalBytes",
+        "totalRows",
+        "worker"
+      ],
+      "type": "object"
+    },
+    "WorkerPresentationBinding": {
+      "additionalProperties": false,
+      "description": "Safe presentation correlation for one exact admitted Worker epoch.\n\nThese references can be shown to the renderer, but they are not routing authority. Native dispatch still resolves a Window-owned Host Session Handle and its private Worker Session identity.",
+      "properties": {
+        "entryReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "epochReference": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        },
+        "workerGroupId": {
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+-]{0,95}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entryReference",
+        "epochReference",
+        "workerGroupId"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "The receipt of every acknowledgement, cancellation and discard: an Open's Session attachment, or a generation's published outputs.",
+  "properties": {
+    "attachment": {
+      "$ref": "#/definitions/HostSessionAttachment"
+    },
+    "disposition": {
+      "$ref": "#/definitions/FormatAckDisposition"
+    },
+    "publishedGeneration": {
+      "$ref": "#/definitions/PublishedGenerationBinding"
+    }
+  },
+  "required": [
+    "disposition"
+  ],
+  "title": "FormatJobReceipt",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

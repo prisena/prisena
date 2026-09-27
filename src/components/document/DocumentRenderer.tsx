@@ -426,7 +426,7 @@ export function DocumentBlockBody({
 }
 
 function countTree(node: DocumentTreeNode): number {
-  return 1 + node.children.reduce((sum, child) => sum + countTree(child), 0);
+  return 1 + (node.children ?? []).reduce((sum, child) => sum + countTree(child), 0);
 }
 
 function DocumentTreeItem({ node, depth, openLink }: {
@@ -435,14 +435,15 @@ function DocumentTreeItem({ node, depth, openLink }: {
   openLink?: DocumentLinkOpener;
 }) {
   const value = node.value;
+  const children = node.children ?? [];
   return (
-    <li role="treeitem" aria-level={depth} aria-expanded={node.children.length > 0 ? true : undefined}
+    <li role="treeitem" aria-level={depth} aria-expanded={children.length > 0 ? true : undefined}
       aria-selected={false} className="document-tree__item">
       <span className="document-tree__label">{node.label}</span>
       {value && <span className="document-tree__value"><DocumentValueView value={value} openLink={openLink} /></span>}
-      {node.children.length > 0 && (
+      {children.length > 0 && (
         <ul role="group">
-          {node.children.map((child, index) => (
+          {children.map((child, index) => (
             <DocumentTreeItem key={`${index}:${child.label}`} node={child} depth={depth + 1} openLink={openLink} />
           ))}
         </ul>

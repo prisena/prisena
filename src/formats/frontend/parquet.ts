@@ -22,13 +22,14 @@ function schemaLeafPaths(view: DocumentSessionView): readonly string[] {
   const paths: string[] = [];
   const visit = (node: DocumentTreeNode, prefix: readonly string[]) => {
     const path = [...prefix, node.label];
-    if (node.children.length === 0) paths.push(path.join("."));
-    for (const child of node.children) visit(child, path);
+    const children = node.children ?? [];
+    if (children.length === 0) paths.push(path.join("."));
+    for (const child of children) visit(child, path);
   };
   for (const block of schema?.blocks ?? []) {
     if (block.type !== "tree") continue;
     // The root names the file; its children are the top-level fields.
-    for (const field of block.root.children) visit(field, []);
+    for (const field of block.root.children ?? []) visit(field, []);
   }
   return paths;
 }

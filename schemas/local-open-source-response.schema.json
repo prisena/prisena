@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "LocalSourceSelectionKind": {
+      "enum": [
+        "standaloneFile",
+        "tableRoot"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The reply of `pick_local_open_source`.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "canceled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "displayPath": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "notRecognized"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "displayPath",
+        "kind"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "displayPath": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "displayPath",
+        "kind",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "displayPath": {
+          "type": "string"
+        },
+        "formatId": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "accepted"
+          ],
+          "type": "string"
+        },
+        "metadataRelativePath": {
+          "type": "string"
+        },
+        "selection": {
+          "$ref": "#/definitions/LocalSourceSelectionKind"
+        },
+        "sourceReference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "displayName",
+        "displayPath",
+        "formatId",
+        "kind",
+        "selection",
+        "sourceReference"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "LocalOpenSourceResponse",
+  "x-prisena-direction": "output"
+}
