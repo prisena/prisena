@@ -1,50 +1,117 @@
+import { useMemo } from "react";
 import { useI18n } from "../../i18n";
-import type { FormatFilePresentationInput } from "../../formats/frontend/types";
-import { documentPageIdOfRoute, resolvedDocumentPage } from "../../formats/frontend/documentModel";
+import {
+  documentFunctionIsRequestable,
+  documentOperationClass,
+  useFormatCapabilities,
+  type FormatCapabilities,
+  type FormatFrontendModule,
+} from "../../formats/frontend";
+import {
+  documentPageIdOfRoute,
+  landingPageId,
+  resolveDocumentPage,
+} from "../../formats/frontend/documentModel";
+import type { DocumentOperationRef, FileRoute, InspectionSessionBinding } from "../../types";
+import type { DocumentBlockRenderer } from "./documentBlockRenderer";
 import { DocumentRenderer, type DocumentPageActions } from "./DocumentRenderer";
 
+const NO_RENDERERS: Readonly<Record<string, DocumentBlockRenderer>> = Object.freeze({});
+
+/** Whether a File Tab's Session can still read: live, not closing, and a File Tab. */
+export function documentSessionCanRead(session: InspectionSessionBinding): boolean {
+  return session.tab.kind === "file" && session.tab.presentation.state === "live" && !session.tab.closing;
+}
+
 /**
- * One File Route of a document Session: the page it addresses, drawn by the
- * one Document renderer from the producer's own slots. A lost Session keeps
- * its last delivered pages and offers no read.
+ * The Session producer's capabilities and frontend module: a Session always
+ * reads through the plugin that opened it, never the new-request default.
+ * The module is null when this build presents no producer for the target.
  */
-export function DocumentFileView({ session, route }: FormatFilePresentationInput) {
-  const { t } = useI18n();
-  const view = session.data.document;
-  if (!view) {
-    return (
-      <div className="empty-table document-state is-failed" role="alert">
-        <p>{t("document.unavailable")}</p>
-      </div>
-    );
+export function useDocumentProducer(session: InspectionSessionBinding): {
+  readonly capabilities: FormatCapabilities;
+  readonly module: FormatFrontendModule | null;
+} {
+  const current = useFormatCapabilities();
+  const overview = session.document.overview;
+  const producer = session.producer ?? overview.worker ?? null;
+  const capabilities = producer ? current.forProvider(producer) : current;
+  let module: FormatFrontendModule | null;
+  try {
+    module = capabilities.frontendModule(overview.targetKind);
+  } catch {
+    module = null;
   }
-  const pageId = documentPageIdOfRoute(route, view.overview);
-  const resolved = pageId === null ? null : resolvedDocumentPage(view, pageId);
-  if (!resolved) {
+  return { capabilities, module };
+}
+
+/**
+ * Whether the Session may ask its producer for one operation its document
+ * names: the Session can read, and the producer declares the Function and can
+ * take a request now. Native admission still decides every call.
+ */
+export function documentOperationReadable(
+  session: InspectionSessionBinding,
+  capabilities: FormatCapabilities,
+  module: FormatFrontendModule | null,
+  operation: DocumentOperationRef,
+): boolean {
+  return documentSessionCanRead(session) && module !== null
+    && documentFunctionIsRequestable(capabilities, module, operation.functionId);
+}
+
+/**
+ * One File Route of a Session: the page of its Inspection Document the route
+ * addresses, drawn by the one Document renderer. A page whose projection has
+ * not been read says whether reading it costs a source read; a read the
+ * producer cannot serve now says so instead of offering it; a lost Session
+ * keeps its last delivered pages and offers no read.
+ */
+export function DocumentFileView({ session, route }: {
+  session: InspectionSessionBinding;
+  route: FileRoute;
+}) {
+  const { t } = useI18n();
+  const view = session.document;
+  const overview = view.overview;
+  const pageId = documentPageIdOfRoute(route, overview, view.descriptors);
+  const resolved = pageId === null ? null : resolveDocumentPage(view, pageId);
+  const { capabilities, module } = useDocumentProducer(session);
+  const readable = documentSessionCanRead(session);
+  const load = resolved?.load ?? null;
+  const readCost = load === null ? null : documentOperationClass(capabilities, load.functionId);
+  const { actions: sessionActions } = session;
+  const actions = useMemo((): DocumentPageActions => {
+    if (!readable || pageId === null) return {};
+    const canRead = (operation: DocumentOperationRef) => module !== null
+      && documentFunctionIsRequestable(capabilities, module, operation.functionId);
+    return {
+      ...(load !== null && canRead(load) ? { readPage: () => void sessionActions.loadDocumentPage(pageId) } : {}),
+      canRead,
+      pageTable: (blockIndex, direction) => void sessionActions.loadDocumentPage(pageId, { blockIndex, direction }),
+      loadRows: (blockIndex, offset) => void sessionActions.loadDocumentRows(pageId, blockIndex, offset),
+      readPreview: (blockIndex) => void sessionActions.readPreview(pageId, { kind: "block", blockIndex }, 0),
+      openLink: (target, label) => sessionActions.openDocumentLink(pageId, target, label),
+      project: (operation) => sessionActions.projectDocument(operation),
+      rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
+    };
+  }, [capabilities, load, module, pageId, readable, sessionActions]);
+  if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">
         <p>{t("document.pageUnknown")}</p>
       </div>
     );
   }
-  const live = session.tab.presentation.state === "live" && session.tab.kind === "file";
-  const { loadDocumentPage, loadDocumentRows } = session.actions;
-  const actions: DocumentPageActions = live
-    ? {
-        ...(loadDocumentPage ? { loadPage: (blockIndex?: number) => void loadDocumentPage(resolved.declared.id, blockIndex) } : {}),
-        ...(loadDocumentRows
-          ? { loadRows: (blockIndex: number, offset: number) => void loadDocumentRows(resolved.declared.id, blockIndex, offset) }
-          : {}),
-      }
-    : {};
   return (
     <DocumentRenderer
       view={view}
-      declared={resolved.declared}
-      page={resolved.page}
-      state={resolved.state}
-      landing={resolved.declared.id === view.overview.document.pages[0]?.id}
+      page={resolved}
+      landing={pageId === landingPageId(overview)}
       actions={actions}
+      renderers={module?.blockRenderers ?? NO_RENDERERS}
+      sessionKey={session.tab.sessionId}
+      readCost={readCost}
     />
   );
 }

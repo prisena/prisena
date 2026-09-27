@@ -35,13 +35,12 @@ function registrySpecifier(entry: string): string {
 function omitUnselectedPluginImports(): Plugin {
   const registry = resolve(repositoryRoot, PLUGIN_REGISTRY);
   const entries = PLUGIN_MANIFESTS.flatMap((manifest) => {
-    if (manifest.frontend === null || manifest.frontendCapabilities === null) return [];
     const selected = selection.plugins.includes(manifest.id);
-    return [manifest.frontend, manifest.frontendCapabilities].map((item) => ({
+    return [manifest.frontend, manifest.generator].flatMap((item) => item === null ? [] : [{
       selected,
       specifier: registrySpecifier(item.entry),
       exportName: item.moduleExport,
-    }));
+    }]);
   });
   const selectedSpecifiers = new Set(entries.filter((item) => item.selected).map((item) => item.specifier));
   const omitted = new Map(entries

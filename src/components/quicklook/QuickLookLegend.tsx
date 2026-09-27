@@ -9,7 +9,7 @@ import {
   type QuickLookMetric,
   type QuickLookSpan,
 } from "./quickLookModel";
-import type { QuickLookAccount } from "../../types";
+import type { QuickLookAccount } from "./quickLookTypes";
 
 /**
  * The ramp, and the two marks that say how far it reaches (ADR-0087, Phase 8).

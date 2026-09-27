@@ -66,15 +66,14 @@ owner. Closing or refreshing the Root leaves open work intact.
 
 | Surface | Current behavior | Evidence boundary |
 | --- | --- | --- |
-| Overview and structure | Footer/schema, Row Groups, Column Chunks and physical Page inventory with bounded navigation | Open-time captured structure; navigation does not recapture the file |
-| Quick Look | Format-owned overview of retained structural measurements with typed navigation | A projection of captured evidence, not a new scan or independent lifetime |
-| Data Preview | One replaceable File-Tab-owned slot for the current structural scope | Bounded live rows; no Query Run, Plan or Latest-Run fallback |
-| Introspect | Explicit request for exact Page detail, shown inline; matching Physical entries appear beside Preview | Navigation alone performs no detail read; physical positions are not logical rows or inferred byte spans |
-| Stored payload | Typed Page child presents the already-retained bounded prefix | No additional I/O, complete-page viewer or arbitrary byte-range input |
+| Overview and structure | The Parquet Inspection Document: Overview, Schema and schema fields, Row Groups, Row Group, Column Chunk and physical Page pages, linked and listed lazily in the Outline, with bounded table windows | Open-time captured structure projected as pages; navigation does not recapture the file |
+| Quick Look | The Parquet plugin's custom block on the Overview, Row Group and Column Chunk pages: retained structural measurements with drills to the same pages | A projection of captured evidence, not a new scan or independent lifetime |
+| Data Preview | One replaceable, page-local File-Tab window in the Preview Tool, read from the current page's rows on an explicit action; per-row Row Group, Page and Page-row annotations beside the rows | Bounded live rows; positions are annotations, never logical rows; no Query Run, Plan or Latest-Run fallback |
+| Page detail | An explicit link from a Page opens its own page: header, stored-payload prefix as a hexdump, decompressed layout and value provenance, with decoded physical entries in the Physical entries Tool | Only opening it reads the source; physical positions are not logical rows or inferred byte spans; no complete-page viewer or byte-range input |
 | Query | Read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision | One unfinished Query per Session; successful execution drains the output stream. Result transport is moving to Arrow IPC (`docs/SIMPLIFICATION_PLAN.md`, phase P4) |
 | Run | Immutable producer-owned Summary, offered Plans, Results and Arrow views | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence |
 | Plans | Native artifacts with available Map/Profile/Raw and same-Run Phase Pair presentation | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison |
-| Inspection Document (development `csv`) | Outline and pages of typed blocks from the plugin's Open; deferred pages projected on navigation; `rows` windows read on an explicit action and paged | Pages are projections of the Open's retained evidence; only a rows window reads the source; the Browser Mock replays recorded Worker responses |
+| Inspection Document (every plugin) | Outline and pages of typed blocks from the plugin's Open; retained pages projected on navigation, live pages only on the link or Read that asks for them; `rows` windows read on an explicit action and paged | Retained pages are projections of the Open's evidence; only a live page or a rows window reads the source; the Browser Mock replays recorded Worker responses |
 
 A failed or canceled Query remains an attempt on its File Tab and leaves the
 previous Latest successful Run intact. Each successful execution creates its own
@@ -139,7 +138,7 @@ Parquet writer's controls and output semantics.
 | Plugin | Capabilities | Product role |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
-| `csv` | Open, Metadata Preview, Data Preview, Query | Development-only document plugin (`csv-development.json`) |
+| `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 
 New independent Open/Generate for a format uses its only compiled plugin;
 for a build that compiles several, Settings stores one whole-plugin default.
@@ -156,9 +155,10 @@ evidence remains readable. Retry starts a fresh epoch; explicit Reopen is
 required to obtain a new File Session. Other plugins remain independently
 usable.
 
-Plugins are repository-owned and statically compiled: a backend adapter plus a
-frontend module from the [same-build SDK](FORMAT_PLUGIN_SDK.md), or, for a
-document plugin such as `csv`, the generic Inspection Document presentation.
+Plugins are repository-owned and statically compiled: a backend adapter that
+publishes an Inspection Document, presented by the one generic Workbench path,
+plus an optional frontend module from the [same-build SDK](FORMAT_PLUGIN_SDK.md)
+with custom block renderers and SQL defaults.
 This is not a downloadable extension marketplace, frontend isolation boundary
 or independently versioned public SDK.
 
@@ -189,9 +189,8 @@ and Runs. See [Application Settings](APPLICATION_SETTINGS.md).
 The following are not current product capabilities or accepted guarantees:
 
 - Runtime plugin installation, hot replacement or independent plugin version
-  compatibility. Presenting Parquet pages through Inspection Documents (phase
-  P5b), generated TypeScript types (P6), Tauri Channel transport (P7) and
-  governance consolidation (P8) are planned but not implemented; see
+  compatibility. Generated TypeScript types (P6), Tauri Channel transport (P7)
+  and governance consolidation (P8) are planned but not implemented; see
   `docs/SIMPLIFICATION_PLAN.md`.
 - CSV beyond the `csv-standard-v1` subset: other encodings, a user-chosen
   dialect or schema, remote CSV, and CSV test-data generation.

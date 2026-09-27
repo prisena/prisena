@@ -1,25 +1,19 @@
 import { contractEditorPanes, detachEditorTab, focusEditorWindow, layoutForPane, mapEditorLayouts, moveEditorTab, rememberEditorFocus, returnEditorWindow, workspacePaneIds } from "./editorWindowState";
 import { defaultQueryForOverview } from "../queryDraft";
 import type {
-  FileOverview,
+  DocumentOverview,
   GenerationSnapshot,
   InspectionRoute,
-  InspectorData,
   OpenAttemptSnapshot,
   OpeningPhaseUnits,
   PaneId,
   QueryRun,
-  QuickLookRequest,
-  QuickLookState,
-  SchemaField,
-  TargetKind,
   WorkspaceSplitDirection,
-  WorkspaceSplitNode,
 } from "../types";
-import { formatFunctionId, formatIdOfTargetKind } from "../formats/frontend/catalog";
 import {
-  addressedParquetPage,
-  addressedParquetSubjectKey,
+  documentPageIdOfRoute,
+} from "../formats/frontend/documentModel";
+import {
   inspectionRouteKey,
   normalizeFileTabRoute,
   overviewFileRoute,
@@ -30,34 +24,26 @@ import {
   splitPaneNode,
 } from "./layoutTree";
 import {
-  parquetPageCollectionKey,
-  inspectionPreviewScopeKeyForRoute,
-  recordInspectionPreviewOffset,
-} from "./previewScope";
-import { mergeParquetColumnPaths } from "./parquetColumnPaths";
-import {
-  createPluginFileSlot,
-  discardPendingFileReadings,
-  pluginFileRouteIsAdmitted,
-  transitionPluginFileEvidence,
-  transitionPluginQuickLookUi,
-  readFilePageDetail,
-  readFilePreview,
-  transitionPluginPageDetail,
-  transitionPluginPreview,
-  withFilePageDetail,
-  withFilePreview,
-} from "./pluginFileSlot";
+  EMPTY_DOCUMENT_SESSION,
+  EMPTY_TAB_ROWS,
+  discardPendingDocument,
+  discardPendingPreview,
+  discardPendingRows,
+  failOutline,
+  failPage,
+  failPreview,
+  failRows,
+  finishOutline,
+  finishPage,
+  finishPreview,
+  finishRows,
+  recordDescriptor,
+  startOutline,
+  startPage,
+  startPreview,
+  startRows,
+} from "./documentState";
 import { admitRunPublication, runRouteIsOffered } from "./runPages";
-import { reduceSharedParquetPageDetail } from "./sharedParquetPageDetail";
-import {
-  createPluginSessionSlot,
-  discardPendingPluginSession,
-  navigatePluginStructure,
-  readSessionStructure,
-  transitionPluginQuickLook,
-  transitionPluginStructure,
-} from "./pluginSessionSlot";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import {
   findSessionPaneId,
@@ -67,17 +53,10 @@ import {
 } from "./workspaceSelectors";
 import {
   EMPTY_OPENING_TARGET,
-  EMPTY_QUICK_LOOK,
-  EMPTY_QUICK_LOOK_EXPANDED,
-  EMPTY_QUICK_LOOK_ROW_FILTER,
   isSessionTab,
   phaseUnitsAreMeaningful,
   tabSessionId,
   type GenerationTabState,
-  type InspectionMetadataRequest,
-  type InspectionOutlineColumnRequest,
-  type InspectionOutlinePageRequest,
-  type InspectionSessionMetadataState,
   type InspectionSessionState,
   type InspectionTabState,
   type InspectorPaneState,
@@ -86,7 +65,7 @@ import {
   type SessionOpenPlacement,
   sessionIsLive,
 } from "./workspaceState";
-import type { InspectorWorkspaceAction } from "./workspaceActions";
+import type { DocumentAction, InspectorWorkspaceAction } from "./workspaceActions";
 import {
   addWorkspaceRoot,
   failWorkspaceEntryLoad,
@@ -98,17 +77,16 @@ import {
   startWorkspaceEntryLoad,
   synchronizeNativeWorkspaceRoot,
 } from "./workspaceRootReducer";
-import { structureWindowRows } from "./inspectionPaging";
 import { generationIsActive } from "../generator/generationModel";
 
 const INITIAL_PANE_ID = "pane-1";
-const OUTLINE_PAGE_WINDOW_LIMIT = 4;
 
 export type { InspectorWorkspaceAction } from "./workspaceActions";
 
 export function createInspectorWorkspaceState(
-  initialData?: InspectorData,
-  /** A retained Run shape the seeded Session's producer admits, if not `initialData.query`. */
+  /** A Session to seed, as the Browser Mock publishes its recorded Open. */
+  initialOverview?: DocumentOverview | null,
+  /** A retained Run the seeded Session's producer admits. */
   initialRun?: QueryRun,
 ): InspectorWorkspaceState {
   const empty: InspectorWorkspaceState = {
@@ -135,38 +113,24 @@ export function createInspectorWorkspaceState(
     nextSplitOrdinal: 1,
     nextTabOrdinal: 1,
   };
-  // A snapshot with no overview has no Session to seed.
-  if (!initialData?.overview) return empty;
+  if (!initialOverview) return empty;
 
-  const seededRun = initialRun ?? initialData.query;
   const opened = openSession(empty, {
     type: "session/opened",
     placement: "current",
     session: {
-      overview: initialData.overview,
-      openedAt: initialData.overview.modifiedAt,
-      queryDraft: seededRun?.sql
-        ?? defaultQueryForOverview(initialData.overview),
-      metadata: {
-        ...emptyMetadata(),
-        parquetSubjectKey: "session",
-        rowGroups: initialData.rowGroups,
-        rowGroupOffset: initialData.rowGroupOffset,
-        rowGroupLimit: initialData.rowGroupLimit,
-        rowGroupTotal: initialData.rowGroupTotal,
-        columnPaths: initialData.columnPaths,
-        columnChunks: initialData.columnChunks,
-        pages: initialData.pages ?? {},
-      },
+      overview: initialOverview,
+      openedAt: initialOverview.modifiedAt,
+      queryDraft: initialRun?.sql ?? defaultQueryForOverview(initialOverview),
     },
   });
-  if (!seededRun) return opened;
+  if (!initialRun) return opened;
   // A seeded Run obeys the same admission as a published one: a refused Run
   // becomes neither the Latest Run nor a Run Tab.
-  const sessionId = initialData.overview.sessionId;
-  if (!runPublicationAdmitted(opened, sessionId, seededRun)) return opened;
-  const withLatest = updateSession(opened, sessionId, (session) => ({ ...session, latestRun: seededRun }));
-  return createRunTab(withLatest, sessionId, seededRun, false);
+  const sessionId = initialOverview.sessionId;
+  if (!runPublicationAdmitted(opened, sessionId, initialRun)) return opened;
+  const withLatest = updateSession(opened, sessionId, (session) => ({ ...session, latestRun: initialRun }));
+  return createRunTab(withLatest, sessionId, initialRun, false);
 }
 
 export function inspectorWorkspaceReducer(
@@ -180,81 +144,22 @@ function reduceInspectorWorkspace(
   state: InspectorWorkspaceState,
   action: InspectorWorkspaceAction,
 ): InspectorWorkspaceState {
-  if (
-    action.type === "quick-look/expand"
-    || action.type === "quick-look/hover"
-    || action.type === "quick-look/row-filter"
-  ) {
-    const tab = state.tabs[action.tabId];
-    if (tab?.kind === "file") {
-      const next = transitionPluginQuickLookUi(tab, action);
-      if (next !== null) return next === tab ? state
-        : updateTab(state, action.tabId, () => next);
-    }
-  }
-  if (
-    action.type === "quick-look/started"
-    || action.type === "quick-look/loaded"
-    || action.type === "quick-look/failed"
-  ) {
-    const session = state.sessions[action.sessionId];
-    if (session) {
-      const next = transitionPluginQuickLook(session, action);
-      if (next !== null) return next === session ? state
-        : updateSession(state, action.sessionId, () => next);
-    }
-  }
-  if (
-    "sessionId" in action
-    && typeof action.sessionId === "string"
-    && action.type.startsWith("metadata/")
-  ) {
-    const session = state.sessions[action.sessionId];
-    if (session) {
-      const route = "route" in action && action.route && typeof action.route === "object"
-        ? action.route as InspectionRoute : null;
-      const routeIsOpen = route !== null && Object.values(state.tabs).some(
-        (tab) => isSessionTab(tab) && tab.sessionId === action.sessionId
-          && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
-      );
-      const outcome = transitionPluginStructure(session, action, {
-        closing: !sessionIsLive(session),
-        running: state.runningSessionIds.includes(action.sessionId),
-        previewBusy: Object.values(state.tabs).some(
-          (tab) => tab.kind === "file" && tab.sessionId === action.sessionId
-            && readFilePreview(tab)?.loading === true,
-        ),
-        routeIsOpen,
-      });
-      if (outcome !== null) {
-        const next = outcome.error === "clear"
-          ? { ...outcome.session, error: null, errorCategory: null }
-          : outcome.error
-            ? { ...outcome.session, error: outcome.error.message, errorCategory: "metadata" as const }
-            : outcome.session;
-        return next === session ? state : updateSession(state, action.sessionId, () => next);
-      }
-    }
-  }
-  if (
-    action.type === "preview/started"
-    || action.type === "preview/loaded"
-    || action.type === "preview/failed"
-    || action.type === "preview/dismissed"
-  ) {
-    const plugin = reducePluginPreview(state, action);
-    if (plugin !== null) return plugin;
-  }
-  // Plugin-owned File-Tab evidence (an Inspection Document `rows` window):
-  // only the Session's own File Tab, through its producer's File slot.
-  if (action.type.startsWith("file-evidence/") && "tabId" in action && "sessionId" in action) {
-    const tab = state.tabs[action.tabId];
-    const session = state.sessions[action.sessionId];
-    if (tab?.kind !== "file" || tab.sessionId !== action.sessionId || !session) return state;
-    const next = transitionPluginFileEvidence(tab, action, !sessionIsLive(session));
-    return next === null || next === tab ? state : updateTab(state, tab.id, () => next);
-  }
   switch (action.type) {
+    case "document/page-started":
+    case "document/page-loaded":
+    case "document/page-failed":
+    case "document/descriptor-recorded":
+    case "document/outline-started":
+    case "document/outline-loaded":
+    case "document/outline-failed":
+    case "document/rows-started":
+    case "document/rows-loaded":
+    case "document/rows-failed":
+    case "document/preview-started":
+    case "document/preview-loaded":
+    case "document/preview-failed":
+    case "document/preview-dismissed":
+      return reduceDocument(state, action);
     case "editor-window/detach":
       return detachEditorTab(state, action.tabId, action.windowId);
     case "editor-window/return":
@@ -428,133 +333,6 @@ function reduceInspectorWorkspace(
         ...session,
         queryDraft: action.sql,
       }));
-    // One Quick Look Account, under exactly the key the request minted
-    // (ADR-0087). Every case writes one entry of the map and copies the rest:
-    // a picture is a projection of one subject, and a completion that replaced
-    // the map would erase the accounts a reader already walked past.
-    case "quick-look/started":
-      return updateSession(state, action.sessionId, (session) => {
-        if (
-          session.overview.sourceRevision !== action.targetRevision
-          || session.closeRequest !== null
-        ) return session;
-        return {
-          ...session,
-          quickLook: {
-            ...quickLookWithinCap(session.quickLook, action.key),
-            [action.key]: {
-              requestId: action.requestId,
-              request: action.request,
-              data: null,
-              loading: true,
-              error: null,
-            },
-          },
-        };
-      });
-    case "quick-look/loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        const pending = session.quickLook[action.key];
-        if (
-          session.overview.sourceRevision !== action.targetRevision
-          || session.closeRequest !== null
-          || pending?.requestId !== action.requestId
-          || !pending.loading
-        ) return session;
-        return {
-          ...session,
-          quickLook: {
-            ...session.quickLook,
-            [action.key]: {
-              ...pending,
-              data: action.account,
-              loading: false,
-              error: null,
-            },
-          },
-        };
-      });
-    case "quick-look/failed":
-      return updateSession(state, action.sessionId, (session) => {
-        const pending = session.quickLook[action.key];
-        if (
-          session.overview.sourceRevision !== action.targetRevision
-          || session.closeRequest !== null
-          || pending?.requestId !== action.requestId
-          || !pending.loading
-        ) return session;
-        return {
-          ...session,
-          quickLook: {
-            ...session.quickLook,
-            [action.key]: {
-              ...pending,
-              data: null,
-              loading: false,
-              error: action.error,
-            },
-          },
-        };
-      });
-    // The two Tab-owned readings. Both refuse a no-op rather than rebuild the
-    // Tab: a pointer crossing one picture fires dozens of hovers, and a state
-    // object per move would rerender the whole Workbench for nothing.
-    case "quick-look/expand": {
-      const expandingTab = state.tabs[action.tabId];
-      if (
-        !expandingTab
-        || !isSessionTab(expandingTab)
-        || expandingTab.quickLookExpanded.includes(action.key)
-      ) {
-        return state;
-      }
-      return {
-        ...state,
-        tabs: {
-          ...state.tabs,
-          [action.tabId]: {
-            ...expandingTab,
-            quickLookExpanded: [...expandingTab.quickLookExpanded, action.key],
-          },
-        },
-      };
-    }
-    case "quick-look/hover": {
-      const hoveringTab = state.tabs[action.tabId];
-      if (
-        !hoveringTab
-        || !isSessionTab(hoveringTab)
-        || hoveringTab.quickLookHover === action.key
-      ) return state;
-      return {
-        ...state,
-        tabs: {
-          ...state.tabs,
-          [action.tabId]: { ...hoveringTab, quickLookHover: action.key },
-        },
-      };
-    }
-    // Which rows of one subject the reader is looking for (Phase 13, V4). The
-    // Tab holds the text and nothing else: the filtered subject it names is
-    // asked for by the host, so an account is still written once per key and
-    // this is still a reading posture.
-    case "quick-look/row-filter": {
-      const filteringTab = state.tabs[action.tabId];
-      if (!filteringTab || !isSessionTab(filteringTab)) return state;
-      const filters = quickLookRowFilters(
-        filteringTab.quickLookRowFilter,
-        action.key,
-        action.text,
-      );
-      if (filters === filteringTab.quickLookRowFilter) return state;
-      return {
-        ...state,
-        tabs: {
-          ...state.tabs,
-          [action.tabId]: { ...filteringTab, quickLookRowFilter: filters },
-        },
-      };
-    }
     case "session/set-scroll":
       return updateSession(state, action.sessionId, (session) => ({
         ...session,
@@ -566,479 +344,6 @@ function reduceInspectorWorkspace(
           },
         },
       }));
-    case "metadata/row-groups-started":
-      return startMetadataRequest(state, action.sessionId, {
-        kind: "rowGroups",
-        requestId: action.requestId,
-        subjectKey: action.subjectKey,
-        offset: action.offset,
-        limit: action.limit,
-      });
-    case "metadata/row-groups-loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        if (!metadataRequestMatches(session.pendingMetadata, {
-          kind: "rowGroups",
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          offset: action.page.offset,
-          limit: action.page.limit,
-        })) return session;
-        const sameSubject = session.metadata.parquetSubjectKey === action.subjectKey;
-        return {
-          ...session,
-          pendingMetadata: null,
-          pendingOutlineColumn: sameSubject
-            ? session.pendingOutlineColumn
-            : null,
-          pendingOutlinePage: null,
-          error: null,
-          errorCategory: null,
-          metadata: {
-            ...session.metadata,
-            parquetSubjectKey: action.subjectKey,
-            rowGroups: action.page.items,
-            rowGroupOffset: action.page.offset,
-            rowGroupLimit: action.page.limit,
-            rowGroupTotal: action.page.total,
-            columnPaths: sameSubject ? session.metadata.columnPaths : {},
-            columnChunks: {},
-            pages: {},
-            outlinePages: {},
-          },
-        };
-      });
-    case "metadata/row-groups-failed":
-      return updateSession(state, action.sessionId, (session) => (
-        metadataRequestMatches(session.pendingMetadata, {
-          kind: "rowGroups",
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          offset: action.offset,
-          limit: action.limit,
-        })
-          ? {
-              ...session,
-              pendingMetadata: null,
-              error: action.error,
-              errorCategory: "metadata",
-            }
-          : session
-      ));
-    case "metadata/column-chunks-started":
-      if (
-        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
-          !== action.subjectKey
-      ) return state;
-      return startMetadataRequest(state, action.sessionId, {
-        kind: "columnChunks",
-        requestId: action.requestId,
-        subjectKey: action.subjectKey,
-        rowGroup: action.rowGroup,
-        offset: action.offset,
-        limit: action.limit,
-      });
-    case "metadata/column-chunks-loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        if (!metadataRequestMatches(session.pendingMetadata, {
-          kind: "columnChunks",
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          rowGroup: action.rowGroup,
-          offset: action.page.offset,
-          limit: action.page.limit,
-        })) return session;
-        return {
-          ...session,
-          pendingMetadata: null,
-          error: null,
-          errorCategory: null,
-          metadata: {
-            ...session.metadata,
-            columnPaths: mergeParquetColumnPaths(
-              session.metadata.columnPaths,
-              action.page,
-            ),
-            columnChunks: { [action.rowGroup]: action.page },
-            pages: {},
-          },
-        };
-      });
-    case "metadata/column-chunks-failed":
-      return updateSession(state, action.sessionId, (session) => (
-        metadataRequestMatches(session.pendingMetadata, {
-          kind: "columnChunks",
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          rowGroup: action.rowGroup,
-          offset: action.offset,
-          limit: action.limit,
-        })
-          ? {
-              ...session,
-              pendingMetadata: null,
-              error: action.error,
-              errorCategory: "metadata",
-            }
-          : session
-      ));
-    case "metadata/outline-column-chunks-started":
-      if (
-        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
-          !== action.subjectKey
-      ) return state;
-      return startOutlineColumnRequest(state, action.sessionId, {
-        requestId: action.requestId,
-        subjectKey: action.subjectKey,
-        rowGroup: action.rowGroup,
-        offset: action.offset,
-        limit: action.limit,
-      });
-    case "metadata/outline-column-chunks-loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        if (
-          session.metadata.parquetSubjectKey !== action.subjectKey
-          || !outlineColumnRequestMatches(session.pendingOutlineColumn, {
-            requestId: action.requestId,
-            subjectKey: action.subjectKey,
-            rowGroup: action.rowGroup,
-            offset: action.page.offset,
-            limit: action.page.limit,
-          })
-        ) return session;
-        return {
-          ...session,
-          pendingOutlineColumn: null,
-          error: null,
-          errorCategory: null,
-          metadata: {
-            ...session.metadata,
-            columnPaths: mergeParquetColumnPaths(
-              session.metadata.columnPaths,
-              action.page,
-            ),
-          },
-        };
-      });
-    case "metadata/outline-column-chunks-failed":
-      return updateSession(state, action.sessionId, (session) => (
-        session.metadata.parquetSubjectKey === action.subjectKey
-        && outlineColumnRequestMatches(session.pendingOutlineColumn, {
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          rowGroup: action.rowGroup,
-          offset: action.offset,
-          limit: action.limit,
-        })
-          ? {
-              ...session,
-              pendingOutlineColumn: null,
-              error: action.error,
-              errorCategory: "metadata",
-            }
-          : session
-      ));
-    case "metadata/pages-started":
-      if (
-        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
-          !== addressedParquetSubjectKey(action.route)
-      ) return state;
-      return startMetadataRequest(state, action.sessionId, {
-        kind: "pages",
-        requestId: action.requestId,
-        route: action.route,
-        rowGroup: action.rowGroup,
-        column: action.column,
-        offset: action.offset,
-        limit: action.limit,
-      });
-    case "metadata/pages-loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        const request = session.pendingMetadata;
-        if (!metadataRequestMatches(request, {
-          kind: "pages",
-          requestId: action.requestId,
-          route: action.route,
-          rowGroup: action.page.rowGroup,
-          column: action.page.column,
-          offset: action.page.offset,
-          limit: action.page.limit,
-        })) return session;
-        const route = request.route;
-        const routeIsOpen = Object.values(state.tabs).some(
-          (tab) => isSessionTab(tab)
-            && tab.sessionId === action.sessionId
-            && inspectionRouteKey(tab.route) === inspectionRouteKey(route),
-        );
-        const routeFilePage = addressedParquetPage(route);
-        const isCurrentColumn = routeFilePage !== null
-          && (
-            routeFilePage.page === "column-chunk"
-            || isPhysicalPageRoute(routeFilePage)
-          )
-          && routeFilePage.rowGroup === action.page.rowGroup
-          && routeFilePage.column === action.page.column;
-        let containsCurrentPage = true;
-        if (isPhysicalPageRoute(routeFilePage)) {
-          const currentPage = routeFilePage.parquetPage;
-          containsCurrentPage = action.page.items.some(
-            (page) => page.ordinal === currentPage,
-          );
-        }
-        const retainWindow = routeIsOpen
-          && isCurrentColumn
-          && containsCurrentPage;
-        return {
-          ...session,
-          pendingMetadata: null,
-          error: null,
-          errorCategory: null,
-          metadata: retainWindow
-            ? {
-                ...session.metadata,
-                pages: {
-                  [parquetPageCollectionKey(
-                    action.page.rowGroup,
-                    action.page.column,
-                  )]: action.page,
-                },
-              }
-            : session.metadata,
-        };
-      });
-    case "metadata/pages-failed":
-      return updateSession(state, action.sessionId, (session) => {
-        const request = session.pendingMetadata;
-        if (!metadataRequestMatches(request, {
-          kind: "pages",
-          requestId: action.requestId,
-          route: action.route,
-          rowGroup: action.rowGroup,
-          column: action.column,
-          offset: action.offset,
-          limit: action.limit,
-        })) return session;
-        const routeIsOpen = Object.values(state.tabs).some(
-          (tab) => isSessionTab(tab)
-            && tab.sessionId === action.sessionId
-            && inspectionRouteKey(tab.route) === inspectionRouteKey(request.route),
-        );
-        return {
-          ...session,
-          pendingMetadata: null,
-          error: routeIsOpen && pageRequestMatchesRoute(
-            request,
-            request.route,
-          )
-            ? action.error
-            : session.error,
-          errorCategory: routeIsOpen && pageRequestMatchesRoute(
-            request,
-            request.route,
-          )
-            ? "metadata"
-            : session.errorCategory,
-        };
-      });
-    case "metadata/outline-pages-started":
-      if (
-        state.sessions[action.sessionId]?.metadata.parquetSubjectKey
-          !== action.subjectKey
-      ) return state;
-      return startOutlinePageRequest(state, action.sessionId, {
-        requestId: action.requestId,
-        subjectKey: action.subjectKey,
-        rowGroup: action.rowGroup,
-        column: action.column,
-        offset: action.offset,
-        limit: action.limit,
-      });
-    case "metadata/outline-pages-loaded":
-      return updateSession(state, action.sessionId, (session) => {
-        if (
-          session.metadata.parquetSubjectKey !== action.subjectKey
-          || !outlinePageRequestMatches(session.pendingOutlinePage, {
-            requestId: action.requestId,
-            subjectKey: action.subjectKey,
-            rowGroup: action.page.rowGroup,
-            column: action.page.column,
-            offset: action.page.offset,
-            limit: action.page.limit,
-          })
-        ) return session;
-        const key = parquetPageCollectionKey(
-          action.page.rowGroup,
-          action.page.column,
-        );
-        return {
-          ...session,
-          pendingOutlinePage: null,
-          error: null,
-          errorCategory: null,
-          metadata: {
-            ...session.metadata,
-            outlinePages: retainOutlinePageWindow(
-              session.metadata.outlinePages,
-              key,
-              action.page,
-            ),
-          },
-        };
-      });
-    case "metadata/outline-pages-failed":
-      return updateSession(state, action.sessionId, (session) => (
-        session.metadata.parquetSubjectKey === action.subjectKey
-        && outlinePageRequestMatches(session.pendingOutlinePage, {
-          requestId: action.requestId,
-          subjectKey: action.subjectKey,
-          rowGroup: action.rowGroup,
-          column: action.column,
-          offset: action.offset,
-          limit: action.limit,
-        })
-          ? {
-              ...session,
-              pendingOutlinePage: null,
-              error: action.error,
-              errorCategory: "metadata",
-            }
-          : session
-      ));
-    case "preview/started": {
-      const previewTab = fileTabRecord(state, action.tabId);
-      if (
-        !previewTab
-        || previewTab.sessionId !== action.sessionId
-        || state.runningSessionIds.includes(action.sessionId)
-        || state.sessions[action.sessionId]?.pendingMetadata !== null
-        || state.sessions[action.sessionId]?.closeRequest !== null
-        || inspectionPreviewScopeKeyForRoute(previewTab.route) !== action.scopeKey
-        || previewRequestHasTarget(previewTab.preview, action)
-      ) return state;
-      return updateTab(
-        updateSession(state, action.sessionId, (session) => ({
-          ...session,
-          error: null,
-          errorCategory: null,
-        })),
-        action.tabId,
-        (tab) => tab.kind === "file" ? ({
-          ...tab,
-          preview: {
-            requestId: action.requestId,
-            scope: action.scope,
-            scopeKey: action.scopeKey,
-            navigationOffsets: previewTab.preview?.scopeKey === action.scopeKey
-              ? previewTab.preview.navigationOffsets ?? [] : [],
-            offset: action.offset,
-            limit: action.limit,
-            data: null,
-            loading: true,
-            error: null,
-          },
-        }) : tab,
-      );
-    }
-    case "preview/loaded": {
-      const previewTab = fileTabRecord(state, action.tabId);
-      if (
-        !previewTab
-        || previewTab.sessionId !== action.sessionId
-        || !previewRequestMatches(previewTab.preview, action)
-      ) return state;
-      return updateTab(
-        updateSession(state, action.sessionId, (session) => ({
-          ...session,
-        })),
-        action.tabId,
-        (tab) => tab.kind === "file" ? ({
-          ...tab,
-          preview: {
-            requestId: action.requestId,
-            scope: action.scope,
-            scopeKey: action.scopeKey,
-            offset: action.offset,
-            limit: action.limit,
-            data: action.data,
-            loading: false,
-            error: null,
-            navigationOffsets: action.data.kind === "rows"
-              ? recordInspectionPreviewOffset(previewTab.preview?.navigationOffsets ?? [], action.data.offset)
-              : previewTab.preview?.navigationOffsets ?? [],
-          },
-        }) : tab,
-      );
-    }
-    case "preview/failed": {
-      const previewTab = fileTabRecord(state, action.tabId);
-      if (
-        !previewTab
-        || previewTab.sessionId !== action.sessionId
-        || !previewRequestMatches(previewTab.preview, action)
-      ) return state;
-      return updateTab(
-        updateSession(state, action.sessionId, (session) => ({
-          ...session,
-        })),
-        action.tabId,
-        (tab) => tab.kind === "file" ? ({
-          ...tab,
-          preview: {
-            requestId: action.requestId,
-            scope: action.scope,
-            scopeKey: action.scopeKey,
-            offset: action.offset,
-            limit: action.limit,
-            data: null,
-            loading: false,
-            error: action.error,
-            navigationOffsets: previewTab.preview?.navigationOffsets ?? [],
-          },
-        }) : tab,
-      );
-    }
-    case "preview/dismissed":
-      if (
-        tabSessionId(state.tabs[action.tabId]) !== action.sessionId
-        || state.tabs[action.tabId].kind !== "file"
-      ) return state;
-      return updateTab(
-        state,
-        action.tabId,
-        (tab) => ({ ...tab, preview: null }),
-      );
-    // Plugin-owned Inspection Document events reach only a producer whose
-    // slot declares their transition (routed above); anything else ignores them.
-    case "metadata/document-page-started":
-    case "metadata/document-page-loaded":
-    case "metadata/document-page-failed":
-    case "file-evidence/document-rows-started":
-    case "file-evidence/document-rows-loaded":
-    case "file-evidence/document-rows-failed":
-      return state;
-    case "page-detail/dismissed":
-    case "page-detail/started":
-    case "page-detail/loaded":
-    case "page-detail/failed": {
-      const tab = state.tabs[action.tabId];
-      if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return state;
-      const session = state.sessions[action.sessionId];
-      const closing = !session || session.closeRequest !== null;
-      const pluginTab = transitionPluginPageDetail(tab, action, closing);
-      if (pluginTab !== null) {
-        return pluginTab === tab ? state
-          : updateTab(state, action.tabId, () => pluginTab);
-      }
-      const previous = readFilePageDetail(tab);
-      const next = reduceSharedParquetPageDetail(
-        previous,
-        tab.route,
-        action,
-        closing,
-      );
-      if (next === previous) return state;
-      return updateTab(state, action.tabId, (current) => current.kind === "file"
-        ? withFilePageDetail(current, next) : current);
-    }
     case "run/started": {
       if (
         tabSessionId(state.tabs[action.tabId]) !== action.sessionId
@@ -1111,7 +416,7 @@ function reduceInspectorWorkspace(
           errorCategory: "query",
         }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...withFilePreview(withFilePageDetail(tab, null), null), route: { root: "query" } }
+        ? { ...tab, preview: null, route: { root: "query" } }
         : tab), action.tabId);
     case "run/canceled":
       if (!queryAttemptMatches(state, action.sessionId, action.tabId, action.attemptId)) return state;
@@ -1120,7 +425,7 @@ function reduceInspectorWorkspace(
         action.sessionId,
         (session) => ({ ...session, error: "Query canceled.", errorCategory: "query" }),
       ), action.tabId, (tab) => tab.kind === "file"
-        ? { ...withFilePreview(withFilePageDetail(tab, null), null), route: { root: "query" } }
+        ? { ...tab, preview: null, route: { root: "query" } }
         : tab), action.tabId);
     case "tab/move":
       if (tabSessionClosing(state, action.tabId)) return state;
@@ -1171,6 +476,84 @@ function reduceInspectorWorkspace(
         ...state,
         ...mapEditorLayouts(state, (layout) => setSplitRatio(layout, action.splitId, action.ratio)),
       };
+  }
+}
+
+/** The ids of the pages this Session's Tabs are showing, which a bound keeps. */
+function openPageIds(state: InspectorWorkspaceState, session: InspectionSessionState): Set<string> {
+  const ids = new Set<string>();
+  for (const tab of Object.values(state.tabs)) {
+    if (tab.kind !== "file" || tab.sessionId !== session.id || tab.route.root !== "file") continue;
+    const pageId = documentPageIdOfRoute(tab.route.file, session.overview, session.document.descriptors);
+    if (pageId !== null) ids.add(pageId);
+  }
+  return ids;
+}
+
+/**
+ * The Inspection Document's reads (ADR-0155 decision 5). Session evidence is
+ * admitted only for a live Session; a File-Tab window only for one of the
+ * Session's own File Tabs; every completion only for its own request.
+ */
+function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction): InspectorWorkspaceState {
+  const session = state.sessions[action.sessionId];
+  if (!session) return state;
+  const live = sessionIsLive(session);
+  const writeDocument = (document: InspectionSessionState["document"]) => (
+    document === session.document ? state : updateSession(state, session.id, (current) => ({ ...current, document }))
+  );
+  switch (action.type) {
+    case "document/page-started":
+      return live ? writeDocument(startPage(session.document, action.pageId, action.requestId)) : state;
+    case "document/page-loaded":
+      return writeDocument(finishPage(session.document, action.pageId, action.requestId, action.page));
+    case "document/page-failed":
+      return writeDocument(failPage(session.document, action.pageId, action.requestId, action.error));
+    case "document/descriptor-recorded":
+      return live
+        ? writeDocument(recordDescriptor(session.document, action.descriptor, openPageIds(state, session)))
+        : state;
+    case "document/outline-started":
+      return live ? writeDocument(startOutline(session.document, action.nodeId, action.requestId)) : state;
+    case "document/outline-loaded":
+      return writeDocument(finishOutline(session.document, action.nodeId, action.requestId, action.listing));
+    case "document/outline-failed":
+      return writeDocument(failOutline(session.document, action.nodeId, action.requestId, action.error));
+    default:
+      break;
+  }
+  const tab = state.tabs[action.tabId];
+  if (tab?.kind !== "file" || tab.sessionId !== session.id) return state;
+  const writeTab = (next: typeof tab) => (next === tab ? state : updateTab(state, tab.id, () => next));
+  switch (action.type) {
+    case "document/rows-started":
+      return live
+        ? writeTab({ ...tab, rows: startRows(tab.rows, action.key, action.requestId, action.offset, action.limit) })
+        : state;
+    case "document/rows-loaded": {
+      const rows = finishRows(tab.rows, action.key, action.requestId, action.data);
+      return rows === tab.rows ? state : writeTab({ ...tab, rows });
+    }
+    case "document/rows-failed": {
+      const rows = failRows(tab.rows, action.key, action.requestId, action.error);
+      return rows === tab.rows ? state : writeTab({ ...tab, rows });
+    }
+    case "document/preview-started": {
+      if (!live) return state;
+      const preview = startPreview(tab.preview, action.pageId, action.title, action.operation,
+        action.requestId, action.offset, action.limit);
+      return preview === tab.preview ? state : writeTab({ ...tab, preview });
+    }
+    case "document/preview-loaded": {
+      const preview = finishPreview(tab.preview, action.requestId, action.data);
+      return preview === tab.preview ? state : writeTab({ ...tab, preview });
+    }
+    case "document/preview-failed": {
+      const preview = failPreview(tab.preview, action.requestId, action.error);
+      return preview === tab.preview ? state : writeTab({ ...tab, preview });
+    }
+    case "document/preview-dismissed":
+      return tab.preview === null ? state : writeTab({ ...tab, preview: null });
   }
 }
 
@@ -1230,27 +613,15 @@ function openSession(
   const candidateRoute = action.session.route
     ?? copiedFileTab?.route
     ?? landingRoute;
-  const admittedRoute = candidateRoute.root === "file"
-    && candidateRoute.file.page.page === "plugin"
-    && !pluginFileRouteIsAdmitted(action.session.overview, candidateRoute.file.page)
-      ? landingRoute
-      : candidateRoute;
-  const metadata = cloneMetadata(action.session.metadata ?? emptyMetadata());
-  if (metadata.parquetSubjectKey === null) metadata.parquetSubjectKey = "session";
   const session: InspectionSessionState = {
     id: sessionId,
     overview: cloneOverview(action.session.overview),
-    pluginSessionState: createPluginSessionSlot(action.session.overview),
-    metadata,
+    document: EMPTY_DOCUMENT_SESSION,
     queryDraft: action.session.queryDraft
       ?? copied?.queryDraft
       ?? latestRun?.sql
       ?? defaultQueryForOverview(action.session.overview),
     latestRun,
-    quickLook: EMPTY_QUICK_LOOK,
-    pendingMetadata: null,
-    pendingOutlineColumn: null,
-    pendingOutlinePage: null,
     closeRequest: null,
     error: null,
     errorCategory: null,
@@ -1264,17 +635,11 @@ function openSession(
   const page: InspectionTabState = {
     id: sessionId,
     sessionId,
-    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
-    quickLookHover: null,
-    quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "file",
-    pluginFileState: createPluginFileSlot(action.session.overview),
-    route: normalizeFileTabRoute(
-      admittedRoute,
-      action.session.overview,
-    ),
+    // Route intent carries over only where it names a page this Session knows.
+    route: normalizeFileTabRoute(candidateRoute, action.session.overview),
+    rows: EMPTY_TAB_ROWS,
     preview: null,
-    pageDetail: null,
   };
   const withSession: InspectorWorkspaceState = {
     ...finishOpenRequest(state, action.openRequestId),
@@ -1338,22 +703,8 @@ function advanceOpeningTab(
 }
 
 /**
- * Whether a target's local metadata capture counts Row Groups: its format's
- * plugins declare a `row-groups` Function (the Parquet page structure).
- */
-function captureCountsRowGroups(targetKind: TargetKind): boolean {
-  const formatId = formatIdOfTargetKind(targetKind);
-  return formatId !== undefined && formatFunctionId(formatId, "row-groups") !== null;
-}
-
-/**
  * ADR-0116's "hold the last count that meant something", applied where the
  * count arrives rather than where it is drawn.
- *
- * `rowGroups` is recorded with the count because only a local capture of a
- * format with Row Groups counts them in its metadata phase, and the band names
- * them; a held reading that forgot which one it was would relabel itself when
- * the next phase arrived.
  */
 function holdPhaseUnits(
   tab: OpeningTabState,
@@ -1366,16 +717,11 @@ function holdPhaseUnits(
   const held: OpeningPhaseUnits = {
     completedUnits: progress.completedUnits,
     totalUnits: progress.totalUnits ?? null,
-    rowGroups: !tab.target.remote
-      && tab.target.targetKind !== null
-      && captureCountsRowGroups(tab.target.targetKind)
-      && progress.phase === "capturingMetadata",
   };
   const previous = tab.heldPhaseUnits;
   return previous
     && previous.completedUnits === held.completedUnits
     && previous.totalUnits === held.totalUnits
-    && previous.rowGroups === held.rowGroups
     ? previous
     : held;
 }
@@ -1504,9 +850,6 @@ function navigateWorkspaceTab(
   if (!sourceTab || !isSessionTab(sourceTab)) return state;
   const session = state.sessions[sourceTab.sessionId];
   if (!session || session.closeRequest) return state;
-  if (requestedRoute.root === "file"
-    && requestedRoute.file.page.page === "plugin"
-    && !pluginFileRouteIsAdmitted(session.overview, requestedRoute.file.page)) return state;
 
   if (requestedRoute.root === "run") {
     if (sourceTab.kind === "run") {
@@ -1524,31 +867,17 @@ function navigateWorkspaceTab(
     ? sourceTab
     : fileTabForSession(state, sourceTab.sessionId);
   if (!fileTab) return state;
-  const route = normalizeFileTabRoute(requestedRoute, session.overview);
-  const previousScope = inspectionPreviewScopeKeyForRoute(fileTab.route);
-  const nextScope = inspectionPreviewScopeKeyForRoute(route);
-  const currentDetail = readFilePageDetail(fileTab);
-  const retainedDetail = pageDetailRoutesMatch(fileTab.route, route)
-    && (currentDetail?.loading !== true
-      || inspectionRouteKey(fileTab.route) === inspectionRouteKey(route))
-    ? currentDetail : null;
-  const withNavigatedTab = updateAndActivateTab(state, fileTab.id, {
-    ...withFilePreview(
-      withFilePageDetail(fileTab, retainedDetail),
-      previousScope === nextScope ? readFilePreview(fileTab) : null,
-    ),
+  const route = normalizeFileTabRoute(requestedRoute, session.overview, session.document.descriptors);
+  // The Preview Tool's window is page-local: another page clears it.
+  const previewPage = fileTab.preview?.pageId ?? null;
+  const nextPage = route.root === "file"
+    ? documentPageIdOfRoute(route.file, session.overview, session.document.descriptors)
+    : null;
+  return updateAndActivateTab(state, fileTab.id, {
+    ...fileTab,
+    preview: previewPage !== null && previewPage === nextPage ? fileTab.preview : null,
     route,
   });
-  const structure = readSessionStructure(session);
-  const cancelRoutePages = structure.pendingMetadata?.kind === "pages"
-    && inspectionRouteKey(structure.pendingMetadata.route) !== inspectionRouteKey(route);
-  if (!cancelRoutePages) return withNavigatedTab;
-  return updateSession(withNavigatedTab, session.id, (current) => ({
-    ...navigatePluginStructure(current, route),
-    pendingMetadata: current.pendingMetadata?.kind === "pages"
-      ? null
-      : current.pendingMetadata,
-  }));
 }
 
 /** The Session's frozen producer, never the new-request default, decides a Run's admission. */
@@ -1585,15 +914,10 @@ function createRunTab(
   const tab: InspectionTabState = {
     id: tabId,
     sessionId,
-    quickLookExpanded: EMPTY_QUICK_LOOK_EXPANDED,
-    quickLookHover: null,
-    quickLookRowFilter: EMPTY_QUICK_LOOK_ROW_FILTER,
     kind: "run",
     route: { root: "run", page: "summary" },
     run,
     producer,
-    preview: null,
-    pageDetail: null,
   };
   const previousActivePaneId = state.activePaneId;
   const previousActiveTabId = state.panes[paneId]?.activeTabId ?? null;
@@ -1946,72 +1270,6 @@ function contractEmptyPanes(
 }
 
 /**
- * How many narrowed target accounts one Session keeps (Phase 13, V4).
- *
- * A filter is typed, so a reader who is looking for something mints subjects
- * the way they mint keystrokes; the unfiltered subjects a Route asked for are
- * finite and are what every page draws, so only the narrowed ones are capped.
- * Eight is enough to hold the filters of a reading session — each of them both
- * states of detail — and few enough that a Session's map cannot grow with the
- * reader's typing.
- */
-export const QUICK_LOOK_FILTERED_ACCOUNT_CAP = 8;
-
-/**
- * The accounts a Session keeps when one more arrives under `arriving`.
- *
- * Narrowed target accounts only, oldest first: a record's string keys are held
- * in insertion order, so the oldest narrowed subject is the first one the walk
- * meets. An unfiltered subject is never evicted — it is what a Route asked for
- * and what a page draws — and the map is returned unchanged when nothing has to
- * go, so a Session that asks twice re-renders nothing.
- */
-export function quickLookWithinCap(
-  accounts: Readonly<Record<string, QuickLookState>>,
-  arriving: string,
-): Readonly<Record<string, QuickLookState>> {
-  const narrowed = Object.keys(accounts).filter((key) => (
-    key !== arriving && isFilteredQuickLookSubject(accounts[key].request)
-  ));
-  const held = narrowed.length + (arriving in accounts ? 0 : 1);
-  const evict = held - QUICK_LOOK_FILTERED_ACCOUNT_CAP;
-  if (evict <= 0) return accounts;
-  const dropped = new Set(narrowed.slice(0, evict));
-  return Object.fromEntries(
-    Object.entries(accounts).filter(([key]) => !dropped.has(key)),
-  );
-}
-
-/** Whether a request asked for a target narrowed by the reader's own text. */
-function isFilteredQuickLookSubject(request: QuickLookRequest): boolean {
-  return request.subject.kind === "target" && request.subject.rowFilter !== undefined;
-}
-
-/**
- * One Tab's row filters with `key` set to `text`.
- *
- * An empty filter removes the entry rather than storing one: an empty filter is
- * not a narrower subject — the contract refuses it — and a Tab holding `""`
- * would key an ask nothing could answer. Unchanged text returns the same
- * object, because a filter is typed and a fresh Tab per keystroke re-renders
- * the whole Workbench.
- */
-export function quickLookRowFilters(
-  filters: Readonly<Record<string, string>>,
-  key: string,
-  text: string,
-): Readonly<Record<string, string>> {
-  const held = filters[key];
-  if (text.trim() === "") {
-    if (held === undefined) return filters;
-    const { [key]: _removed, ...rest } = filters;
-    return rest;
-  }
-  if (held === text) return filters;
-  return { ...filters, [key]: text };
-}
-
-/**
  * One atomic epoch-loss transition for every matching Session (ADR-0145). A
  * Session stays live only while its exact entry is ready on the same epoch.
  * Loss keeps identity, SQL, route intent, retained evidence and Tab placement,
@@ -2052,7 +1310,9 @@ function applyWorkerDirectory(
     for (const tab of Object.values(next.tabs)) {
       if (tab.kind !== "file" || tab.sessionId !== session.id) continue;
       next = updateTab(clearQueryProgress(next, tab.id), tab.id, (current) => (
-        current.kind === "file" ? discardPendingFileReadings(current) : current
+        current.kind === "file"
+          ? { ...current, rows: discardPendingRows(current.rows), preview: discardPendingPreview(current.preview) }
+          : current
       ));
     }
   }
@@ -2060,19 +1320,8 @@ function applyWorkerDirectory(
 }
 
 function invalidateSessionRequests(session: InspectionSessionState): InspectionSessionState {
-  const pluginSession = discardPendingPluginSession(session);
-  const quickLook = Object.fromEntries(
-    Object.entries(session.quickLook).filter(([, value]) => !value.loading),
-  );
-  return {
-    ...pluginSession,
-    pendingMetadata: null,
-    pendingOutlineColumn: null,
-    pendingOutlinePage: null,
-    quickLook: Object.keys(quickLook).length === Object.keys(session.quickLook).length
-      ? session.quickLook
-      : quickLook,
-  };
+  const document = discardPendingDocument(session.document);
+  return document === session.document ? session : { ...session, document };
 }
 
 /** Hand one Tab's exact slot to another Tab and release the old record. */
@@ -2126,7 +1375,7 @@ function updateTab(
 
 function nextDuplicateOrdinal(
   state: InspectorWorkspaceState,
-  overview: FileOverview,
+  overview: DocumentOverview,
 ) {
   return Object.values(state.sessions).reduce(
     (maximum, session) => (
@@ -2139,108 +1388,9 @@ function nextDuplicateOrdinal(
   ) + 1;
 }
 
-function cloneOverview(overview: FileOverview): FileOverview {
+function cloneOverview(overview: DocumentOverview): DocumentOverview {
   // A decoded Inspection Document is frozen; only the warnings list is copied.
-  if (overview.openEvidence === "minimum" || overview.openEvidence === "document") {
-    return { ...overview, warnings: [...overview.warnings] };
-  }
-  return {
-    ...overview,
-    codecSummary: [...overview.codecSummary],
-    schema: overview.schema.map(cloneSchemaField),
-    warnings: [...overview.warnings],
-  };
-}
-
-function cloneSchemaField(field: SchemaField): SchemaField {
-  return {
-    ...field,
-    children: field.children?.map(cloneSchemaField),
-  };
-}
-
-function cloneMetadata(
-  metadata: InspectionSessionMetadataState,
-): InspectionSessionMetadataState {
-  return {
-    ...metadata,
-    rowGroups: [...metadata.rowGroups],
-    columnPaths: { ...metadata.columnPaths },
-    columnChunks: Object.fromEntries(
-      Object.entries(metadata.columnChunks).map(([rowGroup, page]) => [
-        rowGroup,
-        { ...page, items: [...page.items] },
-      ]),
-    ),
-    pages: Object.fromEntries(
-      Object.entries(metadata.pages ?? {}).map(([key, page]) => [
-        key,
-        { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
-      ]),
-    ),
-    outlinePages: Object.fromEntries(
-      Object.entries(metadata.outlinePages ?? {}).map(([key, page]) => [
-        key,
-        { ...page, items: page.items.map((item) => ({ ...item })), warnings: [...page.warnings] },
-      ]),
-    ),
-  };
-}
-
-/**
- * A Session's bounded structure windows before any read. Exported because a
- * fixture that hand-lists these fields is a second copy of this shape, and the
- * copy is what silently stops covering a window added later.
- */
-export function emptyMetadata(): InspectionSessionMetadataState {
-  return {
-    parquetSubjectKey: null,
-    rowGroups: [],
-    rowGroupOffset: 0,
-    rowGroupLimit: structureWindowRows(),
-    rowGroupTotal: 0,
-    columnPaths: {},
-    columnChunks: {},
-    pages: {},
-    outlinePages: {},
-  };
-}
-
-function pageRequestMatchesRoute(
-  request: Extract<InspectionMetadataRequest, { kind: "pages" }>,
-  route: InspectionRoute,
-): boolean {
-  if (route.root !== "file") return false;
-  const filePage = addressedParquetPage(route);
-  return filePage !== null
-    && (filePage.page === "column-chunk" || isPhysicalPageRoute(filePage))
-    && filePage.rowGroup === request.rowGroup
-    && filePage.column === request.column;
-}
-
-function startMetadataRequest(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  request: InspectionMetadataRequest,
-): InspectorWorkspaceState {
-  const session = state.sessions[sessionId];
-  if (
-    !session
-    || session.closeRequest !== null
-    || state.runningSessionIds.includes(sessionId)
-    || Object.values(state.tabs).some(
-      (tab) => tab.kind === "file"
-        && tab.sessionId === sessionId
-        && readFilePreview(tab)?.loading,
-    )
-    || sameMetadataTarget(readSessionStructure(session).pendingMetadata, request)
-  ) return state;
-  return updateSession(state, sessionId, (current) => ({
-    ...current,
-    pendingMetadata: request,
-    error: null,
-    errorCategory: null,
-  }));
+  return { ...overview, warnings: [...overview.warnings] };
 }
 
 function startSessionClose(
@@ -2259,225 +1409,15 @@ function startSessionClose(
   ) return state;
   const withoutPreview = updateTab(state, action.tabId, (current) => (
     current.kind === "file"
-      ? withFilePreview(withFilePageDetail(current, null), null)
+      ? { ...current, rows: discardPendingRows(current.rows), preview: null }
       : current
   ));
   return updateSession(withoutPreview, action.sessionId, (current) => ({
-    ...discardPendingPluginSession(current),
-    pendingMetadata: null,
-    pendingOutlineColumn: null,
-    pendingOutlinePage: null,
+    ...invalidateSessionRequests(current),
     closeRequest: { requestId: action.requestId, tabId: action.tabId },
     error: null,
     errorCategory: null,
   }));
-}
-
-function metadataRequestMatches<Request extends InspectionMetadataRequest>(
-  current: InspectionMetadataRequest | null,
-  terminal: Request,
-): current is Request {
-  return current?.requestId === terminal.requestId
-    && sameMetadataTarget(current, terminal);
-}
-
-function sameMetadataTarget(
-  left: InspectionMetadataRequest | null,
-  right: InspectionMetadataRequest,
-): boolean {
-  if (!left || left.kind !== right.kind) return false;
-  switch (left.kind) {
-    case "rowGroups":
-      return right.kind === "rowGroups"
-        && left.subjectKey === right.subjectKey
-        && left.offset === right.offset
-        && left.limit === right.limit;
-    case "columnChunks":
-      return right.kind === "columnChunks"
-        && left.subjectKey === right.subjectKey
-        && left.rowGroup === right.rowGroup
-        && left.offset === right.offset
-        && left.limit === right.limit;
-    case "pages":
-      return right.kind === "pages"
-        && inspectionRouteKey(left.route) === inspectionRouteKey(right.route)
-        && left.rowGroup === right.rowGroup
-        && left.column === right.column
-        && left.offset === right.offset
-        && left.limit === right.limit;
-  }
-}
-
-function retainOutlinePageWindow(
-  current: InspectionSessionMetadataState["outlinePages"],
-  key: string,
-  page: InspectionSessionMetadataState["outlinePages"][string],
-): InspectionSessionMetadataState["outlinePages"] {
-  const entries = Object.entries(current).filter(([candidate]) => candidate !== key);
-  return Object.fromEntries([
-    ...entries,
-    [key, page] as const,
-  ].slice(-OUTLINE_PAGE_WINDOW_LIMIT));
-}
-
-function startOutlineColumnRequest(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  request: InspectionOutlineColumnRequest,
-): InspectorWorkspaceState {
-  const session = state.sessions[sessionId];
-  if (
-    !session
-    || session.closeRequest !== null
-    || state.runningSessionIds.includes(sessionId)
-    || outlineColumnRequestHasTarget(readSessionStructure(session).pendingOutlineColumn, request)
-  ) return state;
-  return updateSession(state, sessionId, (current) => ({
-    ...current,
-    pendingOutlineColumn: request,
-    error: null,
-    errorCategory: null,
-  }));
-}
-
-function outlineColumnRequestMatches(
-  current: InspectionOutlineColumnRequest | null,
-  terminal: InspectionOutlineColumnRequest,
-): boolean {
-  return current?.requestId === terminal.requestId
-    && outlineColumnRequestHasTarget(current, terminal);
-}
-
-function outlineColumnRequestHasTarget(
-  left: InspectionOutlineColumnRequest | null,
-  right: InspectionOutlineColumnRequest,
-): boolean {
-  return left !== null
-    && left.subjectKey === right.subjectKey
-    && left.rowGroup === right.rowGroup
-    && left.offset === right.offset
-    && left.limit === right.limit;
-}
-
-function startOutlinePageRequest(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  request: InspectionOutlinePageRequest,
-): InspectorWorkspaceState {
-  const session = state.sessions[sessionId];
-  if (
-    !session
-    || session.closeRequest !== null
-    || state.runningSessionIds.includes(sessionId)
-    || outlinePageRequestHasTarget(readSessionStructure(session).pendingOutlinePage, request)
-  ) return state;
-  return updateSession(state, sessionId, (current) => ({
-    ...current,
-    pendingOutlinePage: request,
-    error: null,
-    errorCategory: null,
-  }));
-}
-
-function outlinePageRequestMatches(
-  current: InspectionOutlinePageRequest | null,
-  terminal: InspectionOutlinePageRequest,
-): boolean {
-  return current?.requestId === terminal.requestId
-    && outlinePageRequestHasTarget(current, terminal);
-}
-
-function outlinePageRequestHasTarget(
-  left: InspectionOutlinePageRequest | null,
-  right: InspectionOutlinePageRequest,
-): boolean {
-  return left !== null
-    && left.subjectKey === right.subjectKey
-    && left.rowGroup === right.rowGroup
-    && left.column === right.column
-    && left.offset === right.offset
-    && left.limit === right.limit;
-}
-
-type PreviewAction = Extract<
-  InspectorWorkspaceAction,
-  { type: "preview/started" | "preview/loaded" | "preview/failed" | "preview/dismissed" }
->;
-
-/** The owner keeps the File-Tab slot; its producing plugin owns the transition. */
-function reducePluginPreview(
-  state: InspectorWorkspaceState,
-  action: PreviewAction,
-): InspectorWorkspaceState | null {
-  const session = state.sessions[action.sessionId];
-  if (!session) return null;
-  const tab = state.tabs[action.tabId];
-  if (tab?.kind !== "file" || tab.sessionId !== action.sessionId) return null;
-  const transition = transitionPluginPreview(
-    tab,
-    action,
-    state.runningSessionIds.includes(action.sessionId)
-      || readSessionStructure(session).pendingMetadata !== null
-      || session.closeRequest !== null,
-  );
-  if (transition === null) return null;
-  const { nextTab } = transition;
-  if (nextTab === undefined || nextTab === tab) return state;
-  const accepted = action.type === "preview/started"
-    ? updateSession(state, action.sessionId, (current) => ({
-        ...current,
-        error: null,
-        errorCategory: null,
-      })) : state;
-  return updateTab(accepted, action.tabId, () => nextTab);
-}
-
-type PreviewRequestAction = Extract<
-  InspectorWorkspaceAction,
-  { type: "preview/started" | "preview/loaded" | "preview/failed" }
->;
-
-function previewRequestHasTarget(
-  current: InspectorData["preview"],
-  target: PreviewRequestAction,
-): boolean {
-  return current?.loading === true
-    && current.scopeKey === target.scopeKey
-    && current.offset === target.offset
-    && current.limit === target.limit;
-}
-
-function previewRequestMatches(
-  current: InspectorData["preview"],
-  terminal: PreviewRequestAction,
-): boolean {
-  return current?.requestId === terminal.requestId
-    && current.scopeKey === terminal.scopeKey
-    && current.offset === terminal.offset
-    && current.limit === terminal.limit;
-}
-
-function pageDetailRoutesMatch(
-  left: InspectionRoute,
-  right: InspectionRoute,
-): boolean {
-  const leftPage = addressedParquetPage(left);
-  const rightPage = addressedParquetPage(right);
-  return addressedParquetSubjectKey(left) === addressedParquetSubjectKey(right)
-    && isPhysicalPageRoute(leftPage)
-    && isPhysicalPageRoute(rightPage)
-    && leftPage.rowGroup === rightPage.rowGroup
-    && leftPage.column === rightPage.column
-    && leftPage.parquetPage === rightPage.parquetPage;
-}
-
-function isPhysicalPageRoute(
-  page: ReturnType<typeof addressedParquetPage>,
-): page is Extract<NonNullable<typeof page>, {
-  page: "page" | "page-stored-payload";
-}> {
-  return page?.page === "page"
-    || page?.page === "page-stored-payload";
 }
 
 function nextActiveTab(

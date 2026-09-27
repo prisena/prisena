@@ -1,46 +1,32 @@
 import { describe, expect, test } from "bun:test";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
-import {
-  makeMockColumnChunks,
-  makeMockParquetPageDetail,
-  makeMockParquetPages,
-  mockOverview,
-  mockRowGroups,
-} from "../src/mockData";
 import type {
-  ColumnChunkPage,
-  ParquetPagePage,
-  FileOverview,
+  DocumentOperationRef,
+  DocumentOverview,
+  DocumentPageDescriptor,
   InspectionRoute,
   OpenAttemptSnapshot,
-  ParquetFileOverview,
   QueryRun,
-  RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
   WorkspaceSplitNode,
 } from "../src/types";
 import {
   createInspectorWorkspaceState,
-  emptyMetadata,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import {
-  addressedPhysicalPage,
+  documentFileRoute,
   inspectionRouteKey,
   normalizeInspectionRoute,
+  overviewFileRoute,
   routeForLatestRevision,
 } from "../src/workbench/inspectionRoute";
-import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 import {
   getLeafPaneIds,
   splitPaneNode,
 } from "../src/workbench/layoutTree";
-import {
-  parquetPageCollectionKey,
-  inspectionPreviewScopeKey,
-} from "../src/workbench/previewScope";
 import {
   findSessionPaneId,
   findTabPaneId,
@@ -60,16 +46,7 @@ import type {
   SessionOpenPlacement,
 } from "../src/workbench/workspaceState";
 import { mockQueryRun } from "./tabularFixtures";
-import { tableFromArrays } from "apache-arrow";
-
-const firstChunks = makeMockColumnChunks(0);
-const firstColumnPage: ColumnChunkPage = {
-  status: "available",
-  offset: 0,
-  limit: 100,
-  total: firstChunks.length,
-  items: firstChunks,
-};
+import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
 
 function openAttemptSnapshot(openRequestId: string): OpenAttemptSnapshot {
   return {
@@ -168,45 +145,13 @@ describe("Inspector Workspace state", () => {
     }).openAttempts["open-current"]).toBeUndefined();
   });
 
-  test("addresses Stored payload as a structural child of its physical Page", () => {
-    const pageRoute = {
-      root: "file",
-      file: parquetRoute({
-        page: "page",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 2,
-      }),
-    } satisfies InspectionRoute;
-    const storedPayloadRoute = {
-      root: "file",
-      file: parquetRoute({
-        page: "page-stored-payload",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 2,
-      }),
-    } satisfies InspectionRoute;
-
-    expect(inspectionRouteKey(pageRoute)).toBe(
-      "file/row-groups/0/columns/1/pages/2",
-    );
-    expect(inspectionRouteKey(storedPayloadRoute)).toBe(
-      "file/row-groups/0/columns/1/pages/2/stored-payload",
-    );
-    expect(addressedPhysicalPage(pageRoute)).toEqual({
-      rowGroup: 0,
-      column: 1,
-      parquetPage: 2,
-    });
-    expect(addressedPhysicalPage(storedPayloadRoute)).toEqual({
-      rowGroup: 0,
-      column: 1,
-      parquetPage: 2,
-    });
+  test("keys File Routes by the page they address", () => {
+    expect(inspectionRouteKey(page("row-group:0"))).not.toBe(inspectionRouteKey(page("row-group:1")));
+    expect(inspectionRouteKey(page("schema"))).not.toBe(inspectionRouteKey(page()));
+    expect(inspectionRouteKey(page("schema"))).not.toBe(inspectionRouteKey({ root: "query" }));
   });
 
-  test("synthesizes a fresh query draft from top-level Parquet metadata", () => {
+  test("synthesizes a fresh query draft from the producer's top-level fields", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-schema-query", "2026-08-01T09:00:00Z")),
@@ -242,50 +187,27 @@ describe("Inspector Workspace state", () => {
     );
   });
 
-  test("navigates every file structure depth inside the same File Tab", () => {
+  test("navigates every document page depth inside the same File Tab", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "schema" }) },
-      },
+      navigate("session-a", page("schema")),
     );
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
-    expect(getSessionTabState(state, "session-a")?.route).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "schema" }),
-    });
-    state = reduce(
-      state,
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
-      },
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-      },
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 2 }),
-        },
-      },
-    );
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(page("schema"));
+    // A link opens each deeper page: the Session records the page it names,
+    // and the same File Tab moves to it.
+    for (const [pageId, load] of [
+      ["row-group:0", PARQUET_PAGES.rowGroup0],
+      ["column-chunk:0:0", PARQUET_PAGES.columnChunk00],
+      ["page:0:0:1", PARQUET_PAGES.page001],
+    ] as const) {
+      state = reduce(state, described("session-a", pageId, load), navigate("session-a", page(pageId)));
+    }
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
-    expect(getSessionTabState(state, "session-a")?.route).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "page", rowGroup: 0, column: 0, parquetPage: 2 }),
-    });
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(page("page:0:0:1"));
+    expect(Object.keys(getSessionState(state, "session-a")!.document.descriptors))
+      .toEqual(["row-group:0", "column-chunk:0:0", "page:0:0:1"]);
     expect(sessionTabReferenceCount(state, "session-a")).toBe(1);
     expect(state.nextTabOrdinal).toBe(1);
   });
@@ -297,7 +219,7 @@ describe("Inspector Workspace state", () => {
       {
         type: "tab/navigate",
         sourceTabId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "schema" }) },
+        route: { root: "file", file: fileRoute("schema") },
       },
       {
         type: "tab/navigate",
@@ -311,7 +233,7 @@ describe("Inspector Workspace state", () => {
     state = reduce(state, {
       type: "tab/navigate",
       sourceTabId: "session-a",
-      route: { root: "file", file: parquetRoute({ page: "schema" }) },
+      route: { root: "file", file: fileRoute("schema") },
     });
     expect(getPaneState(state, "pane-1")?.activeTabId).toBe("session-a");
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
@@ -339,21 +261,10 @@ describe("Inspector Workspace state", () => {
   });
 
   test("retains and tombstones the final Tab until native Session close settles", () => {
-    const scope = { kind: "file" as const };
-    const scopeKey = inspectionPreviewScopeKey(scope);
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-before-close",
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-      },
+      previewStarted("session-a", "preview-before-close"),
       {
         type: "session/close-started",
         sessionId: "session-a",
@@ -364,7 +275,8 @@ describe("Inspector Workspace state", () => {
 
     expect(getSessionState(state, "session-a")?.closeRequest?.requestId)
       .toBe("close-a");
-    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
+    const closingTab = getSessionTabState(state, "session-a");
+    expect(closingTab?.kind === "file" ? closingTab.preview : undefined).toBeNull();
     expect(projectSessionState(state, "session-a")?.tab.closing).toBe(true);
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-a"]);
 
@@ -435,30 +347,19 @@ describe("Inspector Workspace state", () => {
     expect(Object.keys(state.sessions)).toHaveLength(2);
   });
 
-  test("opens Latest Revision independently, copying draft and a valid route but not Run or metadata", () => {
-    const sourceRoute: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 3, column: 4 }),
-    };
-    let state = reduce(
+  test("opens Latest Revision independently, copying draft and a listed page but not Run or projected pages", () => {
+    const state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-old", "2026-08-01T10:00:00Z", {
-        latestRun: run("run-old"),
-        metadata: metadata(),
-      })),
-      { type: "tab/navigate", sourceTabId: "session-old", route: sourceRoute },
+      opened(seed("session-old", "2026-08-01T10:00:00Z", { latestRun: run("run-old") })),
+      navigate("session-old", page("schema")),
+      pageStarted("session-old", "schema", "schema-old"),
+      pageLoaded("session-old", "schema", "schema-old", PARQUET_PAGES.schema),
       {
         type: "session/set-query-draft",
         sessionId: "session-old",
         sql: "SELECT count(*) FROM data",
       },
-      opened(
-        seed("session-new", "2026-08-01T10:05:00Z", {
-          overview: { rowGroupCount: 2, leafColumnCount: 15 },
-        }),
-        "other-column",
-        "session-old",
-      ),
+      opened(seed("session-new", "2026-08-01T10:05:00Z"), "other-column", "session-old"),
     );
 
     const oldSession = getSessionState(state, "session-old");
@@ -466,1642 +367,192 @@ describe("Inspector Workspace state", () => {
     expect(oldSession?.latestRun?.runId).toBe("run-old");
     expect(newSession?.latestRun).toBeNull();
     expect(newSession?.queryDraft).toBe("SELECT count(*) FROM data");
-    expect(getSessionTabState(state, "session-new")?.route).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "row-groups" }),
-    });
-    expect(newSession?.metadata.rowGroups).toEqual([]);
+    // A page the new document lists keeps the route intent; nothing the old
+    // Session projected is evidence of the new Revision.
+    expect(getSessionTabState(state, "session-new")?.route).toEqual(page("schema"));
+    expect(oldSession?.document.pages.schema?.status).toBe("loaded");
+    expect(newSession?.document.pages).toEqual({});
     expect(newSession?.scrollByRoute).toEqual({});
     expect(findSessionPaneId(state, "session-old")).toBe("pane-1");
     expect(findSessionPaneId(state, "session-new")).toBe("pane-2");
     expect(getLeafPaneIds(state.layout)).toEqual(["pane-1", "pane-2"]);
   });
 
-  test("falls back to the nearest valid ancestor for changed native structure", () => {
-    const overview = overviewFor("route-session", {
-      rowGroupCount: 2,
-      leafColumnCount: 2,
-      schema: [{
-        id: "root",
-        name: "root",
-        logicalType: "struct",
-        logicalTypeFamily: "nested",
-        physicalType: "GROUP",
-        physicalTypeFamily: "nested",
-        repetition: "REQUIRED",
-        children: [{
-          id: "known-field",
-          name: "known",
-          logicalType: "Utf8",
-          logicalTypeFamily: "text",
-          physicalType: "BYTE_ARRAY",
-          physicalTypeFamily: "binary",
-          repetition: "OPTIONAL",
-        }],
-      }],
-    });
-
-    expect(normalizeInspectionRoute(
-      { root: "file", file: parquetRoute({ page: "schema-field", fieldId: "missing" }) },
-      overview,
-      null,
-    )).toEqual({ root: "file", file: parquetRoute({ page: "schema" }) });
-    expect(normalizeInspectionRoute(
-      { root: "file", file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 9 }) },
-      overview,
-      null,
-    )).toEqual({ root: "file", file: parquetRoute({ page: "row-group", rowGroup: 1 }) });
-    expect(normalizeInspectionRoute(
-      { root: "file", file: parquetRoute({ page: "column-chunk", rowGroup: 9, column: 0 }) },
-      overview,
-      null,
-    )).toEqual({ root: "file", file: parquetRoute({ page: "row-groups" }) });
-    expect(normalizeInspectionRoute(
-      {
-        root: "file",
-        file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: 4 }),
-      },
-      overview,
-      null,
-    )).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: 4 }),
-    });
-    expect(normalizeInspectionRoute(
-      {
-        root: "file",
-        file: parquetRoute({ page: "page", rowGroup: 1, column: 1, parquetPage: -1 }),
-      },
-      overview,
-      null,
-    )).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
-    });
-    expect(normalizeInspectionRoute(
-      {
-        root: "file",
-        file: parquetRoute({
-          page: "page-stored-payload",
-          rowGroup: 1,
-          column: 1,
-          parquetPage: -1,
-        }),
-      },
-      overview,
-      null,
-    )).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 1, column: 1 }),
-    });
-    expect(normalizeInspectionRoute(
-      { root: "run", page: "plans" },
-      overview,
-      null,
-    )).toEqual({ root: "query" });
-    expect(normalizeInspectionRoute(
-      { root: "file", file: parquetRoute({ page: "schema-field", fieldId: "known-field" }) },
-      overview,
-      null,
-    )).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "schema-field", fieldId: "known-field" }),
-    });
-  });
-
-  test("does not carry a physical Page identity into a fresh Revision", () => {
-    const overview = overviewFor("fresh-session", {
-      rowGroupCount: 4,
-      leafColumnCount: 4,
-    });
-
-    expect(routeForLatestRevision({
-      root: "file",
-      file: parquetRoute({ page: "page", rowGroup: 2, column: 3, parquetPage: 8 }),
-    }, overview)).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
-    });
-    expect(routeForLatestRevision({
-      root: "file",
-      file: parquetRoute({
-        page: "page-stored-payload",
-        rowGroup: 2,
-        column: 3,
-        parquetPage: 8,
-      }),
-    }, overview)).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 2, column: 3 }),
-    });
-    expect(routeForLatestRevision({
-      root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: 2 }),
-    }, overview)).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: 2 }),
-    });
-  });
-
-  test("keeps metadata paging, busy state, errors, and scroll scoped to the Session", () => {
-    const page = {
-      items: [{ ...mockRowGroups[0], ordinal: 100 }],
-      offset: 100,
-      limit: 100,
-      total: 101,
+  test("does not carry a page a link opened into a fresh Revision", () => {
+    const overview = overviewFor("fresh-session");
+    // A deferred page belonged to the old Session's links.
+    expect(routeForLatestRevision(page("page:0:0:1"), overview)).toEqual(page());
+    expect(routeForLatestRevision(page("row-group:0"), overview)).toEqual(page());
+    // A listed page, Query and the Revision are the document's own.
+    expect(routeForLatestRevision(page("row-groups"), overview)).toEqual(page("row-groups"));
+    expect(routeForLatestRevision({ root: "query" }, overview)).toEqual({ root: "query" });
+    expect(routeForLatestRevision({ root: "revision" }, overview)).toEqual({ root: "revision" });
+    // Within a Session, a recorded page resolves; a Run route needs a Run.
+    const descriptors: Record<string, DocumentPageDescriptor> = {
+      "row-group:0": descriptor("row-group:0", PARQUET_PAGES.rowGroup0),
     };
+    expect(normalizeInspectionRoute(page("row-group:0"), overview, null, descriptors)).toEqual(page("row-group:0"));
+    expect(normalizeInspectionRoute({ root: "run", page: "plans" }, overview, null)).toEqual({ root: "query" });
+    expect(normalizeInspectionRoute({ root: "file", file: { kind: "csvFile", page: { page: "overview" } } },
+      overview, null)).toEqual(page());
+  });
+
+  test("keeps page projections, busy state, errors and scroll scoped to the Session", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-a",
-        subjectKey: "session",
-        offset: 100,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-a",
-        subjectKey: "session",
-        page,
-      },
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: page("row-groups") })),
+      opened(seed("session-b", "2026-08-01T10:01:00Z", { route: page("schema") })),
+      pageStarted("session-a", "row-groups", "rows-a"),
+      pageLoaded("session-a", "row-groups", "rows-a", PARQUET_PAGES.rowGroups),
       {
         type: "session/set-scroll",
         sessionId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
+        route: page("row-groups"),
         top: 240,
         left: 18,
       },
-      {
-        type: "metadata/column-chunks-started",
-        sessionId: "session-b",
-        requestId: "columns-b",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/column-chunks-failed",
-        sessionId: "session-b",
-        requestId: "columns-b",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-        error: "Could not read columns",
-      },
+      pageStarted("session-b", "schema", "schema-b"),
+      { type: "document/page-failed", sessionId: "session-b", pageId: "schema", requestId: "schema-b",
+        error: "Could not project the Schema" },
     );
 
-    expect(getSessionState(state, "session-a")?.metadata.rowGroupOffset).toBe(100);
-    expect(getSessionState(state, "session-b")?.metadata.rowGroups).toEqual([]);
-    expect(getSessionState(state, "session-a")?.scrollByRoute["file/row-groups"]).toEqual({
+    expect(getSessionState(state, "session-a")?.document.pages["row-groups"]?.status).toBe("loaded");
+    expect(getSessionState(state, "session-b")?.document.pages["row-groups"]).toBeUndefined();
+    expect(getSessionState(state, "session-a")?.scrollByRoute[inspectionRouteKey(page("row-groups"))]).toEqual({
       top: 240,
       left: 18,
     });
-    expect(getSessionState(state, "session-b")?.error).toBe("Could not read columns");
+    // A page's failure is the page's, stated where it is shown.
+    expect(getSessionState(state, "session-b")?.document.pages.schema).toMatchObject({
+      status: "failed", error: "Could not project the Schema",
+    });
+    expect(getSessionState(state, "session-a")?.document.pages.schema).toBeUndefined();
 
     state = reduce(
       state,
       ...closeFinal("session-a", "session-a", "close-session-a"),
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-a",
-        subjectKey: "session",
-        page,
-      },
+      pageLoaded("session-a", "row-groups", "rows-a", PARQUET_PAGES.rowGroups),
     );
     expect(getSessionState(state, "session-a")).toBeNull();
     expect(getPaneState(state, "pane-1")?.tabIds).toEqual(["session-b"]);
   });
 
-  test("projects metadata busy only while the current Route consumes that request", () => {
+  test("projects page busy only while the current Route shows that page", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        metadata: metadata(),
-        route: { root: "file", file: parquetRoute({ page: "row-groups" }) },
-      })),
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-next",
-        subjectKey: "session",
-        offset: 100,
-        limit: 100,
-      },
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: page("row-groups") })),
+      pageStarted("session-a", "row-groups", "rows-next"),
     );
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("row-groups");
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("page");
 
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: { root: "file", file: parquetRoute({ page: "overview" }) },
-    });
+    state = reduce(state, navigate("session-a", page()));
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("rows-next");
+    expect(getSessionState(state, "session-a")?.document.pages["row-groups"]).toMatchObject({
+      status: "loading", requestId: "rows-next",
+    });
 
     state = reduce(
       state,
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "row-group", rowGroup: 0 }),
-        },
-      },
-      {
-        type: "metadata/column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-current",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-      },
+      described("session-a", "row-group:0", PARQUET_PAGES.rowGroup0),
+      navigate("session-a", page("row-group:0")),
+      pageStarted("session-a", "row-group:0", "row-group-current"),
     );
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("columns");
+    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("page");
 
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: { root: "file", file: parquetRoute({ page: "schema" }) },
-    });
+    state = reduce(state, navigate("session-a", page("schema")));
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("columns-current");
+    // Both readings still complete as Session evidence.
+    state = reduce(
+      state,
+      pageLoaded("session-a", "row-group:0", "row-group-current", PARQUET_PAGES.rowGroup0),
+      pageLoaded("session-a", "row-groups", "rows-next", PARQUET_PAGES.rowGroups),
+    );
+    expect(getSessionState(state, "session-a")?.document.pages["row-group:0"]?.status).toBe("loaded");
+    expect(getSessionState(state, "session-a")?.document.pages["row-groups"]?.status).toBe("loaded");
   });
 
-  test("keeps the initial Row Group prefetch visible", () => {
+  test("keeps only the newest page request completion for a Session", () => {
     const state = reduce(
       createInspectorWorkspaceState(),
-      opened(seed("session-initial", "2026-08-01T10:00:00Z")),
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-initial",
-        requestId: "rows-initial",
-        subjectKey: "session",
-        offset: 0,
-        limit: 100,
-      },
+      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: page("row-groups") })),
+      pageStarted("session-a", "row-groups", "rows-first"),
+      pageLoaded("session-a", "row-groups", "rows-first", PARQUET_PAGES.rowGroups),
+      pageStarted("session-a", "row-groups", "rows-second"),
+      // A late reply to a request the page no longer waits on changes nothing.
+      pageLoaded("session-a", "row-groups", "rows-first", PARQUET_PAGES.rowGroups),
+      { type: "document/page-failed", sessionId: "session-a", pageId: "row-groups", requestId: "rows-first",
+        error: "stale failure" },
     );
-    expect(projectSessionState(state, "session-initial")?.ui.busy)
-      .toBe("row-groups");
-  });
-
-  test("admits one metadata target and ignores reverse-order Row Group completions", () => {
-    const firstPage = {
-      items: [{ ...mockRowGroups[0], ordinal: 0 }],
-      offset: 0,
-      limit: 100,
-      total: 201,
-    };
-    const secondPage = {
-      items: [{ ...mockRowGroups[0], ordinal: 100 }],
-      offset: 100,
-      limit: 100,
-      total: 201,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-old",
-        subjectKey: "session",
-        offset: 0,
-        limit: 100,
-      },
-    );
-    const duplicate = inspectorWorkspaceReducer(state, {
-      type: "metadata/row-groups-started",
-      sessionId: "session-a",
-      requestId: "rows-duplicate",
-      subjectKey: "session",
-      offset: 0,
-      limit: 100,
-    });
-    expect(duplicate).toBe(state);
-
-    state = reduce(
-      state,
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-new",
-        subjectKey: "session",
-        offset: 100,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-old",
-        subjectKey: "session",
-        page: firstPage,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("rows-new");
-    expect(getSessionState(state, "session-a")?.metadata.rowGroups).toEqual([]);
-
-    state = reduce(state, {
-      type: "metadata/row-groups-loaded",
-      sessionId: "session-a",
-      requestId: "rows-new",
-      subjectKey: "session",
-      page: secondPage,
-    });
-    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.rowGroupOffset).toBe(100);
-  });
-
-  test("ignores reverse-order Column Chunk success and failure", () => {
-    const newerPage = { ...firstColumnPage, offset: 100 };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "metadata/column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-old",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-new",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 100,
-        limit: 100,
-      },
-      {
-        type: "metadata/column-chunks-failed",
-        sessionId: "session-a",
-        requestId: "columns-old",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-        error: "stale failure",
-      },
-      {
-        type: "metadata/column-chunks-loaded",
-        sessionId: "session-a",
-        requestId: "columns-old",
-        subjectKey: "session",
-        rowGroup: 0,
-        page: firstColumnPage,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("columns-new");
-    expect(getSessionState(state, "session-a")?.error).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.columnChunks).toEqual({});
-
-    state = reduce(state, {
-      type: "metadata/column-chunks-loaded",
-      sessionId: "session-a",
-      requestId: "columns-new",
-      subjectKey: "session",
-      rowGroup: 0,
-      page: newerPage,
-    });
-    expect(getSessionState(state, "session-a")?.metadata.columnChunks[0])
-      .toEqual(newerPage);
-  });
-
-  test("retains Column paths across route pages and independent Outline loads", () => {
-    const laterColumn = {
-      ...firstChunks[0],
-      ordinal: 100,
-      path: "late_column",
-    };
-    const laterPage: ColumnChunkPage = {
-      status: "available",
-      offset: 100,
-      limit: 100,
-      total: 101,
-      items: [laterColumn],
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        metadata: { ...metadata(), columnPaths: {} },
-      })),
-      {
-        type: "metadata/column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-route",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/column-chunks-loaded",
-        sessionId: "session-a",
-        requestId: "columns-route",
-        subjectKey: "session",
-        rowGroup: 0,
-        page: firstColumnPage,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.metadata.columnPaths[
-      0
-    ]).toBe(firstChunks[0].path);
-
-    state = reduce(
-      state,
-      {
-        type: "metadata/outline-column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-outline",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 100,
-        limit: 100,
-      },
-      {
-        type: "metadata/outline-column-chunks-loaded",
-        sessionId: "session-a",
-        requestId: "columns-outline",
-        subjectKey: "session",
-        rowGroup: 0,
-        page: laterPage,
-      },
-    );
-    const metadataAfterOutline = getSessionState(state, "session-a")?.metadata;
-    expect(metadataAfterOutline?.columnChunks[0]).toEqual(firstColumnPage);
-    expect(metadataAfterOutline?.columnPaths).toMatchObject({
-      0: firstChunks[0].path,
-      100: "late_column",
-    });
-  });
-
-  test("keeps an Outline Column projection across same-subject Row Group paging", () => {
-    const laterPage: ColumnChunkPage = {
-      status: "available",
-      offset: 100,
-      limit: 100,
-      total: 101,
-      items: [{ ...firstChunks[0], ordinal: 100, path: "late_column" }],
-    };
-    const rowGroupPage = {
-      items: mockRowGroups.slice(0, 1),
-      offset: 0,
-      limit: 100,
-      total: mockRowGroups.length,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        metadata: metadata(),
-      })),
-      {
-        type: "metadata/outline-column-chunks-started",
-        sessionId: "session-a",
-        requestId: "columns-outline",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 100,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-route",
-        subjectKey: "session",
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-route",
-        subjectKey: "session",
-        page: rowGroupPage,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.pendingOutlineColumn?.requestId)
-      .toBe("columns-outline");
-
-    state = reduce(state, {
-      type: "metadata/outline-column-chunks-loaded",
-      sessionId: "session-a",
-      requestId: "columns-outline",
-      subjectKey: "session",
-      rowGroup: 0,
-      page: laterPage,
-    });
-    expect(getSessionState(state, "session-a")?.metadata.columnPaths[100])
-      .toBe("late_column");
-
-    state = reduce(
-      state,
-      {
-        type: "metadata/outline-column-chunks-started",
-        sessionId: "session-a",
-        requestId: "old-subject-outline",
-        subjectKey: "session",
-        rowGroup: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "new-subject-rows",
-        subjectKey: "file:new-subject",
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "new-subject-rows",
-        subjectKey: "file:new-subject",
-        page: rowGroupPage,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.pendingOutlineColumn).toBeNull();
-  });
-
-  test("keeps physical Page windows and inline preview paging Session-local", () => {
-    const items = makeMockParquetPages(0, 0);
-    const page: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 0,
-      offset: 0,
-      limit: 100,
-      total: items.length,
-      items,
-      warnings: [],
-    };
-    const scope = {
-      kind: "columnChunk" as const,
-      rowGroup: 0,
-      column: 0,
-    };
-    const scopeKey = inspectionPreviewScopeKey(scope);
-    const requestId = "preview-a";
-    const preview = {
-      kind: "rows" as const,
-      evidenceOrigin: "native" as const,
-      semantics: "columnValues" as const,
-      offset: 50,
-      limit: 50,
-      total: 500,
-      columns: [{ name: "id", type: "Int64", typeFamily: "number" as const }],
-      table: tableFromArrays({ id: BigInt64Array.from([50n, 51n]) }),
-      cellCharacterLimit: 4_096,
-      truncatedCells: 0,
-      positions: {
-        kind: "parquet" as const,
-        rowGroupOrdinals: [0, 0],
-        pageOrdinals: [null, null],
-        pageRowOffsets: [null, null],
-      },
-      capturedColumns: 1,
-      totalColumns: 1,
-      byteLimited: false,
-      warnings: [],
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      opened(seed("session-b", "2026-08-01T10:01:00Z")),
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        requestId: "pages-a",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-loaded",
-        sessionId: "session-a",
-        requestId: "pages-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        page,
-      },
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId,
-        scope,
-        scopeKey,
-        offset: 50,
-        limit: 50,
-      },
-      {
-        type: "preview/loaded",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId,
-        scope,
-        scopeKey,
-        offset: 50,
-        limit: 50,
-        data: preview,
-      },
-    );
-
-    expect(getSessionState(state, "session-a")?.metadata.pages[
-      parquetPageCollectionKey(0, 0)
-    ]?.items).toEqual(items);
-    expect(getSessionTabState(state, "session-a")?.preview?.data).toEqual(preview);
-    expect(getSessionState(state, "session-b")?.metadata.pages).toEqual({});
-    expect(getSessionTabState(state, "session-b")?.preview).toBeNull();
-  });
-
-  test("keeps Page Detail replaceable and rejects stale route completions", () => {
-    const pageOneRoute = {
-      root: "file" as const,
-      file: parquetRoute({
-        page: "page",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 1,
-      }),
-    };
-    const pageTwoRoute = {
-      root: "file" as const,
-      file: parquetRoute({
-        page: "page",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 2,
-      }),
-    };
-    const pageOneScope = {
-      kind: "page" as const,
-      rowGroup: 0,
-      column: 1,
-      page: 1,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        route: pageOneRoute,
-      })),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-one",
-        scope: pageOneScope,
-        scopeKey: inspectionPreviewScopeKey(pageOneScope),
-        offset: 0,
-        limit: 50,
-      },
-      {
-        type: "page-detail/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "detail-one",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 1,
-        page: 1,
-      },
-    );
-    expect(getSessionTabState(state, "session-a")?.pageDetail).toMatchObject({
-      requestId: "detail-one",
-      loading: true,
-      data: null,
-    });
-    expect(getSessionTabState(state, "session-a")?.preview?.loading).toBe(true);
-
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: pageTwoRoute,
-    });
-    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
-
-    state = reduce(state, {
-      type: "page-detail/loaded",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "detail-one",
-      subjectKey: "session",
-      rowGroup: 0,
-      column: 1,
-      page: 1,
-      data: makeMockParquetPageDetail(0, 1, 1),
-    });
-    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
-
-    state = reduce(
-      state,
-      {
-        type: "page-detail/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "detail-two",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 1,
-        page: 2,
-      },
-      {
-        type: "page-detail/loaded",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "detail-two",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 1,
-        page: 2,
-        data: makeMockParquetPageDetail(0, 1, 2),
-      },
-    );
-    expect(projectSessionState(state, "session-a")?.data.pageDetail?.data)
-      .toMatchObject({ rowGroup: 0, column: 1, page: 2 });
-
-    const metadataState = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-metadata", "2026-08-01T10:02:00Z", {
-        route: pageOneRoute,
-      })),
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-metadata",
-        route: pageOneRoute,
-        requestId: "pages-one",
-        rowGroup: 0,
-        column: 1,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "page-detail/started",
-        sessionId: "session-metadata",
-        tabId: "session-metadata",
-        requestId: "detail-during-pages",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 1,
-        page: 1,
-      },
-    );
-    expect(getSessionState(metadataState, "session-metadata")?.pendingMetadata)
-      .toMatchObject({ requestId: "pages-one" });
-    expect(getSessionTabState(metadataState, "session-metadata")?.pageDetail)
-      .toMatchObject({ requestId: "detail-during-pages", loading: true });
-  });
-
-  test("dismisses Physical entries without changing its Page route or Preview", () => {
-    const route = {
-      root: "file" as const,
-      file: parquetRoute({
-        page: "page",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 1,
-      }),
-    };
-    const scope = {
-      kind: "page" as const,
-      rowGroup: 0,
-      column: 1,
-      page: 1,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", { route })),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-one",
-        scope,
-        scopeKey: inspectionPreviewScopeKey(scope),
-        offset: 0,
-        limit: 50,
-      },
-      {
-        type: "page-detail/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "detail-one",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 1,
-        page: 1,
-      },
-    );
-    const before = getTabState(state, "session-a");
-    if (before?.kind !== "file") throw new Error("Expected a File Tab");
-
-    state = reduce(state, {
-      type: "page-detail/dismissed",
-      sessionId: "session-a",
-      tabId: "session-a",
-    });
-    const after = getTabState(state, "session-a");
-    if (after?.kind !== "file") throw new Error("Expected a File Tab");
-    expect(after.route).toBe(before.route);
-    expect(after.preview).toBe(before.preview);
-    expect(after.pageDetail).toBeNull();
-
-    state = reduce(state, {
-      type: "page-detail/loaded",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "detail-one",
-      subjectKey: "session",
-      rowGroup: 0,
-      column: 1,
-      page: 1,
-      data: makeMockParquetPageDetail(0, 1, 1),
-    });
-    expect(getSessionTabState(state, "session-a")?.pageDetail).toBeNull();
-  });
-
-  test("starts Page Detail only on the exact physical Page Route", () => {
-    const pageRoute = {
-      root: "file" as const,
-      file: parquetRoute({ page: "page", rowGroup: 0, column: 1, parquetPage: 2 }),
-    };
-    const storedPayloadRoute = {
-      root: "file" as const,
-      file: parquetRoute({
-        page: "page-stored-payload",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: 2,
-      }),
-    };
-    const request = {
-      type: "page-detail/started" as const,
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "detail-two",
-      subjectKey: "session",
-      rowGroup: 0,
-      column: 1,
-      page: 2,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", { route: pageRoute })),
-      request,
-    );
-    expect(getSessionTabState(state, "session-a")?.pageDetail).toMatchObject({
-      requestId: "detail-two",
-      loading: true,
-    });
-
-    const storedPayloadOnlyState = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-bytes", "2026-08-01T10:00:00Z", {
-        route: storedPayloadRoute,
-      })),
-      { ...request, sessionId: "session-bytes", tabId: "session-bytes" },
-    );
-    expect(getSessionTabState(storedPayloadOnlyState, "session-bytes")?.pageDetail)
-      .toBeNull();
-
-    state = reduce(state, {
-      type: "page-detail/loaded",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "detail-two",
-      subjectKey: "session",
-      rowGroup: 0,
-      column: 1,
-      page: 2,
-      data: makeMockParquetPageDetail(0, 1, 2),
-    });
-    expect(getSessionTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
-      page: 2,
-    });
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: storedPayloadRoute,
-    });
-    expect(getSessionTabState(state, "session-a")?.pageDetail?.data).toMatchObject({
-      page: 2,
-    });
-  });
-
-  test("keeps Page metadata windows reachable through Stored payload", () => {
-    const items = makeMockParquetPages(0, 1);
-    const pageRoute = {
-      root: "file" as const,
-      file: parquetRoute({
-        page: "page",
-        rowGroup: 0,
-        column: 1,
-        parquetPage: items[0].ordinal,
-      }),
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        route: pageRoute,
-      })),
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: pageRoute,
-        requestId: "pages-for-physical-page",
-        rowGroup: 0,
-        column: 1,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-loaded",
-        sessionId: "session-a",
-        route: pageRoute,
-        requestId: "pages-for-physical-page",
-        page: {
-          status: "available",
-          rowGroup: 0,
-          column: 1,
-          offset: 0,
-          limit: 100,
-          total: items.length,
-          items,
-          warnings: [],
-        },
-      },
-    );
-    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
-      .toEqual(items);
-
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: {
-        root: "file",
-        file: parquetRoute({
-          page: "page-stored-payload",
-          rowGroup: 0,
-          column: 1,
-          parquetPage: items[0].ordinal,
-        }),
-      },
-    });
-    expect(getSessionState(state, "session-a")?.metadata.pages["0:1"]?.items)
-      .toEqual(items);
-  });
-
-  test("loads Outline Page windows without occupying route metadata state", () => {
-    const outlineItems = makeMockParquetPages(0, 0);
-    const routeItems = makeMockParquetPages(0, 1);
-    const outlinePage: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 0,
-      offset: 0,
-      limit: 100,
-      total: outlineItems.length,
-      items: outlineItems,
-      warnings: [],
-    };
-    const routePage: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 1,
-      offset: 0,
-      limit: 100,
-      total: routeItems.length,
-      items: routeItems,
-      warnings: [],
-    };
-    const route: InspectionRoute = {
-      root: "file",
-      file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      { type: "tab/navigate", sourceTabId: "session-a", route },
-      {
-        type: "metadata/outline-pages-started",
-        sessionId: "session-a",
-        requestId: "outline-pages",
-        subjectKey: "session",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-      },
-    );
-
-    expect(getSessionState(state, "session-a")?.pendingOutlinePage)
-      .toMatchObject({ requestId: "outline-pages", rowGroup: 0, column: 0 });
-    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("outline-pages");
-    expect(projectSessionState(state, "session-a")?.outline?.pendingPage)
-      .toEqual({ rowGroup: 0, column: 0, offset: 0 });
-
-    state = reduce(state, {
-      type: "metadata/pages-started",
-      sessionId: "session-a",
-      route,
-      requestId: "route-pages",
-      rowGroup: 0,
-      column: 1,
-      offset: 0,
-      limit: 100,
-    });
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("route-pages");
-    expect(getSessionState(state, "session-a")?.pendingOutlinePage?.requestId)
-      .toBe("outline-pages");
-
-    state = reduce(state, {
-      type: "metadata/outline-pages-loaded",
-      sessionId: "session-a",
-      requestId: "outline-pages",
-      subjectKey: "session",
-      page: outlinePage,
-    });
-    expect(getSessionState(state, "session-a")?.pendingOutlinePage).toBeNull();
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("route-pages");
-    expect(getSessionState(state, "session-a")?.metadata.outlinePages[
-      parquetPageCollectionKey(0, 0)
-    ]).toEqual(outlinePage);
-    expect(getSessionTabState(state, "session-a")?.route).toEqual(route);
-
-    state = reduce(state, {
-      type: "metadata/pages-loaded",
-      sessionId: "session-a",
-      requestId: "route-pages",
-      route,
-      page: routePage,
-    });
-    expect(getSessionState(state, "session-a")?.metadata.pages[
-      parquetPageCollectionKey(0, 1)
-    ]).toEqual(routePage);
-    expect(getSessionState(state, "session-a")?.metadata.outlinePages[
-      parquetPageCollectionKey(0, 0)
-    ]).toEqual(outlinePage);
-  });
-
-  test("bounds Outline Page windows and rejects completion after a subject refresh", () => {
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-    );
-    for (let column = 0; column < 5; column += 1) {
-      const items = makeMockParquetPages(0, column);
-      const requestId = `outline-${column}`;
-      state = reduce(
-        state,
-        {
-          type: "metadata/outline-pages-started",
-          sessionId: "session-a",
-          requestId,
-          subjectKey: "session",
-          rowGroup: 0,
-          column,
-          offset: 0,
-          limit: 100,
-        },
-        {
-          type: "metadata/outline-pages-loaded",
-          sessionId: "session-a",
-          requestId,
-          subjectKey: "session",
-          page: {
-            status: "available",
-            rowGroup: 0,
-            column,
-            offset: 0,
-            limit: 100,
-            total: items.length,
-            items,
-            warnings: [],
-          },
-        },
-      );
-    }
-    expect(Object.keys(
-      getSessionState(state, "session-a")?.metadata.outlinePages ?? {},
-    )).toEqual([
-      parquetPageCollectionKey(0, 1),
-      parquetPageCollectionKey(0, 2),
-      parquetPageCollectionKey(0, 3),
-      parquetPageCollectionKey(0, 4),
-    ]);
-
-    state = reduce(state, {
-      type: "metadata/outline-pages-started",
-      sessionId: "session-a",
-      requestId: "outline-stale-subject",
-      subjectKey: "session",
-      rowGroup: 1,
-      column: 0,
-      offset: 0,
-      limit: 100,
-    });
-    expect(inspectorWorkspaceReducer(state, {
-      type: "run/started",
-      sessionId: "session-a",
-      tabId: "session-a",
-    })).toBe(state);
-
-    const refreshedRows = {
-      items: mockRowGroups.slice(0, 1),
-      offset: 0,
-      limit: 100,
-      total: 1,
-    };
-    state = reduce(
-      state,
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-new-subject",
-        subjectKey: "file:replacement",
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-new-subject",
-        subjectKey: "file:replacement",
-        page: refreshedRows,
-      },
-    );
-    expect(getSessionState(state, "session-a")?.pendingOutlinePage).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.outlinePages).toEqual({});
-
-    const staleItems = makeMockParquetPages(1, 0);
-    state = reduce(state, {
-      type: "metadata/outline-pages-loaded",
-      sessionId: "session-a",
-      requestId: "outline-stale-subject",
-      subjectKey: "session",
-      page: {
-        status: "available",
-        rowGroup: 1,
-        column: 0,
-        offset: 0,
-        limit: 100,
-        total: staleItems.length,
-        items: staleItems,
-        warnings: [],
-      },
-    });
-    expect(getSessionState(state, "session-a")?.metadata.outlinePages).toEqual({});
-  });
-
-  test("drops Page request evidence after the File Tab navigates away", () => {
-    const items = makeMockParquetPages(0, 0);
-    const page: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 0,
-      offset: 0,
-      limit: 100,
-      total: items.length,
-      items,
-      warnings: [],
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        requestId: "pages-late",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "schema" }) },
-      },
-      {
-        type: "metadata/pages-loaded",
-        sessionId: "session-a",
-        requestId: "pages-late",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        page,
-      },
-    );
-
-    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.pages[
-      parquetPageCollectionKey(0, 0)
-    ]).toBeUndefined();
-  });
-
-  test("keeps only the newest Page request completion for a Session", () => {
-    const oldItems = makeMockParquetPages(0, 0);
-    const newItems = makeMockParquetPages(0, 1);
-    const oldPage: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 0,
-      offset: 0,
-      limit: 100,
-      total: oldItems.length,
-      items: oldItems,
-      warnings: [],
-    };
-    const newPage: ParquetPagePage = {
-      status: "available",
-      rowGroup: 0,
-      column: 1,
-      offset: 0,
-      limit: 100,
-      total: newItems.length,
-      items: newItems,
-      warnings: [],
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-        },
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        requestId: "pages-old",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-        },
-        requestId: "pages-new",
-        rowGroup: 0,
-        column: 1,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-loaded",
-        sessionId: "session-a",
-        requestId: "pages-old",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        page: oldPage,
-      },
-    );
-
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("pages");
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("pages-new");
-    expect(getSessionState(state, "session-a")?.metadata.pages).toEqual({});
-
-    state = reduce(state, {
-      type: "metadata/pages-loaded",
-      sessionId: "session-a",
-      requestId: "pages-new",
-      route: {
-        root: "file",
-        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-      },
-      page: newPage,
-    });
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.pages[
-      parquetPageCollectionKey(0, 1)
-    ]).toEqual(newPage);
-  });
-
-  test("an old Page failure cannot release a superseding request", () => {
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-        },
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        requestId: "pages-old",
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-started",
-        sessionId: "session-a",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-        },
-        requestId: "pages-new",
-        rowGroup: 0,
-        column: 1,
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/pages-failed",
-        sessionId: "session-a",
-        requestId: "pages-old",
-        route: {
-          root: "file",
-          file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 0 }),
-        },
-        rowGroup: 0,
-        column: 0,
-        offset: 0,
-        limit: 100,
-        error: "old failure",
-      },
-    );
-
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBe("pages");
-    expect(getSessionState(state, "session-a")?.error).toBeNull();
-
-    state = reduce(state, {
-      type: "metadata/pages-failed",
-      sessionId: "session-a",
-      requestId: "pages-new",
-      route: {
-        root: "file",
-        file: parquetRoute({ page: "column-chunk", rowGroup: 0, column: 1 }),
-      },
-      rowGroup: 0,
-      column: 1,
-      offset: 0,
-      limit: 100,
-      error: "current failure",
-    });
-    expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
-    expect(getSessionState(state, "session-a")?.error).toBe("current failure");
+    const held = getSessionState(state, "session-a")?.document.pages["row-groups"];
+    expect(held).toMatchObject({ status: "loading", requestId: "rows-second" });
+    // The page the reload replaces stays visible while it is read.
+    expect(held?.page?.title).toBe("Row Groups");
   });
 
   test("clears route-local preview and ignores its late completion after navigation", () => {
-    const scope = { kind: "file" as const };
-    const scopeKey = inspectionPreviewScopeKey(scope);
     const requestId = "preview-late";
-    const latePreview = {
-      kind: "unavailable" as const,
-      evidenceOrigin: "native" as const,
-      code: "late",
-      message: "late completion",
-      warnings: [],
-    };
-    let state = reduce(
+    const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId,
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-      },
-      {
-        type: "tab/navigate",
-        sourceTabId: "session-a",
-        route: { root: "file", file: parquetRoute({ page: "row-group", rowGroup: 0 }) },
-      },
-      {
-        type: "preview/loaded",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId,
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-        data: latePreview,
-      },
+      previewStarted("session-a", requestId),
+      described("session-a", "row-group:0", PARQUET_PAGES.rowGroup0),
+      navigate("session-a", page("row-group:0")),
+      previewLoaded("session-a", requestId),
     );
 
-    expect(getSessionTabState(state, "session-a")?.route).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "row-group", rowGroup: 0 }),
-    });
-    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(page("row-group:0"));
+    const tab = getSessionTabState(state, "session-a");
+    expect(tab?.kind === "file" ? tab.preview : undefined).toBeNull();
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
   test("admits Preview paging in the File Tab and ignores stale terminals", () => {
-    const scope = { kind: "file" as const };
-    const scopeKey = inspectionPreviewScopeKey(scope);
-    const staleData = {
-      kind: "unavailable" as const,
-      evidenceOrigin: "native" as const,
-      code: "stale",
-      message: "stale preview",
-      warnings: [],
-    };
     let state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-old",
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-      },
+      previewStarted("session-a", "preview-old"),
     );
-    const duplicate = inspectorWorkspaceReducer(state, {
-      type: "preview/started",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "preview-duplicate",
-      scope,
-      scopeKey,
-      offset: 0,
-      limit: 50,
-    });
+    const duplicate = inspectorWorkspaceReducer(state, previewStarted("session-a", "preview-duplicate"));
     expect(duplicate).toBe(state);
 
     state = reduce(
       state,
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-new",
-        scope,
-        scopeKey,
-        offset: 50,
-        limit: 50,
-      },
-      {
-        type: "preview/loaded",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-old",
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-        data: staleData,
-      },
+      previewStarted("session-a", "preview-new", 50),
+      previewLoaded("session-a", "preview-old"),
     );
-    expect(getSessionTabState(state, "session-a")?.preview?.requestId)
-      .toBe("preview-new");
-    expect(getSessionTabState(state, "session-a")?.preview?.data).toBeNull();
+    const preview = () => {
+      const tab = getSessionTabState(state, "session-a");
+      return tab?.kind === "file" ? tab.preview : null;
+    };
+    expect(preview()?.rows.requestId).toBe("preview-new");
+    expect(preview()?.rows.offset).toBe(50);
+    expect(preview()?.rows.data).toBeNull();
     expect(projectSessionState(state, "session-a")?.ui.busy).toBe("preview");
 
     state = reduce(state, {
-      type: "preview/failed",
+      type: "document/preview-failed",
       sessionId: "session-a",
       tabId: "session-a",
       requestId: "preview-new",
-      scope,
-      scopeKey,
-      offset: 50,
-      limit: 50,
       error: "current failure",
     });
-    expect(getSessionTabState(state, "session-a")?.preview?.error)
-      .toBe("current failure");
+    expect(preview()?.rows.error).toBe("current failure");
     expect(projectSessionState(state, "session-a")?.ui.busy).toBeNull();
   });
 
-  test("inline preview never replaces the Session's Latest Run", () => {
-    const scope = { kind: "file" as const };
-    const scopeKey = inspectionPreviewScopeKey(scope);
+  test("a Preview read never replaces the Session's Latest Run", () => {
     const latestRun = run("run-before-preview");
-    const preview = {
-      kind: "rows" as const,
-      evidenceOrigin: "native" as const,
-      semantics: "logicalRows" as const,
-      offset: 0,
-      limit: 50,
-      total: 1,
-      columns: [{ name: "id", type: "Int64", typeFamily: "number" as const }],
-      table: tableFromArrays({ id: BigInt64Array.from([1n]) }),
-      cellCharacterLimit: 4_096,
-      truncatedCells: 0,
-      positions: {
-        kind: "parquet" as const,
-        rowGroupOrdinals: [0],
-        pageOrdinals: [null],
-        pageRowOffsets: [null],
-      },
-      capturedColumns: 1,
-      totalColumns: 1,
-      byteLimited: false,
-      warnings: [],
-    };
     const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z", { latestRun })),
-      {
-        type: "preview/started",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-current",
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-      },
-      {
-        type: "preview/loaded",
-        sessionId: "session-a",
-        tabId: "session-a",
-        requestId: "preview-current",
-        scope,
-        scopeKey,
-        offset: 0,
-        limit: 50,
-        data: preview,
-      },
+      previewStarted("session-a", "preview-current"),
+      previewLoaded("session-a", "preview-current"),
     );
 
     expect(getSessionState(state, "session-a")?.latestRun).toBe(latestRun);
-    expect(getSessionTabState(state, "session-a")?.route).toEqual({
-      root: "file",
-      file: parquetRoute({ page: "overview" }),
-    });
+    expect(getSessionTabState(state, "session-a")?.route).toEqual(page());
+    const tab = getSessionTabState(state, "session-a");
+    expect(tab?.kind === "file" ? tab.preview?.rows.data?.table.numRows : null).toBe(50);
   });
 
   test("replaces only the initiating Session latest Run and preserves it on failure", () => {
@@ -2134,7 +585,7 @@ describe("Inspector Workspace state", () => {
       page: "summary",
     });
     expect(getTabState(state, "run-tab-1")?.kind).toBe("run");
-    expect(projectSessionState(state, "run-tab-1")?.data.query?.runId).toBe(
+    expect(projectSessionState(state, "run-tab-1")?.runSnapshot?.runId).toBe(
       "run-a-new",
     );
     expect(getSessionState(state, "session-b")?.latestRun?.runId).toBe("run-b");
@@ -2165,10 +616,10 @@ describe("Inspector Workspace state", () => {
       "run-tab-1",
       "run-tab-2",
     ]);
-    expect(projectSessionState(state, "run-tab-1")?.data.query?.runId).toBe(
+    expect(projectSessionState(state, "run-tab-1")?.runSnapshot?.runId).toBe(
       "run-a-new",
     );
-    expect(projectSessionState(state, "run-tab-2")?.data.query?.runId).toBe(
+    expect(projectSessionState(state, "run-tab-2")?.runSnapshot?.runId).toBe(
       "run-a-without-summary",
     );
 
@@ -2483,25 +934,28 @@ describe("Inspector Workspace state", () => {
     expect(state.layout.kind === "split" ? state.layout.ratio : null).toBe(90);
   });
 
-  test("projects legacy render data from one active Session without leaking another", () => {
-    let state = reduce(
+  test("projects one active Session's document without leaking another's", () => {
+    const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        metadata: metadata(),
         latestRun: run("run-a"),
+        route: page("schema"),
       })),
+      pageStarted("session-a", "schema", "schema-a"),
+      pageLoaded("session-a", "schema", "schema-a", PARQUET_PAGES.schema),
       opened(seed("session-b", "2026-08-01T10:01:00Z")),
     );
     const projectedA = projectSessionState(state, "session-a");
     const projectedB = projectSessionState(state, "session-b");
 
-    expect(projectedA?.data.overview?.sessionId).toBe("session-a");
+    expect(projectedA?.document.overview.sessionId).toBe("session-a");
     expect(projectedA?.tab.fileSize).toBe(mockOverview.fileSize);
-    expect(projectedA?.data.query).toBeNull();
-    expect(retainedRowGroups(projectedA)).toHaveLength(mockRowGroups.slice(0, 100).length);
-    expect(projectedB?.data.overview?.sessionId).toBe("session-b");
-    expect(projectedB?.data.query).toBeNull();
-    expect(retainedRowGroups(projectedB)).toEqual([]);
+    expect(projectedA?.runSnapshot).toBeNull();
+    expect(projectedA?.latestRun?.runId).toBe("run-a");
+    expect(projectedA?.document.pages.schema?.status).toBe("loaded");
+    expect(projectedB?.document.overview.sessionId).toBe("session-b");
+    expect(projectedB?.latestRun).toBeNull();
+    expect(projectedB?.document.pages).toEqual({});
   });
 
   test("keeps the admitted Workspace entry request completion", () => {
@@ -3238,8 +1692,7 @@ function seed(
   sessionId: string,
   openedAt: string,
   overrides: {
-    overview?: Partial<ParquetFileOverview>;
-    metadata?: InspectionSessionSeed["metadata"];
+    overview?: Partial<DocumentOverview>;
     latestRun?: QueryRun | null;
     route?: InspectionRoute;
     queryDraft?: string;
@@ -3248,48 +1701,74 @@ function seed(
   return {
     overview: overviewFor(sessionId, overrides.overview),
     openedAt,
-    metadata: overrides.metadata,
     latestRun: overrides.latestRun,
     route: overrides.route,
     queryDraft: overrides.queryDraft,
   };
 }
 
-/** The Parquet Row Group window a projection retained. */
-function retainedRowGroups(
-  projected: ReturnType<typeof projectSessionState>,
-): RowGroup[] | undefined {
-  return projected?.data.rowGroups;
-}
-
-/**
- * A seed overview.
- *
- * The base is the complete Parquet overview, so a partial override stays a
- * complete Parquet overview.
- */
+/** The recorded Parquet Open, as the Session with this id. */
 function overviewFor(
   sessionId: string,
-  overrides: Partial<ParquetFileOverview> = {},
-): FileOverview {
+  overrides: Partial<DocumentOverview> = {},
+): DocumentOverview {
   return { ...mockOverview, ...overrides, sessionId };
 }
 
-function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
+/** The File Route of one page of the recorded document; `overview` lands. */
+function fileRoute(pageId = "overview") {
+  return pageId === "overview"
+    ? overviewFileRoute("parquetFile")
+    : documentFileRoute("parquetFile", pageId, "overview");
+}
+
+function page(pageId = "overview"): Extract<InspectionRoute, { root: "file" }> {
+  return { root: "file", file: fileRoute(pageId) };
+}
+
+function navigate(tabId: string, route: InspectionRoute): InspectorWorkspaceAction {
+  return { type: "tab/navigate", sourceTabId: tabId, route };
+}
+
+/** The descriptor a recorded page's link carries. */
+function descriptor(pageId: string, load: DocumentOperationRef): DocumentPageDescriptor {
+  const projected = recordedPage(parquetDocument, load, pageId);
+  return { id: pageId, title: projected.title, breadcrumbs: projected.breadcrumbs, load };
+}
+
+function described(sessionId: string, pageId: string, load: DocumentOperationRef): InspectorWorkspaceAction {
+  return { type: "document/descriptor-recorded", sessionId, descriptor: descriptor(pageId, load) };
+}
+
+function pageStarted(sessionId: string, pageId: string, requestId: string): InspectorWorkspaceAction {
+  return { type: "document/page-started", sessionId, pageId, requestId };
+}
+
+function pageLoaded(
+  sessionId: string,
+  pageId: string,
+  requestId: string,
+  load: DocumentOperationRef,
+): InspectorWorkspaceAction {
   return {
-    ...emptyMetadata(),
-    parquetSubjectKey: "session",
-    rowGroups: mockRowGroups.slice(0, 100),
-    rowGroupOffset: 0,
-    rowGroupLimit: 100,
-    rowGroupTotal: mockRowGroups.length,
-    columnPaths: Object.fromEntries(firstChunks.map((column) => [
-      column.ordinal,
-      column.path,
-    ])),
-    columnChunks: { 0: firstColumnPage },
-    pages: {},
-    outlinePages: {},
+    type: "document/page-loaded", sessionId, pageId, requestId,
+    page: recordedPage(parquetDocument, load, pageId),
+  };
+}
+
+/** Read the landing page's file-scope rows into the Tab's Preview Tool. */
+function previewStarted(sessionId: string, requestId: string, offset = 0): InspectorWorkspaceAction {
+  return {
+    type: "document/preview-started", sessionId, tabId: sessionId, requestId,
+    pageId: "overview", title: "Logical rows of the file", operation: PARQUET_PAGES.filePreview,
+    offset, limit: 50,
+  };
+}
+
+function previewLoaded(sessionId: string, requestId: string): InspectorWorkspaceAction {
+  return {
+    type: "document/preview-loaded", sessionId, tabId: sessionId, requestId,
+    data: recordedRows(parquetDocument, PARQUET_PAGES.filePreview),
   };
 }
 

@@ -10,47 +10,43 @@ import {
   createFixedFormatCapabilityStore,
   FormatFrontendProvider,
   useFormatCapabilities,
+  type FormatFrontendModule,
 } from "../src/formats/frontend";
-import type { FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import { inspectorApi } from "../src/api";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { mockOverview } from "../src/mockData";
+import { DocumentFileView } from "../src/components/document/DocumentFileView";
+import { I18nProvider } from "../src/i18n";
+import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage } from "./documentFixtures";
 import type { InspectionSessionBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer, type InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import { projectSessionState } from "../src/workbench/workspaceSelectors";
+import { overviewFileRoute } from "../src/workbench/inspectionRoute";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
 import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
 import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { noopSessionActions } from "./sessionFixtures";
 import { tableFromArrays } from "apache-arrow";
-import { filePreviewFrame, queryFrame } from "./tabularFixtures";
+import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 
 const producerA = { workerGroupId: "parquet-a", entryReference: "entry-a", epochReference: "entry-a:1" };
 const producerB = { workerGroupId: "parquet-b", entryReference: "entry-b", epochReference: "entry-b:1" };
 const producers = [producerA, producerB];
 
-function providerModules(
-  ioOwners?: string[],
-  dataOwners?: string[],
-  dataInputs?: FormatSessionDataProjectionInput[],
-) {
+/**
+ * Two compiled plugins for one target, identical but for their identity and
+ * their custom block renderers, which state whose renderer drew a block.
+ */
+function providerModules(): FormatFrontendModule[] {
   const base = BUNDLED_FORMAT_FRONTEND_MODULES.find(module => module.descriptor.targetKind === "parquetFile")!;
   return [
     ...BUNDLED_FORMAT_FRONTEND_MODULES.filter(module => module !== base),
-    ...producers.map((producer, index) => ({
+    ...producers.map((producer) => ({
       ...base,
-      ...(index === 1 && ioOwners && base.createScopedSessionIO
-        ? { createScopedSessionIO: (runtime: Parameters<NonNullable<typeof base.createScopedSessionIO>>[0]) => {
-            ioOwners.push(producer.workerGroupId);
-            return base.createScopedSessionIO!(runtime);
-          } } : {}),
-      ...(index === 1 && dataOwners && base.projectData
-        ? { projectData: (input: Parameters<NonNullable<typeof base.projectData>>[0]) => {
-            dataOwners.push(producer.workerGroupId);
-            dataInputs?.push(input);
-            return base.projectData!(input);
-          } } : {}),
+      blockRenderers: {
+        "parquet.quick-look": () => createElement("span", { "data-renderer": producer.workerGroupId }),
+      },
       descriptor: { ...base.descriptor,
         pluginId: producer.workerGroupId, providerId: producer.workerGroupId,
       },
@@ -58,15 +54,9 @@ function providerModules(
   ];
 }
 
-function createFormatCapabilitiesFromDirectory(
-  value: unknown,
-  ioOwners?: string[],
-  dataOwners?: string[],
-  dataInputs?: FormatSessionDataProjectionInput[],
-) {
-  return createCapabilities(value, providerModules(ioOwners, dataOwners, dataInputs));
+function createFormatCapabilitiesFromDirectory(value: unknown) {
+  return createCapabilities(value, providerModules());
 }
-
 
 function twoProviders(failedGroup?: string, changedEpoch?: string) {
   const workers = producers.map((provider) => {
@@ -106,24 +96,25 @@ function openedProviders() {
 }
 
 describe("producer-qualified frontend routing", () => {
-  test("typed Session data projection uses the producer's module", () => {
-    const projectedBy: string[] = [];
-    const inputs: FormatSessionDataProjectionInput[] = [];
-    const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(), undefined, projectedBy, inputs);
+  test("a Session's document is drawn with its producer's own block renderers", () => {
+    // The new-request selection is producer B; Session A keeps producer A.
+    const capabilities = createFormatCapabilitiesFromDirectory(twoProviders()).forProvider(producerB);
     const state = openedProviders();
-    projectSessionState(state, producerA.workerGroupId, capabilities);
-    projectSessionState(state, producerB.workerGroupId, capabilities);
-    projectSessionState(state, producerB.workerGroupId, capabilities);
-    expect(projectedBy).toEqual([producerB.workerGroupId, producerB.workerGroupId]);
-    expect(Object.keys(inputs[0]!).sort()).toEqual([
-      "overview", "pageDetail", "parquet", "pluginFile", "pluginSession", "preview", "query", "quickLook",
-    ]);
-    expect(Object.keys(inputs[0]!.parquet).sort()).toEqual([
-      "columnChunks", "columnPaths", "pages", "rowGroupLimit", "rowGroupOffset",
-      "rowGroupTotal", "rowGroups",
-    ]);
-    expect(inputs[1]!.parquet).toBe(inputs[0]!.parquet);
-    expect(Object.isFrozen(inputs[0]!.parquet)).toBe(true);
+    const render = (sessionId: string) => {
+      const session: InspectionSessionBinding = {
+        ...projectSessionState(state, sessionId)!, actions: noopSessionActions(),
+      };
+      return renderToStaticMarkup(createElement(I18nProvider, {
+        children: createElement(FormatFrontendProvider, {
+          store: createFixedFormatCapabilityStore(capabilities),
+          children: createElement(DocumentFileView, { session, route: overviewFileRoute("parquetFile") }),
+        }),
+      }));
+    };
+    const markupA = render(producerA.workerGroupId);
+    expect(markupA).toContain('data-renderer="parquet-a"');
+    expect(markupA).not.toContain('data-renderer="parquet-b"');
+    expect(render(producerB.workerGroupId)).toContain('data-renderer="parquet-b"');
   });
 
   test("same Function and operation names stay distinct, while bare lookup refuses ambiguity", () => {
@@ -166,10 +157,10 @@ describe("producer-qualified frontend routing", () => {
   test("Pane content and Tool admission project the Session producer instead of the new-request provider", () => {
     const capabilities = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId)).forProvider(producerB);
     const state = openedProviders();
-    const session = {
-      ...projectSessionState(state, producerA.workerGroupId, capabilities)!,
-      actions: { targetKind: "parquetFile" },
-    } as InspectionSessionBinding;
+    const session: InspectionSessionBinding = {
+      ...projectSessionState(state, producerA.workerGroupId)!,
+      actions: noopSessionActions(),
+    };
     expect(projectActiveTabTools(session, capabilities).availableViews).toContain("preview");
     const pane: WorkspacePaneBinding = {
       id: "pane-a", tabs: [session.tab], activeTabId: session.tab.tabId,
@@ -190,7 +181,7 @@ describe("producer-qualified frontend routing", () => {
     expect(markup).toContain('data-producer="parquet-a"');
   });
 
-  test("Session I/O admission uses each producer before dispatching the format module's read plan", async () => {
+  test("Session I/O admits each document read by the Session's own producer", async () => {
     let state = openedProviders();
     const workspaceRef = { get current() { return state; } };
     const dispatch = (action: InspectorWorkspaceAction) => {
@@ -199,19 +190,25 @@ describe("producer-qualified frontend routing", () => {
       state = next;
       return changed;
     };
-    const getRows = spyOn(inspectorApi, "getRowGroups").mockResolvedValue({ status: "available", offset: 0, limit: 100, total: 0, items: [] });
+    const rowGroups = recordedPage(parquetDocument, PARQUET_PAGES.rowGroups, "row-groups");
+    const read = spyOn(inspectorApi, "readDocumentOperation")
+      .mockResolvedValue(parquetDocument.projection(PARQUET_PAGES.rowGroups));
     try {
-      const ioOwners: string[] = [];
-      const functions = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId), ioOwners).forProvider(producerB);
+      // The new-request selection is producer B, whose Worker failed.
+      const functions = createFormatCapabilitiesFromDirectory(twoProviders(producerB.workerGroupId)).forProvider(producerB);
       const io = createInspectionSessionIO({ workspaceRef, dispatch, formatFunctions: functions });
-      await io.loadRowGroupPage(producerA.workerGroupId, 0);
-      expect(getRows).toHaveBeenCalledTimes(1);
-      expect(getRows.mock.calls[0]![0]).toBe(producerA.workerGroupId);
-      await io.loadRowGroupPage(producerB.workerGroupId, 0);
-      expect(getRows).toHaveBeenCalledTimes(1);
-      expect(ioOwners).toContain(producerB.workerGroupId);
+      await io.loadDocumentPage(producerA.workerGroupId, "row-groups");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read.mock.calls[0]![0]).toBe(producerA.workerGroupId);
+      expect(read.mock.calls[0]![1]).toEqual(PARQUET_PAGES.rowGroups);
+      const pageA = state.sessions[producerA.workerGroupId]!.document.pages["row-groups"];
+      expect(pageA?.status === "loaded" ? pageA.page.title : null).toBe(rowGroups.title);
+      // Producer B's Session is refused before any native call.
+      await io.loadDocumentPage(producerB.workerGroupId, "row-groups");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(state.sessions[producerB.workerGroupId]!.document.pages["row-groups"]).toBeUndefined();
     } finally {
-      getRows.mockRestore();
+      read.mockRestore();
     }
   });
 
@@ -226,7 +223,7 @@ describe("producer-qualified frontend routing", () => {
         if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "orders.parquet" };
         throw new Error(`Unexpected command ${command}`);
       },
-      projection: (_operation, _session, payload) => ({ status: "available", ...(payload as object), total: 0, items: [] }),
+      projection: () => parquetDocument.projection(PARQUET_PAGES.rowGroups),
       job: ({ command, operationKey }) => {
         if (operationKey === "parquet.open.v1") {
           current = all.forProvider(producerB);
@@ -240,7 +237,7 @@ describe("producer-qualified frontend routing", () => {
               queries === 1 ? 1n : 99n),
           };
         }
-        return { privatePayloadBytes: filePreviewFrame({ offset: 0, limit: 2, total: 2,
+        return { privatePayloadBytes: documentRowsFrame({ offset: 0, limit: 2, total: 2,
           table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }) }) };
       },
     });
@@ -256,8 +253,8 @@ describe("producer-qualified frontend routing", () => {
     expect(host.calls.find(({ command }) => command === "pick_local_open_source")?.args).toMatchObject({
       request: { workerGroupIds: { parquet: producerA.workerGroupId }, operationKeys: { parquet: "parquet.open.v1" } },
     });
-    await native.getRowGroups(first.sessionId, 0, 10);
-    expect((await native.previewParquetData(first.sessionId, { kind: "file" }, 0, 2)).kind).toBe("rows");
+    await native.readDocumentOperation(first.sessionId, PARQUET_PAGES.rowGroups, "retainedProjection");
+    expect((await native.readDocumentRows(first.sessionId, PARQUET_PAGES.filePreview, 0, 2)).table.numRows).toBe(2);
     const runA = await native.runQuery(first.sessionId, "select 1");
     const runB = await native.runQuery(second.sessionId, "select 1");
     // Each Run is the one shared Run shape, tagged with its Session's producer.
@@ -274,9 +271,9 @@ describe("producer-qualified frontend routing", () => {
     expect(host.commands().at(-1)).toBe("discard_format_job_result");
     const beforeFailure = host.calls.length;
     current = createFormatCapabilitiesFromDirectory(twoProviders(producerA.workerGroupId)).forProvider(producerB);
-    await expect(native.getRowGroups(first.sessionId, 0, 10)).rejects.toThrow();
+    await expect(native.readDocumentOperation(first.sessionId, PARQUET_PAGES.rowGroups, "retainedProjection")).rejects.toThrow();
     expect(host.calls).toHaveLength(beforeFailure);
-    await native.getRowGroups(second.sessionId, 0, 10);
+    await native.readDocumentOperation(second.sessionId, PARQUET_PAGES.rowGroups, "retainedProjection");
     expect(host.calls).toHaveLength(beforeFailure + 1);
   });
 });

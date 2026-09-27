@@ -38,6 +38,7 @@ import {
   freezeRouteProjection,
   isRequestableCallability,
   projectFormatNativeAction,
+  projectedFunction,
   type FormatCapabilities,
   type FormatCapabilityPhase,
   type FormatCapabilityProjection,
@@ -72,18 +73,6 @@ function sameSet(left: readonly string[], right: readonly string[]): boolean {
   const seen = new Set(left);
   return seen.size === left.length && right.every((id) => seen.has(id));
 }
-
-const REQUIRED_PLUGIN_BEHAVIOR = [
-  "renderFile", "projectData", "projectPreview", "bindActions",
-  "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
-  "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
-  "projectBreadcrumbs",
-] as const;
-
-const OPTIONAL_PLUGIN_BEHAVIOR = [
-  "acceptPrivateFileRoute", "readScopedPreview", "projectQuickLook", "projectPageIntrospect",
-  "createScopedSessionIO", "defaultQuery", "queryCompletionFields", "projectQuickLookOutlineIds",
-] as const;
 
 /**
  * The manifest capability rules for one compiled Function roster: Open needs
@@ -133,83 +122,20 @@ export function validateFormatFrontendRegistry(
   for (const rawModule of modules as readonly unknown[]) {
     const moduleValue = objectRecord(rawModule);
     const descriptorValue = objectRecord(moduleValue?.descriptor);
-    const sessionStateValue = objectRecord(moduleValue?.sessionState);
-    const fileStateValue = objectRecord(moduleValue?.fileState);
+    const queryValue = objectRecord(moduleValue?.query);
+    const renderersValue = objectRecord(moduleValue?.blockRenderers);
     if (
       moduleValue === null
       || descriptorValue === null
       || typeof descriptorValue.targetKind !== "string"
       || typeof descriptorValue.formatId !== "string"
       || !Array.isArray(descriptorValue.functionIds)
-      || typeof moduleValue.projectRoute !== "function"
-      || (moduleValue.sessionState !== undefined && (
-        sessionStateValue === null
-        || typeof sessionStateValue.create !== "function"
-        || (sessionStateValue.readQuickLook !== undefined
-          && typeof sessionStateValue.readQuickLook !== "function")
-        || (sessionStateValue.transitionQuickLook !== undefined
-          && (typeof sessionStateValue.transitionQuickLook !== "function"
-            || sessionStateValue.readQuickLook === undefined
-            || typeof sessionStateValue.discardPending !== "function"))
-        || (sessionStateValue.discardPending !== undefined
-          && typeof sessionStateValue.discardPending !== "function")
-        // Structural windows are written only by the plugin's transition.
-        || ((sessionStateValue.readRowGroups !== undefined
-          || sessionStateValue.readColumns !== undefined
-          || sessionStateValue.readPages !== undefined)
-          && sessionStateValue.transitionStructure === undefined)
-        || (sessionStateValue.readRowGroups !== undefined
-          && typeof sessionStateValue.readRowGroups !== "function")
-        || (sessionStateValue.readColumns !== undefined
-          && typeof sessionStateValue.readColumns !== "function")
-        || (sessionStateValue.readPages !== undefined
-          && typeof sessionStateValue.readPages !== "function")
-        || (sessionStateValue.readStructuralPending !== undefined
-          && typeof sessionStateValue.readStructuralPending !== "function")
-        || (sessionStateValue.transitionStructure !== undefined
-          && (typeof sessionStateValue.transitionStructure !== "function"
-            || typeof sessionStateValue.readStructuralPending !== "function"
-            || typeof sessionStateValue.navigateStructure !== "function"
-            || typeof sessionStateValue.discardPending !== "function"))
-        || (sessionStateValue.navigateStructure !== undefined
-          && typeof sessionStateValue.navigateStructure !== "function")
-      ))
-      || (moduleValue.fileState !== undefined && (
-        fileStateValue === null
-        || typeof fileStateValue.create !== "function"
-        || (fileStateValue.readQuickLookUi === undefined)
-          !== (fileStateValue.transitionQuickLookUi === undefined)
-        || (fileStateValue.readQuickLookUi !== undefined
-          && typeof fileStateValue.readQuickLookUi !== "function")
-        || (fileStateValue.transitionQuickLookUi !== undefined
-          && typeof fileStateValue.transitionQuickLookUi !== "function")
-        || (fileStateValue.readPreview === undefined)
-          !== (fileStateValue.withPreview === undefined)
-        || (fileStateValue.readPreview !== undefined
-          && typeof fileStateValue.readPreview !== "function")
-        || (fileStateValue.withPreview !== undefined
-          && typeof fileStateValue.withPreview !== "function")
-        || (fileStateValue.readPageDetail === undefined)
-          !== (fileStateValue.withPageDetail === undefined)
-        || (fileStateValue.readPageDetail !== undefined
-          && typeof fileStateValue.readPageDetail !== "function")
-        || (fileStateValue.withPageDetail !== undefined
-          && typeof fileStateValue.withPageDetail !== "function")
-        || (fileStateValue.transitionPageDetail !== undefined
-          && (typeof fileStateValue.transitionPageDetail !== "function"
-            || fileStateValue.readPageDetail === undefined
-            || fileStateValue.withPageDetail === undefined))
-        || (fileStateValue.transitionPreview !== undefined
-          && (typeof fileStateValue.transitionPreview !== "function"
-            || fileStateValue.readPreview === undefined
-            || fileStateValue.withPreview === undefined))
-        || (fileStateValue.transitionFileEvidence !== undefined
-          && typeof fileStateValue.transitionFileEvidence !== "function")
-        || (fileStateValue.discardPending !== undefined
-          && typeof fileStateValue.discardPending !== "function")
-      ))
-      || OPTIONAL_PLUGIN_BEHAVIOR.some(name => (
-        moduleValue[name] !== undefined && typeof moduleValue[name] !== "function"
+      || renderersValue === null
+      || Object.values(renderersValue).some((renderer) => typeof renderer !== "function")
+      || (moduleValue.query !== undefined && (
+        queryValue === null
+        || typeof queryValue.defaultQuery !== "function"
+        || typeof queryValue.queryCompletionFields !== "function"
       ))
     ) {
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
@@ -288,19 +214,15 @@ export function validateFormatFrontendRegistry(
     }
     // Identity and Function ownership are settled; now the implementation.
     validatePluginCapabilities(capabilities, module.pluginContributions, formatId);
-    const missingDataRead = capabilities.includes("dataPreview")
-      && typeof moduleValue.readScopedPreview !== "function";
-    const missingQueryPolicy = capabilities.includes("query")
-      && (typeof moduleValue.defaultQuery !== "function"
-        || typeof moduleValue.queryCompletionFields !== "function");
-    if (REQUIRED_PLUGIN_BEHAVIOR.some(name => typeof moduleValue[name] !== "function")
-      || moduleValue.authoringVersion !== "prisena-complete-frontend-v1"
-      || (sessionStateValue?.readStructuralPending !== undefined
-        && typeof moduleValue.createScopedSessionIO !== "function")
-      || missingDataRead || missingQueryPolicy) {
-      throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
+    if (capabilities.includes("query") !== (module.query !== undefined)) {
+      throw new FormatFrontendError("invalidModule", `${targetKind} Query defaults disagree with its declaration`);
     }
-    const projectRoute = module.projectRoute;
+    if (Object.keys(module.blockRenderers).some((kind) => !kind.startsWith(`${formatId}.`))) {
+      throw new FormatFrontendError("invalidModule", `${targetKind} renders another format's block kinds`);
+    }
+    if (!functionIds.includes(`${formatId}.open` as FormatFunctionId)) {
+      throw new FormatFrontendError("incompleteModuleOwnership", `${targetKind} module declares no Open`);
+    }
     const validated: FormatFrontendModule = Object.freeze({
       descriptor: Object.freeze({
         targetKind,
@@ -309,35 +231,11 @@ export function validateFormatFrontendRegistry(
         providerId,
         capabilities: Object.freeze([...capabilities]),
         functionIds: Object.freeze([...functionIds]),
-        queryFunctionId,
+        ...(queryFunctionId === undefined ? {} : { queryFunctionId }),
       }),
-      authoringVersion: "prisena-complete-frontend-v1",
       pluginContributions: module.pluginContributions,
-      acceptPrivateFileRoute: module.acceptPrivateFileRoute,
-      sessionState: module.sessionState,
-      fileState: module.fileState,
-      projectRoute: (route: FileRoute, formatCapabilities: FormatCapabilities) => (
-        projectRoute(route, formatCapabilities)
-      ),
-      renderFile: module.renderFile,
-      projectData: module.projectData,
-      projectPreview: module.projectPreview,
-      readScopedPreview: module.readScopedPreview,
-      projectQuickLook: module.projectQuickLook,
-      projectPageIntrospect: module.projectPageIntrospect,
-      createScopedSessionIO: module.createScopedSessionIO,
-      bindActions: module.bindActions,
-      routeLabel: module.routeLabel,
-      defaultQuery: module.defaultQuery,
-      projectSectionRoute: module.projectSectionRoute,
-      queryCompletionFields: module.queryCompletionFields,
-      projectQuickLookOutlineIds: module.projectQuickLookOutlineIds,
-      projectNavigation: module.projectNavigation,
-      projectOutline: module.projectOutline,
-      outlineAncestorIds: module.outlineAncestorIds,
-      outlineLoadIsAvailable: module.outlineLoadIsAvailable,
-      outlineRouteAllowsExpansion: module.outlineRouteAllowsExpansion,
-      projectBreadcrumbs: module.projectBreadcrumbs,
+      blockRenderers: module.blockRenderers,
+      ...(module.query === undefined ? {} : { query: module.query }),
     });
     byTarget.set(targetKind, [...(byTarget.get(targetKind) ?? []), validated]);
   }
@@ -531,41 +429,6 @@ function deriveCallability(
   };
 }
 
-function canonicalProjectedFunction(
-  value: unknown,
-  module: FormatFrontendModule,
-  capabilities: FormatCapabilities,
-): ProjectedFormatFunction {
-  const projected = objectRecord(value);
-  if (projected === null || !isKnownFormatFunctionId(projected.functionId)) {
-    throw new FormatFrontendError(
-      "invalidProjection",
-      `${module.descriptor.targetKind} returned an invalid required function`,
-    );
-  }
-  const live = capabilities.capability(projected.functionId).callability;
-  // A complete plugin may omit an optional capability while its shared File
-  // renderer still asks whether that route is available. Keep the route as a
-  // non-requestable address; it must never become a native Function call.
-  const optionalMissing = formatIdOfFunction(projected.functionId) === module.descriptor.formatId
-    && live.state === "unavailable"
-    && live.reason === "notDeclared"
-    && live.code === "pluginCapabilityNotProvided";
-  if (!module.descriptor.functionIds.includes(projected.functionId) && !optionalMissing) {
-    throw new FormatFrontendError(
-      "undeclaredProjectedFunction",
-      `${module.descriptor.targetKind} projected undeclared function ${projected.functionId}`,
-    );
-  }
-  if (projected.callability !== live) {
-    throw new FormatFrontendError(
-      "projectionCallabilityMismatch",
-      `${module.descriptor.targetKind} projected a stale callability for ${projected.functionId}`,
-    );
-  }
-  return Object.freeze({ functionId: projected.functionId, callability: live });
-}
-
 class LiveFormatCapabilities implements FormatCapabilities {
   readonly phase: FormatCapabilityPhase;
   readonly directory: FormatCapabilityDirectory | null;
@@ -662,34 +525,24 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return [...this.#modules.keys()].find((targetKind) => targetKind === value);
   }
 
+  /**
+   * Every File Route is a page of its Session's document, owned by the
+   * producer's Open: the Session exists, and the page's own operation meets
+   * its Host checks when it is projected.
+   */
   projectRoute(route: FileRoute): FormatFrontendRouteProjection {
     const requested = objectRecord(route)?.kind;
     const targetKind = this.presentedTargetKind(requested);
     const module = targetKind === undefined ? undefined : this.selection(targetKind).module;
-    if (module === undefined || targetKind === undefined) {
+    const open = module === undefined ? undefined
+      : module.descriptor.functionIds.find((id) => id === `${module.descriptor.formatId}.open`);
+    if (module === undefined || targetKind === undefined || open === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
         `No frontend module for ${String(requested)}`,
       );
     }
-    const projection: unknown = module.projectRoute(route, this);
-    const value = objectRecord(projection);
-    if (value === null) {
-      throw new FormatFrontendError(
-        "invalidProjection",
-        `${targetKind} returned a non-object projection`,
-      );
-    }
-    if (value.targetKind !== targetKind) {
-      throw new FormatFrontendError(
-        "projectionTargetMismatch",
-        `${targetKind} projected target ${String(value.targetKind)}`,
-      );
-    }
-    return freezeRouteProjection(
-      targetKind,
-      canonicalProjectedFunction(value.required, module, this),
-    );
+    return freezeRouteProjection(targetKind, projectedFunction(this, open));
   }
 
   projectQuery(targetKind: TargetKind) {

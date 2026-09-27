@@ -4,6 +4,7 @@ import {
 } from "../src/formats/frontend";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire } from "./formatCapabilityFixtures";
+import { parquetDocument } from "./documentFixtures";
 
 /**
  * A scripted stand-in for the single default host, speaking the Worker Job
@@ -327,34 +328,22 @@ export function createFakeHost(script: FakeHostScript) {
 }
 
 /** A Parquet Open result the production Overview decoder admits. */
+/**
+ * The Parquet Worker's Open result: the recorded Inspection Document of
+ * `prisena-demo.parquet`, with a private Session id and any identity field a
+ * test overrides.
+ */
 export function parquetOpenResult(overrides: Record<string, unknown> = {}) {
+  const open = parquetDocument.open as { overview: Record<string, unknown> };
   return {
-    schemaVersion: "prisena-parquet-open-result-v1",
+    ...open,
     overview: {
+      ...open.overview,
       sessionId: "session-job-private",
       sourceName: "orders.parquet",
       sourcePath: "/workspace/orders.parquet",
       sourceRevision: "mtime·1",
-      fileSize: 4096,
-      parquetVersion: "2.6",
-      createdBy: "prisena-test",
-      rowCount: 12,
-      rowGroupCount: 1,
-      leafColumnCount: 2,
-      compressedBytes: 2048,
-      uncompressedBytes: 4096,
-      footerBytes: 256,
-      modifiedAt: "2026-09-19T00:00:00Z",
-      codecSummary: ["SNAPPY"],
-      hasColumnIndex: true,
-      hasOffsetIndex: true,
-      hasBloomFilter: false,
-      schema: [],
-      warnings: [],
       ...overrides,
     },
-    structureCoverage: { rowGroups: 1, columnChunks: 2, pages: 2, complete: true },
-    appliedOpenBudget: {},
-    retainedAccount: {},
   };
 }

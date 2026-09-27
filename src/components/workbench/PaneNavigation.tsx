@@ -26,7 +26,13 @@ import type {
   WorkspaceTabBinding,
 } from "../../types";
 import {
-  overviewFileRoute
+  documentPageIdOfRoute,
+  landingPageId,
+  resolveDocumentPage,
+} from "../../formats/frontend/documentModel";
+import {
+  documentFileRoute,
+  overviewFileRoute,
 } from "../../workbench/inspectionRoute";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { useContextMenu } from "../overlays/ContextMenu";
@@ -760,9 +766,6 @@ export interface BreadcrumbItem {
   label: string;
   tone:
     | "file"
-    | "schema"
-    | "row-group"
-    | "column-chunk"
     | "page"
     | "query"
     | "revision"
@@ -781,7 +784,7 @@ function Breadcrumbs({
   const currentCapabilities = useFormatCapabilities();
   const formatCapabilities = session.producer
     ? currentCapabilities.forProvider(session.producer) : currentCapabilities;
-  const items = breadcrumbItems(session, t, formatCapabilities);
+  const items = breadcrumbItems(session, t);
   const currentRouteAvailable = breadcrumbRouteAvailable(
     session.route,
     formatCapabilities,
@@ -878,13 +881,7 @@ function breadcrumbIcon(
 ): WorkbenchIconName {
   switch (tone) {
     case "file":
-      return targetKindIcon(session.data.targetKind);
-    case "schema":
-      return "schema";
-    case "row-group":
-      return "rowGroup";
-    case "column-chunk":
-      return "columnChunk";
+      return targetKindIcon(session.tab.targetKind);
     case "page":
       return "page";
     case "query":
@@ -902,7 +899,6 @@ function breadcrumbIcon(
 function breadcrumbItems(
   session: InspectionSessionBinding,
   t: Translate,
-  formatCapabilities: FormatCapabilities,
 ): BreadcrumbItem[] {
   const route = session.route;
   if (session.tab.kind === "run" && route.root === "run") {
@@ -926,7 +922,7 @@ function breadcrumbItems(
 
   const fileRoot: InspectionRoute = {
     root: "file",
-    file: overviewFileRoute(session.data.targetKind),
+    file: overviewFileRoute(session.tab.targetKind),
   };
   const items: BreadcrumbItem[] = [
     { key: "source", label: session.tab.sourceName, tone: "file", route: fileRoot },
@@ -949,11 +945,34 @@ function breadcrumbItems(
   }
   if (route.root === "run") return items;
 
-  const moduleBreadcrumbs = formatCapabilities.frontendModule(session.data.targetKind)
-    .projectBreadcrumbs?.(session, items, t);
-  if (moduleBreadcrumbs) return moduleBreadcrumbs;
-
-  throw new Error(`Selected ${session.data.targetKind} frontend has no Breadcrumb projection`);
+  // A document page states its own trail. Each crumb leads to the page the
+  // Session knows under exactly that trail, when it knows one.
+  const view = session.document;
+  const pageId = documentPageIdOfRoute(route.file, view.overview, view.descriptors);
+  const page = pageId === null ? null : resolveDocumentPage(view, pageId);
+  if (!page || pageId === null || pageId === landingPageId(view.overview)) return items;
+  const crumbs = page.breadcrumbs.length > 0 ? page.breadcrumbs : [page.title];
+  const known = [
+    ...view.overview.document.pages.map((candidate) => ({ id: candidate.id, trail: candidate.breadcrumbs })),
+    ...Object.values(view.descriptors).map((candidate) => ({ id: candidate.id, trail: candidate.breadcrumbs })),
+  ];
+  const landing = landingPageId(view.overview);
+  return [...items, ...crumbs.map((label, index): BreadcrumbItem => {
+    const trail = crumbs.slice(0, index + 1);
+    const target: string | undefined = index === crumbs.length - 1
+      ? pageId
+      : known.find((candidate) => (
+        candidate.trail.length === trail.length && candidate.trail.every((crumb, at) => crumb === trail[at])
+      ))?.id;
+    return {
+      key: `crumb:${index}:${label}`,
+      label,
+      tone: "page",
+      ...(target === undefined
+        ? {}
+        : { route: { root: "file", file: documentFileRoute(session.tab.targetKind, target, landing) } }),
+    };
+  })];
 }
 
 export function inspectionTabId(tabId: string): string {

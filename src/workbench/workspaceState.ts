@@ -1,19 +1,16 @@
 import type {
-  ColumnChunkPage,
-  FileOverview,
+  DocumentOverview,
+  DocumentPreviewSlot,
+  DocumentRowsState,
   FileTabRoute,
   GenerationSnapshot,
   InspectionRoute,
   InspectorErrorCategory,
-  InspectorData,
   OpeningPhaseUnits,
   OpeningTarget,
   PaneId,
-  ParquetPagePage,
   QueryRun,
   QueryExecutionProgress,
-  QuickLookState,
-  RowGroup,
   RunTabRoute,
   SessionPresentationState,
   SessionResourceReportState,
@@ -24,6 +21,7 @@ import type {
   WorkspaceOpenAttempt,
   WorkspaceSplitNode,
 } from "../types";
+import type { DocumentSessionState } from "./documentState";
 
 const ROOT_COLLECTION_KEY = "@root";
 
@@ -32,115 +30,16 @@ export interface ScrollPosition {
   left: number;
 }
 
-export interface InspectionSessionMetadataState {
-  /** Subject that owns the bounded Parquet windows below. */
-  parquetSubjectKey: string | null;
-  rowGroups: RowGroup[];
-  rowGroupOffset: number;
-  rowGroupLimit: number;
-  rowGroupTotal: number;
-  /** Structural labels survive route-owned Column Chunk page replacement. */
-  columnPaths: Record<number, string>;
-  /** Retains only the currently reachable bounded Column Chunk page. */
-  columnChunks: Record<number, ColumnChunkPage>;
-  /** Retains only the currently reachable bounded physical Page window. */
-  pages: Record<string, ParquetPagePage>;
-  /** Small bounded cache populated only by explicit Outline disclosure. */
-  outlinePages: Record<string, ParquetPagePage>;
-}
-
-/** One non-navigating physical Page inventory request owned by Outline. */
-export interface InspectionOutlinePageRequest {
-  requestId: string;
-  subjectKey: string;
-  rowGroup: number;
-  column: number;
-  offset: number;
-  limit: number;
-}
-
-/** One non-navigating Column-path projection request owned by Outline. */
-export interface InspectionOutlineColumnRequest {
-  requestId: string;
-  subjectKey: string;
-  rowGroup: number;
-  offset: number;
-  limit: number;
-}
-
-export type InspectionSessionBusy =
-  | "row-groups"
-  | "columns"
-  | "pages"
-  | "outline-pages"
-  | "preview"
-  | "query"
-  | null;
-
-export type InspectionMetadataRequest =
-  | {
-      kind: "rowGroups";
-      requestId: string;
-      subjectKey: string;
-      offset: number;
-      limit: number;
-    }
-  | {
-      kind: "columnChunks";
-      requestId: string;
-      subjectKey: string;
-      rowGroup: number;
-      offset: number;
-      limit: number;
-    }
-  | {
-      kind: "pages";
-      requestId: string;
-      route: InspectionRoute;
-      rowGroup: number;
-      column: number;
-      offset: number;
-      limit: number;
-    };
-
-/**
- * What a Session with no picture asked for yet, and what a Tab with nothing
- * expanded has open (ADR-0087).
- *
- * Frozen and shared so a projection can hand the same object out every time
- * nothing has changed — a fresh `{}` per read would make every consumer see a
- * new account map on every render — and frozen because sharing a mutable
- * default is how one Session's fill silently becomes every Session's.
- */
-export const EMPTY_QUICK_LOOK: Record<string, QuickLookState> = {};
-export const EMPTY_QUICK_LOOK_EXPANDED: string[] = [];
-/** What a Tab that has narrowed no picture is looking for (Phase 13). */
-export const EMPTY_QUICK_LOOK_ROW_FILTER: Record<string, string> = {};
-Object.freeze(EMPTY_QUICK_LOOK);
-Object.freeze(EMPTY_QUICK_LOOK_EXPANDED);
-Object.freeze(EMPTY_QUICK_LOOK_ROW_FILTER);
-
 export interface InspectionSessionState {
   id: string;
-  overview: FileOverview;
-  /** Owner-held, producer-qualified private Session evidence. */
-  pluginSessionState?: { readonly providerId: string; readonly value: unknown } | null;
-  metadata: InspectionSessionMetadataState;
+  overview: DocumentOverview;
+  /**
+   * What the Session projected of its Inspection Document: pages, the
+   * deferred pages it opened and its lazily listed outline children.
+   */
+  document: DocumentSessionState;
   queryDraft: string;
   latestRun: QueryRun | null;
-  /**
-   * One bounded, zero-I/O Quick Look Account per requested subject, keyed by
-   * `quickLookKey(request)` (ADR-0087). Session state rather than Tab state:
-   * the account is a projection of what this Session retained, so it outlives
-   * every move inside it and dies with the Session's last Tab.
-   */
-  quickLook: Record<string, QuickLookState>;
-  /** Admission and completion authority for route-owned metadata effects. */
-  pendingMetadata: InspectionMetadataRequest | null;
-  /** Independent from route-owned metadata so disclosure cannot swallow navigation. */
-  pendingOutlineColumn: InspectionOutlineColumnRequest | null;
-  /** Independent physical Page inventory request owned by Outline. */
-  pendingOutlinePage: InspectionOutlinePageRequest | null;
   /** Retains the final Tab until the matching native close succeeds. */
   closeRequest: { requestId: string; tabId: string } | null;
   error: string | null;
@@ -164,27 +63,6 @@ export function sessionIsLive(
 interface InspectionTabIdentity {
   id: string;
   sessionId: string;
-  /**
-   * Quick Look subjects whose rows this Tab asked to see past the cap. Tab
-   * state, not Session state: the cap is a reading posture rather than
-   * evidence, so it survives every move within the Tab and dies with it.
-   */
-  quickLookExpanded: string[];
-  /** The one node this Tab is pointing at, shared by the picture and Outline. */
-  quickLookHover: string | null;
-  /**
-   * The text a target's picture is narrowed by, per unfiltered folded key
-   * (Phase 13, V4).
-   *
-   * Tab state for the same reason the expansion is: which rows a reader is
-   * looking for is a reading posture, so it survives every move within the Tab
-   * and dies with it. The KEY is the route's own unfiltered subject, and the
-   * VALUE is what the input holds — the filtered subject it names is what the
-   * host then asks the Session for, so the account stays Session state and only
-   * the ask is the Tab's. An entry is removed rather than emptied, because an
-   * empty filter is not a narrower subject.
-   */
-  quickLookRowFilter: Record<string, string>;
 }
 
 /** The two Tab kinds that reference an Inspection Session. */
@@ -192,12 +70,11 @@ export type InspectionSessionTabState =
   | (InspectionTabIdentity & {
       kind: "file";
       route: FileTabRoute;
-      /** Owner-held, producer-qualified private payload; only its plugin decodes it. */
-      pluginFileState?: { readonly providerId: string; readonly value: unknown } | null;
       queryProgress?: QueryExecutionProgress;
-      preview: InspectorData["preview"];
-      /** One replaceable, route-local detail request for a physical Page. */
-      pageDetail: InspectorData["pageDetail"];
+      /** This Tab's inline `rows` windows, by `<pageId>/<blockIndex>`. */
+      rows: Readonly<Record<string, DocumentRowsState>>;
+      /** The one replaceable, page-local Preview Tool window. */
+      preview: DocumentPreviewSlot | null;
     })
   | (InspectionTabIdentity & {
       kind: "run";
@@ -206,8 +83,6 @@ export type InspectionSessionTabState =
       run: QueryRun;
       /** Exact producer captured with this Run, independent of later Session state. */
       producer: WorkerPresentationBinding | null;
-      preview: null;
-      pageDetail: null;
     });
 
 /**
@@ -340,9 +215,8 @@ export interface InspectorWorkspaceState {
 }
 
 export interface InspectionSessionSeed {
-  overview: FileOverview;
+  overview: DocumentOverview;
   openedAt: string;
-  metadata?: InspectionSessionMetadataState;
   route?: InspectionRoute;
   queryDraft?: string;
   latestRun?: QueryRun | null;

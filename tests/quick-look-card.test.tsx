@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { inspectorApi } from "../src/api";
-import { QUICK_LOOK_LIMITS } from "../src/api/quickLookDecode";
+import { QUICK_LOOK_LIMITS } from "../src/components/quicklook/quickLookDecode";
 import {
   indexNodes,
   PictureColumnTotals,
@@ -47,7 +46,6 @@ import { declaredAccountBody } from "../src/components/primitives/accountEvidenc
 import { createFormatters } from "../src/format";
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/i18n/en";
-import { mockOverview } from "../src/mockData";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -55,7 +53,8 @@ import type {
   QuickLookLoad,
   QuickLookRequest,
   QuickLookState,
-} from "../src/types";
+} from "../src/components/quicklook/quickLookTypes";
+import { recordedQuickLook, syntheticTargetAccount } from "./quickLookFixtures";
 
 /**
  * The picture, as markup (ADR-0087).
@@ -150,8 +149,11 @@ function absent(overrides: Partial<QuickLookAccount>): QuickLookAccount {
   };
 }
 
-const target = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, TARGET);
-const whole = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, ALL);
+/** Enough Row Groups to fold: the recorded target inventory, scaled. */
+const ROW_GROUPS = 320;
+const target = syntheticTargetAccount(ROW_GROUPS, TARGET);
+const whole = syntheticTargetAccount(ROW_GROUPS, ALL);
+const COLUMNS = whole.columns.length;
 
 /** The catalog and the formatters as the card holds them, for the node index. */
 const t: QuickLookTranslate = (key, params) => {
@@ -339,11 +341,11 @@ describe("the Quick Look card", () => {
     // The strip states what the fold did, with the true member counts on both
     // axes — never the drawn ones.
     expect(strip(markup)).toContain(
-      `${mockOverview.rowGroupCount} Row Groups drawn as 24 ranges`
-        + ` · ${mockOverview.leafColumnCount} Columns`,
+      `${ROW_GROUPS} Row Groups drawn as 24 ranges`
+        + ` · ${COLUMNS} Columns`,
     );
     expect(strip(markup)).toContain(
-      `Load all ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount}`,
+      `Load all ${ROW_GROUPS} × ${COLUMNS}`,
     );
     // The fold is a height rule and not a coverage one: the margins and the
     // grand total below it already count every member. The row margin is beside
@@ -355,7 +357,7 @@ describe("the Quick Look card", () => {
 
     // Head labels are the account's own verbatim evidence, never translated.
     expect(markup).toContain('title="vendor_id"');
-    expect(markup).toContain("#0–#12");
+    expect(markup).toContain("0–12");
     // The format's own words come from the catalog by the account's enums.
     expect(markup).toContain("Bytes per cell");
     expect(markup).toContain(">Values</button>");
@@ -641,8 +643,8 @@ describe("the Quick Look card", () => {
   });
 
   test("draws no strip at all on a layer that folded nothing", async () => {
-    const chunk = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, {
-      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 6 },
+    const chunk = recordedQuickLook({
+      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 0 },
       detail: "folded",
     });
 
@@ -709,14 +711,14 @@ describe("the Quick Look card", () => {
     // published pitch since Phase 13, and every row the window does not draw is
     // counted by the two spacers and printed whole in the table twin.
     expect(rowHeads(markup)).toBe(QUICK_LOOK_VISIBLE_ROWS + QUICK_LOOK_ROW_OVERSCAN * 2);
-    expect(markup).toContain(`aria-rowcount="${mockOverview.rowGroupCount + 1}"`);
+    expect(markup).toContain(`aria-rowcount="${ROW_GROUPS + 1}"`);
     expect(markup).not.toContain("is-range");
     // Every head is a node now, so every one of them is a way down.
     expect(markup).toContain("quick-look-rowhead is-drill");
-    expect(markup).toContain('aria-label="Open #0"');
+    expect(markup).toContain('aria-label="Open 0"');
     // The strip stays, stating that the whole layer is what is on screen.
     expect(strip(markup)).toContain(
-      `All ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount} drawn`,
+      `All ${ROW_GROUPS} × ${COLUMNS} drawn`,
     );
     expect(strip(markup)).not.toContain("Load all");
     // The lineage is not the picture; it belongs to the target in both states.
@@ -840,7 +842,7 @@ describe("the Quick Look card", () => {
     expect(strip(markup))
       .toContain("The whole layer could not be read: the projection could not be made");
     expect(strip(markup)).toContain(
-      `Load all ${mockOverview.rowGroupCount} × ${mockOverview.leafColumnCount}`,
+      `Load all ${ROW_GROUPS} × ${COLUMNS}`,
     );
     expect(rowHeads(markup)).toBe(QUICK_LOOK_LIMITS.foldedRows);
   });
@@ -928,14 +930,15 @@ describe("the Quick Look card", () => {
     expect(ribbon).toContain('data-node="ribbon:bloomFilters"');
     // Verbatim evidence and the head's own lead reading beside its bytes.
     expect(ribbon).toContain(">Footer</span>");
-    expect(ribbon).toContain("12 columns · 0 B");
+    // The recorded Worker's own lead: the Bloom filter head counts its chunks.
+    expect(ribbon).toContain("180 chunks · 0 B");
     // Consecutive memberless heads marked `chain` read as lineage rather than
     // as a row of tags.
     expect((ribbon.match(/class="quick-look-ribbon__arrow"/g) ?? []).length).toBe(3);
   });
 
   test("names a cell as one leaf only on the picture whose cells are leaves", async () => {
-    const pages = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, {
+    const pages = recordedQuickLook({
       subject: { kind: "parquetRowGroup", rowGroup: 0 },
       detail: "folded",
     });

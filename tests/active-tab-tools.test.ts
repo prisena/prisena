@@ -1,305 +1,126 @@
 import { describe, expect, test } from "bun:test";
-import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
+import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 import {
-  projectActivePreviewContext as projectActivePreviewContextWith,
-  projectActiveTabTools as projectActiveTabToolsWith,
-} from "../src/components/workbench/activeTabTools";
-import {
-  makeMockParquetPages,
-  mockOverview,
-} from "../src/mockData";
-import type {
-  InspectionPageDetailState,
-  InspectionPreviewState,
-  InspectionSessionBinding,
-  InspectionTabBinding,
-} from "../src/types";
-import {
-  createReducedFormatFrontendsForTest,
   createCompleteFormatFrontendsForTest,
+  createReducedFormatFrontendsForTest,
 } from "../src/formats/frontend";
-import { mockQueryRun, recordedPreview } from "./tabularFixtures";
+import type { DocumentPreviewSlot, InspectionRoute } from "../src/types";
+import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
+import { fileTabBinding, sessionBinding } from "./sessionFixtures";
+import { mockQueryRun } from "./tabularFixtures";
+import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
-/** Test-local default: production call sites read the live realm directory. */
-const projectActivePreviewContext = (
-  a0: Parameters<typeof projectActivePreviewContextWith>[0],
-  capabilities: Parameters<typeof projectActivePreviewContextWith>[1] = completeFormatFrontends,
-) => projectActivePreviewContextWith(a0, capabilities);
-
 /** Test-local default: production call sites read the live realm directory. */
 const projectActiveTabTools = (
   a0: Parameters<typeof projectActiveTabToolsWith>[0],
   capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
 ) => projectActiveTabToolsWith(a0, capabilities);
 
+function route(pageId: string): Extract<InspectionRoute, { root: "file" }> {
+  return pageId === "overview"
+    ? { root: "file", file: { kind: "parquetFile", page: { page: "overview" } } }
+    : { root: "file", file: { kind: "parquetFile", page: { page: "document", pageId } } };
+}
 
-const reference = {
-  sessionId: "session-1",
-  targetKind: "parquetFile" as const,
-  sourceName: "demo.parquet",
-  sourcePath: "/demo.parquet",
-  sourceRevision: "revision-1",
-  fileSize: 1,
-  modifiedAt: "2026-08-08T00:00:00Z",
-  openedAt: "2026-08-08T00:00:00Z",
-  duplicateOrdinal: 1,
-  presentation: { state: "live" as const },
-  resourceReport: "notReported" as const,
-  producer: null,
-  hasError: false,
-  closing: false,
+const detail = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
+const detailDescriptor = {
+  id: "page-detail:0:0:1", title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.pageDetail001,
 };
 
-function session(
-  tab: InspectionTabBinding,
-  preview: InspectionPreviewState | null,
-  pageDetail: InspectionPageDetailState | null = null,
-): InspectionSessionBinding {
+function previewSlot(pageId: string): DocumentPreviewSlot {
   return {
-    tab,
-    route: tab.route,
-    data: {
-      quickLook: {},
-      targetKind: "parquetFile",
-      overview: mockOverview,
-      rowGroups: [],
-      rowGroupOffset: 0,
-      rowGroupLimit: 100,
-      rowGroupTotal: mockOverview.rowGroupCount,
-      columnPaths: {},
-      columnChunks: {},
-      pages: {},
-      preview,
-      pageDetail,
-      query: null,
-    },
-    latestRun: mockQueryRun,
-    ui: { quickLookExpanded: [], quickLookHover: null, quickLookRowFilter: {}, activeSection: "overview",
-      selectedRowGroup: null,
-      selectedColumn: null, busy: null, error: null, errorCategory: null, queryDraft: "select 1" },
-    actions: {} as InspectionSessionBinding["actions"],
+    pageId,
+    title: "Logical rows of the file",
+    operation: PARQUET_PAGES.filePreview,
+    rows: { requestId: "preview-1", offset: 0, limit: 50, loading: false, error: null,
+      data: recordedRows(parquetDocument, PARQUET_PAGES.filePreview) },
   };
 }
 
 describe("active Tab Tool availability", () => {
-  test("Parquet file and schema previews expose Row Group ownership outside the directory", () => {
-    const preview: InspectionPreviewState = {
-      requestId: "preview-file", scope: { kind: "file" }, scopeKey: "file",
-      offset: 0, limit: 2, data: recordedPreview({ kind: "file" }, 0, 2),
-      navigationOffsets: [0], loading: false, error: null,
-    };
-    for (const page of [{ page: "overview" }, { page: "schema" }, { page: "schema-field", fieldId: "vendor_id" }] as const) {
-      const active = session({
-        ...reference, kind: "file", tabId: "file-tab",
-        route: { root: "file", file: { kind: "parquetFile", page } },
-      }, preview);
-      expect(projectActivePreviewContext(active)?.showRowGroupColumn).toBe(true);
-    }
-  });
   test("admits only shell Tools when no Tab is active", () => {
     expect(projectActiveTabTools(null)).toEqual({
       activeTabKind: "none",
       availableViews: ["workspaceExplorer", "activeTabOutline"],
-      preview: null,
-      physicalEntries: null,
-      runResult: null,
-    });
-    expect(projectActivePreviewContext(null)).toBeNull();
-  });
-
-  test("admits Evidence and the File Tab's current Preview slot", () => {
-    const preview: InspectionPreviewState = {
-      requestId: "preview-1",
-      navigationOffsets: [0],
-      scope: { kind: "file" },
-      scopeKey: "file",
-      offset: 0,
-      limit: 50,
-      data: recordedPreview({ kind: "file" }, 0, 50),
-      loading: false,
-      error: null,
-    };
-    const active = session({
-      ...reference,
-      kind: "file",
-      tabId: "file-tab",
-      route: {
-        root: "file",
-        file: { kind: "parquetFile", page: { page: "row-groups" } },
-      },
-    }, preview);
-
-    const expectedPreview: ActivePreviewContext = {
-      kind: "filePreview",
-      sessionId: "session-1",
-      tabId: "file-tab",
-      sourceName: "demo.parquet",
-      sourceRevision: "revision-1",
-      preview,
-      showRowGroupColumn: true,
-    };
-    expect(projectActivePreviewContext(active)).toEqual(expectedPreview);
-    expect(projectActiveTabTools(active)).toEqual({
-      activeTabKind: "file",
-      availableViews: [
-        "workspaceExplorer",
-        "activeTabOutline",
-        "evidence",
-        "preview",
-      ],
-      preview: expectedPreview,
-      physicalEntries: null,
-      runResult: null,
-    });
-  });
-
-  test("keeps the Parquet Preview Tool visible when that function is not selected", () => {
-    const active = session({
-      ...reference,
-      kind: "file",
-      tabId: "file-tab",
-      route: {
-        root: "file",
-        file: { kind: "parquetFile", page: { page: "overview" } },
-      },
-    }, null);
-    const admitted = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-    });
-
-    expect(projectActiveTabTools(active, admitted)).toMatchObject({
-      availableViews: ["workspaceExplorer", "activeTabOutline", "evidence", "preview"],
-      preview: null,
-    });
-  });
-
-  test("keeps an idle Preview slot and never falls back to File Latest Run", () => {
-    const active = session({
-      ...reference,
-      kind: "file",
-      tabId: "file-tab",
-      route: { root: "query" },
-    }, null);
-    expect(projectActivePreviewContext(active)).toBeNull();
-    expect(projectActiveTabTools(active)).toEqual({
-      activeTabKind: "file",
-      availableViews: [
-        "workspaceExplorer",
-        "activeTabOutline",
-        "evidence",
-        "preview",
-      ],
+      evidence: null,
       preview: null,
       physicalEntries: null,
       runResult: null,
     });
   });
 
-  test("admits Physical entries beside Preview only after explicit Page introspection starts", () => {
-    const pages = makeMockParquetPages(0, 1);
-    const page = pages[0];
-    if (!page) throw new Error("Expected a mock physical Page");
-    const active = session({
-      ...reference,
-      kind: "file",
-      tabId: "file-tab",
-      route: {
-        root: "file",
-        file: {
-          kind: "parquetFile",
-          page: {
-            page: "page",
-            rowGroup: 0,
-            column: 1,
-            parquetPage: page.ordinal,
-          },
-        },
+  test("a File Tab offers Evidence and the fixed Preview Tool, stating the page's evidence blocks", () => {
+    const tools = projectActiveTabTools(sessionBinding());
+    expect(tools.activeTabKind).toBe("file");
+    expect(tools.availableViews).toEqual(["workspaceExplorer", "activeTabOutline", "evidence", "preview"]);
+    if (tools.activeTabKind !== "file") throw new Error("Expected File Tools");
+    // Every key-value block of the landing page is stated beside it.
+    const landing = mockOverview.document.pages[0]!;
+    expect(tools.evidence?.blocks.map(({ index }) => index)).toEqual(
+      landing.blocks.flatMap((block, index) => block.type === "keyValues" && block.tool === undefined ? [index] : []),
+    );
+    // The landing page's file-scope rows are the Preview Tool's to read.
+    expect(tools.preview?.blocks.map(({ block }) => block.type)).toEqual(["rows"]);
+    expect(tools.preview?.slot).toBeNull();
+    expect(tools.physicalEntries).toBeNull();
+  });
+
+  test("the Preview slot belongs only to the page it was read from", () => {
+    const onLanding = projectActiveTabTools(sessionBinding({ document: { preview: previewSlot("overview") } }));
+    expect(onLanding.activeTabKind === "file" ? onLanding.preview?.slot?.pageId : null).toBe("overview");
+    const elsewhere = projectActiveTabTools(sessionBinding({
+      route: route("schema"),
+      document: { preview: previewSlot("overview") },
+    }));
+    expect(elsewhere.activeTabKind === "file" ? elsewhere.preview?.slot : undefined).toBeNull();
+  });
+
+  test("a page with physical blocks admits the Physical entries Tool; mere navigation does not", () => {
+    const current = sessionBinding({
+      route: route("page-detail:0:0:1"),
+      document: {
+        descriptors: { "page-detail:0:0:1": detailDescriptor },
+        pages: { "page-detail:0:0:1": { status: "loaded", page: detail } },
       },
-    }, null, {
-      requestId: "detail-1",
-      subjectKey: "session",
-      rowGroup: 0,
-      column: 1,
-      page: page.ordinal,
-      data: null,
-      loading: true,
-      error: null,
     });
-    if (active.data.targetKind !== "parquetFile") throw new Error("Expected Parquet data");
-    active.data.pages["0:1"] = {
-      status: "available",
-      rowGroup: 0,
-      column: 1,
-      offset: 0,
-      limit: 100,
-      total: pages.length,
-      items: pages,
-      warnings: [],
+    const tools = projectActiveTabTools(current);
+    expect(tools.availableViews).toContain("physicalEntries");
+    if (tools.activeTabKind !== "file") throw new Error("Expected File Tools");
+    expect(tools.physicalEntries?.pageId).toBe("page-detail:0:0:1");
+    expect(tools.physicalEntries?.blocks.every(({ block }) => block.tool === "physical")).toBe(true);
+    // The same route before its explicit read admits nothing.
+    const unread = projectActiveTabTools(sessionBinding({
+      route: route("page-detail:0:0:1"),
+      document: { descriptors: { "page-detail:0:0:1": detailDescriptor } },
+    }));
+    expect(unread.availableViews).not.toContain("physicalEntries");
+  });
+
+  test("the Preview Tool follows the producer's declaration, not a Worker's callability", () => {
+    const reduced = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open"] });
+    expect(projectActiveTabTools(sessionBinding(), reduced).availableViews).toContain("preview");
+    // A producer that declares no data Preview has no Preview Tool at all.
+    const openOnly = createCompleteFormatFrontendsForTest([sourceOnlyPlugin("parquet-source").frontend]);
+    expect(projectActiveTabTools(sessionBinding(), openOnly).availableViews).not.toContain("preview");
+  });
+
+  test("a Run Tab exposes only its immutable result", () => {
+    const tab = {
+      ...fileTabBinding(),
+      kind: "run" as const,
+      tabId: "run-tab",
+      runId: mockQueryRun.runId,
+      route: { root: "run" as const, page: "results" as const },
+      producer: null,
     };
-    const projection = projectActiveTabTools(active);
-    expect(projection).toMatchObject({
-      activeTabKind: "file",
-      availableViews: [
-        "workspaceExplorer",
-        "activeTabOutline",
-        "evidence",
-        "preview",
-        "physicalEntries",
-      ],
+    const tools = projectActiveTabTools(sessionBinding({ tab, runSnapshot: mockQueryRun, latestRun: mockQueryRun }));
+    expect(tools).toMatchObject({
+      activeTabKind: "run",
+      availableViews: ["workspaceExplorer", "activeTabOutline", "runResult"],
       preview: null,
-      physicalEntries: {
-        kind: "pageDetail",
-        subjectKey: "session",
-        detailState: { requestId: "detail-1", loading: true },
-      },
-      runResult: null,
-    });
-    const withoutIntrospection = createReducedFormatFrontendsForTest({
-      declared: [
-        "parquet.recognize",
-        "parquet.open",
-        "parquet.row-groups",
-        "parquet.column-chunks",
-        "parquet.pages",
-        "parquet.preview",
-      ],
-    });
-    expect(projectActiveTabTools(active, withoutIntrospection)).toMatchObject({
-      availableViews: [
-        "workspaceExplorer",
-        "activeTabOutline",
-        "evidence",
-        "preview",
-      ],
       physicalEntries: null,
+      runResult: { run: mockQueryRun },
     });
-
-    active.route = {
-      root: "file",
-      file: {
-        kind: "parquetFile",
-        page: {
-          page: "page-stored-payload",
-          rowGroup: 0,
-          column: 1,
-          parquetPage: page.ordinal,
-        },
-      },
-    };
-    expect(projectActiveTabTools(active)).toMatchObject({
-      availableViews: [
-        "workspaceExplorer",
-        "activeTabOutline",
-        "evidence",
-        "preview",
-        "physicalEntries",
-      ],
-      physicalEntries: {
-        kind: "pageDetail",
-        detailState: { requestId: "detail-1", loading: true },
-      },
-    });
-
   });
 });

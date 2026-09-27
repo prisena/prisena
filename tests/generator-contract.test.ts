@@ -148,12 +148,12 @@ describe("Generation monitor", () => {
 });
 
 describe("Browser Mock generation lifecycle — presentation evidence", () => {
-  test("publishes every Rust output identity together and opens matching format sessions", () => {
+  test("publishes every Rust output identity together and opens matching format sessions", async () => {
     let time = 0;
     const browser = createBrowserGenerator({ now: () => time, workspacePath: () => "/Data" });
     const started = browser.start({ ...request(), formats: [...GENERATION_FORMATS] });
     expect(started.outputs).toEqual([]);
-    expect(() => browser.open(started.jobId, "anything")).toThrow();
+    await expect(browser.open(started.jobId, "anything")).rejects.toMatchObject({ code: "notFound" });
     time = 2000;
     expect(browser.read()?.phase).toBe("generating");
     time = 4300;
@@ -166,9 +166,11 @@ describe("Browser Mock generation lifecycle — presentation evidence", () => {
     expect(GENERATION_FORMATS).toEqual(["parquet"]);
     expect(completed?.outputs).toHaveLength(8);
     for (const output of completed?.outputs.filter((item) => item.table === "region") ?? []) {
-      const opened = browser.open(started.jobId, output.outputId);
+      // The mock writes nothing: a generated target opens its format
+      // producer's recorded Open, whatever the output is called.
+      const opened = await browser.open(started.jobId, output.outputId);
       expect<string>(opened.targetKind).toBe(output.targetKind);
-      expect(opened.sourceName).toBe(output.displayPath.split("/").pop()!);
+      expect(opened.document.pages.length).toBeGreaterThan(0);
     }
     expect(() => browser.start(request())).toThrow();
   });

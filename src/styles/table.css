@@ -42,11 +42,6 @@
 .virtual-table:focus-visible .virtual-table__row.is-focused:not(.is-selected) { z-index: 1; background: var(--surface-row-hover); outline: 2px dashed var(--focus-ring); outline-offset: -2px; }
 .virtual-table__row code { color: var(--text-code); font-size: 11px; }
 .virtual-table__row.is-selected code { color: var(--accent-fg); }
-.virtual-table__row code.storage-type-tag,
-.virtual-table__row code.storage-codec-tag,
-.virtual-table__row code.storage-encoding-tag { max-width: 100%; color: var(--storage-tag-color); }
-.virtual-table__row.is-selected code.storage-codec-tag,
-.virtual-table__row.is-selected code.storage-encoding-tag { --storage-tag-color: var(--accent-fg); }
 .table-drill-link { width: 100%; min-width: 0; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--accent-muted); background: transparent; border-radius: var(--radius-control); text-align: left; }
 .table-drill-link > span:not(.field-symbol):not(.workbench-icon), .table-drill-link > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Targeted by class, not by element name. The mark is a component now, and an
@@ -98,9 +93,6 @@
 /* The value cell clips, so a ring drawn outside the control is cut off by it.
  * Inset, it stays on the control it names. */
 .structure-ledger__value .table-drill-link:focus-visible { outline-offset: -1px; }
-.storage-type-pair.is-scrollable { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-inline: contain; scrollbar-color: var(--border-strong) transparent; scrollbar-width: thin; }
-.storage-type-pair.is-scrollable > .storage-type-tag { max-width: none; flex: 0 0 auto; }
-.storage-type-pair.is-scrollable.is-overflowing:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Sticky against the page scroller, not the table: a window rendered whole is
  * taller than the pane, and a control that scrolled away with the last row
  * would make the reader travel back up the window they just read to leave it.
@@ -121,10 +113,8 @@
 .virtual-table.is-fill .virtual-table__content { min-height: 0; display: grid; grid-template-rows: 29px minmax(0, 1fr); }
 .virtual-table.is-fill .virtual-table__viewport { height: auto; min-height: 0; }
 .empty-table { height: 100%; display: grid; place-items: center; color: var(--text-muted); font-size: 11px; }
-.schema-field { width: 100%; height: 100%; display: flex; align-items: center; gap: 6px; padding-right: 6px; color: inherit; background: none; text-align: left; }
 .disclosure { width: 12px; color: var(--text-muted); text-align: center; font-size: var(--font-size-lg); }
 .disclosure.is-leaf { color: var(--text-faint); }
-.field-symbol { display: inline-grid; place-items: center; flex: 0 0 auto; width: 16px; height: 16px; color: var(--accent-icon-fg); background: var(--accent-icon-bg); border-radius: 3px; font-size: 11px; font-weight: 750; }
 .coverage { width: 100%; display: flex; align-items: center; gap: 6px; }
 .coverage > div { flex: 1; height: 4px; background: var(--surface-raised); border-radius: var(--radius-control); overflow: hidden; }
 .coverage i { display: block; height: 100%; background: var(--coverage-fill); }
@@ -153,7 +143,6 @@
 .pager__mark[aria-current] { color: var(--accent-fg); background: var(--accent-soft); border-color: var(--accent-muted); }
 .pager__gap { padding: 0 1px; color: var(--text-faint); }
 .pager__range { min-width: 56px; text-align: center; }
-.loading-label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 11px; }
 .result-header { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.05; }
 .result-header small { color: var(--text-faint); font-size: var(--font-size-2xs); font-weight: 500; }
 .null-value { color: var(--text-muted); font-style: italic; }

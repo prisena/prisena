@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { documentBlockBodyKind } from "../src/components/document/DocumentRenderer";
 import { accountBodyDepth, type AccountBodyKind } from "../src/components/primitives/accountEvidence";
+import type { DocumentPage } from "../src/types";
+import {
+  parquetDocument,
+  recordedOverview,
+  recordedPage,
+  type RecordedDocument,
+} from "./documentFixtures";
 
 /**
  * One page, one most-detailed account, stated last (ADR-0077).
@@ -17,7 +25,6 @@ import { accountBodyDepth, type AccountBodyKind } from "../src/components/primit
 
 const MODULES = [
   "src/components/run/RunAccountPages.tsx",
-  "src/components/parquet/ParquetAccountPages.tsx",
   // Not a format module: one page shared by every target kind (ADR-0109).
   // It is here because the grammar is the same grammar, and a page that
   // answers for every format is the one most likely to drift from it.
@@ -90,13 +97,49 @@ function readCompositions(): PageComposition[] {
   return compositions;
 }
 
-describe("middle-page composition", () => {
-  const compositions = readCompositions();
+/**
+ * Every page a plugin's Worker recorded for the Browser Mock, composed as the
+ * one Document renderer composes it: each block is one account whose body
+ * `documentBlockBodyKind` declares. A plugin composes its pages in its
+ * adapter, so the grammar is checked on what the adapter actually returned.
+ */
+function recordedDocumentPages(recorded: RecordedDocument, targetKind: "parquetFile"): DocumentPage[] {
+  const overview = recordedOverview(recorded, targetKind);
+  const listed = overview.document.pages.filter((page) => page.load === undefined);
+  const projected = recorded.index.projections.flatMap((entry) => {
+    const value = recorded.projection(entry) as { page?: { id?: unknown } };
+    const pageId = value.page?.id;
+    return typeof pageId === "string" ? [recordedPage(recorded, entry, pageId, overview)] : [];
+  });
+  return [...listed, ...projected];
+}
 
-  test("reads every format module's pages", () => {
+function documentCompositions(): PageComposition[] {
+  // The shipping plugin's pages. The development CSV document's Schema and
+  // Sample pages still open on a bare table, a known follow-up, so it is not
+  // held to this grammar yet.
+  return recordedDocumentPages(parquetDocument, "parquetFile").map((page) => ({
+    module: "document:parquet",
+    page: page.id,
+    kinds: page.blocks.map(documentBlockBodyKind).filter((kind) => kind !== "none"),
+    // A document page has no claims band; its facts blocks are its claims.
+    claims: page.blocks.some((block) => documentBlockBodyKind(block) === "facts"),
+  })).filter((composition) => composition.kinds.length > 0);
+}
+
+describe("middle-page composition", () => {
+  const compositions = [...readCompositions(), ...documentCompositions()];
+
+  test("reads every static page module and every recorded document page", () => {
     // A silent zero here would make every assertion below vacuous.
     expect(compositions.length).toBeGreaterThan(8);
-    expect(new Set(compositions.map((item) => item.module)).size).toBe(MODULES.length);
+    const modules = new Set(compositions.map((item) => item.module));
+    for (const module of MODULES) expect(modules.has(module)).toBe(true);
+    expect(modules.has("document:parquet")).toBe(true);
+    // The Parquet walk's deep pages are all here, not just its landing page.
+    expect(compositions.filter((item) => item.module === "document:parquet").map((item) => item.page))
+      .toEqual(expect.arrayContaining(["overview", "schema", "row-groups", "row-group:0",
+        "column-chunk:0:0", "page:0:0:1", "page-detail:0:0:1"]));
   });
 
   test("gives each page exactly one most-detailed account", () => {

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import { inspectorApi } from "../src/api";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
 import { executeSessionQuery, SELECT_ALL_SQL } from "../src/workbench/queryExecution";
 import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";

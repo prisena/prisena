@@ -18,47 +18,8 @@
   min-height: 0;
 }
 
-/*
- * A page whose evidence is one byte sample gives that sample the pane's height.
- *
- * This is the last thing the retired route height oracle used to do. It used to
- * cover collections too — a route showing one bounded collection was measured
- * against the pane rather than "grown to three thousand pixels so the page
- * scrolls past its own header" — and ADR-0079 reversed that half: a collection
- * is bounded by its window, so growing to hold it has a ceiling, and the deepest
- * account has nothing below it to push away. A byte sample has no such ceiling,
- * because its extent is bytes rather than a window, so it stays here.
- *
- * Matching only `.byte-sample-view` is therefore load-bearing. Widening this
- * back to `:is(.account-collection, .byte-sample-view)` would restore the inner
- * scroller and strand the sticky status strip along with it.
- *
- * The scroll owner has to know too, which is why these rules reach up into
- * `panes.css`'s territory. Its `is-fill` variant is exactly this treatment, set
- * from the route height mode the cards replaced — and the reason that mode had
- * to guess is that a route cannot see its own page. `:has()` can, so the same
- * result is derived from the evidence instead of predicted from the address.
- */
-.session-page-scroll:has(.account-card.is-wide:only-child
-  > .account-card__body > .byte-sample-view) {
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
 
-.session-page-content:has(.account-card.is-wide:only-child
-  > .account-card__body > .byte-sample-view) {
-  height: 100%;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-}
 
-.account-page:has(> .account-page__grid > .account-card.is-wide:only-child
-  > .account-card__body > .byte-sample-view) {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
 
 /*
  * The pane is the byte viewer's ceiling, not its target.
@@ -463,62 +424,8 @@
  * window rather than six rows, while the page still scrolls to everything the
  * reader did not promote.
  */
-/*
- * Only the byte viewer wants the pane now.
- *
- * A collection used to take a definite track and scroll inside it. It renders
- * its window whole instead: it is the page's most-detailed account and so the
- * last thing on the page, and a second scroller nested in the first was asking
- * the reader to change gesture to reach rows that nothing was below anyway.
- * A byte viewer still measures against the pane — its extent is bytes, not a
- * window, and it has no length a page could scroll to the end of. The pane is
- * its ceiling, though, not its target: the card stops at its content when the
- * sample is short, and only a sample that would overrun the pane is held to
- * it. The `flex: 0 1 auto` at the head of this file is where that happens.
- *
- * A ledger of facts wants neither: given a track it stretches its rows into a
- * ladder with the readings drifting apart.
- */
-.account-page__grid
-  > .account-card.is-wide:only-child
-  > .account-card__body:has(> .byte-sample-view) {
-  min-height: 0;
-  height: auto;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
 
-/*
- * ...and the viewer's own floor comes off, because the cap above now decides.
- *
- * `min-height: 340px` on `.byte-sample-view` is a guess at a viewport. Under a
- * card that stops at its content it becomes the last thing manufacturing
- * height, and it is what a reader sees as bare `--surface-code` under a single
- * hex row. It stays on the class itself for the hosts where the viewer is a
- * guest on someone else's page rather than being the page; here the page has
- * already been sized to it.
- *
- * The floor moves down one level rather than away. Taking it off outright let a
- * short pane shrink the rows region to nothing, and `.byte-sample-view` is
- * `overflow: hidden` — so a long sample drew zero rows with no scroller
- * anywhere, and the card read as though the payload had no bytes at all. A
- * floor on the scrolling region instead binds only when shrinking would take it
- * below one header and one row; a sample that fits is already taller than that,
- * so nothing is manufactured for the case this rule exists to fix.
- */
-.account-page__grid
-  > .account-card.is-wide:only-child
-  > .account-card__body:has(> .byte-sample-view) > .byte-sample-view {
-  min-height: 0;
-}
 
-.account-page__grid
-  > .account-card.is-wide:only-child
-  > .account-card__body:has(> .byte-sample-view)
-  > .byte-sample-view
-  > .byte-sample-view__table-scroll {
-  min-height: 64px;
-}
 
 /*
  * The header's truncation order, which it needs because it carries four things

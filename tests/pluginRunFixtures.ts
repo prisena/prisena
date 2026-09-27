@@ -1,4 +1,4 @@
-import { defineTestPlugin } from "./completePluginTestAdapter";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
   createFormatCapabilityStore,
@@ -37,10 +37,10 @@ export function mockParquetPluginRun(
  */
 export async function twoParquetPluginStore() {
   const full = BUNDLED_PLUGINS[0]!;
-  const second = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second",
+  const second = defineDocumentPlugin({ ...full.declaration, pluginId: "parquet-second",
     providerId: "prisena.plugin.parquet-second.v1",
     capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-  }, full.frontend, { open: full.contributions.open });
+  });
   const plugins = [full, second];
   const wire = directoryWire({ implementations: plugins.flatMap((plugin, index) =>
     plugin.declaration.functionIds.map(functionId => implementationWire({

@@ -15,10 +15,10 @@ function fixture() {
     mkdirSync(join(target, '..'), { recursive: true });
     writeFileSync(target, content);
   }
-  function plugin(id, entry, capabilities) {
+  function plugin(id, entry, generator) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
       schemaVersion: 'prisena-format-plugin-source-v3', id,
-      frontend: { entry }, frontendCapabilities: { entry: capabilities },
+      frontend: { entry }, generator: generator === undefined ? null : { entry: generator },
     }));
   }
   /** A plugin that compiles no frontend at all. */
@@ -31,12 +31,11 @@ function fixture() {
   for (const name of ['workspaceState', 'workspaceReducer', 'useWorkspaceReducer']) {
     write(`src/workbench/${name}.ts`, 'export type Existing = string;\n');
   }
-  plugin('parquet', 'src/formats/frontend/parquet.ts', 'src/formats/frontend/parquetCapabilities.ts');
+  plugin('parquet', 'src/formats/frontend/parquet.ts', 'src/formats/generator/parquet.ts');
   write('src/formats/frontend/parquet.ts', 'export const frontend = {};\n');
-  write('src/formats/frontend/parquetCapabilities.ts', 'export const capabilities = {};\n');
-  plugin('second', 'src/formats/frontend/second.ts', 'src/formats/frontend/secondCapabilities.ts');
+  write('src/formats/generator/parquet.ts', 'export const generator = {};\n');
+  plugin('second', 'src/formats/frontend/second.ts');
   write('src/formats/frontend/second.ts', 'export const frontend = {};\n');
-  write('src/formats/frontend/secondCapabilities.ts', 'export const capabilities = {};\n');
   return { root, write, plugin, headlessPlugin, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -52,7 +51,7 @@ test('finds type-only aliases, re-exports and literal dynamic imports', () => {
   ]);
 });
 
-test('the public complete-plugin contract cannot import Workspace state or dispatch', () => {
+test('the public plugin contract cannot import Workspace state or dispatch', () => {
   const f = fixture();
   try {
     for (const name of ['workspaceState', 'useWorkspaceReducer']) {
@@ -66,7 +65,7 @@ test('the public complete-plugin contract cannot import Workspace state or dispa
   }
 });
 
-test('a new complete plugin cannot import global state through aliases or a local helper', () => {
+test('a new plugin frontend cannot import global state through aliases or a local helper', () => {
   const f = fixture();
   try {
     assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
@@ -141,32 +140,45 @@ test('a new plugin cannot sidestep its scoped context through raw APIs or Workbe
   }
 });
 
-test('an Open-only plugin cannot alias the default frontend or its components', () => {
+test('Generator options cannot alias another plugin frontend or its components', () => {
   const f = fixture();
   try {
     f.plugin('parquet-minimal', 'src/formats/frontend/parquetMinimal.ts',
-      'src/formats/frontend/parquetMinimalCapabilities.ts');
+      'src/formats/generator/parquetMinimal.ts');
     f.write('src/components/parquet-minimal/MinimalStatus.tsx', 'export const Status = () => null;\n');
     f.write('src/components/parquet/DefaultStatus.tsx', 'export const Status = () => null;\n');
     f.write('src/formats/frontend/parquetMinimal.ts', 'export const frontend = {};\n');
-    f.write('src/formats/frontend/parquetMinimalCapabilities.ts', `
+    f.write('src/formats/generator/parquetMinimal.ts', `
       import { Status } from '../../components/parquet-minimal/MinimalStatus';
-      export const capabilities = { Status };
+      export const generator = { Status };
     `);
     assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
     f.write('src/formats/frontend/parquetMinimal.ts', 'export { frontend } from "./parquet";\n');
-    f.write('src/formats/frontend/parquetMinimalCapabilities.ts', `
+    f.write('src/formats/generator/parquetMinimal.ts', `
       import { Status } from '../../components/parquet/DefaultStatus';
-      export const capabilities = { Status };
+      import type { Existing } from '../../workbench/workspaceState';
+      export const generator = { Status };
     `);
     const issues = inspectPluginImportBoundaries(f.root);
     assert(issues.some(issue => issue.includes(
       "parquet-minimal: src/formats/frontend/parquetMinimal.ts imports parquet's private src/formats/frontend/parquet.ts")));
     assert(issues.some(issue => issue.includes(
-      'parquetMinimalCapabilities.ts imports unowned component src/components/parquet/DefaultStatus.tsx')));
+      'parquetMinimal.ts imports unowned component src/components/parquet/DefaultStatus.tsx')));
+    assert(issues.some(issue => issue.includes(
+      'src/formats/generator/parquetMinimal.ts imports global src/workbench/workspaceState.ts')));
   } finally {
     f.close();
   }
+});
+
+test('a plugin frontend imports no Workbench module at all', () => {
+  const f = fixture();
+  try {
+    f.write('src/workbench/inspectionRoute.ts', 'export const route = 1;\n');
+    f.write('src/formats/frontend/second.ts', 'export { route } from "../../workbench/inspectionRoute";\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes('second.ts imports unscoped Workbench src/workbench/inspectionRoute.ts')));
+  } finally { f.close(); }
 });
 
 test('a plugin owns its typed message catalog and cannot use it to import global state', () => {

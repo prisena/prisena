@@ -17,22 +17,10 @@ import { Tag } from "../src/components/primitives/Tag";
 import { PlanEvidenceBadge } from "../src/components/plan/PlanEvidenceBadge";
 import { I18nProvider } from "../src/i18n";
 import { cx } from "../src/shared/classNames";
-import { nextHorizontalIndex } from "../src/shared/keyboard";
 
 describe("presentation primitives", () => {
   test("cx joins only present class names", () => {
     expect(cx("base", false, undefined, "active", null)).toBe("base active");
-  });
-
-  test("horizontal keyboard movement clamps to the collection", () => {
-    expect(nextHorizontalIndex(1, "ArrowLeft", 3)).toBe(0);
-    expect(nextHorizontalIndex(1, "ArrowRight", 3)).toBe(2);
-    expect(nextHorizontalIndex(1, "Home", 3)).toBe(0);
-    expect(nextHorizontalIndex(1, "End", 3)).toBe(2);
-    expect(nextHorizontalIndex(0, "ArrowLeft", 3)).toBe(0);
-    expect(nextHorizontalIndex(2, "ArrowRight", 3)).toBe(2);
-    expect(nextHorizontalIndex(1, "Enter", 3)).toBeNull();
-    expect(nextHorizontalIndex(0, "ArrowRight", 0)).toBeNull();
   });
 
   test("static primitives preserve semantic markup and existing chrome", () => {

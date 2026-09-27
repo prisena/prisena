@@ -7,7 +7,7 @@
  * that proves an unknown value matches one of these.
  */
 import type {
-  FileOverview,
+  DocumentOverview,
   RemoteReadSummary,
   WorkspaceRoot,
 } from "../types";
@@ -22,7 +22,7 @@ export interface Page<T> {
 
 export interface PickResult {
   canceled: boolean;
-  file: FileOverview | null;
+  file: DocumentOverview | null;
 }
 
 export type WorkspaceRootPickResult =

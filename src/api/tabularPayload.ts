@@ -2,12 +2,9 @@ import { tableFromIPC, type Table } from "apache-arrow";
 import type {
   ArrowBatchSummary,
   DataTypeFamily,
+  DocumentRowsAnnotation,
   DocumentRowsWindow,
-  InspectionDataPreview,
-  InspectionPreviewSemantics,
   ObservedEngineOption,
-  ParquetPageRowRangeSource,
-  ParquetPreviewScope,
   PlanEvidence,
   QueryRun,
   QueryRunCoverage,
@@ -15,14 +12,12 @@ import type {
   RunTargetBinding,
   RemoteReadSummary,
 } from "../types";
-import { MAX_INSPECTION_PREVIEW_COLUMNS, MAX_INSPECTION_PREVIEW_LIMIT } from "../shared/previewPolicy";
 import { normalizeStructuredPlanEvidence } from "./decode";
 
 /**
  * The one decoder of binary tabular results (ADR-0155, P4).
  *
- * A Query Run, a Data Preview window and an Inspection Document `rows`
- * window arrive as one frame:
+ * A Query Run and an Inspection Document `rows` window arrive as one frame:
  *
  * ```text
  * [u32 big-endian header length][UTF-8 JSON header][Arrow IPC stream]
@@ -34,7 +29,6 @@ import { normalizeStructuredPlanEvidence } from "./decode";
  */
 
 export const QUERY_RUN_RESULT_SCHEMA = "prisena-query-run-result-v2";
-export const PREVIEW_ROWS_SCHEMA = "prisena-preview-rows-v2";
 export const DOCUMENT_ROWS_SCHEMA = "prisena-document-rows-v1";
 /** The host bound of one private result. */
 export const MAX_TABULAR_PAYLOAD_BYTES = 64 * 1024 * 1024;
@@ -46,24 +40,18 @@ const MAX_BATCH_SUMMARIES = 4_096;
 const MAX_OBSERVED_OPTIONS = 1_024;
 const MAX_IDENTITY_CHARS = 256;
 const MAX_TEXT_CHARS = 1024 * 1024;
-const MAX_PREVIEW_ROWS = MAX_INSPECTION_PREVIEW_LIMIT;
-const MAX_PREVIEW_COLUMNS = MAX_INSPECTION_PREVIEW_COLUMNS;
-const MAX_PREVIEW_WARNINGS = 16;
 const MAX_RETAINED_ROWS = 100_000;
 const MAX_CELL_CHARACTERS = 65_536;
 /** The model's `rows` window bounds (`prisena-model` `document.rs`). */
 const MAX_DOCUMENT_ROWS_WINDOW = 100;
 const MAX_DOCUMENT_ROWS_COLUMNS = 1_024;
 const MAX_DOCUMENT_ROWS_WARNINGS = 64;
+const MAX_DOCUMENT_ROWS_ANNOTATIONS = 8;
+const MAX_DOCUMENT_ROWS_NOTES = 16;
+const ANNOTATION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 const DATA_TYPE_FAMILIES: readonly DataTypeFamily[] = [
   "number", "text", "temporal", "boolean", "nested", "binary", "other",
-];
-const PREVIEW_SEMANTICS: readonly InspectionPreviewSemantics[] = [
-  "logicalRows", "columnValues", "pageRows",
-];
-const ROW_RANGE_SOURCES: readonly ParquetPageRowRangeSource[] = [
-  "offsetIndex", "pageHeader", "flatValueCount", "unknown",
 ];
 
 /** One decoded frame: its validated header and its Arrow rows. */
@@ -339,162 +327,6 @@ export function queryRunFromPayload(
   });
 }
 
-function scopesEqual(left: ParquetPreviewScope, right: unknown): boolean {
-  const raw = record(right, "scope");
-  switch (left.kind) {
-    case "file":
-      return Object.keys(raw).length === 1 && raw.kind === "file";
-    case "schemaField":
-      return Object.keys(raw).length === 2 && raw.kind === "schemaField" && raw.fieldPath === left.fieldPath;
-    case "rowGroup":
-      return Object.keys(raw).length === 2 && raw.kind === "rowGroup" && raw.rowGroup === left.rowGroup;
-    case "columnChunk":
-      return Object.keys(raw).length === 3 && raw.kind === "columnChunk"
-        && raw.rowGroup === left.rowGroup && raw.column === left.column;
-    case "page":
-      return Object.keys(raw).length === 4 && raw.kind === "page" && raw.rowGroup === left.rowGroup
-        && raw.column === left.column && raw.page === left.page;
-  }
-}
-
-function semanticsForScope(scope: ParquetPreviewScope): InspectionPreviewSemantics {
-  if (scope.kind === "columnChunk") return "columnValues";
-  if (scope.kind === "page") return "pageRows";
-  return "logicalRows";
-}
-
-/** What an accepted Preview request binds its window to. */
-export interface PreviewExpectation {
-  readonly scope: ParquetPreviewScope;
-  readonly offset: number;
-  /** The effective requested window limit. */
-  readonly limit: number;
-}
-
-function warnings(value: unknown): string[] {
-  return list(value, "warnings", MAX_PREVIEW_WARNINGS).map((warning) => nonEmpty(warning, "warning", 4_096));
-}
-
-/**
- * Decode one Preview frame into its Workbench window. The echoed scope,
- * window and row positions must match the request and the Arrow rows.
- */
-export function decodePreviewPayload(
-  payload: ArrayBuffer | Uint8Array,
-  expected: PreviewExpectation,
-  origin: "native" | "browserMock" = "native",
-): InspectionDataPreview {
-  const frame = decodeTabularFrame(payload);
-  const header = record(frame.header, "Preview header");
-  if (header.kind === "unavailable") {
-    const raw = closed(header, "Preview header", [
-      "schemaVersion", "scope", "kind", "evidenceOrigin", "code", "message", "warnings",
-    ]);
-    if (raw.schemaVersion !== PREVIEW_ROWS_SCHEMA) fail("names an unsupported Preview schema");
-    if (raw.evidenceOrigin !== "native" || !scopesEqual(expected.scope, raw.scope)) {
-      fail("disagrees with its Preview request");
-    }
-    if (frame.table.numRows !== 0) fail("unavailable Preview carries rows");
-    return Object.freeze({
-      kind: "unavailable",
-      evidenceOrigin: origin,
-      code: nonEmpty(raw.code, "unavailable code", 96),
-      message: nonEmpty(raw.message, "unavailable message", 4_096),
-      warnings: warnings(raw.warnings),
-    });
-  }
-  const raw = closed(header, "Preview header", [
-    "schemaVersion", "scope", "kind", "evidenceOrigin", "semantics", "offset", "limit", "total",
-    "columns", "positions", "capturedLeafColumns", "totalLeafColumns", "retainedRows",
-    "byteLimited", "cellCharacterLimit", "truncatedCells", "warnings",
-  ]);
-  if (raw.schemaVersion !== PREVIEW_ROWS_SCHEMA || raw.kind !== "rows") fail("names an unsupported Preview schema");
-  if (raw.evidenceOrigin !== "native" || !scopesEqual(expected.scope, raw.scope)) {
-    fail("disagrees with its Preview request");
-  }
-  const table = frame.table;
-  const total = count(raw.total, "Preview total");
-  const offset = count(raw.offset, "Preview offset");
-  const limit = count(raw.limit, "Preview limit");
-  const retainedRows = count(raw.retainedRows, "Preview retained rows");
-  if (offset !== Math.min(expected.offset, total) || limit !== expected.limit || limit > MAX_PREVIEW_ROWS
-    || retainedRows !== table.numRows || retainedRows > limit || offset + retainedRows > total) {
-    fail("does not match its pagination bounds");
-  }
-  const columns = resultColumns(raw.columns, table, MAX_PREVIEW_COLUMNS);
-  const semantics = oneOf(raw.semantics, PREVIEW_SEMANTICS, "Preview semantics");
-  if (semantics !== semanticsForScope(expected.scope)) fail("semantics do not match the requested preview scope");
-  const positions = closed(raw.positions, "Preview positions",
-    ["rowGroupOrdinals", "pageOrdinals", "pageRowOffsets", "rowRangeSource"], ["rowRangeSource"]);
-  const rowGroupOrdinals = list(positions.rowGroupOrdinals, "Row Group ordinals", MAX_PREVIEW_ROWS)
-    .map((ordinal) => count(ordinal, "Row Group ordinal"));
-  const pageOrdinals = list(positions.pageOrdinals, "Page ordinals", MAX_PREVIEW_ROWS)
-    .map((ordinal) => ordinal === null ? null : count(ordinal, "Page ordinal"));
-  const pageRowOffsets = list(positions.pageRowOffsets, "Page row offsets", MAX_PREVIEW_ROWS)
-    .map((pageOffset) => pageOffset === null ? null : count(pageOffset, "Page row offset"));
-  if (rowGroupOrdinals.length !== retainedRows || pageOrdinals.length !== retainedRows
-    || pageRowOffsets.length !== retainedRows) {
-    fail("row positions do not match its rows");
-  }
-  const rowRangeSource = positions.rowRangeSource === undefined
-    ? undefined : oneOf(positions.rowRangeSource, ROW_RANGE_SOURCES, "row range source");
-  if ((semantics === "pageRows") !== (rowRangeSource !== undefined)) fail("returned inconsistent Page row evidence");
-  const scope = expected.scope;
-  for (let index = 0; index < retainedRows; index += 1) {
-    const pageOrdinal = pageOrdinals[index]!;
-    const pageRowOffset = pageRowOffsets[index]!;
-    if ((pageOrdinal === null) !== (pageRowOffset === null)) fail("returned inconsistent Page ownership");
-    if (scope.kind === "columnChunk" && index > 0 && pageOrdinal !== null && pageRowOffset !== null
-      && pageOrdinals[index - 1] === pageOrdinal && pageRowOffsets[index - 1] !== null
-      && pageRowOffset !== pageRowOffsets[index - 1]! + 1) {
-      fail("returned non-contiguous Page-local row offsets");
-    }
-    if ((scope.kind === "rowGroup" || scope.kind === "columnChunk" || scope.kind === "page")
-      && rowGroupOrdinals[index] !== scope.rowGroup) {
-      fail("row does not belong to the requested Row Group");
-    }
-    if (scope.kind === "page") {
-      if (pageOrdinal !== scope.page || pageRowOffset !== offset + index) {
-        fail("row does not belong to the requested physical Page window");
-      }
-    } else if (scope.kind !== "columnChunk" && (pageOrdinal !== null || pageRowOffset !== null)) {
-      fail("returned Page ownership outside a Page-addressable scope");
-    }
-  }
-  const capturedColumns = count(raw.capturedLeafColumns, "captured leaf columns");
-  const totalColumns = count(raw.totalLeafColumns, "total leaf columns");
-  if (capturedColumns > totalColumns || capturedColumns > MAX_PREVIEW_COLUMNS) {
-    fail("returned invalid leaf-column counts");
-  }
-  const cellCharacterLimit = count(raw.cellCharacterLimit, "cell character limit");
-  if (cellCharacterLimit === 0 || cellCharacterLimit > MAX_CELL_CHARACTERS) fail("returned an invalid cell bound");
-  const window = {
-    kind: "rows" as const,
-    evidenceOrigin: origin,
-    offset,
-    limit,
-    total,
-    columns,
-    table,
-    capturedColumns,
-    totalColumns,
-    byteLimited: flag(raw.byteLimited, "byte limited"),
-    cellCharacterLimit,
-    truncatedCells: count(raw.truncatedCells, "truncated cells"),
-    warnings: warnings(raw.warnings),
-  };
-  const parquetPositions = Object.freeze({
-    kind: "parquet" as const,
-    rowGroupOrdinals,
-    pageOrdinals,
-    pageRowOffsets,
-    ...(rowRangeSource === undefined ? {} : { rowRangeSource }),
-  });
-  return Object.freeze(semantics === "logicalRows"
-    ? { ...window, semantics, positions: parquetPositions }
-    : { ...window, semantics, positions: parquetPositions });
-}
-
 /** What a requested `rows` window binds its frame to. */
 export interface DocumentRowsExpectation {
   readonly offset: number;
@@ -513,7 +345,8 @@ export function decodeDocumentRowsPayload(
   const frame = decodeTabularFrame(payload);
   const raw = closed(frame.header, "rows header", [
     "schemaVersion", "offset", "limit", "total", "columns", "capturedColumns", "totalColumns",
-    "retainedRows", "byteLimited", "cellCharacterLimit", "truncatedCells", "warnings",
+    "retainedRows", "byteLimited", "cellCharacterLimit", "truncatedCells", "annotations", "notes",
+    "warnings",
   ]);
   if (raw.schemaVersion !== DOCUMENT_ROWS_SCHEMA) fail("names an unsupported rows schema");
   const table = frame.table;
@@ -535,6 +368,20 @@ export function decodeDocumentRowsPayload(
   }
   const cellCharacterLimit = count(raw.cellCharacterLimit, "cell character limit");
   if (cellCharacterLimit === 0 || cellCharacterLimit > MAX_CELL_CHARACTERS) fail("returned an invalid cell bound");
+  const ids = new Set<string>();
+  const annotations = list(raw.annotations, "annotations", MAX_DOCUMENT_ROWS_ANNOTATIONS)
+    .map((value): DocumentRowsAnnotation => {
+      const annotation = closed(value, "annotation", ["id", "label", "values"]);
+      const id = nonEmpty(annotation.id, "annotation id", 128);
+      if (!ANNOTATION_ID.test(id) || ids.has(id)) fail("repeats or misnames an annotation");
+      ids.add(id);
+      const values = list(annotation.values, "annotation values", MAX_DOCUMENT_ROWS_WINDOW)
+        .map((entry) => entry === null ? null : count(entry, "annotation value"));
+      if (values.length !== retainedRows) fail("annotation does not match its rows");
+      return Object.freeze({
+        id, label: nonEmpty(annotation.label, "annotation label"), values: Object.freeze(values),
+      });
+    });
   return Object.freeze({
     evidenceOrigin: origin,
     offset,
@@ -547,6 +394,9 @@ export function decodeDocumentRowsPayload(
     byteLimited: flag(raw.byteLimited, "byte limited"),
     cellCharacterLimit,
     truncatedCells: count(raw.truncatedCells, "truncated cells"),
+    annotations: Object.freeze(annotations),
+    notes: Object.freeze(list(raw.notes, "notes", MAX_DOCUMENT_ROWS_NOTES)
+      .map((note) => nonEmpty(note, "note", 4_096))),
     warnings: Object.freeze(list(raw.warnings, "warnings", MAX_DOCUMENT_ROWS_WARNINGS)
       .map((warning) => nonEmpty(warning, "warning", 4_096))),
   });

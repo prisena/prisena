@@ -5,7 +5,7 @@ guide during the 2026-09-26 cleanup. Read them before changing inspection,
 Query/Generate, source authority, evidence bounds or Workbench lifecycle.
 The [architecture overview](../ARCHITECTURE.md) maps the modules; the
 [plugin SDK](../FORMAT_PLUGIN_SDK.md) and native/frontend contracts define the
-complete-plugin interfaces. Earlier implementation/acceptance chronology is
+plugin interfaces and the Inspection Document every plugin publishes. Earlier implementation/acceptance chronology is
 [archived separately](../research/agent-guide-history-20260926.md).
 
 ## Module map and seams
@@ -17,20 +17,20 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | --- | --- | --- |
 | Workspace state | Workspace bindings/actions in `src/types.ts` and the reducer under `src/workbench/` | Own the one open Root's generation/lazy entry pages, Tab and Session collections, recursive Split Tree, Pane-local Tab order/activation, and stale-completion guards |
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, responsive suppression, transient maximize/occlusion, and reset defaults; never own active-Tab policy, Workspace, Editor subroutes, or evidence state |
-| Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route, including a physical Page and its direct Stored payload child, plus one replaceable route-local Preview slot; let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
+| Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route over its Session's document pages, its bounded inline `rows` windows and one replaceable page-local Preview window; let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
-| Inspection Session state | Workbench-owned bindings/private slots and plugin-owned state transitions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
-| Source adapter | `inspectorApi` in `src/api/index.ts`, with strict format decoders under `src/api/` | Normalize either Tauri command payloads or browser mock payloads |
+| Inspection Session state | The one typed Document state (`src/workbench/documentState.ts`) under Workbench-owned bindings | Own one Revision, the Inspection Document and the pages, deferred-page descriptors and outline listings projected from it, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
+| Source adapter | `inspectorApi` in `src/api/index.ts`, with the strict Document, rows and Run decoders | Normalize either Tauri command payloads or Browser Mock replays of recorded Worker payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs`, the single host composition since the Application Worker Cutover | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state and background release. Worker adapters own native Session identities, arenas, providers, Retained Accounts and Open Budget enforcement; the host performs no structure or cross-Worker resource admission |
 | Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account |
-| Native Parquet inspection | The `prisena-parquet` module interface, reached from the producing Worker's Parquet adapter after it resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
+| Native Parquet inspection | The `prisena-parquet` module interface, reached from the producing Worker's Parquet adapter after it resolves a Session and optional File Reference; `parquet_document.rs` publishes it as an Inspection Document | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure as document pages without source I/O, qualify Page-row evidence, and keep rows windows and bounded Page Detail as explicitly validated live reads |
 | Offline generation | `prisena-generator`, composed by the selected plugin Worker adapter and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows and the Parquet writer; the Worker owns Window-scoped output authority, bounded Job scheduling, cancellation/drain and exclusive complete-batch publication; published targets enter normal Open through opaque results |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
 | Native Query orchestration | `dispatch_format_query` on the host plus the producing Worker's DataFusion seam in `crates/prisena-default-worker/src/query_engine.rs` | The host dispatches a Session-bound Query Job to its Inspection owner; the Worker owns read-only SQL policy, frozen engine settings, source preparation and the bounded Run envelope when public Query is selected |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs`, reached only from a selected Worker | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
-| Presentation | Plugin-owned File/Run renderers and shared `src/components/` primitives | Default format evidence uses the Account Grid with typed identity, coverage and provenance; complete plugins own their private bounded pages and must not fabricate absent evidence |
-| Physical Introspect presentation | Parquet leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position variant in Physical entries; keep Page Stored payload as a direct typed Editor child with no additional I/O |
+| Presentation | The one Document renderer (`src/components/document/`), the shared Run pages and `src/components/` primitives; a plugin's frontend module adds only its `custom` block renderers | Every document page is an Account Grid of one card per block, with typed identity, coverage and provenance; absent values state their reason and nothing fabricates absent evidence |
+| Tool placement | `activeTabTools`, `PreviewToolView` and `PhysicalEntriesToolView` over the current page's blocks | A block's `tool` decides where it appears: `preview` rows are read into the Preview Tool on request, `physical` blocks (Parquet's decoded Page entries) are drawn only by the Physical entries Tool, offered while the current page has any, and `evidence` blocks are restated by the Evidence Tool |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
@@ -49,8 +49,8 @@ sizes, Bottom Panel position/alignment, explicit empty-region projection,
 ADR-0046's transient maximize/occlusion state, and reset defaults. Its Explorer,
 active-Tab Outline, Evidence, Preview, Physical entries, and Run Result views
 project existing typed state. The pure availability projection admits Evidence
-plus Preview for a File Tab, conditionally admits matching Physical entries
-after Introspect, and admits only Run Result for a Run Tab without
+plus Preview for a File Tab, conditionally admits Physical entries while the
+current page carries `physical` blocks, and admits only Run Result for a Run Tab without
 mutating remembered Tool placement. Evidence must not invent logs, chronology, timestamps, native
 observations, or query Results; Preview never falls back to Latest Run; and Run
 Result resolves only the active Run Tab's immutable snapshot. Outline
@@ -167,11 +167,10 @@ native command, PTY/Terminal, extension registry, or detached window.
 - A Session carries one target kind, currently `parquetFile`, resolved from
   the selected plugin's manifest rather than a hand-written enum
   ([ADR-0155](../decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
-  `FileOverview`, `FileRoute`, `InspectorData`, and `InspectorActions` are
-  unions discriminated by that kind, not one shape widened with optional
-  fields. The frontend switches on the discriminator and must never infer a
-  target's kind from which fields happen to be present; `src/api/` normalizers
-  reject an unknown target kind exactly as they reject an unknown entry kind.
+  `DocumentOverview` and `FileRoute` carry that kind, and the frontend never
+  infers it from which fields happen to be present; `src/api/` decoders reject
+  an unknown target kind exactly as they reject an unknown entry kind. No
+  shared Workbench file names a plugin's page, scope or evidence type.
 - A File Reference is an opaque, process-local reference to one physical file
   inside a Session; for a standalone Parquet Session, an absent reference
   means the Session's own file. A future format whose target nests member
@@ -180,25 +179,22 @@ native command, PTY/Terminal, extension registry, or detached window.
   member rather than duplicating them, so containment on drill-in stays
   structural rather than a rule to remember.
 - A File Tab references one Session and owns one mutable File-or-Query Route
-  plus one replaceable route-local Preview slot projected only through the
-  Preview Tool View. A physical Page remains one Route through explicit
-  Introspect; only its direct Stored payload child adds route depth. Structure,
-  Stored-payload, and Query navigation mutate that Route in place and never
-  create route-level Tabs.
+  (`overview` or `document/<pageId>`) plus one replaceable page-local Preview
+  window projected only through the Preview Tool View. Page, link and Query
+  navigation mutate that Route in place and never create route-level Tabs.
+  Parquet's Page detail is its own deferred page, reached by an explicit link
+  whose live read runs only when the reader opens it.
 - A successful query appends one Run Tab with an immutable common envelope
-  and producer-private result. The producer declares its offered pages; the
-  default plugin offers Summary/Plans/Results/Arrow, while verification plugins
-  may offer only Summary/Rows. Named development/mock adapters retain their
-  typed `QueryResult`. Later Runs never rewrite older open Run Tabs.
-- The shared Outline is a presentation-only complete address projection within
-  existing collection bounds. It is collapsed by default, loads descendants
-  lazily through existing typed actions, and owns no Route, Session, Run,
-  evidence, file offset, manifest reference, or Projection Node Reference.
-- Column paths are schema-scoped structural labels accumulated through bounded
-  projections of the current Parquet subject's already-retained native arena.
-  Outline owns an independent projection lane, so disclosure neither rereads
-  the source nor replaces the Editor Route's richer Column Chunk evidence
-  window; Outline, Quick Navigation, and Breadcrumbs share one path resolver.
+  and the shared framed result; the Run offers Summary, Plans, Results and
+  Arrow as its own evidence allows. Later Runs never rewrite older open Run
+  Tabs.
+- The shared Outline is a presentation-only projection of the document's
+  outline within its bounds. It is collapsed by default, lists a node's
+  children lazily through the node's own retained listing (at most 4,096
+  listed nodes per Session, with "load more" while a listing continues), and
+  owns no Route, Session, Run, evidence, file offset or manifest reference.
+  Outline, Quick Navigation and Breadcrumbs read the same pages, descriptors
+  and listings.
 - A bottom-positioned Panel may remember any finite requested height but has no
   fixed state-level maximum. Its normal effective size remains within the
   current viewport, leaves the 35px Editor restore strip and finite separator
@@ -213,42 +209,37 @@ native command, PTY/Terminal, extension registry, or detached window.
   is ADR-0046's deliberate deviation from Code-OSS's Center-only top/bottom
   maximize behavior.
 - Tool availability is a pure active-Tab projection over six fixed identities:
-  a File Tab exposes Evidence and Preview; matching Parquet Page Detail
-  additionally exposes Physical entries after explicit Introspect; and a Run
-  Tab exposes only Run Result. Merely selecting a physical Page changes no
-  Tool availability. Starting a
-  Preview request activates Preview in its current region before that same slot
+  a File Tab exposes Evidence and, when its producer declares data Preview,
+  Preview; a page carrying `physical` blocks additionally exposes Physical
+  entries; and a Run Tab exposes only Run Result. Navigating to a page whose
+  projection has not been read changes no Tool availability. Starting a
+  Preview read activates Preview in its current region before that window
   advances through loading to a terminal state; dismissal clears only the File
-  Tab's slot and never reveals Latest Run as a fallback. Run Result
-  resolves only the active Run Tab's immutable producer-bound snapshot. The
-  default Parquet Results Route projects Run Result; another complete plugin
-  owns its declared private Rows page and matching Result Tool presentation.
-- Physical entries is a contextual Tool View beside Preview, not a Preview mode,
-  and never occupies the File Tab's replaceable Preview slot. Page selection
-  neither loads Detail nor admits Physical entries. Only the explicit
-  Introspect command on the ordinary Page Route, or an explicit Retry, starts
-  the existing bounded request; mounting or rendering the subject performs no
-  I/O. A future format's Physical entries variant stays discriminated from
-  Parquet's decoded positions rather than merged into one shape.
-- The Page exposes peer Preview data and Introspect actions. Preview data
-  replaces/reveals only the logical Preview slot. Introspect keeps the Page
-  Route, expands structural Page Detail inline, and reveals matching Physical
-  entries. Preview and Physical entries share ephemeral metadata-rail
-  visibility/requested-width and table metadata-column preferences; rail
-  restore remains reachable in the Tool's current region and this is
-  presentation state only.
-- The Session owns its Revision, cached metadata evidence, SQL draft, and Latest
-  successful Run pointer, but no durable presentation Route. Equal paths or
-  Revisions do not imply shared frontend or native Session state.
+  Tab's window and never reveals Latest Run as a fallback. Run Result
+  resolves only the active Run Tab's immutable producer-bound snapshot.
+- Physical entries is a contextual Tool View beside Preview, not a Preview
+  mode, and never occupies the Preview window. It draws the current page's
+  `physical` blocks, which only an explicit read projected; mounting or
+  rendering it performs no I/O. Preview and Physical entries share ephemeral
+  metadata-rail visibility/requested-width and table metadata-column
+  preferences; rail restore remains reachable in the Tool's current region and
+  this is presentation state only.
+- A read the Session's producer cannot serve now is explained on the card or
+  Tool that would offer it, never dispatched.
+- The Session owns its Revision, the pages and listings projected from its
+  document, SQL draft, and Latest successful Run pointer, but no durable
+  presentation Route. Equal paths or Revisions do not imply shared frontend or
+  native Session state.
 - Each Pane owns one ordered group of File and Run Tabs, its active Tab, and
   layout position. Closing a Tab releases the native Session only after its
   final File/Run Tab reference closes. Tab movement performs no native I/O;
   ordinary side-by-side layout creates no Comparison semantics.
 - Do not transfer unbounded result row sets or full Arrow arrays into the
   WebView. Transfer count-limited summaries or paged windows.
-- Row Groups, Column Chunks, and physical Page inventories remain paged. The
-  backend caps a requested metadata page at 500 items; the UI currently requests
-  100. Open captures the complete admitted Page inventory and caps it at the
+- Row Groups, Column Chunks, and physical Page inventories remain paged: their
+  document tables carry `offset`, `total` and the plugin's own `more` and
+  `previous` operations, and the outline lists them lazily. The backend caps a
+  requested metadata page at 500 items; the document requests 100. Open captures the complete admitted Page inventory and caps it at the
   Open Budget's aggregate Parquet-subject allowance (500,000 by
   default); one decoded header remains capped at 64 KiB. Those defaults live in
   the versioned policy, not in route handlers; a committed policy change
@@ -257,19 +248,18 @@ native command, PTY/Terminal, extension registry, or detached window.
   optional `dataPageOrdinal` counts only Data Page V1/V2. Neither is stable
   across Target Revisions. The WebView may submit validated structural ordinals
   but never file offsets or byte ranges.
-- Inline current-data preview is File-Tab-, Session-, Revision-, route-, and scope-local
+- A rows window is File-Tab-, Session-, Revision-, page- and scope-local
   inspection state. It creates no Run ID or Plan, does not enter Query, and never
-  replaces Latest Run. Metadata paging and preview paging remain independent.
-- Inline preview defaults to 50 and caps at 100 rows, at most 64 leaf columns,
+  replaces Latest Run. Metadata paging and rows paging remain independent.
+- A rows window defaults to 50 and caps at 100 rows, at most 64 leaf columns,
   4,096 characters per cell, and an approximately 2 MiB response-accounting
   budget. `byteLimited` is explicit; this is not a hard serialized IPC ceiling.
-  Every retained row carries Row Group ownership plus optional physical Page
-  ownership and Page-local row offset. A missing Page ordinal or Page-local
-  offset means no trustworthy Page-to-row mapping exists and must never be
-  filled from a Data Page ordinal, value position, or file offset. A Column
-  Chunk Preview may show both its own row offset and that Page-local row offset;
-  a Page Preview shows only its Page-local row offset because Page identity is
-  already fixed by the scope.
+  Parquet windows annotate each retained row with what its scope does not fix:
+  Row Group ownership for the file and a schema field, physical Page and
+  Page-local row offset for a Column Chunk, Page-local row offset for a Page.
+  An absent annotation value means no trustworthy Page-to-row mapping exists
+  and must never be filled from a Data Page ordinal, value position, or file
+  offset. Annotations are metadata columns beside the rows, never data.
   Retain at most 16 warnings and summarize omitted observations. Limit a
   Schema-field `fieldPath` input to 4,096 characters. If projected column
   metadata alone exceeds the budget, return explicit unavailable evidence
@@ -288,7 +278,7 @@ native command, PTY/Terminal, extension registry, or detached window.
   at most 8 MiB and the Page declares at most 100,000 positions. Unsupported
   kinds or encodings must remain explicit unavailable detail while valid header
   and storage evidence stays visible.
-- Encoded provenance is stream- or payload-section-level evidence. Inline Page Detail
+- Encoded provenance is stream- or payload-section-level evidence. The Page detail page
   may name definition-level, repetition-level, and value-stream encodings once,
   while decoded rows may report position, levels, physical-value consumption,
   and decoded value. Never infer or display a per-entry encoded byte offset or
@@ -297,17 +287,13 @@ native command, PTY/Terminal, extension registry, or detached window.
   index, unique-value ID, logical row, or byte offset; repeated equal decoded
   values may have different ordinals. Any future Dictionary index must be
   separate typed native evidence and never inferred from the ordinal or value.
-- The typed `Page > Stored payload` Editor route may transform only
-  the already-retained 64-byte prefix into a read-only Hex + ASCII page with
-  Page-payload-relative sample offsets and selected-byte
-  hex/decimal/binary forms. Breadcrumb and Outline expose this ancestry. The
-  route adds no native command, Tab, Tool View, evidence owner, or arbitrary
-  byte read; entering it issues no Page Detail or other native I/O, and Back
-  returns to the Page with focus restored to its invoking control. It must
-  not present a codec-decoded section as the retained on-disk sample or
-  claim complete Page coverage. Any later complete-Page interface must use Session, optional
-  walk-minted File Reference, structural Page identity, and an opaque bounded
-  cursor; the WebView must never submit a file offset or byte range.
+- The Page detail page states the already-retained stored-payload prefix as a
+  read-only hexdump `code` block labelled with its sampled and stored byte
+  counts and codec. It must not present a codec-decoded section as the
+  retained on-disk sample or claim complete Page coverage. Any later
+  complete-Page interface must use Session, optional walk-minted File
+  Reference, structural Page identity, and an opaque bounded cursor; the
+  WebView must never submit a file offset or byte range.
 - Query output is fully drained so total rows, total output batches, and
   terminal metrics are real.
 - Native Plan Artifact text is authoritative evidence. Plan Projections are

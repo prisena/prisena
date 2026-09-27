@@ -1,6 +1,6 @@
 import { discardBrowserOpenResult } from "./browserFixtures";
 import { browserOpen } from "./browserOpenRequests";
-import type { FileOverview, GenerationDirectory, GenerationRequest, GenerationSnapshot } from "../types";
+import type { DocumentOverview, GenerationDirectory, GenerationRequest, GenerationSnapshot } from "../types";
 import { createBrowserGenerator } from "./generatorBrowserFixtures";
 import { decodeGenerationDirectory, decodeGenerationFailure, decodeGenerationSnapshot, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import { sameGenerationFormatOptions } from "../generator/formatOptions";
@@ -10,7 +10,7 @@ export interface GeneratorApi {
   pickGenerationDirectory(): Promise<GenerationDirectory | null>;
   startGeneration(request: GenerationRequest): Promise<GenerationSnapshot>;
   cancelGeneration(jobId: string): Promise<GenerationSnapshot>;
-  openGeneratedTarget(jobId: string, outputId: string, openRequestId: string): Promise<FileOverview>;
+  openGeneratedTarget(jobId: string, outputId: string, openRequestId: string): Promise<DocumentOverview>;
   revealGenerationDirectory(jobId: string): Promise<void>;
 }
 

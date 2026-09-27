@@ -102,7 +102,7 @@ import type {
   QuickLookIdentity,
   QuickLookLoad,
   QuickLookState,
-} from "../../types";
+} from "./quickLookTypes";
 
 /**
  * The one Quick Look picture (ADR-0087).

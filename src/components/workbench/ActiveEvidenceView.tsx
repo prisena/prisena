@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { TargetKind } from "../../types";
 import { cx } from "../../shared/classNames";
-import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import { CoverageChip, ProvenanceChip } from "../primitives/AccountCard";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { Tag } from "../primitives/Tag";
@@ -18,15 +17,16 @@ import { inspectorBusyMessageKey } from "./inspectorBusyLabels";
 import {
   useWorkbenchLayout,
 } from "./WorkbenchProjectionContext";
-import { inspectionNavigationLabels } from "./inspectionNavigationLabels";
-import {
-  flattenInspectionNavigation,
-  projectInspectionNavigation,
-} from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { projectActiveRunContext } from "./activeRunContext";
+import { projectActiveTabTools } from "./activeTabTools";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
+import { documentEvidenceValue } from "../document/documentValues";
+import { documentBlockTitle } from "../document/DocumentRenderer";
+import type { DocumentBlock } from "../../types";
+import type { Formatters } from "../../format";
+import { commandRouteLabel } from "./CommandCenter";
 
 /**
  * Read-only Tool projection of facts already owned by the active Tab's
@@ -66,12 +66,10 @@ export function ActiveEvidenceView() {
     );
   }
 
-  const routeKey = inspectionRouteKey(session.route);
-  const route = flattenInspectionNavigation(projectInspectionNavigation(
-    session,
-    inspectionNavigationLabels(session, t),
-    formatCapabilities,
-  )).find((item) => inspectionRouteKey(item.route) === routeKey);
+  const routeLabel = commandRouteLabel(session.route, t, session.document);
+  const tools = projectActiveTabTools(session, formatCapabilities);
+  // The page's own evidence blocks, stated again beside it as ledger groups.
+  const pageEvidence = tools.activeTabKind === "file" ? tools.evidence : null;
   const runContext = projectActiveRunContext(session);
   // Evidence may summarize the File Session's Latest successful Run as an
   // existing fact, but it never turns that Run into the File Tab's output
@@ -84,7 +82,7 @@ export function ActiveEvidenceView() {
   // The one reading here the Tab binding does not carry: where the bytes came
   // from is a property of the Open Attempt the Session retained. Absent on
   // older fixtures, which is the same thing as local.
-  const sourceAccess = session.data.overview?.sourceAccess;
+  const sourceAccess = session.document.overview.sourceAccess;
   const remoteAccess = sourceAccess?.kind === "remote" ? sourceAccess : null;
 
   const sourceRows: EvidenceRow[] = [
@@ -112,7 +110,7 @@ export function ActiveEvidenceView() {
     },
     {
       term: t("evidence.route"),
-      value: { kind: "text", value: route?.label ?? routeKey },
+      value: { kind: "text", value: routeLabel },
     },
     {
       term: t("evidence.state"),
@@ -209,6 +207,23 @@ export function ActiveEvidenceView() {
           * attribute, and the head takes the whole strip because that reason is
           * a sentence. The same three moves the grammar makes for a `none`
           * card; the absence is read for us either way. */}
+        {pageEvidence?.blocks.map(({ index, block }) => {
+          const rows = evidenceBlockRows(block, t, formats);
+          return (
+            <EvidenceGroup
+              key={`${pageEvidence.pageId}/${index}`}
+              icon="evidence"
+              tone="file"
+              title={documentBlockTitle(block, t)}
+              coverage={rows
+                ? { kind: "complete", retained: rows.length }
+                : { kind: "notApplicable", reason: t("evidence.blockOnPage") }}
+              provenance="decoderNative"
+              rows={rows}
+            />
+          );
+        })}
+
         <EvidenceGroup
           icon="results"
           tone="data"
@@ -296,4 +311,29 @@ function sessionStateLabel(
   t: ReturnType<typeof useI18n>["t"],
 ): string {
   return busy === null ? t("evidence.ready") : t(inspectorBusyMessageKey(busy));
+}
+
+/**
+ * One evidence block as ledger rows: facts as themselves, labels as chips,
+ * warnings one per row. A table, tree, code or custom view has no ledger
+ * form; its group says it is on the page.
+ */
+function evidenceBlockRows(
+  block: DocumentBlock,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: Formatters,
+): EvidenceRow[] | null {
+  switch (block.type) {
+    case "keyValues":
+      return block.rows.map((row) => ({ term: row.label, value: documentEvidenceValue(row.value, t, formats) }));
+    case "badges":
+      return [{ term: t("document.blockBadges"), value: { kind: "chips", values: block.items.map((item) => item.label) } }];
+    case "warnings":
+      return block.items.map((warning, index) => ({
+        term: t("evidence.warningOrdinal", { ordinal: formats.number(index + 1) }),
+        value: { kind: "text", value: warning },
+      }));
+    default:
+      return null;
+  }
 }

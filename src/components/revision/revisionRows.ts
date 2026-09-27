@@ -4,7 +4,7 @@ import type { useI18n } from "../../i18n";
 import type { AccountProvenance } from "../primitives/accountEvidence";
 import type { EvidenceRow, EvidenceValue } from "../primitives/structureEvidence";
 import type {
-  FileOverview,
+  DocumentOverview,
   InspectionTabBinding,
   SourceAccess,
 } from "../../types";
@@ -31,12 +31,12 @@ type Translate = ReturnType<typeof useI18n>["t"];
  */
 export type RevisionScheme = "localFileStamp" | "remoteObject";
 
-export function revisionScheme(overview: FileOverview): RevisionScheme {
+export function revisionScheme(overview: DocumentOverview): RevisionScheme {
   return remoteAccess(overview) ? "remoteObject" : "localFileStamp";
 }
 
 export function remoteAccess(
-  overview: FileOverview,
+  overview: DocumentOverview,
 ): Extract<SourceAccess, { kind: "remote" }> | null {
   return overview.sourceAccess?.kind === "remote" ? overview.sourceAccess : null;
 }
@@ -49,7 +49,7 @@ export function remoteAccess(
  * Prisena's own — no decoder declares it and no source artifact carries it.
  */
 export function revisionAccountRows(
-  overview: FileOverview,
+  overview: DocumentOverview,
   t: Translate,
 ): EvidenceRow[] {
   const scheme = revisionScheme(overview);
@@ -86,7 +86,7 @@ function derivedFrom(scheme: RevisionScheme, t: Translate): string {
  * quoted rather than reimplemented. A guarded remote object's digest *is* the
  * object revision the guard was built from.
  */
-function digest(overview: FileOverview, t: Translate): EvidenceValue {
+function digest(overview: DocumentOverview, t: Translate): EvidenceValue {
   const remote = remoteAccess(overview);
   return remote
     ? { kind: "code", value: remote.targetRevisionId }
@@ -94,7 +94,7 @@ function digest(overview: FileOverview, t: Translate): EvidenceValue {
 }
 
 /** Which origin the Inputs account reports, which follows its scheme. */
-export function revisionInputsProvenance(overview: FileOverview): AccountProvenance {
+export function revisionInputsProvenance(overview: DocumentOverview): AccountProvenance {
   switch (revisionScheme(overview)) {
     // A guard is built from what the object store answered, not from a file.
     case "remoteObject": return "observedRead";
@@ -104,7 +104,7 @@ export function revisionInputsProvenance(overview: FileOverview): AccountProvena
 
 /** The values the recipe names, in the order the recipe names them. */
 export function revisionInputRows(
-  overview: FileOverview,
+  overview: DocumentOverview,
   t: Translate,
   formats: Formatters,
 ): EvidenceRow[] {
@@ -151,7 +151,7 @@ export function revisionInputRows(
  * can check the recipe against its own inputs.
  */
 function localStampRows(
-  overview: FileOverview,
+  overview: DocumentOverview,
   t: Translate,
   formats: Formatters,
 ): EvidenceRow[] {
@@ -184,7 +184,7 @@ function localStampRows(
  */
 export function revisionSessionRows(
   tab: InspectionTabBinding,
-  overview: FileOverview,
+  overview: DocumentOverview,
   tabTitle: string,
   t: Translate,
   formats: Formatters,

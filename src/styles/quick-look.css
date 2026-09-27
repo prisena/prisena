@@ -1317,19 +1317,3 @@
     display: none;
   }
 }
-
-/*
- * The other end of the Tab's one hover id.
- *
- * The picture fills a hovered head with `list.hoverBackground`; the Outline row
- * the same node addresses takes the same fill, so a pointer in either surface
- * lights one node in both. Distinct from `.is-current`, which is where the
- * Route is: current draws its accent bar on the row's left edge from a
- * selection surface, and this is the lighter hover fill with a bar on the
- * inline end, so a row that is both stays readable as both.
- */
-.inspection-session-outline__row.is-quick-look-hover {
-  color: var(--text-primary);
-  background: var(--list-hover-bg);
-  box-shadow: inset -2px 0 0 var(--accent);
-}

@@ -1,7 +1,6 @@
 import { useI18n } from "../../i18n";
-import { useLayoutEffect, type ComponentType } from "react";
+import { useLayoutEffect } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
-import type { PluginOpenLoadingPresentation } from "../../formats/frontend/pluginCapabilities";
 import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
 import {
   averageOpenDownloadSpeed,
@@ -18,12 +17,11 @@ import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 
 /** One source Open, inside its own Tab. Unknown readings stay unknown. */
-export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusContent }: {
+export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   tab: OpeningTabBinding;
   onCancel(): void;
   onClose(): void;
   onRetry(): void;
-  StatusContent?: ComponentType<PluginOpenLoadingPresentation>;
 }) {
   const { t, formats } = useI18n();
   const failed = tab.failure !== null;
@@ -55,19 +53,12 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusCon
   // The held reading and which one it was both arrive from the reducer, which
   // is where ADR-0116's "hold the last count that meant something" now lives.
   const held = tab.heldPhaseUnits;
-  const unitsClaim: AccountClaim = held?.rowGroups
-    ? {
-        id: "items", icon: "rowGroup", tone: "row-group",
-        label: t("workspace.openRowGroups"),
-        value: unitsText(held, formats),
-        of: t("workspace.openRowGroupsDetail"),
-      }
-    : {
-        id: "items", icon: "schema", tone: "file",
-        label: t("workspace.openPhaseItems"),
-        value: unitsText(held, formats),
-        of: t("workspace.openPhaseItemsDetail"),
-      };
+  const unitsClaim: AccountClaim = {
+    id: "items", icon: "schema", tone: "file",
+    label: t("workspace.openPhaseItems"),
+    value: unitsText(held, formats),
+    of: t("workspace.openPhaseItemsDetail"),
+  };
   const claims: AccountClaim[] = [
     {
       id: "read-bytes", icon: "dataFile", tone: "file",
@@ -179,14 +170,8 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusCon
               * here: the page only exists while its Tab is the active one, and
               * the shell's own alert is what reaches a reader who took the
               * page's advice and switched Tabs while it opened. */}
-            {failed ? StatusContent
-              ? <StatusContent phase={phase} message={message} state="failed" /> : report
-              : <div role="status" aria-live="polite" aria-atomic="true">
-                {StatusContent
-                  ? <StatusContent phase={phase} message={message}
-                    state={canceling ? "canceling" : queued ? "queued" : "running"} />
-                  : report}
-              </div>}
+            {failed ? report
+              : <div role="status" aria-live="polite" aria-atomic="true">{report}</div>}
             {isRemote && !queued && <dl className="opening-page__details">
               <div>
                 <dt>{t("workspace.openRequests")}</dt>

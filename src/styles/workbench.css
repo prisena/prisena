@@ -9,35 +9,6 @@
   background: var(--surface-backdrop);
 }
 .section-glyph { width: 14px; height: 14px; color: var(--text-muted); }
-.detail-inspector { min-width: 0; padding: var(--space-3); background: var(--surface-sidebar); border-left: 1px solid var(--border-window); overflow: auto; }
-/* No accent rail on the surface itself. The ledger inside draws a tone rail per
- * group, so an outer one repeats the level a few pixels away from where the
- * groups already state it. The rail stays on the rail-less `.detail-inspector`
- * sidebar variant, which has no ledger of its own. */
-.parquet-detail-inspector:not(.is-page) { border-color: var(--semantic-metadata-border); box-shadow: inset 3px 0 var(--semantic-metadata); }
-.inspector-header { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 2px 0 11px; border-bottom: 1px solid var(--semantic-metadata-border); margin-bottom: 4px; }
-.parquet-detail-header { --parquet-detail-tone: var(--semantic-metadata); display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; }
-.parquet-detail-header.is-tone-file { --parquet-detail-tone: var(--level-file); }
-.parquet-detail-header.is-tone-row-group { --parquet-detail-tone: var(--level-row-group); }
-.parquet-detail-header.is-tone-column { --parquet-detail-tone: var(--level-column-chunk); }
-.parquet-detail-header.is-tone-page { --parquet-detail-tone: var(--level-page); }
-.parquet-detail-header__icon { width: 27px; height: 27px; display: grid; place-items: center; color: var(--parquet-detail-tone); background: color-mix(in srgb, var(--parquet-detail-tone) 11%, transparent); border: 1px solid color-mix(in srgb, var(--parquet-detail-tone) 28%, var(--border-subtle)); border-radius: var(--radius-control); }
-.parquet-detail-header__icon > .workbench-icon { width: 15px; height: 15px; font-size: 15px; }
-.inspector-header__copy { min-width: 0; }
-.inspector-header__kicker { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
-.inspector-header h2 { margin: 5px 0 0; overflow-wrap: anywhere; font-size: var(--font-size-base); }
-.inspector-evidence-value { display: block; color: var(--text-code); font-size: var(--font-size-xs); line-height: 1.45; overflow-wrap: anywhere; white-space: normal; }
-.detail-inspector__actions { margin-top: 12px; }
-.detail-inspector__actions button { width: 100%; min-height: 29px; padding: 5px 8px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: var(--font-size-xs); font-weight: 650; }
-.detail-inspector__actions button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
-.evidence-path { display: grid; gap: 7px; margin-top: 18px; padding-top: 13px; border-top: 1px solid var(--border-subtle); }
-.evidence-path__trail { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.evidence-path__trail li { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 7px; }
-.evidence-path__trail li > span { width: 18px; height: 18px; display: grid; place-items: center; color: var(--text-muted); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-control); font:  11px var(--font-mono); }
-.evidence-path__trail strong { min-width: 0; color: var(--text-secondary); font:  11px/1.4 var(--font-mono); overflow-wrap: anywhere; }
-.evidence-path p { margin: 6px 0 0; color: var(--text-muted); font-size: var(--font-size-xs); line-height: 1.5; }
-.evidence-path p i { margin-right: 5px; }
-.inspector-empty { line-height: 1.5; }
 .error-banner { position: fixed; z-index: 1300; top: 58px; left: 50%; transform: translateX(-50%); max-width: 720px; display: flex; align-items: center; gap: 9px; padding: var(--space-2) 10px; color: var(--status-danger-fg); background: var(--status-danger-soft); border: 1px solid var(--status-danger-border); border-radius: var(--radius-inner); box-shadow: var(--shadow-popover); }
 .error-banner svg { color: var(--status-danger); }
 .error-banner button { margin-left: 14px; color: var(--status-danger-action); background: transparent; text-decoration: underline; }

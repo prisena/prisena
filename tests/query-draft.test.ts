@@ -1,47 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
-import {
-  defaultQueryForOverview,
-  defaultQueryForSchema,
-} from "../src/queryDraft";
-import type { SchemaField } from "../src/types";
+import { defaultQueryForColumns, defaultQueryForOverview } from "../src/queryDraft";
+import { documentColumnHints } from "../src/formats/frontend/documentModel";
+import { DOCUMENT_DEFAULT_QUERY } from "../src/formats/frontend/documentPlugin";
+import { csvDocument, mockOverview, recordedOverview } from "./documentFixtures";
 
-describe("default Parquet query draft", () => {
-  test("lists logical top-level metadata fields instead of using a wildcard", () => {
-    const schema: SchemaField[] = [
-      field("vendor_id"),
-      field("pickup location", [field("borough")]),
-      field('quoted"name'),
-    ];
-
-    expect(defaultQueryForSchema(schema)).toBe(
+describe("default Query draft", () => {
+  test("lists top-level columns instead of using a wildcard", () => {
+    expect(defaultQueryForColumns(["vendor_id", "pickup location", 'quoted"name'])).toBe(
       'SELECT\n  "vendor_id",\n  "pickup location",\n  "quoted""name"\nFROM data',
     );
   });
 
-  test("keeps a valid wildcard-free fallback when metadata reports no fields", () => {
-    expect(defaultQueryForSchema([])).toBe(
+  test("keeps a valid wildcard-free fallback when no column is reported", () => {
+    expect(defaultQueryForColumns([])).toBe(
       'SELECT\n  1 AS "no_columns_reported"\nFROM data\nLIMIT 0',
     );
   });
 
-  test("asks the Parquet module for its schema-listed initial draft", () => {
-    expect(defaultQueryForOverview(mockOverview)).toBe(
-      defaultQueryForSchema(mockOverview.schema),
-    );
+  test("the Parquet producer drafts from the columns its recorded document names", () => {
+    const columns = documentColumnHints(mockOverview.document).map((column) => column.label);
+    expect(columns.length).toBeGreaterThan(0);
+    expect(defaultQueryForOverview(mockOverview)).toBe(defaultQueryForColumns(columns));
     expect(defaultQueryForOverview(mockOverview)).not.toContain("*");
   });
-});
 
-function field(name: string, children?: SchemaField[]): SchemaField {
-  return {
-    id: name,
-    name,
-    logicalType: children ? "Struct" : "Utf8",
-    logicalTypeFamily: children ? "nested" : "text",
-    physicalType: children ? "GROUP" : "BYTE_ARRAY",
-    physicalTypeFamily: children ? "nested" : "binary",
-    repetition: "OPTIONAL",
-    children,
-  };
-}
+  test("a producer without Query defaults of its own gets the generic draft", () => {
+    const csv = recordedOverview(csvDocument, "csvFile");
+    expect(defaultQueryForOverview(csv)).toBe(DOCUMENT_DEFAULT_QUERY);
+  });
+});

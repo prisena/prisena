@@ -30,7 +30,7 @@ import type {
   QuickLookRowFilter,
   QuickLookState,
   QuickLookSubject,
-} from "../../types";
+} from "./quickLookTypes";
 
 /**
  * The catalog lookup, as a function rather than as the hook that owns it.
@@ -305,26 +305,6 @@ export function quickLookMountRequest(
 ): QuickLookRequest | null {
   if (subject === null || held !== undefined) return null;
   return { subject, detail };
-}
-
-/**
- * The subject one target's picture is of, given what a Tab is looking for
- * (ADR-0087, Phase 13).
- *
- * A filter names a different SUBJECT and never a state of one, so this is the
- * one place the two are joined: the Outline ring resolves it, and the key it
- * mints is what the Session's map and the Tab's remembered expansion are held
- * under. The text is trimmed here because the trim decides identity — `east`
- * and `east ` are one subject — and an empty filter is the whole target rather
- * than a subject that narrows nothing.
- */
-export function quickLookFilteredSubject(
-  subject: QuickLookSubject,
-  text: string | undefined,
-): QuickLookSubject {
-  if (subject.kind !== "target") return subject;
-  const trimmed = text?.trim() ?? "";
-  return trimmed === "" ? { kind: "target" } : { kind: "target", rowFilter: trimmed };
 }
 
 /** Cells by `row|column` index, so the grid is drawn by lookup rather than scan. */
@@ -1093,11 +1073,11 @@ export function subjectLabel(
             text: filter.rowFilter.text,
           });
     case "parquetRowGroup":
-      return t("quickLook.subject.parquetRowGroup", {
+      return t("quickLook.subject.rowGroup", {
         rowGroup: formats.number(subject.rowGroup),
       });
     case "parquetColumnChunk":
-      return t("quickLook.subject.parquetColumnChunk", {
+      return t("quickLook.subject.columnChunk", {
         rowGroup: formats.number(subject.rowGroup),
         column: formats.number(subject.column),
       });

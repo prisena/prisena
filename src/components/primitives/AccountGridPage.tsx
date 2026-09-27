@@ -201,7 +201,11 @@ function deepestAccountId(ordered: ReactNode[]): string | null {
       continue;
     }
     const { id, bodyKind, children } = account.props;
-    if (resolvedBodyKind(bodyKind ?? "none", children) === "none") continue;
+    // A component that owns its whole account declares its body on itself,
+    // exactly as `depthOf` reads it.
+    const kind = declaredAccountBody(account.type, account.props)
+      ?? resolvedBodyKind(bodyKind ?? "none", children);
+    if (kind === "none") continue;
     return id ?? null;
   }
   return null;

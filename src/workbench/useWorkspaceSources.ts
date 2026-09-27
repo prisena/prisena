@@ -11,7 +11,7 @@ import { useI18n } from "../i18n";
 import { errorMessage } from "../shared/errors";
 import { MAX_WINDOW_PENDING_OPENS } from "../shared/openPolicy";
 import type {
-  FileOverview,
+  DocumentOverview,
   InspectionRoute,
   OpeningTarget,
   SourceOpenPresentation,
@@ -849,7 +849,7 @@ export function useWorkspaceSources({
 }
 
 /** The Route a freshly opened target starts on, matched to its kind. */
-function overviewRoute(overview: FileOverview): InspectionRoute {
+function overviewRoute(overview: DocumentOverview): InspectionRoute {
   return { root: "file", file: overviewFileRoute(overview.targetKind) };
 }
 

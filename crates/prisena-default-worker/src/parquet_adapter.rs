@@ -9,8 +9,8 @@ use prisena_format_plugin_contract::{
     OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
 use prisena_format_worker_runtime::{
-    AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
-    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
+    AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority,
+    JobExecutionContext, RetainedProjectionRequest,
 };
 #[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
@@ -22,18 +22,26 @@ use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
 use prisena_parquet::{
-    ParquetOverview, ParquetPreviewScope, ParquetSubject, RemoteParquetOverviewProvenance,
-    ensure_unchanged, get_column_chunks, get_parquet_pages, get_row_groups,
-    inspect_parquet_file_from_random_access, inspect_parquet_file_with_control,
-    inspect_parquet_page_detail_from_random_access, preview_parquet_data_from_random_access,
+    ColumnChunk, ParquetOverview, ParquetPreviewScope, ParquetSubject,
+    RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
+    get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access,
+    inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
+    parquet_arrow_schema, preview_parquet_data_from_random_access,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
 use crate::catalog::{AdapterContribution, PrivateProfileKind};
+use crate::document_support::{
+    decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
+};
+use crate::parquet_document::{
+    OpenAccount, column_chunk_outline, column_chunk_page, document_overview, open_document,
+    page_detail_page, page_outline, physical_page_page, row_group_outline, row_group_page,
+    row_groups_page, schema_field_page, schema_outline, schema_page,
+};
 use crate::parquet_plugin_support::{
-    PARQUET_FILE, WorkerCaptureControl, encode_preview_frame, parquet_operation,
-    resolve_open_budget,
+    PARQUET_FILE, WorkerCaptureControl, encode_preview_rows, parquet_operation, resolve_open_budget,
 };
 #[cfg(feature = "generate")]
 use crate::parquet_plugin_support::{WorkerGenerationObserver, generation_failure};
@@ -69,12 +77,13 @@ struct ParquetSession {
     source_reference: String,
     subject: ParquetSubject,
     overview: ParquetOverview,
+    /// The file's top-level Arrow field count: the column population of a
+    /// file or Row Group Preview window.
+    file_fields: u64,
     source: SessionSource,
-    retained_bytes: u64,
     query_revision: String,
     projection_limit: usize,
     remote_read_budget: RemoteReadBudgetPolicy,
-    applied_policy: AppliedOpenBudget,
 }
 
 #[derive(Clone)]
@@ -103,8 +112,9 @@ impl DefaultFormatAdapter for ParquetAdapter {
                 self.open(&mut job, request, context)
             }
             "parquet.preview.v1" => {
-                let request = decode::<PreviewRequest>(&job.private_request, "preview")?;
-                self.preview(&mut job, request, context)
+                let (block, window) =
+                    decode_rows_request::<PreviewBlockRequest>(&job.private_request, "preview")?;
+                self.preview(&mut job, block.scope, window.offset, window.limit, context)
             }
             "parquet.page-introspect.v1" => {
                 let request = decode::<PageIntrospectRequest>(&job.private_request, "page")?;
@@ -146,42 +156,102 @@ impl DefaultFormatAdapter for ParquetAdapter {
         request: RetainedProjectionRequest,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session(&request.session_id, None)?;
+        let limit = |requested: usize| requested.clamp(1, session.projection_limit);
         let private_result = match request.operation_key.as_str() {
             "parquet.schema.v1" => {
-                decode::<EmptyRequest>(&request.private_request, "schema")?;
-                encode(&serde_json::json!({
-                    "status": "available",
-                    "items": session.overview.schema,
-                    "appliedOpenBudget": session.applied_policy,
-                    "retainedAccount": retained_account(session.retained_bytes),
-                }))?
+                let schema = decode::<SchemaRequest>(&request.private_request, "schema")?;
+                match (schema.field_path, schema.outline) {
+                    (None, None) => encode_document_page(schema_page(&session.overview))?,
+                    (Some(path), None) => encode_document_page(
+                        schema_field_page(&session.overview, &path).ok_or_else(|| {
+                            AdapterFailure::new("invalidProjection", "schema-field")
+                        })?,
+                    )?,
+                    (None, Some(listing)) => {
+                        let (nodes, more) = schema_outline(
+                            &session.overview,
+                            listing.parent.as_deref(),
+                            listing.offset,
+                            limit(listing.limit),
+                        )
+                        .ok_or_else(|| {
+                            AdapterFailure::new("invalidProjection", "schema-outline")
+                        })?;
+                        encode_outline_children(nodes, more)?
+                    }
+                    (Some(_), Some(_)) => {
+                        return Err(AdapterFailure::new("privateSchemaMismatch", "schema"));
+                    }
+                }
             }
             "parquet.row-groups.v1" => {
                 let page = decode::<PageRequest>(&request.private_request, "rowGroups")?;
-                encode_leaf(get_row_groups(
-                    &session.subject,
-                    page.offset,
-                    page.limit.min(session.projection_limit),
-                ))?
+                let window = get_row_groups(&session.subject, page.offset, limit(page.limit))
+                    .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+                if page.outline {
+                    let (nodes, more) = row_group_outline(&window);
+                    encode_outline_children(nodes, more)?
+                } else {
+                    encode_document_page(row_groups_page(&session.overview, &window))?
+                }
             }
             "parquet.column-chunks.v1" => {
                 let page = decode::<ColumnPageRequest>(&request.private_request, "columnChunks")?;
-                encode_leaf(get_column_chunks(
+                let window = get_column_chunks(
                     &session.subject,
                     page.row_group,
                     page.offset,
-                    page.limit.min(session.projection_limit),
-                ))?
+                    limit(page.limit),
+                )
+                .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+                if page.outline {
+                    let (nodes, more) = column_chunk_outline(&window);
+                    encode_outline_children(nodes, more)?
+                } else {
+                    let group = row_group(&session.subject, page.row_group)?;
+                    encode_document_page(row_group_page(&group, &window))?
+                }
             }
             "parquet.pages.v1" => {
                 let page = decode::<PhysicalPageRequest>(&request.private_request, "pages")?;
-                encode_leaf(get_parquet_pages(
-                    &session.subject,
-                    page.row_group,
-                    page.column,
-                    page.offset,
-                    page.limit.min(session.projection_limit),
-                ))?
+                let chunk = column_chunk(&session.subject, page.row_group, page.column)?;
+                match (page.page, page.outline) {
+                    (Some(ordinal), false) => {
+                        let window = get_parquet_pages(
+                            &session.subject,
+                            page.row_group,
+                            page.column,
+                            ordinal,
+                            1,
+                        )
+                        .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+                        let physical = window
+                            .items
+                            .iter()
+                            .find(|item| item.ordinal == ordinal)
+                            .ok_or_else(|| AdapterFailure::new("invalidProjection", "page"))?;
+                        encode_document_page(physical_page_page(&chunk, physical))?
+                    }
+                    (None, outline) => {
+                        let window = get_parquet_pages(
+                            &session.subject,
+                            page.row_group,
+                            page.column,
+                            page.offset,
+                            limit(page.limit),
+                        )
+                        .map_err(|_| AdapterFailure::new("invalidProjection", "parquet"))?;
+                        if outline {
+                            let (nodes, more) = page_outline(&chunk, &window);
+                            encode_outline_children(nodes, more)?
+                        } else {
+                            encode_document_page(column_chunk_page(&chunk, &window))?
+                        }
+                    }
+                    (Some(_), true) => {
+                        return Err(AdapterFailure::new("privateSchemaMismatch", "pages"));
+                    }
+                }
             }
             "parquet.quick-look.v1" => {
                 let quick_look = decode::<QuickLookRequest>(&request.private_request, "quickLook")?;
@@ -337,39 +407,38 @@ impl ParquetAdapter {
             .retained_bytes()
             .checked_add(overview_bytes)
             .ok_or_else(|| AdapterFailure::new("retainedAccountOverflow", "session"))?;
-        let applied_policy = AppliedOpenBudget::new(
-            &job.policy_revision,
-            job.read_policy,
-            open_budget.clone(),
-            remote_read_budget.clone(),
-        );
-        let counts = subject.structure_counts();
-        let private_result = encode(&serde_json::json!({
-            "schemaVersion": "prisena-parquet-open-result-v1",
-            "overview": overview,
-            "structureCoverage": {
-                "rowGroups": counts.row_groups,
-                "columnChunks": counts.column_chunks,
-                "pages": counts.pages,
-                "complete": true,
-            },
-            "appliedOpenBudget": applied_policy,
-            "retainedAccount": retained_account(retained_bytes),
-        }))?;
+        let arrow_schema = parquet_arrow_schema(&subject)
+            .map_err(|_| AdapterFailure::new("parquetCaptureFailed", "arrow-schema"))?;
+        let private_result = encode_open_document(
+            document_overview(&overview),
+            open_document(
+                &overview,
+                &arrow_schema,
+                &OpenAccount {
+                    policy_revision: &job.policy_revision,
+                    session_retained_mib: job.read_policy.session_retained_mib,
+                    process_retained_mib: job.read_policy.process_retained_mib,
+                    process_sessions: job.read_policy.process_sessions,
+                    open_deadline_seconds: job.read_policy.open_deadline_seconds,
+                    evidence_window_rows: job.read_policy.evidence_window_rows,
+                    retained_bytes,
+                    counts: subject.structure_counts(),
+                },
+            ),
+        )?;
         let query_revision = query_revision(&overview.source_revision);
         let session = ParquetSession {
             window_id,
             source_reference: source.source_reference().to_owned(),
             subject,
             overview,
+            file_fields: arrow_schema.fields().len() as u64,
             source: session_source,
-            retained_bytes,
             query_revision,
             projection_limit: usize::try_from(job.read_policy.evidence_window_rows)
                 .unwrap_or(usize::MAX)
                 .clamp(1, MAX_PRIVATE_PAGE_LIMIT),
             remote_read_budget,
-            applied_policy,
         };
         let reservation = self
             .admission
@@ -395,7 +464,9 @@ impl ParquetAdapter {
     fn preview(
         &self,
         job: &mut AdapterJob,
-        request: PreviewRequest,
+        scope: ParquetPreviewScope,
+        offset: u64,
+        limit: u64,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
@@ -411,15 +482,18 @@ impl ParquetAdapter {
             .block_on(preview_parquet_data_from_random_access(
                 &session.subject,
                 reader.as_random_access(),
-                request.scope.clone(),
-                request.offset,
-                request.limit,
+                scope.clone(),
+                usize::try_from(offset).unwrap_or(usize::MAX),
+                usize::try_from(limit).unwrap_or(usize::MAX),
             ))
             .map_err(|_| reader.failure_or("previewFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode_preview_frame(
-            &request.scope,
+        Ok(result(encode_preview_rows(
+            &scope,
             preview,
+            offset,
+            limit,
+            session.file_fields,
             job.result_policy.payload_bytes,
         )?))
     }
@@ -449,7 +523,7 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("pageIntrospectionFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode(&detail)?))
+        Ok(result(encode_document_page(page_detail_page(&detail))?))
     }
 
     #[cfg(feature = "generate")]
@@ -656,14 +730,11 @@ struct ParquetOpenRequest {
     remote_read_budget: Option<RemoteReadBudgetPolicy>,
 }
 
+/// The request object of a `rows` block or link the Parquet pages publish.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PreviewRequest {
+struct PreviewBlockRequest {
     scope: ParquetPreviewScope,
-    #[serde(default)]
-    offset: usize,
-    #[serde(default = "default_preview_limit")]
-    limit: usize,
 }
 
 #[derive(Deserialize)]
@@ -674,10 +745,31 @@ struct PageIntrospectRequest {
     page: usize,
 }
 
+/// `parquet.schema`: the Schema page, one field's page, or one window of
+/// lazily listed fields for the Outline.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EmptyRequest {}
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SchemaRequest {
+    #[serde(default)]
+    field_path: Option<String>,
+    #[serde(default)]
+    outline: Option<OutlineListing>,
+}
 
+/// One window of a group's children (the top-level fields without a parent).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutlineListing {
+    #[serde(default)]
+    parent: Option<String>,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default = "default_projection_limit")]
+    limit: usize,
+}
+
+/// `parquet.row-groups`: the Row Groups page with one window, or that window
+/// as lazily listed Outline children.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PageRequest {
@@ -685,8 +777,12 @@ struct PageRequest {
     offset: usize,
     #[serde(default = "default_projection_limit")]
     limit: usize,
+    #[serde(default)]
+    outline: bool,
 }
 
+/// `parquet.column-chunks`: one Row Group's page with a window of its Column
+/// Chunks, or that window as Outline children.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ColumnPageRequest {
@@ -695,8 +791,12 @@ struct ColumnPageRequest {
     offset: usize,
     #[serde(default = "default_projection_limit")]
     limit: usize,
+    #[serde(default)]
+    outline: bool,
 }
 
+/// `parquet.pages`: one Column Chunk's page with a window of its physical
+/// Pages, one physical Page's own page, or the window as Outline children.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PhysicalPageRequest {
@@ -706,51 +806,14 @@ struct PhysicalPageRequest {
     offset: usize,
     #[serde(default = "default_projection_limit")]
     limit: usize,
-}
-
-fn default_preview_limit() -> usize {
-    50
+    #[serde(default)]
+    page: Option<usize>,
+    #[serde(default)]
+    outline: bool,
 }
 
 fn default_projection_limit() -> usize {
     100
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AppliedOpenBudget {
-    policy_revision: String,
-    scope: &'static str,
-    status: &'static str,
-    session_retained_mib: u64,
-    process_retained_mib: u64,
-    process_sessions: u64,
-    open_deadline_seconds: u64,
-    evidence_window_rows: u64,
-    parquet: ParquetOpenBudget,
-    remote_read: RemoteReadBudgetPolicy,
-}
-
-impl AppliedOpenBudget {
-    fn new(
-        policy_revision: &str,
-        policy: AdapterReadPolicy,
-        parquet: ParquetOpenBudget,
-        remote_read: RemoteReadBudgetPolicy,
-    ) -> Self {
-        Self {
-            policy_revision: policy_revision.into(),
-            scope: "workerEpoch",
-            status: "applied",
-            session_retained_mib: policy.session_retained_mib,
-            process_retained_mib: policy.process_retained_mib,
-            process_sessions: policy.process_sessions,
-            open_deadline_seconds: policy.open_deadline_seconds,
-            evidence_window_rows: policy.evidence_window_rows,
-            parquet,
-            remote_read,
-        }
-    }
 }
 
 fn resolve_remote_read_budget(
@@ -872,20 +935,28 @@ fn option_within(value: Option<u64>, maximum: Option<u64>) -> bool {
     }
 }
 
-fn retained_account(retained_bytes: u64) -> serde_json::Value {
-    serde_json::json!({
-        "state": "current",
-        "scope": "workerSession",
-        "measuredBytes": retained_bytes,
-        "measurement": "parquetArenaAndOverviewV1",
-        "excludes": [
-            "allocatorAndOsOverhead",
-            "transportAndRangeBuffers",
-            "runSnapshots",
-            "previewAndDetail",
-            "engineExecution",
-        ],
-    })
+/// The one retained Row Group the Session's arena holds at `ordinal`.
+fn row_group(subject: &ParquetSubject, ordinal: usize) -> Result<RowGroup, AdapterFailure> {
+    get_row_groups(subject, ordinal, 1)
+        .ok()
+        .and_then(|page| {
+            page.items
+                .into_iter()
+                .find(|group| group.ordinal == ordinal)
+        })
+        .ok_or_else(|| AdapterFailure::new("invalidProjection", "row-group"))
+}
+
+/// The one retained Column Chunk the Session's arena holds.
+fn column_chunk(
+    subject: &ParquetSubject,
+    row_group: usize,
+    column: usize,
+) -> Result<ColumnChunk, AdapterFailure> {
+    get_column_chunks(subject, row_group, column, 1)
+        .ok()
+        .and_then(|page| page.items.into_iter().find(|chunk| chunk.ordinal == column))
+        .ok_or_else(|| AdapterFailure::new("invalidProjection", "column-chunk"))
 }
 
 fn result(private_result: Vec<u8>) -> AdapterResult {

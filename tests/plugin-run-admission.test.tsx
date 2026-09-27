@@ -1,28 +1,18 @@
-import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
-import type { CompiledPlugin } from "../src/formats/frontend/pluginCapabilities";
+import { mockOverview } from "./documentFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { admitRunPublication, offeredRunPages } from "../src/workbench/runPages";
 import { inspectorApi } from "../src/api";
-import { browserMockSeededOverview, freshMockOverview } from "../src/api/browserFixtures";
-import { browserMockQueryRun } from "../src/api/browserMockPayloads";
-import {
-  browserMockOpenEvidence,
-  browserMockPublishedOverview,
-} from "../src/formats/frontend/browserMock";
-import {
-  PLUGIN_MANIFEST_PARQUET,
-  type PluginManifest,
-} from "../src/formats/frontend/manifests.generated";
+import { freshMockOverview, loadBrowserMockSeed } from "../src/api/browserFixtures";
+import { browserMockDocumentQueryRun } from "../src/api/browserMockDocuments";
+import { browserMockPublishedOverview } from "../src/formats/frontend/browserMock";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer as reduce,
 } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import type {
-  FileOverview,
-  InspectorData,
   QueryRun,
   WorkerPresentationBinding,
 } from "../src/types";
@@ -32,7 +22,7 @@ import {
   PARQUET_PROVIDER_ID,
   twoParquetPluginStore,
 } from "./pluginRunFixtures";
-import { mockQueryRun, recordedPayloads } from "./tabularFixtures";
+import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 
 const full = BUNDLED_PLUGINS[0]!;
@@ -40,11 +30,11 @@ const full = BUNDLED_PLUGINS[0]!;
 // declares them. `counting` declares Query, the other two do not.
 const counting = sourceOnlyPlugin("parquet-count", { defaultQuery: "SELECT COUNT(*) AS total FROM data" });
 const COUNT_PROVIDER = counting.declaration.providerId;
-const openOnly = defineTestPlugin({
+const openOnly = defineDocumentPlugin({
   ...full.declaration, pluginId: "parquet-second",
   providerId: "prisena.plugin.parquet-second.v1",
   functionIds: ["parquet.recognize", "parquet.open"], capabilities: ["open"],
-}, full.frontend, { open: full.contributions.open });
+});
 const producer: WorkerPresentationBinding = Object.freeze({
   workerGroupId: PARQUET_PROVIDER_ID,
   entryReference: "entry-a",
@@ -59,14 +49,6 @@ function opened(sessionId = "session-a", worker: WorkerPresentationBinding | nul
       openedAt: "2026-09-25T00:00:00Z",
     },
   });
-}
-
-function createSeedData(overview: FileOverview): InspectorData {
-  return {
-    targetKind: "parquetFile", overview: overview as Extract<FileOverview, { targetKind: "parquetFile" }>,
-    quickLook: {}, rowGroups: [], rowGroupOffset: 0, rowGroupLimit: 0, rowGroupTotal: 0,
-    columnPaths: {}, columnChunks: {}, pages: {}, preview: null, pageDetail: null, query: null,
-  } as InspectorData;
 }
 
 function running(state: InspectorWorkspaceState, sessionId = "session-a", attemptId = "attempt-1") {
@@ -167,18 +149,16 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
 
   test("a seeded Run obeys the same admission as a published one", () => {
     const overview = { ...mockOverview, sessionId: "session-seeded", worker: producer };
-    const data = { ...createSeedData(overview), query: mockQueryRun };
-    const shared = createInspectorWorkspaceState(data);
+    const shared = createInspectorWorkspaceState(overview, mockQueryRun);
     expect(runTabs(shared)).toHaveLength(0);
     expect(shared.sessions["session-seeded"]?.latestRun ?? null).toBeNull();
     const privateRun = mockParquetPluginRun("run-seeded");
-    const seeded = createInspectorWorkspaceState(data, privateRun);
+    const seeded = createInspectorWorkspaceState(overview, privateRun);
     const [tab] = runTabs(seeded);
     expect(tab?.kind === "run" && tab.run).toBe(privateRun);
     expect(seeded.sessions["session-seeded"]?.latestRun).toBe(privateRun);
     const { worker: _producer, ...withoutProducer } = overview;
-    const producerless = createInspectorWorkspaceState({ ...createSeedData(withoutProducer),
-      query: mockQueryRun });
+    const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun);
     expect(runTabs(producerless)).toHaveLength(1);
   });
 
@@ -256,7 +236,7 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
     const run = await inspectorApi.runQuery(overview.sessionId, "SELECT 1");
     expect(run.providerId).toBe(PARQUET_PROVIDER_ID);
     expect(run.sql).toBe("SELECT 1");
-    expect(run.table.numRows).toBe(recordedPayloads.query.table.numRows);
+    expect(run.table.numRows).toBe(recordedQueryRun.table.numRows);
     expect(run.planEvidence.origin).toBe("browserMock");
     let state = reduce(createInspectorWorkspaceState(), { type: "session/opened",
       placement: "current", session: { overview, openedAt: overview.modifiedAt } });
@@ -266,54 +246,21 @@ describe("Browser Mock publishes its recorded Run as the Session's producer", ()
     expect(runTabs(state)).toHaveLength(1);
 
     const { worker: _producer, ...standalone } = overview;
-    const producerless = browserMockQueryRun(recordedPayloads, standalone,
+    const producerless = await browserMockDocumentQueryRun(standalone,
       { runId: "run-standalone", sql: "SELECT 1", durationMs: 1 });
     expect(producerless.providerId).toBeNull();
   });
 });
 
 describe("Browser Mock publishes each Session as its producer's Open would", () => {
-  function projection(overview: FileOverview) {
-    return { overview, parquet: createSeedData(mockOverview), quickLook: {}, preview: null, pageDetail: null, query: null };
-  }
-
-  /** The manifest facts of a synthetic plugin no `plugins/formats` declaration provides. */
-  function syntheticManifest(plugin: CompiledPlugin): PluginManifest {
-    return { ...PLUGIN_MANIFEST_PARQUET, id: plugin.declaration.pluginId,
-      providerId: plugin.declaration.providerId, capabilities: plugin.declaration.capabilities,
-      functions: plugin.declaration.functionIds, frontend: null, frontendCapabilities: null,
-      generator: null } as unknown as PluginManifest;
-  }
-
-  test("only a producer that declares metadata Preview keeps the fixture's structural Open evidence", () => {
-    expect(browserMockOpenEvidence(mockOverview, PLUGIN_MANIFEST_PARQUET)).toBe(mockOverview);
-    expect(() => full.frontend.projectData?.(projection(mockOverview))).not.toThrow();
-    for (const plugin of [sourceOnlyPlugin("parquet-source"), counting]) {
-      const minimum = browserMockOpenEvidence({ ...mockOverview, worker: producer }, syntheticManifest(plugin));
-      // Exactly the source identity and Revision the SDK's default projection admits.
-      expect(minimum).toEqual({
-        targetKind: mockOverview.targetKind, openEvidence: "minimum",
-        sessionId: mockOverview.sessionId, sourceName: mockOverview.sourceName,
-        sourcePath: mockOverview.sourcePath, sourceRevision: mockOverview.sourceRevision,
-        fileSize: mockOverview.fileSize, modifiedAt: mockOverview.modifiedAt,
-        warnings: mockOverview.warnings,
-        ...(mockOverview.sourceAccess ? { sourceAccess: mockOverview.sourceAccess } : {}),
-        ...(mockOverview.remoteReadSummary ? { remoteReadSummary: mockOverview.remoteReadSummary } : {}),
-        worker: producer,
-      });
-      expect(() => plugin.frontend.projectData?.(projection(minimum))).not.toThrow();
-      // The full fixture is what crashed an Open-only producer's Session before.
-      expect(() => plugin.frontend.projectData?.(projection(mockOverview)))
-        .toThrow("A metadata-bearing Open needs its own presentation projection");
-    }
-  });
-
-  test("the seed, a new Open and Open Latest bind the selected producer", () => {
-    expect(browserMockSeededOverview?.worker?.workerGroupId).toBe(PARQUET_PROVIDER_ID);
-    expect(browserMockSeededOverview?.openEvidence).not.toBe("minimum");
+  test("the seed, a new Open and Open Latest bind the selected producer", async () => {
+    const seed = await loadBrowserMockSeed();
+    expect(seed?.overview.worker?.workerGroupId).toBe(PARQUET_PROVIDER_ID);
+    // The seed is the recorded document, never a hand-written overview.
+    expect(seed?.overview.document.pages[0]?.id).toBe(mockOverview.document.pages[0]?.id);
+    expect(seed?.run?.providerId).toBe(PARQUET_PROVIDER_ID);
     const opened = browserMockPublishedOverview(mockOverview);
     expect(opened.worker?.workerGroupId).toBe(PARQUET_PROVIDER_ID);
-    expect(opened.openEvidence).not.toBe("minimum");
     // A kept producer that this build does not select falls back to the default.
     const foreign = { ...opened, worker: { ...producer, workerGroupId: "prisena.worker.development.v1" } };
     expect(browserMockPublishedOverview(foreign, { keepProducer: true }).worker?.workerGroupId)

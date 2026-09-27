@@ -40,11 +40,7 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
   },
   "frontend": {
     "entry": "src/formats/frontend/parquet.ts",
-    "moduleExport": "parquetFrontendModule"
-  },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetCapabilities.tsx",
-    "moduleExport": "parquetPluginCapabilities"
+    "moduleExport": "parquetFrontend"
   },
   "generator": {
     "entry": "src/formats/generator/parquet.ts",
@@ -80,7 +76,6 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
     "start": null
   },
   "frontend": null,
-  "frontendCapabilities": null,
   "generator": null
 } as const);
 

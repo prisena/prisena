@@ -1,17 +1,17 @@
 # Frontend plugin registration and live availability
 
 Every selected plugin registers by plugin identity from its generated
-declaration: a plugin with a frontend module through the typed
-[authoring SDK](FORMAT_PLUGIN_SDK.md), a plugin without one through the
-generic [Inspection Document](FORMAT_PLUGIN_SDK.md#document-plugins) path.
-Each receives Host-minted Session/Tab contexts and owns private state and File
-routes inside Workbench-owned slots; every Run is presented by the shared Run
-pages. Several plugins of
-one format may coexist; existing Sessions and Runs always use their frozen
-producer.
+declaration through one [authoring entry](FORMAT_PLUGIN_SDK.md),
+`defineDocumentPlugin`, and is presented through the generic
+[Inspection Document](FORMAT_PLUGIN_SDK.md#the-inspection-document) path: its
+Worker's document is drawn by the one Document renderer, its optional frontend
+module adds only custom block renderers and SQL defaults, and every Run is
+presented by the shared Run pages. The Workbench keeps one typed Document state
+for every plugin. Several plugins of one format may coexist; existing Sessions
+and Runs always use their frozen producer.
 
-The default product selects the full `parquet` plugin; the `csv` document
-plugin is an explicit development selection. They are the only declared
+The default product selects the full `parquet` plugin; the `csv` plugin is an
+explicit development selection. They are the only declared
 plugins, so the multi-plugin rules below are unit-tested with synthetic
 declarations.
 [Composition](FORMAT_PLUGIN_COMPOSITION.md) defines ownership and the remaining
@@ -33,27 +33,26 @@ The build-selected plugin declarations come from
 Target kinds, format identities and Function identities are types derived
 from those declarations; no hand-written union, map or switch enumerates
 formats. `plugins.generated.ts` statically imports each selected plugin's
-frontend module and registers it with its declaration; a selected plugin
-without one is registered through `defineDocumentPlugin`
-(`src/formats/frontend/documentPlugin.ts`). The internal mounting adapter
-lowers each definition to a `FormatFrontendModule` without creating another
-state owner.
+frontend module and Generator options, when it names them, and registers the
+plugin through `defineDocumentPlugin` (`src/formats/frontend/documentPlugin.ts`)
+as a `FormatFrontendModule`: its descriptor, its Generate contribution, its
+block renderers and, when it declares Query, its SQL defaults.
 
 The registry owns:
 
 - qualified plugin/provider ownership of each declared Function;
-- target-kind module selection and admitted private routes;
-- strict private result and evidence decoders;
-- Query engine, SQL editor and optional result presentation profiles; and
-- explicit Browser Mock adapters.
+- target-kind module selection by producer or default;
+- each producer's custom block renderers, namespaced `<formatId>.<name>`; and
+- SQL defaults and completion per producer.
 
 `registry.ts` stores the modules per target kind and selects by producer.
 Plugins may share a target kind and Function IDs; duplicate plugin or provider
 identities fail. Registration validates each module against its declaration:
 its Functions must equal the declaration's (after Query/Generate pruning) and
-follow the capability rules, and its contributions must implement exactly the
-declared capabilities. Validation invokes no plugin decoder or renderer;
-Workers supply data, never executable frontend code.
+follow the capability rules, its renderers must be functions of its own block
+kinds, and its SQL defaults and Generator options must exist exactly when it
+declares Query and Generate. Validation invokes no plugin renderer; Workers
+supply data, never executable frontend code.
 
 Without a producer, a target kind uses its only compiled module, otherwise the
 Settings default for its format; an unresolved default is
@@ -63,10 +62,10 @@ Query always resolve through the exact producer and epoch. The Browser Mock
 uses the resolved Settings default, otherwise the selected declaration with
 the lowest `open.order` for the format.
 
-Wire payloads enter as `unknown` and pass the exact producer's bounded
-decoder. The Workbench preserves common identity and lifetime envelopes
-without replacing format-native evidence with a universal Structure or Plan
-DTO.
+Wire payloads enter as `unknown` and pass the strict Document, rows and Run
+decoders; a custom block's payload reaches only its producer's renderer, which
+decodes it itself. The document carries format-native evidence as the plugin
+states it; the Workbench adds no universal Structure or Plan DTO.
 
 The `frontend-selection:check` gate inspects Rollup's emitted module graph for
 the default and development profiles. Unselected implementation roots
@@ -193,28 +192,41 @@ work on a format with the same default rule as the registry.
 
 ## Inspection Documents
 
-A document plugin's Open result decodes into a `DocumentOverview`
-(`openEvidence: "document"`): the common identity plus the validated
-document. The document is the producer's File presentation; the Workbench
-adds no format branch for it.
+Every plugin's Open result decodes into a `DocumentOverview`: the common
+identity plus the validated document. The document is the producer's whole
+File presentation; the Workbench adds no format branch for it.
 
-- A deferred page is Session evidence. `metadata/document-page-started`,
-  `-loaded` and `-failed` reach the producer's Session slot through the same
-  structural transition every plugin uses, fenced by request id.
-- A `rows` window is File-Tab evidence, like a Preview window.
-  `file-evidence/document-rows-started`, `-loaded` and `-failed` reach the
-  producer's File slot through `transitionFileEvidence`; a new window keeps
-  the previous one visible until it replaces it.
-- `src/workbench/documentEvidencePublisher.ts` admits an event only for its
-  own live Session and exact producer epoch and, for a window, only one of
-  that Session's File Tabs. Session loss drops in-flight readings and keeps
-  delivered pages and windows as last-delivered evidence without read actions.
+- A projected page, a deferred page's descriptor and an outline listing are
+  Session evidence; `document/page-*`, `document/descriptor-recorded` and
+  `document/outline-*` transitions reach the one Document state
+  (`src/workbench/documentState.ts`), fenced by request id and bounded (128
+  deferred pages, 4,096 listed nodes per Session).
+- A `rows` window and the Preview window are File-Tab evidence;
+  `document/rows-*` and `document/preview-*` keep the previous window visible
+  until the next replaces it, at most eight inline windows per Tab. The
+  Preview window is page-local: navigating to another page clears it.
+- `src/workbench/useInspectionSessionIO.ts` admits a read only for its own
+  live Session, through the Session's producer and epoch, and only for one of
+  that producer's declared, requestable Functions. Navigation projects only a
+  page whose `load` is a retained projection; a live read runs only from the
+  reader's explicit action and waits while the Session's Query runs. A rows
+  read serves one of the Session's own File Tabs, and a custom block's
+  projection admits only a retained projection.
+  Session loss drops in-flight readings and keeps delivered pages and windows
+  as last-delivered evidence without read actions.
 - The native API resolves a document's `OperationRef` only to a Function of
-  the Session's own format with the matching class: a retained projection for
-  a page, a live read for a window. The Host's authority checks still apply.
-- A route whose producer projects Preview as `notApplicable` gives the fixed
-  Preview Tool no action; a document presents its rows through its own
-  blocks.
+  the Session's own format with the class its directory states: a page or
+  custom-block projection admits a retained projection, and a page the reader
+  opened may be a live read; a window must be a live read. The Host's
+  authority checks still apply.
+- A block's `tool` places it: the Evidence Tool restates `evidence` blocks,
+  the fixed Preview Tool reads the page's `preview` rows and `rows` links, and
+  the Physical entries Tool, offered while the page has any, draws `physical`
+  blocks. A read the producer cannot serve now is explained where it would be
+  offered.
+- A custom block draws only through its producer's renderer, which receives
+  the payload, a stable `blockKey`, liveness and the Session's scoped
+  `project`, `rows` and `openLink`, and keeps its UI state as React state.
 
 ## Status Bar availability and retry
 
@@ -246,11 +258,11 @@ native Session handle or a renderer-selected route.
 When the directory proves that exact epoch is no longer ready/current, the
 owner Workspace atomically transitions every matching Session to lost:
 
-- invalidate pending metadata/Outline/Preview/Detail/Query completions and
+- invalidate pending page, Outline, rows, Preview and Query completions and
   reject old-epoch replies;
-- retain source identity, SQL, route intent, Overview/Quick Look and the
-  bounded current page as labelled last-delivered evidence;
-- disable old node/cursor/File Reference/navigation actions and show missing
+- retain source identity, SQL, route intent and every delivered page and
+  window as labelled last-delivered evidence;
+- disable read, paging, link and navigation actions and show missing
   Worker-only data explicitly;
 - preserve every delivered Run Tab as a complete immutable host snapshot; and
 - change a current resource report to `lastReported`, preserve `notReported`,
@@ -264,8 +276,8 @@ The File lost-state page links the global Worker row while failed. Once
 explicit Retry has made the Worker requestable, Reopen may wait for lazy
 startup and replace that File Tab in the same slot with the same producer.
 Preserve SQL and only route intent validated against the new Session. Copy no
-old Latest Run, Preview, Detail, report or native references. Worker retry
-alone restores no Session.
+old Latest Run, projected page, window, report or native references. Worker
+retry alone restores no Session.
 
 ## Query and Run presentation
 
@@ -312,10 +324,12 @@ Published files are never deleted through frontend result lifecycle.
 ## Browser Mock
 
 The Browser Mock uses the same generated registry, directory decoder,
-observable store and action projections. A document plugin's Open, deferred
-pages and first `rows` windows are replayed from recorded Worker responses
-under `test-data/mock/documents/<plugin-id>/` through the native decoders;
-later windows are slices of the recorded one and say so. Deterministic tests cover every
+observable store and action projections. Every plugin's Open, pages, outline
+listings, custom-block projections, first `rows` windows and one Query Run
+are replayed from recorded Worker responses under
+`test-data/mock/documents/<plugin-id>/` through the native decoders, and its
+directory states each Function's recorded class, so a live read waits for the
+same explicit action; later windows are slices of the recorded one and say so. Deterministic tests cover every
 Worker state, root/sync failure, retry cleanup, fresh epoch, old completion
 rejection, lost File/retained Run, Generation disposition and
 revision/listen/read races. Browser-only snapshots keep the visible Browser
@@ -328,8 +342,8 @@ or native Window propagation.
   capability rules and implementations, with failures at the correct scope.
 - Directory decode and admission: unknown fields, codes, plugins and Functions,
   class/Function agreement and bounds.
-- SDK state/Run types, forbidden imports, bounded private decoding and
-  wrong-producer/Job/Revision negatives.
+- SDK types (no private page, route, state or Run contribution), forbidden
+  imports and wrong-producer/Job/Revision negatives.
 - One observable store with subscribe-before-read, revision/Stream ordering,
   coalesced resync, focus fallback and clean teardown in every realm.
 - Every Callability/action/source combination, default-plugin resolution,
@@ -343,8 +357,9 @@ or native Window propagation.
 - Generation request/Job/loss/result-binding states separately from directory
   availability.
 - Inspection Document decoding and bounds, renderer states, navigation,
-  Session I/O and Browser Mock replay against the recorded fixtures
-  (`tests/inspection-document.test.tsx`).
+  Tool placement, Session I/O and Browser Mock replay against the recorded
+  fixtures (`tests/inspection-document.test.tsx`,
+  `tests/inspection-session-io.test.ts`, `tests/active-tab-tools.test.ts`).
 - Browser Mock matrices kept separate from native acceptance.
 
 These gates preserve the current local macOS interface. Local Parquet

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState } from "../src/workbench/workspaceSelectors";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "../src/api/browserOpenRequests";
 import { normalizeOpenAttempt } from "../src/api/decode";
 import { monitorOpenRequests } from "../src/workbench/openAttemptMonitor";

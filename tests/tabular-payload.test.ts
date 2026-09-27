@@ -2,42 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { tableFromArrays, type Table } from "apache-arrow";
 import {
   MAX_TABULAR_HEADER_BYTES,
-  PREVIEW_ROWS_SCHEMA,
   QUERY_RUN_RESULT_SCHEMA,
-  decodePreviewPayload,
+  decodeDocumentRowsPayload,
   decodeQueryRunPayload,
   decodeTabularFrame,
   queryRunFromPayload,
 } from "../src/api/tabularPayload";
-import { recordedPayloadBytes, recordedPayloads, tabularFrame } from "./tabularFixtures";
+import { documentRowsFrame, recordedQueryBytes, tabularFrame } from "./tabularFixtures";
+import { PARQUET_PAGES, parquetDocument } from "./documentFixtures";
 
 const ids = () => tableFromArrays({ id: Int32Array.from([1, 2]) });
 
-function previewHeader(patch: Record<string, unknown> = {}) {
-  return {
-    schemaVersion: PREVIEW_ROWS_SCHEMA,
-    scope: { kind: "file" },
-    kind: "rows",
-    evidenceOrigin: "native",
-    semantics: "logicalRows",
-    offset: 0,
-    limit: 2,
-    total: 2,
-    columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
-    positions: { rowGroupOrdinals: [0, 0], pageOrdinals: [null, null], pageRowOffsets: [null, null] },
-    capturedLeafColumns: 1,
-    totalLeafColumns: 1,
-    retainedRows: 2,
-    byteLimited: false,
-    cellCharacterLimit: 4_096,
-    truncatedCells: 0,
-    warnings: [],
-    ...patch,
-  };
-}
-
 function queryHeader(patch: Record<string, unknown> = {}) {
-  const recorded = recordedPayloadBytes("query-run.bin");
+  const recorded = recordedQueryBytes();
   const length = new DataView(recorded.buffer, recorded.byteOffset).getUint32(0, false);
   const header = JSON.parse(new TextDecoder().decode(recorded.subarray(4, 4 + length))) as Record<string, unknown>;
   return {
@@ -83,7 +60,7 @@ describe("tabular frame decoding", () => {
 
 describe("Query Run payloads", () => {
   test("the recorded Worker Query frame decodes into the shared Run", () => {
-    const decoded = recordedPayloads.query;
+    const decoded = decodeQueryRunPayload(recordedQueryBytes(), null);
     expect(decoded.header.coverage.retainedRows).toBe(decoded.table.numRows);
     expect(decoded.header.columns.map(column => column.name))
       .toEqual(decoded.table.schema.fields.map(field => field.name));
@@ -93,13 +70,13 @@ describe("Query Run payloads", () => {
     });
     expect(run.table).toBe(decoded.table);
     expect(run.totalRows).toBe(decoded.header.coverage.totalRows);
-    expect(run.encodedPayloadBytes).toBe(recordedPayloadBytes("query-run.bin").byteLength);
+    expect(run.encodedPayloadBytes).toBe(recordedQueryBytes().byteLength);
     expect(Object.isFrozen(run)).toBe(true);
   });
 
   test("refuses another Job, statement or Revision before it becomes a Run", () => {
-    const bytes = recordedPayloadBytes("query-run.bin");
-    const { header } = recordedPayloads.query;
+    const bytes = recordedQueryBytes();
+    const { header } = decodeQueryRunPayload(bytes, null);
     const expected = { runId: header.runId, sql: header.sql, targetRevision: header.targetRevision };
     expect(decodeQueryRunPayload(bytes, expected).header.runId).toBe(header.runId);
     for (const patch of [{ runId: "other" }, { sql: "SELECT 2" }, { targetRevision: "rev-other" }]) {
@@ -128,88 +105,53 @@ describe("Query Run payloads", () => {
   });
 });
 
-describe("Preview payloads", () => {
-  test("decode a window, its engine columns and its row positions", () => {
-    const decoded = decodePreviewPayload(tabularFrame(previewHeader(), ids()), {
-      scope: { kind: "file" }, offset: 0, limit: 2,
-    });
-    expect(decoded.kind).toBe("rows");
-    if (decoded.kind !== "rows") return;
+describe("Inspection Document rows payloads", () => {
+  const frame = (patch: Parameters<typeof documentRowsFrame>[0]) => documentRowsFrame(patch);
+
+  test("decode a window, its engine columns, its per-row facts and its notes", () => {
+    const decoded = decodeDocumentRowsPayload(frame({
+      offset: 0, limit: 2, total: 2, table: ids(),
+      annotations: [{ id: "rowGroup", label: "Row Group", values: [0, null] }],
+      notes: ["Rows are logical rows of this scope, in file order."],
+    }), { offset: 0, limit: 2 });
     expect(decoded.table.numRows).toBe(2);
-    expect(decoded.positions).toEqual({
-      kind: "parquet", rowGroupOrdinals: [0, 0], pageOrdinals: [null, null], pageRowOffsets: [null, null],
-    });
     expect(decoded.columns).toEqual([{ name: "id", type: "Int32", typeFamily: "number" }]);
+    expect(decoded.annotations).toEqual([{ id: "rowGroup", label: "Row Group", values: [0, null] }]);
+    expect(decoded.notes).toEqual(["Rows are logical rows of this scope, in file order."]);
+    // A population whose length the plugin cannot state stays unknown.
+    expect(decodeDocumentRowsPayload(frame({ offset: 0, limit: 2, total: null, table: ids() }),
+      { offset: 0, limit: 2 }).total).toBeNull();
   });
 
-  test("the recorded Worker Page window keeps Page range provenance", () => {
-    const page = recordedPayloads.previews.page;
-    expect(page.kind).toBe("rows");
-    if (page.kind !== "rows") return;
-    expect(page.semantics).toBe("pageRows");
-    expect(page.positions.kind === "parquet" && page.positions.rowRangeSource).toBeTruthy();
-    expect(recordedPayloads.pageUnavailable.kind).toBe("unavailable");
+  test("the recorded Worker Page window states its rows' own provenance", () => {
+    const page = parquetDocument.rowsFrame({ functionId: "parquet.preview",
+      request: { scope: { column: 0, kind: "page", page: 1, rowGroup: 0 } } });
+    const decoded = decodeDocumentRowsPayload(page, { offset: 0, limit: 50 });
+    expect(decoded.notes).toContain("Page-to-row mapping from the Parquet Offset Index.");
+    expect(decoded.annotations.map((annotation) => annotation.label)).toEqual(["Page row"]);
+    const file = decodeDocumentRowsPayload(parquetDocument.rowsFrame(PARQUET_PAGES.filePreview), { offset: 0, limit: 50 });
+    expect(file.annotations[0]?.values).toHaveLength(file.table.numRows);
   });
 
   test("refuses a window that disagrees with its request, rows or closed shape", () => {
-    const request = { scope: { kind: "file" as const }, offset: 0, limit: 2 };
-    const decode = (patch: Record<string, unknown>, table: Table = ids()) =>
-      decodePreviewPayload(tabularFrame(previewHeader(patch), table), request);
-    expect(() => decode({ extra: 1 })).toThrow("undeclared fields");
-    expect(() => decode({ scope: { kind: "rowGroup", rowGroup: 0 } })).toThrow("Preview request");
-    expect(() => decode({ offset: 1 })).toThrow("pagination bounds");
-    expect(() => decode({ limit: 3 })).toThrow("pagination bounds");
-    expect(() => decode({ retainedRows: 1 })).toThrow("pagination bounds");
-    expect(() => decode({ semantics: "pageRows" })).toThrow("requested preview scope");
-    expect(() => decode({ positions: { rowGroupOrdinals: [0], pageOrdinals: [null, null], pageRowOffsets: [null, null] } }))
-      .toThrow("row positions");
-    expect(() => decode({ positions: { rowGroupOrdinals: [0, 0], pageOrdinals: [1, 1], pageRowOffsets: [0, 1] } }))
-      .toThrow("outside a Page-addressable scope");
-    expect(() => decode({ capturedLeafColumns: 65, totalLeafColumns: 65 })).toThrow("leaf-column counts");
-    expect(() => decode({ cellCharacterLimit: 0 })).toThrow("cell bound");
+    const decode = (patch: Partial<Parameters<typeof documentRowsFrame>[0]>, expected = { offset: 0, limit: 2 }) =>
+      decodeDocumentRowsPayload(frame({ offset: 0, limit: 2, total: 2, table: ids(), ...patch }), expected);
+    expect(() => decode({ offset: 1 })).toThrow("does not match its rows window");
+    expect(() => decode({ limit: 3 })).toThrow("does not match its rows window");
+    expect(() => decode({ total: 1 })).toThrow("does not match its rows window");
+    expect(() => decode({ annotations: [{ id: "rowGroup", label: "Row Group", values: [0] }] }))
+      .toThrow("annotation does not match its rows");
+    expect(() => decode({ annotations: [
+      { id: "rowGroup", label: "Row Group", values: [0, 0] },
+      { id: "rowGroup", label: "Again", values: [0, 0] },
+    ] })).toThrow("repeats or misnames an annotation");
+    expect(() => decode({ annotations: Array.from({ length: 9 }, (_, index) => ({
+      id: `a${index}`, label: `A${index}`, values: [0, 0],
+    })) })).toThrow();
+    expect(() => decode({ notes: [""] })).toThrow();
     const wide = tableFromArrays({ id: Int32Array.from([1, 2]), extra: Int32Array.from([3, 4]) });
-    expect(() => decode({}, wide)).toThrow("Arrow schema");
-  });
-
-  test("refuses row positions outside the requested Row Group, Page or Page-local window", () => {
-    const pageScope = { kind: "page" as const, rowGroup: 0, column: 1, page: 1 };
-    const pageHeader = (positions: Record<string, unknown>, patch: Record<string, unknown> = {}) => previewHeader({
-      scope: pageScope, semantics: "pageRows", offset: 1, limit: 3, total: 10, retainedRows: 2,
-      positions: { rowRangeSource: "offsetIndex", ...positions }, ...patch,
-    });
-    const page = (positions: Record<string, unknown>) => decodePreviewPayload(
-      tabularFrame(pageHeader(positions), ids()), { scope: pageScope, offset: 1, limit: 3 });
-    expect(page({ rowGroupOrdinals: [0, 0], pageOrdinals: [1, 1], pageRowOffsets: [1, 2] }).kind).toBe("rows");
-    expect(() => page({ rowGroupOrdinals: [0, 0], pageOrdinals: [2, 2], pageRowOffsets: [1, 2] }))
-      .toThrow("requested physical Page window");
-    expect(() => page({ rowGroupOrdinals: [0, 0], pageOrdinals: [1, 1], pageRowOffsets: [2, 3] }))
-      .toThrow("requested physical Page window");
-    expect(() => page({ rowGroupOrdinals: [1, 1], pageOrdinals: [1, 1], pageRowOffsets: [1, 2] }))
-      .toThrow("requested Row Group");
-    expect(() => decodePreviewPayload(tabularFrame(pageHeader({
-      rowGroupOrdinals: [0, 0], pageOrdinals: [1, 1], pageRowOffsets: [1, 2], rowRangeSource: undefined,
-    }), ids()), { scope: pageScope, offset: 1, limit: 3 })).toThrow("inconsistent Page row evidence");
-
-    const columnScope = { kind: "columnChunk" as const, rowGroup: 0, column: 1 };
-    const column = (positions: Record<string, unknown>) => decodePreviewPayload(tabularFrame(previewHeader({
-      scope: columnScope, semantics: "columnValues", total: 10, positions,
-    }), ids()), { scope: columnScope, offset: 0, limit: 2 });
-    expect(column({ rowGroupOrdinals: [0, 0], pageOrdinals: [0, 1], pageRowOffsets: [9, 0] }).kind).toBe("rows");
-    expect(() => column({ rowGroupOrdinals: [0, 0], pageOrdinals: [0, 0], pageRowOffsets: [1, 5] }))
-      .toThrow("non-contiguous");
-    expect(() => column({ rowGroupOrdinals: [0, 0], pageOrdinals: [0, 0], pageRowOffsets: [null, 1] }))
-      .toThrow("inconsistent Page ownership");
-  });
-
-  test("an unavailable window carries no rows", () => {
-    const unavailable = {
-      schemaVersion: PREVIEW_ROWS_SCHEMA, scope: { kind: "file" }, kind: "unavailable",
-      evidenceOrigin: "native", code: "pageNotData", message: "No logical rows", warnings: [],
-    };
-    const request = { scope: { kind: "file" as const }, offset: 0, limit: 2 };
-    const empty = tableFromArrays({});
-    const decoded = decodePreviewPayload(tabularFrame(unavailable, empty), request);
-    expect(decoded).toMatchObject({ kind: "unavailable", code: "pageNotData" });
-    expect(() => decodePreviewPayload(tabularFrame(unavailable, ids()), request)).toThrow("carries rows");
+    expect(decode({ table: wide }).columns).toHaveLength(2);
+    expect(() => decodeDocumentRowsPayload(tabularFrame({ schemaVersion: "prisena-preview-rows-v2" }, ids()),
+      { offset: 0, limit: 2 })).toThrow();
   });
 });

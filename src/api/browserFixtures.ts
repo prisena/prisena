@@ -9,23 +9,14 @@
  * is what keeps the browser preview's ids from colliding.
  */
 import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
-import { isBuiltTargetKind } from "../buildSelection";
+import { BUILD_QUERY, SELECTED_PLUGIN_MANIFESTS } from "../buildSelection";
 import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
-import { hasFullParquetEvidence } from "../shared/openEvidence";
-import {
-  makeMockParquetPages,
-  mockOverview,
-  mockParquetStructureFixture,
-  mockWorkspaceOverviewByEntry,
-} from "../mockData";
-import type { MockParquetStructureFixture } from "../mockData";
+import { mockSeedEntryId } from "../mockData";
+import { browserMockDocumentOverview, browserMockDocumentQueryRun, browserMockRecordedQuery } from "./browserMockDocuments";
 import type { PickResult } from "./types";
 import type {
-  FileOverview,
-  InspectorData,
-  ParquetFileOverview,
-  ParquetPreviewScope,
-  SchemaField,
+  DocumentOverview,
+  QueryRun,
   WorkspaceEntry,
   WorkspaceRoot,
 } from "../types";
@@ -102,29 +93,47 @@ export function createOpenRequestId(): string {
 
 interface BrowserSessionRecord {
   entryId: string | null;
-  overview: FileOverview;
+  overview: DocumentOverview;
 }
 
-/** The Explorer entry the seeded mock Session was opened from. */
-const primaryMockEntryId = Object.entries(mockWorkspaceOverviewByEntry).find(
-  ([, overview]) => overview === mockOverview,
-)?.[0] ?? null;
-/**
- * The one Session the Browser Mock seeds at startup, as its producer publishes
- * it (`browserMockPublishedOverview`). The Workbench seed carries structural
- * Open evidence, so a producer whose Open publishes only the minimum source
- * identity seeds nothing: that build starts empty and opens the fixture
- * through its ordinary Open.
- */
-export const browserMockSeededOverview: InspectorData["overview"] = (() => {
-  if (!isBuiltTargetKind(mockOverview.targetKind)) return null;
-  const published = browserMockPublishedOverview(mockOverview);
-  return hasFullParquetEvidence(published) ? published : null;
-})();
+export const browserSessions = new Map<string, BrowserSessionRecord>();
 
-export const browserSessions = new Map<string, BrowserSessionRecord>(browserMockSeededOverview === null ? [] : [
-  [browserMockSeededOverview.sessionId, { entryId: primaryMockEntryId, overview: browserMockSeededOverview }],
-]);
+/** The Session the Browser Mock seeds at startup, and the Run it seeds beside it. */
+export interface BrowserMockSeed {
+  readonly overview: DocumentOverview;
+  readonly run: QueryRun | undefined;
+}
+
+let seed: Promise<BrowserMockSeed | null> | null = null;
+
+/**
+ * The one Session the Browser Mock seeds at startup: the recorded Open of the
+ * first selected plugin that has a recording, published as its producer
+ * publishes it, with the recorded Query as its Run when the build compiles
+ * Query. A build with no recording starts empty.
+ */
+export function loadBrowserMockSeed(): Promise<BrowserMockSeed | null> {
+  seed ??= (async () => {
+    for (const manifest of SELECTED_PLUGIN_MANIFESTS) {
+      let template: DocumentOverview;
+      try {
+        template = await browserMockDocumentOverview(manifest.targetKind);
+      } catch {
+        continue;
+      }
+      const overview = freshMockOverview(template, mockSeedEntryId);
+      const recorded = BUILD_QUERY ? await browserMockRecordedQuery(manifest.targetKind) : null;
+      const run = recorded === null ? undefined : await browserMockDocumentQueryRun(overview, {
+        runId: "mock-run-seeded",
+        sql: recorded.sql,
+        durationMs: 1_842,
+      }).catch(() => undefined);
+      return { overview, run };
+    }
+    return null;
+  })();
+  return seed;
+}
 export const browserWorkspaceRoots = new Set<string>();
 export const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
 
@@ -146,7 +155,11 @@ export function discardBrowserOpenResult(value: unknown): void {
 }
 
 export function cancelBrowserOpen(openRequestId: string): void { cancelBrowserRequest(openRequestId); }
-export async function mockPick(openRequestId: string, create: () => PickResult, milliseconds: number): Promise<PickResult> {
+export async function mockPick(
+  openRequestId: string,
+  create: () => PickResult | Promise<PickResult>,
+  milliseconds: number,
+): Promise<PickResult> {
   return browserOpen(openRequestId, create, milliseconds, discardBrowserOpenResult);
 }
 
@@ -160,10 +173,10 @@ export function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry 
  * the source Session's plugin.
  */
 export function freshMockOverview(
-  template: FileOverview,
-  entryId: string | null = primaryMockEntryId,
+  template: DocumentOverview,
+  entryId: string | null = mockSeedEntryId,
   options: { readonly keepProducer?: boolean } = {},
-): FileOverview {
+): DocumentOverview {
   browserSessionSequence += 1;
   const overview = browserMockPublishedOverview({
     ...template,
@@ -173,26 +186,12 @@ export function freshMockOverview(
   return overview;
 }
 
-/** Resolve the exact browser-only Parquet subject behind the native seam. */
-export function browserParquetFixture(sessionId: string): MockParquetStructureFixture {
-  const { overview } = browserSession(sessionId);
-  if (!hasFullParquetEvidence(overview)) {
-    throw new Error("Browser Mock Parquet fixture has no structural Open evidence");
-  }
-  return { ...mockParquetStructureFixture, overview };
-}
-
 export function browserSession(sessionId: string): BrowserSessionRecord {
   const session = browserSessions.get(sessionId);
   if (!session) throw new Error("Mock Inspection Session is not open");
   return session;
 }
 
-function mockSchemaContainsPath(fields: SchemaField[], path: string): boolean {
-  return fields.some((field) => (
-    field.id === path || mockSchemaContainsPath(field.children ?? [], path)
-  ));
-}
 export function cloneBrowserConnectionRegistry(): ConnectionRegistrySnapshot {
   return JSON.parse(JSON.stringify(browserConnectionRegistry)) as ConnectionRegistrySnapshot;
 }
@@ -390,33 +389,6 @@ export function replaceBrowserConnectionRegistry(
   next: ConnectionRegistrySnapshot,
 ): void {
   browserConnectionRegistry = next;
-}
-
-export function validateMockPreviewScope(
-  overview: ParquetFileOverview,
-  scope: ParquetPreviewScope,
-): void {
-  if (scope.kind === "schemaField") {
-    if (!mockSchemaContainsPath(overview.schema, scope.fieldPath.trim())) {
-      throw new Error(`Mock schema field path \`${scope.fieldPath}\` does not exist`);
-    }
-    return;
-  }
-  if (scope.kind === "file") return;
-  if (scope.rowGroup >= overview.rowGroupCount) {
-    throw new Error(`Mock row group ${scope.rowGroup} does not exist`);
-  }
-  if (scope.kind === "rowGroup") return;
-  if (scope.column >= overview.leafColumnCount) {
-    throw new Error(`Mock Column Chunk ${scope.column} does not exist`);
-  }
-  if (scope.kind === "page") {
-    const pageExists = makeMockParquetPages(scope.rowGroup, scope.column)
-      .some((page) => page.ordinal === scope.page);
-    if (!pageExists) {
-      throw new Error(`Mock physical Page ${scope.page} does not exist`);
-    }
-  }
 }
 
 // Browser Mock presentation only: no credentials, passwords, or disk persistence.

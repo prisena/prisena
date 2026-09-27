@@ -10,20 +10,21 @@ import {
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
 } from "./manifests.generated";
-import { definePlugin, pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
+import { pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
-import { parquetFrontendModule as frontend0 } from "./parquet";
-import { parquetPluginCapabilities as capabilities0 } from "./parquetCapabilities";
+import { parquetFrontend as frontend0 } from "./parquet";
+import { parquetGeneratorContribution as generator0 } from "../generator/parquet";
 
 /**
- * The build-selected plugins in `open.order`: each with its own frontend
- * module, or presented by the generic Inspection Document path.
+ * The build-selected plugins in `open.order`, each presented through its
+ * Inspection Document, with its frontend module and Generator options when
+ * it names them.
  */
 export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
-  ...(PLUGIN_SELECTED_PARQUET ? [definePlugin(
+  ...(PLUGIN_SELECTED_PARQUET ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_PARQUET, BUILD_QUERY, BUILD_GENERATE),
     frontend0,
-    { open: capabilities0.open, metadataPreview: capabilities0.metadataPreview, dataPreview: capabilities0.dataPreview, ...(BUILD_GENERATE ? { generate: capabilities0.generate } : {}) },
+    BUILD_GENERATE ? generator0 : undefined,
   )] : []),
   ...(PLUGIN_SELECTED_CSV ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_CSV, BUILD_QUERY, BUILD_GENERATE),

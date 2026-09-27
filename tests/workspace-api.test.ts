@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { inspectorApi } from "../src/api";
+import { inspectorApi, loadBrowserMockSeed } from "../src/api";
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
 describe("Workspace discovery native facade", () => {
@@ -566,6 +566,10 @@ describe("Workspace discovery browser adapter", () => {
   });
 
   test("provides lazy opaque discovery and exact-revision activation semantics", async () => {
+    // The mock-seeded application opens the recorded document of its seed
+    // entry before its first paint; activating that entry focuses it.
+    const seed = await loadBrowserMockSeed();
+    if (seed === null) throw new Error("The Browser Mock records no document");
     const picked = await inspectorApi.pickWorkspaceRoot();
     expect(picked.kind).toBe("boundCaller");
     if (picked.kind !== "boundCaller") {
@@ -627,8 +631,8 @@ describe("Workspace discovery browser adapter", () => {
     if (existingPrimary.kind !== "existing") {
       throw new Error("Primary mock Session should already be open");
     }
-    expect(existingPrimary.sessionIds).toContain(mockOverview.sessionId);
-    expect(existingPrimary.sourceRevision).toBe(mockOverview.sourceRevision);
+    expect(existingPrimary.sessionIds).toContain(seed.overview.sessionId);
+    expect(existingPrimary.sourceRevision).toBe(seed.overview.sourceRevision);
 
     const childCandidate = childRecognition.items.find(
       (entry) => entry.parentEntryId === directory.entryId

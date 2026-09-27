@@ -11,7 +11,9 @@ pub mod quick_look;
 pub use capture::ParquetCaptureControl;
 
 pub use inspection::{
-    PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, ParquetDataPreview, ParquetPageDetail,
+    PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,
+    PageDetailHeader, PagePayloadLayout, PagePayloadSection, PagePayloadSectionKind,
+    PageStorageEvidence, ParquetDataPreview, ParquetPage, ParquetPageDetail, ParquetPageKind,
     ParquetPagePage, ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
     get_parquet_pages, inspect_parquet_page_detail, inspect_parquet_page_detail_from_random_access,
     parquet_arrow_schema, preview_parquet_data, preview_parquet_data_from_random_access,

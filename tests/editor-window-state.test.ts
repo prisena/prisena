@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
-import { makeMockParquetPageDetail, mockOverview } from "../src/mockData";
+import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { findTabPaneId, sessionTabReferenceCount, findWorkspaceActivationSession } from "../src/workbench/workspaceSelectors";
 import { editorTabPlacement, projectEditorWindowState, workspacePaneIds } from "../src/workbench/editorWindowState";
 import { getLeafPaneIds } from "../src/workbench/layoutTree";
-import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
-import { inspectionPreviewScopeKey } from "../src/workbench/previewScope";
-import { mockQueryRun, recordedPreview } from "./tabularFixtures";
+import { mockQueryRun } from "./tabularFixtures";
 
 function initial() {
   const state = reduce(createInspectorWorkspaceState(), { type: "session/opened", placement: "current", session: {
@@ -296,29 +294,23 @@ test("closing the window emptied by a second detach preserves the moved Tab's ac
   expect(findTabPaneId(state, "opening-read-2")).toBe(activePaneId);
 });
 
-test("repeated detach and return keep one Tab with its in-flight Preview, retained Introspect and Run", () => {
-  const route = { root: "file" as const, file: parquetRoute({
-    page: "page", rowGroup: 0, column: 1, parquetPage: 1,
-  }) };
-  const scope = { kind: "page" as const, rowGroup: 0, column: 1, page: 1 };
-  const previewRequest = {
-    sessionId: "file", tabId: "file", requestId: "preview-held", scope,
-    scopeKey: inspectionPreviewScopeKey(scope), offset: 0, limit: 50,
-  };
-  const detailRequest = {
-    sessionId: "file", tabId: "file", requestId: "detail-held",
-    subjectKey: "session", rowGroup: 0, column: 1, page: 1,
-  };
-  let state = reduce(initial(), { type: "tab/navigate", sourceTabId: "file", route });
-  state = reduce(state, { type: "preview/started", ...previewRequest });
-  state = reduce(state, { type: "page-detail/started", ...detailRequest });
-  state = reduce(state, { type: "page-detail/loaded", ...detailRequest,
-    data: makeMockParquetPageDetail(0, 1, 1),
-  });
+test("repeated detach and return keep one Tab with its in-flight Preview, retained Page detail and Run", () => {
+  const detail = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
+  const descriptor = { id: detail.id, title: detail.title, breadcrumbs: detail.breadcrumbs, load: PARQUET_PAGES.pageDetail001 };
+  const route = { root: "file" as const, file: { kind: "parquetFile" as const,
+    page: { page: "document" as const, pageId: detail.id } } };
+  const previewRequest = { sessionId: "file", tabId: "file", requestId: "preview-held" };
+  let state = reduce(initial(), { type: "document/descriptor-recorded", sessionId: "file", descriptor });
+  state = reduce(state, { type: "tab/navigate", sourceTabId: "file", route });
+  state = reduce(state, { type: "document/page-started", sessionId: "file", pageId: detail.id, requestId: "detail-held" });
+  state = reduce(state, { type: "document/page-loaded", sessionId: "file", pageId: detail.id,
+    requestId: "detail-held", page: detail });
+  state = reduce(state, { type: "document/preview-started", ...previewRequest, pageId: detail.id,
+    title: "Rows", operation: PARQUET_PAGES.filePreview, offset: 0, limit: 50 });
   const waitingTab = state.tabs.file;
   if (waitingTab.kind !== "file") throw new Error("Expected the opened File Tab");
-  expect(waitingTab.preview?.loading).toBe(true);
-  expect(waitingTab.pageDetail?.data).toMatchObject({ rowGroup: 0, column: 1, page: 1 });
+  expect(waitingTab.preview?.rows.loading).toBe(true);
+  expect(state.sessions.file.document.pages[detail.id]?.status).toBe("loaded");
   const run = Object.values(state.tabs).find((tab) => tab.kind === "run")!;
   const session = state.sessions.file;
   const tabs = state.tabs;
@@ -340,16 +332,15 @@ test("repeated detach and return keep one Tab with its in-flight Preview, retain
   }
 
   // The same owner callback can finish after any number of presentation moves.
-  const preview = recordedPreview(scope, 0, 50);
-  state = reduce(state, { type: "preview/loaded", ...previewRequest, data: preview });
+  const preview = recordedRows(parquetDocument, PARQUET_PAGES.filePreview, 0, 50);
+  state = reduce(state, { type: "document/preview-loaded", ...previewRequest, data: preview });
   const completedTab = state.tabs.file;
   if (completedTab.kind !== "file") throw new Error("Expected the original File Tab");
-  expect(completedTab.preview?.data).toBe(preview);
-  expect(completedTab.pageDetail).toBe(waitingTab.pageDetail);
+  expect(completedTab.preview?.rows.data).toBe(preview);
   expect(completedTab.route).toBe(waitingTab.route);
   expect(state.tabs[run.id]).toBe(run);
   expect(state.sessions.file.overview).toBe(session.overview);
-  expect(state.sessions.file.metadata).toBe(session.metadata);
+  expect(state.sessions.file.document).toBe(session.document);
   expect(state.sessions.file.queryDraft).toBe(session.queryDraft);
   expect(Object.keys(state.sessions)).toEqual(["file"]);
 });

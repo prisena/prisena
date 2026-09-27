@@ -13,7 +13,7 @@ import {
   type ViewportHeight,
   type VirtualColumn,
 } from "./VirtualTable";
-import { structureWindowRows } from "../../workbench/inspectionPaging";
+import { evidenceWindowRows } from "../../evidenceWindow";
 
 /**
  * A bounded sequence inside an account card (ADR-0075).
@@ -104,7 +104,7 @@ export function AccountCollection<T>({
         windowControls={onPageChange && (
           <Pager
             offset={page?.offset ?? 0}
-            limit={page?.limit ?? structureWindowRows()}
+            limit={page?.limit ?? evidenceWindowRows()}
             total={page?.total ?? 0}
             itemCount={page?.items.length ?? 0}
             disabled={busy || page === null}

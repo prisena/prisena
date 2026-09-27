@@ -1,43 +1,28 @@
-import { readFileSync } from "node:fs";
 import { tableToIPC, type Table } from "apache-arrow";
-import {
-  browserMockPreview,
-  decodeBrowserMockPayloads,
-  type BrowserMockPayloads,
-} from "../src/api/browserMockPayloads";
-import { queryRunFromPayload } from "../src/api/tabularPayload";
-import { mockOverview } from "../src/mockData";
-import type { InspectionDataPreview, ParquetPreviewScope, QueryRun } from "../src/types";
+import { decodeQueryRunPayload, queryRunFromPayload } from "../src/api/tabularPayload";
+import type { QueryRun } from "../src/types";
+import { mockOverview, parquetDocument } from "./documentFixtures";
 import { mockExecutedSql, mockPlanEvidence } from "./planEvidenceFixtures";
 
 /**
  * Tabular fixtures for frontend tests. Rows always come from the frames the
- * real Parquet Worker recorded under `test-data/mock/` (decoded by the same
- * decoder as native results); only plan-presentation tests substitute the
- * illustrative plan evidence of `planEvidenceFixtures.ts`.
+ * real Parquet Worker recorded under `test-data/mock/documents/parquet/`
+ * (decoded by the same decoder as native results); only plan-presentation
+ * tests substitute the illustrative plan evidence of `planEvidenceFixtures.ts`.
  */
 
-const RECORDED = new URL("../test-data/mock/", import.meta.url);
-
-export function recordedPayloadBytes(name: string): Uint8Array {
-  return new Uint8Array(readFileSync(new URL(name, RECORDED)));
+/** The recorded Query frame's bytes. */
+export function recordedQueryBytes(): Uint8Array {
+  return parquetDocument.queryFrame();
 }
 
-export const recordedPayloads: BrowserMockPayloads = decodeBrowserMockPayloads({
-  query: recordedPayloadBytes("query-run.bin"),
-  file: recordedPayloadBytes("preview-file.bin"),
-  schemaField: recordedPayloadBytes("preview-schema-field.bin"),
-  rowGroup: recordedPayloadBytes("preview-row-group.bin"),
-  columnChunk: recordedPayloadBytes("preview-column-chunk.bin"),
-  page: recordedPayloadBytes("preview-page.bin"),
-  pageUnavailable: recordedPayloadBytes("preview-page-unavailable.bin"),
-});
+const recordedQuery = decodeQueryRunPayload(recordedQueryBytes(), null, "native");
 
 /** The recorded Run exactly as its frame decoded, with a producer-less envelope. */
-export const recordedQueryRun: QueryRun = queryRunFromPayload(recordedPayloads.query, {
+export const recordedQueryRun: QueryRun = queryRunFromPayload(recordedQuery, {
   runId: "run · 01JQ4Q7B",
   durationMs: 1_842,
-  sql: recordedPayloads.query.header.sql,
+  sql: recordedQuery.header.sql,
   targetBinding: {
     targetKind: "parquetFile",
     sourceName: mockOverview.sourceName,
@@ -54,15 +39,6 @@ export const mockQueryRun: QueryRun = Object.freeze({
   planEvidence: mockPlanEvidence,
 });
 
-/** One Preview window replayed from the recorded frame of the scope's kind. */
-export function recordedPreview(
-  scope: ParquetPreviewScope,
-  offset: number,
-  limit: number,
-): InspectionDataPreview {
-  return browserMockPreview(recordedPayloads, scope, offset, limit);
-}
-
 /** Frame one header over one Arrow table, as the Worker's framing does. */
 export function tabularFrame(header: unknown, table: Table): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(header));
@@ -74,8 +50,8 @@ export function tabularFrame(header: unknown, table: Table): Uint8Array {
   return frame;
 }
 
-function recordedHeader(name: string): Record<string, unknown> {
-  const bytes = recordedPayloadBytes(name);
+function recordedQueryHeader(): Record<string, unknown> {
+  const bytes = recordedQueryBytes();
   const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
   return JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Record<string, unknown>;
 }
@@ -83,6 +59,12 @@ function recordedHeader(name: string): Record<string, unknown> {
 function familyOf(table: Table, index: number): string {
   const type = String(table.schema.fields[index]?.type ?? "");
   return /Int|Float|Decimal/.test(type) ? "number" : /Utf8/.test(type) ? "text" : "other";
+}
+
+function columnsOf(table: Table) {
+  return table.schema.fields.map((field, index) => ({
+    name: field.name, type: String(field.type), typeFamily: familyOf(table, index),
+  }));
 }
 
 /**
@@ -96,13 +78,11 @@ export function queryFrame({ runId, sql, targetRevision, table }: {
   table: Table;
 }): Uint8Array {
   return tabularFrame({
-    ...recordedHeader("query-run.bin"),
+    ...recordedQueryHeader(),
     runId,
     sql,
     targetRevision,
-    columns: table.schema.fields.map((field, index) => ({
-      name: field.name, type: String(field.type), typeFamily: familyOf(table, index),
-    })),
+    columns: columnsOf(table),
     batches: [],
     coverage: {
       totalRows: table.numRows, retainedRows: table.numRows, totalBatches: 1, retainedBatchSummaries: 0,
@@ -112,37 +92,30 @@ export function queryFrame({ runId, sql, targetRevision, table }: {
   }, table);
 }
 
-/** A logical-rows Preview frame of the file scope over `table`. */
-export function filePreviewFrame({ offset, limit, total, table }: {
+/** One Inspection Document rows frame (`prisena-document-rows-v1`) over `table`. */
+export function documentRowsFrame({ offset, limit, total, table, annotations = [], notes = [], warnings = [] }: {
   offset: number;
   limit: number;
-  total: number;
+  total: number | null;
   table: Table;
+  annotations?: readonly { id: string; label: string; values: readonly (number | null)[] }[];
+  notes?: readonly string[];
+  warnings?: readonly string[];
 }): Uint8Array {
-  const rows = table.numRows;
   return tabularFrame({
-    schemaVersion: "prisena-preview-rows-v2",
-    scope: { kind: "file" },
-    kind: "rows",
-    evidenceOrigin: "native",
-    semantics: "logicalRows",
+    schemaVersion: "prisena-document-rows-v1",
     offset,
     limit,
     total,
-    columns: table.schema.fields.map((field, index) => ({
-      name: field.name, type: String(field.type), typeFamily: familyOf(table, index),
-    })),
-    positions: {
-      rowGroupOrdinals: Array.from({ length: rows }, () => 0),
-      pageOrdinals: Array.from({ length: rows }, () => null),
-      pageRowOffsets: Array.from({ length: rows }, () => null),
-    },
-    capturedLeafColumns: table.numCols,
-    totalLeafColumns: table.numCols,
-    retainedRows: rows,
+    columns: columnsOf(table),
+    capturedColumns: table.numCols,
+    totalColumns: table.numCols,
+    retainedRows: table.numRows,
     byteLimited: false,
     cellCharacterLimit: 4_096,
     truncatedCells: 0,
-    warnings: [],
+    annotations,
+    notes,
+    warnings,
   }, table);
 }

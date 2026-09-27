@@ -1,17 +1,21 @@
 import type {
   DocumentBadgeTone,
   DocumentBlock,
+  DocumentBlockTool,
+  DocumentLinkTarget,
   DocumentOperationRef,
+  DocumentOutlineListing,
   DocumentOutlineNode,
   DocumentOverview,
   DocumentPage,
+  DocumentPageDescriptor,
   DocumentPageState,
   DocumentSessionView,
-  FileRoute,
   DocumentTableColumn,
   DocumentTreeNode,
   DocumentValue,
   DocumentValueKind,
+  FileRoute,
   InspectionDocument,
   SourceAccess,
   TargetKind,
@@ -19,7 +23,7 @@ import type {
 } from "../../types";
 
 /**
- * The frontend's strict decoder of Inspection Documents (ADR-0155 P5).
+ * The frontend's strict decoder of Inspection Documents (ADR-0155 decision 5).
  *
  * The Rust model in `crates/prisena-model/src/document.rs` is authoritative;
  * this module mirrors its closed shapes and every bound, so a payload the
@@ -30,6 +34,7 @@ import type {
 export const INSPECTION_DOCUMENT_SCHEMA = "prisena-inspection-document-v1";
 export const OPEN_DOCUMENT_SCHEMA = "prisena-open-document-v1";
 export const DOCUMENT_PAGE_SCHEMA = "prisena-document-page-v1";
+export const DOCUMENT_OUTLINE_SCHEMA = "prisena-document-outline-v1";
 
 /** The model's bounds, byte counts in UTF-8 as the Worker measures them. */
 export const DOCUMENT_BOUNDS = Object.freeze({
@@ -54,6 +59,8 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   customPayloadBytes: 64 * 1024,
   rowsWindow: 100,
   rowsColumns: 1_024,
+  rowsAnnotations: 8,
+  rowsNotes: 16,
   exactInteger: Number.MAX_SAFE_INTEGER,
 });
 
@@ -125,12 +132,21 @@ function text(value: unknown, maximum: number, subject: string): string {
   return value;
 }
 
+/** Non-empty bounded text: a warning or a note. */
+function statement(value: unknown, subject: string): string {
+  const item = text(value, DOCUMENT_BOUNDS.textBytes, subject);
+  if (item.length === 0) fail(`${subject} is empty`);
+  return item;
+}
+
 const DOCUMENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
+export function validDocumentId(value: string): boolean {
+  return DOCUMENT_ID.test(value) && value.length <= DOCUMENT_BOUNDS.idBytes;
+}
+
 function identifier(value: unknown, subject: string): string {
-  if (typeof value !== "string" || !DOCUMENT_ID.test(value) || value.length > DOCUMENT_BOUNDS.idBytes) {
-    fail(`${subject} is not a document identifier`);
-  }
+  if (typeof value !== "string" || !validDocumentId(value)) fail(`${subject} is not a document identifier`);
   return value;
 }
 
@@ -170,8 +186,52 @@ function operation(value: unknown, subject: string): DocumentOperationRef {
   return Object.freeze({ functionId: raw.functionId, request: Object.freeze({ ...request }) });
 }
 
+function crumbs(value: unknown): readonly string[] {
+  return Object.freeze(list(value, DOCUMENT_BOUNDS.breadcrumbs, "breadcrumbs")
+    .map((crumb) => label(crumb, "breadcrumb")));
+}
+
+/** A page a document does not list, as a link or an outline node names it. */
+export function decodePageDescriptor(value: unknown): DocumentPageDescriptor {
+  const raw = closed(value, "page descriptor", ["id", "title", "breadcrumbs", "load"]);
+  return Object.freeze({
+    id: identifier(raw.id, "page descriptor id"),
+    title: label(raw.title, "page descriptor title"),
+    breadcrumbs: crumbs(raw.breadcrumbs),
+    load: operation(raw.load, "page descriptor load"),
+  });
+}
+
+/**
+ * The listed pages a decode may admit links to. A deferred page is decoded
+ * against its document's; an Open document against its own.
+ */
+type ListedPages = ReadonlySet<string>;
+
+function linkTarget(value: unknown, listed: ListedPages | null): DocumentLinkTarget {
+  const kind = record(value, "link target").kind;
+  switch (kind) {
+    case "page": {
+      const raw = closed(value, "link target", ["kind", "pageId"]);
+      const pageId = identifier(raw.pageId, "link page");
+      if (listed !== null && !listed.has(pageId)) fail(`link names the unknown page ${pageId}`);
+      return Object.freeze({ kind, pageId });
+    }
+    case "deferredPage": {
+      const raw = closed(value, "link target", ["kind", "page"]);
+      return Object.freeze({ kind, page: decodePageDescriptor(raw.page) });
+    }
+    case "rows": {
+      const raw = closed(value, "link target", ["kind", "operation"]);
+      return Object.freeze({ kind, operation: operation(raw.operation, "rows link") });
+    }
+    default:
+      return fail("link names an unknown target");
+  }
+}
+
 const VALUE_KINDS: readonly DocumentValueKind[] = [
-  "text", "number", "bytes", "duration", "timestamp", "boolean", "path", "revision",
+  "text", "number", "bytes", "duration", "timestamp", "boolean", "path", "revision", "link",
 ];
 
 function valueKind(value: unknown, subject: string): DocumentValueKind {
@@ -181,7 +241,7 @@ function valueKind(value: unknown, subject: string): DocumentValueKind {
   return value as DocumentValueKind;
 }
 
-function documentValue(value: unknown, subject: string): DocumentValue {
+function documentValue(value: unknown, subject: string, listed: ListedPages | null): DocumentValue {
   const kind = record(value, subject).kind;
   switch (kind) {
     case "text":
@@ -211,6 +271,10 @@ function documentValue(value: unknown, subject: string): DocumentValue {
       if (typeof raw.value !== "boolean") fail(`${subject} is not a boolean`);
       return Object.freeze({ kind, value: raw.value });
     }
+    case "link": {
+      const raw = closed(value, subject, ["kind", "label", "target"]);
+      return Object.freeze({ kind, label: label(raw.label, `${subject} label`), target: linkTarget(raw.target, listed) });
+    }
     case "absent": {
       const raw = closed(value, subject, ["kind", "reason"]);
       return Object.freeze({ kind, reason: label(raw.reason, `${subject} reason`) });
@@ -235,82 +299,120 @@ function columns(value: unknown, maximum: number, subject: string): readonly Doc
   }));
 }
 
-function treeNode(value: unknown, depth: number, counter: { nodes: number }): DocumentTreeNode {
+function treeNode(value: unknown, depth: number, counter: { nodes: number }, listed: ListedPages | null): DocumentTreeNode {
   counter.nodes += 1;
   if (counter.nodes > DOCUMENT_BOUNDS.treeNodes) fail("tree exceeds its node bound");
   if (depth > DOCUMENT_BOUNDS.treeDepth) fail("tree exceeds its depth bound");
   const raw = closed(value, "tree node", ["label"], ["value", "children"]);
   const children = present(raw, "children")
-    ? list(raw.children, DOCUMENT_BOUNDS.treeNodes, "tree children").map((child) => treeNode(child, depth + 1, counter))
+    ? list(raw.children, DOCUMENT_BOUNDS.treeNodes, "tree children")
+      .map((child) => treeNode(child, depth + 1, counter, listed))
     : [];
   return Object.freeze({
     label: label(raw.label, "tree label"),
-    ...(present(raw, "value") ? { value: documentValue(raw.value, "tree value") } : {}),
+    ...(present(raw, "value") ? { value: documentValue(raw.value, "tree value", listed) } : {}),
     children: Object.freeze(children),
   });
 }
 
 const BADGE_TONES: readonly DocumentBadgeTone[] = ["neutral", "info", "success", "warning", "danger"];
+const BLOCK_TOOLS: readonly DocumentBlockTool[] = ["evidence", "preview", "physical", "none"];
 const CUSTOM_KIND = /^[a-z][a-zA-Z0-9.-]{0,63}$/;
 const CODE_LANGUAGE = /^[a-z][a-z0-9+-]{0,31}$/;
 
-export function decodeDocumentBlock(value: unknown): DocumentBlock {
+/** The Tool that presents a block: its own, else its kind's default. */
+export function documentBlockTool(block: DocumentBlock): DocumentBlockTool {
+  if (block.tool !== undefined) return block.tool;
+  if (block.type === "keyValues") return "evidence";
+  if (block.type === "rows") return "preview";
+  return "none";
+}
+
+function blockTool(raw: JsonRecord): { readonly tool?: DocumentBlockTool } {
+  if (!present(raw, "tool")) return {};
+  if (typeof raw.tool !== "string" || !BLOCK_TOOLS.includes(raw.tool as DocumentBlockTool)) {
+    fail("block names an unknown Tool");
+  }
+  return { tool: raw.tool as DocumentBlockTool };
+}
+
+/** A `rows` block is read into the Preview Tool or on its page; no other block is. */
+function admitTool(block: DocumentBlock): DocumentBlock {
+  const tool = documentBlockTool(block);
+  const admitted = block.type === "rows" ? tool === "preview" || tool === "none" : tool !== "preview";
+  if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
+  return block;
+}
+
+export function decodeDocumentBlock(value: unknown, listed: ListedPages | null = null): DocumentBlock {
   const type = record(value, "block").type;
   switch (type) {
     case "keyValues": {
-      const raw = closed(value, "keyValues block", ["type", "rows"], ["title"]);
-      return Object.freeze({
+      const raw = closed(value, "keyValues block", ["type", "rows"], ["title", "tool"]);
+      return admitTool(Object.freeze({
         type,
         ...optionalTitle(raw),
         rows: Object.freeze(list(raw.rows, DOCUMENT_BOUNDS.keyValueRows, "key-value rows").map((row) => {
           const entry = closed(row, "key-value row", ["label", "value"]);
-          return Object.freeze({ label: label(entry.label, "key-value label"), value: documentValue(entry.value, "key-value value") });
+          return Object.freeze({
+            label: label(entry.label, "key-value label"),
+            value: documentValue(entry.value, "key-value value", listed),
+          });
         })),
-      });
+        ...blockTool(raw),
+      }));
     }
     case "table": {
-      const raw = closed(value, "table block", ["type", "columns", "rows"], ["title", "total", "more"]);
+      const raw = closed(value, "table block", ["type", "columns", "rows"],
+        ["title", "offset", "total", "more", "previous", "tool"]);
       const tableColumns = columns(raw.columns, DOCUMENT_BOUNDS.tableColumns, "table columns");
       if (tableColumns.length === 0) fail("table declares no columns");
       const rows = list(raw.rows, DOCUMENT_BOUNDS.tableRows, "table rows").map((row, index) => {
         const cells = list(row, DOCUMENT_BOUNDS.tableColumns, `table row ${index}`);
         if (cells.length !== tableColumns.length) fail(`table row ${index} does not match its columns`);
         return Object.freeze(cells.map((cell, column) => {
-          const decoded = documentValue(cell, "table cell");
+          const decoded = documentValue(cell, "table cell", listed);
           if (decoded.kind !== "absent" && decoded.kind !== tableColumns[column]!.kind) {
             fail(`table cell kind ${decoded.kind} does not match its column`);
           }
           return decoded;
         }));
       });
+      const offset = present(raw, "offset") ? exactInteger(raw.offset, "table offset") : undefined;
       const total = present(raw, "total") ? exactInteger(raw.total, "table total") : undefined;
-      if (total !== undefined && total < rows.length) fail("table total is smaller than its rows");
-      return Object.freeze({
+      if (total !== undefined && (offset ?? 0) + rows.length > total) fail("table total is smaller than its window");
+      return admitTool(Object.freeze({
         type,
         ...optionalTitle(raw),
         columns: tableColumns,
         rows: Object.freeze(rows),
+        ...(offset === undefined ? {} : { offset }),
         ...(total === undefined ? {} : { total }),
         ...(present(raw, "more") ? { more: operation(raw.more, "table more") } : {}),
-      });
+        ...(present(raw, "previous") ? { previous: operation(raw.previous, "table previous") } : {}),
+        ...blockTool(raw),
+      }));
     }
     case "tree": {
-      const raw = closed(value, "tree block", ["type", "root"], ["title"]);
-      return Object.freeze({ type, ...optionalTitle(raw), root: treeNode(raw.root, 1, { nodes: 0 }) });
+      const raw = closed(value, "tree block", ["type", "root"], ["title", "tool"]);
+      return admitTool(Object.freeze({
+        type, ...optionalTitle(raw), root: treeNode(raw.root, 1, { nodes: 0 }, listed), ...blockTool(raw),
+      }));
     }
     case "code": {
-      const raw = closed(value, "code block", ["type", "language", "text"], ["title"]);
+      const raw = closed(value, "code block", ["type", "language", "text"], ["title", "tool"]);
       if (typeof raw.language !== "string" || !CODE_LANGUAGE.test(raw.language)) fail("code names an invalid language");
-      return Object.freeze({
+      return admitTool(Object.freeze({
         type,
         ...optionalTitle(raw),
         language: raw.language,
         text: text(raw.text, DOCUMENT_BOUNDS.codeBytes, "code text"),
-      });
+        ...blockTool(raw),
+      }));
     }
     case "badges": {
-      const raw = closed(value, "badges block", ["type", "items"]);
-      return Object.freeze({
+      const raw = closed(value, "badges block", ["type", "items"], ["tool"]);
+      return admitTool(Object.freeze({
         type,
         items: Object.freeze(list(raw.items, DOCUMENT_BOUNDS.badges, "badges").map((item) => {
           const badge = closed(item, "badge", ["label", "tone"]);
@@ -319,67 +421,76 @@ export function decodeDocumentBlock(value: unknown): DocumentBlock {
           }
           return Object.freeze({ label: label(badge.label, "badge"), tone: badge.tone as DocumentBadgeTone });
         })),
-      });
+        ...blockTool(raw),
+      }));
     }
     case "warnings": {
-      const raw = closed(value, "warnings block", ["type", "items"]);
-      return Object.freeze({
+      const raw = closed(value, "warnings block", ["type", "items"], ["tool"]);
+      return admitTool(Object.freeze({
         type,
-        items: Object.freeze(list(raw.items, DOCUMENT_BOUNDS.warnings, "warnings").map((warning) => {
-          const item = text(warning, DOCUMENT_BOUNDS.textBytes, "warning");
-          if (item.length === 0) fail("warning is empty");
-          return item;
-        })),
-      });
+        items: Object.freeze(list(raw.items, DOCUMENT_BOUNDS.warnings, "warnings")
+          .map((warning) => statement(warning, "warning"))),
+        ...blockTool(raw),
+      }));
     }
     case "rows": {
-      const raw = closed(value, "rows block", ["type", "operation"], ["title", "columnsHint"]);
-      return Object.freeze({
+      const raw = closed(value, "rows block", ["type", "operation"], ["title", "columnsHint", "tool"]);
+      return admitTool(Object.freeze({
         type,
         ...optionalTitle(raw),
         operation: operation(raw.operation, "rows operation"),
         ...(present(raw, "columnsHint")
           ? { columnsHint: columns(raw.columnsHint, DOCUMENT_BOUNDS.columnsHint, "rows columns hint") }
           : {}),
-      });
+        ...blockTool(raw),
+      }));
     }
     case "custom": {
-      const raw = closed(value, "custom block", ["type", "kind", "payload"]);
+      const raw = closed(value, "custom block", ["type", "kind", "payload"], ["tool"]);
       if (typeof raw.kind !== "string" || !CUSTOM_KIND.test(raw.kind)) fail("custom block names an invalid kind");
       if (encodedLength(raw.payload) > DOCUMENT_BOUNDS.customPayloadBytes) fail("custom payload exceeds its bound");
-      return Object.freeze({ type, kind: raw.kind, payload: raw.payload });
+      return admitTool(Object.freeze({ type, kind: raw.kind, payload: raw.payload, ...blockTool(raw) }));
     }
     default:
       return fail(`block names an unknown type ${String(type)}`);
   }
 }
 
-/** One page, whole or deferred. */
-export function decodeDocumentPageValue(value: unknown): DocumentPage {
+/** One page, whole or deferred; its links to listed pages name `listed` ones. */
+export function decodeDocumentPageValue(value: unknown, listed: ListedPages | null = null): DocumentPage {
   const raw = closed(value, "page", ["id", "title", "breadcrumbs", "blocks"], ["load"]);
-  const blocks = list(raw.blocks, DOCUMENT_BOUNDS.pageBlocks, "page blocks").map(decodeDocumentBlock);
+  const blocks = list(raw.blocks, DOCUMENT_BOUNDS.pageBlocks, "page blocks")
+    .map((block) => decodeDocumentBlock(block, listed));
   const load = present(raw, "load") ? operation(raw.load, "page load") : undefined;
   const id = identifier(raw.id, "page id");
   if (load !== undefined && blocks.length > 0) fail(`deferred page ${id} carries blocks`);
+  const previews = blocks.filter((block) => block.type === "rows" && documentBlockTool(block) === "preview");
+  if (previews.length > 1) fail(`page ${id} presents more than one rows block in the Preview Tool`);
   return Object.freeze({
     id,
     title: label(raw.title, "page title"),
-    breadcrumbs: Object.freeze(list(raw.breadcrumbs, DOCUMENT_BOUNDS.breadcrumbs, "breadcrumbs")
-      .map((crumb) => label(crumb, "breadcrumb"))),
+    breadcrumbs: crumbs(raw.breadcrumbs),
     blocks: Object.freeze(blocks),
     ...(load === undefined ? {} : { load }),
   });
 }
 
-function outlineNode(value: unknown, depth: number, ids: Set<string>, pages: ReadonlySet<string>): DocumentOutlineNode {
+/**
+ * One outline node and its listed descendants. `pages` holds the document's
+ * page ids, or `null` for a lazily listed result, whose nodes open deferred
+ * pages or nothing.
+ */
+function outlineNode(value: unknown, depth: number, ids: Set<string>, pages: ReadonlySet<string> | null): DocumentOutlineNode {
   if (ids.size + 1 > DOCUMENT_BOUNDS.outlineNodes) fail("outline exceeds its node bound");
   if (depth > DOCUMENT_BOUNDS.outlineDepth) fail("outline exceeds its depth bound");
-  const raw = closed(value, "outline node", ["id", "label"], ["pageId", "count", "children"]);
+  const raw = closed(value, "outline node", ["id", "label"], ["pageId", "deferredPage", "count", "children", "more"]);
   const id = identifier(raw.id, "outline id");
   if (ids.has(id)) fail(`outline repeats ${id}`);
   ids.add(id);
   const pageId = present(raw, "pageId") ? identifier(raw.pageId, "outline page") : undefined;
-  if (pageId !== undefined && !pages.has(pageId)) fail(`outline names the unknown page ${pageId}`);
+  const deferredPage = present(raw, "deferredPage") ? decodePageDescriptor(raw.deferredPage) : undefined;
+  if (pageId !== undefined && deferredPage !== undefined) fail(`outline node ${id} opens two pages`);
+  if (pageId !== undefined && (pages === null || !pages.has(pageId))) fail(`outline names the unknown page ${pageId}`);
   const children = present(raw, "children")
     ? list(raw.children, DOCUMENT_BOUNDS.outlineNodes, "outline children")
       .map((child) => outlineNode(child, depth + 1, ids, pages))
@@ -388,8 +499,10 @@ function outlineNode(value: unknown, depth: number, ids: Set<string>, pages: Rea
     id,
     label: label(raw.label, "outline label"),
     ...(pageId === undefined ? {} : { pageId }),
+    ...(deferredPage === undefined ? {} : { deferredPage }),
     ...(present(raw, "count") ? { count: exactInteger(raw.count, "outline count") } : {}),
     children: Object.freeze(children),
+    ...(present(raw, "more") ? { more: operation(raw.more, "outline more") } : {}),
   });
 }
 
@@ -397,13 +510,15 @@ function outlineNode(value: unknown, depth: number, ids: Set<string>, pages: Rea
 export function decodeInspectionDocument(value: unknown): InspectionDocument {
   const raw = closed(value, "document", ["schemaVersion", "title", "outline", "pages"]);
   if (raw.schemaVersion !== INSPECTION_DOCUMENT_SCHEMA) fail("names an unsupported schema version");
-  const pages = list(raw.pages, DOCUMENT_BOUNDS.pages, "pages").map(decodeDocumentPageValue);
-  if (pages.length === 0) fail("has no pages");
+  const rawPages = list(raw.pages, DOCUMENT_BOUNDS.pages, "pages");
+  if (rawPages.length === 0) fail("has no pages");
   const pageIds = new Set<string>();
-  for (const page of pages) {
-    if (pageIds.has(page.id)) fail(`repeats the page ${page.id}`);
-    pageIds.add(page.id);
+  for (const page of rawPages) {
+    const id = identifier(record(page, "page").id, "page id");
+    if (pageIds.has(id)) fail(`repeats the page ${id}`);
+    pageIds.add(id);
   }
+  const pages = rawPages.map((page) => decodeDocumentPageValue(page, pageIds));
   const outlineIds = new Set<string>();
   const outline = list(raw.outline, DOCUMENT_BOUNDS.outlineNodes, "outline")
     .map((node) => outlineNode(node, 1, outlineIds, pageIds));
@@ -415,17 +530,39 @@ export function decodeInspectionDocument(value: unknown): InspectionDocument {
   });
 }
 
+/** The listed page ids of one document. */
+export function listedPageIds(document: InspectionDocument): ReadonlySet<string> {
+  return new Set(document.pages.map((page) => page.id));
+}
+
 /**
- * One deferred page projection (`prisena-document-page-v1`): whole, and the
- * page the Workbench asked for.
+ * One page projection (`prisena-document-page-v1`): whole, the page the
+ * Workbench asked for, and linking only to pages its document lists.
  */
-export function decodeDocumentPage(value: unknown, expectedPageId: string): DocumentPage {
+export function decodeDocumentPage(
+  value: unknown,
+  expectedPageId: string,
+  document: InspectionDocument | null = null,
+): DocumentPage {
   const raw = closed(value, "page projection", ["schemaVersion", "page"]);
   if (raw.schemaVersion !== DOCUMENT_PAGE_SCHEMA) fail("page projection names an unsupported schema version");
-  const page = decodeDocumentPageValue(raw.page);
+  const page = decodeDocumentPageValue(raw.page, document === null ? null : listedPageIds(document));
   if (page.load !== undefined) fail(`projected page ${page.id} is still deferred`);
   if (page.id !== expectedPageId) fail(`projected page ${page.id} is not the requested ${expectedPageId}`);
   return page;
+}
+
+/** One lazily listed outline result (`prisena-document-outline-v1`). */
+export function decodeOutlineListing(value: unknown): DocumentOutlineListing {
+  const raw = closed(value, "outline listing", ["schemaVersion", "nodes"], ["more"]);
+  if (raw.schemaVersion !== DOCUMENT_OUTLINE_SCHEMA) fail("outline listing names an unsupported schema version");
+  const ids = new Set<string>();
+  const nodes = list(raw.nodes, DOCUMENT_BOUNDS.outlineNodes, "outline listing")
+    .map((node) => outlineNode(node, 1, ids, null));
+  return Object.freeze({
+    nodes: Object.freeze(nodes),
+    more: present(raw, "more") ? operation(raw.more, "outline listing more") : null,
+  });
 }
 
 /** The trusted identity facts the Workbench adds to a published overview. */
@@ -452,7 +589,6 @@ export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentit
   };
   return Object.freeze({
     targetKind: identity.targetKind,
-    openEvidence: "document",
     sessionId: identityText("sessionId"),
     sourceName: identityText("sourceName"),
     sourcePath: identityText("sourcePath"),
@@ -467,31 +603,58 @@ export function decodeOpenDocument(value: unknown, identity: OpenDocumentIdentit
   });
 }
 
-/** Every `rows` block column hint of a document, in page and block order. */
+/** Every `rows` block column hint of a document's listed pages, in order. */
 export function documentColumnHints(document: InspectionDocument): readonly DocumentTableColumn[] {
   return document.pages.flatMap((page) => page.blocks.flatMap((block) => (
     block.type === "rows" ? block.columnsHint ?? [] : []
   )));
 }
 
-/** The document page a File Route addresses; the overview is the landing page. */
-export function documentPageIdOfRoute(route: FileRoute, overview: DocumentOverview): string | null {
-  const landing = overview.document.pages[0]?.id ?? null;
-  if (route.page.page === "overview") return landing;
-  if (route.page.page !== "document") return null;
+/** The landing page's id: the document's first page. */
+export function landingPageId(overview: DocumentOverview): string {
+  return overview.document.pages[0]!.id;
+}
+
+/**
+ * The document page a File Route addresses: the landing page, a listed page,
+ * or a deferred page this Session opened; `null` for any other id.
+ */
+export function documentPageIdOfRoute(
+  route: FileRoute,
+  overview: DocumentOverview,
+  descriptors: Readonly<Record<string, DocumentPageDescriptor>> = {},
+): string | null {
+  if (route.page.page === "overview") return landingPageId(overview);
   const pageId = route.page.pageId;
-  return overview.document.pages.some((page) => page.id === pageId) ? pageId : null;
+  return overview.document.pages.some((page) => page.id === pageId) || descriptors[pageId] !== undefined
+    ? pageId : null;
 }
 
-/** A deferred page as its Session projected it, or its declaration. */
-export function resolvedDocumentPage(
-  view: DocumentSessionView,
-  pageId: string,
-): { readonly declared: DocumentPage; readonly page: DocumentPage | null; readonly state: DocumentPageState | null } | null {
-  const declared = view.overview.document.pages.find((page) => page.id === pageId);
-  if (!declared) return null;
+/** What the Workbench knows of one page before and after it is projected. */
+export interface ResolvedDocumentPage {
+  /** The page as its document lists it, or as its descriptor names it. */
+  readonly id: string;
+  readonly title: string;
+  readonly breadcrumbs: readonly string[];
+  /** The operation that projects it; absent for a page the document lists whole. */
+  readonly load: DocumentOperationRef | null;
+  /** The page to draw: the listed page, or its projection once loaded. */
+  readonly page: DocumentPage | null;
+  readonly state: DocumentPageState | null;
+  /** The page is not in the document; a link or the Outline opened it. */
+  readonly deferred: boolean;
+}
+
+/** One page of a Session's view: listed or deferred, as far as it was projected. */
+export function resolveDocumentPage(view: DocumentSessionView, pageId: string): ResolvedDocumentPage | null {
+  const listed = view.overview.document.pages.find((page) => page.id === pageId);
+  const descriptor = listed ? undefined : view.descriptors[pageId];
+  if (!listed && !descriptor) return null;
   const state = view.pages[pageId] ?? null;
-  if (state?.status === "loaded") return { declared, page: state.page, state };
-  return { declared, page: declared.load === undefined ? declared : null, state };
+  const load = listed ? listed.load ?? null : descriptor!.load;
+  const projected = state === null ? null : state.page;
+  const page = projected ?? (listed && listed.load === undefined ? listed : null);
+  const title = page?.title ?? listed?.title ?? descriptor!.title;
+  const breadcrumbs = page?.breadcrumbs ?? listed?.breadcrumbs ?? descriptor!.breadcrumbs;
+  return { id: pageId, title, breadcrumbs, load, page, state, deferred: listed === undefined };
 }
-

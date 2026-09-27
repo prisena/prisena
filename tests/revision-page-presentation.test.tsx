@@ -2,13 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RevisionAccountPage } from "../src/components/revision/RevisionAccountPage";
 import { I18nProvider } from "../src/i18n";
-import { mockOverview, mockRemoteOverview } from "../src/mockData";
-import type {
-  FileOverview,
-  InspectionSessionBinding,
-  InspectionTabBinding,
-  InspectorData,
-} from "../src/types";
+import { mockOverview, mockRemoteOverview } from "./documentFixtures";
+import type { DocumentOverview, InspectionSessionBinding } from "../src/types";
+import { fileTabBinding, sessionBinding } from "./sessionFixtures";
 
 /**
  * The Revision page (ADR-0109).
@@ -23,52 +19,14 @@ import type {
 
 const OPENED_AT = "2026-09-06T15:58:00.000Z";
 
-function session(overview: FileOverview | null, targetKind = "parquetFile"): InspectionSessionBinding {
-  const kind = overview?.targetKind ?? targetKind;
-  const tab = {
-    tabId: "tab-revision",
-    kind: "file",
-    sessionId: overview?.sessionId ?? "session_pending_01",
-    targetKind: kind,
-    sourceName: overview?.sourceName ?? "pending",
-    sourcePath: overview?.sourcePath ?? "",
-    sourceRevision: overview?.sourceRevision ?? "",
-    fileSize: overview?.fileSize ?? 0,
-    modifiedAt: overview?.modifiedAt ?? "",
-    openedAt: OPENED_AT,
-    duplicateOrdinal: 1,
-    presentation: { state: "live" as const },
-    resourceReport: "notReported" as const,
-    producer: null,
-    hasError: false,
-    closing: false,
-    route: { root: "revision" },
-  } as InspectionTabBinding;
-  return {
-    tab,
-    route: { root: "revision" },
-    // The two readings the page makes, and nothing else. Spelling out one
-    // format's whole `InspectorData` would say this page reads more than it
-    // does.
-    data: { targetKind: kind, overview } as unknown as InspectorData,
-    latestRun: null,
-    ui: {
-      quickLookExpanded: [],
-      quickLookHover: null,
-      quickLookRowFilter: {},
-      activeSection: "overview",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      queryDraft: "",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    },
-    actions: new Proxy({}, { get: () => () => undefined }) as InspectionSessionBinding["actions"],
-  };
+function session(overview: DocumentOverview): InspectionSessionBinding {
+  return sessionBinding({
+    overview,
+    tab: fileTabBinding(overview, { tabId: "tab-revision", openedAt: OPENED_AT, route: { root: "revision" } }),
+  });
 }
 
-function render(overview: FileOverview | null): string {
+function render(overview: DocumentOverview): string {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <RevisionAccountPage session={session(overview)} />
@@ -151,14 +109,5 @@ describe("Revision page Session account", () => {
     expect(markup).toContain("this Session&#x27;s live reads are refused until Open Latest");
     expect(markup).toContain("Open Latest, which opens a new Session at the current Revision");
     expect(markup).toContain("every Run&#x27;s target binding");
-  });
-});
-
-describe("Revision page before the Session publishes", () => {
-  test("shows the shared loader rather than an empty account grid", () => {
-    const markup = render(null);
-    expect(markup).toContain("workbench-loading-state");
-    expect(markup).toContain("Reading this Session&#x27;s binding…");
-    expect(markup).not.toContain("account-page");
   });
 });

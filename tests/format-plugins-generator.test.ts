@@ -80,8 +80,12 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ functions: ["csvprobe.open", "csvprobe.recognize", "csvprobe.schema"] })))
       .toContain("requires capability metadataPreview");
     expect(rejection(manifest({ capabilities: ["open", "metadataPreview"] }))).toContain("no metadata Function");
-    expect(rejection(manifest({ frontend: { entry: "src/formats/frontend/csvprobe.ts", moduleExport: "csvProbe" } })))
-      .toContain("declared together");
+    // A frontend module alone is admitted: block renderers and SQL defaults
+    // need no Generator; Generator options exist exactly with Generate.
+    expect(parseManifest(manifest({ frontend: { entry: "src/formats/frontend/csvprobe.ts", moduleExport: "csvProbe" } }))
+      .frontend?.moduleExport).toBe("csvProbe");
+    expect(rejection(manifest({ generator: { entry: "src/formats/generator/csvprobe.ts", moduleExport: "csvProbeGenerator" } })))
+      .toContain("declares generate exactly when it names generator options");
     expect(rejection(manifest({ targetKind: "csv-probe-file" }))).toContain("targetKind");
     expect(rejection(manifest({ targetShape: "table" }))).toContain("targetShape");
     expect(rejection(manifest({ recognition: { extensions: ["csv"] } }))).toContain("recognition.extensions");
@@ -144,10 +148,18 @@ describe("format-plugin generator", () => {
     }
   });
 
-  test("a plugin without a frontend cannot declare Generate", () => {
-    expect(rejection(manifest({
+  test("a plugin declares Generate exactly when it names its Generator options", () => {
+    const generate = {
       capabilities: ["open", "generate"],
       functions: ["csvprobe.generate", "csvprobe.open", "csvprobe.recognize"],
-    }))).toContain("declares generate without a frontend");
+    };
+    expect(rejection(manifest(generate))).toContain("declares generate exactly when it names generator options");
+    // The options are the plugin's own; a frontend module is not required.
+    const declared = parseManifest(manifest({
+      ...generate,
+      generator: { entry: "src/formats/generator/csvprobe.ts", moduleExport: "csvProbeGenerator" },
+    }));
+    expect(declared.frontend).toBeNull();
+    expect(declared.generator?.moduleExport).toBe("csvProbeGenerator");
   });
 });

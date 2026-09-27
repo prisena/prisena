@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { tableFromArrays } from "apache-arrow";
-import { filePreviewFrame, queryFrame } from "./tabularFixtures";
+import { documentRowsFrame, queryFrame } from "./tabularFixtures";
 import type { WorkspaceEntry } from "../src/types";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult, type FakeHostScript } from "./nativeHostFake";
 
@@ -188,30 +188,49 @@ describe("native inspector data layer", () => {
   test("routes retained projections synchronously and live reads through a Session Job", async () => {
     const projections: Array<[string, string, unknown]> = [];
     const { host, native } = api({
-      job: ({ command, operationKey, target }) => {
+      job: ({ command, operationKey, target, payload }) => {
         if (operationKey === "parquet.open.v1") return { privatePayload: parquetOpenResult() };
         expect(command).toBe("dispatch_format_operation");
         expect(target).toEqual({ kind: "session", sessionHandle: "session-handle-0001" });
+        if (operationKey === "parquet.page-introspect.v1") {
+          expect(payload).toEqual({ rowGroup: 0, column: 0, page: 1 });
+          return { privatePayload: { schemaVersion: "prisena-document-page-v1" } };
+        }
+        expect(payload).toEqual({ request: { scope: { kind: "file" } }, offset: 0, limit: 2 });
         return {
-          privatePayloadBytes: filePreviewFrame({
+          privatePayloadBytes: documentRowsFrame({
             offset: 0, limit: 2, total: 2, table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }),
           }),
         };
       },
       projection: (operationKey, sessionHandle, payload) => {
         projections.push([operationKey, sessionHandle, payload]);
-        return { status: "available", offset: 0, limit: 10, total: 0, items: [] };
+        return { schemaVersion: "prisena-document-page-v1" };
       },
     });
     await listWorkspace(native);
     await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
-    const page = await native.getRowGroups("session-handle-0001", 0, 10);
-    expect(page).toEqual({ status: "available", offset: 0, limit: 10, total: 0, items: [] });
-    expect(projections).toEqual([["parquet.row-groups.v1", "session-handle-0001", { offset: 0, limit: 10 }]]);
+    const rowGroups = { functionId: "parquet.row-groups", request: { offset: 0, limit: 100 } };
+    // A retained projection answers synchronously and never dispatches a Job.
+    expect(await native.readDocumentOperation("session-handle-0001", rowGroups, "retainedProjection"))
+      .toEqual({ schemaVersion: "prisena-document-page-v1" });
+    expect(projections).toEqual([["parquet.row-groups.v1", "session-handle-0001", { offset: 0, limit: 100 }]]);
+    // A live read answers only a caller that admits one: an explicit page read.
+    const introspect = { functionId: "parquet.page-introspect", request: { rowGroup: 0, column: 0, page: 1 } };
+    const beforeRefusal = host.commands().length;
+    await expect(native.readDocumentOperation("session-handle-0001", introspect, "retainedProjection"))
+      .rejects.toThrow("is not a document retainedProjection operation");
+    expect(host.commands().length).toBe(beforeRefusal);
+    const beforePage = host.commands().length;
+    await native.readDocumentOperation("session-handle-0001", introspect, "page");
+    expect(host.commands().slice(beforePage)[0]).toBe("dispatch_format_operation");
+    // The document names only its producer's own Functions.
+    await expect(native.readDocumentOperation("session-handle-0001",
+      { functionId: "csv.schema", request: {} }, "page")).rejects.toThrow("its producer does not declare");
     const before = host.commands().length;
-    const preview = await native.previewParquetData("session-handle-0001", { kind: "file" }, 0, 2);
-    expect(preview.kind).toBe("rows");
-    if (preview.kind === "rows") expect(preview.table.numRows).toBe(2);
+    const rows = await native.readDocumentRows("session-handle-0001",
+      { functionId: "parquet.preview", request: { scope: { kind: "file" } } }, 0, 2);
+    expect(rows.table.numRows).toBe(2);
     expect(host.commands().slice(before)).toEqual([
       "dispatch_format_operation",
       "poll_format_job",
@@ -220,7 +239,8 @@ describe("native inspector data layer", () => {
       "fetch_format_job_result_payload",
       "acknowledge_format_job_result",
     ]);
-    await expect(native.getRowGroups("session-handle-unknown", 0, 10)).rejects.toThrow("not open");
+    await expect(native.readDocumentOperation("session-handle-unknown", rowGroups, "retainedProjection"))
+      .rejects.toThrow("not open");
   });
 
   test("runs a Query through dispatch_format_query and binds the Run to the Session's Overview", async () => {

@@ -12,10 +12,6 @@
 .plan-line b + span { color: var(--syntax-value); }
 .evidence-legend { height: 27px; display: flex; align-items: center; gap: 17px; padding: 0 11px; color: var(--text-muted); background: var(--surface-table-footer); border-top: 1px solid var(--border-subtle); font-size: var(--font-size-xs); }
 .evidence-legend span { display: flex; align-items: center; gap: 5px; }
-.evidence-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
-.evidence-dot.observed { background: var(--evidence-observed); }
-.evidence-dot.declared { background: var(--evidence-declared); }
-.evidence-dot.suggestion { background: transparent; border: 1px dashed var(--evidence-suggestion); }
 
 /* Typed Plan evidence */
 .plan-pane {

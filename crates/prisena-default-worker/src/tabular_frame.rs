@@ -5,8 +5,8 @@
 //! ```
 //!
 //! The header is a closed JSON object whose `schemaVersion` names its shape
-//! (`prisena-query-run-result-v2` for a Query Run, `prisena-preview-rows-v2`
-//! for a Data Preview window). The body is one Arrow IPC *stream* (schema,
+//! (`prisena-query-run-result-v2` for a Query Run, `prisena-document-rows-v1`
+//! for an Inspection Document `rows` window). The body is one Arrow IPC *stream* (schema,
 //! record batches, end-of-stream marker); a payload with nothing to describe
 //! carries a stream of an empty schema. The header is bounded by
 //! [`MAX_FRAME_HEADER_BYTES`] and the whole frame by the Job's result
@@ -16,8 +16,6 @@ use prisena_format_worker_runtime::AdapterFailure;
 use serde::Serialize;
 
 pub(crate) const QUERY_RUN_RESULT_SCHEMA: &str = "prisena-query-run-result-v2";
-#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
-pub(crate) const PREVIEW_ROWS_SCHEMA: &str = "prisena-preview-rows-v2";
 
 /// Fixed ceiling of one frame header, independent of the Job allowance.
 pub(crate) const MAX_FRAME_HEADER_BYTES: usize = 16 * 1024 * 1024;

@@ -1,0 +1,149 @@
+import type {
+  DocumentOverview,
+  DocumentSessionView,
+  InspectionRoute,
+  InspectionSessionBinding,
+  InspectionTabBinding,
+  InspectorWorkspaceActions,
+  QueryRun,
+  SessionActions,
+  SessionUiState,
+} from "../src/types";
+import { overviewFileRoute } from "../src/workbench/inspectionRoute";
+import { mockOverview } from "./documentFixtures";
+
+/**
+ * Hand-built Workbench bindings for presentation tests: the shape the
+ * reducer's projection hands a Tab, over a recorded document.
+ */
+
+/** Session actions that read nothing; a test overrides the ones it observes. */
+export function noopSessionActions(overrides: Partial<SessionActions> = {}): SessionActions {
+  return {
+    updateQueryDraft() {},
+    runQuery: async () => {},
+    cancelQuery: async () => {},
+    loadDocumentPage: async () => {},
+    openDocumentLink() {},
+    loadDocumentRows: async () => {},
+    readPreview: async () => {},
+    dismissPreview() {},
+    loadOutlineChildren: async () => {},
+    projectDocument: async () => { throw new Error("no projection in this test"); },
+    readDocumentRows: async () => { throw new Error("no rows in this test"); },
+    ...overrides,
+  };
+}
+
+/** A Session's document view with nothing projected yet. */
+export function documentView(
+  overview: DocumentOverview = mockOverview,
+  overrides: Partial<Omit<DocumentSessionView, "overview">> = {},
+): DocumentSessionView {
+  return {
+    overview,
+    pages: {},
+    descriptors: {},
+    outline: {},
+    rows: {},
+    preview: null,
+    ...overrides,
+  };
+}
+
+/** A live File Tab of the overview's Session. */
+export function fileTabBinding(
+  overview: DocumentOverview = mockOverview,
+  overrides: Partial<Extract<InspectionTabBinding, { kind: "file" }>> = {},
+): Extract<InspectionTabBinding, { kind: "file" }> {
+  return {
+    sessionId: overview.sessionId,
+    targetKind: overview.targetKind,
+    sourceName: overview.sourceName,
+    sourcePath: overview.sourcePath,
+    sourceRevision: overview.sourceRevision,
+    fileSize: overview.fileSize,
+    modifiedAt: overview.modifiedAt,
+    openedAt: overview.modifiedAt,
+    duplicateOrdinal: 1,
+    presentation: { state: "live" },
+    resourceReport: "notReported",
+    hasError: false,
+    closing: false,
+    tabId: "tab-1",
+    kind: "file",
+    route: { root: "file", file: overviewFileRoute(overview.targetKind) },
+    producer: overview.worker ?? null,
+    ...overrides,
+  };
+}
+
+export function sessionUi(overrides: Partial<SessionUiState> = {}): SessionUiState {
+  return { queryDraft: "SELECT * FROM data", busy: null, error: null, errorCategory: null, ...overrides };
+}
+
+/** One File or Run Tab's binding over a recorded document. */
+export function sessionBinding({
+  overview = mockOverview,
+  tab,
+  route,
+  document,
+  latestRun = null,
+  runSnapshot = null,
+  ui,
+  actions,
+}: {
+  overview?: DocumentOverview;
+  tab?: InspectionTabBinding;
+  route?: InspectionRoute;
+  document?: Partial<Omit<DocumentSessionView, "overview">>;
+  latestRun?: QueryRun | null;
+  runSnapshot?: QueryRun | null;
+  ui?: Partial<SessionUiState>;
+  actions?: Partial<SessionActions>;
+} = {}): InspectionSessionBinding {
+  const boundTab = tab ?? fileTabBinding(overview, route && route.root !== "run" ? { route } : {});
+  return {
+    tab: boundTab,
+    route: route ?? boundTab.route,
+    document: documentView(overview, document),
+    runSnapshot: boundTab.kind === "run" ? runSnapshot : null,
+    runPages: null,
+    producer: boundTab.producer,
+    latestRun,
+    ui: sessionUi(ui),
+    actions: noopSessionActions(actions),
+  };
+}
+
+/** Workspace actions that do nothing; a test overrides the ones it observes. */
+export function noopWorkspaceActions(
+  overrides: Partial<InspectorWorkspaceActions> = {},
+): InspectorWorkspaceActions {
+  return {
+    async openFormat() {},
+    async openFile() {},
+    async openGeneratedTarget() {},
+    openGenerationTab() {},
+    async pickWorkspaceRoot() {},
+    async loadWorkspaceEntries() {},
+    async activateWorkspaceEntry() {},
+    async removeWorkspaceRoot() { return true; },
+    async openMountedRoot() {},
+    async cancelOpenAttempt() {},
+    async retryFailedOpen() {},
+    async reopenLostSession() {},
+    activatePane() {},
+    activateTab() {},
+    async closeTab() {},
+    moveTab() {},
+    splitTab() {},
+    movePaneGroup() {},
+    splitPaneGroup() {},
+    async openLatestRevision() {},
+    dismissError() {},
+    navigate() {},
+    setSplitRatio() {},
+    ...overrides,
+  };
+}

@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { inspectorApi } from "../src/api";
 import {
   QUICK_LOOK_LIMITS,
   normalizeQuickLookAccount,
   quickLookKey,
-} from "../src/api/quickLookDecode";
-import { mockOverview } from "../src/mockData";
-import type { QuickLookRequest } from "../src/types";
+} from "../src/components/quicklook/quickLookDecode";
+import type { QuickLookRequest } from "../src/components/quicklook/quickLookTypes";
+import { recordedQuickLook, syntheticTargetAccount } from "./quickLookFixtures";
 
 /**
  * The Quick Look contract (ADR-0087), at its two seams.
@@ -515,23 +514,16 @@ describe("the Quick Look account key", () => {
   });
 });
 
-describe("the Browser Mock Quick Look account", () => {
-  const sessionId = mockOverview.sessionId;
-
-  test("folds a 320 Row Group fixture, and draws every one of them on demand", async () => {
-    const drawn = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "target" },
-      detail: "folded",
-    });
-
+describe("the recorded Quick Look accounts", () => {
+  test("the recorded target draws every Row Group by every leaf Column", () => {
+    const drawn = recordedQuickLook({ subject: { kind: "target" }, detail: "folded" });
+    const all = recordedQuickLook({ subject: { kind: "target" }, detail: "all" });
     expect(drawn.detail).toBe("folded");
     expect(drawn.rowKind).toBe("rowGroup");
     expect(drawn.columnKind).toBe("column");
-    expect(drawn.rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows);
-    // A short axis folds nothing at all, so every column head is a leaf column
-    // and every one of them opens its own Schema field page (Phase 10).
-    expect(drawn.columns).toHaveLength(mockOverview.leafColumnCount);
-    expect(drawn.columns.every((column) => column.folded === null)).toBe(true);
+    // The demo file is shorter than the folded bounds, so nothing folds and
+    // every head is a node with its own address.
+    expect(drawn.rows.every((row) => row.folded === null && row.identity?.kind === "parquetRowGroup")).toBe(true);
     expect(drawn.columns.map((column) => column.identity)).toEqual(
       drawn.columns.map((column, ordinal) => ({
         kind: "parquetColumn",
@@ -539,121 +531,71 @@ describe("the Browser Mock Quick Look account", () => {
         fieldId: column.label,
       })),
     );
-    expect(drawn.cells).toHaveLength(
-      QUICK_LOOK_LIMITS.foldedRows * mockOverview.leafColumnCount,
-    );
-    // Every drawn row stands for several Row Groups, so none of them carries a
-    // single Row Group's address and none of them opens anything.
-    expect(drawn.rows.every((row) => row.folded !== null && row.identity === null)).toBe(true);
-    expect(drawn.rows.reduce((total, row) => total + (row.folded ?? 1), 0))
-      .toBe(mockOverview.rowGroupCount);
-    expect(drawn.notes)
-      .toContain(`${mockOverview.rowGroupCount} Row Groups folded into 24 ranges`);
+    expect(drawn.cells).toHaveLength(drawn.rows.length * drawn.columns.length);
     // The lineage is not the picture: it belongs to the target in both states.
     expect(drawn.ribbon?.map((item) => item.kind))
       .toEqual(["footer", "columnIndex", "offsetIndex", "bloomFilters"]);
-    expect(drawn.coverage.kind).toBe("complete");
-
-    const all = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "target" },
-      detail: "all",
-    });
-
-    expect(all.detail).toBe("all");
-    expect(all.rows).toHaveLength(mockOverview.rowGroupCount);
-    // Nothing is elided, so every head is a node with its own address.
-    expect(all.rows.every((row) => row.folded === null && row.identity !== null)).toBe(true);
+    expect(all.rows).toHaveLength(drawn.rows.length);
     expect(all.ribbon?.map((item) => item.kind)).toEqual(drawn.ribbon?.map((item) => item.kind));
+    expect(drawn.coverage.kind).toBe("complete");
+  });
 
-    // The fold hides members of the picture and never a reading: both states
-    // weigh the same layer.
-    const weigh = (rows: typeof all.rows) =>
-      rows.reduce((total, row) => total + row.load.bytes, 0);
+  test("folds a longer target into ranges, and draws every Row Group on demand", () => {
+    const drawn = syntheticTargetAccount(320, { subject: { kind: "target" }, detail: "folded" });
+    const all = syntheticTargetAccount(320, { subject: { kind: "target" }, detail: "all" });
+    expect(drawn.rows).toHaveLength(QUICK_LOOK_LIMITS.foldedRows);
+    expect(drawn.rows.every((row) => row.folded !== null && row.identity === null)).toBe(true);
+    expect(drawn.rows.reduce((total, row) => total + (row.folded ?? 1), 0)).toBe(320);
+    expect(drawn.notes).toContain("320 Row Groups folded into 24 ranges");
+    expect(all.rows).toHaveLength(320);
+    expect(all.rows.every((row) => row.folded === null && row.identity !== null)).toBe(true);
+    // The fold hides members of the picture and never a reading.
+    const weigh = (rows: typeof all.rows) => rows.reduce((total, row) => total + row.load.bytes, 0);
     expect(weigh(drawn.rows)).toBe(weigh(all.rows));
     expect(drawn.columns.map((column) => column.load.bytes))
       .toEqual(all.columns.map((column) => column.load.bytes));
   });
 
-  test("draws one Row Group as its Column Chunks crossed with page positions", async () => {
-    const account = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "parquetRowGroup", rowGroup: 0 },
-      detail: "folded",
-    });
-
+  test("draws one Row Group as its Column Chunks crossed with page positions", () => {
+    const account = recordedQuickLook({ subject: { kind: "parquetRowGroup", rowGroup: 0 }, detail: "folded" });
     expect(account.rowKind).toBe("column");
     expect(account.columnKind).toBe("pagePosition");
     expect(account.leafKind).toBe("page");
-    expect(account.rows).toHaveLength(mockOverview.leafColumnCount);
-    expect(account.columns[0]?.label).toBe("dict");
+    expect(account.rows).toHaveLength(recordedQuickLook({ subject: { kind: "target" }, detail: "all" }).columns.length);
     expect(account.cells.every((cell) => cell.identity?.kind === "parquetPage")).toBe(true);
     // A layer beneath the target inherits no lineage.
     expect(account.ribbon).toBeNull();
   });
 
-  test("draws one Column Chunk as a single row of its own Pages", async () => {
-    const account = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 6 },
+  test("draws one Column Chunk as a single row of its own Pages", () => {
+    const account = recordedQuickLook({
+      subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 0 },
       detail: "folded",
     });
-
     expect(account.rows).toHaveLength(1);
-    expect(account.rows[0]?.identity)
-      .toEqual({ kind: "parquetColumnChunk", rowGroup: 0, column: 6 });
+    expect(account.rows[0]?.identity).toEqual({ kind: "parquetColumnChunk", rowGroup: 0, column: 0 });
     expect(account.cells.length).toBeGreaterThan(0);
   });
 
-  test("narrows the target through the native row-filter rule", async () => {
-    // The mock mirrors the native rule (Phase 13, V3) through one transform, so
-    // a filtered picture is coloured against the whole target rather than
-    // against its own subset.
-    const narrowed = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "target", rowFilter: "vendor" },
-      detail: "all",
-    });
-    const whole = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "target" },
-      detail: "all",
-    });
+  test("narrows the target through the row-filter rule, on the whole target's scale", () => {
+    const narrowed = syntheticTargetAccount(320, { subject: { kind: "target", rowFilter: "12" }, detail: "all" });
+    const whole = syntheticTargetAccount(320, { subject: { kind: "target" }, detail: "all" });
     expect(narrowed.rows.length).toBeLessThan(whole.rows.length);
-    expect(narrowed.rows.every((row) => row.label.toLowerCase().includes("vendor")))
-      .toBe(true);
-    // Every column head survives, so a column keeps its place as the reader
-    // types, and the scale is the whole target's.
-    expect(narrowed.columns.map((column) => column.key))
-      .toEqual(whole.columns.map((column) => column.key));
-    expect(narrowed.rowFilter).toEqual({
-      text: "vendor",
-      matched: narrowed.rows.length,
-      of: whole.rows.length,
-    });
+    expect(narrowed.rows.every((row) => row.label.includes("12"))).toBe(true);
+    expect(narrowed.columns.map((column) => column.key)).toEqual(whole.columns.map((column) => column.key));
+    expect(narrowed.rowFilter).toEqual({ text: "12", matched: narrowed.rows.length, of: whole.rows.length });
     expect(narrowed.scale?.crossings).toBe(whole.cells.length);
-    expect(narrowed.scale?.load.bytes)
-      .toBe(whole.cells.reduce((total, cell) => total + cell.load.bytes, 0));
-    // And the folded state of the same narrowed subject is its own account.
-    const folded = await inspectorApi.getQuickLookAccount(sessionId, {
-      subject: { kind: "target", rowFilter: "vendor" },
-      detail: "folded",
-    });
-    expect(folded.detail).toBe("folded");
-    expect(folded.rowFilter).toEqual(narrowed.rowFilter);
   });
 
-  test("decodes every Browser Mock account through the strict decoder", async () => {
-    // The mock and the native projection publish the same contract, so the
-    // fixtures are held to the decoder that will police the real payloads —
-    // and to the bounds of their own state of detail.
-    for (
-      const request of [
-        { subject: { kind: "target" }, detail: "folded" },
-        { subject: { kind: "target" }, detail: "all" },
-        { subject: { kind: "target", rowFilter: "vendor" }, detail: "folded" },
-        { subject: { kind: "target", rowFilter: "vendor" }, detail: "all" },
-        { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "folded" },
-        { subject: { kind: "parquetRowGroup", rowGroup: 3 }, detail: "all" },
-        { subject: { kind: "parquetColumnChunk", rowGroup: 3, column: 0 }, detail: "folded" },
-      ] satisfies QuickLookRequest[]
-    ) {
-      const drawn = await inspectorApi.getQuickLookAccount(mockOverview.sessionId, request);
+  test("every recorded account decodes through the strict decoder unchanged", () => {
+    for (const request of [
+      { subject: { kind: "target" }, detail: "folded" },
+      { subject: { kind: "target" }, detail: "all" },
+      { subject: { kind: "parquetRowGroup", rowGroup: 0 }, detail: "folded" },
+      { subject: { kind: "parquetRowGroup", rowGroup: 0 }, detail: "all" },
+      { subject: { kind: "parquetColumnChunk", rowGroup: 0, column: 0 }, detail: "folded" },
+    ] satisfies QuickLookRequest[]) {
+      const drawn = recordedQuickLook(request);
       expect(normalizeQuickLookAccount(JSON.parse(JSON.stringify(drawn)))).toEqual(drawn);
     }
   });

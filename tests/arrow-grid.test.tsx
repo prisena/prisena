@@ -25,7 +25,7 @@ import { I18nProvider } from "../src/i18n";
 import { ArrowGrid } from "../src/components/table/ArrowGrid";
 import { arrowColumnReaders, formatDecimal, formatTimestamp } from "../src/components/table/arrowCells";
 import { decodeTabularFrame } from "../src/api/tabularPayload";
-import { recordedPayloadBytes, recordedQueryRun } from "./tabularFixtures";
+import { recordedQueryBytes, recordedQueryRun } from "./tabularFixtures";
 
 const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider locale="en">{node}</I18nProvider>);
 const english = { wholeNumber: (value: number | bigint) => new Intl.NumberFormat("en").format(value) };
@@ -80,7 +80,7 @@ describe("the shared Arrow grid", () => {
   test("renders a recorded Worker IPC frame with its schema, rows and ARIA grid metadata", () => {
     // The frame the real Worker encoded for the Browser Mock's Run, decoded
     // by the same decoder as a native result.
-    const frame = decodeTabularFrame(recordedPayloadBytes("query-run.bin"));
+    const frame = decodeTabularFrame(recordedQueryBytes());
     const table = recordedQueryRun.table;
     expect(table.numRows).toBe(frame.table.numRows);
     expect(table.numRows).toBeGreaterThan(0);

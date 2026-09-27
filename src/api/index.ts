@@ -1,7 +1,6 @@
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
 import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
-import { formatIdOfTargetKind } from "../formats/frontend/catalog";
-import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT } from "../shared/previewPolicy";
+import { formatIdOfTargetKind, targetKindOfFormat } from "../formats/frontend/catalog";
 /**
  * The command surface the frontend calls, and the module every consumer
  * imports as `api`.
@@ -13,20 +12,16 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT } from "
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
-import { browserMockPreview, browserMockQueryRun, loadBrowserMockPayloads } from "./browserMockPayloads";
 import {
+  browserMockDocumentOperation,
   browserMockDocumentOverview,
-  browserMockDocumentPage,
   browserMockDocumentQueryRun,
   browserMockDocumentRows,
 } from "./browserMockDocuments";
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
 import {
-  DEFAULT_PARQUET_PAGE_LIMIT,
-  MAX_PARQUET_PAGE_LIMIT,
   RemoteSessionCommandError,
-  effectiveRequestLimit,
   normalizeAwsBucketRegionResolutionResponse,
   normalizeBucketDiscoveryResponse,
   normalizeConnectionAvailability,
@@ -43,19 +38,15 @@ import {
   requiredUnsignedInteger,
   validateAwsBucketRegionResolutionRequest,
   validateBucketDiscoveryRequest,
-  validateParquetPreviewScope,
 } from "./decode";
-import { browserParquetQuickLookAccount } from "./quickLookBrowserFixtures";
 import {
   asCheckingWorkspaceEntry,
-  validateMockPreviewScope,
   browserBucketCursors,
   browserConnectionMutation,
   browserConnectionRegistry,
   getBrowserCredentialVault,
   manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
-  browserParquetFixture,
   browserSession,
   browserSessions,
   cancelBrowserOpen,
@@ -75,31 +66,19 @@ import {
 } from "./browserFixtures";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  makeMockColumnChunks,
-  makeMockParquetPageDetail,
-  makeMockParquetPages,
   mockDelay,
-  mockOverview,
+  mockRemoteSourceAccess,
   mockRemoteWorkspaceEntries,
   mockWorkspaceEntriesByParent,
-  mockWorkspaceOverviewByEntry,
   mockWorkspaceRoot,
   mockWorkspaceRootEntries,
 } from "../mockData";
 import type {
-  ColumnChunk,
   DocumentOperationRef,
+  DocumentOverview,
   DocumentRowsWindow,
-  FileOverview,
   OpenAttemptSnapshot,
-  InspectionDataPreview,
-  ParquetPageDetail,
-  ParquetPagePage,
-  ParquetPreviewScope,
   QueryRun,
-  QuickLookAccount,
-  QuickLookRequest,
-  RowGroup,
   TargetKind,
   WorkspaceActivation,
   WorkspaceEntryPage,
@@ -126,7 +105,6 @@ import type {
   MountedRootCheckResponse,
   MountedRootOpenResult,
   OpenRootDisposition,
-  Page,
   PickResult,
   PortableSettingsExportResult,
   RegistryReplacementResult,
@@ -770,41 +748,37 @@ export const inspectorApi = {
     openRequestId: string,
   ): Promise<WorkspaceActivation> {
     if (!isTauri()) {
-      return browserOpen(openRequestId, async () => {
-      if (!browserWorkspaceRoots.has(rootId)) {
-        throw new Error("Mock Workspace Root is not open");
-      }
-      const template = mockWorkspaceOverviewByEntry[entryId];
-      if (!template) throw new Error("Mock Workspace entry is not openable");
-      const entry = [
-        ...mockWorkspaceRootEntries,
-        ...mockRemoteWorkspaceEntries,
-        ...Object.values(mockWorkspaceEntriesByParent).flat(),
-      ].find((candidate) => candidate.entryId === entryId);
-      if (entry?.recognition.status !== "candidate" || !isBuiltFormatId(entry.recognition.targetKind)) {
-        throw new Error("That format has no standalone Open in this application build");
-      }
-      if (mode === "focusOrOpen") {
-        const sessionIds = [...browserSessions.entries()]
-          .filter(([, session]) => (
-            session.entryId === entryId
-            && session.overview.sourceRevision === template.sourceRevision
-          ))
-          .map(([sessionId]) => sessionId);
-        if (sessionIds.length > 0) {
-          return mockDelay({
-            kind: "existing",
-            sessionIds,
-            sourceRevision: template.sourceRevision,
-          }, 90);
+      return browserOpen(openRequestId, async (): Promise<WorkspaceActivation> => {
+        if (!browserWorkspaceRoots.has(rootId)) {
+          throw new Error("Mock Workspace Root is not open");
         }
-      }
-      const activation = await mockDelay({
-        kind: "opened" as const,
-        overview: freshMockOverview(template, entryId),
-      }, 260);
-      return activation;
-
+        const entry = [
+          ...mockWorkspaceRootEntries,
+          ...mockRemoteWorkspaceEntries,
+          ...Object.values(mockWorkspaceEntriesByParent).flat(),
+        ].find((candidate) => candidate.entryId === entryId);
+        const targetKind = entry?.recognition.status === "candidate" && isBuiltFormatId(entry.recognition.targetKind)
+          ? targetKindOfFormat(entry.recognition.targetKind) : undefined;
+        if (targetKind === undefined) {
+          throw new Error("That format has no standalone Open in this application build");
+        }
+        // Every entry of a format opens its producer's one recorded Open.
+        const recorded = await browserMockDocumentOverview(targetKind);
+        const template: DocumentOverview = browserMountedWorkspaceRoots.has(rootId)
+          ? { ...recorded, sourceAccess: mockRemoteSourceAccess }
+          : recorded;
+        if (mode === "focusOrOpen") {
+          const sessionIds = [...browserSessions.entries()]
+            .filter(([, session]) => (
+              session.entryId === entryId
+              && session.overview.sourceRevision === template.sourceRevision
+            ))
+            .map(([sessionId]) => sessionId);
+          if (sessionIds.length > 0) {
+            return mockDelay({ kind: "existing", sessionIds, sourceRevision: template.sourceRevision }, 90);
+          }
+        }
+        return mockDelay({ kind: "opened", overview: freshMockOverview(template, entryId) }, 260);
       }, 0, discardBrowserOpenResult);
     }
     return native.activateWorkspaceEntry(rootId, entryId, mode, openRequestId);
@@ -833,32 +807,33 @@ export const inspectorApi = {
     const formatId = formatIdOfTargetKind(targetKind);
     if (formatId === undefined) throw new Error(`${targetKind} is not in this application build`);
     if (!isTauri()) {
-      // The Browser Mock models one Parquet file, and replays the recorded
-      // Open of a target presented by the generic Inspection Document path.
-      if (mockOverview.targetKind !== targetKind) {
-        return browserOpen(openRequestId, async (): Promise<PickResult> => ({
-          canceled: false,
-          file: freshMockOverview(await browserMockDocumentOverview(targetKind), null),
-        }), 340, discardBrowserOpenResult);
-      }
-      return mockPick(
-        openRequestId,
-        () => ({ canceled: false, file: freshMockOverview(mockOverview) }),
-        340,
-      );
+      // The Browser Mock replays the recorded Open of the target's producer.
+      return mockPick(openRequestId, async (): Promise<PickResult> => ({
+        canceled: false,
+        file: freshMockOverview(await browserMockDocumentOverview(targetKind), null),
+      }), 340);
     }
     return native.pickSource(openRequestId, picker, [formatId], presentingWindow);
   },
 
-  /** One deferred page (or table continuation) a Session's Inspection Document names. */
-  async projectDocumentPage(sessionId: string, operation: DocumentOperationRef): Promise<unknown> {
+  /**
+   * One operation a Session's Inspection Document names, as private JSON: a
+   * retained projection (a page, a table window, an outline listing, a
+   * custom block's account) or, for a page the reader opened explicitly, a
+   * live read. The operation's class is the directory's.
+   */
+  async readDocumentOperation(
+    sessionId: string,
+    operation: DocumentOperationRef,
+    admits: "retainedProjection" | "page",
+  ): Promise<unknown> {
     if (!isTauri()) {
-      return mockDelay(await browserMockDocumentPage(browserSession(sessionId).overview, operation), 160);
+      return mockDelay(await browserMockDocumentOperation(browserSession(sessionId).overview, operation, admits), 160);
     }
-    return native.projectDocumentPage(sessionId, operation);
+    return native.readDocumentOperation(sessionId, operation, admits);
   },
 
-  /** One window of an Inspection Document `rows` block, read on an explicit action. */
+  /** One window of an Inspection Document `rows` read, on an explicit action. */
   async readDocumentRows(
     sessionId: string,
     operation: DocumentOperationRef,
@@ -875,33 +850,21 @@ export const inspectorApi = {
     return native.readDocumentRows(sessionId, operation, offset, limit);
   },
 
-  /** One bounded, zero-I/O Quick Look Account for one subject (ADR-0087). */
-  async getQuickLookAccount(
-    sessionId: string,
-    request: QuickLookRequest,
-  ): Promise<QuickLookAccount> {
-    if (!isTauri()) {
-      return mockDelay(
-        browserParquetQuickLookAccount(browserParquetFixture(sessionId), request),
-        120,
-      );
-    }
-    return native.getQuickLookAccount(sessionId, request);
-  },
-
   async openLatestRevision(
     sessionId: string,
     openRequestId: string,
-  ): Promise<FileOverview> {
+  ): Promise<DocumentOverview> {
     if (!isTauri()) {
       return browserOpen(openRequestId, async () => {
-      const source = browserSessions.get(sessionId);
-      return mockDelay(freshMockOverview(
-        source?.overview ?? mockOverview,
-        source?.entryId ?? null,
-        { keepProducer: true },
-      ), 340);
-
+        const source = browserSession(sessionId);
+        const recorded = await browserMockDocumentOverview(source.overview.targetKind);
+        const template = source.overview.sourceAccess
+          ? { ...recorded, sourceAccess: source.overview.sourceAccess } : recorded;
+        return mockDelay(freshMockOverview(
+          { ...template, worker: source.overview.worker },
+          source.entryId,
+          { keepProducer: true },
+        ), 340);
       }, 0, discardBrowserOpenResult);
     }
     return native.openLatestRevision(sessionId, openRequestId);
@@ -943,150 +906,6 @@ export const inspectorApi = {
     return native.closeInspectionSession(sessionId);
   },
 
-  async getRowGroups(
-    sessionId: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-  ): Promise<Page<RowGroup>> {
-    if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId);
-      const total = Math.min(
-        fixture.overview.rowGroupCount,
-        fixture.rowGroups.length,
-      );
-      return mockDelay({
-        status: "available" as const,
-        offset,
-        limit,
-        total,
-        items: fixture.rowGroups.slice(offset, Math.min(total, offset + limit)),
-      });
-    }
-    return native.getRowGroups(sessionId, offset, limit);
-  },
-
-  async getColumnChunks(
-    sessionId: string,
-    rowGroup: number,
-    offset = 0,
-    limit = 256,
-  ): Promise<Page<ColumnChunk>> {
-    if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId);
-      const leafColumnCount = fixture.overview.leafColumnCount;
-      const allItems = makeMockColumnChunks(rowGroup, fixture);
-      const items = leafColumnCount === undefined
-        ? allItems
-        : allItems.slice(0, leafColumnCount);
-      return mockDelay({
-        status: "available" as const,
-        offset,
-        limit,
-        total: items.length,
-        items: items.slice(offset, offset + limit),
-      });
-    }
-    return native.getColumnChunks(sessionId, rowGroup, offset, limit);
-  },
-
-  async getParquetPages(
-    sessionId: string,
-    rowGroup: number,
-    column: number,
-    offset = 0,
-    limit = evidenceWindowRows(),
-  ): Promise<ParquetPagePage> {
-    requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
-    requiredNonNegativeInteger(column, "requested Page column");
-    requiredNonNegativeInteger(offset, "requested Page window offset");
-    const effectiveLimit = effectiveRequestLimit(
-      limit,
-      DEFAULT_PARQUET_PAGE_LIMIT,
-      MAX_PARQUET_PAGE_LIMIT,
-      "requested Page window limit",
-    );
-    if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId);
-      const overview = fixture.overview;
-      if (rowGroup >= overview.rowGroupCount) {
-        throw new Error(`Mock row group ${rowGroup} does not exist`);
-      }
-      if (column >= overview.leafColumnCount) {
-        throw new Error(`Mock Column Chunk ${column} does not exist`);
-      }
-      const pages = makeMockParquetPages(rowGroup, column, fixture);
-      const start = Math.min(offset, pages.length);
-      return mockDelay({
-        status: "available" as const,
-        rowGroup,
-        column,
-        offset: start,
-        limit: effectiveLimit,
-        total: pages.length,
-        items: pages.slice(start, start + effectiveLimit),
-        warnings: ["Browser preview uses illustrative Page headers."],
-      });
-    }
-    return native.getParquetPages(sessionId, rowGroup, column, offset, limit);
-  },
-
-  async getParquetPageDetail(
-    sessionId: string,
-    rowGroup: number,
-    column: number,
-    page: number,
-  ): Promise<ParquetPageDetail> {
-    requiredNonNegativeInteger(rowGroup, "requested Page Detail rowGroup");
-    requiredNonNegativeInteger(column, "requested Page Detail column");
-    requiredNonNegativeInteger(page, "requested Page Detail page");
-    if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId);
-      const overview = fixture.overview;
-      if (rowGroup >= overview.rowGroupCount) {
-        throw new Error(`Mock row group ${rowGroup} does not exist`);
-      }
-      if (column >= overview.leafColumnCount) {
-        throw new Error(`Mock Column Chunk ${column} does not exist`);
-      }
-      const pages = makeMockParquetPages(rowGroup, column, fixture);
-      if (!pages.some((candidate) => candidate.ordinal === page)) {
-        throw new Error(`Mock physical Page ${page} does not exist`);
-      }
-      return mockDelay(
-        makeMockParquetPageDetail(rowGroup, column, page, fixture),
-        280,
-      );
-    }
-    return native.getParquetPageDetail(sessionId, rowGroup, column, page);
-  },
-
-  async previewParquetData(
-    sessionId: string,
-    scope: ParquetPreviewScope,
-    offset = 0,
-    limit = 50,
-    diagnosticAttemptId?: string,
-  ): Promise<InspectionDataPreview> {
-    validateParquetPreviewScope(scope);
-    requiredNonNegativeInteger(offset, "requested preview offset");
-    const effectiveLimit = effectiveRequestLimit(
-      limit,
-      DEFAULT_INSPECTION_PREVIEW_LIMIT,
-      MAX_INSPECTION_PREVIEW_LIMIT,
-      "requested preview limit",
-    );
-    if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId);
-      const overview = fixture.overview;
-      validateMockPreviewScope(overview, scope);
-      const pageHasRows = scope.kind !== "page" || makeMockParquetPages(scope.rowGroup, scope.column, fixture)
-        .some((page) => page.ordinal === scope.page && page.previewAvailable && page.rowCount !== undefined);
-      const payloads = await loadBrowserMockPayloads();
-      return mockDelay(browserMockPreview(payloads, scope, offset, effectiveLimit, pageHasRows), 360);
-    }
-    return native.previewParquetData(sessionId, scope, offset, limit, diagnosticAttemptId);
-  },
-
   async runQuery(
     sessionId: string,
     sql: string,
@@ -1116,13 +935,8 @@ export const inspectorApi = {
     async function browserRunQuery(): Promise<QueryRun> {
       const overview = browserSession(sessionId).overview;
       const envelope = { runId: `mock-run-${nextBrowserRun()} · ${sessionId}`, sql, durationMs: 880 };
-      // A recorded Inspection Document's producer replays its own recorded
-      // Query; the Parquet fixtures replay the recorded Parquet Run.
-      if (overview.openEvidence === "document") {
-        return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 880);
-      }
-      const payloads = await loadBrowserMockPayloads();
-      return mockDelay(browserMockQueryRun(payloads, overview, envelope), 880);
+      // The Session's producer replays its own recorded Query.
+      return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 880);
     }
     return native.runQuery(sessionId, sql, observer);
   },
@@ -1140,7 +954,7 @@ export const inspectorApi = {
 // this layer's business, not theirs.
 export type * from "./types";
 export { RemoteSessionCommandError } from "./decode";
-export { browserMockSeededOverview, createOpenRequestId } from "./browserFixtures";
+export { createOpenRequestId, loadBrowserMockSeed, type BrowserMockSeed } from "./browserFixtures";
 export {
   acknowledgeFormatJobResult,
   cancelFormatJob,

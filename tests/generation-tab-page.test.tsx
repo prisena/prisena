@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GenerationTabPage } from "../src/components/generator/GenerationTabPage";
+import { preloadGenerationTabPage } from "../src/components/generator/DeferredGenerationTabPage";
 import { GenerationPluginPage } from "../src/components/workbench/GenerationPluginPage";
 import { FormatFrontendProvider, createCompleteFormatFrontendsForTest, createFixedFormatCapabilityStore } from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
@@ -23,7 +24,10 @@ function render(snapshot: GenerationSnapshot, live: GenerationSnapshot | null = 
 }
 
 describe("generation Tab page", () => {
-  test("the accepted Parquet writer supplies loading content while the host keeps Cancel", () => {
+  test("the accepted writer's page is the shared Generation page, which keeps Cancel", async () => {
+    // The page loads after the first paint in the app; this server render
+    // asserts the loaded page.
+    await preloadGenerationTabPage();
     const snapshot = generationJob("generating", {
       plugin: { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" },
     });
@@ -32,10 +36,13 @@ describe("generation Tab page", () => {
         <GenerationPluginPage tab={tab(snapshot)} controller={controller(snapshot)} rootSelectionInFlight={false} />
       </FormatFrontendProvider>
     </I18nProvider>);
-    expect(markup).toContain("parquet-generation-loading");
-    expect(markup).toContain("Parquet writer");
+    // The producer's Generate contribution renders the one Generation page;
+    // no plugin draws its own loading content.
+    expect(markup).toContain('class="account-page generation-page is-generating"');
+    expect(markup).toContain("nation · Parquet");
     expect(markup).toContain("1 of 2");
-    expect(markup).toContain("Cancel");
+    expect(markup).toContain("Cancel generation");
+    expect(markup).not.toContain("parquet-generation-loading");
     expect(markup).not.toContain('role="progressbar"');
   });
   test("states the batch as an Account Grid page with the step rail in its identity band", () => {

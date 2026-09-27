@@ -10,7 +10,6 @@ import {
   resetEvidenceWindowRows,
   MAX_EVIDENCE_WINDOW_ROWS,
 } from "../src/evidenceWindow";
-import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import {
   formatSettingValue,
   SETTINGS_CATALOG,
@@ -370,7 +369,6 @@ describe("Evidence window length", () => {
     expect(evidenceWindowRows()).toBe(
       DEFAULT_SETTINGS_VIEW.evidence.windowRows.value,
     );
-    expect(structureWindowRows()).toBe(evidenceWindowRows());
   });
 
   test("a window may not be committed outside what the readers accept", () => {

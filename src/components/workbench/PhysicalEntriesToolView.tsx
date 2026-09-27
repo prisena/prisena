@@ -1,56 +1,60 @@
 import { useI18n } from "../../i18n";
-import { ParquetPageDecodedEntriesView } from "../parquet/ParquetDetailInspector";
-import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
-import { ActivePageDetailContextRail } from "./ActiveDataContextRail";
-import { projectActivePageDetailContext } from "./activeTabTools";
 import { useFormatCapabilities } from "../../formats/frontend";
-import {
-  FileDataToolFrame,
-  useFileDataToolPresentation,
-} from "./FileDataToolPresentation";
-import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
+import { targetKindIcon } from "../primitives/targetKindIcon";
+import { ContextRail } from "../primitives/ContextRail";
+import { DocumentBlockBody, documentBlockTitle } from "../document/DocumentRenderer";
+import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
+import { projectActiveTabTools } from "./activeTabTools";
+import { FileDataToolFrame } from "./FileDataToolPresentation";
 
-/** Explicit format-native Introspect projection, separate from logical Preview. */
+const NO_RENDERERS = Object.freeze({});
+
+/**
+ * The blocks the active page hands to the Physical entries Tool instead of
+ * drawing them itself — format-native physical evidence such as decoded
+ * Page entries, separate from the logical Preview. It reads nothing: the
+ * page that carries the blocks was projected by the reader's explicit read.
+ */
 export function PhysicalEntriesToolView() {
   const { t } = useI18n();
-  const { metadataColumnsVisible } = useFileDataToolPresentation();
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
-  const formatCapabilities = useFormatCapabilities();
-  const context = projectActivePageDetailContext(session, formatCapabilities);
-
+  const capabilities = useFormatCapabilities();
+  const tools = projectActiveTabTools(session, capabilities);
+  const context = tools.activeTabKind === "file" ? tools.physicalEntries : null;
   if (!context || !session) return null;
-  const state = context.detailState;
+  const targetIcon = targetKindIcon(session.tab.targetKind);
   return (
-    <div
-      className="data-tool-view is-physical-entries"
-      aria-label={t("pages.detailDecodedAria")}
-    >
+    <div className="data-tool-view is-physical-entries" aria-label={t("physical.ariaLabel")}>
       <FileDataToolFrame view="physicalEntries" rail={(
-        <ActivePageDetailContextRail
-          context={context}
-          onDismiss={session.actions.dismissPageDetail}
+        <ContextRail
+          ariaLabel={t("physical.ariaLabel")}
+          icon="preview"
+          title={t("physical.title")}
+          sourceName={context.sourceName}
+          facts={[
+            { label: t("preview.scope"), value: { kind: "text", value: context.pageTitle } },
+            { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },
+          ]}
         />
       )}>
-        <div className="data-tool-view__grid data-tool-view__grid--preview">
-          {state.loading ? (
-            <WorkbenchLoadingState
-              className="is-physical-entries"
-              title={t("introspect.loadingTitle")}
-              message={t("pages.detailLoading")}
+        <div className="data-tool-view__grid data-tool-view__blocks">
+          {context.blocks.map(({ index, block }) => (
+            <DocumentBlockBody
+              key={`${context.pageId}/${index}`}
+              id={`physical-${context.pageId}-${index}`}
+              title={documentBlockTitle(block, t)}
+              pageId={context.pageId}
+              index={index}
+              block={block}
+              rows={null}
+              busy={false}
+              actions={{}}
+              renderers={NO_RENDERERS}
+              blockKey={`${context.sessionId}/${context.pageId}/${index}`}
+              targetIcon={targetIcon}
             />
-          ) : state.error ? (
-            <div className="preview-tool-surface__state is-error" role="alert">
-              <strong>{t("pages.detailFailed")}</strong>
-              <span>{state.error}</span>
-            </div>
-          ) : state.data ? (
-            <ParquetPageDecodedEntriesView
-              detail={state.data}
-              height="fill"
-              showMetadataColumns={metadataColumnsVisible}
-            />
-          ) : null}
+          ))}
         </div>
       </FileDataToolFrame>
     </div>

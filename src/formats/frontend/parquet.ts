@@ -1,377 +1,44 @@
-import { defineCompleteFrontend } from "./completePlugin";
-import { createElement } from "react";
-import { ParquetFileRouteView } from "../../components/parquet/ParquetFileRouteView";
-import { parquetQuickLookSubject } from "../../components/parquet/quickLookParquet";
-import { sqlCompletionFields } from "../../components/sql-editor/SqlEditor";
-import { defaultQueryForSchema } from "../../queryDraftBase";
-import type {
-  FileOverview,
-  FileRoute,
-  InspectorData,
-  InspectionRoute,
-  ParquetFileRoute,
-  ParquetInspectorData,
-  SectionKey,
-} from "../../types";
-import { addressedParquetPage } from "../../workbench/inspectionRoute";
-import { hasFullParquetEvidence } from "../../shared/openEvidence";
-import { parquetRoute } from "./parquetFileRoute";
-import {
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook,
-} from "./parquetActions";
-import { parquetLevelRouteLabel, projectParquetBreadcrumbs } from "./parquetBreadcrumbs";
-import { reduceParquetPageDetail } from "./parquetPageDetailState";
-import { reduceParquetPreview, type ParquetPreviewAction } from "./parquetPreviewState";
-import {
-  createParquetFileState,
-  readParquetFileState,
-  transitionParquetQuickLookUi,
-  withParquetPageDetail,
-  withParquetPreview,
-  type ParquetQuickLookUiAction,
-} from "./parquetFileState";
-import { projectParquetNavigation } from "./parquetNavigation";
-import {
-  parquetOutlineAncestorIds,
-  parquetOutlineLoadIsAvailable,
-  parquetOutlineRouteAllowsExpansion,
-  projectParquetOutline,
-} from "./parquetOutline";
-import { createParquetSessionIO } from "./parquetSessionIO";
-import {
-  createParquetSessionState,
-  discardPendingParquetSession,
-  navigateParquetStructure,
-  readParquetSessionState,
-  transitionParquetStructure,
-  transitionParquetQuickLook,
-} from "./parquetSessionState";
-import {
-  FormatFrontendError,
-  freezeRouteProjection,
-  projectedFunction,
-  type FormatCapabilities,
-  type FormatFilePresentationInput,
-  type FormatSectionProjectionInput,
-  type FormatScopedPreviewReadInput,
-  type FormatSessionDataProjectionInput,
-  type FormatFunctionId,
-  type FormatStructureTransitionContext,
-  type Translate,
-} from "./types";
+import { defaultQueryForColumns } from "../../queryDraftBase";
+import type { DocumentOverview, DocumentSessionView, DocumentTreeNode } from "../../types";
+import { DOCUMENT_BOUNDS, documentColumnHints, resolveDocumentPage } from "./documentModel";
+import { documentCompletionFields, type DocumentPluginFrontend } from "./documentPlugin";
+import { renderParquetQuickLook } from "./parquetQuickLook";
 
-export {
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook
-} from "./parquetActions";
+/**
+ * The Parquet plugin's frontend module (ADR-0155 decision 5). Its pages are
+ * the Inspection Document its Worker adapter publishes (`parquet_document.rs`)
+ * and the one renderer draws them; this module adds the Quick Look picture,
+ * which the blocks cannot express, and the plugin's SQL defaults.
+ */
 
-type ParquetSectionSession = FormatSectionProjectionInput;
-
-/** The Functions the Parquet plugin's manifest declares. */
-export type ParquetFunctionId = Extract<FormatFunctionId, `parquet.${string}`>;
-
-export const PARQUET_FUNCTION_IDS = Object.freeze([
-  "parquet.recognize",
-  "parquet.open",
-  "parquet.schema",
-  "parquet.row-groups",
-  "parquet.column-chunks",
-  "parquet.pages",
-  "parquet.quick-look",
-  "parquet.preview",
-  "parquet.page-introspect",
-  "parquet.query",
-  "parquet.generate",
-] satisfies readonly ParquetFunctionId[]);
-
-function requiredFunction(route: ParquetFileRoute): ParquetFunctionId {
-  switch (route.page) {
-    case "overview": return "parquet.open";
-    case "schema":
-    case "schema-field": return "parquet.schema";
-    case "row-groups":
-    case "row-group": return "parquet.row-groups";
-    case "column-chunk": return "parquet.column-chunks";
-    case "page": return "parquet.pages";
-    case "page-stored-payload": return "parquet.page-introspect";
-  }
+/** The file's top-level fields: the columns its file-scope rows block names. */
+function topLevelFields(overview: DocumentOverview): readonly string[] {
+  return documentColumnHints(overview.document).map((column) => column.label);
 }
 
-function defaultParquetPage(route: FileRoute): ParquetFileRoute {
-  if (route.kind !== "parquetFile" || route.page.page === "plugin" || route.page.page === "document") {
-    throw new FormatFrontendError(
-      "routeTargetMismatch",
-      "The default Parquet frontend cannot claim another plugin's private File page",
-    );
+/** Every leaf path of the Schema page's tree, once the Session projected it. */
+function schemaLeafPaths(view: DocumentSessionView): readonly string[] {
+  const schema = resolveDocumentPage(view, "schema")?.page;
+  const paths: string[] = [];
+  const visit = (node: DocumentTreeNode, prefix: readonly string[]) => {
+    const path = [...prefix, node.label];
+    if (node.children.length === 0) paths.push(path.join("."));
+    for (const child of node.children) visit(child, path);
+  };
+  for (const block of schema?.blocks ?? []) {
+    if (block.type !== "tree") continue;
+    // The root names the file; its children are the top-level fields.
+    for (const field of block.root.children) visit(field, []);
   }
-  return route.page;
+  return paths;
 }
 
-export const parquetFrontendModule = /* @__PURE__ */ defineCompleteFrontend({
-  sessionState: Object.freeze({
-    create: createParquetSessionState,
-    readQuickLook: (value: unknown) => readParquetSessionState(value).quickLook,
-    transitionQuickLook: (value: unknown, action: unknown, closing: boolean) =>
-      transitionParquetQuickLook(
-        readParquetSessionState(value),
-        action as Parameters<typeof transitionParquetQuickLook>[1],
-        closing,
-      ),
-    discardPending: (value: unknown) =>
-      discardPendingParquetSession(readParquetSessionState(value)),
-    navigateStructure: (value: unknown, route: InspectionRoute) =>
-      navigateParquetStructure(readParquetSessionState(value), route),
-    readStructuralPending: (value: unknown) => {
-      const state = readParquetSessionState(value);
-      return {
-        pendingMetadata: state.pendingMetadata,
-        pendingOutlineColumn: state.pendingOutlineColumn,
-        pendingOutlinePage: state.pendingOutlinePage,
-      };
-    },
-    transitionStructure: (value: unknown, action: unknown, context: FormatStructureTransitionContext) =>
-      transitionParquetStructure(
-        readParquetSessionState(value),
-        action as Parameters<typeof transitionParquetStructure>[1],
-        context,
-      ),
-    readRowGroups: (value: unknown) => readParquetSessionState(value).rowGroupWindow,
-    readColumns: (value: unknown) => {
-      const state = readParquetSessionState(value);
-      return { columnPaths: state.columnPaths, columnChunks: state.columnChunks };
-    },
-    readPages: (value: unknown) => {
-      const state = readParquetSessionState(value);
-      return { pages: state.pages, outlinePages: state.outlinePages };
-    },
+export const parquetFrontend: DocumentPluginFrontend = /* @__PURE__ */ Object.freeze({
+  blockRenderers: Object.freeze({ "parquet.quick-look": renderParquetQuickLook }),
+  query: Object.freeze({
+    defaultQuery: (overview: DocumentOverview) => defaultQueryForColumns(topLevelFields(overview)),
+    queryCompletionFields: (view: DocumentSessionView) => [
+      ...new Set([...documentCompletionFields(view), ...schemaLeafPaths(view)]),
+    ].slice(0, DOCUMENT_BOUNDS.columnsHint),
   }),
-  fileState: Object.freeze({
-    create: createParquetFileState,
-    readQuickLookUi: (value: unknown) => readParquetFileState(value).quickLookUi,
-    transitionQuickLookUi: (value: unknown, action: unknown) =>
-      transitionParquetQuickLookUi(
-        readParquetFileState(value), action as ParquetQuickLookUiAction,
-      ),
-    readPreview: (value: unknown) => readParquetFileState(value).preview,
-    withPreview: (value: unknown, preview: Parameters<typeof withParquetPreview>[1]) =>
-      withParquetPreview(readParquetFileState(value), preview),
-    readPageDetail: (value: unknown) => readParquetFileState(value).pageDetail,
-    withPageDetail: (value: unknown, detail: Parameters<typeof withParquetPageDetail>[1]) =>
-      withParquetPageDetail(readParquetFileState(value), detail),
-    transitionPageDetail: (
-      value: unknown,
-      route: Parameters<typeof reduceParquetPageDetail>[1],
-      action: unknown,
-      closing: boolean,
-    ) => {
-      const state = readParquetFileState(value);
-      const next = reduceParquetPageDetail(
-        state.pageDetail,
-        route,
-        action as Parameters<typeof reduceParquetPageDetail>[2],
-        closing,
-      );
-      return withParquetPageDetail(state, next);
-    },
-    transitionPreview: (
-      value: unknown,
-      route: Parameters<typeof reduceParquetPreview>[1],
-      action: unknown,
-      busy: boolean,
-    ) => {
-      const state = readParquetFileState(value);
-      const next = reduceParquetPreview(state.preview, route, action as ParquetPreviewAction, busy);
-      return next === undefined ? undefined : withParquetPreview(state, next);
-    },
-  }),
-  file: {
-    view: {
-      kind: "session", render(input: FormatFilePresentationInput) {
-        if (
-          input.route.kind !== "parquetFile"
-          || input.session.data.targetKind !== "parquetFile"
-          || input.session.actions.targetKind !== "parquetFile"
-        ) {
-          throw new FormatFrontendError(
-            "routeTargetMismatch",
-            "Parquet presentation cannot render another format's File Route",
-          );
-        }
-        const page = defaultParquetPage(input.route);
-        return createElement(ParquetFileRouteView, {
-          tabId: input.session.tab.tabId,
-          ui: input.session.ui,
-          data: input.session.data,
-          actions: input.session.actions,
-          page,
-          route: { root: "file", file: input.route },
-          formatCapabilities: input.capabilities,
-          tableScroll: input.tableScroll,
-          rememberTableScroll: input.rememberTableScroll,
-          onNavigate: input.onNavigate,
-          projectPreview: projectParquetPreview,
-          projectQuickLook: projectParquetQuickLook,
-          projectPageIntrospect: projectParquetPageIntrospect,
-        });
-      }
-    },
-    projectRoute(
-      route: FileRoute,
-      capabilities: FormatCapabilities,
-    ) {
-      if (route.kind !== "parquetFile") {
-        throw new FormatFrontendError(
-          "routeTargetMismatch",
-          "Parquet frontend cannot project another format's File Route",
-        );
-      }
-      return freezeRouteProjection(
-        "parquetFile",
-        projectedFunction(capabilities, requiredFunction(defaultParquetPage(route))),
-      );
-    },
-    navigation: {
-      routeLabel(route: FileRoute, t: Translate) {
-        if (route.kind !== "parquetFile") {
-          throw new FormatFrontendError(
-            "routeTargetMismatch",
-            "Parquet route label cannot name another format's File Route",
-          );
-        }
-        return parquetLevelRouteLabel(defaultParquetPage(route), t);
-      },
-      projectSectionRoute(session: ParquetSectionSession, route: InspectionRoute, section: SectionKey): InspectionRoute {
-        if (session.overview.targetKind !== "parquetFile") {
-          throw new FormatFrontendError("projectionTargetMismatch", "Parquet Section navigation cannot use another target");
-        }
-        switch (section) {
-          case "overview":
-            return { root: "file", file: parquetRoute({ page: "overview" }) };
-          case "schema":
-            return { root: "file", file: parquetRoute({ page: "schema" }) };
-          case "row-groups":
-            return { root: "file", file: parquetRoute({ page: "row-groups" }) };
-          case "columns": {
-            const filePage = addressedParquetPage(route);
-            const rowGroup = filePage && "rowGroup" in filePage
-              ? filePage.rowGroup : session.firstRowGroupOrdinal ?? 0;
-            return { root: "file", file: parquetRoute({ page: "row-group", rowGroup }) };
-          }
-          // A File Tab holds no Run page: each Run lives in its own Run Tab, so a
-          // Run section leads to this File Tab's Query page instead.
-          case "query":
-          case "plan":
-          case "results":
-          case "arrow":
-            return { root: "query" };
-        }
-      },
-      projectNavigation: projectParquetNavigation,
-      projectOutline: projectParquetOutline,
-      outlineAncestorIds: parquetOutlineAncestorIds,
-      outlineLoadIsAvailable: parquetOutlineLoadIsAvailable,
-      outlineRouteAllowsExpansion: parquetOutlineRouteAllowsExpansion,
-      projectBreadcrumbs: projectParquetBreadcrumbs
-    }
-  },
-  metadata: {
-    projectData(input: FormatSessionDataProjectionInput): ParquetInspectorData {
-      if (!hasFullParquetEvidence(input.overview)) {
-        throw new FormatFrontendError(
-          "projectionTargetMismatch",
-          "Parquet data projection cannot own another target kind",
-        );
-      }
-      return {
-        targetKind: "parquetFile",
-        overview: input.overview,
-        quickLook: input.quickLook,
-        rowGroups: input.parquet.rowGroups,
-        rowGroupOffset: input.parquet.rowGroupOffset,
-        rowGroupLimit: input.parquet.rowGroupLimit,
-        rowGroupTotal: input.parquet.rowGroupTotal,
-        columnPaths: input.parquet.columnPaths,
-        columnChunks: input.parquet.columnChunks,
-        pages: input.parquet.pages,
-        preview: input.preview,
-        pageDetail: input.pageDetail,
-        query: input.query,
-      };
-    },
-    projectQuickLook(route: FileRoute, capabilities: FormatCapabilities) {
-      if (route.kind !== "parquetFile") {
-        throw new FormatFrontendError(
-          "routeTargetMismatch",
-          "Parquet Quick Look cannot project another format's File Route",
-        );
-      }
-      const page = defaultParquetPage(route);
-      const subject = parquetQuickLookSubject(page);
-      return Object.freeze({
-        action: projectParquetQuickLook(capabilities, page),
-        request: subject === null
-          ? null
-          : Object.freeze({ subject, detail: "folded" as const }),
-      });
-    },
-    projectPageIntrospect(route: FileRoute, capabilities: FormatCapabilities) {
-      if (route.kind !== "parquetFile") {
-        throw new FormatFrontendError(
-          "routeTargetMismatch",
-          "Parquet Page Introspect cannot project another format's File Route",
-        );
-      }
-      const sourcePage = defaultParquetPage(route);
-      const page = sourcePage.page === "page-stored-payload"
-        ? {
-          page: "page" as const,
-          rowGroup: sourcePage.rowGroup,
-          column: sourcePage.column,
-          parquetPage: sourcePage.parquetPage,
-        }
-        : sourcePage;
-      return projectParquetPageIntrospect(capabilities, page);
-    },
-    createScopedSessionIO: createParquetSessionIO
-  },
-  preview: {
-    projectPreview(route: FileRoute, capabilities: FormatCapabilities) {
-      if (route.kind !== "parquetFile") {
-        throw new FormatFrontendError(
-          "routeTargetMismatch",
-          "Parquet Preview cannot project another format's File Route",
-        );
-      }
-      return projectParquetPreview(capabilities, defaultParquetPage(route));
-    },
-    readScopedPreview(input: FormatScopedPreviewReadInput) {
-      if (input.route.kind !== "parquetFile") {
-        throw new FormatFrontendError(
-          "projectionTargetMismatch",
-          "Parquet Preview cannot read another format's scope",
-        );
-      }
-      return input.readRows();
-    }
-  },
-  query: {
-    defaultQuery(overview: FileOverview) {
-      if (!hasFullParquetEvidence(overview)) {
-        throw new FormatFrontendError(
-          "projectionTargetMismatch",
-          "Parquet Query draft cannot use another target's overview",
-        );
-      }
-      return defaultQueryForSchema(overview.schema);
-    },
-    queryCompletionFields(data: InspectorData) {
-      if (data.targetKind !== "parquetFile") {
-        throw new FormatFrontendError("projectionTargetMismatch", "Parquet Query completion cannot use another target");
-      }
-      return sqlCompletionFields(data.overview?.schema ?? []);
-    }
-  }
 });

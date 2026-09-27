@@ -95,45 +95,45 @@ pub enum ParquetPreviewScope {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParquetPagePage {
-    status: &'static str,
-    row_group: usize,
-    column: usize,
-    offset: usize,
-    limit: usize,
-    total: usize,
-    items: Vec<ParquetPage>,
-    warnings: Vec<String>,
+    pub status: &'static str,
+    pub row_group: usize,
+    pub column: usize,
+    pub offset: usize,
+    pub limit: usize,
+    pub total: usize,
+    pub items: Vec<ParquetPage>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ParquetPage {
-    row_group: usize,
-    column: usize,
-    ordinal: usize,
+pub struct ParquetPage {
+    pub row_group: usize,
+    pub column: usize,
+    pub ordinal: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    data_page_ordinal: Option<usize>,
-    kind: ParquetPageKind,
+    pub data_page_ordinal: Option<usize>,
+    pub kind: ParquetPageKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    encoding: Option<String>,
-    offset: u64,
-    header_bytes: u64,
-    compressed_bytes: u64,
-    uncompressed_bytes: u64,
+    pub encoding: Option<String>,
+    pub offset: u64,
+    pub header_bytes: u64,
+    pub compressed_bytes: u64,
+    pub uncompressed_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_values: Option<u64>,
+    pub num_values: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_rows: Option<u64>,
+    pub num_rows: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_nulls: Option<u64>,
+    pub num_nulls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    first_row_index: Option<u64>,
+    pub first_row_index: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    row_count: Option<u64>,
-    row_range_source: RowRangeSource,
-    preview_available: bool,
+    pub row_count: Option<u64>,
+    pub row_range_source: RowRangeSource,
+    pub preview_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    preview_unavailable_reason: Option<String>,
+    pub preview_unavailable_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -186,73 +186,73 @@ pub(crate) struct CapturedPageInventories {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ParquetPageDetail {
-    evidence_origin: &'static str,
-    row_group: usize,
-    column: usize,
-    page: usize,
-    column_path: String,
-    physical_type: String,
+    pub evidence_origin: &'static str,
+    pub row_group: usize,
+    pub column: usize,
+    pub page: usize,
+    pub column_path: String,
+    pub physical_type: String,
     /// The family of `physical_type`, so the Page view draws its mark from a
     /// fact rather than from the label.
-    physical_type_family: DataTypeFamily,
-    max_definition_level: i16,
-    max_repetition_level: i16,
-    header: PageDetailHeader,
-    storage: PageStorageEvidence,
-    layout: PagePayloadLayout,
-    decoded_entries: PageDecodedEntries,
-    warnings: Vec<String>,
+    pub physical_type_family: DataTypeFamily,
+    pub max_definition_level: i16,
+    pub max_repetition_level: i16,
+    pub header: PageDetailHeader,
+    pub storage: PageStorageEvidence,
+    pub layout: PagePayloadLayout,
+    pub decoded_entries: PageDecodedEntries,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PageDetailHeader {
-    kind: ParquetPageKind,
-    file_offset: u64,
-    header_bytes: u64,
-    compressed_bytes: u64,
-    uncompressed_bytes: u64,
+pub struct PageDetailHeader {
+    pub kind: ParquetPageKind,
+    pub file_offset: u64,
+    pub header_bytes: u64,
+    pub compressed_bytes: u64,
+    pub uncompressed_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    crc: Option<u32>,
+    pub crc: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    value_encoding: Option<String>,
+    pub value_encoding: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    definition_level_encoding: Option<String>,
+    pub definition_level_encoding: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    repetition_level_encoding: Option<String>,
+    pub repetition_level_encoding: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_values: Option<u64>,
+    pub num_values: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_rows: Option<u64>,
+    pub num_rows: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    num_nulls: Option<u64>,
+    pub num_nulls: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    dictionary_sorted: Option<bool>,
+    pub dictionary_sorted: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    v2_values_compressed: Option<bool>,
+    pub v2_values_compressed: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PageStorageEvidence {
-    codec: String,
-    compression_applied: bool,
+pub struct PageStorageEvidence {
+    pub codec: String,
+    pub compression_applied: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    compression_ratio: Option<f64>,
-    on_disk_prefix_hex: String,
-    sampled_bytes: usize,
-    sample_truncated: bool,
+    pub compression_ratio: Option<f64>,
+    pub on_disk_prefix_hex: String,
+    pub sampled_bytes: usize,
+    pub sample_truncated: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PagePayloadLayout {
-    sections: Vec<PagePayloadSection>,
+pub struct PagePayloadLayout {
+    pub sections: Vec<PagePayloadSection>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum PagePayloadSectionKind {
+pub enum PagePayloadSectionKind {
     RepetitionLevels,
     DefinitionLevels,
     EncodedValues,
@@ -261,15 +261,15 @@ enum PagePayloadSectionKind {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PagePayloadSection {
-    kind: PagePayloadSectionKind,
+pub struct PagePayloadSection {
+    pub kind: PagePayloadSectionKind,
     #[serde(skip_serializing_if = "Option::is_none")]
-    encoding: Option<String>,
-    decompressed_offset: u64,
-    byte_length: u64,
-    encoded_prefix_hex: String,
-    sampled_bytes: usize,
-    sample_truncated: bool,
+    pub encoding: Option<String>,
+    pub decompressed_offset: u64,
+    pub byte_length: u64,
+    pub encoded_prefix_hex: String,
+    pub sampled_bytes: usize,
+    pub sample_truncated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -278,7 +278,7 @@ struct PagePayloadSection {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum PageDecodedEntries {
+pub enum PageDecodedEntries {
     Available {
         total: u64,
         items: Vec<PageDecodedEntry>,
@@ -293,23 +293,23 @@ enum PageDecodedEntries {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PageDecodedEntry {
-    position: u64,
+pub struct PageDecodedEntry {
+    pub position: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    repetition_level: Option<i16>,
+    pub repetition_level: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    definition_level: Option<i16>,
+    pub definition_level: Option<i16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    physical_value_ordinal: Option<u64>,
-    physical_value_present: bool,
+    pub physical_value_ordinal: Option<u64>,
+    pub physical_value_present: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    decoded_physical_value: Option<String>,
-    display_truncated: bool,
+    pub decoded_physical_value: Option<String>,
+    pub display_truncated: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum ParquetPageKind {
+pub enum ParquetPageKind {
     Dictionary,
     DataPageV1,
     DataPageV2,

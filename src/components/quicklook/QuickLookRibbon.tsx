@@ -8,7 +8,7 @@ import {
   share,
   withinHead,
 } from "./quickLookModel";
-import type { QuickLookRibbonHead, QuickLookRibbonMember } from "../../types";
+import type { QuickLookRibbonHead, QuickLookRibbonMember } from "./quickLookTypes";
 
 /**
  * The metadata lineage ribbon, above a target's own picture (ADR-0087).

@@ -1,5 +1,4 @@
 import { useI18n } from "../../i18n";
-import { parquetPageKindLabel } from "../parquet/ParquetDetailInspector";
 import type { InspectionSessionBinding } from "../../types";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
@@ -14,28 +13,17 @@ export function inspectionNavigationLabels(
     ariaLabel: t("workspace.outlineAria", {
       name: workbenchTabTitle(session.tab, t),
     }),
-    fileOverview: t("workspace.rootFile"),
-    schema: t("nav.schema"),
-    rowGroups: t("nav.rowGroups"),
     revision: t("workspace.rootRevision"),
     query: t("workspace.rootQuery"),
     run: t("workspace.rootRun"),
     runSummary: t("workspace.outlineRunSummary"),
     plans: t("nav.plans"),
     arrow: t("nav.arrow"),
-    rowGroup: (rowGroup) => t("inspector.rowGroup", { rowGroup }),
-    rowGroupRange: (start, end) => t("workspace.outlineRowGroupRange", { start, end }),
-    columnChunk: (column) => t("workspace.outlineColumnChunk", { column }),
-    columnRange: (start, end) => t("workspace.outlineColumnRange", { start, end }),
-    page: (ordinal, kind) => kind
-      ? t("workspace.outlineTypedPage", {
-          ordinal,
-          kind: parquetPageKindLabel(kind, t),
-        })
-      : t("workspace.outlinePage", { ordinal }),
-    pageRange: (start, end) => t("workspace.outlinePageRange", { start, end }),
-    storedPayload: t("pages.byteViewerStoredLayer"),
-    loading: t("workspace.outlineLoading"),
+    loading: t("document.outlineLoading"),
+    loadMore: t("document.outlineMore"),
+    loadMoreAria: (label) => t("document.outlineMoreAria", { label }),
+    listFailed: (label, error) => t("document.outlineFailed", { label, error }),
+    truncated: t("document.outlineTruncated"),
     counted: (label, count) => t("workspace.outlineCounted", { label, count }),
   };
 }

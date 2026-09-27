@@ -53,11 +53,13 @@ Documents or the documents named below.
   plugin into one binary. `spikes/` stays outside the workspace.
 - **Format plugins (ADR-0155, ADR-0151, ADR-0153):** read
   `docs/FORMAT_PLUGIN_COMPOSITION.md` and `docs/FORMAT_PLUGIN_SDK.md` before
-  changing plugin composition, Worker ownership, plugin frontend state, or Run
-  presentation. Exactly two `plugins/formats/<id>/plugin.json` documents
+  changing plugin composition, Worker ownership, Inspection Document
+  presentation, or Run presentation. Every plugin is presented through its
+  Inspection Document. Exactly two `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v3`) exist: `parquet`, the default
-  product with its own frontend module, and `csv`, a development-only document
-  plugin with no frontend module (`build-configs/csv-development.json`).
+  product, whose frontend module adds only its Quick Look block renderer and
+  SQL defaults, and `csv`, a development-only plugin with no frontend module
+  (`build-configs/csv-development.json`).
   Capability subsets and several plugins of one format are unit-tested with
   synthetic declarations, not with extra repository plugins. Nothing else
   enumerates formats; a new format is one declaration, one Rust adapter, one
@@ -91,7 +93,7 @@ inspection, bounded Preview and Introspect, read-only SQL and Parquet
 test-data generation. Parquet is the only product format;
 `build-configs/parquet-development.json` adds the Query hold/fail test
 controls, and `build-configs/csv-development.json` adds the development `csv`
-document plugin.
+plugin.
 Current architecture and evidence have one entry each: `docs/PRODUCT_MAP.md`
 (capabilities and deferred scope), `docs/ARCHITECTURE.md` (module interfaces
 and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke
@@ -158,11 +160,13 @@ module map, containment/revision rules and UI lifetime invariants.
   React adapters render its projection and dispatch its fixed intents; they
   must not recreate placement rules or route Tool moves through the Workspace
   reducer.
-- Use the ADR-0075 Account Grid for the default format's structured evidence:
-  identity, declared coverage, provenance and bounded collection windows. Query
-  and Plan retain their full-bleed presentation. Complete plugins own their
-  declared private File pages; source-only views need not fabricate an Account
-  Grid or unavailable evidence. Keep private DTOs and domain labels local.
+- Inspection Document pages are ADR-0075 Account Grid pages: the one Document
+  renderer draws each block as one card with identity, declared coverage,
+  provenance and bounded collection windows, ordered by the depth of what it
+  states. Query and Plan retain their full-bleed presentation. A plugin adds
+  presentation only through renderers of its own `custom` block kinds; keep
+  their payload types and domain labels in the plugin's frontend module, and
+  fabricate no absent evidence.
 
 ## Standard commands
 

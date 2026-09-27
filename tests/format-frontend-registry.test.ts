@@ -1,4 +1,3 @@
-import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
@@ -9,6 +8,8 @@ import {
   createFormatCapabilities,
   createFormatCapabilitiesFromDirectory,
   createReducedFormatFrontendsForTest,
+  documentFunctionIsRequestable,
+  documentOperationClass,
   formatFileRouteIsRequestable,
   formatFunctionBuildGroup,
   formatFunctionCapability,
@@ -18,9 +19,6 @@ import {
   isKnownFormatFunctionId,
   missingFunctionPrerequisite,
   projectFormatNativeAction,
-  projectParquetPageIntrospect,
-  projectParquetPreview,
-  projectParquetQuickLook,
   targetKindOfFormat,
   validateFormatFrontendRegistry,
   type FormatCapabilities,
@@ -29,10 +27,11 @@ import {
   type FormatFunctionId,
   type FormatId,
 } from "../src/formats/frontend";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { BUILT_TARGET_KINDS, SELECTED_PLUGIN_MANIFESTS } from "../src/buildSelection";
-import type { FileRoute, ParquetFileRoute } from "../src/types";
-import { directoryWire, workerWire } from "./formatCapabilityFixtures";
+import type { FileRoute } from "../src/types";
+import { directoryWire, implementationWire, workerWire } from "./formatCapabilityFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 
 const fullPlugin = BUNDLED_PLUGINS[0]!;
@@ -49,17 +48,30 @@ function errorCode(run: () => unknown): string | null {
   }
 }
 
-function projectParquet(registry: FormatCapabilities, page: ParquetFileRoute) {
-  return registry.projectRoute({ kind: "parquetFile", page });
+/** A File Route of one Parquet document page; the landing page is `overview`. */
+function parquetPage(pageId: string): FileRoute {
+  return pageId === "overview"
+    ? { kind: "parquetFile", page: { page: "overview" } }
+    : { kind: "parquetFile", page: { page: "document", pageId } };
 }
+
+function projectParquet(registry: FormatCapabilities, pageId: string) {
+  return registry.projectRoute(parquetPage(pageId));
+}
+
+/** The shipped plugin's own frontend: its block renderers and SQL defaults. */
+const parquetFrontend = {
+  blockRenderers: parquetFrontendModule.blockRenderers,
+  ...(parquetFrontendModule.query === undefined ? {} : { query: parquetFrontendModule.query }),
+};
 
 /** A second compiled plugin for the same target, distinct only by identity. */
 function secondPlugin(pluginId: string) {
-  return defineTestPlugin({
+  return defineDocumentPlugin({
     ...fullPlugin.declaration,
     pluginId,
     providerId: `prisena.plugin.${pluginId}.v1`,
-  }, fullPlugin.frontend, fullPlugin.contributions);
+  }, parquetFrontend, fullPlugin.contributions.generate?.options);
 }
 
 const READY: FormatFunctionCallability = {
@@ -118,22 +130,22 @@ describe("format frontend registry", () => {
     expect(BUNDLED_FORMAT_FRONTEND_MODULES.map((module) => module.descriptor.pluginId))
       .toEqual(SELECTED_PLUGIN_MANIFESTS.map((manifest) => manifest.id));
     const module = bundledFormatFrontendModule("parquetFile");
-    for (const member of [
-      "renderFile", "projectData", "projectPreview", "readScopedPreview", "projectQuickLook",
-      "projectPageIntrospect", "createScopedSessionIO", "bindActions", "routeLabel", "defaultQuery",
-      "projectSectionRoute", "queryCompletionFields", "projectNavigation", "projectOutline",
-      "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion", "projectBreadcrumbs",
-    ] as const) {
-      expect(module[member]).toBeFunction();
-    }
+    // A plugin contributes only what its blocks cannot say: its custom block
+    // renderers and its SQL defaults. Every page is its Inspection Document.
+    expect(Object.keys(module.blockRenderers)).toEqual(["parquet.quick-look"]);
+    expect(module.blockRenderers["parquet.quick-look"]).toBeFunction();
+    expect(module.query?.defaultQuery).toBeFunction();
+    expect(module.query?.queryCompletionFields).toBeFunction();
     for (const retired of [
-      "readPreview", "projectStreamIntrospect", "projectBlockDetail", "dispatchOperation",
-      "createSessionIO", "projectLegacyData", "projectLegacySectionRoute",
+      "authoringVersion", "renderFile", "projectData", "projectRoute", "projectPreview", "readScopedPreview",
+      "projectQuickLook", "projectPageIntrospect", "createScopedSessionIO", "bindActions", "routeLabel",
+      "defaultQuery", "projectSectionRoute", "queryCompletionFields", "projectNavigation", "projectOutline",
+      "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion", "projectBreadcrumbs",
+      "fileState", "sessionState", "acceptPrivateFileRoute",
     ]) {
       expect(retired in module).toBe(false);
     }
     for (const validated of modules.get("parquetFile") ?? []) {
-      expect(validated.authoringVersion).toBe("prisena-complete-frontend-v1");
       expect(validated.descriptor.pluginId).toBe(PLUGIN_MANIFEST_PARQUET.id);
       expect(validated.descriptor.providerId).toBe(PLUGIN_MANIFEST_PARQUET.providerId);
       expect(validated.descriptor.formatId).toBe(PLUGIN_MANIFEST_PARQUET.formatId);
@@ -194,18 +206,13 @@ describe("format frontend registry", () => {
   test("fails a corrupt module set at build time with the implicated scope", () => {
     expect(errorCode(() => validateFormatFrontendRegistry([parquetFrontendModule, parquetFrontendModule])))
       .toBe("invalidModule");
-    const withoutAuthoringVersion = {
-      ...parquetFrontendModule,
-      authoringVersion: undefined,
-    } as unknown as FormatFrontendModule;
-    expect(errorCode(() => validateFormatFrontendRegistry([withoutAuthoringVersion]))).toBe("invalidModule");
     const withoutIdentity = {
       ...parquetFrontendModule,
       descriptor: { ...parquetFrontendModule.descriptor, pluginId: undefined },
     } as unknown as FormatFrontendModule;
     expect(errorCode(() => validateFormatFrontendRegistry([withoutIdentity]))).toBe("invalidModule");
 
-    // The selected `parquet` manifest owns eleven Functions; its module owns all of them.
+    // The selected `parquet` manifest owns its Functions; its module owns all of them.
     const partial: FormatFrontendModule = {
       ...parquetFrontendModule,
       descriptor: {
@@ -221,61 +228,31 @@ describe("format frontend registry", () => {
     };
     expect(errorCode(() => validateFormatFrontendRegistry([renamed]))).toBe("frontendOwnerMismatch");
 
-    for (const property of ["renderFile", "projectData"] as const) {
-      const invalid = { ...parquetFrontendModule, [property]: "not-a-projector" } as unknown as FormatFrontendModule;
+    // Block renderers are functions, and only of the plugin's own block kinds.
+    for (const blockRenderers of [
+      "not-renderers",
+      { "parquet.quick-look": "not-a-renderer" },
+    ]) {
+      const invalid = { ...parquetFrontendModule, blockRenderers } as unknown as FormatFrontendModule;
       expect(errorCode(() => validateFormatFrontendRegistry([invalid]))).toBe("invalidModule");
     }
+    const foreignBlock: FormatFrontendModule = {
+      ...parquetFrontendModule,
+      blockRenderers: { "csv.quick-look": parquetFrontendModule.blockRenderers["parquet.quick-look"]! },
+    };
+    expect(errorCode(() => validateFormatFrontendRegistry([foreignBlock]))).toBe("invalidModule");
 
-    for (const fileState of [
-      {},
-      { create: () => ({}), readQuickLookUi: () => ({ expanded: [], hoverKey: null, rowFilter: {} }) },
-      { create: () => ({}), readPreview: () => null },
-      { create: () => ({}), transitionPreview: () => ({}) },
-      { create: () => ({}), readPageDetail: () => null },
-      { create: () => ({}), readPageDetail: "not-a-projector", withPageDetail: () => ({}) },
+    // SQL defaults exist exactly when the plugin declares Query, and are functions.
+    for (const query of [
+      { defaultQuery: "SELECT 1", queryCompletionFields: () => [] },
+      { defaultQuery: () => "SELECT 1" },
     ]) {
-      const invalidFileState = { ...parquetFrontendModule, fileState } as unknown as FormatFrontendModule;
-      expect(errorCode(() => validateFormatFrontendRegistry([invalidFileState]))).toBe("invalidModule");
+      const invalid = { ...parquetFrontendModule, query } as unknown as FormatFrontendModule;
+      expect(errorCode(() => validateFormatFrontendRegistry([invalid]))).toBe("invalidModule");
     }
-
-    for (const sessionState of [
-      {},
-      { create: () => ({}), transitionStructure: () => ({ value: {} }) },
-      { create: () => ({}), readPages: () => ({ pages: {}, outlinePages: {} }) },
-      { create: () => ({}), readColumns: () => ({ columnPaths: {}, columnChunks: {} }) },
-      { create: () => ({}), readRowGroups: () => ({ items: [], offset: 0, limit: 0, total: 0 }) },
-      { create: () => ({}), transitionQuickLook: () => ({}) },
-      { create: () => ({}), readQuickLook: () => ({}), discardPending: () => ({}), transitionQuickLook: "not-a-transition" },
-    ]) {
-      const invalidSessionState = { ...parquetFrontendModule, sessionState } as unknown as FormatFrontendModule;
-      expect(errorCode(() => validateFormatFrontendRegistry([invalidSessionState]))).toBe("invalidModule");
-    }
-
-    for (const property of [
-      "acceptPrivateFileRoute",
-      "projectPreview",
-      "readScopedPreview",
-      "projectQuickLook",
-      "projectPageIntrospect",
-      "createScopedSessionIO",
-      "bindActions",
-      "routeLabel",
-      "defaultQuery",
-      "projectSectionRoute",
-      "queryCompletionFields",
-      "projectQuickLookOutlineIds",
-      "projectNavigation",
-      "projectOutline",
-      "outlineAncestorIds",
-      "outlineLoadIsAvailable",
-      "outlineRouteAllowsExpansion",
-      "projectBreadcrumbs",
-    ] as const) {
-      const invalidProjection = {
-        ...parquetFrontendModule,
-        [property]: "not-a-projector",
-      } as unknown as FormatFrontendModule;
-      expect(errorCode(() => validateFormatFrontendRegistry([invalidProjection]))).toBe("invalidModule");
+    const { query: _query, ...withoutQuery } = parquetFrontendModule;
+    if (parquetFrontendModule.descriptor.queryFunctionId !== undefined) {
+      expect(errorCode(() => validateFormatFrontendRegistry([withoutQuery]))).toBe("invalidModule");
     }
 
     const unknown: FormatFrontendModule = {
@@ -331,40 +308,40 @@ describe("format frontend registry", () => {
       .toBeNull();
   });
 
-  test("projects the owning Function of every Parquet File Route through its plugin", () => {
-    expect(projectParquet(complete, { page: "schema" })).toEqual({
-      targetKind: "parquetFile",
-      required: { functionId: "parquet.schema", callability: READY },
-    });
-    expect(projectParquet(complete, { page: "page-stored-payload", rowGroup: 2, column: 3, parquetPage: 4 })
-      .required.functionId).toBe("parquet.page-introspect");
-    const overview: FileRoute = { kind: "parquetFile", page: { page: "overview" } };
-    expect(complete.projectRoute(overview).required.functionId).toBe("parquet.open");
-    expect(formatFileRouteIsRequestable(complete, overview)).toBe(true);
+  test("every File Route of a document is owned by its producer's Open", () => {
+    // A page's own read is named by its descriptor's operation, not by its
+    // route: the route only needs the Session's Open to be requestable.
+    for (const pageId of ["overview", "schema", "row-groups", "page-detail:0:0:1"]) {
+      expect(projectParquet(complete, pageId)).toEqual({
+        targetKind: "parquetFile",
+        required: { functionId: "parquet.open", callability: READY },
+      });
+    }
+    expect(formatFileRouteIsRequestable(complete, parquetPage("schema"))).toBe(true);
     expect(errorCode(() => complete.projectRoute({ kind: "xlsxFile" } as unknown as FileRoute)))
       .toBe("unsupportedTargetKind");
-    expect(errorCode(() => parquetFrontendModule.projectRoute(
-      { kind: "xlsxFile", page: { page: "overview" } } as unknown as FileRoute,
-      complete,
-    ))).toBe("routeTargetMismatch");
   });
 
-  test("keeps a default Parquet File Tab's Run Sections on its own Query page", () => {
-    const session = {
-      overview: { targetKind: "parquetFile" },
-      firstRowGroupOrdinal: 0,
-    } as Parameters<NonNullable<typeof parquetFrontendModule.projectSectionRoute>>[0];
-    const route = { root: "file" as const, file: { kind: "parquetFile" as const, page: { page: "overview" as const } } };
-    for (const section of ["query", "plan", "results", "arrow"] as const) {
-      expect(parquetFrontendModule.projectSectionRoute?.(session, route, section)).toEqual({ root: "query" });
-    }
+  test("states what a document operation costs only from the producer's directory", () => {
+    const withClasses = createFormatCapabilitiesFromDirectory(directoryWire({
+      implementations: [
+        implementationWire({ operationKey: "parquet.schema.v1", functionId: "parquet.schema", class: "retainedProjection" }),
+        implementationWire({ operationKey: "parquet.preview.v1", functionId: "parquet.preview", class: "liveRead" }),
+      ],
+    }));
+    expect(documentOperationClass(withClasses, "parquet.schema")).toBe("retainedProjection");
+    expect(documentOperationClass(withClasses, "parquet.preview")).toBe("liveRead");
+    // No stated class is never guessed: the caller treats it as an explicit read.
+    expect(documentOperationClass(withClasses, "parquet.pages")).toBeNull();
+    expect(documentOperationClass(withClasses, "parquet.telepathy")).toBeNull();
+    // A document names only its producer's own declared, requestable Functions.
+    expect(documentFunctionIsRequestable(withClasses, parquetFrontendModule, "parquet.schema")).toBe(true);
+    expect(documentFunctionIsRequestable(withClasses, parquetFrontendModule, "csv.schema")).toBe(false);
+    const openOnly = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open"] });
+    expect(documentFunctionIsRequestable(openOnly, parquetFrontendModule, "parquet.schema")).toBe(false);
   });
 
-  test("keeps notProvided and notApplicable meanings without inventing Function IDs", () => {
-    expect(projectParquetQuickLook(complete, { page: "page", rowGroup: 0, column: 1, parquetPage: 2 }).kind)
-      .toBe("notApplicable");
-    expect(projectParquetPreview(complete, { page: "overview" })).toMatchObject({ functionId: "parquet.preview" });
-    expect(projectParquetPageIntrospect(complete, { page: "overview" }).kind).toBe("notApplicable");
+  test("keeps notProvided meanings without inventing Function IDs", () => {
     const introspect = projectFormatNativeAction(complete, "parquetFile", "introspect", null);
     expect(introspect).toEqual({ kind: "notProvided", targetKind: "parquetFile", action: "introspect" });
     expect("functionId" in introspect).toBe(false);
@@ -382,7 +359,7 @@ describe("format frontend registry", () => {
       const registry = createReducedFormatFrontendsForTest(selection);
       expect(registry.capability("parquet.open").callability).toMatchObject(expected);
       expect(registry.capability("parquet.schema").callability).toMatchObject({ state: "unavailable", reason: "notDeclared" });
-      expect(projectParquet(registry, { page: "overview" }).required.callability).toBe(registry.capability("parquet.open").callability);
+      expect(projectParquet(registry, "overview").required.callability).toBe(registry.capability("parquet.open").callability);
     }
     const ready = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open", "parquet.query"] });
     expect(ready.projectQuery("parquetFile")).toEqual({
@@ -429,40 +406,11 @@ describe("format frontend registry", () => {
     expect(nobody.capability("parquet.open").callability).toMatchObject({ reason: "notDeclared" });
   });
 
-  test("validates plugin projections against target, declaration and live callability", () => {
-    const moduleWith = (
-      projectRoute: FormatFrontendModule["projectRoute"],
-    ): FormatFrontendModule => ({ ...parquetFrontendModule, projectRoute });
-    const wrongTarget = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-      modules: [moduleWith((route, capabilities) => ({
-        ...parquetFrontendModule.projectRoute(route, capabilities),
-        targetKind: "xlsxFile" as FileRoute["kind"],
-      }))],
-    });
-    expect(errorCode(() => projectParquet(wrongTarget, { page: "overview" }))).toBe("projectionTargetMismatch");
-
-    const stale = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-      modules: [moduleWith(() => ({
-        targetKind: "parquetFile",
-        required: { functionId: "parquet.open", callability: { ...READY } },
-      }))],
-    });
-    expect(errorCode(() => projectParquet(stale, { page: "overview" }))).toBe("projectionCallabilityMismatch");
-
-    const garbage = createReducedFormatFrontendsForTest({
-      modules: [moduleWith(() => null as never)],
-    });
-    expect(errorCode(() => projectParquet(garbage, { page: "overview" }))).toBe("invalidProjection");
-  });
-
   test("freezes projections and rejects malformed test selections", () => {
-    const projection = projectParquet(complete, { page: "overview" });
+    const projection = projectParquet(complete, "overview");
     expect(Object.isFrozen(projection)).toBe(true);
     expect(Object.isFrozen(projection.required)).toBe(true);
     expect(Object.isFrozen(complete.capability("parquet.open"))).toBe(true);
-    expect(Object.isFrozen(projectParquetPreview(complete, { page: "overview" }))).toBe(true);
     expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.open"] })))
       .toBe("unknownFunctionDependency");
     expect(errorCode(() => createReducedFormatFrontendsForTest({ declared: ["parquet.telepathy"] })))
@@ -471,20 +419,21 @@ describe("format frontend registry", () => {
       .toBe("duplicateFunctionOwner");
   });
 
-  test("an Open-only Parquet plugin presents optional routes as unavailable", () => {
-    const openOnly = defineTestPlugin({
+  test("an Open-only Parquet plugin keeps its pages but no optional read", () => {
+    const openOnly = defineDocumentPlugin({
       ...fullPlugin.declaration,
       pluginId: "parquet-open-only",
       providerId: "prisena.plugin.parquet-open-only.v1",
       capabilities: ["open"],
       functionIds: ["parquet.recognize", "parquet.open"],
-    }, fullPlugin.frontend, { open: fullPlugin.contributions.open });
-    const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [openOnly.frontend]);
-    const schema = projectParquet(capabilities, { page: "schema" });
-    expect(schema.required).toMatchObject({
-      functionId: "parquet.schema",
-      callability: { state: "unavailable", reason: "notDeclared", code: "pluginCapabilityNotProvided" },
     });
-    expect(formatFileRouteIsRequestable(capabilities, { kind: "parquetFile", page: { page: "schema" } })).toBe(false);
+    expect(openOnly.frontend.query).toBeUndefined();
+    expect(openOnly.frontend.blockRenderers).toEqual({});
+    const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [openOnly.frontend]);
+    expect(capabilities.capability("parquet.schema").callability).toMatchObject({
+      state: "unavailable", reason: "notDeclared", code: "pluginCapabilityNotProvided",
+    });
+    expect(documentFunctionIsRequestable(capabilities, openOnly.frontend, "parquet.schema")).toBe(false);
+    expect(capabilities.projectQuery("parquetFile")).toEqual({ kind: "notProvided", targetKind: "parquetFile", action: "query" });
   });
 });

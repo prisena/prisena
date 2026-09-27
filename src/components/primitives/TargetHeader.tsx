@@ -4,7 +4,7 @@ import { Tag } from "./Tag";
 import { WorkbenchIcon } from "./WorkbenchIcon";
 import { useRevisionLink } from "./AccountGridPage";
 import { targetKindIcon } from "./targetKindIcon";
-import type { FileOverview } from "../../types";
+import type { DocumentOverview } from "../../types";
 
 /**
  * The identity band every structure route opens with, whatever the format is.
@@ -22,7 +22,7 @@ import type { FileOverview } from "../../types";
 export function TargetHeader({
   overview,
 }: {
-  overview: FileOverview;
+  overview: DocumentOverview;
 }) {
   const { t } = useI18n();
   const remoteAccess = overview.sourceAccess?.kind === "remote"

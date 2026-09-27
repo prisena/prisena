@@ -3,18 +3,16 @@ import {
   isRequestableCallability,
   type FormatCapabilities,
 } from "../../formats/frontend";
+import { landingPageId } from "../../formats/frontend/documentModel";
 import type {
+  DocumentPageDescriptor,
   InspectionRoute,
   InspectionSessionBinding,
-  TargetKind,
-  ParquetPage
 } from "../../types";
+import { documentFileRoute, overviewFileRoute } from "../../workbench/inspectionRoute";
 
 export interface InspectionNavigationLabels {
   ariaLabel: string;
-  fileOverview: string;
-  schema: string;
-  rowGroups: string;
   /** What the Session is bound to, and how that binding was computed. */
   revision: string;
   query: string;
@@ -22,14 +20,13 @@ export interface InspectionNavigationLabels {
   runSummary: string;
   plans: string;
   arrow: string;
-  rowGroup(ordinal: number): string;
-  rowGroupRange(start: number, end: number): string;
-  columnChunk(ordinal: number): string;
-  columnRange(start: number, end: number): string;
-  page(ordinal: number, kind?: ParquetPage["kind"]): string;
-  pageRange(start: number, end: number): string;
-  storedPayload: string;
+  /** An Outline node whose children are being listed. */
   loading: string;
+  loadMore: string;
+  loadMoreAria(label: string): string;
+  listFailed(label: string, error: string): string;
+  /** The Session's Outline listing bound stopped a node's listing. */
+  truncated: string;
   /** A node label with the member count its producer stated. */
   counted(label: string, count: number): string;
 }
@@ -63,7 +60,7 @@ export function flattenInspectionNavigation(
   return result;
 }
 
-/** Quick Access destinations: every navigable node the Session projects. */
+/** Quick Access destinations: every page the Session can open now, and its roots. */
 export function projectQuickInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
@@ -76,6 +73,16 @@ export function projectQuickInspectionNavigation(
   ));
 }
 
+/** A deferred page is named by its trail, so two `Page #0` of two chunks stay apart. */
+function descriptorLabel(descriptor: DocumentPageDescriptor): string {
+  return descriptor.breadcrumbs.length > 1 ? descriptor.breadcrumbs.join(" › ") : descriptor.title;
+}
+
+/**
+ * The routes a Tab can take without a read: its document's landing page and
+ * listed pages, the deferred pages the Session already opened, the Revision
+ * and Query. A Run Tab offers the pages its own evidence supports.
+ */
 export function projectInspectionNavigation(
   session: InspectionSessionBinding,
   labels: InspectionNavigationLabels,
@@ -87,85 +94,45 @@ export function projectInspectionNavigation(
     const children = (session.runPages ?? ["summary"]).flatMap((page) => (
       page === "results" ? [] : [leaf(`run:${page}`, pageLabels[page], { root: "run", page })]
     ));
-    return [{
-      id: "run",
-      label: labels.run,
-      route: null,
-      children,
-    }];
+    return [{ id: "run", label: labels.run, route: null, children }];
   }
-
-  const producer = session.producer ?? session.data.overview?.worker;
+  const view = session.document;
+  const overview = view.overview;
+  const kind = overview.targetKind;
+  const landing = landingPageId(overview);
+  const lost = session.tab.presentation.state === "lost";
+  const producer = session.producer ?? overview.worker ?? null;
   const scoped = producer ? formatCapabilities.forProvider(producer) : formatCapabilities;
-  const formatModule = scoped.frontendModule(session.data.targetKind);
-  const moduleNavigation = formatModule.projectNavigation?.(session, labels);
-  if (!moduleNavigation) {
-    throw new Error(`Selected ${session.data.targetKind} frontend has no navigation projection`);
-  }
-  const file = moduleNavigation;
-  const navigation = [
-    file,
+  const fileAvailable = !lost
+    && isRequestableCallability(scoped.projectRoute(overviewFileRoute(kind)).required.callability);
+  const pages: InspectionNavigationNode[] = fileAvailable
+    ? [
+        ...overview.document.pages.slice(1).map((page) => leaf(
+          `page:${page.id}`, page.title, { root: "file", file: documentFileRoute(kind, page.id, landing) },
+        )),
+        ...Object.values(view.descriptors).map((descriptor) => leaf(
+          `page:${descriptor.id}`,
+          descriptorLabel(descriptor),
+          { root: "file", file: documentFileRoute(kind, descriptor.id, landing) },
+        )),
+      ]
+    : [];
+  const query = BUILD_QUERY && !lost && (() => {
+    const action = scoped.projectQuery(kind);
+    return action.kind === "function" && isRequestableCallability(action.callability);
+  })();
+  return [
+    {
+      id: "file",
+      label: overview.document.title,
+      route: fileAvailable ? { root: "file", file: overviewFileRoute(kind) } : null,
+      children: pages,
+    },
     // Beside the file rather than under it: the Revision is a fact about the
     // Session's binding, not a level of the target's structure (ADR-0109).
     leaf("revision", labels.revision, { root: "revision" }),
-    ...(BUILD_QUERY ? [leaf("query", labels.query, { root: "query" })] : []),
+    ...(query ? [leaf("query", labels.query, { root: "query" })] : []),
   ];
-  return filterManagedFormatNavigation(
-    navigation,
-    session.data.targetKind,
-    scoped,
-    session.tab.presentation.state === "lost",
-  );
-}
-
-/**
- * Apply the frozen application capability snapshot after each format has
- * projected its own hierarchy. A missing parent route may still carry
- * independently available descendants, so it becomes a presentation-only
- * container instead of deleting the subtree.
- */
-function filterManagedFormatNavigation(
-  nodes: readonly InspectionNavigationNode[],
-  targetKind: TargetKind,
-  formatCapabilities: FormatCapabilities,
-  lost: boolean,
-): InspectionNavigationNode[] {
-  return nodes.flatMap((node): InspectionNavigationNode[] => {
-    const children = filterManagedFormatNavigation(
-      node.children,
-      targetKind,
-      formatCapabilities,
-      lost,
-    );
-    if (node.route === null) {
-      // Keep an original display-only leaf: bounded loading markers
-      // intentionally have no Route or children. A grouping node whose
-      // selected descendants were all removed may go.
-      return node.children.length > 0 && children.length === 0
-        ? []
-        : [{ ...node, children }];
-    }
-    if (node.route.root === "revision" || node.route.root === "run") {
-      return [{ ...node, children }];
-    }
-    // A lost Session keeps only its Run Tabs navigable (ADR-0145).
-    const available = lost
-      ? false
-      : node.route.root === "query"
-      ? (() => {
-          const action = formatCapabilities.projectQuery(targetKind);
-          return action.kind === "function" && isRequestableCallability(action.callability);
-        })()
-      : isRequestableCallability(
-          formatCapabilities.projectRoute(node.route.file).required.callability,
-        );
-    if (available) {
-      return [{ ...node, children }];
-    }
-    return children.length === 0
-      ? []
-      : [{ ...node, route: null, children }];
-  });
 }
 
 function leaf(

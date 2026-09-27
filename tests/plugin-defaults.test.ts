@@ -1,4 +1,4 @@
-import { defineTestPlugin } from "./completePluginTestAdapter";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilityStore } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
@@ -8,9 +8,9 @@ import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFa
 
 const full = BUNDLED_PLUGINS[0]!;
 // An Open-only second plugin under a synthetic identity no manifest declares.
-const openOnly = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
+const openOnly = defineDocumentPlugin({ ...full.declaration, pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
   capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-}, full.frontend, { open: full.contributions.open });
+});
 const plugins = [full, openOnly];
 const bindings = Object.fromEntries(plugins.map((plugin, index) => [plugin.declaration.providerId, {
   workerGroupId: plugin.declaration.providerId, entryReference: `plugin-entry-${index}`, epochReference: `plugin-entry-${index}:1`,

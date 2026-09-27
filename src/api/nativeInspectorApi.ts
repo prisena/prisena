@@ -13,15 +13,10 @@ import {
   type FormatId,
 } from "../formats/frontend/catalog";
 import type { QualifiedFunctionImplementation } from "../formats/frontend/directory";
-import {
-  DEFAULT_INSPECTION_PREVIEW_LIMIT,
-  MAX_INSPECTION_PREVIEW_LIMIT,
-} from "../shared/previewPolicy";
 import type {
-  ColumnChunk,
   DocumentOperationRef,
+  DocumentOverview,
   DocumentRowsWindow,
-  FileOverview,
   GeneratedOutput,
   GenerationDirectory,
   GenerationFailure,
@@ -30,17 +25,12 @@ import type {
   GenerationRequest,
   GenerationSnapshot,
   GenerationTable,
-  InspectionDataPreview,
   OpenAttemptPhase,
   OpenAttemptSnapshot,
-  ParquetPageDetail,
-  ParquetPagePage,
-  ParquetPreviewScope,
   QueryRun,
-  QuickLookAccount,
-  QuickLookRequest,
-  RowGroup,
+  RemoteGuardStrength,
   RunTargetBinding,
+  SourceAccess,
   TargetKind,
   WorkerPresentationBinding,
   WorkspaceActivation,
@@ -50,11 +40,8 @@ import type {
   WorkspaceRoot,
   WorkspaceRootRemoteFacts,
 } from "../types";
-import type { MountedRootOpenResult, OpenRootDisposition, Page, PickResult, WorkspaceRootPickResult } from "./types";
+import type { MountedRootOpenResult, OpenRootDisposition, PickResult, WorkspaceRootPickResult } from "./types";
 import {
-  DEFAULT_PARQUET_PAGE_LIMIT,
-  MAX_PARQUET_PAGE_LIMIT,
-  effectiveRequestLimit,
   normalizeWorkerPresentationBinding,
   normalizeWorkspaceEntryPage,
   normalizeWorkspaceEntryRecognitionBatch,
@@ -63,7 +50,6 @@ import {
   requiredNonNegativeInteger,
   requiredText,
   text,
-  validateParquetPreviewScope,
 } from "./decode";
 import {
   FormatJobFailure,
@@ -98,9 +84,8 @@ import { flushNativePluginPerformance } from "./pluginPerformanceNative";
 import { decodeGenerationDirectory, requireGenerationSnapshot, validateGenerationRequest } from "./generatorDecode";
 import type { GeneratorApi } from "./generatorApi";
 import { runTargetBindingForOverview } from "./runTargetBinding";
-import { decodeDocumentRowsPayload, decodePreviewPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
-import { DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
-import { isParquetMetadataDecoders, type OpenResultDecoder } from "../formats/frontend/pluginCapabilities";
+import { decodeDocumentRowsPayload, decodeQueryRunPayload, queryRunFromPayload } from "./tabularPayload";
+import { DOCUMENT_BOUNDS, decodeOpenDocument } from "../formats/frontend/documentModel";
 
 /**
  * The native data layer: every format-owned read, Open, Query and Generation
@@ -149,7 +134,7 @@ type SourceOrigin =
 interface SessionRecord {
   handle: string;
   formatId: FormatId;
-  overview: FileOverview;
+  overview: DocumentOverview;
   worker: WorkerPresentationBinding;
   sourceReference: string;
   origin: SourceOrigin;
@@ -256,7 +241,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
   const openings = new Map<string, OpeningRecord>();
   const queries = new Map<string, QueryRecord>();
   let querySequence = 0;
-  let previewPerformanceSequence = 0;
+  let rowsPerformanceSequence = 0;
   const sessions = new Map<string, SessionRecord>();
   const workspaces = new Map<string, WorkspaceCache>();
   const pickedDirectories = new Map<string, GenerationDirectory>();
@@ -331,77 +316,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     return found;
   }
 
-  /** One retained or live reading of a Session, routed by the Function's class. */
-  async function read<T>(
-    owner: SessionRecord,
-    name: string,
-    payload: unknown,
-    decode: (value: unknown) => T,
-    performanceContext?: PluginPerformanceContext,
-  ): Promise<T> {
-    const functionId = requiredFunction(owner.formatId, name);
-    try {
-      const impl = implementation(functionId, owner.worker);
-      if (impl.class === "retainedProjection") {
-        return decode(await projectRetainedFormatEvidence(impl.operationKey, owner.handle, payload, transport));
-      }
-      if (impl.class !== "liveRead") {
-        throw new Error(`${functionId} is not a Session read`);
-      }
-      const outcome = await runFormatJob(
-        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle }, payload, transport),
-        { transport, wait, performance: performanceContext },
-      );
-      return (await claimFormatJobResult(outcome.jobId, (value) => decode(value), transport, performanceContext)).value;
-    } finally {
-      if (performanceContext) void flushNativePluginPerformance(transport);
-    }
-  }
-
-  /**
-   * One live read whose result is a binary tabular frame (a Preview window),
-   * fetched as raw bytes and decoded by the shared tabular decoder.
-   */
-  async function readTabular<T>(
-    owner: SessionRecord,
-    name: string,
-    payload: unknown,
-    decode: (bytes: Uint8Array) => T,
-    performanceContext?: PluginPerformanceContext,
-    /** Checked after the Function is known callable and before any Job starts. */
-    admit?: () => void,
-  ): Promise<T> {
-    const functionId = requiredFunction(owner.formatId, name);
-    try {
-      const impl = implementation(functionId, owner.worker);
-      if (impl.class !== "liveRead") throw new Error(`${functionId} is not a live Session read`);
-      admit?.();
-      const outcome = await runFormatJob(
-        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle }, payload, transport),
-        { transport, wait, performance: performanceContext },
-      );
-      return (await claimFormatJobBinaryResult(outcome.jobId, (bytes) => decode(bytes), transport, performanceContext)).value;
-    } finally {
-      if (performanceContext) void flushNativePluginPerformance(transport);
-    }
-  }
-
   /** The Session producer's own compiled module; its contributions decode its reads. */
   function producerModule(owner: SessionRecord) {
     return dependencies.capabilities().forProvider(owner.worker).frontendModule(owner.overview.targetKind);
-  }
-
-  /**
-   * The producing plugin's Parquet-structure metadata decoders; a plugin
-   * without metadata Preview, or one presenting an Inspection Document,
-   * decodes none of these reads.
-   */
-  function metadataDecoders(sessionId: string) {
-    const contribution = producerModule(session(sessionId)).pluginContributions.metadataPreview;
-    if (!contribution || !isParquetMetadataDecoders(contribution.decode)) {
-      throw new Error("This plugin does not provide Parquet metadata Preview");
-    }
-    return contribution.decode;
   }
 
   /**
@@ -478,7 +395,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     formatId: FormatId,
     origin: SourceOrigin = { kind: "local" },
     openedFrom: { rootId: string; entryId: string } | null = null,
-  ): Promise<FileOverview> {
+  ): Promise<DocumentOverview> {
     let performanceContext: PluginPerformanceContext | undefined;
     try {
       const impl = opening.implementation ?? await selectOpenImplementation(opening, formatId);
@@ -486,8 +403,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         "open", impl.workerGroupId, opening.openRequestId,
       );
       const targetKind = requiredTargetKind(formatId);
-      const open = dependencies.capabilities().forProvider(impl)
-        .frontendModule(targetKind).pluginContributions.open;
+      // The producer's module must be compiled here; its document decodes generically.
+      dependencies.capabilities().forProvider(impl).frontendModule(targetKind);
       if (impl.class !== "open") throw new Error(`${formatId}.open is not an Open operation`);
       if (opening.cancelRequested) {
         throw new FormatJobFailure("", "canceled", null);
@@ -523,7 +440,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       );
       const claimed = await claimFormatJobResult(
         outcome.jobId,
-        (payload) => decodeOpenResult(formatId, targetKind, payload, origin, open.decode, open.resultSchemaVersion),
+        (payload) => decodeOpenResult(targetKind, payload, origin),
         transport,
         performanceContext,
       );
@@ -536,11 +453,11 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       if (worker.workerGroupId !== impl.workerGroupId || worker.entryReference !== impl.entryReference) {
         throw new Error("The Open attached a different provider than the accepted selection");
       }
-      const overview: FileOverview = {
+      const overview: DocumentOverview = Object.freeze({
         ...claimed.value,
         sessionId: attachment.sessionHandle,
         worker,
-      };
+      });
       sessions.set(attachment.sessionHandle, {
         handle: attachment.sessionHandle,
         formatId,
@@ -1035,7 +952,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return { canceled: false, file: await openTracked(opening, formatId) };
     },
 
-    async openLatestRevision(sessionId: string, openRequestId: string): Promise<FileOverview> {
+    async openLatestRevision(sessionId: string, openRequestId: string): Promise<DocumentOverview> {
       const owner = session(sessionId);
       const opening = trackOpening(openRequestId, owner.overview.sourceName);
       try {
@@ -1083,61 +1000,31 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       return sessions.has(sessionId);
     },
 
-    // ----- Parquet -----------------------------------------------------------
-
-    async getRowGroups(sessionId: string, offset: number, limit: number): Promise<Page<RowGroup>> {
-      return read(session(sessionId), "row-groups", { offset, limit },
-        (value) => metadataDecoders(sessionId).rowGroups(value, offset, limit));
-    },
-
-    async getColumnChunks(sessionId: string, rowGroup: number, offset: number, limit: number): Promise<Page<ColumnChunk>> {
-      return read(session(sessionId), "column-chunks", { rowGroup, offset, limit },
-        (value) => metadataDecoders(sessionId).columnChunks(value, rowGroup, offset, limit));
-    },
-
-    async getParquetPages(sessionId: string, rowGroup: number, column: number, offset: number, limit: number): Promise<ParquetPagePage> {
-      requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
-      requiredNonNegativeInteger(column, "requested Page column");
-      requiredNonNegativeInteger(offset, "requested Page window offset");
-      const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_PARQUET_PAGE_LIMIT, MAX_PARQUET_PAGE_LIMIT, "requested Page window limit");
-      return read(session(sessionId), "pages", { rowGroup, column, offset, limit: effectiveLimit },
-        (value) => metadataDecoders(sessionId).pages(value, rowGroup, column, offset, effectiveLimit));
-    },
-
-    async getParquetPageDetail(sessionId: string, rowGroup: number, column: number, page: number): Promise<ParquetPageDetail> {
-      requiredNonNegativeInteger(rowGroup, "requested Page Detail rowGroup");
-      requiredNonNegativeInteger(column, "requested Page Detail column");
-      requiredNonNegativeInteger(page, "requested Page Detail page");
-      return read(session(sessionId), "page-introspect", { rowGroup, column, page },
-        (value) => metadataDecoders(sessionId).pageDetail(value, rowGroup, column, page));
-    },
-
-    async previewParquetData(sessionId: string, scope: ParquetPreviewScope, offset: number, limit: number,
-      diagnosticAttemptId?: string): Promise<InspectionDataPreview> {
-      validateParquetPreviewScope(scope);
-      requiredNonNegativeInteger(offset, "requested preview offset");
-      const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "requested preview limit");
-      const owner = session(sessionId);
-      const performanceContext = enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
-        safePluginPerformanceId(diagnosticAttemptId)
-          ?? `preview-read-${++previewPerformanceSequence}`,
-        owner.worker.epochReference);
-      return readTabular(owner, "preview", { scope, offset, limit: effectiveLimit },
-        (bytes) => decodePreviewPayload(bytes, { scope, offset, limit: effectiveLimit }),
-        performanceContext, () => {
-          if (!producerModule(owner).pluginContributions.dataPreview) {
-            throw new Error("This plugin does not provide data Preview");
-          }
-        });
-    },
-
     // ----- Inspection Document -----------------------------------------------
 
-    /** One deferred page (or table continuation) a Session's document names, as private JSON. */
-    async projectDocumentPage(sessionId: string, operation: DocumentOperationRef): Promise<unknown> {
+    /**
+     * One operation a Session's document names, as private JSON: a retained
+     * projection (a page, a table window, an outline listing or a custom
+     * block's account), or, for a page the reader opened explicitly, a live
+     * read. Its class is the directory's, never the caller's guess.
+     */
+    async readDocumentOperation(
+      sessionId: string,
+      operation: DocumentOperationRef,
+      admits: "retainedProjection" | "page",
+    ): Promise<unknown> {
       const owner = session(sessionId);
-      const impl = documentImplementation(owner, operation, ["retainedProjection"]);
-      return projectRetainedFormatEvidence(impl.operationKey, owner.handle, operation.request, transport);
+      const impl = documentImplementation(owner, operation,
+        admits === "page" ? ["retainedProjection", "liveRead"] : ["retainedProjection"]);
+      if (impl.class === "retainedProjection") {
+        return projectRetainedFormatEvidence(impl.operationKey, owner.handle, operation.request, transport);
+      }
+      const outcome = await runFormatJob(
+        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
+          operation.request, transport),
+        { transport, wait },
+      );
+      return (await claimFormatJobResult(outcome.jobId, (value) => value, transport)).value;
     },
 
     /** One window of a document `rows` block, read by its live Function and decoded. */
@@ -1153,23 +1040,21 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       }
       const owner = session(sessionId);
       const impl = documentImplementation(owner, operation, ["liveRead"]);
-      const outcome = await runFormatJob(
-        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
-          { request: operation.request, offset, limit }, transport),
-        { transport, wait },
-      );
-      return (await claimFormatJobBinaryResult(outcome.jobId,
-        (bytes) => decodeDocumentRowsPayload(bytes, { offset, limit }), transport)).value;
-    },
-
-    // ----- Quick Look --------------------------------------------------------
-
-    async getQuickLookAccount(sessionId: string, request: QuickLookRequest): Promise<QuickLookAccount> {
-      const owner = session(sessionId);
-      const decoders = producerModule(owner).pluginContributions.metadataPreview?.decode;
-      const decode = decoders && isParquetMetadataDecoders(decoders) ? decoders.quickLook : undefined;
-      if (!decode) throw new Error("This plugin does not provide Quick Look");
-      return read(owner, "quick-look", { subject: request.subject, detail: request.detail }, decode);
+      // A rows read is the Session's data read: its stages are recorded,
+      // data-free, under the same operation the performance gates name.
+      const performanceContext = enabledPluginPerformanceContext("dataPreview", owner.worker.workerGroupId,
+        `preview-read-${++rowsPerformanceSequence}`, owner.worker.epochReference);
+      try {
+        const outcome = await runFormatJob(
+          () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
+            { request: operation.request, offset, limit }, transport),
+          { transport, wait, performance: performanceContext },
+        );
+        return (await claimFormatJobBinaryResult(outcome.jobId,
+          (bytes) => decodeDocumentRowsPayload(bytes, { offset, limit }), transport, performanceContext)).value;
+      } finally {
+        if (performanceContext) void flushNativePluginPerformance(transport);
+      }
     },
 
     // ----- Query -------------------------------------------------------------
@@ -1303,35 +1188,27 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
 export type NativeInspectorApi = ReturnType<typeof createNativeInspectorApi>;
 
 /**
- * The Worker's Open result, decoded through the same Overview decoder the
+ * The Worker's Open result, decoded through the same document decoder the
  * Browser Mock is held to. The Session Handle is not known until the receipt
  * attaches, so the identity is validated with a placeholder and replaced by
  * the caller.
  */
 function decodeOpenResult(
-  formatId: FormatId,
   targetKind: TargetKind,
   payload: unknown,
   origin: SourceOrigin,
-  decodeOverview: OpenResultDecoder,
-  resultSchemaVersion: string,
-): FileOverview {
+): DocumentOverview {
   const result = record(payload);
-  if (result.schemaVersion !== resultSchemaVersion) {
-    throw new Error(`${formatId} Open returned an unsupported result`);
-  }
   const published = record(result.overview);
-  const overview = decodeOverview({
-    ...published,
+  return decodeOpenDocument({
+    ...result,
+    overview: { ...published, sessionId: "session-handle-pending" },
+  }, {
     targetKind,
-    sessionId: "session-handle-pending",
     sourceAccess: origin.kind === "local"
       ? { kind: "local" }
       : remoteSourceAccess(origin.facts, typeof published.sourceRevision === "string" ? published.sourceRevision : ""),
-    worker: undefined,
-  }, result);
-  if (overview === null) throw new Error(`${formatId} Open returned no Overview`);
-  return overview;
+  });
 }
 
 /**
@@ -1341,10 +1218,10 @@ function decodeOpenResult(
  * `version-<digest>`; any other revision contributes the first twelve hex
  * characters it carries. The fingerprint is a correlation label, not evidence.
  */
-function remoteSourceAccess(facts: WorkspaceRootRemoteFacts, sourceRevision: string) {
+function remoteSourceAccess(facts: WorkspaceRootRemoteFacts, sourceRevision: string): SourceAccess {
   const object = /^(etag|version)-([0-9a-f]{12})[0-9a-f]*$/.exec(sourceRevision);
   const embedded = /[0-9a-f]{12}/.exec(sourceRevision);
-  const guardStrength = object?.[1] === "version" ? "versionQualified" : "etagConditioned";
+  const guardStrength: RemoteGuardStrength = object?.[1] === "version" ? "versionQualified" : "etagConditioned";
   const digest = object?.[2] ?? embedded?.[0] ?? fnvFingerprint(sourceRevision);
   return {
     kind: "remote",
