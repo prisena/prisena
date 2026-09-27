@@ -27,7 +27,7 @@ serde_json = "1"
 zeroize = "1.9"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tokio = { version = "1", features = ["rt", "sync"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 
 # Everything below is reached only from `#[cfg(target_os = "macos")]` code:
 # the AppKit/WebKit chrome and credential sheets, the vault-backed

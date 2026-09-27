@@ -28,13 +28,13 @@ source repository.
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and
 per-plugin packages with one format-generic plugin path, a single Worker
 binary and build-identity admission. `docs/SIMPLIFICATION_PLAN.md` is the
-execution plan and status ledger: P0–P5a (archive branch, V1-format removal,
+execution plan and status ledger: P0–P6 (archive branch, V1-format removal,
 build-identity Hello, generalized `plugin.json`, shared Query with Arrow IPC,
-the Inspection Document and the CSV plugin) are merged; P5b (Parquet's own
-pages onto Documents) is in progress; P6–P8 (generated TypeScript types, Tauri
-Channel transport, governance consolidation) are pending. Each stage lands as
-its own pull request. Read the plan before touching plugin composition, Query,
-Documents or the documents named below.
+the Inspection Document and the CSV plugin, Parquet's own pages as Documents,
+generated TypeScript types) are merged; P7 (Job events on Tauri Channels and
+framed raw responses) is the current stage; P8 (governance consolidation) is
+pending. Each stage lands as its own pull request. Read the plan before
+touching plugin composition, Query, Documents or the documents named below.
 
 ## Repository scope
 
@@ -141,12 +141,18 @@ module map, containment/revision rules and UI lifetime invariants.
 
 - Keep TypeScript strict and avoid `any`.
 - Every type that crosses the WebView boundary (command requests and replies,
-  event payloads, Worker private payloads) is defined in Rust and generated
-  into `src/generated/wire/`; never hand-write its TypeScript mirror or a
+  Job Channel messages, framed-response envelopes, event payloads, Worker
+  private payloads) is defined in Rust and generated into
+  `src/generated/wire/`; never hand-write its TypeScript mirror or a
   normalizer. Decode a reply with its generated validator (`src/api/wire.ts`)
   and add only the checks a schema cannot state (UTF-8 byte bounds,
   cross-references, cross-field coherence, request echoes) at the call site.
   A new field or bound is a Rust change followed by `bun run wire:write`.
+- Worker Jobs go through `src/api/formatOperation.ts`: a dispatch carries a
+  Tauri Channel and resolves on the Host's terminal Job event
+  (`runFormatJob`), and a result or retained projection arrives as one framed
+  raw response. Never add a polling loop or a second payload fetch, and never
+  carry a payload as JSON text inside JSON (ADR-0155 decision 7).
 - Keep frontend-only state types in `src/types.ts`, which re-exports the wire
   types; keep plugin-private state in the producing plugin module.
 - Keep `src/mockData.ts` structurally compatible with decoded native data. The

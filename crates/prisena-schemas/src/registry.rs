@@ -2,11 +2,11 @@
 //! root needs no entry of its own; its schema is part of each root's file.
 //!
 //! Outputs are what the frontend receives and validates: command responses,
-//! event payloads, the Worker's private payloads and the index of the Browser
-//! Mock's recordings of those payloads. Inputs are what the
-//! frontend constructs: command requests and the Worker's private requests.
-//! Commands with scalar parameters and the commands P7 retires keep their
-//! parameters in the Tauri package.
+//! the envelopes of framed raw responses, Channel messages, event payloads,
+//! the Worker's private payloads and the index of the Browser Mock's
+//! recordings of those payloads. Inputs are what the frontend constructs:
+//! command requests and the Worker's private requests. Commands with scalar
+//! parameters keep their parameters in the Tauri package.
 
 use prisena_core::application_preferences::ApplicationSettingsView;
 use prisena_core::connection_registry::ConnectionMutationOutcome;
@@ -16,15 +16,15 @@ use prisena_core::host_api::{
     ConnectionRevocationResponse, CredentialVaultAction, CredentialVaultChanged,
     CredentialVaultOutcome, CredentialVaultProjection, EditorWindowScreenPoint,
     EditorWindowTabOffset, EngineOptionView, FormatDispatchRequest, FormatDispatchResponse,
-    FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
-    FormatJobResultRequest, FormatJobSnapshot, FormatQueryRequest, FormatSubmissionRequest,
+    FormatGenerationRequest, FormatJobEvent, FormatJobIdRequest, FormatJobReceipt,
+    FormatJobResultEnvelope, FormatJobResultRequest, FormatQueryRequest, FormatSubmissionRequest,
     LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPluginDefaultView,
     MountedRootCheckResponse, NativeMenuEventTarget, NewPluginOperationKind,
     NewPluginOperationSelection, OpenRootDisposition, PickGenerationDirectoryResponse,
     PickWorkspaceRootResponse, PluginPerformanceSnapshot, PortableSettingsExportResponse,
     PreferenceMutationRequest, PublishedGenerationDirectoryRequest,
     PublishedGenerationOutputRequest, RegistryReplacementResponse, RemoteCommandError,
-    RetainedProjectionRequest, RetainedProjectionResponse, RetryFormatCapabilityEntryRequest,
+    RetainedProjectionEnvelope, RetainedProjectionRequest, RetryFormatCapabilityEntryRequest,
     SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
     WorkspaceWindowEvent, WorkspaceWindowGeometry,
 };
@@ -59,7 +59,7 @@ pub fn roots() -> Vec<Root> {
         Root::output::<QuickLookSeedV1>(),
         Root::output::<QuickLookAccount>(),
         Root::input::<QuickLookRequest>(),
-        // Worker Jobs and retained projections.
+        // Worker Jobs, their Channel events and framed results, and retained projections.
         Root::input::<FormatDispatchRequest>(),
         Root::input::<FormatQueryRequest>(),
         Root::input::<FormatGenerationRequest>(),
@@ -68,10 +68,10 @@ pub fn roots() -> Vec<Root> {
         Root::input::<FormatJobResultRequest>(),
         Root::input::<RetainedProjectionRequest>(),
         Root::output::<FormatDispatchResponse>(),
-        Root::output::<FormatJobSnapshot>(),
+        Root::output::<FormatJobEvent>(),
         Root::output::<FormatJobResultEnvelope>(),
         Root::output::<FormatJobReceipt>(),
-        Root::output::<RetainedProjectionResponse>(),
+        Root::output::<RetainedProjectionEnvelope>(),
         // The Format Capability Directory.
         Root::output::<FormatCapabilityDirectoryV1>(),
         Root::output::<CapabilityDirectoryInvalidationV1>(),

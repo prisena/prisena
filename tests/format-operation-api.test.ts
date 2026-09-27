@@ -1,22 +1,30 @@
 import { describe, expect, test } from "bun:test";
 import {
   FormatJobFailure,
+  MAX_FRAME_ENVELOPE_BYTES,
   acknowledgeFormatJobResult,
+  cancelFormatJob,
   claimFormatJobResult,
   closeFormatSession,
   dispatchFormatOperation,
   dispatchFormatQuery,
+  fetchFormatJobBinaryResult,
   fetchFormatJobResult,
   formatHostErrorMessage,
   projectRetainedFormatEvidence,
   runFormatJob,
+  splitFramedResponse,
+  type FormatJobChannel,
+  type FormatJobReading,
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { queryRunEnvelope } from "./nativeHostFake";
+import { framedProjection, framedResponse, queryRunEnvelope } from "./nativeHostFake";
+
+type Call = { command: string; args: Record<string, unknown> | undefined };
 
 function scripted(answers: Record<string, unknown[] | ((args: Record<string, unknown> | undefined) => unknown)>) {
-  const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+  const calls: Call[] = [];
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
     const answer = answers[command];
@@ -28,28 +36,54 @@ function scripted(answers: Record<string, unknown[] | ((args: Record<string, unk
   return { calls, transport };
 }
 
-const running = { state: "running", resultDisposition: "unavailable", generationOutputDisposition: "unavailable", resultAvailable: false, phase: "capture", completed: "0" };
-const succeeded = { jobId: "job-1", state: "succeeded", resultDisposition: "available", generationOutputDisposition: "unavailable", resultAvailable: true };
+/** A dispatch Channel a test drives: it records the handler the client installs. */
+function testChannel() {
+  const channel: FormatJobChannel = { onmessage() {} };
+  return { channel, factory: () => channel };
+}
+
+/** Push events on later turns, as a Tauri Channel delivers the Host's messages. */
+function pushLater(args: Record<string, unknown> | undefined, events: unknown[]): void {
+  const channel = args?.onEvent as FormatJobChannel;
+  void (async () => {
+    for (const event of events) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      channel.onmessage(event);
+    }
+  })();
+}
+
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+function jobResult(payload: Uint8Array, fields: Record<string, unknown> = {}, kind = "json") {
+  return framedResponse({
+    workerJobId: "worker-job-1", payloadKind: kind, payloadBytes: payload.byteLength, publishesSession: true, ...fields,
+  }, payload);
+}
 
 describe("Worker Job protocol primitives", () => {
-  test("a failed Job's sentence keeps the host's fixed code", () => {
-    const failure = new FormatJobFailure("job-3", "failed", "unrecognizedFailure");
-    expect(failure.message).toBe("The Worker Job failed: unrecognizedFailure");
+  test("a failed Job's sentence keeps the host's fixed code and subject", () => {
+    const failure = new FormatJobFailure("job-3", "failed", "unrecognizedFailure", "source");
+    expect(failure.message).toBe("The Worker Job failed: unrecognizedFailure (source)");
     expect(failure.code).toBe("unrecognizedFailure");
+    expect(failure.subject).toBe("source");
+    expect(new FormatJobFailure("job-3", "canceled", null).message).toBe("The Worker Job was canceled");
   });
 
   test("complete plugins receive no raw operation transport", () => {
     expect("dispatchOperation" in BUNDLED_PLUGINS[0]!.frontend).toBe(false);
   });
 
-  test("dispatches one closed request naming the Session Handle and returns the host's identity", async () => {
+  test("dispatches one closed request whose private payload is a nested object, with its event Channel", async () => {
     const { calls, transport } = scripted({
       dispatch_format_operation: [{ submissionSequence: 4, disposition: "accepted", jobId: "job-1" }],
     });
+    const { channel } = testChannel();
     const response = await dispatchFormatOperation(
       "parquet.preview.v1",
       { kind: "session", sessionHandle: "session-handle-7" },
       { scope: { kind: "file" }, offset: 0, limit: 50 },
+      channel,
       transport,
     );
     expect(response).toEqual({ submissionSequence: 4, disposition: "accepted", jobId: "job-1" });
@@ -59,89 +93,213 @@ describe("Worker Job protocol primitives", () => {
         request: {
           operationKey: "parquet.preview.v1",
           target: { kind: "session", sessionHandle: "session-handle-7" },
-          privatePayloadJson: '{"scope":{"kind":"file"},"offset":0,"limit":50}',
+          privatePayload: { scope: { kind: "file" }, offset: 0, limit: 50 },
         },
+        onEvent: channel,
       },
     }]);
   });
 
-  test("refuses targets the host does not know before any transport", async () => {
+  test("refuses targets and payloads the host does not accept before any transport", async () => {
     const { calls, transport } = scripted({});
+    const { channel } = testChannel();
     await expect(dispatchFormatOperation(
-      "parquet.open.v1",
-      { kind: "process" } as never,
-      {},
-      transport,
+      "parquet.open.v1", { kind: "process" } as never, {}, channel, transport,
     )).rejects.toThrow("target kind is invalid");
     await expect(dispatchFormatOperation(
-      "parquet.open.v1",
-      { kind: "session", sessionId: "session-1" } as never,
-      {},
-      transport,
+      "parquet.open.v1", { kind: "session", sessionId: "session-1" } as never, {}, channel, transport,
     )).rejects.toThrow("unknown fields");
     await expect(dispatchFormatOperation(
-      "parquet.open.v1",
-      { kind: "opening", openRequestId: "Open/1" },
-      {},
-      transport,
+      "parquet.open.v1", { kind: "opening", openRequestId: "Open/1" }, {}, channel, transport,
     )).rejects.toThrow("wire id");
-    await expect(dispatchFormatQuery("parquet.query", "session-handle-1", "x".repeat(64 * 1024 * 1024 + 1), transport))
-      .rejects.toThrow("fixed bound");
+    await expect(dispatchFormatQuery("parquet.query", "session-handle-1",
+      { sql: "x".repeat(64 * 1024 * 1024 + 1) }, channel, transport)).rejects.toThrow("fixed bound");
+    await expect(dispatchFormatQuery("parquet.query", "session-handle-1",
+      ["select 1"] as never, channel, transport)).rejects.toThrow("not a JSON object");
     expect(calls).toEqual([]);
   });
 
-  test("follows a Job from dispatch to its terminal reading and resolves an uncertain dispatch", async () => {
-    const readings: string[] = [];
+  test("resolves on the terminal event and fans every pushed reading out", async () => {
+    const readings: FormatJobReading[] = [];
+    const jobs: Array<[string, number]> = [];
     const { calls, transport } = scripted({
-      dispatch_format_operation: [{ submissionSequence: 9, disposition: "uncertain" }],
-      lookup_format_submission: [{ ...running, jobId: "job-1" }],
-      poll_format_job: [{ ...running, jobId: "job-1", phase: "publish", completed: "1", total: "1" }, succeeded],
+      dispatch_format_operation: (args) => {
+        // The Host names the Job before its reply; the rest arrives later.
+        (args?.onEvent as FormatJobChannel).onmessage({ kind: "submitted", jobId: "job-1", submissionSequence: 3 });
+        pushLater(args, [
+          { kind: "progress", jobId: "job-1", state: "queued" },
+          { kind: "progress", jobId: "job-1", state: "running", phase: "capture", completed: "1", total: "2" },
+          { kind: "completed", jobId: "job-1" },
+        ]);
+        return { submissionSequence: 3, disposition: "accepted", jobId: "job-1" };
+      },
     });
+    const { factory } = testChannel();
     const outcome = await runFormatJob(
-      () => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, transport),
-      { transport, wait: async () => {}, onSnapshot: (snapshot) => readings.push(snapshot.state) },
+      (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
+      { channel: factory, onReading: (reading) => readings.push(reading), onJob: (jobId, sequence) => jobs.push([jobId, sequence]) },
     );
-    expect(outcome.jobId).toBe("job-1");
-    expect(outcome.snapshot.state).toBe("succeeded");
-    expect(readings).toEqual(["running", "running", "succeeded"]);
-    expect(calls.map((call) => call.command)).toEqual([
-      "dispatch_format_operation",
-      "lookup_format_submission",
-      "poll_format_job",
-      "poll_format_job",
-    ]);
-    expect(calls[1]?.args).toEqual({ request: { submissionSequence: 9 } });
+    expect(outcome).toEqual({
+      jobId: "job-1",
+      reading: { state: "succeeded", phase: "capture", completed: "1", total: "2" },
+    });
+    expect(readings.map((reading) => reading.state)).toEqual(["queued", "running", "succeeded"]);
+    expect(readings[1]).toEqual({ state: "running", phase: "capture", completed: "1", total: "2" });
+    expect(jobs).toEqual([["job-1", 3]]);
+    // Nothing reads the Job: its events are pushed.
+    expect(calls.map((call) => call.command)).toEqual(["dispatch_format_operation"]);
   });
 
   test("a failed or canceled Job is a typed failure that keeps the host's code", async () => {
+    const outcomes = [
+      [{ kind: "failed", jobId: "job-1", code: "sourceChanged", subject: "source" }],
+      [{ kind: "canceled", jobId: "job-1" }],
+    ];
     const { transport } = scripted({
-      dispatch_format_operation: [
-        { submissionSequence: 1, disposition: "accepted", jobId: "job-1" },
-        { submissionSequence: 2, disposition: "accepted", jobId: "job-2" },
-      ],
-      poll_format_job: [
-        { ...succeeded, state: "failed", resultDisposition: "unavailable", resultAvailable: false, failureCode: "sourceChanged" },
-        { ...succeeded, jobId: "job-2", state: "canceled", resultDisposition: "unavailable", resultAvailable: false },
-      ],
+      dispatch_format_operation: (args) => {
+        pushLater(args, [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, ...outcomes.shift()!]);
+        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+      },
     });
     const run = () => runFormatJob(
-      () => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, transport),
-      { transport, wait: async () => {} },
+      (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
+      { channel: testChannel().factory },
     );
     const failed = await run().catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(FormatJobFailure);
     expect((failed as FormatJobFailure).code).toBe("sourceChanged");
+    expect((failed as FormatJobFailure).subject).toBe("source");
+    expect((failed as FormatJobFailure).jobId).toBe("job-1");
     const canceled = await run().catch((error: unknown) => error);
     expect((canceled as FormatJobFailure).state).toBe("canceled");
   });
 
-  test("claims a result by fetching, decoding and acknowledging, and discards what the decoder refuses", async () => {
+  test("an uncertain dispatch waits for the Host to name its Job, or ends without one", async () => {
+    const replies = [
+      [{ kind: "submitted", jobId: "job-9", submissionSequence: 9 }, { kind: "completed", jobId: "job-9" }],
+      [{ kind: "failed", code: "unseen", subject: "submission" }],
+      [{ kind: "canceled" }],
+    ];
     const { calls, transport } = scripted({
-      fetch_format_job_result: [{
-        workerJobId: "worker-job-1",
-        privatePayloadJson: '{"rows":["native"]}',
-        publishesSession: true,
-      }],
+      dispatch_format_operation: (args) => {
+        pushLater(args, replies.shift()!);
+        return { submissionSequence: 9, disposition: "uncertain" };
+      },
+    });
+    const run = () => runFormatJob(
+      (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-9" }, {}, channel, transport),
+      { channel: testChannel().factory },
+    );
+    expect((await run()).jobId).toBe("job-9");
+    const unseen = await run().catch((error: unknown) => error) as FormatJobFailure;
+    expect(unseen).toBeInstanceOf(FormatJobFailure);
+    expect([unseen.jobId, unseen.state, unseen.code, unseen.subject]).toEqual(["", "failed", "unseen", "submission"]);
+    const fenced = await run().catch((error: unknown) => error) as FormatJobFailure;
+    expect([fenced.jobId, fenced.state]).toEqual(["", "canceled"]);
+    // The Host resolved every uncertain submission itself.
+    expect(calls.map((call) => call.command)).toEqual([
+      "dispatch_format_operation", "dispatch_format_operation", "dispatch_format_operation",
+    ]);
+  });
+
+  test("cancellation stays a command; the Job then ends with its canceled event", async () => {
+    let channel: FormatJobChannel | null = null;
+    const { calls, transport } = scripted({
+      dispatch_format_query: (args) => {
+        channel = args?.onEvent as FormatJobChannel;
+        pushLater(args, [
+          { kind: "submitted", jobId: "job-4", submissionSequence: 4 },
+          { kind: "progress", jobId: "job-4", state: "running", phase: "execute" },
+        ]);
+        return { submissionSequence: 4, disposition: "accepted", jobId: "job-4" };
+      },
+      cancel_format_job: (args) => {
+        expect(args).toEqual({ request: { jobId: "job-4" } });
+        pushLater({ onEvent: channel }, [
+          { kind: "progress", jobId: "job-4", state: "canceling", phase: "execute" },
+          { kind: "canceled", jobId: "job-4" },
+        ]);
+        return { disposition: "accepted" };
+      },
+    });
+    const states: string[] = [];
+    const running = runFormatJob(
+      (events) => dispatchFormatQuery("parquet.query", "session-handle-1", { sql: "select 1" }, events, transport),
+      {
+        channel: testChannel().factory,
+        onReading: (reading) => {
+          states.push(reading.state);
+          if (reading.state === "running") void cancelFormatJob("job-4", transport);
+        },
+      },
+    );
+    const failure = await running.catch((error: unknown) => error);
+    expect((failure as FormatJobFailure).state).toBe("canceled");
+    expect(states).toEqual(["running", "canceling", "canceled"]);
+    expect(calls.map((call) => call.command)).toEqual(["dispatch_format_query", "cancel_format_job"]);
+  });
+
+  test("refused dispatches and malformed event streams never settle as success", async () => {
+    const streams: unknown[][] = [
+      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "completed", jobId: "job-2" }],
+      [{ kind: "progress", jobId: "job-1", state: "running" }],
+      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+        { kind: "progress", jobId: "job-1", state: "running", completed: "3", total: "2" }],
+      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "result", jobId: "job-1" }],
+      [{ kind: "submitted", jobId: "job-1", submissionSequence: 1 }, { kind: "completed" }],
+    ];
+    const { transport } = scripted({
+      dispatch_format_operation: [{ submissionSequence: 1, disposition: "fenced" }],
+      dispatch_format_query: (args) => {
+        pushLater(args, streams.shift()!);
+        return { submissionSequence: 1, disposition: "accepted", jobId: "job-1" };
+      },
+    });
+    await expect(runFormatJob(
+      (channel) => dispatchFormatOperation("parquet.open.v1", { kind: "opening", openRequestId: "open-1" }, {}, channel, transport),
+      { channel: testChannel().factory },
+    )).rejects.toThrow("fenced");
+    const query = () => runFormatJob(
+      (channel) => dispatchFormatQuery("parquet.query", "session-handle-1", { sql: "select 1" }, channel, transport),
+      { channel: testChannel().factory },
+    );
+    await expect(query()).rejects.toThrow("does not name the submitted Job");
+    await expect(query()).rejects.toThrow("names a Job the Host has not submitted");
+    await expect(query()).rejects.toThrow("progress exceeds its total");
+    await expect(query()).rejects.toThrow("Job event");
+    await expect(query()).rejects.toThrow("Job event");
+  });
+
+  test("splits one framed response without copying its payload", () => {
+    const payload = utf8('{"rows":["native"]}');
+    const framed = splitFramedResponse(jobResult(payload), "Job result");
+    expect(framed.envelope).toEqual({
+      workerJobId: "worker-job-1", payloadKind: "json", payloadBytes: payload.byteLength, publishesSession: true,
+    });
+    expect(framed.payload).toEqual(payload);
+    expect(framed.payload.byteOffset).toBeGreaterThan(4);
+    const empty = splitFramedResponse(framedResponse({ payloadKind: "json", payloadBytes: 0 }, new Uint8Array()), "Projection");
+    expect(empty.payload.byteLength).toBe(0);
+
+    const length = (value: number) => {
+      const bytes = new Uint8Array(6);
+      new DataView(bytes.buffer).setUint32(0, value, false);
+      bytes.set(utf8("{}"), 4);
+      return bytes;
+    };
+    expect(() => splitFramedResponse("{}", "Job result")).toThrow("is not a raw response");
+    expect(() => splitFramedResponse(new Uint8Array([0, 0, 0]), "Job result")).toThrow("has no envelope length");
+    expect(() => splitFramedResponse(length(9), "Job result")).toThrow("envelope length is outside its bounds");
+    expect(() => splitFramedResponse(length(MAX_FRAME_ENVELOPE_BYTES + 1), "Job result")).toThrow("outside its bounds");
+    const invalid = length(2);
+    invalid.set([0xff, 0xfe], 4);
+    expect(() => splitFramedResponse(invalid, "Job result")).toThrow("envelope is not UTF-8 JSON");
+  });
+
+  test("claims a result by fetching one framed response, decoding and acknowledging, and discards what the decoder refuses", async () => {
+    const payload = utf8('{"rows":["native"]}');
+    const { calls, transport } = scripted({
+      fetch_format_job_result: [jobResult(payload)],
       acknowledge_format_job_result: [{
         disposition: "claimed",
         attachment: {
@@ -152,9 +310,10 @@ describe("Worker Job protocol primitives", () => {
       }],
       discard_format_job_result: [{ disposition: "discarded" }],
     });
-    const claimed = await claimFormatJobResult("job-1", (payload, result) => {
+    const claimed = await claimFormatJobResult("job-1", (value, result) => {
       expect(result.publishesSession).toBe(true);
-      return payload as { rows: string[] };
+      expect(result.encodedPayloadBytes).toBe(payload.byteLength);
+      return value as { rows: string[] };
     }, transport);
     expect(claimed.value).toEqual({ rows: ["native"] });
     expect(claimed.receipt.attachment?.sessionHandle).toBe("session-handle-1");
@@ -167,41 +326,62 @@ describe("Worker Job protocol primitives", () => {
       "fetch_format_job_result",
       "discard_format_job_result",
     ]);
+    expect(calls[0]?.args).toEqual({ request: { jobId: "job-1", payloadKind: "json" } });
   });
 
-  test("rejects malformed host envelopes and keeps the Query Run envelope beside the private result", async () => {
+  test("rejects malformed envelopes and payloads and keeps the Query Run envelope beside the private result", async () => {
+    const json = utf8("{}");
     const { transport } = scripted({
       fetch_format_job_result: [
-        { workerJobId: "job-1", privatePayloadJson: "not json", publishesSession: false },
-        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, extra: 1 },
-        { workerJobId: "job-1", privatePayloadJson: "{}", publishesSession: false, queryRun: queryRunEnvelope("job-1") },
-        { privatePayloadJson: "{}", publishesSession: false, queryRun: queryRunEnvelope("job-1") },
+        jobResult(utf8("not json")),
+        jobResult(json, { extra: 1 }),
+        jobResult(json, { queryRun: queryRunEnvelope("job-1") }),
+        framedResponse({ payloadKind: "json", payloadBytes: 2, publishesSession: false }, json),
+        jobResult(json, {}, "binary"),
+        jobResult(json, { payloadBytes: 3 }),
       ],
       acknowledge_format_job_result: [{ disposition: "claimed", attachment: { sessionHandle: "session-handle-1" } }],
     });
-    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("not JSON");
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("not UTF-8 JSON");
     await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("has the undeclared field extra");
-    expect((await fetchFormatJobResult("job-1", transport))?.queryRun).toEqual(queryRunEnvelope("job-1"));
+    expect((await fetchFormatJobResult("job-1", transport)).queryRun).toEqual(queryRunEnvelope("job-1"));
     await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("is missing workerJobId");
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("carries a binary payload, not json");
+    await expect(fetchFormatJobResult("job-1", transport)).rejects.toThrow("payload length disagrees with its envelope");
     // A claimed Open names its whole attachment: handle, Worker binding and source.
     await expect(acknowledgeFormatJobResult("job-1", transport)).rejects.toThrow("Job receipt");
   });
 
-  test("projects retained evidence synchronously and closes Sessions by handle", async () => {
+  test("a binary result is the frame's payload, received byte for byte", async () => {
+    const frame = new Uint8Array([0, 0, 0, 2, 0x7b, 0x7d, 0xff, 0xff, 0xff, 0xff, 1, 2]);
     const { calls, transport } = scripted({
-      project_retained_format_evidence: [{ privatePayloadJson: '{"status":"available","items":[]}' }],
+      fetch_format_job_result: [jobResult(frame, { publishesSession: false }, "binary")],
+    });
+    const result = await fetchFormatJobBinaryResult("job-1", transport);
+    expect(result.payload).toEqual(frame);
+    expect(result.encodedPayloadBytes).toBe(frame.byteLength);
+    expect(result.publishesSession).toBe(false);
+    expect(calls[0]?.args).toEqual({ request: { jobId: "job-1", payloadKind: "binary" } });
+  });
+
+  test("projects retained evidence through the same framing and closes Sessions by handle", async () => {
+    const { calls, transport } = scripted({
+      project_retained_format_evidence: [
+        framedProjection({ status: "available", items: [] }),
+        framedResponse({ payloadKind: "binary", payloadBytes: 2 }, utf8("{}")),
+      ],
       close_format_session: [true],
     });
     expect(await projectRetainedFormatEvidence("parquet.row-groups.v1", "session-handle-1", { offset: 0, limit: 10 }, transport))
       .toEqual({ status: "available", items: [] });
+    await expect(projectRetainedFormatEvidence("parquet.row-groups.v1", "session-handle-1", {}, transport))
+      .rejects.toThrow("carries a binary payload");
     expect(await closeFormatSession("session-handle-1", transport)).toBe(true);
-    expect(calls).toEqual([
-      {
-        command: "project_retained_format_evidence",
-        args: { request: { operationKey: "parquet.row-groups.v1", sessionHandle: "session-handle-1", privatePayloadJson: '{"offset":0,"limit":10}' } },
-      },
-      { command: "close_format_session", args: { sessionHandle: "session-handle-1" } },
-    ]);
+    expect(calls[0]).toEqual({
+      command: "project_retained_format_evidence",
+      args: { request: { operationKey: "parquet.row-groups.v1", sessionHandle: "session-handle-1", privatePayload: { offset: 0, limit: 10 } } },
+    });
+    expect(calls.at(-1)).toEqual({ command: "close_format_session", args: { sessionHandle: "session-handle-1" } });
   });
 
   test("turns host rejections into sentences that keep the fixed code", () => {

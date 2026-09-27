@@ -93,7 +93,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
       job: () => ({ privatePayload: sourceOnlyOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => capabilities,
-      transport: host.transport, wait: async () => {} });
+      transport: host.transport, channel: host.channel });
     const opened = await api.pickSource("minimal-source", "file", ["parquet"], undefined, provider);
     if (!opened.file) throw new Error("Minimal Open attached no Session");
     expect(opened.file.sourceName).toBe("orders.parquet");
@@ -143,7 +143,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
       },
       job: () => ({ privatePayload: parquetOpenResult() }),
     });
-    const api = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, wait: async () => {} });
+    const api = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, channel: host.channel });
     const result = await api.pickSource("open-second", "file", ["parquet"], undefined, secondProvider);
     const sessionId = result.file!.sessionId;
     const commands = host.commands();

@@ -345,6 +345,21 @@ interfaces are still experimental.
   a Quick Look `nestedCount` Rust never sent. The Browser Mock recordings are
   served only by Vite's dev server under `/__prisena-mock/` and no longer ship:
   `bun run build` fails when `dist/` holds one.
+- Phase P7 of ADR-0155 (2026-09-28) replaced Job polling with push. The three
+  dispatch commands take a Tauri Channel on which the Host, watching each
+  Worker connection's Jobs itself (at once, then one batched `PollJobs` per
+  Window every 150 ms, answering credential requests and resolving an
+  uncertain dispatch by its submission sequence), pushes `submitted`,
+  `progress` and one terminal `completed`, `failed` or `canceled` event.
+  `fetch_format_job_result` and `project_retained_format_evidence` return one
+  framed raw response (`[u32 BE envelope length][JSON envelope][payload]`), so
+  JSON payloads stay UTF-8 bytes and Arrow frames stay bytes, and requests
+  carry private payloads as nested objects: no JSON text inside JSON remains.
+  `poll_format_job`, `lookup_format_submission`,
+  `fetch_format_job_result_payload`, the frontend's 150 ms loop and twelve
+  commands no WebView path called are gone (64 → 49 commands); the
+  plugin-performance stages `jobRead` and `nativePoll` became `jobEvents` and
+  `nativeWatch`.
 
 ### Removed
 

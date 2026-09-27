@@ -73,7 +73,7 @@ describe("whole-plugin defaults", () => {
         return acceptedLocalSource("parquet", "fixture.parquet");
       }, job: () => ({ privatePayload: parquetOpenResult() }),
     });
-    const api = createNativeInspectorApi({ capabilities: () => store.getSnapshot().capabilities, transport: host.transport, wait: async () => {} });
+    const api = createNativeInspectorApi({ capabilities: () => store.getSnapshot().capabilities, transport: host.transport, channel: host.channel });
     const first = (await api.pickSource("first", "file", ["parquet"])).file!;
     expect(first.worker?.workerGroupId).toBe(full.declaration.providerId);
     // Keep a stale A presentation deliberately. The next native resolution is B.
@@ -115,7 +115,7 @@ describe("whole-plugin defaults", () => {
       }),
     });
     const api = createNativeInspectorApi({ capabilities: () => store.getSnapshot().capabilities,
-      transport: host.transport, wait: async () => {} });
+      transport: host.transport, channel: host.channel });
     await api.getWindowWorkspaceRoot();
     const { createGenerationDraft, generationRequest } = await import("../src/generator/generationModel");
     const request = generationRequest({ ...createGenerationDraft(), scaleFactor: "0.001", tables: ["region"],

@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes the current architecture as of 2026-09-27. Prisena is a
+This page describes the current architecture as of 2026-09-28. Prisena is a
 macOS data engineering application under development. The
 [default build](../build-configs/default.json) selects the full `parquet`
 plugin for inspection, read-only SQL and Parquet test-data generation.
@@ -8,8 +8,8 @@ plugin for inspection, read-only SQL and Parquet test-data generation.
 replaced the earlier multi-format V1/V2 plugin split, receipts and per-plugin
 packages with one format-generic plugin path, a single Worker binary and
 build-identity admission; `docs/SIMPLIFICATION_PLAN.md` is the execution plan
-and status ledger (P0–P3 done, P4 in progress, P5–P8 pending). [Product
-Map](PRODUCT_MAP.md) defines the supported workflow.
+and status ledger (P0–P7 implemented, P8 pending).
+[Product Map](PRODUCT_MAP.md) defines the supported workflow.
 
 Earlier redirects, superseded static-kernel diagrams, the V1/V2 plugin split
 and the receipt/package admission system are preserved as historical evidence
@@ -138,9 +138,10 @@ reference, not an imported Workbench owner.
 
 Rust is the only definition of every type that crosses the WebView boundary
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
-decision 6, phase P6): Tauri command requests and replies, event payloads and
-Worker private payloads. Command and event types live in `prisena-core`
-(`host_api` and the modules that own them), private payloads in
+decision 6, phase P6): Tauri command requests and replies, Job Channel
+messages, the envelopes of framed raw responses, event payloads and Worker
+private payloads. Command and event types live in `prisena-core` (`host_api`
+and the modules that own them), private payloads in
 `prisena-model` (`document`, `query_result`, `quick_look`) and the plugin
 contract crate. Each derives `schemars::JsonSchema` and states its bounds next
 to its fields: lengths, list sizes, integer ranges (64-bit counts capped at
@@ -174,6 +175,22 @@ server serves them, under `/__prisena-mock/`; every build defines
 output that holds a recording or names that path.
 
 ## Native transport, admission and recovery
+
+The WebView reaches the Host through 49 Tauri commands (phase P7 removed 15 of
+the former 64: the Job poll, the submission lookup and the second payload
+fetch, and twelve commands no WebView path called) and two push paths:
+application events (capability directory, settings, Connections, vault,
+native menu and window changes) and one Tauri Channel per dispatched Job. The
+Host watches every dispatched Job itself and pushes `submitted`, `progress`
+and one terminal event (`completed`, `failed` or `canceled`) on that Job's
+Channel; nothing in the WebView polls. A completed Job's result and a retained
+projection each return as one framed raw response, `[u32 BE envelope
+length][JSON envelope][private payload]`: JSON payloads stay UTF-8 bytes the
+frontend parses once, tabular payloads stay Arrow-framed bytes, and no payload
+is base64-encoded or nested as JSON text. Requests carry private payloads as
+nested JSON objects. Cancellation, acknowledgement and discard remain
+commands. The event vocabulary, the watch and the framing are specified in
+the [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md#delivery-to-the-webview).
 
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
@@ -221,11 +238,11 @@ service: a plugin supplies a DataFusion `TableProvider` for its Session
 the `SessionContext`, the read-only guard (one statement, no DDL/DML), the
 frozen settings, row and byte bounds, cancellation and result encoding. The
 result is one framed payload, a JSON header followed by an Arrow IPC stream,
-fetched through a raw-bytes Tauri command and decoded once by
-`src/api/tabularPayload.ts`; Data Preview rows use the same framing. The
-frontend renders every Run with one shared presentation (Summary, Plans,
-Results in the virtualized `ArrowGrid`, Arrow account). Plugins never see SQL
-and define no private Run type. Exact bounds and header fields are documented
+delivered as the payload of one framed raw response (`fetch_format_job_result`)
+and decoded once by `src/api/tabularPayload.ts`; Data Preview rows use the
+same framing. The frontend renders every Run with one shared presentation
+(Summary, Plans, Results in the virtualized `ArrowGrid`, Arrow account).
+Plugins never see SQL and define no private Run type. Exact bounds and header fields are documented
 in `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`.
 
 ## Workspace, Session and Run lifetime
@@ -325,10 +342,12 @@ whole-application memory ceiling.
 ## What is not current
 
 Directory-backed datasets, an unknown-format extension proof beyond the
-`csv-probe` exercise, Tauri Channel transport, and
-signing/notarization/remote-release acceptance are not implemented. See
-`docs/SIMPLIFICATION_PLAN.md` for phases P4 (shared Query) through P8
-(governance). The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+`csv-probe` exercise, and signing/notarization/remote-release acceptance are
+not implemented. See `docs/SIMPLIFICATION_PLAN.md` for the remaining phase,
+P8 (governance). A WKWebView click-through of the Channel transport has not
+been recorded; the Host's Job watch and framed responses are covered by unit
+tests without a WebView. The
+[SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 and [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md)
 remain evidence for their own recorded builds, from before ADR-0155; behavior
 they covered is rechecked natively after each phase that changes bridge or

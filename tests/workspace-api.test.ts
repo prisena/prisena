@@ -48,9 +48,18 @@ describe("Workspace discovery native facade", () => {
       },
     });
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    // The real Tauri Channel registers its callback with the IPC internals;
+    // the fake host pushes each Job's events through the Channel directly.
+    let callbacks = 0;
     Object.defineProperty(globalThis, "window", {
       configurable: true,
-      value: { __TAURI_INTERNALS__: { invoke: host.transport } },
+      value: {
+        __TAURI_INTERNALS__: {
+          invoke: host.transport,
+          transformCallback: () => ++callbacks,
+          unregisterCallback: () => {},
+        },
+      },
     });
     const capabilities = completeNativeCapabilities();
     bindNativeFormatCapabilities(() => capabilities);
@@ -82,6 +91,8 @@ describe("Workspace discovery native facade", () => {
       });
       expect(host.commands()).toContain("acknowledge_format_job_result");
       expect(host.commands()).not.toContain("get_window_workspace_root");
+      // The Open was followed on one real Tauri Channel.
+      expect(callbacks).toBe(1);
 
       // Discovery removal forgets the Root but keeps an already-open Session.
       await inspectorApi.removeWorkspaceRoot(root.rootId);

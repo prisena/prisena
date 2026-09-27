@@ -39,7 +39,7 @@ test("real native Open and document rows paths export correlated, data-free stag
   const native = createNativeInspectorApi({
     capabilities: completeNativeCapabilities,
     transport,
-    wait: async () => {},
+    channel: host.channel,
   });
   pluginPerformanceLog.setEnabled(true);
   try {
@@ -48,12 +48,13 @@ test("real native Open and document rows paths export correlated, data-free stag
     const preview = await native.readDocumentRows(picked.file.sessionId, FILE_ROWS, 0, 2);
     expect(preview.table.numRows).toBe(2);
     expect(snapshots).toHaveLength(2);
-    // Open's result is JSON; a Preview is one binary tabular frame whose
-    // header and Arrow rows are decoded together in the decode stage.
+    // Both follow pushed Job events and fetch one framed result. Open's
+    // payload is JSON; a Preview's is one binary tabular frame whose header
+    // and Arrow rows are decoded together in the decode stage.
     const stages = {
-      open: ["dispatch", "jobRead", "firstJobReading", "terminalObserved",
+      open: ["dispatch", "jobEvents", "firstJobReading", "terminalObserved",
         "resultBridge", "jsonDecode", "pluginDecode", "ack"],
-      dataPreview: ["dispatch", "jobRead", "firstJobReading", "terminalObserved",
+      dataPreview: ["dispatch", "jobEvents", "firstJobReading", "terminalObserved",
         "resultBridge", "pluginDecode", "ack"],
     };
     for (const [index, operation] of (["open", "dataPreview"] as const).entries()) {
@@ -102,7 +103,7 @@ test("rejected private Preview data flushes failure stages without its secret te
   const native = createNativeInspectorApi({
     capabilities: completeNativeCapabilities,
     transport,
-    wait: async () => {},
+    channel: host.channel,
   });
   pluginPerformanceLog.setEnabled(true);
   try {

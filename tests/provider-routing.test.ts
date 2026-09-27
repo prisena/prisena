@@ -241,7 +241,7 @@ describe("producer-qualified frontend routing", () => {
           table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }) }) };
       },
     });
-    const native = createNativeInspectorApi({ capabilities: () => current, transport: host.transport, wait: async () => {} });
+    const native = createNativeInspectorApi({ capabilities: () => current, transport: host.transport, channel: host.channel });
     await expect(native.pickSource("ambiguous-open", "file", ["parquet"])).rejects.toThrow();
     expect(host.commands()).toEqual(["resolve_new_plugin_operation"]);
     expect(host.calls[0]?.args).toEqual({ formatId: "parquet", kind: "open" });

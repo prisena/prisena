@@ -189,9 +189,8 @@ and Runs. See [Application Settings](APPLICATION_SETTINGS.md).
 The following are not current product capabilities or accepted guarantees:
 
 - Runtime plugin installation, hot replacement or independent plugin version
-  compatibility. Generated TypeScript types (P6), Tauri Channel transport (P7)
-  and governance consolidation (P8) are planned but not implemented; see
-  `docs/SIMPLIFICATION_PLAN.md`.
+  compatibility. Governance consolidation (P8) is planned but not
+  implemented; see `docs/SIMPLIFICATION_PLAN.md`.
 - CSV beyond the `csv-standard-v1` subset: other encodings, a user-chosen
   dialect or schema, remote CSV, and CSV test-data generation.
 - Directory-backed datasets assembled from loose files, catalogs, write SQL,

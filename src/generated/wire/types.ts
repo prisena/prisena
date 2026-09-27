@@ -370,15 +370,53 @@ export type EngineOptionDisposition = ("editable" | "unreachableUnderGuard" | "n
 export type ExecutionBinding = ("planOnly" | "sameExecutionInstance");
 export type FormatAckDisposition = ("unspecified" | "accepted" | "installed" | "alreadyApplied" | "notFound" | "fenced" | "released" | "retired" | "claimed" | "discarded" | "unavailable");
 /**
- * How a dispatch ended; `uncertain` names only a prepared sequence.
+ * How a dispatch ended; `uncertain` names only a prepared sequence, whose outcome the Host resolves itself and reports on the dispatch's Channel.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatDispatchDisposition".
  */
 export type FormatDispatchDisposition = ("accepted" | "duplicate" | "fenced" | "unspecified" | "uncertain");
-export type FormatGenerationOutputDisposition = ("unavailable" | "notPublished" | "published" | "unknown");
-export type FormatJobResultDisposition = ("unavailable" | "available" | "claimed" | "discarded" | "expired");
-export type FormatJobState = ("unseen" | "queued" | "awaitingCredentials" | "running" | "canceling" | "succeeded" | "failed" | "canceled");
+/**
+ * One event of a dispatched Job, pushed by the Host on the dispatch command's Channel (`onEvent`) until the Job is terminal: `submitted` once the Host knows the Job, `progress` whenever a newer nonterminal reading differs from the last one sent, then exactly one terminal event — `completed` (the result is ready to fetch), `failed` or `canceled`. A dispatch whose submission the Host resolved without a Job ends with a terminal event that names no Job. Progress counters are exact decimals.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FormatJobEvent".
+ */
+export type FormatJobEvent = ({
+    readonly jobId: string;
+    readonly kind: "submitted";
+    readonly submissionSequence: number;
+} | {
+    readonly acknowledgedRows?: number;
+    readonly completed?: string;
+    readonly completedOutputs?: number;
+    readonly currentFormat?: string;
+    readonly currentTable?: string;
+    readonly jobId: string;
+    readonly kind: "progress";
+    readonly phase?: string;
+    readonly state: FormatJobProgressState;
+    readonly total?: string;
+    readonly totalOutputs?: number;
+} | {
+    readonly jobId: string;
+    readonly kind: "completed";
+} | {
+    readonly code: string;
+    readonly jobId?: string;
+    readonly kind: "failed";
+    readonly subject?: string;
+} | {
+    readonly jobId?: string;
+    readonly kind: "canceled";
+});
+/**
+ * A nonterminal Job state, as a `progress` event reports it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FormatJobProgressState".
+ */
+export type FormatJobProgressState = ("queued" | "awaitingCredentials" | "running" | "canceling");
 export type FormatJobTarget = ({
     readonly kind: "opening";
     readonly openRequestId: string;
@@ -389,6 +427,13 @@ export type FormatJobTarget = ({
     readonly generationId: string;
     readonly kind: "generation";
 });
+/**
+ * How the payload of one framed response is encoded: UTF-8 JSON, or a binary tabular frame (`[u32 BE header length][JSON header][Arrow IPC stream]`).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "FormatPayloadKind".
+ */
+export type FormatPayloadKind = ("json" | "binary");
 export type GenerationOutputDispositionV1 = ("notPublished" | "published" | "unknown");
 /**
  * Whether a plugin's Inspection target, and its generated output, is one file or one directory tree (`targetShape` in its manifest).
@@ -510,7 +555,7 @@ export type PluginPerformanceRealm = ("webview" | "nativeHost" | "worker");
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "PluginPerformanceStage".
  */
-export type PluginPerformanceStage = ("dispatch" | "jobRead" | "firstJobReading" | "terminalObserved" | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativePoll" | "nativeFetch" | "nativeCancel" | "workerExecute" | "workerFinalize" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
+export type PluginPerformanceStage = ("dispatch" | "jobEvents" | "firstJobReading" | "terminalObserved" | "resultBridge" | "jsonDecode" | "pluginDecode" | "ack" | "cancel" | "cancelControl" | "cancelDrain" | "statePublish" | "renderCommit" | "firstFrameOpportunity" | "renderProbeExpired" | "feedbackCommit" | "firstFeedbackFrame" | "cancelFeedbackCommit" | "firstCancelFeedbackFrame" | "frameApiSupport" | "frameGapMax" | "nativeDispatch" | "nativeWatch" | "nativeFetch" | "nativeCancel" | "workerExecute" | "workerFinalize" | "truncated" | "retainedSessions" | "retainedLiveSessions" | "retainedFileTabs" | "retainedRunTabs" | "retainedLatestReferences" | "retainedLogicalRuns" | "retainedRunObjects" | "retainedPayloadObjects" | "retainedEncodedBytes" | "retainedUnknownBytes" | "retainedLiveLeases" | "controlReadTotal" | "controlWrittenTotal" | "bulkReadTotal" | "bulkWrittenTotal");
 /**
  * The reply of `export_connection_settings`.
  *
@@ -857,11 +902,11 @@ export interface WireRoots {
     readonly FormatDispatchRequest: FormatDispatchRequest;
     readonly FormatDispatchResponse: FormatDispatchResponse;
     readonly FormatGenerationRequest: FormatGenerationRequest;
+    readonly FormatJobEvent: FormatJobEvent;
     readonly FormatJobIdRequest: FormatJobIdRequest;
     readonly FormatJobReceipt: FormatJobReceipt;
     readonly FormatJobResultEnvelope: FormatJobResultEnvelope;
     readonly FormatJobResultRequest: FormatJobResultRequest;
-    readonly FormatJobSnapshot: FormatJobSnapshot;
     readonly FormatQueryRequest: FormatQueryRequest;
     readonly FormatSubmissionRequest: FormatSubmissionRequest;
     readonly LocalOpenSourceRequest: LocalOpenSourceRequest;
@@ -887,8 +932,8 @@ export interface WireRoots {
     readonly QuickLookSeedV1: QuickLookSeedV1;
     readonly RegistryReplacementResponse: RegistryReplacementResponse;
     readonly RemoteCommandError: RemoteCommandError;
+    readonly RetainedProjectionEnvelope: RetainedProjectionEnvelope;
     readonly RetainedProjectionRequest: RetainedProjectionRequest;
-    readonly RetainedProjectionResponse: RetainedProjectionResponse;
     readonly RetryFormatCapabilityEntryRequest: RetryFormatCapabilityEntryRequest;
     readonly SessionPresentationResponse: SessionPresentationResponse;
     readonly SessionSourceReopenRequest: SessionSourceReopenRequest;
@@ -1494,18 +1539,20 @@ export interface FormatCapabilityDirectoryV1 {
     readonly workers: readonly WorkerCapabilityEntryV1[];
 }
 /**
- * `dispatch_format_operation`: one Job of an operation the directory names.
+ * `dispatch_format_operation`: one Job of an operation the directory names. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatDispatchRequest".
  */
 export interface FormatDispatchRequest {
     readonly operationKey: string;
-    readonly privatePayloadJson: string;
+    readonly privatePayload: {
+        readonly [k: string]: unknown;
+    };
     readonly target: FormatJobTarget;
 }
 /**
- * The reply of every dispatch and of a submission retry.
+ * The reply of every dispatch.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatDispatchResponse".
@@ -1516,7 +1563,7 @@ export interface FormatDispatchResponse {
     readonly submissionSequence: number;
 }
 /**
- * `dispatch_format_generation`: one generation into a create-only output.
+ * `dispatch_format_generation`: one generation into a create-only output. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatGenerationRequest".
@@ -1526,11 +1573,13 @@ export interface FormatGenerationRequest {
     readonly directoryName: string;
     readonly generationId: string;
     readonly operationKey: string;
-    readonly privatePayloadJson: string;
+    readonly privatePayload: {
+        readonly [k: string]: unknown;
+    };
     readonly workerGroupId?: string;
 }
 /**
- * `poll_format_job`, `cancel_format_job`, `acknowledge_format_job_result`, `discard_format_job_result` and `fetch_format_job_result_payload`.
+ * `cancel_format_job`, `acknowledge_format_job_result` and `discard_format_job_result`.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobIdRequest".
@@ -1550,7 +1599,7 @@ export interface FormatJobReceipt {
     readonly publishedGeneration?: PublishedGenerationBinding;
 }
 /**
- * One claimable Job result: its private payload (JSON text, or the byte length of a binary frame fetched separately) and the Host's envelopes.
+ * The envelope of one framed Job result: everything the Host knows about the result except its private payload, which follows the envelope as raw bytes.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobResultEnvelope".
@@ -1558,13 +1607,10 @@ export interface FormatJobReceipt {
 export interface FormatJobResultEnvelope {
     readonly generationResult?: GenerationResultEnvelopeV1;
     /**
-     * The exact length of a binary private result (a tabular frame), whose bytes `fetch_format_job_result_payload` returns without JSON encoding.
+     * The exact length of the payload that follows the envelope.
      */
-    readonly privatePayloadBytes?: number;
-    /**
-     * A JSON private result, validated as JSON text.
-     */
-    readonly privatePayloadJson?: string;
+    readonly payloadBytes: number;
+    readonly payloadKind: FormatPayloadKind;
     readonly publishesSession: boolean;
     readonly queryRun?: QueryRunEnvelopeV1;
     /**
@@ -1573,53 +1619,33 @@ export interface FormatJobResultEnvelope {
     readonly workerJobId: string;
 }
 /**
- * `fetch_format_job_result`.
+ * `fetch_format_job_result`: the framed result of one succeeded Job.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatJobResultRequest".
  */
 export interface FormatJobResultRequest {
-    /**
-     * The caller decodes this result as a binary tabular frame (a Query Run or a `rows` window) and reads its bytes through `fetch_format_job_result_payload`; the envelope then omits the JSON text and states the byte length instead.
-     */
-    readonly binaryPayload?: boolean;
     readonly jobId: string;
+    /**
+     * How the caller decodes the private result: JSON (an Open, a page, a generation) or a binary tabular frame (a Query Run or a `rows` window). The Host checks a JSON result is JSON and restates the kind in the envelope.
+     */
+    readonly payloadKind: FormatPayloadKind;
 }
 /**
- * One coalesced Host reading of a Job; progress counters are exact decimals.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "FormatJobSnapshot".
- */
-export interface FormatJobSnapshot {
-    readonly acknowledgedRows?: number;
-    readonly completed?: string;
-    readonly completedOutputs?: number;
-    readonly currentFormat?: string;
-    readonly currentTable?: string;
-    readonly failureCode?: string;
-    readonly generationOutputDisposition: FormatGenerationOutputDisposition;
-    readonly jobId?: string;
-    readonly phase?: string;
-    readonly resultAvailable: boolean;
-    readonly resultDisposition: FormatJobResultDisposition;
-    readonly state: FormatJobState;
-    readonly total?: string;
-    readonly totalOutputs?: number;
-}
-/**
- * `dispatch_format_query`: one Query of a Session's own Function.
+ * `dispatch_format_query`: one Query of a Session's own Function. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatQueryRequest".
  */
 export interface FormatQueryRequest {
     readonly functionId: string;
-    readonly privatePayloadJson: string;
+    readonly privatePayload: {
+        readonly [k: string]: unknown;
+    };
     readonly sessionHandle: string;
 }
 /**
- * `lookup_format_submission` and `cancel_format_submission`.
+ * `cancel_format_submission`: fence a dispatch whose Job is not known yet.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "FormatSubmissionRequest".
@@ -2484,6 +2510,19 @@ export interface ResultColumn {
     readonly typeFamily: DataTypeFamily;
 }
 /**
+ * The envelope of one framed retained projection: the plugin's private JSON follows it as raw UTF-8 bytes.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "RetainedProjectionEnvelope".
+ */
+export interface RetainedProjectionEnvelope {
+    /**
+     * The exact length of the payload that follows the envelope.
+     */
+    readonly payloadBytes: number;
+    readonly payloadKind: FormatPayloadKind;
+}
+/**
  * `project_retained_format_evidence`: one zero-I/O projection.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -2491,17 +2530,10 @@ export interface ResultColumn {
  */
 export interface RetainedProjectionRequest {
     readonly operationKey: string;
-    readonly privatePayloadJson: string;
+    readonly privatePayload: {
+        readonly [k: string]: unknown;
+    };
     readonly sessionHandle: string;
-}
-/**
- * The reply of one retained projection: the plugin's private JSON.
- *
- * This interface was referenced by `WireRoots`'s JSON-Schema
- * via the `definition` "RetainedProjectionResponse".
- */
-export interface RetainedProjectionResponse {
-    readonly privatePayloadJson: string;
 }
 /**
  * `retry_format_capability_entry`.

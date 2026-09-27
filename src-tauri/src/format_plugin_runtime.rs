@@ -620,12 +620,9 @@ mod selected_tests {
         for command in [
             "cancel_format_job",
             "cancel_format_submission",
-            "retire_format_submissions",
             "acknowledge_format_job_result",
             "discard_format_job_result",
             "close_format_session",
-            "close_inspection_session",
-            "close_workbench_window",
         ] {
             assert_eq!(runtime.invoke_rejection_code(command), None);
         }

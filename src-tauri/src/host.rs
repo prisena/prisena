@@ -1,6 +1,7 @@
 //! The Tauri shell: Window creation, native pickers, the application menu and
 //! the command facade over the format-neutral host in `prisena-core`.
 
+use crate::job_events::{JobCredentials, JobEventChannel, JobEventHub};
 use crate::{
     connection_runtime, editor_windows, format_plugin_runtime, native_shell_copy, remote_roots,
 };
@@ -19,13 +20,14 @@ use prisena_core::application_preferences::{
 use prisena_core::host_api::{
     FormatDispatchDisposition, FormatDispatchRequest, FormatDispatchResponse,
     FormatGenerationRequest, FormatJobIdRequest, FormatJobReceipt, FormatJobResultEnvelope,
-    FormatJobResultRequest, FormatJobSnapshot, FormatQueryRequest, FormatSubmissionRequest,
+    FormatJobResultRequest, FormatPayloadKind, FormatQueryRequest, FormatSubmissionRequest,
     LocalOpenSourceRequest, LocalOpenSourceResponse, LocalPickKind, LocalSourceSelectionKind,
     NativeMenuEventTarget, NewPluginOperationKind, NewPluginOperationSelection,
     PickGenerationDirectoryResponse, PickWorkspaceRootResponse, PluginPerformanceOperation,
-    PluginPerformanceOutcome, PluginPerformanceStage, PublishedGenerationDirectoryRequest,
-    PublishedGenerationOutputRequest, RetainedProjectionRequest, RetainedProjectionResponse,
-    SessionPresentationResponse, SessionSourceReopenRequest, WorkspaceSourceRequest,
+    PluginPerformanceOutcome, PluginPerformanceStage, PrivatePayloadObject,
+    PublishedGenerationDirectoryRequest, PublishedGenerationOutputRequest,
+    RetainedProjectionEnvelope, RetainedProjectionRequest, SessionPresentationResponse,
+    SessionSourceReopenRequest, WorkspaceSourceRequest, encode_framed_response,
 };
 use prisena_core::workspace_root::{
     SelectedWorkspaceRegistry, WorkspaceEntryPage, WorkspaceEntryRecognitionBatch,
@@ -33,20 +35,16 @@ use prisena_core::workspace_root::{
 };
 use prisena_core::{
     FormatJobTarget, LocalSourceSelection, PrivateFormatPayload, ProcessWorkbenchRuntime,
-    PublishedGenerationBinding, SelectedHostError, SessionReferenceKind, Workbench,
-    WorkspaceSourceSelection,
+    SelectedHostError, SessionReferenceKind, Workbench, WorkspaceSourceSelection,
 };
 #[cfg(test)]
 use prisena_format_plugin_host::contract::WorkerJobSettingsV1;
 use prisena_format_plugin_host::contract::grpc::valid_wire_id;
-use prisena_format_plugin_host::contract::grpc_wire::{
-    GenerationOutputDisposition, JobState, ResultDisposition, ResultReference,
-};
+use prisena_format_plugin_host::contract::grpc_wire::ResultReference;
 use prisena_format_plugin_host::contract::{
     QueryImplementationDeclarationV1, QuerySettingDescriptorV1, QuerySettingValueV1,
     QuerySettingsSnapshotV1, validate_query_settings_v1,
 };
-use serde::{Deserialize, Serialize};
 use tauri::menu::{IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -69,6 +67,8 @@ struct SelectedHostStateInner {
     windows: Mutex<SelectedWindowRegistry>,
     next_window: AtomicU64,
     catalog_verified: AtomicBool,
+    /// Every dispatched Job's event delivery, one watch per Worker connection.
+    jobs: JobEventHub,
 }
 
 #[derive(Default)]
@@ -87,6 +87,7 @@ impl Default for SelectedHostState {
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
                 catalog_verified: AtomicBool::new(false),
+                jobs: JobEventHub::default(),
             }),
         }
     }
@@ -111,6 +112,7 @@ impl SelectedHostState {
                 windows: Mutex::new(SelectedWindowRegistry::default()),
                 next_window: AtomicU64::new(1),
                 catalog_verified: AtomicBool::new(catalog_verified),
+                jobs: JobEventHub::default(),
             }),
         }
     }
@@ -170,6 +172,21 @@ impl SelectedHostState {
             .workbenches
             .insert(window_id.into(), Arc::clone(&workbench));
         Ok(workbench)
+    }
+
+    /// Follow one dispatched Job on its Channel until its terminal event;
+    /// the watch answers the Job's credential requests through `credentials`.
+    fn watch_job(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        on_event: JobEventChannel,
+        credentials: &connection_runtime::ApplicationRegistryState,
+    ) {
+        let credentials: Arc<dyn JobCredentials> = Arc::new(credentials.clone());
+        self.inner
+            .jobs
+            .watch(workbench, dispatched, on_event, credentials);
     }
 
     pub(crate) async fn apply_worker_job_settings(
@@ -473,43 +490,6 @@ fn fetched_worker_job_id(reference: &ResultReference) -> Result<String, &'static
 }
 
 #[tauri::command]
-async fn lookup_format_submission<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: FormatSubmissionRequest,
-) -> Result<FormatJobSnapshot, String> {
-    let workbench = state.workbench(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        workbench
-            .lookup_submission(request.submission_sequence)
-            .map_err(command_error)
-            .and_then(project_job_snapshot)
-    })
-    .await
-    .map_err(|_| "formatPluginLookupFailed".to_owned())?
-}
-
-#[tauri::command]
-async fn retry_format_submission<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: FormatSubmissionRequest,
-) -> Result<FormatDispatchResponse, String> {
-    let workbench = state.workbench(window.label())?;
-    let submission = tauri::async_runtime::spawn_blocking(move || {
-        workbench.submit_prepared(request.submission_sequence)
-    })
-    .await
-    .map_err(|_| "formatPluginRetryFailed".to_owned())?
-    .map_err(command_error)?;
-    Ok(FormatDispatchResponse {
-        submission_sequence: submission.sequence,
-        disposition: submission.disposition.into(),
-        job_id: submission.job_id,
-    })
-}
-
-#[tauri::command]
 async fn cancel_format_submission<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -529,24 +509,35 @@ async fn cancel_format_submission<R: Runtime>(
     })
 }
 
-#[tauri::command]
-async fn retire_format_submissions<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: FormatSubmissionRequest,
-) -> Result<FormatJobReceipt, String> {
-    let workbench = state.workbench(window.label())?;
-    let disposition = tauri::async_runtime::spawn_blocking(move || {
-        workbench.retire_submissions(request.submission_sequence)
-    })
-    .await
-    .map_err(|_| "formatPluginRetirementFailed".to_owned())?
-    .map_err(command_error)?;
-    Ok(FormatJobReceipt {
-        disposition: disposition.into(),
-        attachment: None,
-        published_generation: None,
-    })
+/// The JSON encoding of one plugin-private request object, within the
+/// private payload bound.
+fn private_payload(object: &PrivatePayloadObject) -> Result<PrivateFormatPayload, String> {
+    let bytes =
+        serde_json::to_vec(object).map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+    PrivateFormatPayload::new(bytes).map_err(command_error)
+}
+
+/// Submit one prepared Job. A control timeout leaves the submission
+/// `uncertain`: the Job event watch then resolves it by its sequence.
+fn submit_prepared_job(
+    workbench: &Workbench,
+    sequence: u64,
+) -> Result<FormatDispatchResponse, SelectedHostError> {
+    match workbench.submit_prepared(sequence) {
+        Ok(submission) => Ok(FormatDispatchResponse {
+            submission_sequence: submission.sequence,
+            disposition: submission.disposition.into(),
+            job_id: submission.job_id,
+        }),
+        Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
+            Ok(FormatDispatchResponse {
+                submission_sequence: sequence,
+                disposition: FormatDispatchDisposition::Uncertain,
+                job_id: None,
+            })
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[tauri::command]
@@ -556,6 +547,7 @@ async fn dispatch_format_operation<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatDispatchRequest,
+    on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_operation = match &request.target {
@@ -563,10 +555,7 @@ async fn dispatch_format_operation<R: Runtime>(
         _ => PluginPerformanceOperation::Job,
     };
     let workbench = state.workbench(window.label())?;
-    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
-        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
-    let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
-        .map_err(command_error)?;
+    let payload = private_payload(&request.private_payload)?;
     let policy = settings.frozen_worker_job_policy().await?;
     let operation_key = request.operation_key;
     let target = request.target;
@@ -609,25 +598,12 @@ async fn dispatch_format_operation<R: Runtime>(
     let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
         let sequence = dispatch_workbench.prepare_job(&operation_key, &target, payload, policy)?;
-        match dispatch_workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatDispatchResponse {
-                submission_sequence: submission.sequence,
-                disposition: submission.disposition.into(),
-                job_id: submission.job_id,
-            }),
-            Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatDispatchResponse {
-                    submission_sequence: sequence,
-                    disposition: FormatDispatchDisposition::Uncertain,
-                    job_id: None,
-                })
-            }
-            Err(error) => Err(error),
-        }
+        submit_prepared_job(&dispatch_workbench, sequence)
     })
     .await
     .map_err(|_| "formatPluginDispatchFailed".to_owned())?
     .map_err(command_error)?;
+    state.watch_job(workbench, &response, on_event, &settings);
     crate::plugin_performance::observe(
         diagnostic_started,
         diagnostic_operation,
@@ -646,11 +622,9 @@ async fn dispatch_format_generation<R: Runtime>(
     format_plugins: State<'_, format_plugin_runtime::FormatPluginRuntime>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatGenerationRequest,
+    on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
-    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
-        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
-    let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
-        .map_err(command_error)?;
+    let payload = private_payload(&request.private_payload)?;
     let policy = settings.frozen_worker_job_policy().await?;
     let workbench = state.workbench(window.label())?;
     let operation_key = request.operation_key;
@@ -672,8 +646,9 @@ async fn dispatch_format_generation<R: Runtime>(
             ready.connection,
         )])
         .await?;
+    let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let sequence = workbench.prepare_generation_qualified(
+        let sequence = dispatch_workbench.prepare_generation_qualified(
             &selection,
             &request.generation_id,
             &request.destination,
@@ -681,25 +656,12 @@ async fn dispatch_format_generation<R: Runtime>(
             payload,
             policy,
         )?;
-        match workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatDispatchResponse {
-                submission_sequence: submission.sequence,
-                disposition: submission.disposition.into(),
-                job_id: submission.job_id,
-            }),
-            Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatDispatchResponse {
-                    submission_sequence: sequence,
-                    disposition: FormatDispatchDisposition::Uncertain,
-                    job_id: None,
-                })
-            }
-            Err(error) => Err(error),
-        }
+        submit_prepared_job(&dispatch_workbench, sequence)
     })
     .await
     .map_err(|_| "formatPluginGenerationDispatchFailed".to_owned())?
     .map_err(command_error)?;
+    state.watch_job(workbench, &response, on_event, &settings);
     Ok(response)
 }
 
@@ -709,13 +671,11 @@ async fn dispatch_format_query<R: Runtime>(
     state: State<'_, SelectedHostState>,
     settings: State<'_, connection_runtime::ApplicationRegistryState>,
     request: FormatQueryRequest,
+    on_event: JobEventChannel,
 ) -> Result<FormatDispatchResponse, String> {
     let diagnostic_started = crate::plugin_performance::started();
     let workbench = state.workbench(window.label())?;
-    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
-        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
-    let payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
-        .map_err(command_error)?;
+    let payload = private_payload(&request.private_payload)?;
     let declaration = workbench
         .session_query_declaration(&request.function_id, &request.session_handle)
         .map_err(command_error)?;
@@ -732,33 +692,21 @@ async fn dispatch_format_query<R: Runtime>(
     }
     let (effective_settings, policy) = settings.frozen_query_configuration().await?;
     let query_settings = freeze_query_settings(&declaration, effective_settings)?;
+    let dispatch_workbench = Arc::clone(&workbench);
     let response = tauri::async_runtime::spawn_blocking(move || {
-        let sequence = workbench.prepare_session_query_with_settings(
+        let sequence = dispatch_workbench.prepare_session_query_with_settings(
             &request.function_id,
             &request.session_handle,
             payload,
             query_settings,
             policy,
         )?;
-        match workbench.submit_prepared(sequence) {
-            Ok(submission) => Ok(FormatDispatchResponse {
-                submission_sequence: submission.sequence,
-                disposition: submission.disposition.into(),
-                job_id: submission.job_id,
-            }),
-            Err(error) if error.code == prisena_core::SelectedHostErrorCode::OperationInFlight => {
-                Ok(FormatDispatchResponse {
-                    submission_sequence: sequence,
-                    disposition: FormatDispatchDisposition::Uncertain,
-                    job_id: None,
-                })
-            }
-            Err(error) => Err(error),
-        }
+        submit_prepared_job(&dispatch_workbench, sequence)
     })
     .await
     .map_err(|_| "formatPluginQueryDispatchFailed".to_owned())?
     .map_err(command_error)?;
+    state.watch_job(workbench, &response, on_event, &settings);
     crate::plugin_performance::observe(
         diagnostic_started,
         PluginPerformanceOperation::Query,
@@ -825,66 +773,6 @@ fn freeze_query_settings(
 }
 
 #[tauri::command]
-async fn poll_format_job<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    settings: State<'_, connection_runtime::ApplicationRegistryState>,
-    request: FormatJobIdRequest,
-) -> Result<Option<FormatJobSnapshot>, String> {
-    let workbench = state.workbench(window.label())?;
-    let credential_workbench = Arc::clone(&workbench);
-    let credential_job_id = request.job_id.clone();
-    let pending = tauri::async_runtime::spawn_blocking(move || {
-        credential_workbench.begin_credential_resolution(&credential_job_id)
-    })
-    .await
-    .map_err(|_| "formatPluginCredentialReadinessFailed".to_owned())?
-    .map_err(command_error)?;
-    if let Some(pending) = pending {
-        let resolution = settings
-            .resolve_worker_job_credentials(pending.intent())
-            .await;
-        let supply_workbench = Arc::clone(&workbench);
-        tauri::async_runtime::spawn_blocking(move || match resolution {
-            Ok(lease) => supply_workbench.supply_resolved_credentials(pending, lease),
-            Err(code) => supply_workbench.supply_unavailable_credentials(pending, code),
-        })
-        .await
-        .map_err(|_| "formatPluginCredentialSupplyFailed".to_owned())?
-        .map_err(command_error)?;
-    }
-    let diagnostic_started = crate::plugin_performance::started();
-    let diagnostic_job_id = request.job_id.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let snapshot = workbench.poll_job(&request.job_id).map_err(command_error)?;
-        if let Some(snapshot) = &snapshot {
-            crate::plugin_performance::observe_worker_timing(snapshot, &request.job_id);
-            if snapshot.worker_timing.is_some()
-                && let Ok(Some((provider, counts))) = workbench.wire_counts_for_job(&request.job_id)
-            {
-                crate::plugin_performance::observe_wire_counts(&provider, &request.job_id, counts);
-            }
-        }
-        snapshot.map(project_job_snapshot).transpose()
-    })
-    .await
-    .map_err(|_| "formatPluginPollFailed".to_owned())?;
-    crate::plugin_performance::observe(
-        diagnostic_started,
-        PluginPerformanceOperation::Job,
-        PluginPerformanceStage::NativePoll,
-        Some(&diagnostic_job_id),
-        None,
-        if result.is_ok() {
-            PluginPerformanceOutcome::Observed
-        } else {
-            PluginPerformanceOutcome::Failed
-        },
-    );
-    result
-}
-
-#[tauri::command]
 async fn cancel_format_job<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
@@ -913,104 +801,68 @@ async fn cancel_format_job<R: Runtime>(
     })
 }
 
+/// A private JSON result must be UTF-8 JSON before the WebView parses it.
+fn is_json(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes)
+        .ok()
+        .is_some_and(|text| serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok())
+}
+
+/// The framed result of one succeeded Job: `[u32 BE envelope length][JSON
+/// envelope][private payload]`, returned as raw bytes the WebView receives as
+/// one `ArrayBuffer`. A JSON payload stays UTF-8 text and a binary payload
+/// stays the Worker's tabular frame; neither is re-encoded. Fetch is
+/// repeatable while the result is retained.
 #[tauri::command]
 async fn fetch_format_job_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: FormatJobResultRequest,
-) -> Result<Option<FormatJobResultEnvelope>, String> {
+) -> Result<tauri::ipc::Response, String> {
     let workbench = state.workbench(window.label())?;
     let diagnostic_started = crate::plugin_performance::started();
     let diagnostic_job_id = request.job_id.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let Some(result) = workbench
+    let frame = tauri::async_runtime::spawn_blocking(move || {
+        let result = workbench
             .fetch_result(&request.job_id)
             .map_err(command_error)?
-        else {
-            return Ok(None);
+            .ok_or_else(|| "formatPluginResultUnavailable".to_owned())?;
+        let invalid = |code: &str| {
+            // The result may have expired since fetch. Discard is best
+            // effort; neither absence nor expiry licenses another ID.
+            let _ = workbench.discard_result(&request.job_id, result.reference.clone());
+            code.to_owned()
         };
-        let worker_job_id = match fetched_worker_job_id(&result.reference) {
-            Ok(job_id) => job_id,
-            Err(code) => {
-                // The result may have expired since fetch. Discard is best
-                // effort; neither absence nor expiry licenses another ID.
-                let _ = workbench.discard_result(&request.job_id, result.reference);
-                return Err(code.to_owned());
-            }
-        };
-        let publishes_session = result.reference.published_session.is_some();
-        let (private_payload_json, private_payload_bytes) = if request.binary_payload {
-            (None, Some(result.private_result.len() as u64))
-        } else {
-            let json = String::from_utf8(result.private_result)
-                .ok()
-                .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
-                .ok_or_else(|| {
-                    let _ = workbench.discard_result(&request.job_id, result.reference);
-                    "formatPluginPrivateResponseInvalid".to_owned()
-                })?;
-            (Some(json), None)
-        };
-        Ok(Some(FormatJobResultEnvelope {
+        let worker_job_id = fetched_worker_job_id(&result.reference).map_err(invalid)?;
+        if request.payload_kind == FormatPayloadKind::Json && !is_json(&result.private_result) {
+            return Err(invalid("formatPluginPrivateResponseInvalid"));
+        }
+        let envelope = FormatJobResultEnvelope {
             worker_job_id,
-            private_payload_json,
-            private_payload_bytes,
-            publishes_session,
-            query_run: result.query_run,
-            generation_result: result.generation_result,
-        }))
+            payload_kind: request.payload_kind,
+            payload_bytes: result.private_result.len() as u64,
+            publishes_session: result.reference.published_session.is_some(),
+            query_run: result.query_run.clone(),
+            generation_result: result.generation_result.clone(),
+        };
+        encode_framed_response(&envelope, &result.private_result)
+            .map_err(|_| invalid("formatPluginPrivateResponseInvalid"))
     })
     .await
     .map_err(|_| "formatPluginFetchFailed".to_owned())?;
-    let bytes = result
-        .as_ref()
-        .ok()
-        .and_then(|value: &Option<FormatJobResultEnvelope>| {
-            value.as_ref().map(|response| {
-                response.private_payload_bytes.unwrap_or_else(|| {
-                    response
-                        .private_payload_json
-                        .as_ref()
-                        .map_or(0, |json| json.len() as u64)
-                })
-            })
-        });
     crate::plugin_performance::observe(
         diagnostic_started,
         PluginPerformanceOperation::Job,
         PluginPerformanceStage::NativeFetch,
         Some(&diagnostic_job_id),
-        bytes,
-        if result.is_ok() {
+        frame.as_ref().ok().map(|frame| frame.len() as u64),
+        if frame.is_ok() {
             PluginPerformanceOutcome::Observed
         } else {
             PluginPerformanceOutcome::Failed
         },
     );
-    result
-}
-
-/// The raw bytes of one fetched private result, for binary tabular frames
-/// (`[u32 BE header length][JSON header][Arrow IPC stream]`). The WebView
-/// receives them as an `ArrayBuffer`, never as JSON text. Open and metadata
-/// results keep the JSON command.
-#[tauri::command]
-async fn fetch_format_job_result_payload<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: FormatJobIdRequest,
-) -> Result<tauri::ipc::Response, String> {
-    let workbench = state.workbench(window.label())?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        workbench
-            .fetch_result(&request.job_id)
-            .map_err(command_error)?
-            .map(|result| result.private_result)
-            .ok_or_else(|| "formatPluginResultUnavailable".to_owned())
-    })
-    .await
-    .map_err(|_| "formatPluginFetchFailed".to_owned())??;
-    Ok(tauri::ipc::Response::new(bytes))
+    frame.map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -1068,18 +920,17 @@ async fn change_format_job_result<R: Runtime>(
     })
 }
 
+/// One retained projection, framed like a Job result: its envelope, then the
+/// plugin's private JSON as raw UTF-8 bytes.
 #[tauri::command]
 async fn project_retained_format_evidence<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, SelectedHostState>,
     request: RetainedProjectionRequest,
-) -> Result<RetainedProjectionResponse, String> {
-    serde_json::from_str::<serde_json::Value>(&request.private_payload_json)
-        .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
+) -> Result<tauri::ipc::Response, String> {
     let workbench = state.workbench(window.label())?;
-    let private_payload = PrivateFormatPayload::new(request.private_payload_json.into_bytes())
-        .map_err(command_error)?;
-    let private_payload_json = tauri::async_runtime::spawn_blocking(move || {
+    let private_payload = private_payload(&request.private_payload)?;
+    let projected = tauri::async_runtime::spawn_blocking(move || {
         workbench.project_retained(
             &request.operation_key,
             &request.session_handle,
@@ -1090,13 +941,16 @@ async fn project_retained_format_evidence<R: Runtime>(
     .map_err(|_| "formatPluginProjectionFailed".to_owned())?
     .map_err(command_error)?
     .into_bytes();
-    let private_payload_json = String::from_utf8(private_payload_json)
-        .ok()
-        .filter(|payload| serde_json::from_str::<serde_json::Value>(payload).is_ok())
-        .ok_or_else(|| "formatPluginPrivateResponseInvalid".to_owned())?;
-    Ok(RetainedProjectionResponse {
-        private_payload_json,
-    })
+    if !is_json(&projected) {
+        return Err("formatPluginPrivateResponseInvalid".to_owned());
+    }
+    let envelope = RetainedProjectionEnvelope {
+        payload_kind: FormatPayloadKind::Json,
+        payload_bytes: projected.len() as u64,
+    };
+    encode_framed_response(&envelope, &projected)
+        .map(tauri::ipc::Response::new)
+        .map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
 }
 
 #[tauri::command]
@@ -1112,15 +966,6 @@ async fn close_format_session<R: Runtime>(
     .await
     .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
     .map_err(command_error)
-}
-
-#[tauri::command]
-async fn close_inspection_session<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    session_handle: String,
-) -> Result<bool, String> {
-    close_format_session(window, state, session_handle).await
 }
 
 #[tauri::command]
@@ -1183,16 +1028,6 @@ async fn pick_generation_directory<R: Runtime>(
             .map_err(|_| "generationPickerFailed".to_owned())?
             .map_err(command_error)?;
     Ok(PickGenerationDirectoryResponse::Selected { directory })
-}
-
-#[tauri::command]
-fn get_current_published_generation<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-) -> Result<Option<PublishedGenerationBinding>, String> {
-    Ok(state
-        .workbench(window.label())?
-        .current_published_generation())
 }
 
 #[tauri::command]
@@ -1310,25 +1145,6 @@ fn remove_workspace_root<R: Runtime>(
         .workbench(window.label())?
         .workspace()
         .remove(&root_id)
-        .map_err(command_error)?;
-    if removed {
-        state.release_workspace(window.label());
-    }
-    Ok(removed)
-}
-
-#[tauri::command]
-fn close_workspace_path<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-) -> Result<bool, String> {
-    let workbench = state.workbench(window.label())?;
-    let Some(root) = workbench.workspace().current().map_err(command_error)? else {
-        return Ok(false);
-    };
-    let removed = workbench
-        .workspace()
-        .remove(&root.root_id)
         .map_err(command_error)?;
     if removed {
         state.release_workspace(window.label());
@@ -1537,15 +1353,6 @@ fn private_payload_json(payload: PrivateFormatPayload) -> Result<String, String>
         .map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
 }
 
-fn private_payload_from_json(json: Option<String>) -> Result<Option<PrivateFormatPayload>, String> {
-    json.map(|json| {
-        serde_json::from_str::<serde_json::Value>(&json)
-            .map_err(|_| "formatPluginPrivatePayloadInvalid".to_owned())?;
-        PrivateFormatPayload::new(json.into_bytes()).map_err(command_error)
-    })
-    .transpose()
-}
-
 #[tauri::command]
 fn read_session_presentation<R: Runtime>(
     window: WebviewWindow<R>,
@@ -1566,107 +1373,6 @@ fn read_session_presentation<R: Runtime>(
         latest_run_id: record.latest_run_id,
         validated_route_intent_json: record
             .validated_route_intent
-            .map(private_payload_json)
-            .transpose()?,
-    })
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionPresentationUpdateRequest {
-    session_handle: String,
-    sql_draft: String,
-    #[serde(default)]
-    validated_route_intent_json: Option<String>,
-    #[serde(default)]
-    latest_run_id: Option<String>,
-}
-
-#[tauri::command]
-fn update_session_presentation<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: SessionPresentationUpdateRequest,
-) -> Result<(), String> {
-    let workbench = state.workbench(window.label())?;
-    let route_intent = private_payload_from_json(request.validated_route_intent_json)?;
-    workbench
-        .update_session_presentation(
-            &request.session_handle,
-            request.sql_draft,
-            route_intent,
-            request.latest_run_id,
-        )
-        .map_err(command_error)
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionReferenceRequest {
-    session_handle: String,
-    kind: SessionReferenceKind,
-}
-
-#[tauri::command]
-fn retain_session_reference<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: SessionReferenceRequest,
-) -> Result<(), String> {
-    let workbench = state.workbench(window.label())?;
-    workbench
-        .retain_session_reference(&request.session_handle, request.kind)
-        .map_err(command_error)
-}
-
-#[tauri::command]
-async fn release_session_reference<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: SessionReferenceRequest,
-) -> Result<bool, String> {
-    let workbench = state.workbench(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        workbench.release_session_reference(&request.session_handle, request.kind)
-    })
-    .await
-    .map_err(|_| "formatPluginSessionCloseFailed".to_owned())?
-    .map_err(command_error)
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SessionReopenRequest {
-    failed_session_handle: String,
-    open_request_id: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SessionReopenResponse {
-    open_request_id: String,
-    source_reference: String,
-    sql_draft: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    requested_route_intent_json: Option<String>,
-}
-
-#[tauri::command]
-fn begin_session_reopen<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: SessionReopenRequest,
-) -> Result<SessionReopenResponse, String> {
-    let workbench = state.workbench(window.label())?;
-    let seed = workbench
-        .begin_reopen(&request.failed_session_handle, &request.open_request_id)
-        .map_err(command_error)?;
-    Ok(SessionReopenResponse {
-        open_request_id: seed.open_request_id,
-        source_reference: seed.source_reference,
-        sql_draft: seed.sql_draft,
-        requested_route_intent_json: seed
-            .requested_route_intent
             .map(private_payload_json)
             .transpose()?,
     })
@@ -1705,97 +1411,8 @@ fn reopen_session_source<R: Runtime>(
     .map_err(command_error)
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ReopenedRouteRequest {
-    session_handle: String,
-    #[serde(default)]
-    route_intent_json: Option<String>,
-}
-
-#[tauri::command]
-fn validate_reopened_route<R: Runtime>(
-    window: WebviewWindow<R>,
-    state: State<'_, SelectedHostState>,
-    request: ReopenedRouteRequest,
-) -> Result<(), String> {
-    let workbench = state.workbench(window.label())?;
-    let route_intent = private_payload_from_json(request.route_intent_json)?;
-    workbench
-        .validate_reopened_route(&request.session_handle, route_intent)
-        .map_err(command_error)
-}
-
-#[tauri::command]
-fn new_workbench_window<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, SelectedHostState>,
-) -> Result<String, String> {
-    let label = state.next_window_label()?;
-    let window = build_workbench_window(&app, &label)
-        .map_err(|_| "selectedWindowCreateFailed".to_owned())?;
-    if let Err(error) = state.workbench(&label) {
-        let _ = window.close();
-        return Err(error);
-    }
-    Ok(label)
-}
-
-#[tauri::command]
-fn close_workbench_window<R: Runtime>(
-    window: WebviewWindow<R>,
-    _state: State<'_, SelectedHostState>,
-) -> Result<(), String> {
-    window
-        .close()
-        .map_err(|_| "selectedWindowCloseFailed".to_owned())
-}
-
 fn command_error(error: SelectedHostError) -> String {
     serde_json::to_string(&error).unwrap_or_else(|_| "selectedHostFailure".into())
-}
-
-fn project_job_snapshot(
-    snapshot: prisena_format_plugin_host::contract::grpc_wire::SubmissionSnapshot,
-) -> Result<FormatJobSnapshot, String> {
-    let state =
-        JobState::try_from(snapshot.state).map_err(|_| "formatPluginJobStateInvalid".to_owned())?;
-    let result_disposition = ResultDisposition::try_from(snapshot.result_disposition)
-        .map_err(|_| "formatPluginResultStateInvalid".to_owned())?;
-    let generation_output_disposition =
-        GenerationOutputDisposition::try_from(snapshot.generation_output_disposition)
-            .map_err(|_| "formatPluginGenerationStateInvalid".to_owned())?;
-    let progress = snapshot.progress;
-    Ok(FormatJobSnapshot {
-        job_id: snapshot.job.and_then(|job| job.job_id),
-        state: state.into(),
-        result_disposition: result_disposition.into(),
-        phase: progress
-            .as_ref()
-            .and_then(|progress| progress.phase.clone()),
-        completed: progress
-            .as_ref()
-            .and_then(|progress| progress.completed.clone()),
-        total: progress
-            .as_ref()
-            .and_then(|progress| progress.total.clone()),
-        current_table: progress
-            .as_ref()
-            .and_then(|progress| progress.current_table.clone()),
-        current_format: progress
-            .as_ref()
-            .and_then(|progress| progress.current_format.clone()),
-        acknowledged_rows: progress
-            .as_ref()
-            .and_then(|progress| progress.acknowledged_rows),
-        completed_outputs: progress
-            .as_ref()
-            .and_then(|progress| progress.completed_outputs),
-        total_outputs: progress.and_then(|progress| progress.total_outputs),
-        generation_output_disposition: generation_output_disposition.into(),
-        failure_code: snapshot.failure.and_then(|failure| failure.code),
-        result_available: snapshot.result.is_some(),
-    })
 }
 
 fn build_workbench_window<R: Runtime>(
@@ -1909,6 +1526,63 @@ fn dispatch_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
+/// Every command the WebView may invoke: the Job, Session, Workspace,
+/// Settings, Connection, vault and Window facades. A Job's progress and
+/// terminal state arrive on its dispatch's Channel, not through a command.
+fn application_commands<R: Runtime>() -> Box<tauri::ipc::InvokeHandler<R>> {
+    Box::new(tauri::generate_handler![
+        crate::plugin_performance::plugin_performance_mode,
+        crate::plugin_performance::submit_plugin_performance_snapshot,
+        format_plugin_runtime::read_format_capability_directory,
+        format_plugin_runtime::retry_format_capability_entry,
+        dispatch_format_operation,
+        dispatch_format_generation,
+        dispatch_format_query,
+        cancel_format_submission,
+        cancel_format_job,
+        fetch_format_job_result,
+        acknowledge_format_job_result,
+        discard_format_job_result,
+        project_retained_format_evidence,
+        close_format_session,
+        accept_workspace_entry_source,
+        pick_local_open_source,
+        resolve_new_plugin_operation,
+        read_session_presentation,
+        reopen_session_source,
+        pick_local_workspace_root,
+        pick_generation_directory,
+        accept_published_generation_output,
+        reveal_published_generation,
+        get_window_workspace_root,
+        list_workspace_entries,
+        recognize_workspace_entries,
+        remove_workspace_root,
+        remote_roots::open_mounted_root,
+        connection_runtime::read_application_settings,
+        connection_runtime::read_local_plugin_default,
+        connection_runtime::read_engine_options,
+        connection_runtime::apply_application_settings_mutation,
+        connection_runtime::get_connection_registry,
+        crate::credential_vault::get_credential_vault,
+        crate::credential_vault::manage_credential_vault,
+        connection_runtime::recover_connection_registry,
+        connection_runtime::apply_connection_mutation,
+        connection_runtime::check_connection,
+        remote_roots::discover_buckets,
+        remote_roots::resolve_aws_bucket_region,
+        remote_roots::check_mounted_root,
+        connection_runtime::revoke_previous_connection_revisions,
+        connection_runtime::export_connection_settings,
+        connection_runtime::import_connection_settings,
+        connection_runtime::reset_application_settings,
+        editor_windows::get_workspace_window_geometry,
+        editor_windows::present_editor_window,
+        editor_windows::focus_workspace_window,
+        editor_windows::close_editor_window,
+    ])
+}
+
 pub fn run() {
     let format_plugins = format_plugin_runtime::FormatPluginRuntime::initialize();
     let format_shutdown = format_plugins.clone();
@@ -1956,76 +1630,9 @@ pub fn run() {
                 window_host.retire_window(window.label());
             }
         })
-        .invoke_handler({
-            let commands: Box<tauri::ipc::InvokeHandler<tauri::Wry>> =
-                Box::new(tauri::generate_handler![
-                    crate::plugin_performance::plugin_performance_mode,
-                    crate::plugin_performance::submit_plugin_performance_snapshot,
-                    format_plugin_runtime::read_format_capability_directory,
-                    format_plugin_runtime::retry_format_capability_entry,
-                    dispatch_format_operation,
-                    dispatch_format_generation,
-                    dispatch_format_query,
-                    lookup_format_submission,
-                    retry_format_submission,
-                    cancel_format_submission,
-                    retire_format_submissions,
-                    poll_format_job,
-                    cancel_format_job,
-                    fetch_format_job_result,
-                    fetch_format_job_result_payload,
-                    acknowledge_format_job_result,
-                    discard_format_job_result,
-                    project_retained_format_evidence,
-                    close_format_session,
-                    close_inspection_session,
-                    accept_workspace_entry_source,
-                    pick_local_open_source,
-                    resolve_new_plugin_operation,
-                    read_session_presentation,
-                    update_session_presentation,
-                    retain_session_reference,
-                    release_session_reference,
-                    begin_session_reopen,
-                    reopen_session_source,
-                    validate_reopened_route,
-                    pick_local_workspace_root,
-                    pick_generation_directory,
-                    get_current_published_generation,
-                    accept_published_generation_output,
-                    reveal_published_generation,
-                    get_window_workspace_root,
-                    list_workspace_entries,
-                    recognize_workspace_entries,
-                    remove_workspace_root,
-                    close_workspace_path,
-                    remote_roots::open_mounted_root,
-                    connection_runtime::read_application_settings,
-                    connection_runtime::read_local_plugin_default,
-                    connection_runtime::read_engine_options,
-                    connection_runtime::apply_application_settings_mutation,
-                    connection_runtime::get_connection_registry,
-                    crate::credential_vault::get_credential_vault,
-                    crate::credential_vault::manage_credential_vault,
-                    connection_runtime::recover_connection_registry,
-                    connection_runtime::apply_connection_mutation,
-                    connection_runtime::check_connection,
-                    remote_roots::discover_buckets,
-                    remote_roots::resolve_aws_bucket_region,
-                    remote_roots::check_mounted_root,
-                    connection_runtime::revoke_previous_connection_revisions,
-                    connection_runtime::export_connection_settings,
-                    connection_runtime::import_connection_settings,
-                    connection_runtime::reset_application_settings,
-                    new_workbench_window,
-                    editor_windows::get_workspace_window_geometry,
-                    editor_windows::present_editor_window,
-                    editor_windows::focus_workspace_window,
-                    editor_windows::close_editor_window,
-                    close_workbench_window,
-                ]);
-            format_plugin_runtime::guard_invoke_handler(commands)
-        })
+        .invoke_handler(format_plugin_runtime::guard_invoke_handler(
+            application_commands::<tauri::Wry>(),
+        ))
         .build(tauri::generate_context!())
         .expect("error while building the Selected Worker host")
         .run(move |app, event| {
@@ -2099,7 +1706,7 @@ mod tests {
         let request: FormatDispatchRequest = serde_json::from_value(serde_json::json!({
             "operationKey": "private.project",
             "target": { "kind": "session", "sessionHandle": "handle-1" },
-            "privatePayloadJson": "{}"
+            "privatePayload": {}
         }))
         .unwrap();
         assert_eq!(request.operation_key, "private.project");
@@ -2111,7 +1718,7 @@ mod tests {
             serde_json::from_value::<FormatDispatchRequest>(serde_json::json!({
                 "operationKey": "private.project",
                 "target": { "kind": "session", "sessionHandle": "handle-1" },
-                "privatePayloadJson": "{}",
+                "privatePayload": {},
                 "class": "retainedProjection"
             }))
             .is_err()
@@ -2131,105 +1738,197 @@ mod tests {
     }
 
     #[test]
-    fn fetched_open_result_exposes_no_private_worker_session_identity() {
-        let response = FormatJobResultEnvelope {
-            worker_job_id: "worker-job-1".into(),
-            private_payload_json: Some("{}".into()),
-            private_payload_bytes: None,
-            publishes_session: true,
-            query_run: None,
-            generation_result: None,
-        };
-        let value = serde_json::to_value(response).unwrap();
-        assert_eq!(value["workerJobId"], "worker-job-1");
-        assert_eq!(value["privatePayloadJson"], "{}");
-        assert_eq!(value["publishesSession"], true);
-        assert!(value.get("privatePayloadBytes").is_none());
-        assert!(value.get("publishedSessionId").is_none());
-        assert!(value.get("sessionId").is_none());
-    }
-
-    #[test]
-    fn a_binary_result_envelope_states_its_length_instead_of_json_text() {
-        let request: FormatJobResultRequest = serde_json::from_value(serde_json::json!({
-            "jobId": "job-1", "binaryPayload": true
-        }))
-        .unwrap();
-        assert!(request.binary_payload);
-        let json: FormatJobResultRequest =
-            serde_json::from_value(serde_json::json!({ "jobId": "job-1" })).unwrap();
-        assert!(!json.binary_payload);
-        assert!(
-            serde_json::from_value::<FormatJobResultRequest>(serde_json::json!({
-                "jobId": "job-1", "binaryPayload": true, "encoding": "arrow"
+    fn a_result_request_names_how_its_payload_is_decoded() {
+        for (kind, expected) in [
+            ("json", FormatPayloadKind::Json),
+            ("binary", FormatPayloadKind::Binary),
+        ] {
+            let request: FormatJobResultRequest = serde_json::from_value(serde_json::json!({
+                "jobId": "job-1", "payloadKind": kind
             }))
-            .is_err()
-        );
-        let value = serde_json::to_value(FormatJobResultEnvelope {
-            worker_job_id: "worker-job-1".into(),
-            private_payload_json: None,
-            private_payload_bytes: Some(4_096),
-            publishes_session: false,
-            query_run: None,
-            generation_result: None,
-        })
-        .unwrap();
-        assert_eq!(value["privatePayloadBytes"], 4_096);
-        assert!(value.get("privatePayloadJson").is_none());
+            .unwrap();
+            assert_eq!(request.payload_kind, expected);
+        }
+        for invalid in [
+            serde_json::json!({ "jobId": "job-1" }),
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "arrow" }),
+            serde_json::json!({ "jobId": "job-1", "payloadKind": "binary", "binaryPayload": true }),
+        ] {
+            assert!(serde_json::from_value::<FormatJobResultRequest>(invalid).is_err());
+        }
+    }
+
+    fn ipc_request(command: &str, body: serde_json::Value) -> tauri::webview::InvokeRequest {
+        tauri::webview::InvokeRequest {
+            cmd: command.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.into(),
+        }
+    }
+
+    fn framed(body: tauri::ipc::InvokeResponseBody) -> (serde_json::Value, Vec<u8>) {
+        let tauri::ipc::InvokeResponseBody::Raw(frame) = body else {
+            panic!("a framed response is raw bytes, never JSON text");
+        };
+        let (envelope, payload) = prisena_core::host_api::decode_framed_response(&frame).unwrap();
+        (serde_json::from_slice(envelope).unwrap(), payload.to_vec())
     }
 
     #[test]
-    fn result_commands_answer_an_unknown_job_through_their_ipc_shapes() {
-        use tauri::ipc::{CallbackFn, InvokeBody, InvokeHandler};
-        use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context};
-        use tauri::webview::InvokeRequest;
+    fn the_command_list_routes_live_commands_and_no_retired_one() {
+        use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context};
         use tauri::{WebviewUrl, WebviewWindowBuilder};
 
-        let commands: Box<InvokeHandler<MockRuntime>> = Box::new(tauri::generate_handler![
-            fetch_format_job_result,
-            fetch_format_job_result_payload
-        ]);
         let app = mock_builder()
             .manage(SelectedHostState::default())
-            .invoke_handler(commands)
+            .invoke_handler(application_commands::<MockRuntime>())
             .build(mock_context(tauri::test::noop_assets()))
             .unwrap();
         let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
             .build()
             .unwrap();
-        let request = |command: &str, body: serde_json::Value| InvokeRequest {
-            cmd: command.into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
-            body: InvokeBody::Json(body),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.into(),
-        };
-        let envelope = get_ipc_response(
+        // A result for no Job is refused; there is no JSON `null` result.
+        let absent = get_ipc_response(
             &webview,
-            request(
+            ipc_request(
                 "fetch_format_job_result",
-                serde_json::json!({ "request": { "jobId": "job-absent", "binaryPayload": true } }),
+                serde_json::json!({ "request": { "jobId": "job-absent", "payloadKind": "binary" } }),
+            ),
+        )
+        .unwrap_err();
+        assert!(absent.to_string().contains("formatPluginResultUnavailable"));
+        // Job progress is pushed on the dispatch's Channel; no command reads it,
+        // and the commands no WebView path called are gone. (The retired poll
+        // command's name is assembled so no source names it.)
+        for retired in [
+            concat!("poll", "_format_job"),
+            "lookup_format_submission",
+            "fetch_format_job_result_payload",
+            "retry_format_submission",
+            "retire_format_submissions",
+            "close_inspection_session",
+            "update_session_presentation",
+            "retain_session_reference",
+            "release_session_reference",
+            "begin_session_reopen",
+            "validate_reopened_route",
+            "get_current_published_generation",
+            "close_workspace_path",
+            "new_workbench_window",
+            "close_workbench_window",
+        ] {
+            let error = get_ipc_response(&webview, ipc_request(retired, serde_json::json!({})))
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("not found"),
+                "{retired} still answered: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fetched_result_and_a_retained_projection_are_one_framed_raw_response() {
+        use crate::test_worker::{TestWorker, WORKER_GROUP, prepare_open};
+        use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context};
+        use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+        let worker = TestWorker::start("epoch-framed-result");
+        let state = SelectedHostState::default();
+        state
+            .inner
+            .process
+            .worker_registry()
+            .register_connection(
+                WORKER_GROUP.into(),
+                worker.entry_reference.clone(),
+                worker.epoch_reference.clone(),
+                Arc::clone(&worker.connection),
+            )
+            .unwrap();
+        let workbench = state.workbench("main").unwrap();
+        let sequence = prepare_open(&workbench, "open-framed", "{}");
+        let job_id = workbench.submit_prepared(sequence).unwrap().job_id.unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while workbench
+            .poll_job(&job_id)
+            .unwrap()
+            .and_then(|snapshot| snapshot.result)
+            .is_none()
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the Open did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let app = mock_builder()
+            .manage(state.clone())
+            .invoke_handler(application_commands::<MockRuntime>())
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+            .build()
+            .unwrap();
+        let fetch = |kind: &str| {
+            get_ipc_response(
+                &webview,
+                ipc_request(
+                    "fetch_format_job_result",
+                    serde_json::json!({ "request": { "jobId": job_id, "payloadKind": kind } }),
+                ),
+            )
+            .unwrap()
+        };
+        let (envelope, payload) = framed(fetch("json"));
+        assert_eq!(payload, br#"{"overview":"complete"}"#);
+        assert_eq!(envelope["payloadKind"], "json");
+        assert_eq!(envelope["payloadBytes"], payload.len());
+        assert_eq!(envelope["publishesSession"], true);
+        assert!(envelope["workerJobId"].is_string());
+        assert_ne!(envelope["workerJobId"], job_id.as_str());
+        // Fetch is repeatable; the same bytes can be claimed as a binary payload.
+        let (binary, bytes) = framed(fetch("binary"));
+        assert_eq!(binary["payloadKind"], "binary");
+        assert_eq!(bytes, payload);
+
+        let receipt = get_ipc_response(
+            &webview,
+            ipc_request(
+                "acknowledge_format_job_result",
+                serde_json::json!({ "request": { "jobId": job_id } }),
             ),
         )
         .unwrap()
         .deserialize::<serde_json::Value>()
         .unwrap();
-        assert!(envelope.is_null());
-        let payload = get_ipc_response(
+        assert_eq!(receipt["disposition"], "claimed");
+        let session_handle = receipt["attachment"]["sessionHandle"].as_str().unwrap();
+        let projection = get_ipc_response(
             &webview,
-            request(
-                "fetch_format_job_result_payload",
-                serde_json::json!({ "request": { "jobId": "job-absent" } }),
+            ipc_request(
+                "project_retained_format_evidence",
+                serde_json::json!({ "request": {
+                    "operationKey": "lifecycle.project",
+                    "sessionHandle": session_handle,
+                    "privatePayload": { "offset": 0 },
+                } }),
             ),
         )
-        .unwrap_err();
-        assert!(
-            payload
-                .to_string()
-                .contains("formatPluginResultUnavailable")
+        .unwrap();
+        let (envelope, payload) = framed(projection);
+        assert_eq!(
+            envelope,
+            serde_json::json!({ "payloadKind": "json", "payloadBytes": payload.len() })
         );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
+            serde_json::json!({ "kind": "structure", "items": ["retained"] })
+        );
+        state.shutdown();
     }
 
     #[test]
@@ -2275,13 +1974,13 @@ mod tests {
         );
         let query = serde_json::json!({
             "functionId": "parquet.query", "sessionHandle": "session-a",
-            "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
+            "privatePayload": {}, "workerGroupId": "parquet-provider-b"
         });
         assert!(serde_json::from_value::<FormatQueryRequest>(query).is_err());
         let live = serde_json::json!({
             "operationKey": "parquet.preview.v1",
             "target": { "kind": "session", "sessionHandle": "session-a" },
-            "privatePayloadJson": "{}", "workerGroupId": "parquet-provider-b"
+            "privatePayload": {}, "workerGroupId": "parquet-provider-b"
         });
         assert!(serde_json::from_value::<FormatDispatchRequest>(live).is_err());
     }

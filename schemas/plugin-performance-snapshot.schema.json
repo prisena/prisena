@@ -104,7 +104,7 @@
       "description": "The measured stage, or a retained-object count sampled with it.",
       "enum": [
         "dispatch",
-        "jobRead",
+        "jobEvents",
         "firstJobReading",
         "terminalObserved",
         "resultBridge",
@@ -125,7 +125,7 @@
         "frameApiSupport",
         "frameGapMax",
         "nativeDispatch",
-        "nativePoll",
+        "nativeWatch",
         "nativeFetch",
         "nativeCancel",
         "workerExecute",

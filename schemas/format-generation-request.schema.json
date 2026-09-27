@@ -45,7 +45,7 @@
       ]
     }
   },
-  "description": "`dispatch_format_generation`: one generation into a create-only output.",
+  "description": "`dispatch_format_generation`: one generation into a create-only output. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.",
   "properties": {
     "destination": {
       "$ref": "#/definitions/SelectedGenerationDestination"
@@ -59,8 +59,9 @@
     "operationKey": {
       "type": "string"
     },
-    "privatePayloadJson": {
-      "type": "string"
+    "privatePayload": {
+      "additionalProperties": true,
+      "type": "object"
     },
     "workerGroupId": {
       "type": "string"
@@ -71,7 +72,7 @@
     "directoryName",
     "generationId",
     "operationKey",
-    "privatePayloadJson"
+    "privatePayload"
   ],
   "title": "FormatGenerationRequest",
   "type": "object",
