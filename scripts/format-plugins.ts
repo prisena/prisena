@@ -51,7 +51,6 @@ export interface PluginManifest {
   readonly recognition: PluginRecognition;
   readonly open: PluginOpen;
   readonly frontend: EntryPoint | null;
-  readonly frontendCapabilities: EntryPoint | null;
   readonly generator: EntryPoint | null;
   readonly native: { readonly adapter: { readonly entry: string; readonly factory: string } };
 }
@@ -184,7 +183,7 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   const raw = closedRecord(value, label, [
     "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
     "recognition", "open", "native",
-  ], ["frontend", "frontendCapabilities", "generator"]);
+  ], ["frontend", "generator"]);
   if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
   const id = text(raw.id, `${label} id`, PLUGIN_ID);
   if (id.length > 64) fail(`${label} id exceeds 64 characters`);
@@ -246,8 +245,6 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     open,
     frontend: raw.frontend === undefined ? null
       : entryPoint(raw.frontend, `${id} frontend`, FRONTEND_SOURCE, [".ts", ".tsx"]),
-    frontendCapabilities: raw.frontendCapabilities === undefined ? null
-      : entryPoint(raw.frontendCapabilities, `${id} frontendCapabilities`, FRONTEND_SOURCE, [".ts", ".tsx"]),
     generator: raw.generator === undefined ? null
       : entryPoint(raw.generator, `${id} generator`, GENERATOR_SOURCE, [".ts"]),
     native: {
@@ -305,17 +302,8 @@ function validateCapabilityRules(manifest: PluginManifest): void {
   if (capabilities.includes("metadataPreview") && metadata.length === 0) {
     fail(`${id} capability metadataPreview declares no metadata Function`);
   }
-  if ((manifest.frontend === null) !== (manifest.frontendCapabilities === null)) {
-    fail(`${id} frontend and frontendCapabilities are declared together`);
-  }
-  if (manifest.generator !== null && (manifest.frontend === null || !capabilities.includes("generate"))) {
-    fail(`${id} generator requires the generate capability and a frontend`);
-  }
-  if (manifest.frontend !== null && capabilities.includes("generate") && manifest.generator === null) {
-    fail(`${id} declares generate with a frontend but no generator options`);
-  }
-  if (manifest.frontend === null && capabilities.includes("generate")) {
-    fail(`${id} declares generate without a frontend; the Inspection Document path offers no Generator options`);
+  if ((manifest.generator !== null) !== capabilities.includes("generate")) {
+    fail(`${id} declares generate exactly when it names generator options`);
   }
 }
 
@@ -409,7 +397,6 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     }
     for (const [label, point] of [
       ["frontend", manifest.frontend],
-      ["frontendCapabilities", manifest.frontendCapabilities],
       ["generator", manifest.generator],
     ] as const) {
       if (point === null) continue;
@@ -479,7 +466,6 @@ function renderManifests(manifests: readonly PluginManifest[]): string {
       functions: manifest.functions,
       open: manifest.open,
       frontend: manifest.frontend,
-      frontendCapabilities: manifest.frontendCapabilities,
       generator: manifest.generator,
     };
     output += `export const ${manifestConstant(manifest)} = Object.freeze(${JSON.stringify(facts, null, 2)} as const);\n\n`;
@@ -536,52 +522,36 @@ function renderBuildSelection(manifests: readonly PluginManifest[]): string {
 
 function renderPlugins(manifests: readonly PluginManifest[]): string {
   const registered = byOpenOrder(manifests);
-  const bespoke = registered.filter((manifest) => manifest.frontend !== null);
-  const documents = registered.filter((manifest) => manifest.frontend === null);
   let output = HEADER;
   if (registered.length > 0) {
     output += `import {\n  BUILD_GENERATE,\n  BUILD_QUERY,\n${registered.map((manifest) => `  ${selectedConstant(manifest)},\n`).join("")}`
       + "} from \"../../buildSelection\";\n";
     output += `import {\n${registered.map((manifest) => `  ${manifestConstant(manifest)},\n`).join("")}`
       + "} from \"./manifests.generated\";\n";
-    output += `import { ${bespoke.length > 0 ? "definePlugin, " : ""}pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";\n`;
+    output += "import { pluginDeclaration, type CompiledPlugin } from \"./pluginCapabilities\";\n";
+    // Every plugin is presented through its Inspection Document (ADR-0155
+    // decision 5); a frontend module adds only block renderers and SQL defaults.
+    output += "import { defineDocumentPlugin } from \"./documentPlugin\";\n";
   } else {
     output += "import type { CompiledPlugin } from \"./pluginCapabilities\";\n";
   }
-  if (documents.length > 0) {
-    // A plugin without a frontend module is presented by the generic
-    // Inspection Document path (ADR-0155 P5): its Open returns a document.
-    output += "import { defineDocumentPlugin } from \"./documentPlugin\";\n";
-  }
-  bespoke.forEach((manifest) => {
-    const index = registered.indexOf(manifest);
-    const frontend = manifest.frontend!;
-    const capabilities = manifest.frontendCapabilities!;
-    output += `import { ${frontend.moduleExport} as frontend${index} } from "${importPath(OUTPUTS.plugins, frontend.entry)}";\n`;
-    output += `import { ${capabilities.moduleExport} as capabilities${index} } from "${importPath(OUTPUTS.plugins, capabilities.entry)}";\n`;
+  registered.forEach((manifest, index) => {
+    if (manifest.frontend !== null) {
+      output += `import { ${manifest.frontend.moduleExport} as frontend${index} } from "${importPath(OUTPUTS.plugins, manifest.frontend.entry)}";\n`;
+    }
+    if (manifest.generator !== null) {
+      output += `import { ${manifest.generator.moduleExport} as generator${index} } from "${importPath(OUTPUTS.plugins, manifest.generator.entry)}";\n`;
+    }
   });
-  output += "\n/**\n * The build-selected plugins in `open.order`: each with its own frontend\n"
-    + " * module, or presented by the generic Inspection Document path.\n */\n";
+  output += "\n/**\n * The build-selected plugins in `open.order`, each presented through its\n"
+    + " * Inspection Document, with its frontend module and Generator options when\n * it names them.\n */\n";
   output += "export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([\n";
   registered.forEach((manifest, index) => {
     const declaration = `pluginDeclaration(${manifestConstant(manifest)}, BUILD_QUERY, BUILD_GENERATE)`;
-    if (manifest.frontend === null) {
-      output += `  ...(${selectedConstant(manifest)} ? [defineDocumentPlugin(\n    ${declaration},\n  )] : []),\n`;
-      return;
-    }
-    const contributions = [`open: capabilities${index}.open`];
-    for (const capability of ["metadataPreview", "dataPreview"] as const) {
-      if (manifest.capabilities.includes(capability)) contributions.push(`${capability}: capabilities${index}.${capability}`);
-    }
-    // Query contributes nothing: the Worker runtime executes every plugin's
-    // Query and the Workbench presents every Run (ADR-0155, P4).
-    if (manifest.capabilities.includes("generate")) {
-      contributions.push(`...(BUILD_GENERATE ? { generate: capabilities${index}.generate } : {})`);
-    }
-    output += `  ...(${selectedConstant(manifest)} ? [definePlugin(\n`
-      + `    ${declaration},\n`
-      + `    frontend${index},\n`
-      + `    { ${contributions.join(", ")} },\n  )] : []),\n`;
+    const frontend = manifest.frontend === null ? "undefined" : `frontend${index}`;
+    const generator = manifest.generator === null ? null : `BUILD_GENERATE ? generator${index} : undefined`;
+    const args = [declaration, ...(generator === null ? (manifest.frontend === null ? [] : [frontend]) : [frontend, generator])];
+    output += `  ...(${selectedConstant(manifest)} ? [defineDocumentPlugin(\n${args.map((arg) => `    ${arg},\n`).join("")}  )] : []),\n`;
   });
   output += "]);\n";
   return output;

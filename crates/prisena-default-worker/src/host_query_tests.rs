@@ -42,6 +42,8 @@ struct HostedPlugin {
     workbench: Workbench,
     /// The Functions the plugin's catalog declares.
     functions: Vec<String>,
+    /// The Functions the catalog declares as live reads.
+    live_reads: Vec<String>,
     connection: Arc<WorkerConnection>,
     runtime: Option<JoinHandle<Result<(), GrpcRuntimeError>>>,
     _process: Arc<ProcessWorkbenchRuntime>,
@@ -59,6 +61,14 @@ impl HostedPlugin {
         let functions = catalog
             .operations
             .iter()
+            .map(|operation| operation.function_id.clone())
+            .collect::<Vec<_>>();
+        let live_reads = catalog
+            .operations
+            .iter()
+            .filter(|operation| {
+                operation.class == prisena_format_plugin_contract::OperationClassV1::LiveRead
+            })
             .map(|operation| operation.function_id.clone())
             .collect::<Vec<_>>();
         let worker_group_id = plugin.provider_id();
@@ -116,13 +126,13 @@ impl HostedPlugin {
         Self {
             workbench,
             functions,
+            live_reads,
             connection,
             runtime: Some(runtime),
             _process: process,
         }
     }
 
-    #[cfg(feature = "plugin-csv")]
     fn describes_function(&self, function_id: &str) -> bool {
         self.functions
             .iter()
@@ -234,9 +244,39 @@ impl HostedPlugin {
         result.private_result
     }
 
-    fn preview(&self, session_handle: &str, request: serde_json::Value) -> Vec<u8> {
-        self.live_read("parquet.preview.v1", session_handle, request)
-            .unwrap_or_else(|snapshot| panic!("the Preview failed: {snapshot:?}"))
+    /// One Parquet Preview window of a `rows` block's scope.
+    fn preview(
+        &self,
+        session_handle: &str,
+        scope: serde_json::Value,
+        offset: u64,
+        limit: u64,
+    ) -> Vec<u8> {
+        self.live_read(
+            "parquet.preview.v1",
+            session_handle,
+            serde_json::json!({ "request": { "scope": scope }, "offset": offset, "limit": limit }),
+        )
+        .unwrap_or_else(|snapshot| panic!("the Preview failed: {snapshot:?}"))
+    }
+
+    /// One document operation's JSON: a retained projection, or a live read
+    /// for a page the reader opens explicitly (Page detail).
+    fn document_operation(
+        &self,
+        session_handle: &str,
+        operation: &prisena_model::document::OperationRef,
+    ) -> serde_json::Value {
+        let key = format!("{}.v1", operation.function_id);
+        let request = serde_json::to_vec(&operation.request).unwrap();
+        if self.live_reads.contains(&operation.function_id) {
+            let bytes = self
+                .live_read(&key, session_handle, operation.request.clone())
+                .unwrap_or_else(|snapshot| panic!("{key} failed: {snapshot:?}"));
+            serde_json::from_slice(&bytes).unwrap()
+        } else {
+            self.project(&key, session_handle, &request)
+        }
     }
 
     /// Run one Session-bound live read; its private result, or the terminal
@@ -423,65 +463,285 @@ fn parquet_query_totals_cover_the_whole_execution_and_refuse_writes() {
 }
 
 #[cfg(feature = "plugin-parquet")]
-#[test]
-fn parquet_preview_returns_framed_arrow_rows_with_positions() {
-    let hosted = HostedPlugin::start("parquet");
-    let session = hosted.open_demo();
-    let frame = hosted.preview(
-        &session,
-        serde_json::json!({ "scope": { "kind": "file" }, "offset": 495, "limit": 10 }),
-    );
-    let (header, schema, batches) = decode_frame(&frame);
-    assert_eq!(
-        header["schemaVersion"],
-        crate::tabular_frame::PREVIEW_ROWS_SCHEMA
-    );
-    assert_eq!(header["kind"], "rows");
-    assert_eq!(header["scope"], serde_json::json!({ "kind": "file" }));
-    assert_eq!(header["offset"], 495);
-    assert_eq!(header["total"], 6_000);
-    assert_eq!(header["retainedRows"], 10);
-    assert_eq!(rows(&batches), 10);
-    assert_eq!(
-        header["positions"]["rowGroupOrdinals"],
-        serde_json::json!([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
-    );
-    assert_eq!(
-        header["columns"].as_array().unwrap().len(),
-        schema.fields().len()
-    );
+mod parquet_documents {
+    use prisena_model::document::{
+        Block, BlockTool, DocumentOutlineResultV1, DocumentPageResultV1, LinkTarget,
+        OpenDocumentResultV1, OperationRef, Page, PageDescriptor, Value,
+    };
 
-    // A Row Group scope counts its positions from that Row Group.
-    let row_group = hosted.preview(
-        &session,
-        serde_json::json!({ "scope": { "kind": "rowGroup", "rowGroup": 1 }, "offset": 0, "limit": 3 }),
-    );
-    let (header, _, batches) = decode_frame(&row_group);
-    assert_eq!(
-        header["schemaVersion"],
-        crate::tabular_frame::PREVIEW_ROWS_SCHEMA
-    );
-    assert_eq!(rows(&batches), 3);
-    assert_eq!(
-        header["positions"]["rowGroupOrdinals"],
-        serde_json::json!([1, 1, 1])
-    );
+    use super::*;
 
-    let dictionary_page = hosted.preview(
-        &session,
-        serde_json::json!({
-            "scope": { "kind": "page", "rowGroup": 0, "column": 0, "page": 0 },
-            "offset": 0,
-            "limit": 5,
-        }),
-    );
-    let (header, schema, batches) = decode_frame(&dictionary_page);
-    if header["kind"] == "unavailable" {
-        assert!(header["code"].as_str().is_some());
-        assert!(schema.fields().is_empty());
-        assert!(batches.is_empty());
-    } else {
-        assert_eq!(header["semantics"], "pageRows");
+    fn open(hosted: &HostedPlugin) -> (String, OpenDocumentResultV1) {
+        let (session, open) = hosted
+            .open_file("parquet.open.v1", &demo_fixture(), b"{}")
+            .unwrap();
+        let result: OpenDocumentResultV1 = serde_json::from_slice(&open).unwrap();
+        result.validate().unwrap();
+        (session, result)
+    }
+
+    fn page(hosted: &HostedPlugin, session: &str, operation: &OperationRef, id: &str) -> Page {
+        let result: DocumentPageResultV1 =
+            serde_json::from_value(hosted.document_operation(session, operation)).unwrap();
+        result.validate().unwrap();
+        assert_eq!(
+            result.page.id, id,
+            "{} returns the page it was asked for",
+            operation.function_id
+        );
+        result.page
+    }
+
+    fn open_descriptor(hosted: &HostedPlugin, session: &str, descriptor: &PageDescriptor) -> Page {
+        page(hosted, session, &descriptor.load, &descriptor.id)
+    }
+
+    /// The first deferred-page link of a page whose id starts with `prefix`.
+    fn link_to(page: &Page, prefix: &str) -> PageDescriptor {
+        page.blocks
+            .iter()
+            .flat_map(|block| match block {
+                Block::KeyValues { rows, .. } => {
+                    rows.iter().map(|row| &row.value).collect::<Vec<_>>()
+                }
+                Block::Table { rows, .. } => rows.iter().flatten().collect(),
+                _ => Vec::new(),
+            })
+            .find_map(|value| match value {
+                Value::Link {
+                    target: LinkTarget::DeferredPage { page },
+                    ..
+                } if page.id.starts_with(prefix) => Some(page.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{} links a {prefix} page", page.id))
+    }
+
+    fn rows_operation(page: &Page) -> OperationRef {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::Rows { operation, .. } => Some(operation.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{} has rows", page.id))
+    }
+
+    fn window(
+        hosted: &HostedPlugin,
+        session: &str,
+        operation: &OperationRef,
+        offset: u64,
+        limit: u64,
+    ) -> Vec<u8> {
+        hosted
+            .live_read(
+                &format!("{}.v1", operation.function_id),
+                session,
+                serde_json::json!({ "request": operation.request, "offset": offset, "limit": limit }),
+            )
+            .unwrap_or_else(|snapshot| panic!("the rows window failed: {snapshot:?}"))
+    }
+
+    /// Open → Document → Row Groups → a Row Group → a Column Chunk → a Page →
+    /// Page detail (the one live read of the walk) → rows at Row Group scope.
+    #[test]
+    fn parquet_document_walk_reaches_page_detail_and_row_group_rows_through_the_host_api() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, open) = open(&hosted);
+        assert_eq!(open.overview.source_name, "prisena-demo.parquet");
+        let pages = open
+            .document
+            .pages
+            .iter()
+            .map(|page| page.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(pages, ["overview", "schema", "row-groups"]);
+
+        let listed = &open.document.pages[2];
+        let row_groups = page(
+            &hosted,
+            &session,
+            listed.load.as_ref().unwrap(),
+            "row-groups",
+        );
+        let Some(Block::Table { total, offset, .. }) = row_groups
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("the Row Groups page holds its window");
+        };
+        assert_eq!((*offset, *total), (Some(0), Some(12)));
+
+        let row_group = open_descriptor(&hosted, &session, &link_to(&row_groups, "row-group:"));
+        assert_eq!(row_group.id, "row-group:0");
+        let column_chunk =
+            open_descriptor(&hosted, &session, &link_to(&row_group, "column-chunk:"));
+        assert_eq!(column_chunk.id, "column-chunk:0:0");
+        let physical = open_descriptor(&hosted, &session, &link_to(&column_chunk, "page:"));
+        assert_eq!(physical.id, "page:0:0:0");
+
+        // Opening the Page read nothing; Introspect is a live read, and only
+        // the Page detail page it names performs it.
+        let introspect = link_to(&physical, "page-detail:");
+        assert!(hosted.live_reads.contains(&introspect.load.function_id));
+        let detail = open_descriptor(&hosted, &session, &introspect);
+        assert!(
+            detail
+                .blocks
+                .iter()
+                .any(|block| block.tool() == BlockTool::Physical)
+        );
+        assert!(
+            detail.blocks.iter().any(
+                |block| matches!(block, Block::Code { language, .. } if language == "hexdump")
+            )
+        );
+
+        let (header, schema, batches) = decode_frame(&window(
+            &hosted,
+            &session,
+            &rows_operation(&row_group),
+            0,
+            3,
+        ));
+        assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+        assert_eq!(header["retainedRows"], 3);
+        assert_eq!(header["total"], 500);
+        assert_eq!(rows(&batches), 3);
+        assert_eq!(
+            header["columns"].as_array().unwrap().len(),
+            schema.fields().len()
+        );
+        assert_eq!(header["annotations"], serde_json::json!([]));
+        assert!(
+            header["notes"][0]
+                .as_str()
+                .unwrap()
+                .contains("logical rows")
+        );
+    }
+
+    #[test]
+    fn parquet_rows_windows_annotate_row_and_page_ownership() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, _) = open(&hosted);
+        let file = serde_json::json!({ "kind": "file" });
+        let (header, _, batches) = decode_frame(&hosted.preview(&session, file, 495, 10));
+        assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+        assert_eq!(
+            (header["offset"].as_u64(), header["total"].as_u64()),
+            (Some(495), Some(6_000))
+        );
+        assert_eq!(rows(&batches), 10);
+        assert_eq!(header["annotations"][0]["id"], "rowGroup");
+        assert_eq!(
+            header["annotations"][0]["values"],
+            serde_json::json!([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
+        );
+
+        let chunk = serde_json::json!({ "kind": "columnChunk", "rowGroup": 0, "column": 0 });
+        let (header, _, _) = decode_frame(&hosted.preview(&session, chunk, 0, 5));
+        let ids = header["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|annotation| annotation["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["page", "pageRow"]);
+
+        // A Dictionary Page holds no logical rows: its window says why.
+        let dictionary =
+            serde_json::json!({ "kind": "page", "rowGroup": 0, "column": 0, "page": 0 });
+        let (header, schema, batches) = decode_frame(&hosted.preview(&session, dictionary, 0, 5));
+        if header["retainedRows"] == 0 && schema.fields().is_empty() {
+            assert!(batches.iter().all(|batch| batch.num_rows() == 0));
+            assert!(
+                header["notes"][0]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Preview unavailable")
+            );
+            assert!(!header["warnings"].as_array().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn parquet_outline_lists_row_groups_column_chunks_and_pages_lazily() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, open) = open(&hosted);
+        let row_groups = open.document.outline[0]
+            .children
+            .iter()
+            .find(|node| node.id == "row-groups")
+            .unwrap();
+        let listing = |operation: &OperationRef| -> DocumentOutlineResultV1 {
+            let result: DocumentOutlineResultV1 =
+                serde_json::from_value(hosted.document_operation(&session, operation)).unwrap();
+            result.validate().unwrap();
+            result
+        };
+        let groups = listing(row_groups.more.as_ref().unwrap());
+        assert_eq!(groups.nodes.len(), 12);
+        assert!(groups.more.is_none());
+        let first = &groups.nodes[0];
+        assert_eq!(first.deferred_page.as_ref().unwrap().id, "row-group:0");
+        let columns = listing(first.more.as_ref().unwrap());
+        let chunk = &columns.nodes[0];
+        assert_eq!(chunk.deferred_page.as_ref().unwrap().id, "column-chunk:0:0");
+        let pages = listing(chunk.more.as_ref().unwrap());
+        assert_eq!(
+            pages.nodes[0].deferred_page.as_ref().unwrap().id,
+            "page:0:0:0"
+        );
+        let schema = open.document.outline[0]
+            .children
+            .iter()
+            .find(|node| node.id == "schema")
+            .unwrap();
+        assert!(!listing(schema.more.as_ref().unwrap()).nodes.is_empty());
+    }
+
+    #[test]
+    fn parquet_quick_look_accounts_project_from_the_retained_session() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, open) = open(&hosted);
+        let Some(Block::Custom { payload, .. }) = open.document.pages[0].blocks.first() else {
+            panic!("the landing page opens with the Quick Look block");
+        };
+        let account = hosted.project(
+            "parquet.quick-look.v1",
+            &session,
+            &serde_json::to_vec(
+                &serde_json::json!({ "subject": payload["subject"], "detail": "folded" }),
+            )
+            .unwrap(),
+        );
+        assert_eq!(account["subject"], serde_json::json!({ "kind": "target" }));
+        assert_eq!(account["coverage"]["kind"], "complete");
+        assert!(!account["rows"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn parquet_projections_refuse_conflicting_requests() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, _) = open(&hosted);
+        let refused = hosted.workbench.project_retained(
+            "parquet.pages.v1",
+            &session,
+            PrivateFormatPayload::new(
+                br#"{"rowGroup":0,"column":0,"page":0,"outline":true}"#.to_vec(),
+            )
+            .unwrap(),
+        );
+        assert!(refused.is_err());
+        let unknown = hosted.workbench.project_retained(
+            "parquet.column-chunks.v1",
+            &session,
+            PrivateFormatPayload::new(br#"{"rowGroup":99}"#.to_vec()).unwrap(),
+        );
+        assert!(unknown.is_err());
     }
 }
 
@@ -548,11 +808,11 @@ const BROWSER_MOCK_QUERY: &str = "SELECT pickup_location.borough AS borough, \
      GROUP BY 1, 2 \
      ORDER BY trips DESC, borough, pickup_day";
 
-/// Re-record the Browser Mock's fixtures under `test-data/mock/` from the
-/// real plugins compiled into this test build, through the same Host API
-/// path as the tests above. Run explicitly after a framing, header or
-/// document change; each compiled plugin re-records only its own fixtures,
-/// so a build of one plugin leaves the others' files untouched:
+/// Re-record the Browser Mock's fixtures under `test-data/mock/documents/`
+/// from the real plugins compiled into this test build, through the same
+/// Host API path as the tests above. Run explicitly after a framing, header
+/// or document change; each compiled plugin re-records only its own
+/// fixtures, so a build of one plugin leaves the others' files untouched:
 ///
 /// ```sh
 /// cargo test -p prisena-default-worker --lib --no-default-features \
@@ -565,107 +825,249 @@ const BROWSER_MOCK_QUERY: &str = "SELECT pickup_location.borough AS borough, \
 #[ignore = "writes test-data/mock; run explicitly to re-record the Browser Mock fixtures"]
 fn record_browser_mock_payloads() {
     #[cfg(feature = "plugin-parquet")]
-    record_parquet_payloads();
+    record_document_payloads(
+        "parquet",
+        "parquet.open.v1",
+        "prisena-demo.parquet",
+        BROWSER_MOCK_QUERY,
+        |recorder| {
+            // The Quick Look block's renderer projects accounts itself: the
+            // target and the first Row Group and Column Chunk, in both states.
+            for subject in [
+                serde_json::json!({ "kind": "target" }),
+                serde_json::json!({ "kind": "parquetRowGroup", "rowGroup": 0 }),
+                serde_json::json!({ "kind": "parquetColumnChunk", "rowGroup": 0, "column": 0 }),
+            ] {
+                for detail in ["folded", "all"] {
+                    recorder.project(&prisena_model::document::OperationRef::with_request(
+                        "parquet.quick-look",
+                        serde_json::json!({ "subject": subject, "detail": detail }),
+                    ));
+                }
+            }
+        },
+    );
     #[cfg(feature = "plugin-csv")]
-    record_document_payloads("csv", "csv.open.v1", "csv-standard-v1.csv");
+    record_document_payloads(
+        "csv",
+        "csv.open.v1",
+        "csv-standard-v1.csv",
+        "SELECT * FROM data LIMIT 100",
+        |_| {},
+    );
 }
 
-/// The draft a document Session's Query starts with (`documentPlugin.ts`).
-#[cfg(feature = "plugin-csv")]
-const DOCUMENT_DEFAULT_QUERY: &str = "SELECT * FROM data LIMIT 100";
+/// Deferred pages one recording follows beyond the ones a document lists.
+const RECORDED_PAGES: usize = 24;
+/// Rows links one recording reads, beside every `rows` block's window.
+const RECORDED_ROWS_LINKS: usize = 4;
 
-/// The Parquet plugin's tabular frames: one Query Run and one Preview window
-/// per scope kind of `test-data/prisena-demo.parquet`.
-#[cfg(feature = "plugin-parquet")]
-fn record_parquet_payloads() {
-    let hosted = HostedPlugin::start("parquet");
-    let session = hosted.open_demo();
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-data/mock");
-    std::fs::create_dir_all(&directory).unwrap();
-    let write = |name: &str, frame: Vec<u8>| {
-        let (header, _, batches) = decode_frame(&frame);
-        assert!(header["schemaVersion"].as_str().is_some());
-        eprintln!("{name}: {} bytes, {} rows", frame.len(), rows(&batches));
-        std::fs::write(directory.join(name), frame).unwrap();
-    };
-    write("query-run.bin", hosted.query(&session, BROWSER_MOCK_QUERY));
-    let window =
-        |scope: serde_json::Value| serde_json::json!({ "scope": scope, "offset": 0, "limit": 100 });
-    write(
-        "preview-file.bin",
-        hosted.preview(&session, window(serde_json::json!({ "kind": "file" }))),
-    );
-    write(
-        "preview-schema-field.bin",
-        hosted.preview(
-            &session,
-            window(serde_json::json!({ "kind": "schemaField", "fieldPath": "pickup_location" })),
-        ),
-    );
-    write(
-        "preview-row-group.bin",
-        hosted.preview(
-            &session,
-            window(serde_json::json!({ "kind": "rowGroup", "rowGroup": 0 })),
-        ),
-    );
-    write(
-        "preview-column-chunk.bin",
-        hosted.preview(
-            &session,
-            window(serde_json::json!({ "kind": "columnChunk", "rowGroup": 0, "column": 0 })),
-        ),
-    );
-    let pages = hosted
-        .workbench
-        .project_retained(
-            "parquet.pages.v1",
-            &session,
-            PrivateFormatPayload::new(
-                br#"{"rowGroup":0,"column":0,"offset":0,"limit":100}"#.to_vec(),
-            )
-            .unwrap(),
+/// A bounded crawl of one document plugin's Session through the Host API:
+/// every operation it records is written once, as the Worker returned it,
+/// and named in `index.json`.
+struct DocumentRecorder<'a> {
+    hosted: &'a HostedPlugin,
+    session: String,
+    directory: PathBuf,
+    recorded: std::collections::BTreeSet<String>,
+    projections: Vec<serde_json::Value>,
+    rows: Vec<serde_json::Value>,
+    pages: usize,
+    rows_links: usize,
+}
+
+impl DocumentRecorder<'_> {
+    fn key(operation: &prisena_model::document::OperationRef) -> String {
+        format!("{}{}", operation.function_id, operation.request)
+    }
+
+    fn file(&self, prefix: &str, extension: &str) -> String {
+        format!(
+            "{prefix}-{:03}.{extension}",
+            self.projections.len() + self.rows.len()
+        )
+    }
+
+    /// Record one operation's JSON once; `None` when it was recorded before.
+    fn project(
+        &mut self,
+        operation: &prisena_model::document::OperationRef,
+    ) -> Option<serde_json::Value> {
+        if !self.recorded.insert(Self::key(operation)) {
+            return None;
+        }
+        let value = self.hosted.document_operation(&self.session, operation);
+        let file = self.file("projection", "json");
+        std::fs::write(
+            self.directory.join(&file),
+            serde_json::to_vec(&value).unwrap(),
         )
         .unwrap();
-    let pages: serde_json::Value = serde_json::from_slice(pages.as_bytes()).unwrap();
-    let ordinal = |available: bool| {
-        pages["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|page| page["previewAvailable"] == available)
-            .and_then(|page| page["ordinal"].as_u64())
-            .expect("the demo Column Chunk has data and dictionary Pages")
-    };
-    write(
-        "preview-page.bin",
-        hosted.preview(
-            &session,
-            window(serde_json::json!({
-                "kind": "page", "rowGroup": 0, "column": 0, "page": ordinal(true),
-            })),
-        ),
-    );
-    write(
-        "preview-page-unavailable.bin",
-        hosted.preview(
-            &session,
-            window(serde_json::json!({
-                "kind": "page", "rowGroup": 0, "column": 0, "page": ordinal(false),
-            })),
-        ),
-    );
+        self.projections.push(serde_json::json!({
+            "functionId": operation.function_id, "request": operation.request, "file": file,
+        }));
+        Some(value)
+    }
+
+    /// Record the first window of one live read once.
+    fn rows(&mut self, operation: &prisena_model::document::OperationRef) {
+        if !self
+            .recorded
+            .insert(format!("rows:{}", Self::key(operation)))
+        {
+            return;
+        }
+        let request = serde_json::json!({ "request": operation.request, "offset": 0, "limit": 50 });
+        let frame = self
+            .hosted
+            .live_read(
+                &format!("{}.v1", operation.function_id),
+                &self.session,
+                request,
+            )
+            .unwrap();
+        let (header, _, _) = decode_frame(&frame);
+        assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
+        let file = self.file("rows", "bin");
+        std::fs::write(self.directory.join(&file), &frame).unwrap();
+        self.rows.push(serde_json::json!({
+            "functionId": operation.function_id, "request": operation.request,
+            "offset": 0, "limit": 50, "file": file,
+        }));
+    }
+
+    /// Record one page and what it leads to: its rows windows, the next
+    /// window of its tables, the first two deferred pages each table and
+    /// tree links, every deferred page its facts link, and a few rows links.
+    fn page(&mut self, page: &prisena_model::document::Page) {
+        use prisena_model::document::{Block, LinkTarget, TreeNode, Value};
+        fn tree_links<'a>(node: &'a TreeNode, found: &mut Vec<&'a Value>) {
+            found.extend(node.value.iter());
+            node.children
+                .iter()
+                .for_each(|child| tree_links(child, found));
+        }
+        let mut follow = Vec::new();
+        for block in &page.blocks {
+            let values: Vec<&Value> = match block {
+                Block::Rows { operation, .. } => {
+                    self.rows(operation);
+                    Vec::new()
+                }
+                Block::Table { rows, more, .. } => {
+                    if let Some(more) = more {
+                        self.project(more);
+                    }
+                    let values = rows.iter().flatten().collect::<Vec<_>>();
+                    follow.extend(
+                        values
+                            .iter()
+                            .filter_map(|value| match value {
+                                Value::Link {
+                                    target: LinkTarget::DeferredPage { page },
+                                    ..
+                                } => Some(page.clone()),
+                                _ => None,
+                            })
+                            .take(2),
+                    );
+                    values
+                }
+                Block::Tree { root, .. } => {
+                    let mut values = Vec::new();
+                    tree_links(root, &mut values);
+                    follow.extend(
+                        values
+                            .iter()
+                            .filter_map(|value| match value {
+                                Value::Link {
+                                    target: LinkTarget::DeferredPage { page },
+                                    ..
+                                } => Some(page.clone()),
+                                _ => None,
+                            })
+                            .take(2),
+                    );
+                    values
+                }
+                Block::KeyValues { rows, .. } => {
+                    let values = rows.iter().map(|row| &row.value).collect::<Vec<_>>();
+                    follow.extend(values.iter().filter_map(|value| match value {
+                        Value::Link {
+                            target: LinkTarget::DeferredPage { page },
+                            ..
+                        } => Some(page.clone()),
+                        _ => None,
+                    }));
+                    values
+                }
+                _ => Vec::new(),
+            };
+            for value in values {
+                if let Value::Link {
+                    target: LinkTarget::Rows { operation },
+                    ..
+                } = value
+                    && self.rows_links < RECORDED_ROWS_LINKS
+                    && !self
+                        .recorded
+                        .contains(&format!("rows:{}", Self::key(operation)))
+                {
+                    self.rows_links += 1;
+                    self.rows(operation);
+                }
+            }
+        }
+        for descriptor in follow {
+            if self.pages >= RECORDED_PAGES {
+                break;
+            }
+            if let Some(value) = self.project(&descriptor.load) {
+                self.pages += 1;
+                let result: prisena_model::document::DocumentPageResultV1 =
+                    serde_json::from_value(value).unwrap();
+                result.validate().unwrap();
+                self.page(&result.page);
+            }
+        }
+    }
+
+    /// Record the first window of lazily listed Outline children, and the
+    /// first listed node's own children, three levels deep.
+    fn outline(&mut self, nodes: &[prisena_model::document::OutlineNode], depth: usize) {
+        if depth == 0 {
+            return;
+        }
+        for node in nodes {
+            if let Some(more) = &node.more
+                && let Some(value) = self.project(more)
+            {
+                let result: prisena_model::document::DocumentOutlineResultV1 =
+                    serde_json::from_value(value).unwrap();
+                result.validate().unwrap();
+                self.outline(&result.nodes[..result.nodes.len().min(1)], depth - 1);
+            }
+            self.outline(&node.children, depth);
+        }
+    }
 }
 
 /// Record one document plugin's Browser Mock fixtures under
-/// `test-data/mock/documents/<plugin>/`: its Open result, every deferred page
-/// its document names, the first window of every `rows` block and, for a
-/// plugin with Query, the Run of the draft a document Session starts with,
-/// each exactly as the Worker returned it, plus an `index.json` naming them.
-/// The Browser Mock replays them through the same decoders as native results.
-#[cfg(feature = "plugin-csv")]
-fn record_document_payloads(plugin_id: &str, open_operation: &str, source: &str) {
-    use prisena_model::document::{Block, OpenDocumentResultV1};
+/// `test-data/mock/documents/<plugin>/`: its Open result, every page its
+/// document lists and a bounded crawl of the deferred pages they link, the
+/// first window of every `rows` block met on the way, the first windows of
+/// its lazily listed Outline children, whatever `extra` records for its
+/// custom blocks and, for a plugin with Query, one Run, each exactly as the
+/// Worker returned it, plus an `index.json` naming them. The Browser Mock
+/// replays them through the same decoders as native results.
+fn record_document_payloads(
+    plugin_id: &str,
+    open_operation: &str,
+    source: &str,
+    query: &str,
+    extra: impl FnOnce(&mut DocumentRecorder<'_>),
+) {
+    use prisena_model::document::OpenDocumentResultV1;
     let hosted = HostedPlugin::start(plugin_id);
     // Record from a copy at a neutral location so no checkout path enters a
     // tracked fixture; the copy keeps the fixture's bytes and mtime.
@@ -691,63 +1093,71 @@ fn record_document_payloads(plugin_id: &str, open_operation: &str, source: &str)
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../test-data/mock/documents")
         .join(plugin_id);
+    if directory.exists() {
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("open.json"), &open).unwrap();
-    let mut projections = Vec::new();
-    let mut rows = Vec::new();
+    let mut recorder = DocumentRecorder {
+        hosted: &hosted,
+        session: session.clone(),
+        directory: directory.clone(),
+        recorded: std::collections::BTreeSet::new(),
+        projections: Vec::new(),
+        rows: Vec::new(),
+        pages: 0,
+        rows_links: 0,
+    };
     for page in &document.document.pages {
-        if let Some(load) = &page.load {
-            let operation = format!("{}.v1", load.function_id);
-            let payload = hosted
-                .workbench
-                .project_retained(
-                    &operation,
-                    &session,
-                    PrivateFormatPayload::new(serde_json::to_vec(&load.request).unwrap()).unwrap(),
-                )
-                .unwrap();
-            let file = format!("page-{}.json", page.id);
-            std::fs::write(directory.join(&file), payload.as_bytes()).unwrap();
-            projections.push(serde_json::json!({
-                "functionId": load.function_id, "request": load.request, "file": file,
-            }));
-        }
-        for (index, block) in page.blocks.iter().enumerate() {
-            let Block::Rows { operation, .. } = block else {
-                continue;
-            };
-            let request =
-                serde_json::json!({ "request": operation.request, "offset": 0, "limit": 50 });
-            let frame = hosted
-                .live_read(&format!("{}.v1", operation.function_id), &session, request)
-                .unwrap();
-            let (header, _, _) = decode_frame(&frame);
-            assert_eq!(header["schemaVersion"], "prisena-document-rows-v1");
-            let file = format!("rows-{}-{index}.bin", page.id);
-            std::fs::write(directory.join(&file), &frame).unwrap();
-            rows.push(serde_json::json!({
-                "functionId": operation.function_id, "request": operation.request,
-                "offset": 0, "limit": 50, "file": file,
-            }));
+        match &page.load {
+            Some(load) => {
+                if let Some(value) = recorder.project(load) {
+                    let result: prisena_model::document::DocumentPageResultV1 =
+                        serde_json::from_value(value).unwrap();
+                    result.validate().unwrap();
+                    recorder.page(&result.page);
+                }
+            }
+            None => recorder.page(page),
         }
     }
+    recorder.outline(&document.document.outline, 3);
+    extra(&mut recorder);
     let format_id = open_operation
         .split('.')
         .next()
         .expect("an operation key names its format");
     let query_function = format!("{format_id}.query");
     let query = hosted.describes_function(&query_function).then(|| {
-        let frame = hosted.function_query(&query_function, &session, DOCUMENT_DEFAULT_QUERY);
+        let frame = hosted.function_query(&query_function, &session, query);
         let (header, _, _) = decode_frame(&frame);
-        assert_eq!(header["schemaVersion"], "prisena-query-run-result-v2");
+        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
         std::fs::write(directory.join("query-run.bin"), &frame).unwrap();
-        serde_json::json!({ "sql": DOCUMENT_DEFAULT_QUERY, "file": "query-run.bin" })
+        serde_json::json!({ "sql": query, "file": "query-run.bin" })
     });
+    let (projections, rows) = (recorder.projections, recorder.rows);
+    // The operation class of every recorded Function, as the Worker's
+    // catalog states it: the Browser Mock's directory publishes it, so the
+    // mock Workbench decides what a read costs exactly as native does.
+    let classes = projections
+        .iter()
+        .chain(&rows)
+        .filter_map(|entry| entry["functionId"].as_str())
+        .map(|function| {
+            let class = if hosted.live_reads.iter().any(|live| live == function) {
+                "liveRead"
+            } else {
+                "retainedProjection"
+            };
+            (function.to_owned(), serde_json::Value::from(class))
+        })
+        .collect::<serde_json::Map<_, _>>();
     let index = serde_json::json!({
         "schemaVersion": "prisena-browser-mock-documents-v1",
         "pluginId": plugin_id,
         "source": format!("test-data/{source}"),
         "open": "open.json",
+        "classes": classes,
         "projections": projections,
         "rows": rows,
         "query": query,

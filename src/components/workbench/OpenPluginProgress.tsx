@@ -17,5 +17,5 @@ export function OpenPluginProgress(props: {
     || (props.tab.target.targetKind !== null && module.descriptor.targetKind !== props.tab.target.targetKind)) {
     throw new Error("The Open producer does not match its compiled frontend");
   }
-  return <OpenAttemptProgress {...props} StatusContent={module.pluginContributions.open.renderLoading} />;
+  return <OpenAttemptProgress {...props} />;
 }

@@ -47,11 +47,7 @@
   },
   "frontend": {
     "entry": "src/formats/frontend/parquet.ts",
-    "moduleExport": "parquetFrontendModule"
-  },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetCapabilities.tsx",
-    "moduleExport": "parquetPluginCapabilities"
+    "moduleExport": "parquetFrontend"
   },
   "generator": {
     "entry": "src/formats/generator/parquet.ts",

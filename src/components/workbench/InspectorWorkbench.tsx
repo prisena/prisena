@@ -23,9 +23,6 @@ import type {
 } from "../../types";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import {
-  addressedParquetPage,
-} from "../../workbench/inspectionRoute";
-import {
   createWorkbenchLayout,
   createWelcomeWorkbenchLayout,
   projectWorkbenchLayout,
@@ -418,8 +415,9 @@ function InspectorWorkbenchLayout({
   const activePreview = activeTabTools.activeTabKind === "file"
     ? activeTabTools.preview
     : null;
-  const previewRevealKey = activePreview
-      ? `${activePreview.tabId}:${activePreview.preview.requestId}`
+  // Every read into the Tab's Preview window reveals the Tool.
+  const previewRevealKey = activePreview?.slot
+      ? `${activePreview.tabId}:${activePreview.slot.rows.requestId}`
       : null;
   const previousPreviewRevealKey = useRef<string | null>(null);
   useEffect(() => {
@@ -431,8 +429,9 @@ function InspectorWorkbenchLayout({
   const physicalEntries = activeTabTools.activeTabKind === "file"
     ? activeTabTools.physicalEntries
     : null;
+  // A page that hands blocks to the Physical entries Tool reveals it once.
   const physicalRevealKey = physicalEntries
-    ? `${physicalEntries.tabId}:${physicalEntries.detailState.requestId}`
+    ? `${physicalEntries.tabId}:${physicalEntries.pageId}`
     : null;
   const previousPhysicalRevealKey = useRef<string | null>(null);
   useEffect(() => {
@@ -519,7 +518,7 @@ function InspectorWorkbenchLayout({
             : sessionPresentationResetKey(activeSession)}
           renderView={(view) => (
             <FormatProviderScope provider={view === "workspaceExplorer"
-              ? null : activeSession?.producer ?? activeSession?.data.overview?.worker}>
+              ? null : activeSession?.producer ?? activeSession?.document.overview.worker}>
             {(() => {
             if (view === "workspaceExplorer") {
               return (
@@ -671,7 +670,7 @@ function InspectorWorkbenchLayout({
           : undefined}
       />
       <StatusBar
-        overview={activeSession?.data.overview ?? activeSession?.data.document?.overview ?? null}
+        overview={activeSession?.document.overview ?? null}
         openingTab={activeOpeningTab?.kind === "opening" ? activeOpeningTab : null}
         queryRunning={runningSessionIds.length > 0}
         generating={generating}
@@ -1035,17 +1034,6 @@ function visibleWorkbenchViews(
 }
 
 function inspectionLevelClass(route: InspectionRoute) {
-  if (route.root !== "file") return `is-level-${route.root}`;
-  const filePage = addressedParquetPage(route);
-  if (!filePage) return "is-level-file";
-  switch (filePage.page) {
-    case "overview": return "is-level-file";
-    case "schema":
-    case "schema-field": return "is-level-schema";
-    case "row-groups":
-    case "row-group": return "is-level-row-group";
-    case "column-chunk": return "is-level-column-chunk";
-    case "page": return "is-level-page";
-    case "page-stored-payload": return "is-level-page-stored-payload";
-  }
+  // Every File Route is a page of one Inspection Document.
+  return route.root === "file" ? "is-level-file" : `is-level-${route.root}`;
 }

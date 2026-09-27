@@ -10,11 +10,8 @@ import {
   inspectorApi,
   type ConnectionRegistryRuntime,
 } from "../../api";
-import {
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-  type FormatFrontendModule,
-} from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
+import { resolveDocumentPage } from "../../formats/frontend/documentModel";
 import {
   formatHintKey,
   formatLabelKey,
@@ -23,8 +20,8 @@ import {
 import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import type {
+  DocumentSessionView,
   InspectionRoute,
-  WorkerPresentationBinding,
   WorkspaceRootBinding,
   WorkspaceSplitNode
 } from "../../types";
@@ -224,7 +221,8 @@ export function CommandCenter({
           kind: tab.kind === "file"
             ? t("commandCenter.fileTab")
             : t("commandCenter.runTab"),
-          route: commandRouteLabel(tab.route, t, undefined, tab.producer),
+          route: commandRouteLabel(tab.route, t,
+            activeSession?.tab.tabId === tab.tabId ? activeSession.document : null),
           column,
         });
         next.push({
@@ -456,7 +454,7 @@ export function CommandCenter({
   const triggerTitle = (openingTab ? workbenchTabTitle(openingTab, t) : activeTab?.sourceName)
     ?? workspaceRoot?.displayName
     ?? t("commandCenter.emptyTitle");
-  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t, undefined, activeSession?.producer)
+  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t, activeSession?.document)
     : openingTab?.kind === "opening"
       ? t(openingTab.failure !== null ? "workspace.openFailed" : "workspace.openingTab")
       : "";
@@ -619,11 +617,14 @@ const groupLabels: Record<CommandGroup, MessageKey> = {
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
+/**
+ * How a Tab's route is named: a Workbench root by its own words, a document
+ * page by its title when the Tab's Session document is at hand.
+ */
 export function commandRouteLabel(
   route: InspectionRoute,
   t: Translate,
-  modules?: readonly FormatFrontendModule[],
-  producer?: WorkerPresentationBinding | null,
+  document?: DocumentSessionView | null,
 ): string {
   if (route.root === "query") return t("nav.query");
   if (route.root === "revision") return t("nav.revision");
@@ -633,14 +634,7 @@ export function commandRouteLabel(
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
-  // A private File page names its producing plugin; only that plugin labels it.
-  // Every other File page is labelled by the Session's producer when known.
-  const provider = route.file.page.page === "plugin"
-    ? { workerGroupId: route.file.page.providerId }
-    : producer ?? undefined;
-  const moduleLabel = bundledFormatFrontendModule(
-    route.file.kind, provider, modules,
-  ).routeLabel?.(route.file, t);
-  if (moduleLabel) return moduleLabel;
-  throw new Error(`Selected ${route.file.kind} frontend has no Quick Access route labels`);
+  if (route.file.page.page === "overview") return t("nav.overview");
+  return (document ? resolveDocumentPage(document, route.file.page.pageId)?.title : undefined)
+    ?? t("document.pageKind");
 }

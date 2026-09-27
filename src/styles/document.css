@@ -132,5 +132,41 @@
   font-family: var(--font-mono);
 }
 
-.document-open-loading { display: grid; gap: var(--space-2); }
-.document-open-loading__hint { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+/* A link value: the page it names, or a rows window read into Preview. The
+ * accent is the drill grammar's own (`.table-drill-link`), never a status. */
+.document-link {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  color: var(--accent-muted);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.document-link:hover { color: var(--accent-fg); text-decoration-color: currentColor; }
+.document-link:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
+.document-link.is-inert { color: var(--text-secondary); text-decoration: none; cursor: default; }
+
+/* A custom block draws its own account card inside the page's grid. */
+.document-custom { display: contents; }
+
+.document-rows__notes.is-rail { display: grid; gap: var(--space-1); padding: 0; }
+
+/* Blocks a Tool presents instead of its page, stacked in the Tool's body. */
+.data-tool-view__blocks {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  overflow: auto;
+  padding: var(--space-3);
+}
+.data-tool-view__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* The Quick Look renderer's wrapper takes the row its wide picture spans. */
+.quick-look-block { display: grid; grid-column: 1 / -1; }

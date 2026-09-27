@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,

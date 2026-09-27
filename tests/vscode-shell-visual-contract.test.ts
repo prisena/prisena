@@ -57,9 +57,6 @@ const accountEvidence = await Bun.file(
   new URL("../src/components/primitives/accountEvidence.ts", import.meta.url),
 ).text();
 
-const accountPages = await Bun.file(
-  new URL("../src/components/parquet/ParquetAccountPages.tsx", import.meta.url),
-).text();
 const physicalEntriesTool = await Bun.file(
   new URL("../src/components/workbench/PhysicalEntriesToolView.tsx", import.meta.url),
 ).text();
@@ -600,37 +597,15 @@ describe("VS Code-shaped Shell visual contract", () => {
     );
   });
 
-  test("keeps Page Detail inline while decoded entries use a conditional peer Tool", () => {
-    expect(styles).toContain(".parquet-page-decoded-entries");
-    // Decoded entries belong to the Physical entries Tool View. Under the
-    // Account Grid the middle page no longer passes a flag to suppress them —
-    // it simply never composes them, so the contract is that the one component
-    // that renders them has exactly one caller, and it is the Tool.
-    const decodedEntryCallers = accountPages.match(/DecodedEntr/g) ?? [];
-    expect(decodedEntryCallers).toHaveLength(0);
-    expect(physicalEntriesTool).toContain("ParquetPageDecodedEntries");
+  test("hands a page's physical blocks to a conditional peer Tool", () => {
+    // Physical evidence (decoded Page entries) belongs to the Physical entries
+    // Tool View. The page never composes those blocks: the one Document
+    // renderer leaves a pointer, and the Tool is their only drawer.
+    expect(physicalEntriesTool).toContain("DocumentBlockBody");
+    expect(physicalEntriesTool).toContain("tools.physicalEntries");
     expect(inspectorWorkbench).toContain('view === "physicalEntries"');
     expect(inspectorWorkbench).toContain("<PhysicalEntriesToolView />");
-    expect(styles).toContain(".workspace-column.is-level-page-stored-payload");
-
-    // The byte viewer is a card's body and nothing else, so it draws no frame.
-    // It used to bring a border, a radius and an inset rail into a body already
-    // inset from a card that had all three, and a responsive rule to reflow the
-    // header block it no longer has. Three edges before the first byte.
-    // Anchored at a line start, or this finds the descendant rule in
-    // account-grid.css that ends `> .byte-sample-view {` instead.
-    const viewer = styles.slice(styles.indexOf("\n.byte-sample-view {") + 1);
-    const shell = viewer.slice(0, viewer.indexOf("}"));
-    expect(shell).not.toContain("border");
-    expect(shell).not.toContain("box-shadow");
-    expect(shell).not.toContain("background");
-    // Flex, because the legend is conditional: a fixed `auto 1fr auto` template
-    // hands the hex table the wrong row the moment a sample has no codec.
-    expect(shell).toContain("flex-direction: column");
-    expect(styles).not.toContain(".byte-sample-view__header");
-    expect(styles).not.toContain(".byte-sample-view__back");
-    expect(styles).not.toContain(".byte-sample-view__heading");
-    expect(styles).not.toContain(".byte-sample-view__tags");
+    expect(styles).toContain(".data-tool-view__blocks");
   });
 
   test("assigns horizontal and vertical VirtualTable scrolling to one owner each", () => {
@@ -803,9 +778,8 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.quick-look-ring\.is-head \{\s*border-radius: var\(--radius-control\);\s*\}/,
     );
 
-    // The rested readings say the same thing: the heads fill, the cell takes an
-    // inset veil so the heat colour underneath survives, and the Outline row
-    // that mirrors the picture's hover takes the identical fill.
+    // The rested readings say the same thing: the heads fill, and the cell
+    // takes an inset veil so the heat colour underneath survives.
     expect(styles).toMatch(
       /\.quick-look-head\.is-hover \{[^}]*background: var\(--list-hover-bg\);\s*border-radius: var\(--radius-control\);/,
     );
@@ -815,9 +789,9 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.quick-look-cell\.is-hover \{\s*box-shadow: inset 0 0 0 100vmax var\(--list-hover-bg\);/,
     );
-    expect(styles).toMatch(
-      /\.inspection-session-outline__row\.is-quick-look-hover \{[^}]*background: var\(--list-hover-bg\);/,
-    );
+    // The picture's hover is its own: the Outline lists document pages and
+    // mirrors no picture node.
+    expect(styles).not.toContain("is-quick-look-hover");
 
     // Selection keeps its own two answers: the row head takes the navigation
     // selection fill, and a pinned cell keeps the focus ring, which is the one
@@ -1126,47 +1100,19 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.data-tool-view__sql-scroll \{[^}]*max-height: 168px[^}]*overflow: auto/,
     );
-    expect(styles).toMatch(
-      /\.data-tool-view__grid--preview > \.data-inline-preview--tool \{[^}]*height: 100%/,
-    );
-    // Two tracks: the body, then its warnings. A leading track with no child
-    // would put the table in it and leave the flexible track to the warnings,
-    // which is how a one-line caveat came to stretch a tinted void under a
-    // shrink-wrapped table.
-    expect(styles).toMatch(
-      /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: minmax\(0, 1fr\) auto/,
-    );
-    expect(styles).not.toContain(".data-inline-preview--tool.is-state");
+    // The Preview window is the one rows grid filling its Tool; its notes
+    // are the rail's, one per line.
+    expect(styles).not.toContain("data-inline-preview");
+    expect(styles).toMatch(/\.document-rows__notes\.is-rail \{[^}]*display: grid/);
     expect(styles).toMatch(
       /\.data-tool-view__context-navigation \{[^}]*display: grid[^}]*grid-template-columns: auto minmax\(0, 1fr\)/,
     );
     expect(styles).toMatch(
       /\.data-tool-view__context-dismiss \{[^}]*width: 24px[^}]*place-items: center/,
     );
-    expect(styles).toMatch(
-      /\.preview-scope-trail__list \{[^}]*display: flex[^}]*flex-wrap: wrap/,
-    );
+    expect(styles).not.toContain("preview-scope-trail");
     expect(styles).not.toContain(".data-tool-view__sql > code");
     expect(styles).not.toContain("-webkit-line-clamp");
-  });
-
-  test("uses one ledger grammar for every Parquet structure level", () => {
-    expect(styles).toContain(".overview-detail-card.is-row-group");
-    expect(styles).toContain(".overview-detail-card.is-page");
-    expect(styles).toMatch(
-      /\.parquet-detail-header \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) auto/,
-    );
-    // Every level's evidence lands in one aligned grid rather than a per-level
-    // card count, so the responsive rules that fanned cards out are gone.
-    expect(styles).not.toContain("parquet-detail-cards");
-    expect(styles).toContain(".structure-ledger tbody.is-row-group");
-    expect(styles).toContain(".structure-ledger tbody.is-page");
-    expect(styles).toMatch(
-      /\.structure-ledger thead th:nth-child\(1\) \{ width: 196px; \}/,
-    );
-    expect(styles).toMatch(
-      /\.storage-type-pair\.is-scrollable \{[^}]*overflow-x: auto[^}]*scrollbar-width: thin/,
-    );
   });
 
   test("draws a ledger's scale in the same stroke as the reading it measures", () => {
@@ -1269,20 +1215,11 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.account-card__body \{[^}]*min-height: calc\(var\(--account-row[^)]*\) \* 4\)/,
     );
 
-    // Extra height goes only to a body that measures against it, and only the
-    // byte viewer still does. A collection renders its window whole and lets
-    // the page scroll (ADR-0079); a ledger of facts given a track stretches its
-    // rows into a ladder.
-    expect(grid).toMatch(
-      /is-wide:only-child\s*> \.account-card__body:has\(> \.byte-sample-view\)/,
-    );
-    expect(grid).not.toContain(".account-collection, > .byte-sample-view");
-    // A byte viewer that IS its page has no peers to clip, so it may take the
-    // pane. A collection may not: the page it would freeze is the only way to
-    // reach the rows below the fold.
-    expect(grid).toMatch(
-      /\.session-page-scroll:has\([\s\S]*?is-wide:only-child[\s\S]*?\{[^}]*overflow: hidden/,
-    );
+    // No body takes extra height: a collection renders its window whole and
+    // lets the page scroll (ADR-0079), and the byte viewer that once measured
+    // against the pane left with the Parquet pages. So no page freezes its
+    // scroller, and the only way to reach rows below the fold stays open.
+    expect(grid).not.toContain("byte-sample-view");
     expect(grid).not.toMatch(
       /\.session-page-scroll:has\([^)]*\.account-collection/,
     );
@@ -1300,20 +1237,10 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(
       /\.session-page-content \{[^}]*grid-template-rows: minmax\(min-content, 1fr\)/,
     );
-    // `.data-route-page` sits between the two `:has()` rules and must carry no
-    // percentage height of its own. A percentage height on a grid item is the
-    // one place engines disagree — Chromium calls it indefinite against an
-    // auto row and resolves it to `auto`; WebKit resolves it against the grid
-    // area — so a page that leans on it stretches in the app and not in the
-    // browser, which is a bug no measurement here can see.
-    expect(styles).not.toMatch(
-      /\.data-route-page \{[^}]*height: 100%/,
-    );
-    // It gets one back only where a byte sample genuinely measures against the
-    // pane, and only through the same `:has()` the rest of that chain uses.
-    expect(styles).toMatch(
-      /\.data-route-page:has\([^)]*byte-sample-view\) \{[^}]*height: 100%/,
-    );
+    // No page wrapper carries a percentage height of its own. A percentage
+    // height on a grid item is the one place engines disagree, so a page that
+    // leaned on it stretched in the app and not in the browser.
+    expect(styles).not.toContain("data-route-page");
 
     // The two surfaces that DO take the pane say so with a definite height of
     // their own, so removing the stretch above cannot have taken it from them.
@@ -1517,13 +1444,9 @@ describe("VS Code-shaped Shell visual contract", () => {
     // with a companion sizing rule, because a codicon is a `<span>` sized by
     // `font-size` and the rule it replaced almost always sized text.
     //
-    // One entry remains and is not a mark: `StorageTypePair` spells
-    // "physical → logical" into its accessible name and tooltip, which is text a
-    // reader is meant to read, and the same arrow drawn between the two tags is
-    // now `flow`.
-    const remaining = new Map([
-      ["src/components/primitives/StorageSemantics.tsx", 1],
-    ]);
+    // None remains: the last entry, `StorageTypePair`'s spelled-out
+    // "physical → logical" name, left with the Parquet pages it served.
+    const remaining = new Map<string, number>();
 
     // Only characters that stand for something. A middot inside a sentence, an
     // ellipsis in "reading\u2026", the "\u22ef" elision between page marks, a keycap
@@ -1582,28 +1505,9 @@ describe("VS Code-shaped Shell visual contract", () => {
       ".workspace-tab-drag-overlay > .workbench-icon { width: 14px; height: 14px; color: var(--accent-fg); font-size: 14px; }",
       ".connections-sidebar__header-actions .workbench-icon,\n.connections-sidebar__route-header > button > .workbench-icon { width: 15px; height: 15px; font-size: 15px; }",
       ".virtual-table__sort-indicator > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }",
-      ".storage-type-pair__arrow > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }",
-      ".parquet-page-detail__value-flow > i > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }",
     ]) {
       expect(styles).toContain(rule);
     }
-    expect(styles).toMatch(/\.data-inline-preview__state\.is-unavailable > \.workbench-icon \{[^}]*font-size: 16px/);
-  });
-
-  test("chooses a storage mark from a typed fact, never from the label beside it", () => {
-    // ADR-0098: adapters classify typed native facts; the mark module never
-    // regex-classifies evidence strings. The type tags used to run
-    // `/TIMESTAMP|DATE|TIME|INTERVAL/` over whatever label was on screen, so a
-    // column called `interval_notes` wore the temporal mark. The family now
-    // arrives from the Format Adapter as `DataTypeFamily`, and the footer's
-    // mixed codec summary is placed by the registry's bindings, so neither
-    // module has a reason to test a string against a pattern.
-    const storageSemantics = sourceFiles
-      .find((file) => file.path.endsWith("primitives/StorageSemantics.tsx"))?.text ?? "";
-    expect(storageSemantics.length).toBeGreaterThan(0);
-    expect(storageSemantics).not.toMatch(/\.test\(|toUpperCase\(|new RegExp/);
-    expect(storageSemantics).toContain('storageMarkFor("data-type", family)');
-    expect(storageSemantics).toContain('storageTokenIsNamed("value-encoding", value)');
   });
 
   test("draws a hand-drawn mark from one module, and only where a font cannot", () => {

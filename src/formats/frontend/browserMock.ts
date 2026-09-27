@@ -1,5 +1,6 @@
 import { BUILD_GENERATE, BUILD_QUERY, BUILT_FORMAT_IDS, SELECTED_PLUGIN_MANIFESTS } from "../../buildSelection";
 import { formatIdOfTargetKind, type PluginManifest } from "./catalog";
+import { recordedOperationClasses, type RecordedOperationClass } from "../../api/browserMockRecordings";
 import {
   FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
   type CapabilityDirectoryRootStatus,
@@ -7,8 +8,9 @@ import {
   type WorkerAvailabilityStatus,
   type WorkerRecoveryState,
 } from "./directory";
+import { FORMAT_OPERATION_CONTRACT_VERSION } from "./directoryVocabulary";
 import type { FormatCapabilityStoreDependencies } from "./store";
-import type { DocumentOverview, FileOverview, WorkerPresentationBinding } from "../../types";
+import type { DocumentOverview, WorkerPresentationBinding } from "../../types";
 import { pluginDeclaration } from "./pluginCapabilities";
 import type { PluginDefaults } from "./registry";
 
@@ -99,7 +101,21 @@ export interface BrowserMockCapabilityOptions {
   readonly initialStatus?: WorkerAvailabilityStatus;
   readonly schedule?: (run: () => void, delayMs: number) => void;
   readonly streamId?: string;
+  /**
+   * The recorded operation class of each document Function. The directory
+   * states an implementation only for a Function with a recorded class, so
+   * the mock Workbench decides what a read costs exactly as native does.
+   */
+  readonly operationClasses?: () => Promise<Readonly<Record<string, RecordedOperationClass>>>;
 }
+
+/** A stand-in operation contract: the Browser Mock dispatches nothing native. */
+const MOCK_OPERATION_CONTRACT = Object.freeze({
+  operationContractVersion: FORMAT_OPERATION_CONTRACT_VERSION,
+  operationContractDigestSha256: "0".repeat(64),
+  protobufDescriptorSha256: "0".repeat(64),
+  semanticRevisionsSha256: "0".repeat(64),
+});
 
 export const BROWSER_MOCK_WORKER_ENTRY_REFERENCE = "worker-entry-browser-mock";
 
@@ -156,6 +172,32 @@ export function createBrowserMockCapabilityDirectory(
   const handlers = new Set<(payload: unknown) => void>();
   let readsBroken = false;
   let generation = 0;
+  let classes: Readonly<Record<string, RecordedOperationClass>> = Object.freeze({});
+  let classesLoaded: Promise<void> | null = null;
+
+  function loadClasses(): Promise<void> {
+    classesLoaded ??= (options.operationClasses?.() ?? Promise.resolve(classes))
+      .then((loaded) => { classes = loaded; }, () => undefined);
+    return classesLoaded;
+  }
+
+  function implementations(): unknown[] {
+    return state.workers.flatMap((worker) => (
+      worker.verified && worker.epochReference !== null
+        ? worker.expectedFunctionIds.flatMap((functionId) => {
+            const operationClass = classes[functionId];
+            return operationClass === undefined ? [] : [{
+              entryReference: worker.entryReference,
+              workerGroupId: worker.providerId,
+              operationKey: `${functionId}.v1`,
+              functionId,
+              class: operationClass,
+              operationContract: { ...MOCK_OPERATION_CONTRACT },
+            }];
+          })
+        : []
+    ));
+  }
 
   function project(): unknown {
     return {
@@ -181,7 +223,7 @@ export function createBrowserMockCapabilityDirectory(
         verifiedFunctionIds: worker.verified ? [...worker.expectedFunctionIds] : [],
         diagnostics: worker.diagnostics.map((diagnostic) => ({ ...diagnostic })),
       })),
-      implementations: [],
+      implementations: implementations(),
     };
   }
 
@@ -247,6 +289,7 @@ export function createBrowserMockCapabilityDirectory(
       };
     },
     async read() {
+      await loadClasses();
       if (readsBroken) throw new Error("formatCapabilityDirectoryUnavailable");
       return project();
     },
@@ -377,7 +420,9 @@ export function createBrowserMockCapabilityDirectory(
 let sharedBrowserMockDirectory: BrowserMockCapabilityDirectory | null = null;
 
 export function browserMockCapabilityDirectory(): BrowserMockCapabilityDirectory {
-  sharedBrowserMockDirectory ??= createBrowserMockCapabilityDirectory();
+  sharedBrowserMockDirectory ??= createBrowserMockCapabilityDirectory({
+    operationClasses: () => recordedOperationClasses(SELECTED_PLUGIN_MANIFESTS.map((manifest) => manifest.id)),
+  });
   return sharedBrowserMockDirectory;
 }
 
@@ -409,52 +454,20 @@ function producerBinding(producer: PluginManifest): WorkerPresentationBinding | 
   };
 }
 
-/** Only the source identity and Revision: what an Open-only producer publishes. */
-function minimumOpen(fixture: Exclude<FileOverview, DocumentOverview>): FileOverview {
-  return {
-    targetKind: fixture.targetKind,
-    openEvidence: "minimum",
-    sessionId: fixture.sessionId,
-    sourceName: fixture.sourceName,
-    sourcePath: fixture.sourcePath,
-    sourceRevision: fixture.sourceRevision,
-    fileSize: fixture.fileSize,
-    modifiedAt: fixture.modifiedAt,
-    warnings: [...fixture.warnings],
-    ...(fixture.sourceAccess ? { sourceAccess: fixture.sourceAccess } : {}),
-    ...(fixture.remoteReadSummary ? { remoteReadSummary: fixture.remoteReadSummary } : {}),
-    ...(fixture.worker ? { worker: fixture.worker } : {}),
-  };
-}
-
-/**
- * The Open evidence one producer publishes for a Browser Mock fixture. The
- * fixture keeps its full Open evidence only for a producer that declares
- * metadata Preview; any other producer's Open publishes the minimum source
- * identity, which is all the SDK's default presentation projection admits.
- */
-export function browserMockOpenEvidence(fixture: FileOverview, producer: PluginManifest): FileOverview {
-  // A recorded Inspection Document is its producer's whole Open evidence.
-  if (fixture.openEvidence === "document") return fixture;
-  return pluginDeclaration(producer, BUILD_QUERY, BUILD_GENERATE).capabilities.includes("metadataPreview")
-    ? fixture : minimumOpen(fixture);
-}
-
 /**
  * One Browser Mock Session as its producer would publish it: that producer's
  * Open evidence and mocked Worker binding. `keepProducer` is Open Latest: the
  * new Session keeps the source Session's plugin.
  */
 export function browserMockPublishedOverview(
-  fixture: FileOverview,
+  fixture: DocumentOverview,
   options: { readonly keepProducer?: boolean } = {},
-): FileOverview {
+): DocumentOverview {
   const producer = browserMockProducer(
     fixture.targetKind,
     options.keepProducer ? fixture.worker?.workerGroupId : undefined,
   );
   if (producer === undefined) return fixture;
-  const evidence = browserMockOpenEvidence(fixture, producer);
   const worker = producerBinding(producer);
-  return worker === null ? evidence : { ...evidence, worker };
+  return worker === null ? fixture : { ...fixture, worker };
 }

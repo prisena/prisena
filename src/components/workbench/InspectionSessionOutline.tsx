@@ -6,21 +6,14 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import {
-  bundledFormatFrontendModule,
-  useFormatCapabilities,
-  type FormatCapabilities,
-} from "../../formats/frontend";
+import { useFormatCapabilities } from "../../formats/frontend";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import type {
   InspectionRoute,
   InspectionSessionBinding,
 } from "../../types";
-import {
-  addressedParquetPage,
-  inspectionRouteKey,
-} from "../../workbench/inspectionRoute";
+import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
   focusInspectionOutlineItem,
@@ -30,21 +23,14 @@ import {
   type InspectionOutlineDisclosureState,
 } from "../../workbench/outlineDisclosureState";
 import {
-  parquetQuickLookOutlineIds,
-  parquetQuickLookSubject,
-} from "../parquet/quickLookParquet";
-import {
   WorkbenchIcon,
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { drawnQuickLookAccount } from "../quicklook/drawnQuickLookAccount";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
   inspectionOutlineAncestorIds,
   projectInspectionOutline,
-  type InspectionOutlineLevel,
-  type InspectionOutlineLoad,
   type InspectionOutlineRow,
 } from "./inspectionOutlineModel";
 
@@ -61,9 +47,6 @@ export interface InspectionSessionOutlineProps {
 
 type InspectionOutlineTone =
   | "file"
-  | "schema"
-  | "row-group"
-  | "column-chunk"
   | "page"
   | "query"
   | "run"
@@ -79,153 +62,63 @@ export interface InspectionOutlineVisual {
 
 const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
-const visualByLevel: Record<InspectionOutlineLevel, InspectionOutlineVisual> = {
-  schema: { icon: "schema", tone: "schema" },
-  "row-group": { icon: "rowGroup", tone: "row-group" },
-  "column-chunk": { icon: "columnChunk", tone: "column-chunk" },
-  page: { icon: "page", tone: "page" },
-};
-
 /**
- * Adapts typed structure addresses to the pinned Codicon grammar. Colors name
- * semantic kinds — never nesting depth — matching VS Code's Outline model.
+ * Adapts Outline rows to the pinned Codicon grammar. Colors name semantic
+ * kinds — never nesting depth — matching VS Code's Outline model.
  */
 export function inspectionOutlineRowVisual(
   session: InspectionSessionBinding,
   row: InspectionOutlineRow,
 ): InspectionOutlineVisual {
-  if (row.placeholder) return { icon: "range", tone: "range" };
-  const route = row.route;
-  if (route?.root === "query") return { icon: "query", tone: "query" };
-  // Evidence mark, file tone: this leaf is about the target the Outline's
-  // first row names, not about a kind of its own (ADR-0109).
-  if (route?.root === "revision") return { icon: "evidence", tone: "file" };
-  if (route?.root === "run") {
-    if (route.page === "plans") return { icon: "plan", tone: "plan" };
-    if (route.page === "results") return { icon: "results", tone: "results" };
-    if (route.page === "arrow") return { icon: "arrow", tone: "arrow" };
-    return { icon: "run", tone: "run" };
+  switch (row.kind) {
+    case "status": return { icon: "range", tone: "range" };
+    case "query": return { icon: "query", tone: "query" };
+    // Evidence mark, file tone: this leaf is about the target the Outline's
+    // first row names, not about a kind of its own (ADR-0109).
+    case "revision": return { icon: "evidence", tone: "file" };
+    case "target": return { icon: targetKindIcon(session.tab.targetKind), tone: "file" };
+    case "page": return { icon: "page", tone: "page" };
+    case "run": return { icon: "run", tone: "run" };
+    case "runPage": {
+      const route = row.route;
+      if (route?.root === "run" && route.page === "plans") return { icon: "plan", tone: "plan" };
+      if (route?.root === "run" && route.page === "results") return { icon: "results", tone: "results" };
+      if (route?.root === "run" && route.page === "arrow") return { icon: "arrow", tone: "arrow" };
+      return { icon: "run", tone: "run" };
+    }
   }
-  if (route?.root === "file") {
-    const page = route.file.page;
-    if (page.page === "plugin") return { icon: "evidence", tone: "file" };
-    // An Inspection Document page; its landing page is the overview row.
-    if (page.page === "document") return { icon: "page", tone: "page" };
-    // The overview row is the target itself and draws its own manifest emblem.
-    if (page.page === "overview") return { icon: targetKindIcon(route.file.kind), tone: "file" };
-    return parquetOutlineVisual(page.page);
-  }
-
-  if (row.level) return visualByLevel[row.level];
-  return { icon: targetKindIcon(session.data.targetKind), tone: "file" };
 }
 
-/** Parquet page structure until the Inspection Document replaces it (ADR-0155 P5). */
-function parquetOutlineVisual(
-  page:
-    | "schema"
-    | "schema-field"
-    | "row-groups"
-    | "row-group"
-    | "column-chunk"
-    | "page"
-    | "page-stored-payload",
-): InspectionOutlineVisual {
-  if (page === "schema" || page === "schema-field") {
-    return { icon: "schema", tone: "schema" };
-  }
-  if (page === "row-groups" || page === "row-group") {
-    return { icon: "rowGroup", tone: "row-group" };
-  }
-  if (page === "column-chunk") {
-    return { icon: "columnChunk", tone: "column-chunk" };
-  }
-  return { icon: "page", tone: "page" };
+/** Whether a row does anything when activated. */
+function rowActs(row: InspectionOutlineRow): boolean {
+  return row.route !== null || row.deferredPage !== null || row.listMore !== null;
 }
 
-/** Enter activates a row's Route; a row without one addresses nothing. */
-export function activateInspectionOutlineRowFromKey(
-  key: string,
+/**
+ * Enter activates a row: its Route, the deferred page it opens, or the next
+ * listing it asks for. A row with none addresses nothing.
+ */
+export function activateInspectionOutlineRow(
+  session: InspectionSessionBinding,
   row: InspectionOutlineRow,
   onNavigate: (route: InspectionRoute) => void,
 ): boolean {
-  if (key !== "Enter" || !row.route) return false;
-  onNavigate(row.route);
-  return true;
-}
-
-/**
- * Fills the bounded Outline-owned window a disclosed row asked for, without
- * changing the Editor Route or replacing its route-local evidence window.
- */
-export function loadInspectionOutlineRow(
-  session: InspectionSessionBinding,
-  row: InspectionOutlineRow,
-  _onNavigate: (route: InspectionRoute) => void,
-): void | Promise<void> {
-  const load: InspectionOutlineLoad | undefined = row.loadOnExpand;
-  if (!load) return;
-  switch (load.kind) {
-    case "parquetColumnChunks":
-      return session.actions.loadColumnChunkPage(
-        load.rowGroup,
-        load.offset,
-        "outline",
-      );
-    case "parquetPages":
-      return session.actions.loadParquetPagePage(
-        load.rowGroup,
-        load.column,
-        load.offset,
-        "outline",
-      );
+  if (row.route) {
+    onNavigate(row.route);
+    return true;
   }
-}
-
-/**
- * Which Outline node each node of the page's picture names, and the reverse
- * (ADR-0087).
- *
- * One Tab, one hovered id: the picture sets it from a head or cell key and the
- * Outline sets it from the same key, so both light the same node instead of
- * each lighting its own idea of what the pointer is over. The account is the
- * one this Route's page drew — looking a key up across every retained account
- * would let two subjects that minted the same head key ring each other's rows.
- *
- * The ids are the level ids the Outline mints for the Session's own file:
- * Row Groups, Column Chunks, Pages and Schema fields.
- */
-export function projectQuickLookOutlineRing(
-  session: InspectionSessionBinding,
-  formatCapabilities?: FormatCapabilities,
-): { outlineIdByNode: ReadonlyMap<string, string>; nodeByOutlineId: ReadonlyMap<string, string> } {
-  const outlineIdByNode = quickLookOutlineIdByNode(session, formatCapabilities);
-  const nodeByOutlineId = new Map<string, string>();
-  for (const [node, id] of outlineIdByNode) {
-    if (!nodeByOutlineId.has(id)) nodeByOutlineId.set(id, node);
+  if (row.deferredPage) {
+    const from = session.route.root === "file" && session.route.file.page.page === "document"
+      ? session.route.file.page.pageId
+      : session.document.overview.document.pages[0]!.id;
+    session.actions.openDocumentLink(from, { kind: "deferredPage", page: row.deferredPage }, row.label);
+    return true;
   }
-  return { outlineIdByNode, nodeByOutlineId };
-}
-
-const NO_QUICK_LOOK_RING: ReadonlyMap<string, string> = new Map();
-
-/**
- * The account this Route's page drew, walked by its producing plugin when it
- * supplies the mapping, and otherwise by the Parquet levels the Route
- * addresses.
- */
-function quickLookOutlineIdByNode(
-  session: InspectionSessionBinding,
-  formatCapabilities?: FormatCapabilities,
-): ReadonlyMap<string, string> {
-  const module = formatCapabilities?.frontendModule(session.data.targetKind)
-    ?? bundledFormatFrontendModule(session.data.targetKind, session.producer ?? undefined);
-  const moduleIds = module.projectQuickLookOutlineIds?.(session);
-  if (moduleIds !== undefined) return moduleIds;
-  const page = addressedParquetPage(session.route);
-  const subject = page === null ? null : parquetQuickLookSubject(page);
-  const account = subject === null ? null : drawnQuickLookAccount(session, subject);
-  return account === null ? NO_QUICK_LOOK_RING : parquetQuickLookOutlineIds(account);
+  if (row.listMore) {
+    void session.actions.loadOutlineChildren(row.listMore);
+    return true;
+  }
+  return false;
 }
 
 export function resolveInspectionOutlineExpandedIds(
@@ -277,7 +170,7 @@ export function InspectionSessionOutline({
   const routeKey = inspectionRouteKey(session.route);
   const routeAncestorIds = useMemo(
     () => new Set(inspectionOutlineAncestorIds(session)),
-    [routeKey, session.data],
+    [routeKey, session.document],
   );
   const collapsedRouteAncestorIds = disclosure.routeCollapse.routeKey === routeKey
     ? disclosure.routeCollapse.ids
@@ -308,18 +201,6 @@ export function InspectionSessionOutline({
     ),
     [formatCapabilities, expandedIds, labels, session],
   );
-  // Memoized on the Route and the account map rather than on the binding: the
-  // binding is rebuilt on every hover, and the walk this does is over an
-  // account that can carry thousands of cells.
-  const quickLookRing = useMemo(
-    () => projectQuickLookOutlineRing(session, formatCapabilities),
-    [formatCapabilities, routeKey, session.data.quickLook, session.ui.quickLookExpanded],
-  );
-  const hoveredNode = session.ui.quickLookHover;
-  const quickLookHoverId = hoveredNode === null
-    ? null
-    : quickLookRing.outlineIdByNode.get(hoveredNode) ?? null;
-  const setQuickLookHover = session.actions.setQuickLookHover;
   const effectiveFocusedId = disclosure.focusedId
       && rows.some((row) => row.id === disclosure.focusedId)
     ? disclosure.focusedId
@@ -343,10 +224,9 @@ export function InspectionSessionOutline({
       row.id,
       opening,
     ));
-    // Collection disclosure uses bounded caches keyed by its structural owner.
-    // Parquet disclosure loads an Outline-owned page without changing the
-    // Editor Route or replacing its route-local evidence window.
-    if (opening) void loadInspectionOutlineRow(session, row, onNavigate);
+    // A lazily listed node lists its first children when it first opens; the
+    // listing is Session evidence and changes neither the Route nor a page.
+    if (opening && row.listOnExpand) void session.actions.loadOutlineChildren(row.listOnExpand);
   };
   const focusRow = (index: number) => {
     const row = rows[index];
@@ -394,7 +274,7 @@ export function InspectionSessionOutline({
       }
       return;
     }
-    if (activateInspectionOutlineRowFromKey(event.key, row, onNavigate)) {
+    if (event.key === "Enter" && activateInspectionOutlineRow(session, row, onNavigate)) {
       event.preventDefault();
       return;
     }
@@ -422,10 +302,7 @@ export function InspectionSessionOutline({
       >
         {rows.map((row, index) => {
           const visual = inspectionOutlineRowVisual(session, row);
-          // The picture node this row stands for, when the page drew one.
-          // Absent on every other row, which is what keeps a Schema node from
-          // clearing a reading the picture is showing.
-          const quickLookNode = quickLookRing.nodeByOutlineId.get(row.id) ?? null;
+          const acts = rowActs(row);
           return (
           <div
             key={row.id}
@@ -434,29 +311,23 @@ export function InspectionSessionOutline({
               "inspection-session-outline__row",
               row.current && "is-current",
               row.placeholder && "is-placeholder",
-              row.route && "is-navigable",
-              quickLookHoverId === row.id && "is-quick-look-hover",
+              acts && "is-navigable",
             )}
             role="treeitem"
             tabIndex={effectiveFocusedId === row.id ? 0 : -1}
             aria-level={row.depth + 1}
             aria-current={row.current ? "location" : undefined}
             aria-expanded={row.expandable ? row.expanded : undefined}
+            aria-label={row.ariaLabel}
             style={{ "--outline-depth": row.depth } as CSSProperties}
-            onPointerEnter={quickLookNode === null
-              ? undefined
-              : () => setQuickLookHover(quickLookNode)}
-            onPointerLeave={quickLookNode === null
-              ? undefined
-              : () => setQuickLookHover(null)}
             onFocus={() => updateDisclosure((current) => (
               focusInspectionOutlineItem(current, row.id)
             ))}
             onKeyDown={(event) => onTreeKeyDown(event, row, index)}
             onClick={(event) => {
-              if (!row.route) return;
+              if (!acts) return;
               event.currentTarget.focus();
-              onNavigate(row.route);
+              activateInspectionOutlineRow(session, row, onNavigate);
             }}
           >
             {row.expandable ? (
@@ -489,7 +360,7 @@ export function InspectionSessionOutline({
             >
               <WorkbenchIcon name={visual.icon} />
             </span>
-            {row.route ? (
+            {acts ? (
               <button
                 type="button"
                 tabIndex={-1}

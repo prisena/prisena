@@ -1,10 +1,11 @@
 //! Worker support for plugins that publish an Inspection Document
 //! (ADR-0155 decision 5, P5).
 //!
-//! A document plugin needs no frontend code: its Open returns the common
-//! Session identity plus a [`InspectionDocumentV1`], a deferred page is a
-//! retained projection returning one [`Page`], and a `rows` block is a live
-//! read returning one tabular frame (`tabular_frame.rs`) whose header is a
+//! A document plugin's Open returns the common Session identity plus a
+//! [`InspectionDocumentV1`], a deferred page is an operation returning one
+//! [`Page`], lazily listed outline children are a retained projection
+//! returning a [`DocumentOutlineResultV1`], and a `rows` block is a live read
+//! returning one tabular frame (`tabular_frame.rs`) whose header is a
 //! [`DocumentRowsHeaderV1`]. The helpers here validate every payload against
 //! the model's bounds before it leaves the Worker, decode the framework's
 //! window request, and trim a `rows` window to its Job's result allowance the
@@ -15,9 +16,10 @@ use datafusion::arrow::record_batch::RecordBatch;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOverviewV1, DocumentPageResultV1,
-    DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1, InspectionDocumentV1,
-    MAX_ROWS_COLUMNS, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, Page,
+    DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1, DocumentOverviewV1,
+    DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1,
+    DocumentRowsRequestV1, InspectionDocumentV1, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS,
+    MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -47,6 +49,18 @@ pub(crate) fn encode_open_document(
 /// retained projection a deferred page's `load` names.
 pub(crate) fn encode_document_page(page: Page) -> Result<Vec<u8>, AdapterFailure> {
     let result = DocumentPageResultV1::new(page);
+    result.validate().map_err(invalid)?;
+    encode(&result)
+}
+
+/// Encode one validated page of lazily listed outline children
+/// (`prisena-document-outline-v1`) for the retained projection a node's
+/// `more` names.
+pub(crate) fn encode_outline_children(
+    nodes: Vec<OutlineNode>,
+    more: Option<OperationRef>,
+) -> Result<Vec<u8>, AdapterFailure> {
+    let result = DocumentOutlineResultV1::new(nodes, more);
     result.validate().map_err(invalid)?;
     encode(&result)
 }
@@ -83,6 +97,10 @@ pub(crate) struct RowsWindow<'a> {
     pub total: Option<u64>,
     /// Columns the source has; `schema` may carry a prefix of them.
     pub total_columns: u64,
+    /// Per-row facts beside the rows, one value per offered row; the frame
+    /// keeps the values of the rows it retains.
+    pub annotations: &'a [DocumentRowsAnnotation],
+    pub notes: &'a [String],
     pub warnings: &'a [String],
 }
 
@@ -99,6 +117,8 @@ pub(crate) fn encode_rows_frame(
     let arrow = |_| AdapterFailure::new("privateResult", "arrow");
     if schema.fields().len() > MAX_ROWS_COLUMNS
         || window.warnings.len() > MAX_WARNINGS
+        || window.notes.len() > MAX_ROWS_NOTES
+        || window.annotations.len() > MAX_ROWS_ANNOTATIONS
         || (schema.fields().len() as u64) > window.total_columns
     {
         return Err(AdapterFailure::new("resultTooLarge", "rows-columns"));
@@ -130,6 +150,22 @@ pub(crate) fn encode_rows_frame(
         })
         .collect::<Vec<_>>();
     let header = |retained: &prisena_query::RetainedRows| {
+        let kept = usize::try_from(retained.rows).unwrap_or(usize::MAX);
+        let annotations = window
+            .annotations
+            .iter()
+            .map(|annotation| {
+                annotation
+                    .values
+                    .get(..kept)
+                    .map(|values| DocumentRowsAnnotation {
+                        id: annotation.id.clone(),
+                        label: annotation.label.clone(),
+                        values: values.to_vec(),
+                    })
+                    .ok_or_else(|| AdapterFailure::new("privateResult", "rows-annotations"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let header = DocumentRowsHeaderV1 {
             schema_version: DOCUMENT_ROWS_SCHEMA_V1.into(),
             offset: window.offset,
@@ -142,6 +178,8 @@ pub(crate) fn encode_rows_frame(
             byte_limited: retained.byte_limited,
             cell_character_limit: ROWS_CELL_CHARACTERS as u64,
             truncated_cells: retained.truncated_cells,
+            annotations,
+            notes: window.notes.to_vec(),
             warnings: window.warnings.to_vec(),
         };
         header.validate().map_err(invalid)?;
@@ -167,7 +205,7 @@ mod tests {
 
     use datafusion::arrow::array::{Int64Array, StringArray};
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
-    use prisena_model::document::{Block, OutlineNode, Value};
+    use prisena_model::document::{Block, Value};
 
     use super::*;
     use crate::tabular_frame::decode_frame;
@@ -179,6 +217,7 @@ mod tests {
             breadcrumbs: Vec::new(),
             blocks: vec![Block::Warnings {
                 items: vec!["checked".into()],
+                tool: None,
             }],
             load: None,
         }
@@ -204,8 +243,7 @@ mod tests {
                 id: "overview".into(),
                 label: "Overview".into(),
                 page_id: Some("overview".into()),
-                count: None,
-                children: Vec::new(),
+                ..OutlineNode::default()
             }],
             vec![page("overview")],
         );
@@ -288,6 +326,8 @@ mod tests {
                 limit: 10,
                 total: Some(20),
                 total_columns: 3,
+                annotations: &[],
+                notes: &[],
                 warnings: &[],
             },
             u64::MAX,
@@ -311,6 +351,8 @@ mod tests {
                 limit: 20,
                 total: None,
                 total_columns: 2,
+                annotations: &[],
+                notes: &[],
                 warnings: &[],
             },
             1_500,
@@ -333,6 +375,8 @@ mod tests {
                     limit: 1,
                     total: Some(1),
                     total_columns: 2,
+                    annotations: &[],
+                    notes: &[],
                     warnings: &[],
                 },
                 64,

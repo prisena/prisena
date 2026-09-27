@@ -3,7 +3,6 @@ import { AccountCard } from "../primitives/AccountCard";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { WorkbenchLoadingState } from "../workbench/WorkbenchLoadingState";
 import { TARGET_IDENTITY_TONE } from "../workbench/ActiveEvidenceView";
 import { workbenchTabTitle } from "../workbench/workbenchTabPresentation";
 import {
@@ -33,19 +32,8 @@ export function RevisionAccountPage({
   session: InspectionSessionBinding;
 }) {
   const { formats, t } = useI18n();
-  // A Document Session carries its identity with its document.
-  const overview = session.data.overview ?? session.data.document?.overview ?? null;
-  // R6: the route outlives no Session, but it can be reached while one is
-  // still publishing its snapshot. The same loader every other route shows.
-  if (!overview) {
-    return (
-      <WorkbenchLoadingState
-        className="is-revision"
-        title={t("revision.pendingTitle")}
-        message={t("revision.pendingMessage")}
-      />
-    );
-  }
+  // Every Session carries its identity with its document.
+  const overview = session.document.overview;
 
   const tone = TARGET_IDENTITY_TONE;
   const revision = revisionAccountRows(overview, t);

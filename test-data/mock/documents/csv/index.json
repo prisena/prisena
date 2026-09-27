@@ -1,9 +1,13 @@
 {
+  "classes": {
+    "csv.preview": "liveRead",
+    "csv.schema": "retainedProjection"
+  },
   "open": "open.json",
   "pluginId": "csv",
   "projections": [
     {
-      "file": "page-schema.json",
+      "file": "projection-000.json",
       "functionId": "csv.schema",
       "request": {}
     }
@@ -14,7 +18,7 @@
   },
   "rows": [
     {
-      "file": "rows-sample-0.bin",
+      "file": "rows-001.bin",
       "functionId": "csv.preview",
       "limit": 50,
       "offset": 0,

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Dependency hygiene for V2 complete plugin frontend contributions.
+ * Dependency hygiene for plugin frontend modules and Generator options
+ * (ADR-0155 decision 5).
  *
  * This is an implementation-interface check, not a source-authority or OS
- * security boundary. A complete plugin imports only its own frontend and
- * components, public contract modules and the listed shared presentation;
- * no plugin reads global Workspace state or raw native APIs.
+ * security boundary. A plugin's frontend module (its custom block renderers
+ * and SQL defaults) and its Generator options import only their own sources
+ * and components, public contract modules and the shared presentation
+ * directories; no plugin reads Workbench state or raw native APIs.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -16,7 +18,6 @@ const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sourceExtensions = ['.ts', '.tsx', '.mts', '.js', '.jsx'];
 const publicFrontendModules = new Set([
   'src/formats/frontend/types.ts',
-  'src/formats/frontend/completePlugin.ts',
   'src/formats/frontend/pluginCapabilities.ts',
   'src/formats/frontend/catalog.ts',
   'src/formats/frontend/directory.ts',
@@ -25,11 +26,13 @@ const publicFrontendModules = new Set([
   'src/formats/frontend/store.ts',
   'src/formats/frontend/manifests.generated.ts',
   'src/formats/frontend/plugins.generated.ts',
-  // The generic Inspection Document path (ADR-0155 P5) is shared framework:
-  // any plugin may decode documents, reuse the renderer or add block kinds.
+  // The Inspection Document path (ADR-0155 decision 5) is shared framework:
+  // any plugin may decode documents and declare renderers of its own kinds.
   'src/formats/frontend/documentModel.ts',
   'src/formats/frontend/documentPlugin.ts',
-  'src/formats/frontend/documentEvidenceContract.ts',
+  'src/formats/generator/types.ts',
+  'src/formats/generator/registry.ts',
+  'src/formats/generator/bundled.generated.ts',
 ]);
 const forbiddenWorkspaceModules = new Set([
   'src/workbench/workspaceState.ts',
@@ -41,20 +44,10 @@ const sharedComponentDirectories = new Set([
   'sql-editor', 'table',
 ]);
 const sharedWorkbenchComponents = new Set([
-  'src/components/workbench/FormatRouteFrame.tsx',
   'src/components/workbench/workerAvailabilityCopy.ts',
-  'src/components/workbench/RowsNotice.tsx',
-  'src/components/workbench/PaneNavigation.tsx',
-  'src/components/workbench/inspectionOutlineModel.ts',
-  'src/components/workbench/inspectionNavigationModel.ts',
 ]);
-const sharedWorkbenchHelpers = new Set([
-  'src/workbench/inspectionRoute.ts',
-  'src/workbench/inspectionPaging.ts',
-  'src/workbench/previewScope.ts',
-  'src/workbench/parquetColumnPaths.ts',
-  'src/workbench/schemaTrace.ts',
-]);
+/** No Workbench module is a plugin's to import: a plugin reads through its render input. */
+const sharedWorkbenchHelpers = new Set([]);
 const rawNativeApiModules = new Set([
   'src/api/index.ts',
   'src/api/formatOperation.ts',
@@ -123,12 +116,13 @@ function resolveLocalSource(root, importingFile, specifier) {
 
 function isPluginImplementation(path, pluginId) {
   return sourceExtensions.some(extension => path.endsWith(extension))
-    && ((path.startsWith('src/formats/frontend/') && !publicFrontendModules.has(path))
+    && (((path.startsWith('src/formats/frontend/') || path.startsWith('src/formats/generator/'))
+        && !publicFrontendModules.has(path))
       || path.startsWith('src/i18n/plugins/')
       || path.startsWith(`src/components/${pluginId}/`));
 }
 
-/** Every declared plugin that contributes a frontend, in identity order. */
+/** Every declared plugin that contributes a frontend module or Generator options, in identity order. */
 function frontendPlugins(root) {
   const directory = join(root, 'plugins/formats');
   const manifests = readdirSync(directory, { withFileTypes: true })
@@ -138,7 +132,7 @@ function frontendPlugins(root) {
   const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v3');
   if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v3 manifest`);
   return manifests
-    .filter(manifest => manifest.frontend !== undefined && manifest.frontend !== null)
+    .filter(manifest => (manifest.frontend ?? null) !== null || (manifest.generator ?? null) !== null)
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -147,7 +141,7 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
   root = realpathSync(resolve(root));
   const issues = [];
   const owners = new Map();
-  // A frontend-less plugin compiles no frontend source, so it has nothing to check.
+  // A plugin with neither compiles no frontend source, so it has nothing to check.
   const plugins = frontendPlugins(root);
 
   function inspect(file, pluginId, seen) {
@@ -217,13 +211,17 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
   for (const plugin of plugins) {
     if (typeof plugin.id !== 'string') throw new Error('Plugin has no identity');
     const seen = new Set();
-    for (const entry of [plugin.frontend?.entry, plugin.frontendCapabilities?.entry]) {
-      if (typeof entry !== 'string' || !entry.startsWith('src/formats/frontend/')) {
-        throw new Error(`${plugin.id} has no frontend source entry`);
+    const entries = [
+      ...((plugin.frontend ?? null) === null ? [] : [[plugin.frontend.entry, 'src/formats/frontend/']]),
+      ...((plugin.generator ?? null) === null ? [] : [[plugin.generator.entry, 'src/formats/generator/']]),
+    ];
+    for (const [entry, directory] of entries) {
+      if (typeof entry !== 'string' || !entry.startsWith(directory)) {
+        throw new Error(`${plugin.id} names a source entry outside ${directory}`);
       }
       const file = resolve(root, entry);
       repositoryPath(root, file);
-      if (!existsSync(file)) throw new Error(`${plugin.id} frontend source is absent`);
+      if (!existsSync(file)) throw new Error(`${plugin.id} source entry ${entry} is absent`);
       inspect(file, plugin.id, seen);
     }
   }
@@ -236,6 +234,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     for (const issue of issues) process.stderr.write(`${issue}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write('Complete plugin imports stay within their plugin boundaries\n');
+    process.stdout.write('Plugin frontend and Generator imports stay within their plugin boundaries\n');
   }
 }

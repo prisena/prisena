@@ -3,7 +3,7 @@ import { inspectPluginRetention, createPluginRetentionRecorder, RETENTION_SCAN_L
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { PluginPerformanceLog } from "../src/api/pluginPerformance";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 

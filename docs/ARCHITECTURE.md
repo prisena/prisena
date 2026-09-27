@@ -49,9 +49,9 @@ plugin installation.
 | Native Workbench Host (`prisena-core`) | Window/Workspace registries, Connections, Settings, discovery and opaque Session/Job/output bindings | Engine-free; does not hold format arenas or decode private evidence into a universal structure model |
 | Format Plugin contract and host | Common messages, the build identity, process supervision, epochs, routing and failure fences | No per-plugin package or in-process format fallback |
 | Worker runtime | Bounded scheduling, authority checks, cancellation/drain, result transfer and Session release | Common lifecycle without format semantics |
-| Plugin native adapter | Format arena, source/revision checks, inspection, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
-| Workbench frontend | Tabs, layout, focus, Tools, request correlation and ownership of state slots | One owner Workspace reducer; Editor Windows project the same owner |
-| Plugin frontend | Private File/Session/Tab state, routes, decoders, views and immutable Run presentation | Uses Host-minted scoped contexts, not global Workspace state or raw native invocation |
+| Plugin native adapter | Format arena, source/revision checks, the Inspection Document it publishes, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
+| Workbench frontend | Tabs, layout, focus, Tools, request correlation, the one typed Document state and renderer, and the shared Run pages | One owner Workspace reducer; Editor Windows project the same owner; no shared file names a plugin's page, scope or evidence type |
+| Plugin frontend (optional) | Renderers of the plugin's own `custom` block kinds and its SQL defaults | Renderers keep React state and read only through the Session's scoped `project`/`rows`/`openLink`; no Workbench state, action, route or Run page |
 
 The common frontend renders in a shared environment. Independent backend
 processes do not imply frontend process isolation, hostile-code isolation or an
@@ -73,19 +73,22 @@ is one `plugins/formats/<id>/plugin.json` declaration (schema
 `prisena-format-plugin-source-v3`, `id`/`formatId`/`targetKind`/`targetShape`/
 `capabilities`/`functions`/`recognition`/`open`/`native.adapter`), one Rust
 adapter, one `plugin-<id>` feature line and, optionally, a frontend module.
-Nothing else in the repository enumerates formats. CSV is the first plugin on
-the generic Inspection Document path (phase P5a of
-`docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe` plugin proved the
-path with exactly one hand-written shared edit.
+Nothing else in the repository enumerates formats. Every plugin, Parquet
+included, is presented through the generic Inspection Document path (phases
+P5a and P5b of `docs/SIMPLIFICATION_PLAN.md`), and a disposable `csv-probe`
+plugin proved the path with exactly one hand-written shared edit.
 
-`defineCompleteFrontend<SessionState, FileState>` is the same-build authoring
-entry; Query needs no frontend definition beyond SQL defaults, because Runs are
-shared (see Query below). Optional capabilities require no fake data,
-unused loaders or placeholder state. Missing capabilities remain visible and
-explained; per-route inapplicability performs no native call. Workbench owns
-the private state slots, scope validity and release. The internal
-`completePluginAdapter.ts` mounts definitions and erases heterogeneous types at
-one seam; it is not a second store or a runtime fallback.
+`defineDocumentPlugin(declaration, frontend?, generator?)`
+(`src/formats/frontend/documentPlugin.ts`) is the one same-build authoring
+entry. A frontend module contributes only `custom` block renderers and SQL
+defaults; Query needs nothing more, because Runs are shared (see Query below).
+Missing capabilities remain visible and explained, and a read the producer
+cannot serve now is explained where it would be offered, with no native call.
+The Workbench owns the Document state (`src/workbench/documentState.ts`): each
+Session's projected pages, deferred-page descriptors (at most 128) and outline
+listings (at most 4,096 nodes), and each File Tab's route, inline rows windows
+(at most eight) and one page-local Preview window, every completion fenced by
+its request id.
 
 The build identity (the plugin contract crate's deterministic `BUILD_ID`) is
 the only cross-process identity: it is exchanged with the protocol version,
@@ -195,16 +198,16 @@ no Session or evidence; closing or refreshing it does not close existing Tabs.
 
 An Inspection Session binds one source Revision and one producer/epoch. Its
 native format arena lives in the Worker. The Host exposes Window-owned handles;
-the frontend retains bounded delivered evidence and private state slots. A File
-Tab owns its route and replaceable Preview/Detail state. Moving that Tab between
+the frontend retains the bounded pages and windows it delivered. A File Tab owns
+its route, its rows windows and its replaceable Preview window. Moving that Tab between
 Panes or Editor Windows does not read the source again or create a Session.
 Editor Windows receive owner projections rather than running another Workspace
 reducer; the current same-origin connection shares their owner's WebContent
 process and does not imply payload copies proportional to window count.
 
 One successful Query publishes a complete immutable Run: common identity,
-provenance and coverage envelope plus the producer's private result. Only that
-producer renders its Run pages, Result Tool, Evidence and Outline detail.
+provenance and coverage envelope plus the shared framed result, presented by
+the shared Run pages, Result Tool, Evidence and Outline for every plugin.
 Failed or canceled attempts do not create successful Run Tabs or replace the
 Session's prior Latest successful Run. Default-plugin changes affect only new
 independent Open/Generate; existing Sessions, accepted Jobs, Reopen, Open Latest
@@ -226,9 +229,11 @@ record the existing long-lived-owner cost without claiming constant memory.
 ## Evidence and source/output authority
 
 Open publishes only after required capture and validation complete. Retained
-structure and Quick Look projections do not reread a source. Preview and explicit
-physical Introspect remain bounded live reads; merely navigating to a Page does
-not load its physical detail. Stored payload re-presents an already-retained
+structure pages, outline listings and Quick Look projections do not reread a
+source; navigation projects only those. Rows windows and a live page such as
+Parquet's Page detail remain bounded live reads, run only from the reader's
+explicit action; merely navigating to a Page does not load its physical detail.
+The Page detail's stored-payload hexdump re-presents an already-retained
 prefix, not an arbitrary byte-range reader.
 
 Local Revision witnesses use canonical path, length and modification time, not

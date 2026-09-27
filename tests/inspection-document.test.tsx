@@ -1,44 +1,32 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { inspectorApi } from "../src/api";
+import { replayDocumentRows } from "../src/api/browserMockDocuments";
 import {
   BROWSER_MOCK_DOCUMENTS_SCHEMA,
   decodeRecordedDocumentIndex,
   recordedOperation,
-  replayDocumentRows,
-} from "../src/api/browserMockDocuments";
+} from "../src/api/browserMockRecordings";
 import { decodeDocumentRowsPayload } from "../src/api/tabularPayload";
 import { DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
-import {
-  documentBlockRenderer,
-  registerDocumentBlockRenderer,
-} from "../src/components/document/documentBlockRegistry";
+import { validateBlockRenderers, type DocumentBlockRenderer } from "../src/components/document/documentBlockRenderer";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
 import { inspectionNavigationLabels } from "../src/components/workbench/inspectionNavigationLabels";
-import type { BreadcrumbItem } from "../src/components/workbench/PaneNavigation";
+import { outlineRowId, projectInspectionOutline } from "../src/components/workbench/inspectionOutlineModel";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
-  FormatFrontendError,
   FormatFrontendProvider,
   createCompleteFormatFrontendsForTest,
   createFormatCapabilityStore,
-  type FormatCapabilities,
   type FormatCapabilityStore,
   type FormatFrontendModule,
-  type ScopedSessionIORuntime,
 } from "../src/formats/frontend";
 import {
-  documentRowsKey,
-  isDocumentEvidenceAction,
-  type DocumentEvidenceAction,
-  type DocumentPageAction,
-  type DocumentRowsAction,
-} from "../src/formats/frontend/documentEvidenceContract";
-import {
   DOCUMENT_BOUNDS,
+  DOCUMENT_OUTLINE_SCHEMA,
   DOCUMENT_PAGE_SCHEMA,
   INSPECTION_DOCUMENT_SCHEMA,
   OPEN_DOCUMENT_SCHEMA,
@@ -47,43 +35,49 @@ import {
   decodeDocumentPageValue,
   decodeInspectionDocument,
   decodeOpenDocument,
-  resolvedDocumentPage,
+  decodeOutlineListing,
+  resolveDocumentPage,
   utf8Length,
   validDocumentFunctionId,
 } from "../src/formats/frontend/documentModel";
-import {
-  DOCUMENT_ROWS_PAGE_SIZE,
-  createDocumentSessionIO,
-  transitionDocumentPages,
-  transitionDocumentRows,
-} from "../src/formats/frontend/documentPlugin";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { I18nProvider, interpolate, type MessageKey } from "../src/i18n";
 import { en } from "../src/i18n/en";
-import { mockOverview } from "../src/mockData";
 import { ThemeProvider } from "../src/theme";
 import type {
   DocumentOverview,
-  DocumentPage,
-  DocumentPageState,
   DocumentRowsState,
   DocumentRowsWindow,
   DocumentSessionView,
   InspectionRoute,
   InspectionSessionBinding,
-  InspectorActions,
   InspectorWorkspaceActions,
   WorkerPresentationBinding,
 } from "../src/types";
-import { createDocumentEvidencePublisher } from "../src/workbench/documentEvidencePublisher";
+import {
+  MAX_SESSION_DEFERRED_PAGES,
+  MAX_SESSION_OUTLINE_NODES,
+  MAX_TAB_ROWS_WINDOWS,
+  EMPTY_DOCUMENT_SESSION,
+  discardPendingDocument,
+  discardPendingRows,
+  documentRowsKey,
+  failPage,
+  failRows,
+  finishOutline,
+  finishPage,
+  finishRows,
+  recordDescriptor,
+  startOutline,
+  startPage,
+  startRows,
+} from "../src/workbench/documentState";
 import {
   documentFileRoute,
-  inspectionRouteKey,
   normalizeInspectionRoute,
   overviewFileRoute,
 } from "../src/workbench/inspectionRoute";
-import { createMetadataRequestCoordinator } from "../src/workbench/metadataRequestCoordinator";
-import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import { DOCUMENT_ROWS_WINDOW, createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 import {
   createInspectorWorkspaceState,
@@ -91,12 +85,14 @@ import {
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
+import { csvDocument } from "./documentFixtures";
 import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
 import { idleGeneratorController } from "./generationFixtures";
 import { functionClass } from "./nativeHostFake";
+import { documentView, noopSessionActions } from "./sessionFixtures";
 
 /*
- * The generic Inspection Document path (ADR-0155 P5). Every document here is
+ * The Inspection Document path (ADR-0155 decision 5). Every document here is
  * either the CSV plugin's recorded Worker output under
  * `test-data/mock/documents/csv/` or a synthetic document built for one rule;
  * nothing is presented as native evidence.
@@ -111,10 +107,6 @@ function fixtureJson(name: string): Json {
   return JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8")) as Json;
 }
 
-function fixtureBytes(name: string): Uint8Array {
-  return new Uint8Array(readFileSync(new URL(name, FIXTURES)));
-}
-
 function object(value: Json | undefined): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Expected a JSON object");
   return value;
@@ -127,12 +119,14 @@ function array(value: Json | undefined): Json[] {
 
 const clone = (value: JsonObject): JsonObject => structuredClone(value);
 
-const recordedOpen = object(fixtureJson("open.json"));
-const recordedSchemaPage = object(fixtureJson("page-schema.json"));
+const SCHEMA_OPERATION = { functionId: "csv.schema", request: {} };
+const SAMPLE_OPERATION = { functionId: "csv.preview", request: {} };
+const recordedOpen = object(csvDocument.open as Json);
+const recordedSchemaPage = object(csvDocument.projection(SCHEMA_OPERATION) as Json);
 
 function recordedRowsWindow(): DocumentRowsWindow {
   return decodeDocumentRowsPayload(
-    fixtureBytes("rows-sample-0.bin"), { offset: 0, limit: DOCUMENT_ROWS_PAGE_SIZE }, "browserMock",
+    csvDocument.rowsFrame(SAMPLE_OPERATION), { offset: 0, limit: DOCUMENT_ROWS_WINDOW }, "browserMock",
   );
 }
 
@@ -184,7 +178,7 @@ function decodeOpen(value: Json): DocumentOverview {
 /** A synthetic document published by the same plugin, for navigation rules. */
 function syntheticOverview(document: JsonObject): DocumentOverview {
   return decodeOpenDocument({ ...clone(recordedOpen), document }, {
-    targetKind: "csvFile", sourceAccess: { kind: "local" }, worker: producer,
+    targetKind: "csvFile", sourceAccess: { kind: "local" },
   });
 }
 
@@ -231,16 +225,18 @@ describe("Inspection Document decoding", () => {
       customPayloadBytes: constant("MAX_CUSTOM_PAYLOAD_BYTES"),
       rowsWindow: constant("MAX_ROWS_WINDOW"),
       rowsColumns: constant("MAX_ROWS_COLUMNS"),
+      rowsAnnotations: constant("MAX_ROWS_ANNOTATIONS"),
+      rowsNotes: constant("MAX_ROWS_NOTES"),
       exactInteger: constant("MAX_EXACT_INTEGER"),
     });
     expect(INSPECTION_DOCUMENT_SCHEMA).toBe(schema("INSPECTION_DOCUMENT_SCHEMA_V1"));
     expect(OPEN_DOCUMENT_SCHEMA).toBe(schema("OPEN_DOCUMENT_SCHEMA_V1"));
     expect(DOCUMENT_PAGE_SCHEMA).toBe(schema("DOCUMENT_PAGE_SCHEMA_V1"));
+    expect(DOCUMENT_OUTLINE_SCHEMA).toBe(schema("DOCUMENT_OUTLINE_SCHEMA_V1"));
   });
 
   test("decodes the recorded Worker Open into a Document overview", () => {
     const decoded = decodeOpenDocument(recordedOpen, { targetKind: "csvFile", sourceAccess: { kind: "local" } });
-    expect(decoded.openEvidence).toBe("document");
     expect(decoded.targetKind).toBe("csvFile");
     expect(decoded.sourceName).toBe("csv-standard-v1.csv");
     expect(decoded.fileSize).toBe(47);
@@ -414,7 +410,7 @@ describe("Inspection Document decoding", () => {
       .toThrow("repeats the column name");
     expect(() => decodeDocumentBlock({
       type: "table", columns, total: 0, rows: [[{ kind: "text", value: "a" }, { kind: "number", value: 1 }]],
-    })).toThrow("table total is smaller than its rows");
+    })).toThrow("table total is smaller than its window");
     // A value the producer could not state is absent, with its reason, in any column.
     expect(decodeDocumentBlock({
       type: "table", columns, total: 7,
@@ -447,7 +443,7 @@ describe("Inspection Document rows windows", () => {
     const window = recordedRowsWindow();
     expect(window.evidenceOrigin).toBe("browserMock");
     expect(window.offset).toBe(0);
-    expect(window.limit).toBe(DOCUMENT_ROWS_PAGE_SIZE);
+    expect(window.limit).toBe(DOCUMENT_ROWS_WINDOW);
     expect(window.total).toBe(2);
     expect(window.columns.map((column) => column.name)).toEqual(["id", "name", "note"]);
     expect(window.table.numRows).toBe(2);
@@ -460,7 +456,7 @@ describe("Inspection Document rows windows", () => {
   });
 
   test("refuse a frame that answers another window", () => {
-    expect(() => decodeDocumentRowsPayload(fixtureBytes("rows-sample-0.bin"), { offset: 0, limit: 25 }))
+    expect(() => decodeDocumentRowsPayload(csvDocument.rowsFrame(SAMPLE_OPERATION), { offset: 0, limit: 25 }))
       .toThrow("does not match its rows window");
   });
 });
@@ -470,7 +466,11 @@ describe("Browser Mock document replay", () => {
     const index = decodeRecordedDocumentIndex(fixtureJson("index.json"));
     expect(index.pluginId).toBe("csv");
     expect(index.open).toBe("open.json");
-    expect(index.projections.map((entry) => [entry.functionId, entry.file])).toEqual([["csv.schema", "page-schema.json"]]);
+    expect(index.projections.map((entry) => [entry.functionId, entry.file])).toEqual([["csv.schema", "projection-000.json"]]);
+    // Each recorded Function states the class its real Worker declared.
+    expect(index.classes).toEqual({ "csv.schema": "retainedProjection", "csv.preview": "liveRead" });
+    expect(() => decodeRecordedDocumentIndex({ ...object(fixtureJson("index.json")), classes: {} }))
+      .toThrow("states no class for csv.schema");
     expect(index.rows.map((entry) => [entry.functionId, entry.offset, entry.limit])).toEqual([["csv.preview", 0, 50]]);
     expect(index.query).toEqual({ sql: "SELECT * FROM data LIMIT 100", file: "query-run.bin" });
     const raw = object(fixtureJson("index.json"));
@@ -496,65 +496,76 @@ describe("Browser Mock document replay", () => {
 
   test("replays only the rows the real Worker returned for the window", () => {
     const window = recordedRowsWindow();
-    const second = replayDocumentRows(window, 1, DOCUMENT_ROWS_PAGE_SIZE);
+    const second = replayDocumentRows(window, 1, DOCUMENT_ROWS_WINDOW);
     expect(second.offset).toBe(1);
     expect(second.table.numRows).toBe(1);
     expect(second.table.getChild("id")?.get(0)).toBe(2n);
     // The recording holds every row of this source, so nothing is missing.
     expect(second.warnings).toEqual([]);
-    const past = replayDocumentRows(window, 10, DOCUMENT_ROWS_PAGE_SIZE);
+    const past = replayDocumentRows(window, 10, DOCUMENT_ROWS_WINDOW);
     expect(past.table.numRows).toBe(0);
     expect(past.offset).toBe(2);
     // A window reaching rows the recording lacks says so.
-    const larger = replayDocumentRows({ ...window, total: 120 }, 50, DOCUMENT_ROWS_PAGE_SIZE);
+    const larger = replayDocumentRows({ ...window, total: 120 }, 50, DOCUMENT_ROWS_WINDOW);
     expect(larger.table.numRows).toBe(0);
     expect(larger.warnings.at(-1))
       .toBe("Browser Mock replays only the 2 rows the real Worker returned for its recorded window.");
   });
 });
 
-function view(overrides: Partial<DocumentSessionView> = {}): DocumentSessionView {
-  return { overview: csvOverview, pages: {}, rows: {}, ...overrides };
+function view(overrides: Partial<Omit<DocumentSessionView, "overview">> & { overview?: DocumentOverview } = {}): DocumentSessionView {
+  const { overview = csvOverview, ...rest } = overrides;
+  return documentView(overview, rest);
 }
 
 function renderPage({
   pageId,
-  documentView = view(),
+  documentView: pageView = view(),
   actions = {},
+  renderers = {},
+  readCost = "retainedProjection",
 }: {
   pageId: string;
   documentView?: DocumentSessionView;
   actions?: DocumentPageActions;
+  renderers?: Readonly<Record<string, DocumentBlockRenderer>>;
+  readCost?: "retainedProjection" | "liveRead" | null;
 }): string {
-  const resolved = resolvedDocumentPage(documentView, pageId);
+  const resolved = resolveDocumentPage(pageView, pageId);
   if (!resolved) throw new Error(`The document declares no ${pageId} page`);
   return markup(
     <DocumentRenderer
-      view={documentView}
-      declared={resolved.declared}
-      page={resolved.page}
-      state={resolved.state}
-      landing={pageId === documentView.overview.document.pages[0]?.id}
+      view={pageView}
+      page={resolved}
+      landing={pageId === pageView.overview.document.pages[0]?.id}
       actions={actions}
+      renderers={renderers}
+      sessionKey={SESSION_ID}
+      readCost={readCost}
     />,
   );
 }
 
-const readActions = (): DocumentPageActions & { pages: (number | undefined)[]; rows: [number, number][] } => {
-  const pages: (number | undefined)[] = [];
-  const rows: [number, number][] = [];
+const readActions = (): DocumentPageActions & {
+  reads: { pages: number; tables: [number, string][]; windows: [number, number][]; previews: number[] };
+} => {
+  const reads = { pages: 0, tables: [] as [number, string][], windows: [] as [number, number][], previews: [] as number[] };
   return {
-    pages,
-    rows,
-    loadPage: (blockIndex) => { pages.push(blockIndex); },
-    loadRows: (blockIndex, offset) => { rows.push([blockIndex, offset]); },
+    reads,
+    // A live Session whose producer serves every operation it names.
+    canRead: () => true,
+    readPage: () => { reads.pages += 1; },
+    readPreview: (blockIndex: number) => { reads.previews.push(blockIndex); },
+    pageTable: (blockIndex: number, direction: "more" | "previous") => { reads.tables.push([blockIndex, direction]); },
+    loadRows: (blockIndex: number, offset: number) => { reads.windows.push([blockIndex, offset]); },
+    openLink: () => {},
   };
 };
 
 function rowsState(state: Partial<DocumentRowsState>): Record<string, DocumentRowsState> {
   return {
     [documentRowsKey("sample", 0)]: {
-      requestId: "rows-1", offset: 0, limit: DOCUMENT_ROWS_PAGE_SIZE,
+      requestId: "rows-1", offset: 0, limit: DOCUMENT_ROWS_WINDOW,
       loading: false, data: null, error: null, ...state,
     },
   };
@@ -578,19 +589,30 @@ describe("the Document renderer", () => {
     expect(html).toContain("comma (detected)");
   });
 
-  test("says whether a deferred page is being projected or failed, and offers a retry only to a live Session", () => {
-    const pending = renderPage({ pageId: "schema" });
-    expect(pending).toContain(en["document.pageKind"]);
-    expect(pending).toContain('aria-busy="true"');
-    expect(pending).toContain(escaped(en["document.pageLoading"]));
+  test("says whether a deferred page is being projected, failed or not read, and offers a read only to a live Session", () => {
+    const notRead = renderPage({ pageId: "schema", actions: readActions() });
+    expect(notRead).toContain(en["document.pageKind"]);
+    expect(notRead).toContain(`>${en["document.pageRead"]}</button>`);
+    expect(notRead).toContain(escaped(en["document.pageReadRetained"]));
+    // A page whose projection reads the source says so before it is asked.
+    expect(renderPage({ pageId: "schema", actions: readActions(), readCost: "liveRead" }))
+      .toContain(escaped(en["document.pageReadLive"]));
+    expect(renderPage({ pageId: "schema" })).toContain(escaped(en["document.pageNotReadable"]));
+    // A live Session whose producer cannot serve the page explains it instead.
+    const { readPage: _readPage, ...unserved } = readActions();
+    const refused = renderPage({ pageId: "schema", actions: { ...unserved, canRead: () => false } });
+    expect(refused).toContain(escaped(en["document.readUnavailable"]));
+    expect(refused).toContain(en["document.readUnavailableShort"]);
+    expect(refused).not.toContain(`>${en["document.pageRead"]}</button>`);
     const loading = renderPage({
       pageId: "schema",
-      documentView: view({ pages: { schema: { status: "loading", requestId: "page-1" } } }),
+      documentView: view({ pages: { schema: { status: "loading", requestId: "page-1", page: null } } }),
     });
+    expect(loading).toContain('aria-busy="true"');
     expect(loading).toContain(escaped(en["document.pageLoading"]));
 
     const failedView = view({
-      pages: { schema: { status: "failed", requestId: "page-1", error: "The Worker refused the projection" } },
+      pages: { schema: { status: "failed", requestId: "page-1", error: "The Worker refused the projection", page: null } },
     });
     const live = readActions();
     const failed = renderPage({ pageId: "schema", documentView: failedView, actions: live });
@@ -622,6 +644,9 @@ describe("the Document renderer", () => {
     expect(onDemand).toContain(`aria-label="${en["document.rowsHintAria"]}"`);
     expect(onDemand).toContain(`>${en["document.rowsRead"]}</button>`);
     expect(renderPage({ pageId: "sample" })).not.toContain(`>${en["document.rowsRead"]}</button>`);
+    const refused = renderPage({ pageId: "sample", actions: { ...live, canRead: () => false } });
+    expect(refused).toContain(escaped(en["document.readUnavailable"]));
+    expect(refused).not.toContain(`>${en["document.rowsRead"]}</button>`);
 
     const loading = renderPage({ pageId: "sample", documentView: view({ rows: rowsState({ loading: true }) }) });
     expect(loading).toContain(en["document.rowsLoading"]);
@@ -647,53 +672,94 @@ describe("the Document renderer", () => {
     });
     expect(keptWindow).toContain("Ada");
     expect(keptWindow).toContain("The next window failed");
-    expect(live.rows).toEqual([]);
+    expect(live.reads.windows).toEqual([]);
   });
 
-  test("draws every block kind, and a custom block only through a registered renderer", () => {
+  test("draws every block kind, links, table windows, and a custom block only through its producer's renderer", () => {
+    const deferred = { id: "member:1", title: "First member", breadcrumbs: ["Members", "First member"],
+      load: { functionId: "csv.schema", request: { member: 1 } } };
     const blocks: Json[] = [
       { type: "keyValues", title: "Facts", rows: [
         { label: "Rows", value: { kind: "number", value: 1234 } },
         { label: "Checksum", value: { kind: "absent", reason: "not recorded by the writer" } },
         { label: "Compressed", value: { kind: "boolean", value: true } },
+        { label: "Member", value: { kind: "link", label: "First member", target: { kind: "deferredPage", page: deferred } } },
       ] },
-      { type: "table", title: "Members", total: 9, more: { functionId: "csv.schema", request: { after: 1 } },
-        columns: [{ id: "member", label: "Member", kind: "text" }, { id: "size", label: "Size", kind: "bytes" }],
-        rows: [[{ kind: "text", value: "first" }, { kind: "bytes", value: 2048 }]] },
+      { type: "table", title: "Members", offset: 10, total: 90,
+        more: { functionId: "csv.schema", request: { after: 11 } },
+        previous: { functionId: "csv.schema", request: { before: 10 } },
+        columns: [{ id: "member", label: "Member", kind: "link" }, { id: "size", label: "Size", kind: "bytes" }],
+        rows: [[{ kind: "link", label: "second", target: { kind: "page", pageId: "home" } }, { kind: "bytes", value: 2048 }]] },
       { type: "tree", title: "Nesting", root: { label: "root", children: [{ label: "child", value: { kind: "text", value: "leaf value" } }] } },
       { type: "code", title: "Header", language: "json", text: "{\"a\": 1}" },
       { type: "badges", items: [{ label: "compressed", tone: "warning" }] },
       { type: "warnings", items: ["Trailing bytes were ignored."] },
-      { type: "custom", kind: "test.unknown", payload: { any: "thing" } },
-      { type: "custom", kind: "test.gauge", payload: { value: 7 } },
+      { type: "custom", kind: "csv.unknown", payload: { any: "thing" } },
+      { type: "custom", kind: "csv.gauge", payload: { value: 7 } },
+      { type: "rows", title: "Preview rows", operation: { functionId: "csv.preview", request: {} }, tool: "preview" },
+      { type: "keyValues", title: "Physical facts", tool: "physical", rows: [
+        { label: "Entries", value: { kind: "number", value: 3 } },
+      ] },
     ];
     const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("all", blocks)]));
-    const remove = registerDocumentBlockRenderer("test.gauge", ({ payload, blockKey }) => (
+    const gauge: DocumentBlockRenderer = ({ payload, blockKey }) => (
       <output data-block={blockKey}>{`gauge ${String((payload as { value?: unknown }).value)}`}</output>
-    ));
-    try {
-      const live = readActions();
-      const html = renderPage({ pageId: "all", documentView: view({ overview }), actions: live });
-      expect(html).toContain("1,234");
-      expect(html).toContain("not recorded by the writer");
-      expect(html).toContain(`>${en["document.valueTrue"]}<`);
-      expect(html).toContain("2.00 KiB");
-      expect(html).toContain(`>${en["document.tableMore"]}</button>`);
-      expect(html).toContain('role="tree"');
-      expect(html).toContain('aria-level="2"');
-      expect(html).toContain("leaf value");
-      expect(html).toContain('data-language="json"');
-      expect(html).toContain("{&quot;a&quot;: 1}");
-      expect(html).toContain('class="document-badge is-warning"');
-      expect(html).toContain("Trailing bytes were ignored.");
-      expect(html).toContain(t("document.customUnknown", { kind: "test.unknown" }));
-      expect(html).not.toContain("thing");
-      expect(html).toContain('<output data-block="all/7">gauge 7</output>');
-      // A lost Session keeps its evidence and offers no continuation.
-      expect(renderPage({ pageId: "all", documentView: view({ overview }) })).not.toContain(en["document.tableMore"]);
-    } finally {
-      remove();
-    }
+    );
+    const live = readActions();
+    const html = renderPage({ pageId: "all", documentView: view({ overview }), actions: live,
+      renderers: { "csv.gauge": gauge } });
+    expect(html).toContain("1,234");
+    expect(html).toContain("not recorded by the writer");
+    expect(html).toContain(`>${en["document.valueTrue"]}<`);
+    expect(html).toContain("2.00 KiB");
+    // Links are buttons naming where they lead.
+    expect(html).toContain(`aria-label="${t("document.linkPage", { label: "First member" })}"`);
+    expect(html).toContain('class="document-link is-page"');
+    // The window states its place and steps only where the plugin says it can.
+    expect(html).toContain("window 10");
+    expect(html).toContain('aria-label="Next window of Members"');
+    expect(html).toContain('aria-label="Previous window of Members"');
+    expect(html).toContain('role="tree"');
+    expect(html).toContain('aria-level="2"');
+    expect(html).toContain("leaf value");
+    expect(html).toContain('data-language="json"');
+    expect(html).toContain("{&quot;a&quot;: 1}");
+    expect(html).toContain('class="document-badge is-warning"');
+    expect(html).toContain("Trailing bytes were ignored.");
+    expect(html).toContain(t("document.customUnknown", { kind: "csv.unknown" }));
+    expect(html).not.toContain("thing");
+    expect(html).toContain(`<output data-block="${SESSION_ID}/all/7">gauge 7</output>`);
+    // A block a Tool presents leaves a pointer here instead of itself.
+    expect(html).toContain(en["document.inPreviewTool"]);
+    expect(html).toContain(`>${en["document.previewRead"]}</button>`);
+    expect(html).toContain(en["document.inPhysicalTool"]);
+    expect(html).not.toContain(">Entries<");
+    // A lost Session keeps its evidence and offers no continuation or link.
+    const lost = renderPage({ pageId: "all", documentView: view({ overview }), renderers: { "csv.gauge": gauge } });
+    expect(lost).not.toContain('aria-label="Next window of Members"');
+    expect(lost).toContain('class="document-link is-inert"');
+  });
+
+  test("orders a page's cards by the depth of what they state, pointers last", () => {
+    const blocks: Json[] = [
+      { type: "code", title: "Raw header", language: "text", text: "PAR1" },
+      { type: "rows", title: "Rows here", operation: { functionId: "csv.preview", request: {} } },
+      { type: "table", title: "Members", columns: [{ id: "name", label: "Name", kind: "text" }],
+        rows: [[{ kind: "text", value: "a" }]] },
+      { type: "keyValues", title: "Facts", rows: [{ label: "Rows", value: { kind: "number", value: 1 } }] },
+      { type: "tree", title: "Nesting", root: { label: "root", children: [] } },
+    ];
+    const overview = syntheticOverview(documentJson([pageJson("home"), pageJson("mixed", blocks)]));
+    const html = renderPage({ pageId: "mixed", documentView: view({ overview }), actions: readActions() });
+    const at = (title: string) => html.indexOf(`aria-label="${title}"`);
+    // Conclusions, then fields, collections and raw text; the Preview pointer
+    // states where its rows went and so sorts to the foot.
+    expect(at("Facts")).toBeLessThan(at("Nesting"));
+    expect(at("Nesting")).toBeLessThan(at("Members"));
+    expect(at("Members")).toBeLessThan(at("Raw header"));
+    expect(at("Raw header")).toBeLessThan(at("Rows here"));
+    // Several accounts: no wide table takes the pane as its page's only one.
+    expect(html).not.toContain('class="virtual-table is-fill"');
   });
 
   test("says a page declares no blocks rather than drawing nothing", () => {
@@ -702,117 +768,118 @@ describe("the Document renderer", () => {
   });
 });
 
-describe("the custom Document block registry", () => {
-  test("registers a namespaced kind once and removes it again", () => {
-    expect(documentBlockRenderer("test.meter")).toBeNull();
-    const renderer = () => null;
-    const remove = registerDocumentBlockRenderer("test.meter", renderer);
-    try {
-      expect(documentBlockRenderer("test.meter")).toBe(renderer);
-      expect(() => registerDocumentBlockRenderer("test.meter", () => null)).toThrow("already has a renderer");
-      expect(() => registerDocumentBlockRenderer("meter", () => null)).toThrow("must be namespaced");
-      expect(() => registerDocumentBlockRenderer("Test.meter", () => null)).toThrow("must be namespaced");
-    } finally {
-      remove();
-    }
-    expect(documentBlockRenderer("test.meter")).toBeNull();
+describe("custom block renderers", () => {
+  test("are namespaced by their plugin's own format", () => {
+    expect(() => validateBlockRenderers("csv", { "csv.meter": () => null })).not.toThrow();
+    expect(() => validateBlockRenderers("csv", { "parquet.meter": () => null })).toThrow("must be namespaced as csv.<name>");
+    expect(() => validateBlockRenderers("csv", { meter: () => null })).toThrow("must be namespaced");
+    expect(() => validateBlockRenderers("csv", { "Csv.meter": () => null })).toThrow("must be namespaced");
+    // The CSV plugin publishes no custom block, so it declares no renderer.
+    expect(documentModule.blockRenderers).toEqual({});
   });
 });
 
-const EMPTY_SESSION = { model: "prisena-document-session-v1" as const, pages: {} };
-const EMPTY_FILE = { model: "prisena-document-file-v1" as const, rows: {} };
-
-describe("Inspection Document evidence transitions", () => {
+describe("the Workbench's Document state transitions", () => {
   const page = decodeDocumentPage(recordedSchemaPage, "schema");
-  const pageAction = <Type extends DocumentPageAction["type"]>(
-    type: Type, requestId: string, extra: object = {},
-  ) => ({ type, sessionId: SESSION_ID, pageId: "schema", requestId, ...extra }) as Extract<DocumentPageAction, { type: Type }>;
 
-  test("fence a projected page by its request", () => {
-    const started = transitionDocumentPages(EMPTY_SESSION, pageAction("metadata/document-page-started", "p1"), false);
-    expect(started.pages.schema).toEqual({ status: "loading", requestId: "p1" });
-    expect(transitionDocumentPages(started, pageAction("metadata/document-page-started", "p2"), false)).toBe(started);
-    expect(transitionDocumentPages(started, pageAction("metadata/document-page-loaded", "p0", { page }), false)).toBe(started);
-    const loaded = transitionDocumentPages(started, pageAction("metadata/document-page-loaded", "p1", { page }), false);
+  test("fence a projected page by its request, keeping the page a reload replaces", () => {
+    const started = startPage(EMPTY_DOCUMENT_SESSION, "schema", "p1");
+    expect(started.pages.schema).toEqual({ status: "loading", requestId: "p1", page: null });
+    expect(startPage(started, "schema", "p2")).toBe(started);
+    expect(finishPage(started, "schema", "p0", page)).toBe(started);
+    const loaded = finishPage(started, "schema", "p1", page);
     expect(loaded.pages.schema).toEqual({ status: "loaded", page });
-    expect(transitionDocumentPages(loaded, pageAction("metadata/document-page-failed", "p1", { error: "late" }), false))
-      .toBe(loaded);
-    const failed = transitionDocumentPages(started, pageAction("metadata/document-page-failed", "p1", { error: "refused" }), false);
-    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "p1", error: "refused" });
-    expect(transitionDocumentPages(EMPTY_SESSION, pageAction("metadata/document-page-started", "p1"), true)).toBe(EMPTY_SESSION);
+    expect(failPage(loaded, "schema", "p1", "late")).toBe(loaded);
+    // The next window keeps the page it pages on screen until it lands.
+    const paging = startPage(loaded, "schema", "p2");
+    expect(paging.pages.schema).toEqual({ status: "loading", requestId: "p2", page });
+    const failed = failPage(paging, "schema", "p2", "refused");
+    expect(failed.pages.schema).toEqual({ status: "failed", requestId: "p2", error: "refused", page });
   });
 
-  test("keep a File Tab's last window while the next one is read", () => {
+  test("keep a File Tab's last window while the next one is read, within the Tab's bound", () => {
     const window = recordedRowsWindow();
     const key = documentRowsKey("sample", 0);
-    const rowsAction = <Type extends DocumentRowsAction["type"]>(
-      type: Type, requestId: string, offset: number, extra: object = {},
-    ) => ({ type, sessionId: SESSION_ID, tabId: SESSION_ID, key, requestId, offset, limit: DOCUMENT_ROWS_PAGE_SIZE, ...extra }) as
-      Extract<DocumentRowsAction, { type: Type }>;
-    const first = transitionDocumentRows(EMPTY_FILE, rowsAction("file-evidence/document-rows-started", "r1", 0), false);
-    const loaded = transitionDocumentRows(first, rowsAction("file-evidence/document-rows-loaded", "r1", 0, { data: window }), false);
-    expect(loaded.rows[key]).toMatchObject({ loading: false, data: window, error: null });
-    const next = transitionDocumentRows(loaded, rowsAction("file-evidence/document-rows-started", "r2", 50), false);
-    expect(next.rows[key]).toMatchObject({ requestId: "r2", offset: 50, loading: true, data: window });
-    expect(transitionDocumentRows(next, rowsAction("file-evidence/document-rows-loaded", "r1", 0, { data: window }), false))
-      .toBe(next);
-    const failed = transitionDocumentRows(next, rowsAction("file-evidence/document-rows-failed", "r2", 50, { error: "gone" }), false);
-    expect(failed.rows[key]).toMatchObject({ loading: false, data: window, error: "gone" });
-    expect(transitionDocumentRows(EMPTY_FILE, rowsAction("file-evidence/document-rows-started", "r1", 0), true)).toBe(EMPTY_FILE);
+    const first = startRows({}, key, "r1", 0, DOCUMENT_ROWS_WINDOW);
+    const loaded = finishRows(first, key, "r1", window);
+    expect(loaded[key]).toMatchObject({ loading: false, data: window, error: null });
+    const next = startRows(loaded, key, "r2", 50, DOCUMENT_ROWS_WINDOW);
+    expect(next[key]).toMatchObject({ requestId: "r2", offset: 50, loading: true, data: window });
+    expect(finishRows(next, key, "r1", window)).toBe(next);
+    const failed = failRows(next, key, "r2", "gone");
+    expect(failed[key]).toMatchObject({ loading: false, data: window, error: "gone" });
+    let many: Readonly<Record<string, DocumentRowsState>> = {};
+    for (let index = 0; index < MAX_TAB_ROWS_WINDOWS + 3; index += 1) {
+      many = finishRows(startRows(many, `page/${index}`, `r${index}`, 0, DOCUMENT_ROWS_WINDOW), `page/${index}`, `r${index}`, window);
+    }
+    expect(Object.keys(many)).toHaveLength(MAX_TAB_ROWS_WINDOWS);
+    expect(many["page/0"]).toBeUndefined();
+  });
+
+  test("keep at most the Session's bound of deferred pages and outline nodes", () => {
+    let state = EMPTY_DOCUMENT_SESSION;
+    const descriptor = (index: number) => ({ id: `d${index}`, title: `D${index}`, breadcrumbs: [],
+      load: { functionId: "csv.schema", request: { index } } });
+    for (let index = 0; index < MAX_SESSION_DEFERRED_PAGES + 2; index += 1) {
+      state = recordDescriptor(state, descriptor(index), new Set(["d0"]));
+    }
+    expect(Object.keys(state.descriptors)).toHaveLength(MAX_SESSION_DEFERRED_PAGES);
+    // A page a Tab is showing is kept; the oldest other one goes.
+    expect(state.descriptors.d0).toBeDefined();
+    expect(state.descriptors.d1).toBeUndefined();
+    // The same page under another name is still the same page.
+    expect(recordDescriptor(state, { ...descriptor(5), title: "Renamed" }, new Set())).toBe(state);
+
+    const node = (id: string) => ({ id, label: id, children: [] });
+    const listing = { nodes: Array.from({ length: 1_000 }, (_, index) => node(`n${index}`)),
+      more: { functionId: "csv.schema", request: { page: 2 } } };
+    let outline = EMPTY_DOCUMENT_SESSION;
+    for (let parent = 0; parent < 5; parent += 1) {
+      outline = startOutline(outline, `p${parent}`, `o${parent}`);
+      outline = finishOutline(outline, `p${parent}`, `o${parent}`, {
+        ...listing, nodes: listing.nodes.map((entry) => ({ ...entry, id: `${parent}:${entry.id}` })),
+      });
+    }
+    const listed = Object.values(outline.outline).reduce((sum, children) => sum + children.nodes.length, 0);
+    expect(listed).toBe(MAX_SESSION_OUTLINE_NODES);
+    expect(outline.outline.p4).toMatchObject({ truncated: true, more: null });
+    expect(startOutline(outline, "p5", "o5")).toBe(outline);
   });
 
   test("drop only in-flight readings when a Session is lost", () => {
-    const sessionState = documentModule.sessionState;
-    const fileState = documentModule.fileState;
-    if (!sessionState?.discardPending || !fileState?.discardPending) throw new Error("Expected document slots");
-    const pages = { ...EMPTY_SESSION, pages: {
-      schema: { status: "loaded" as const, page },
-      other: { status: "loading" as const, requestId: "p9" },
-    } };
-    expect(sessionState.discardPending(pages)).toEqual({ ...EMPTY_SESSION, pages: { schema: { status: "loaded", page } } });
+    const pages = finishPage(startPage(EMPTY_DOCUMENT_SESSION, "schema", "p1"), "schema", "p1", page);
+    const pending = startPage(startPage(pages, "schema", "p2"), "other", "p3");
+    expect(discardPendingDocument(pending).pages).toEqual({ schema: { status: "loaded", page } });
     const window = recordedRowsWindow();
-    const rows = { ...EMPTY_FILE, rows: {
+    const rows = {
       "sample/0": { requestId: "r1", offset: 0, limit: 50, loading: true, data: window, error: null },
       "sample/1": { requestId: "r2", offset: 0, limit: 50, loading: true, data: null, error: null },
-    } };
-    expect(fileState.discardPending(rows)).toEqual({ ...EMPTY_FILE, rows: {
+    };
+    expect(discardPendingRows(rows)).toEqual({
       "sample/0": { requestId: "r1", offset: 0, limit: 50, loading: false, data: window, error: null },
-    } });
+    });
+    expect(documentRowsKey("sample", 3)).toBe("sample/3");
   });
 
-  test("recognize only their own event grammar", () => {
-    expect(isDocumentEvidenceAction({ type: "metadata/document-page-started" })).toBe(true);
-    expect(isDocumentEvidenceAction({ type: "file-evidence/document-rows-loaded" })).toBe(true);
-    expect(isDocumentEvidenceAction({ type: "metadata/row-groups-started" })).toBe(false);
-    expect(documentRowsKey("sample", 3)).toBe("sample/3");
+  test("decode an outline listing as bounded nodes with its continuation", () => {
+    const listing = decodeOutlineListing({
+      schemaVersion: DOCUMENT_OUTLINE_SCHEMA,
+      nodes: [{ id: "a", label: "A", children: [] }],
+      more: { functionId: "csv.schema", request: { offset: 1 } },
+    });
+    expect(listing.nodes.map((node) => node.id)).toEqual(["a"]);
+    expect(listing.more).toEqual({ functionId: "csv.schema", request: { offset: 1 } });
+    expect(() => decodeOutlineListing({ schemaVersion: DOCUMENT_PAGE_SCHEMA, nodes: [] })).toThrow("unsupported schema version");
   });
 });
 
-const documentActions: InspectorActions = {
-  targetKind: "csvFile",
-  async pickFile() {},
-  selectSection() {},
-  async loadRowGroupPage() {},
-  async selectRowGroup() {},
-  async loadColumnChunkPage() {},
-  selectColumn() {},
-  async loadParquetPagePage() {},
-  selectParquetPage() {},
-  async loadParquetPageDetail() {},
-  dismissPageDetail() {},
-  async loadPreview() {},
-  dismissPreview() {},
-  updateQueryDraft() {},
-  async runQuery() {},
-  async loadQuickLook() {},
-  expandQuickLook() {},
-  setQuickLookHover() {},
-  setQuickLookRowFilter() {},
-  async loadDocumentPage() {},
-  async loadDocumentRows() {},
-};
+/** The recorded CSV Session without a Worker binding: the test directory's own producer presents it. */
+const unboundOverview: DocumentOverview = (() => {
+  const { worker: _worker, ...rest } = csvOverview;
+  return rest;
+})();
 
-function openedState(overview: DocumentOverview = csvOverview, route?: InspectionRoute): InspectorWorkspaceState {
+function openedState(overview: DocumentOverview = unboundOverview, route?: InspectionRoute): InspectorWorkspaceState {
   return inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
     type: "session/opened",
     placement: "current",
@@ -821,7 +888,7 @@ function openedState(overview: DocumentOverview = csvOverview, route?: Inspectio
 }
 
 function binding(state: InspectorWorkspaceState): InspectionSessionBinding {
-  const active = createWorkspacePaneBindingsProjector(() => documentActions, capabilities)(state)[0]?.activeSession;
+  const active = createWorkspacePaneBindingsProjector(() => noopSessionActions())(state)[0]?.activeSession;
   if (!active) throw new Error("Expected the Document Session's File Tab");
   return active;
 }
@@ -830,42 +897,37 @@ function navigate(state: InspectorWorkspaceState, route: InspectionRoute): Inspe
   return inspectorWorkspaceReducer(state, { type: "tab/navigate", sourceTabId: SESSION_ID, route });
 }
 
-describe("the Document plugin's Workbench projections", () => {
-  test("seeds its Query draft and completes the document's column names", () => {
+describe("a document plugin in the Workbench's generic projections", () => {
+  test("seeds the generic Query draft and completes the document's column names", () => {
     const state = openedState();
     expect(state.sessions[SESSION_ID]?.queryDraft).toBe("SELECT * FROM data LIMIT 100");
-    expect(documentModule.defaultQuery?.(csvOverview)).toBe("SELECT * FROM data LIMIT 100");
+    const query = documentModule.query;
+    if (!query) throw new Error("The CSV plugin declares Query");
+    expect(query.defaultQuery(csvOverview)).toBe("SELECT * FROM data LIMIT 100");
     const session = binding(state);
-    expect(documentModule.queryCompletionFields?.(session.data)).toEqual(["id", "name", "note"]);
+    expect(query.queryCompletionFields(session.document)).toEqual(["id", "name", "note"]);
     const window = recordedRowsWindow();
-    const document = session.data.document;
-    if (!document) throw new Error("Expected the Session's document view");
     const extended: DocumentRowsWindow = { ...window, columns: [...window.columns, { ...window.columns[1]!, name: "comment" }] };
-    expect(documentModule.queryCompletionFields?.({
-      ...session.data, document: { ...document, rows: rowsState({ data: extended }) },
-    })).toEqual(["id", "name", "note", "comment"]);
+    expect(query.queryCompletionFields({ ...session.document, rows: rowsState({ data: extended }) }))
+      .toEqual(["id", "name", "note", "comment"]);
   });
 
   test("projects the document's outline with stated counts and the current page", () => {
-    const session = binding(openedState(csvOverview, schemaRoute));
+    const session = binding(openedState(unboundOverview, schemaRoute));
     const labels = inspectionNavigationLabels(session, t);
-    const rows = documentModule.projectOutline?.(session, labels, new Set()) ?? [];
+    const rows = projectInspectionOutline(session, labels, new Set(), capabilities);
     expect(rows.map((row) => [row.id, row.label, row.depth, row.current])).toEqual([
-      ["document:overview", "Overview", 0, false],
-      ["document:schema", "Schema · 3", 0, true],
-      ["document:sample", "Sample rows · 2", 0, false],
+      [outlineRowId("overview"), "Overview", 0, false],
+      [outlineRowId("schema"), t("workspace.outlineCounted", { label: "Schema", count: 3 }), 0, true],
+      [outlineRowId("sample"), t("workspace.outlineCounted", { label: "Sample rows", count: 2 }), 0, false],
       ["revision", en["workspace.rootRevision"], 0, false],
       ["query", en["workspace.rootQuery"], 0, false],
     ]);
-    expect(rows[0]!.route && inspectionRouteKey(rows[0]!.route)).toBe(inspectionRouteKey(overviewRoute));
-    expect(rows[2]!.route && inspectionRouteKey(rows[2]!.route)).toBe("file/document/sample");
-    // Quick navigation leaves the landing page to the Session's own root node.
-    const navigation = documentModule.projectNavigation?.(session, labels);
-    expect(navigation?.label).toBe("csv-standard-v1.csv");
-    expect(navigation?.children.map((child) => child.id)).toEqual(["document:schema", "document:sample"]);
+    expect(rows[0]!.route).toEqual(overviewRoute);
+    expect(rows[2]!.route).toEqual(sampleRoute);
   });
 
-  test("discloses a nested outline and names the ancestors of the current page", () => {
+  test("discloses a nested outline around a node that opens no page", () => {
     const overview = syntheticOverview(documentJson(
       [pageJson("home"), pageJson("fields")],
       [
@@ -876,274 +938,47 @@ describe("the Document plugin's Workbench projections", () => {
     const fieldsRoute: InspectionRoute = { root: "file", file: documentFileRoute("csvFile", "fields", "home") };
     const session = binding(openedState(overview, fieldsRoute));
     const labels = inspectionNavigationLabels(session, t);
-    expect(documentModule.outlineAncestorIds?.(session)).toEqual(["document:structure"]);
-    const collapsed = documentModule.projectOutline?.(session, labels, new Set()) ?? [];
+    const collapsed = projectInspectionOutline(session, labels, new Set(), capabilities);
     expect(collapsed.map((row) => [row.id, row.route === null, row.expandable, row.expanded])).toEqual([
-      ["document:home", false, false, false],
-      ["document:structure", true, true, false],
+      [outlineRowId("home"), false, false, false],
+      [outlineRowId("structure"), true, true, false],
       ["revision", false, false, false],
       ["query", false, false, false],
     ]);
-    const expanded = documentModule.projectOutline?.(session, labels, new Set(["document:structure"])) ?? [];
-    expect(expanded.map((row) => [row.id, row.label, row.depth, row.current])).toEqual([
-      ["document:home", "Home", 0, false],
-      ["document:structure", "Structure", 0, false],
-      ["document:fields", "Fields · 4", 1, true],
-      ["revision", en["workspace.rootRevision"], 0, false],
-      ["query", en["workspace.rootQuery"], 0, false],
+    const expanded = projectInspectionOutline(session, labels, new Set([outlineRowId("structure")]), capabilities);
+    expect(expanded.map((row) => [row.id, row.depth, row.current])).toEqual([
+      [outlineRowId("home"), 0, false],
+      [outlineRowId("structure"), 0, false],
+      [outlineRowId("fields"), 1, true],
+      ["revision", 0, false],
+      ["query", 0, false],
     ]);
     // The Query route is marked current in the Outline like any other.
     const onQuery = binding(navigate(openedState(overview, fieldsRoute), { root: "query" }));
-    expect((documentModule.projectOutline?.(onQuery, labels, new Set()) ?? [])
+    expect(projectInspectionOutline(onQuery, labels, new Set(), capabilities)
       .filter((row) => row.current).map((row) => row.id)).toEqual(["query"]);
-    const navigation = documentModule.projectNavigation?.(session, labels);
-    expect(navigation?.children.map((child) => [child.id, child.children.map((grandchild) => grandchild.id)]))
-      .toEqual([["document:structure", ["document:fields"]]]);
   });
 
-  test("extends the breadcrumbs with the page's own crumbs, the last one addressing it", () => {
-    const source: BreadcrumbItem[] = [{ key: "source", label: "csv-standard-v1.csv", tone: "file" }];
-    const onSchema = documentModule.projectBreadcrumbs?.(binding(openedState(csvOverview, schemaRoute)), source, t) ?? [];
-    expect(onSchema.map((item) => item.label)).toEqual(["csv-standard-v1.csv", "Schema"]);
-    expect(onSchema[1]!.route && inspectionRouteKey(onSchema[1]!.route)).toBe("file/document/schema");
-    const onLanding = documentModule.projectBreadcrumbs?.(binding(openedState()), source, t) ?? [];
-    expect(onLanding).toEqual(source);
-  });
-
-  test("admits only its own document pages and leaves the Preview Tool without a scope", () => {
-    expect(documentModule.routeLabel?.(documentFileRoute("csvFile", "sample", "overview"), t)).toBe("Sample");
-    expect(documentModule.routeLabel?.(overviewFileRoute("csvFile"), t)).toBe(en["nav.overview"]);
-    const projection = documentModule.projectRoute(documentFileRoute("csvFile", "schema", "overview"), capabilities);
-    expect(projection.targetKind).toBe("csvFile");
-    expect(() => documentModule.projectRoute({ kind: "csvFile", page: { page: "schema" } }, capabilities))
-      .toThrow(FormatFrontendError);
-    expect(() => documentModule.projectRoute(overviewFileRoute("parquetFile"), capabilities)).toThrow(FormatFrontendError);
-    expect(documentModule.projectPreview?.(documentFileRoute("csvFile", "sample", "overview"), capabilities))
-      .toEqual({ kind: "notApplicable", targetKind: "csvFile", action: "preview" });
-  });
-
-  test("projects one stable document view per unchanged Session and refuses another producer's overview", () => {
-    const state = openedState(csvOverview, schemaRoute);
-    const first = binding(state).data.document;
-    const second = binding(state).data.document;
-    expect(first).toBeDefined();
+  test("projects one stable document view per unchanged Session", () => {
+    const state = openedState(unboundOverview, schemaRoute);
+    const first = binding(state).document;
+    const second = binding(state).document;
     expect(second).toBe(first);
-    expect(first?.overview).toBe(state.sessions[SESSION_ID]?.overview as DocumentOverview);
-    expect(() => documentModule.projectData?.({
-      overview: { ...mockOverview, targetKind: "csvFile" } as never,
-      parquet: undefined as never,
-      quickLook: {},
-      preview: null,
-      pageDetail: null,
-      query: null,
-    })).toThrow("projects only its own document");
+    expect(first.overview).toBe(state.sessions[SESSION_ID]!.overview);
   });
 
-  test("decodes an Open through its compiled contributions with the Host's Session handle", () => {
-    const open = documentPlugin.contributions.open;
-    expect(open.resultSchemaVersion).toBe(OPEN_DOCUMENT_SCHEMA);
-    const decoded = open.decode({ sessionId: "session-handle-7", sourceAccess: { kind: "local" }, worker: producer }, recordedOpen);
-    if (!decoded) throw new Error("Expected a decoded Document overview");
-    expect(decoded.sessionId).toBe("session-handle-7");
-    expect(decoded.openEvidence).toBe("document");
-    expect(decoded.worker).toEqual(producer);
-    expect(() => open.decode({ sessionId: "session-handle-7" }, undefined)).toThrow("needs its whole result");
-    expect(documentPlugin.contributions.metadataPreview?.decode).toEqual({ page: decodeDocumentPage });
-  });
-
-  test("normalizes a route to an undeclared page back to the landing page", () => {
+  test("normalizes a route to an unknown page back to the landing page", () => {
     expect(normalizeInspectionRoute(schemaRoute, csvOverview, null)).toBe(schemaRoute);
     const unknown: InspectionRoute = { root: "file", file: { kind: "csvFile", page: { page: "document", pageId: "missing" } } };
     expect(normalizeInspectionRoute(unknown, csvOverview, null)).toEqual(overviewRoute);
     const landing: InspectionRoute = { root: "file", file: { kind: "csvFile", page: { page: "document", pageId: "overview" } } };
     expect(normalizeInspectionRoute(landing, csvOverview, null)).toEqual(overviewRoute);
-    const parquetPage: InspectionRoute = { root: "file", file: { kind: "csvFile", page: { page: "row-groups" } } };
-    expect(normalizeInspectionRoute(parquetPage, csvOverview, null)).toEqual(overviewRoute);
-  });
-});
-
-interface FakeRuntime {
-  readonly runtime: ScopedSessionIORuntime;
-  readonly published: DocumentEvidenceAction[];
-  readonly projected: string[];
-  readonly reads: [string, number, number][];
-  session: unknown;
-  file: unknown;
-  leaseCurrent: boolean;
-  projection: (operation: { functionId: string }) => Promise<unknown>;
-}
-
-function fakeRuntime(overview: DocumentOverview | null = csvOverview): FakeRuntime {
-  const unused = (name: string) => () => {
-    throw new Error(`The Document path does not use ${name}`);
-  };
-  const lease = (fake: FakeRuntime) => ({
-    signal: new AbortController().signal,
-    current: () => fake.leaseCurrent,
-    release() {},
-  });
-  let sequence = 0;
-  const fake: FakeRuntime = {
-    published: [],
-    projected: [],
-    reads: [],
-    session: null,
-    file: EMPTY_FILE,
-    leaseCurrent: true,
-    projection: async () => recordedSchemaPage,
-    runtime: undefined as never,
-  };
-  const runtime: ScopedSessionIORuntime = {
-    readSession: unused("readSession"),
-    readFileTab: unused("readFileTab"),
-    publishParquet: unused("publishParquet"),
-    readParquetRowGroups: unused("readParquetRowGroups"),
-    readParquetColumnChunks: unused("readParquetColumnChunks"),
-    readParquetPages: unused("readParquetPages"),
-    readParquetPageDetail: unused("readParquetPageDetail"),
-    formatFunctions: capabilities,
-    metadataRequests: createMetadataRequestCoordinator(),
-    nextMetadataRequestId: unused("nextMetadataRequestId"),
-    nextDetailRequestId: unused("nextDetailRequestId"),
-    acquireParquetSessionLease: (sessionId) => (sessionId === SESSION_ID ? lease(fake) : null),
-    acquireParquetTabLease: (sessionId, tabId) => (sessionId === SESSION_ID && tabId === SESSION_ID ? lease(fake) : null),
-    routeIsOpen: unused("routeIsOpen"),
-    ensureQuickLook: unused("ensureQuickLook"),
-    readOverview: (sessionId) => (sessionId === SESSION_ID ? overview : null),
-    readPluginSession: () => fake.session,
-    readPluginFile: (_sessionId, tabId) => (tabId === SESSION_ID ? fake.file : null),
-    projectDocumentPage: async (_sessionId, operation) => {
-      fake.projected.push(operation.functionId);
-      return fake.projection(operation);
-    },
-    readDocumentRows: async (_sessionId, tabId, operation, offset, limit) => {
-      fake.reads.push([`${tabId}:${operation.functionId}`, offset, limit]);
-      return recordedRowsWindow();
-    },
-    publishDocument: (action) => {
-      fake.published.push(action);
-      if (action.type.startsWith("metadata/")) {
-        fake.session = transitionDocumentPages(
-          (fake.session ?? EMPTY_SESSION) as typeof EMPTY_SESSION, action as DocumentPageAction, false,
-        );
-      }
-      return true;
-    },
-    nextDocumentRequestId: () => `document-${++sequence}`,
-  };
-  return Object.assign(fake, { runtime });
-}
-
-describe("the Document Session I/O", () => {
-  test("projects a deferred page when its route opens, once, with zero reads of the source", async () => {
-    const fake = fakeRuntime();
-    const io = createDocumentSessionIO(fake.runtime);
-    await io.ensureRouteData(SESSION_ID, sampleRoute);
-    await io.ensureRouteData(SESSION_ID, overviewRoute);
-    expect(fake.projected).toEqual([]);
-    await io.ensureRouteData(SESSION_ID, schemaRoute);
-    await io.ensureRouteData(SESSION_ID, schemaRoute);
-    expect(fake.projected).toEqual(["csv.schema"]);
-    expect(fake.reads).toEqual([]);
-    expect(fake.published.map((action) => action.type)).toEqual([
-      "metadata/document-page-started", "metadata/document-page-loaded",
-    ]);
-    const loaded = fake.published[1];
-    if (loaded?.type !== "metadata/document-page-loaded") throw new Error("Expected the loaded page");
-    expect(loaded.page.blocks[0]?.type).toBe("table");
-  });
-
-  test("records a failed projection, retries only on request, and publishes nothing once the Session is gone", async () => {
-    const fake = fakeRuntime();
-    fake.projection = async () => { throw new Error("The retained evidence was released"); };
-    const io = createDocumentSessionIO(fake.runtime);
-    await io.ensureRouteData(SESSION_ID, schemaRoute);
-    expect(fake.published.at(-1)).toMatchObject({
-      type: "metadata/document-page-failed", error: "The retained evidence was released",
-    });
-    await io.ensureRouteData(SESSION_ID, schemaRoute);
-    expect(fake.projected).toEqual(["csv.schema"]);
-    fake.projection = async () => recordedSchemaPage;
-    await io.loadDocumentPage?.(SESSION_ID, "schema");
-    expect(fake.projected).toEqual(["csv.schema", "csv.schema"]);
-    expect(fake.published.at(-1)?.type).toBe("metadata/document-page-loaded");
-
-    const gone = fakeRuntime();
-    gone.leaseCurrent = false;
-    await createDocumentSessionIO(gone.runtime).ensureRouteData(SESSION_ID, schemaRoute);
-    expect(gone.published.map((action) => action.type)).toEqual(["metadata/document-page-started"]);
-  });
-
-  test("refuses a projection that answers another page", async () => {
-    const fake = fakeRuntime();
-    fake.projection = async () => ({ ...clone(recordedSchemaPage), page: { ...object(recordedSchemaPage.page), id: "sample" } });
-    await createDocumentSessionIO(fake.runtime).ensureRouteData(SESSION_ID, schemaRoute);
-    expect(fake.published.at(-1)).toMatchObject({ type: "metadata/document-page-failed" });
-    const failed = fake.published.at(-1);
-    if (failed?.type !== "metadata/document-page-failed") throw new Error("Expected a failed page");
-    expect(failed.error).toContain("is not the requested schema");
-  });
-
-  test("reads a rows window only for a rows block of its own File Tab", async () => {
-    const fake = fakeRuntime();
-    const io = createDocumentSessionIO(fake.runtime);
-    await io.loadDocumentRows?.(SESSION_ID, SESSION_ID, "sample", 0, 0);
-    expect(fake.reads).toEqual([[`${SESSION_ID}:csv.preview`, 0, DOCUMENT_ROWS_PAGE_SIZE]]);
-    expect(fake.published.map((action) => action.type)).toEqual([
-      "file-evidence/document-rows-started", "file-evidence/document-rows-loaded",
-    ]);
-    expect(fake.published[0]).toMatchObject({ key: "sample/0", tabId: SESSION_ID, offset: 0, limit: DOCUMENT_ROWS_PAGE_SIZE });
-    // Not a rows block, not a page, another Tab, a negative offset: no read.
-    await io.loadDocumentRows?.(SESSION_ID, SESSION_ID, "overview", 0, 0);
-    await io.loadDocumentRows?.(SESSION_ID, SESSION_ID, "missing", 0, 0);
-    await io.loadDocumentRows?.(SESSION_ID, "another-tab", "sample", 0, 0);
-    await io.loadDocumentRows?.(SESSION_ID, SESSION_ID, "sample", 0, -1);
-    expect(fake.reads).toHaveLength(1);
-  });
-
-  test("continues a table through its own more operation", async () => {
-    const more = { functionId: "csv.schema", request: { after: 3 } };
-    const overview = syntheticOverview(documentJson([pageJson("home", [{
-      type: "table", columns: [{ id: "n", label: "N", kind: "number" }], rows: [], total: 9, more,
-    }])]));
-    const fake = fakeRuntime(overview);
-    fake.projection = async () => ({ schemaVersion: DOCUMENT_PAGE_SCHEMA, page: pageJson("home") });
-    await createDocumentSessionIO(fake.runtime).loadDocumentPage?.(SESSION_ID, "home", 0);
-    expect(fake.projected).toEqual(["csv.schema"]);
-    expect(fake.published.map((action) => action.type)).toEqual([
-      "metadata/document-page-started", "metadata/document-page-loaded",
-    ]);
-  });
-});
-
-describe("the Document evidence publisher", () => {
-  test("admits only its own live producer Session and that Session's File Tabs", () => {
-    let state = openedState();
-    const dispatched: InspectorWorkspaceAction[] = [];
-    const dispatch = (action: InspectorWorkspaceAction) => {
-      const next = inspectorWorkspaceReducer(state, action);
-      dispatched.push(action);
-      if (next === state) return false;
-      state = next;
-      return true;
-    };
-    const publish = createDocumentEvidencePublisher({ sessionId: SESSION_ID, producer, readWorkspace: () => state, dispatch });
-    const started: DocumentEvidenceAction = {
-      type: "metadata/document-page-started", sessionId: SESSION_ID, pageId: "schema", requestId: "p1",
-    };
-    expect(publish({ ...started, sessionId: "another-session" })).toBe(false);
-    expect(publish({ ...started, type: "metadata/row-groups-started" } as never)).toBe(false);
-    expect(publish({
-      type: "file-evidence/document-rows-started", sessionId: SESSION_ID, tabId: "another-tab",
-      key: "sample/0", requestId: "r1", offset: 0, limit: DOCUMENT_ROWS_PAGE_SIZE,
-    })).toBe(false);
-    expect(dispatched).toEqual([]);
-    const otherEpoch = createDocumentEvidencePublisher({
-      sessionId: SESSION_ID, producer: { ...producer, epochReference: "entry-csv:2" }, readWorkspace: () => state, dispatch,
-    });
-    expect(otherEpoch(started)).toBe(false);
-    expect(publish(started)).toBe(true);
-    expect(dispatched).toEqual([started]);
+    // A deferred page is a route only once the Session opened it.
+    const deferred: InspectionRoute = { root: "file", file: { kind: "csvFile", page: { page: "document", pageId: "member:1" } } };
+    expect(normalizeInspectionRoute(deferred, csvOverview, null)).toEqual(overviewRoute);
+    expect(normalizeInspectionRoute(deferred, csvOverview, null, { "member:1": {
+      id: "member:1", title: "Member", breadcrumbs: [], load: SCHEMA_OPERATION,
+    } })).toBe(deferred);
   });
 });
 
@@ -1195,8 +1030,7 @@ async function documentCapabilityStore(): Promise<FormatCapabilityStore> {
 }
 
 function renderWorkbench(state: InspectorWorkspaceState, store: FormatCapabilityStore): string {
-  const live: FormatCapabilities = store.getSnapshot().capabilities;
-  const panes = createWorkspacePaneBindingsProjector(() => documentActions, live)(state);
+  const panes = createWorkspacePaneBindingsProjector(() => noopSessionActions())(state);
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <FormatFrontendProvider store={store}>
@@ -1245,7 +1079,11 @@ describe("a Document Session in the Workbench", () => {
     else Reflect.deleteProperty(globalThis, "window");
   });
 
-  test("opens on the landing page and navigates its pages through the generic path", async () => {
+  const spies: { mockRestore(): void }[] = [];
+  beforeEach(() => { spies.length = 0; });
+  afterEach(() => { for (const spy of spies) spy.mockRestore(); });
+
+  test("opens on the landing page and navigates its pages through the one generic path", async () => {
     const store = await documentCapabilityStore();
     const live = store.getSnapshot().capabilities;
     let state = openedState();
@@ -1262,57 +1100,46 @@ describe("a Document Session in the Workbench", () => {
     expect(landing).toContain('class="source-heading is-csvFile"');
     expect(landing).toContain("comma (detected)");
     const outline = outlineOf(landing);
-    expect(outline).toContain("Schema · 3");
-    expect(outline).toContain("Sample rows · 2");
-    // The fixed Preview Tool holds no scope on a document page: its rows
-    // blocks are the document's preview, read on their own explicit action.
-    const previewTool = section(landing, /data-workbench-tool-view="preview"[\s\S]*?<\/article>/);
-    expect(previewTool).toContain(en["preview.toolEmptyTitle"]);
-    expect(previewTool).not.toContain('data-data-action="preview"');
+    expect(outline).toContain(escaped(t("workspace.outlineCounted", { label: "Schema", count: 3 })));
+    expect(outline).toContain(escaped(t("workspace.outlineCounted", { label: "Sample rows", count: 2 })));
 
-    const project = spyOn(inspectorApi, "projectDocumentPage").mockImplementation(async (sessionId, operation) => {
+    const project = spyOn(inspectorApi, "readDocumentOperation").mockImplementation(async (sessionId, operation, admits) => {
       expect(sessionId).toBe(SESSION_ID);
-      expect(operation).toEqual({ functionId: "csv.schema", request: {} });
+      expect(operation).toEqual(SCHEMA_OPERATION);
+      expect(admits).toBe("page");
       return recordedSchemaPage;
     });
     const read = spyOn(inspectorApi, "readDocumentRows").mockImplementation(async (sessionId, operation, offset, limit) => {
-      expect([sessionId, operation.functionId, offset, limit]).toEqual([SESSION_ID, "csv.preview", 0, DOCUMENT_ROWS_PAGE_SIZE]);
+      expect([sessionId, operation.functionId, offset, limit]).toEqual([SESSION_ID, "csv.preview", 0, DOCUMENT_ROWS_WINDOW]);
       return recordedRowsWindow();
     });
-    try {
-      state = navigate(state, schemaRoute);
-      await io.ensureRouteData(SESSION_ID, schemaRoute);
-      expect(project).toHaveBeenCalledTimes(1);
-      expect(read).not.toHaveBeenCalled();
-      const schema = renderWorkbench(state, store);
-      expect(schema).toContain("Inferred type");
-      expect(schema).toContain("Int64");
-      expect(breadcrumbsOf(schema)).toContain("Schema");
+    spies.push(project, read);
 
-      state = navigate(state, sampleRoute);
-      await io.ensureRouteData(SESSION_ID, sampleRoute);
-      expect(read).not.toHaveBeenCalled();
-      const before = renderWorkbench(state, store);
-      expect(before).toContain(en["document.rowsRead"]);
-      expect(before).not.toContain(">Ada<");
+    io.navigate(SESSION_ID, schemaRoute);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    const schema = renderWorkbench(state, store);
+    expect(schema).toContain("Inferred type");
+    expect(schema).toContain("Int64");
+    expect(breadcrumbsOf(schema)).toContain("Schema");
 
-      await io.loadDocumentRows(SESSION_ID, SESSION_ID, "sample", 0, 0);
-      expect(read).toHaveBeenCalledTimes(1);
-      const tab = state.tabs[SESSION_ID];
-      if (tab?.kind !== "file") throw new Error("Expected the Document File Tab");
-      expect(tab.pluginFileState?.providerId).toBe(producer.workerGroupId);
-      const after = renderWorkbench(state, store);
-      expect(after).toContain("Ada");
-      expect(after).toContain("first line");
+    io.navigate(SESSION_ID, sampleRoute);
+    expect(read).not.toHaveBeenCalled();
+    const before = renderWorkbench(state, store);
+    expect(before).toContain(en["document.rowsRead"]);
+    expect(before).not.toContain(">Ada<");
 
-      // Returning to the projected page reads nothing again.
-      state = navigate(state, schemaRoute);
-      await io.ensureRouteData(SESSION_ID, schemaRoute);
-      expect(project).toHaveBeenCalledTimes(1);
-      expect(renderWorkbench(state, store)).toContain("Inferred type");
-    } finally {
-      project.mockRestore();
-      read.mockRestore();
-    }
+    await io.loadDocumentRows(SESSION_ID, SESSION_ID, "sample", 0, 0);
+    expect(read).toHaveBeenCalledTimes(1);
+    const after = renderWorkbench(state, store);
+    expect(after).toContain("Ada");
+    expect(after).toContain("first line");
+
+    // Returning to the projected page reads nothing again.
+    io.navigate(SESSION_ID, schemaRoute);
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(renderWorkbench(state, store)).toContain("Inferred type");
   });
 });

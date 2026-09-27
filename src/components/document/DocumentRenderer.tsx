@@ -1,64 +1,104 @@
 import { useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
+import { documentBlockTool, type ResolvedDocumentPage } from "../../formats/frontend/documentModel";
+import type { DocumentOperationClass } from "../../formats/frontend/types";
 import type {
   DocumentBlock,
-  DocumentPage,
-  DocumentPageState,
+  DocumentOperationRef,
+  DocumentPreviewSlot,
   DocumentRowsState,
+  DocumentRowsWindow,
   DocumentSessionView,
   DocumentTreeNode,
   DocumentValue,
 } from "../../types";
-import { documentRowsKey } from "../../formats/frontend/documentEvidenceContract";
+import { documentRowsKey, sameOperation } from "../../workbench/documentState";
 import { AccountCard } from "../primitives/AccountCard";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { Spinner } from "../primitives/Spinner";
 import { TargetHeader } from "../primitives/TargetHeader";
-import type { AccountCoverage } from "../primitives/accountEvidence";
+import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { AccountCollection } from "../table/AccountCollection";
-import { ArrowGrid } from "../table/ArrowGrid";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
-import { documentBlockRenderer } from "./documentBlockRegistry";
-import { documentEvidenceValue, documentValueSortKey, documentValueText } from "./documentValues";
+import type { DocumentBlockRenderer } from "./documentBlockRenderer";
+import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
+import {
+  DocumentValueView,
+  documentEvidenceValue,
+  documentValueSortKey,
+  type DocumentLinkOpener,
+} from "./documentValues";
 
 /**
- * The one renderer of Inspection Document pages (ADR-0155 P5).
+ * The one renderer of Inspection Document pages (ADR-0155 decision 5).
  *
  * A page is an Account Grid page: the landing page opens with the target's
- * identity bar, every other page with its own subject bar, and each block is
- * one account card. Key-value blocks are the grid's facts, tables and tree
- * nodes its collections, `rows` blocks read Arrow windows into the one Arrow
- * grid on an explicit action, and a `custom` block draws only through a
- * renderer a frontend module registered for its kind. Loading, failure and
- * absence always say which of the three they are.
+ * identity bar, every other page with its own subject bar and crumbs, and
+ * each block is one account card. Key-value blocks are the grid's facts,
+ * tables and trees its collections; a link value opens the page it names or
+ * reads its rows into the Preview Tool; a table that is a window of a longer
+ * population steps through the plugin's own `more` and `previous`. A block a
+ * Tool presents instead of the page leaves a pointer here, and a `custom`
+ * block draws only through the renderer its producer declares. Loading,
+ * failure, absence and "not read yet" always say which they are.
  */
 export interface DocumentPageActions {
-  /** Project a deferred page again, or its table's `more`. Absent when the Session cannot read. */
-  readonly loadPage?: (blockIndex?: number) => void;
-  /** Read one `rows` window. Absent when the Session cannot read. */
+  /** Project the page (its Retry, or the explicit read of a page that reads the source). */
+  readonly readPage?: () => void;
+  /**
+   * Whether the producer can serve one operation now. Present exactly when
+   * the Session can read; an operation it refuses is explained, not offered.
+   */
+  readonly canRead?: (operation: DocumentOperationRef) => boolean;
+  /** Step a table through its plugin's `more` or `previous` window. */
+  readonly pageTable?: (blockIndex: number, direction: "more" | "previous") => void;
+  /** Read one window of an inline `rows` block. */
   readonly loadRows?: (blockIndex: number, offset: number) => void;
+  /** Read a `preview` rows block into the Preview Tool. */
+  readonly readPreview?: (blockIndex: number) => void;
+  readonly openLink?: DocumentLinkOpener;
+  /** A custom block's retained projection. */
+  readonly project?: (operation: DocumentOperationRef) => Promise<unknown>;
+  /** A custom block's live rows read. */
+  readonly rows?: (operation: DocumentOperationRef, offset: number, limit: number) => Promise<DocumentRowsWindow>;
 }
+
+/** Whether the page offers one operation's read: the Session reads and the producer serves it. */
+function offers(actions: DocumentPageActions, operation: DocumentOperationRef): boolean {
+  return actions.canRead?.(operation) ?? false;
+}
+
+/** The Session can read, but its producer cannot serve this operation now. */
+function refuses(actions: DocumentPageActions, operation: DocumentOperationRef): boolean {
+  return actions.canRead !== undefined && !actions.canRead(operation);
+}
+
+const NO_PROJECTION = () => Promise.reject(new Error("This Session cannot project that operation now"));
+const NO_ROWS = () => Promise.reject(new Error("This Session cannot read rows now"));
+const NO_LINK = () => undefined;
 
 export function DocumentRenderer({
   view,
-  declared,
-  page,
-  state,
+  page: resolved,
   landing,
   actions,
+  renderers,
+  sessionKey,
+  readCost,
 }: {
   view: DocumentSessionView;
-  /** The page as the document declares it. */
-  declared: DocumentPage;
-  /** The page to draw: the declared page, or its projection once loaded. */
-  page: DocumentPage | null;
-  /** The projection state of a deferred page. */
-  state: DocumentPageState | null;
+  page: ResolvedDocumentPage;
   landing: boolean;
   actions: DocumentPageActions;
+  /** The producer's renderers of its own `custom` block kinds. */
+  renderers: Readonly<Record<string, DocumentBlockRenderer>>;
+  /** Scopes custom block keys to their Session. */
+  sessionKey: string;
+  /** What projecting this page costs, by the producer's directory; null when it states none. */
+  readCost: DocumentOperationClass | null;
 }) {
   const { t } = useI18n();
   const overview = view.overview;
@@ -69,61 +109,86 @@ export function DocumentRenderer({
         icon="page"
         tone="page"
         kind={t("document.pageKind")}
-        name={declared.title}
-        address={declared.breadcrumbs.join(" / ") || undefined}
+        name={resolved.title}
+        address={resolved.breadcrumbs.join(" / ") || undefined}
       />
     );
+  const page = resolved.page;
+  const state = resolved.state;
+  // The grid's own children, so it orders every block card by its depth and
+  // sees how many accounts the page holds; a wrapper would hide both.
+  const accounts: ReactNode[] = [];
+  if (page === null) {
+    accounts.push(<UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions} />);
+  } else {
+    if (state?.status === "failed") {
+      // The blocks below are the window this page last delivered.
+      accounts.push(
+        <AccountCard key="window-failure" id="document-window-failure" icon="error" tone="page"
+          title={t("document.windowFailed")} bodyKind="facts" wide
+          coverage={{ kind: "unavailable", reason: t("document.pageFailed") }}>
+          <p className="document-state is-failed" role="alert">
+            <span className="document-state__evidence">{state.error}</span>
+          </p>
+        </AccountCard>,
+      );
+    }
+    if (page.blocks.length === 0) {
+      accounts.push(
+        <AccountCard key="empty" id="document-empty" icon="page" tone="page" title={page.title}
+          bodyKind="none" coverage={{ kind: "notApplicable", reason: t("document.pageEmpty") }} />,
+      );
+    }
+    page.blocks.forEach((block, index) => accounts.push(
+      <DocumentBlockCard
+        key={`${page.id}/${index}`}
+        id={`document-${page.id}-${index}`}
+        pageId={page.id}
+        index={index}
+        block={block}
+        rows={view.rows[documentRowsKey(page.id, index)] ?? null}
+        preview={view.preview}
+        busy={state?.status === "loading"}
+        actions={actions}
+        renderers={renderers}
+        blockKey={`${sessionKey}/${page.id}/${index}`}
+        targetIcon={targetKindIcon(overview.targetKind)}
+      />,
+    ));
+  }
   return (
     <AccountGridPage className="document-page" identity={identity}>
-      {page === null
-        ? <DeferredPageCard declared={declared} state={state} actions={actions} />
-        : page.blocks.length === 0
-          ? (
-            <AccountCard
-              id="document-empty"
-              icon="page"
-              tone="page"
-              title={page.title}
-              bodyKind="none"
-              coverage={{ kind: "notApplicable", reason: t("document.pageEmpty") }}
-            />
-          )
-          : page.blocks.map((block, index) => (
-            <DocumentBlockCard
-              key={`${page.id}/${index}`}
-              pageId={page.id}
-              index={index}
-              block={block}
-              rows={view.rows[documentRowsKey(page.id, index)] ?? null}
-              actions={actions}
-              targetIcon={targetKindIcon(overview.targetKind)}
-            />
-          ))}
+      {accounts}
     </AccountGridPage>
   );
 }
 
-function DeferredPageCard({ declared, state, actions }: {
-  declared: DocumentPage;
-  state: DocumentPageState | null;
+/** A page with nothing projected yet: loading, failed, or waiting to be asked. */
+function UnprojectedPageCard({ resolved, readCost, actions }: {
+  resolved: ResolvedDocumentPage;
+  readCost: DocumentOperationClass | null;
   actions: DocumentPageActions;
 }) {
   const { t } = useI18n();
+  const state = resolved.state;
+  if (state?.status === "loading") {
+    return (
+      <AccountCard id="document-unprojected" icon="page" tone="page" title={resolved.title}
+        bodyKind="facts" coverage={{ kind: "pending" }} wide>
+        <div className="document-state" role="status" aria-busy="true">
+          <Spinner /> <span>{t(readCost === "retainedProjection" ? "document.pageLoading" : "document.pageReading")}</span>
+        </div>
+      </AccountCard>
+    );
+  }
   if (state?.status === "failed") {
     return (
-      <AccountCard
-        id="document-deferred"
-        icon="error"
-        tone="page"
-        title={declared.title}
-        bodyKind="facts"
-        coverage={{ kind: "unavailable", reason: t("document.pageFailed") }}
-        wide
-      >
+      <AccountCard id="document-unprojected" icon="error" tone="page" title={resolved.title}
+        bodyKind="facts" coverage={{ kind: "unavailable", reason: t("document.pageFailed") }} wide>
         <div className="document-state is-failed" role="alert">
           <p className="document-state__evidence">{state.error}</p>
-          {actions.loadPage && (
-            <button type="button" className="document-action" onClick={() => actions.loadPage?.()}>
+          {actions.readPage && (
+            <button type="button" className="document-action" onClick={actions.readPage}>
               {t("document.retry")}
             </button>
           )}
@@ -131,24 +196,30 @@ function DeferredPageCard({ declared, state, actions }: {
       </AccountCard>
     );
   }
+  const live = readCost !== "retainedProjection";
+  const refused = resolved.load !== null && refuses(actions, resolved.load);
   return (
-    <AccountCard
-      id="document-deferred"
-      icon="page"
-      tone="page"
-      title={declared.title}
-      bodyKind="facts"
-      coverage={{ kind: "pending" }}
-      wide
-    >
-      <div className="document-state" role="status" aria-busy="true">
-        <Spinner /> <span>{t("document.pageLoading")}</span>
+    <AccountCard id="document-unprojected" icon="page" tone="page" title={resolved.title}
+      bodyKind="facts" wide
+      coverage={refused
+        ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
+        : { kind: "onDemand", reason: t(live ? "document.pageReadLive" : "document.pageReadRetained") }}>
+      <div className="document-state" role="status">
+        <p>{t(actions.readPage
+          ? (live ? "document.pageReadLive" : "document.pageReadRetained")
+          : refused ? "document.readUnavailable" : "document.pageNotReadable")}</p>
+        {actions.readPage && (
+          <button type="button" className="document-action" onClick={actions.readPage}>
+            {t("document.pageRead")}
+          </button>
+        )}
       </div>
     </AccountCard>
   );
 }
 
-function blockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): string {
+/** What a block is called: its own title, else the words for its kind. */
+export function documentBlockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): string {
   switch (block.type) {
     case "keyValues": return block.title ?? t("document.blockFacts");
     case "table": return block.title ?? t("document.blockTable");
@@ -161,24 +232,117 @@ function blockTitle(block: DocumentBlock, t: ReturnType<typeof useI18n>["t"]): s
   }
 }
 
+/**
+ * The body a block's account has on its page, which places it in the page's
+ * descent like every other Account Grid account (ADR-0076): conclusions, the
+ * listings behind them, the bytes behind those, then footnotes. A block a Tool
+ * presents instead leaves a pointer that states where it went, and a custom
+ * block is its producer's own picture.
+ */
+export function documentBlockBodyKind(block: DocumentBlock): AccountBodyKind {
+  const tool = documentBlockTool(block);
+  if (tool === "physical" || (tool === "preview" && block.type === "rows")) return "none";
+  switch (block.type) {
+    case "keyValues":
+    case "badges":
+    case "warnings":
+      return "facts";
+    case "tree":
+      return "fields";
+    case "table":
+    case "rows":
+      return "collection";
+    case "code":
+      return "raw";
+    case "custom":
+      return "picture";
+  }
+}
+
 export function DocumentBlockCard({
+  id,
   pageId,
   index,
   block,
   rows,
+  preview,
+  busy,
   actions,
+  renderers,
+  blockKey,
   targetIcon,
 }: {
+  /** The block's account id on its page, read by the grid to find the page's deepest account. */
+  id: string;
   pageId: string;
   index: number;
   block: DocumentBlock;
   rows: DocumentRowsState | null;
+  preview: DocumentPreviewSlot | null;
+  /** The page is being projected again; its tables wait for the next window. */
+  busy: boolean;
   actions: DocumentPageActions;
+  renderers: Readonly<Record<string, DocumentBlockRenderer>>;
+  blockKey: string;
+  targetIcon: ReturnType<typeof targetKindIcon>;
+}) {
+  const { t } = useI18n();
+  const title = documentBlockTitle(block, t);
+  const tool = documentBlockTool(block);
+  if (tool === "preview" && block.type === "rows") {
+    const shown = preview !== null && preview.pageId === pageId && sameOperation(preview.operation, block.operation);
+    return (
+      <PreviewPointerCard id={id} title={title} block={block} shown={shown}
+        onRead={actions.readPreview && offers(actions, block.operation) ? () => actions.readPreview?.(index) : undefined}
+        refused={refuses(actions, block.operation)} targetIcon={targetIcon} />
+    );
+  }
+  if (tool === "physical") {
+    return (
+      <AccountCard id={id} icon="preview" tone="data" title={title} bodyKind="none"
+        coverage={{ kind: "notApplicable", reason: t("document.inPhysicalTool") }} />
+    );
+  }
+  return <DocumentBlockBody id={id} title={title} pageId={pageId} index={index} block={block} rows={rows}
+    busy={busy} actions={actions} renderers={renderers} blockKey={blockKey} targetIcon={targetIcon} />;
+}
+
+/** The page grid orders a block card by the body its block declares. */
+DocumentBlockCard.accountBody = (props: unknown): AccountBodyKind => {
+  const block = (props as { readonly block?: DocumentBlock } | null)?.block;
+  return block === undefined ? "none" : documentBlockBodyKind(block);
+};
+
+/**
+ * A block as its own account card, wherever it is presented: on its page, or
+ * in the Tool that presents it instead.
+ */
+export function DocumentBlockBody({
+  id,
+  title,
+  pageId,
+  index,
+  block,
+  rows,
+  busy,
+  actions,
+  renderers,
+  blockKey,
+  targetIcon,
+}: {
+  id: string;
+  title: string;
+  pageId: string;
+  index: number;
+  block: DocumentBlock;
+  rows: DocumentRowsState | null;
+  busy: boolean;
+  actions: DocumentPageActions;
+  renderers: Readonly<Record<string, DocumentBlockRenderer>>;
+  blockKey: string;
   targetIcon: ReturnType<typeof targetKindIcon>;
 }) {
   const { t, formats } = useI18n();
-  const id = `document-${pageId}-${index}`;
-  const title = blockTitle(block, t);
   switch (block.type) {
     case "keyValues":
       return (
@@ -186,7 +350,10 @@ export function DocumentBlockCard({
           coverage={{ kind: "complete", retained: block.rows.length }} provenance="decoderNative">
           <AccountFacts
             label={title}
-            rows={block.rows.map((row) => ({ term: row.label, value: documentEvidenceValue(row.value, t, formats) }))}
+            rows={block.rows.map((row) => ({
+              term: row.label,
+              value: documentEvidenceValue(row.value, t, formats, actions.openLink),
+            }))}
           />
         </AccountCard>
       );
@@ -224,25 +391,35 @@ export function DocumentBlockCard({
         <AccountCard id={id} icon="schema" tone="schema" title={title} bodyKind="fields"
           coverage={{ kind: "complete", retained: countTree(block.root) }} provenance="decoderNative">
           <ul className="document-tree" role="tree" aria-label={title}>
-            <DocumentTreeItem node={block.root} depth={1} />
+            <DocumentTreeItem node={block.root} depth={1} openLink={actions.openLink} />
           </ul>
         </AccountCard>
       );
     case "table":
-      return <DocumentTableCard id={id} title={title} block={block} index={index} actions={actions} />;
+      return <DocumentTableCard id={id} title={title} block={block} index={index} busy={busy} actions={actions} />;
     case "rows":
       return <DocumentRowsCard id={id} title={title} block={block} index={index} rows={rows}
         actions={actions} targetIcon={targetIcon} />;
     case "custom": {
-      const render = documentBlockRenderer(block.kind);
+      const render = renderers[block.kind];
+      if (!render) {
+        return (
+          <AccountCard id={id} icon="evidence" tone="data" title={title} bodyKind="none"
+            coverage={{ kind: "notImplemented", reason: t("document.customUnknown", { kind: block.kind }) }} />
+        );
+      }
+      // The renderer draws its own account; the page only hands it its I/O.
       return (
-        <AccountCard id={id} icon="evidence" tone="data" title={title} bodyKind={render ? "fields" : "none"}
-          coverage={render
-            ? { kind: "complete", retained: 1 }
-            : { kind: "notImplemented", reason: t("document.customUnknown", { kind: block.kind }) }}
-          provenance="decoderNative">
-          {render ? render({ payload: block.payload, blockKey: `${pageId}/${index}` }) : undefined}
-        </AccountCard>
+        <div className="document-custom" data-custom-kind={block.kind} data-page-id={pageId}>
+          {render({
+            payload: block.payload,
+            blockKey,
+            live: actions.project !== undefined,
+            project: actions.project ?? NO_PROJECTION,
+            rows: actions.rows ?? NO_ROWS,
+            openLink: actions.openLink ?? NO_LINK,
+          })}
+        </div>
       );
     }
   }
@@ -252,18 +429,21 @@ function countTree(node: DocumentTreeNode): number {
   return 1 + node.children.reduce((sum, child) => sum + countTree(child), 0);
 }
 
-function DocumentTreeItem({ node, depth }: { node: DocumentTreeNode; depth: number }) {
-  const { t, formats } = useI18n();
+function DocumentTreeItem({ node, depth, openLink }: {
+  node: DocumentTreeNode;
+  depth: number;
+  openLink?: DocumentLinkOpener;
+}) {
   const value = node.value;
   return (
     <li role="treeitem" aria-level={depth} aria-expanded={node.children.length > 0 ? true : undefined}
       aria-selected={false} className="document-tree__item">
       <span className="document-tree__label">{node.label}</span>
-      {value && <span className="document-tree__value">{documentValueText(value, t, formats)}</span>}
+      {value && <span className="document-tree__value"><DocumentValueView value={value} openLink={openLink} /></span>}
       {node.children.length > 0 && (
         <ul role="group">
           {node.children.map((child, index) => (
-            <DocumentTreeItem key={`${index}:${child.label}`} node={child} depth={depth + 1} />
+            <DocumentTreeItem key={`${index}:${child.label}`} node={child} depth={depth + 1} openLink={openLink} />
           ))}
         </ul>
       )}
@@ -274,19 +454,23 @@ function DocumentTreeItem({ node, depth }: { node: DocumentTreeNode; depth: numb
 type TableBlock = Extract<DocumentBlock, { type: "table" }>;
 type IndexedRow = { readonly index: number; readonly cells: readonly DocumentValue[] };
 
-function DocumentTableCard({ id, title, block, index, actions }: {
+function DocumentTableCard({ id, title, block, index, busy, actions }: {
   id: string;
   title: string;
   block: TableBlock;
   index: number;
+  busy: boolean;
   actions: DocumentPageActions;
 }) {
-  const { t, formats } = useI18n();
-  const total = block.total ?? block.rows.length;
+  const { t } = useI18n();
+  const offset = block.offset ?? 0;
+  const shown = block.rows.length;
+  const total = block.total ?? offset + shown;
   const items = useMemo(
-    () => block.rows.map((cells, row): IndexedRow => ({ index: row, cells })),
-    [block.rows],
+    () => block.rows.map((cells, row): IndexedRow => ({ index: offset + row, cells })),
+    [block.rows, offset],
   );
+  const openLink = actions.openLink;
   const columns = useMemo((): VirtualColumn<IndexedRow>[] => block.columns.map((column, position) => ({
     key: `${position}:${column.id}`,
     label: column.label,
@@ -296,44 +480,103 @@ function DocumentTableCard({ id, title, block, index, actions }: {
     grow: position === block.columns.length - 1 ? 1 : undefined,
     align: column.kind === "number" || column.kind === "bytes" || column.kind === "duration" ? "end" : undefined,
     sortValue: (row) => documentValueSortKey(row.cells[position]!),
-    render: (row) => <DocumentCell value={row.cells[position]!} />,
-  })), [block.columns]);
-  void formats;
-  const coverage: AccountCoverage = total > block.rows.length
-    ? { kind: "complete", retained: block.rows.length, of: total }
-    : { kind: "complete", retained: block.rows.length };
-  const more = block.more && actions.loadPage
+    accessibilityLabel: column.label,
+    render: (row) => <DocumentValueView value={row.cells[position]!} openLink={openLink} />,
+  })), [block.columns, openLink]);
+  const windowed = offset > 0 || total > shown;
+  const coverage: AccountCoverage = windowed
+    ? { kind: "window", offset, limit: Math.max(shown, 1), total }
+    : { kind: "complete", retained: shown };
+  const pageTable = actions.pageTable;
+  // Each direction is its own operation; one the producer cannot serve is not offered.
+  const more = block.more && offers(actions, block.more) ? block.more : null;
+  const previous = block.previous && offers(actions, block.previous) ? block.previous : null;
+  const pager = pageTable && (more || previous)
     ? (
-      <button type="button" className="document-action" onClick={() => actions.loadPage?.(index)}>
-        {t("document.tableMore")}
-      </button>
+      <Pager
+        offset={offset}
+        limit={Math.max(shown, 1)}
+        total={total}
+        itemCount={shown}
+        previousOffset={previous ? Math.max(0, offset - Math.max(shown, 1)) : null}
+        nextOffset={more ? offset + shown : null}
+        disabled={busy}
+        subject={title}
+        compact
+        onPageChange={(target) => pageTable(index, target < offset ? "previous" : "more")}
+      />
     )
     : undefined;
   return (
     <AccountCard id={id} icon="schema" tone="schema" title={title} bodyKind="collection"
-      coverage={coverage} provenance="decoderNative" actions={more} wide>
-      {block.rows.length > 0 ? (
-        <AccountCollection
-          ariaLabel={title}
-          page={{ offset: 0, limit: block.rows.length, total: block.rows.length, items }}
-          columns={columns}
-          rowKey={(row) => row.index}
-          emptyLabel={t("document.tableEmpty")}
-        />
+      coverage={coverage} provenance="decoderNative" actions={pager} wide>
+      {shown > 0 ? (
+        <div aria-busy={busy || undefined}>
+          <AccountCollection
+            ariaLabel={title}
+            page={{ offset, limit: shown, total, items }}
+            columns={columns}
+            rowKey={(row) => row.index}
+            emptyLabel={t("document.tableEmpty")}
+          />
+        </div>
       ) : <p className="document-state" role="status">{t("document.tableEmpty")}</p>}
     </AccountCard>
   );
 }
 
-function DocumentCell({ value }: { value: DocumentValue }) {
+type RowsBlock = Extract<DocumentBlock, { type: "rows" }>;
+
+/** The columns a rows read will carry, stated before anything is read. */
+function RowsHint({ block }: { block: RowsBlock }): ReactNode {
   const { t, formats } = useI18n();
-  const text = documentValueText(value, t, formats);
-  if (value.kind === "absent") return <span className="document-cell is-absent">{text}</span>;
-  if (value.kind === "path" || value.kind === "revision") return <code className="document-cell" title={text}>{text}</code>;
-  return <span className={`document-cell is-${value.kind}`} title={text}>{text}</span>;
+  const hint = block.columnsHint ?? [];
+  return (
+    <>
+      <p>
+        {hint.length > 0
+          ? t("document.rowsHint", { count: formats.number(hint.length) })
+          : t("document.rowsNotRead")}
+      </p>
+      {hint.length > 0 && (
+        <ul className="document-rows__hint" aria-label={t("document.rowsHintAria")}>
+          {hint.slice(0, 24).map((column) => <li key={column.id}>{column.label}</li>)}
+          {hint.length > 24 && <li>{t("document.rowsHintMore", { count: formats.number(hint.length - 24) })}</li>}
+        </ul>
+      )}
+    </>
+  );
 }
 
-type RowsBlock = Extract<DocumentBlock, { type: "rows" }>;
+/** Where a `preview` rows block went: the Preview Tool reads it on request. */
+function PreviewPointerCard({ id, title, block, shown, onRead, refused, targetIcon }: {
+  id: string;
+  title: string;
+  block: RowsBlock;
+  shown: boolean;
+  onRead?: () => void;
+  /** The producer cannot serve this read now. */
+  refused: boolean;
+  targetIcon: ReturnType<typeof targetKindIcon>;
+}) {
+  const { t } = useI18n();
+  return (
+    <AccountCard id={id} icon={targetIcon} tone="data" title={title} bodyKind="none"
+      coverage={refused
+        ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
+        : { kind: "onDemand", reason: t(shown ? "document.inPreviewToolShown" : "document.inPreviewTool") }}>
+      <div className="document-state" role="status">
+        <RowsHint block={block} />
+        {refused && <p>{t("document.readUnavailable")}</p>}
+        {onRead && (
+          <button type="button" className="document-action" onClick={onRead}>
+            {t(shown ? "document.previewReadAgain" : "document.previewRead")}
+          </button>
+        )}
+      </div>
+    </AccountCard>
+  );
+}
 
 function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }: {
   id: string;
@@ -344,34 +587,32 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }
   actions: DocumentPageActions;
   targetIcon: ReturnType<typeof targetKindIcon>;
 }) {
-  const { t, formats } = useI18n();
+  const { t } = useI18n();
   const data = rows?.data ?? null;
-  const read = actions.loadRows;
+  const read = offers(actions, block.operation) ? actions.loadRows : undefined;
+  const refused = refuses(actions, block.operation);
   const load = (offset: number) => read?.(index, offset);
-  const hint = block.columnsHint ?? [];
   let coverage: AccountCoverage;
   let body: ReactNode;
   if (data !== null) {
     const shown = data.table.numRows;
-    const total = data.total ?? data.offset + shown;
-    coverage = shown === 0 && total === 0
+    const known = data.total ?? data.offset + shown;
+    // An unknown population is at least one row longer than a full window.
+    const reachable = data.total ?? (shown >= data.limit ? known + 1 : known);
+    coverage = shown === 0 && known === 0
       ? { kind: "complete", retained: 0 }
-      : { kind: "window", offset: data.offset, limit: data.limit, total };
+      : { kind: "window", offset: data.offset, limit: data.limit, total: known };
     body = (
       <div className="document-rows" aria-busy={rows?.loading ? true : undefined}>
-        <ArrowGrid
+        <DocumentRowsGrid
+          window={data}
           ariaLabel={title}
-          table={data.table}
-          columns={data.columns}
-          cellCharacterLimit={data.cellCharacterLimit}
-          rowKey={(row) => data.offset + row}
           height={Math.min(Math.max(shown, 3), 12) * 32 + 34}
-          emptyLabel={t("document.rowsEmpty")}
           windowControls={read && (
             <Pager
               offset={data.offset}
               limit={data.limit}
-              total={total}
+              total={reachable}
               totalIsExact={data.total !== null}
               itemCount={shown}
               disabled={rows?.loading === true}
@@ -394,22 +635,15 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }
   } else {
     coverage = rows?.error
       ? { kind: "unavailable", reason: t("document.rowsFailed") }
-      : { kind: "onDemand", reason: t("document.rowsOnDemand") };
+      : refused
+        ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
+        : { kind: "onDemand", reason: t("document.rowsOnDemand") };
     body = (
       <div className={rows?.error ? "document-state is-failed" : "document-state"}
         role={rows?.error ? "alert" : "status"}>
         {rows?.error && <p className="document-state__evidence">{rows.error}</p>}
-        <p>
-          {hint.length > 0
-            ? t("document.rowsHint", { count: formats.number(hint.length) })
-            : t("document.rowsNotRead")}
-        </p>
-        {hint.length > 0 && (
-          <ul className="document-rows__hint" aria-label={t("document.rowsHintAria")}>
-            {hint.slice(0, 24).map((column) => <li key={column.id}>{column.label}</li>)}
-            {hint.length > 24 && <li>{t("document.rowsHintMore", { count: formats.number(hint.length - 24) })}</li>}
-          </ul>
-        )}
+        <RowsHint block={block} />
+        {refused && <p>{t("document.readUnavailable")}</p>}
         {read && (
           <button type="button" className="document-action" onClick={() => load(0)}>
             {rows?.error ? t("document.retry") : t("document.rowsRead")}
@@ -423,32 +657,5 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }
       coverage={coverage} provenance="observedRead" wide>
       {body}
     </AccountCard>
-  );
-}
-
-function DocumentRowsNotes({ window }: { window: NonNullable<DocumentRowsState["data"]> }) {
-  const { t, formats } = useI18n();
-  const notes = [
-    ...(window.capturedColumns < window.totalColumns
-      ? [t("document.rowsColumnsCut", {
-          captured: formats.number(window.capturedColumns),
-          total: formats.number(window.totalColumns),
-        })]
-      : []),
-    ...(window.byteLimited ? [t("document.rowsByteLimited")] : []),
-    ...(window.truncatedCells > 0
-      ? [t("document.rowsCellsCut", {
-          count: formats.number(window.truncatedCells),
-          limit: formats.number(window.cellCharacterLimit),
-        })]
-      : []),
-    ...(window.evidenceOrigin === "browserMock" ? [t("document.rowsBrowserMock")] : []),
-    ...window.warnings,
-  ];
-  if (notes.length === 0) return null;
-  return (
-    <ul className="document-rows__notes">
-      {notes.map((note, index) => <li key={index}>{note}</li>)}
-    </ul>
   );
 }

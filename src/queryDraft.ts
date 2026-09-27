@@ -1,22 +1,19 @@
-import type { FileOverview } from "./types";
+import type { DocumentOverview } from "./types";
 import { bundledFormatFrontendModule, type FormatFrontendModule } from "./formats/frontend";
 
-export {
-  defaultQueryForColumns,
-  defaultQueryForSchema,
-} from "./queryDraftBase";
+export { defaultQueryForColumns } from "./queryDraftBase";
 
 /**
- * The first editable query for a target, written by the module that presents
- * it. A module that offers no draft of its own starts from every column.
+ * The first editable query for a Session, written by its producer's Query
+ * defaults. A producer that offers none starts from every column.
  */
 export function defaultQueryForOverview(
-  overview: FileOverview,
+  overview: DocumentOverview,
   modules?: readonly FormatFrontendModule[],
 ): string {
   // The Session's producer writes its first draft; another plugin cannot read
-  // that producer's Open evidence.
+  // that producer's document.
   return bundledFormatFrontendModule(
     overview.targetKind, overview.worker, modules,
-  ).defaultQuery?.(overview) || "SELECT\n  *\nFROM data";
+  ).query?.defaultQuery(overview) || "SELECT\n  *\nFROM data";
 }

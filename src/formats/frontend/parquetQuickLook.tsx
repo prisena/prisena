@@ -1,0 +1,225 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Formatters } from "../../format";
+import { useI18n } from "../../i18n";
+import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
+import { QuickLookCard } from "../../components/quicklook/QuickLookCard";
+import {
+  normalizeQuickLookAccount,
+  normalizeQuickLookSubject,
+  quickLookKey,
+} from "../../components/quicklook/quickLookDecode";
+import type { QuickLookTranslate } from "../../components/quicklook/quickLookModel";
+import type {
+  QuickLookIdentity,
+  QuickLookRequest,
+  QuickLookState,
+  QuickLookSubject,
+} from "../../components/quicklook/quickLookTypes";
+import { errorMessage } from "../../shared/errors";
+import type { DocumentPageDescriptor } from "../../types";
+
+/**
+ * The Parquet plugin's Quick Look block (ADR-0087 on ADR-0155 decision 5).
+ *
+ * The document names only the subject a page draws; this renderer asks the
+ * plugin's `parquet.quick-look` retained projection for the account through
+ * the Session's scoped runtime (zero source I/O), and keeps everything the
+ * reader does with the picture as its own React state: whether the full layer
+ * was asked for and the one hovered node. A drill opens the node's page as
+ * the document's own links do.
+ */
+
+/** The payload `parquet_document.rs` publishes: the subject to draw. */
+export const QUICK_LOOK_SEED_SCHEMA = "prisena-parquet-quick-look-seed-v1";
+/** The window the Worker's listings ask for; a drilled page starts there too. */
+const WINDOW_ROWS = 100;
+
+function decodeSeed(payload: unknown): QuickLookSubject | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
+  const raw = payload as Readonly<Record<string, unknown>>;
+  if (raw.schemaVersion !== QUICK_LOOK_SEED_SCHEMA || Object.keys(raw).length !== 2) return null;
+  try {
+    return normalizeQuickLookSubject(raw.subject);
+  } catch {
+    return null;
+  }
+}
+
+/** 64-bit FNV-1a over UTF-8, as the Worker keys a schema field's page. */
+export function schemaFieldPageId(path: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(path)) {
+    hash ^= BigInt(byte);
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return `schema-field:${hash.toString(16).padStart(16, "0")}`;
+}
+
+/**
+ * The page one picture node opens, addressed exactly as the Worker's own
+ * links address it (`parquet_document.rs`), so a page opened from the picture
+ * and from a table is one page of the Session.
+ */
+export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPageDescriptor {
+  const operation = (functionId: string, request: Record<string, unknown>) => Object.freeze({
+    functionId, request: Object.freeze(request),
+  });
+  switch (identity.kind) {
+    case "parquetRowGroup":
+      return Object.freeze({
+        id: `row-group:${identity.rowGroup}`,
+        title: `Row Group #${identity.rowGroup}`,
+        breadcrumbs: Object.freeze(["Row Groups", `Row Group #${identity.rowGroup}`]),
+        load: operation("parquet.column-chunks", { rowGroup: identity.rowGroup, offset: 0, limit: WINDOW_ROWS }),
+      });
+    case "parquetColumnChunk":
+      return Object.freeze({
+        id: `column-chunk:${identity.rowGroup}:${identity.column}`,
+        title: `Column Chunk #${identity.column}`,
+        breadcrumbs: Object.freeze(["Row Groups", `Row Group #${identity.rowGroup}`, `Column Chunk #${identity.column}`]),
+        load: operation("parquet.pages", {
+          rowGroup: identity.rowGroup, column: identity.column, offset: 0, limit: WINDOW_ROWS,
+        }),
+      });
+    case "parquetPage":
+      return Object.freeze({
+        id: `page:${identity.rowGroup}:${identity.column}:${identity.page}`,
+        title: `Page #${identity.page}`,
+        breadcrumbs: Object.freeze([
+          "Row Groups", `Row Group #${identity.rowGroup}`, `Column Chunk #${identity.column}`, `Page #${identity.page}`,
+        ]),
+        load: operation("parquet.pages", { rowGroup: identity.rowGroup, column: identity.column, page: identity.page }),
+      });
+    case "parquetColumn": {
+      const segments = identity.fieldId.split(".");
+      return Object.freeze({
+        id: schemaFieldPageId(identity.fieldId),
+        title: segments[segments.length - 1] || identity.fieldId,
+        breadcrumbs: Object.freeze(["Schema", ...segments].slice(0, 8)),
+        load: operation("parquet.schema", { fieldPath: identity.fieldId }),
+      });
+    }
+  }
+}
+
+/** How a drill names where it goes. Never evidence: the head already prints that. */
+export function parquetIdentityLabel(
+  identity: QuickLookIdentity,
+  t: QuickLookTranslate,
+  formats: Formatters,
+): string {
+  switch (identity.kind) {
+    case "parquetRowGroup":
+      return t("quickLook.identity.rowGroup", { rowGroup: formats.number(identity.rowGroup) });
+    case "parquetColumnChunk":
+      return t("quickLook.identity.columnChunk", {
+        rowGroup: formats.number(identity.rowGroup),
+        column: formats.number(identity.column),
+      });
+    case "parquetPage":
+      return t("quickLook.identity.page", {
+        rowGroup: formats.number(identity.rowGroup),
+        column: formats.number(identity.column),
+        page: formats.number(identity.page),
+      });
+    case "parquetColumn":
+      return t("quickLook.identity.column", { fieldId: identity.fieldId });
+  }
+}
+
+function ParquetQuickLookBlock({ input, subject }: {
+  input: DocumentBlockRenderInput;
+  subject: QuickLookSubject;
+}) {
+  const { t, formats } = useI18n();
+  const [accounts, setAccounts] = useState<Readonly<Record<string, QuickLookState>>>({});
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [hover, setHover] = useState<string | null>(null);
+  const mounted = useRef(false);
+  const sequence = useRef(0);
+  const held = useRef(accounts);
+  held.current = accounts;
+  // Set on every mount, not only the first: a remount (Strict Mode's
+  // development double-invoke among them) must accept its own replies again.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const { project, live } = input;
+  const load = useCallback((request: QuickLookRequest) => {
+    const key = quickLookKey(request);
+    const current = held.current[key];
+    if (current && (current.loading || current.data !== null)) return;
+    const requestId = `quick-look-${++sequence.current}`;
+    setAccounts((previous) => ({
+      ...previous,
+      [key]: { requestId, request, data: null, loading: true, error: null },
+    }));
+    const settle = (next: Pick<QuickLookState, "data" | "error">) => {
+      if (!mounted.current) return;
+      setAccounts((previous) => previous[key]?.requestId === requestId
+        ? { ...previous, [key]: { ...previous[key]!, ...next, loading: false } }
+        : previous);
+    };
+    project({ functionId: "parquet.quick-look", request: { subject: request.subject, detail: request.detail } })
+      .then((value) => settle({ data: normalizeQuickLookAccount(value), error: null }))
+      .catch((error: unknown) => settle({ data: null, error: errorMessage(error) }));
+  }, [project]);
+
+  const folded = useMemo((): QuickLookRequest => ({ subject, detail: "folded" }), [subject]);
+  const all = useMemo((): QuickLookRequest => ({ subject, detail: "all" }), [subject]);
+  const foldedKey = quickLookKey(folded);
+  const allKey = quickLookKey(all);
+  const isExpanded = expanded.has(foldedKey);
+  // Asked for one task after the commit, not during this component's own
+  // effect: the Session's owner admits reads from its effects, which run after
+  // a child's, so a request made synchronously on (re)mount could reach an
+  // owner that has not admitted this commit yet.
+  useEffect(() => {
+    if (!live) return undefined;
+    const handle = setTimeout(() => load(folded), 0);
+    return () => clearTimeout(handle);
+  }, [folded, live, load]);
+  useEffect(() => {
+    if (!live || !isExpanded) return undefined;
+    const handle = setTimeout(() => load(all), 0);
+    return () => clearTimeout(handle);
+  }, [all, isExpanded, live, load]);
+
+  return (
+    <div className="quick-look-block" data-block-key={input.blockKey}>
+      <QuickLookCard
+        folded={accounts[foldedKey] ?? null}
+        all={accounts[allKey] ?? null}
+        expanded={isExpanded}
+        onExpand={() => {
+          setExpanded((previous) => new Set([...previous, foldedKey]));
+          if (live) load(all);
+        }}
+        hoverKey={hover}
+        onHover={setHover}
+        onDrill={live ? (identity) => input.openLink(
+          { kind: "deferredPage", page: parquetPageDescriptor(identity) },
+          parquetIdentityLabel(identity, t, formats),
+        ) : undefined}
+        canDrill={() => live}
+        identityLabel={(identity) => parquetIdentityLabel(identity, t, formats)}
+      />
+    </div>
+  );
+}
+
+/** The `parquet.quick-look` block renderer. */
+export function renderParquetQuickLook(input: DocumentBlockRenderInput): ReactNode {
+  const subject = decodeSeed(input.payload);
+  if (subject === null) {
+    return <ParquetQuickLookUnreadable />;
+  }
+  return <ParquetQuickLookBlock key={input.blockKey} input={input} subject={subject} />;
+}
+
+function ParquetQuickLookUnreadable() {
+  const { t } = useI18n();
+  return <p className="document-state is-failed" role="alert">{t("document.customUnreadable")}</p>;
+}

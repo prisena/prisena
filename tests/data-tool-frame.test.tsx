@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { ActivePreviewContextRail } from "../src/components/workbench/ActiveDataContextRail";
+import { PreviewContextRail, PreviewPager } from "../src/components/workbench/PreviewToolView";
 import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import * as dataToolFrameModule from "../src/components/workbench/DataToolFrame";
 import {
@@ -11,7 +11,7 @@ import {
   scheduleFileDataToolFocus,
   transitionFileDataToolPresentation,
 } from "../src/components/workbench/FileDataToolPresentation";
-import { recordedPreview } from "./tabularFixtures";
+import { PARQUET_PAGES, parquetDocument, recordedRows } from "./documentFixtures";
 
 const { DataToolFrame } = dataToolFrameModule;
 const dataToolFrameSource = await Bun.file(
@@ -88,33 +88,32 @@ describe("DataToolFrame", () => {
   });
 });
 
-describe("ActivePreviewContextRail", () => {
+describe("Preview context rail", () => {
   test("owns a fixed header dismiss action and a separate Preview navigation row", () => {
-    const data = recordedPreview({ kind: "file" }, 0, 50);
+    const data = { ...recordedRows(parquetDocument, PARQUET_PAGES.filePreview, 0, 50), evidenceOrigin: "browserMock" as const };
+    const slot = {
+      pageId: "overview",
+      title: "Logical rows of the file",
+      operation: PARQUET_PAGES.filePreview,
+      rows: { requestId: "preview-1", offset: 0, limit: 50, loading: false, data, error: null },
+    };
     const context: ActivePreviewContext = {
       kind: "filePreview",
       sessionId: "session-preview",
       tabId: "tab-preview",
       sourceName: "events.parquet",
       sourceRevision: "rev-preview",
-      preview: {
-        requestId: "preview-1",
-        navigationOffsets: [0],
-        scope: { kind: "file" },
-        scopeKey: "file",
-        offset: 0,
-        limit: 50,
-        data,
-        loading: false,
-        error: null,
-      },
-      showRowGroupColumn: false,
+      pageId: "overview",
+      pageTitle: "Overview",
+      blocks: [],
+      slot,
     };
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <ActivePreviewContextRail
+        <PreviewContextRail
           context={context}
-          onPageChange={() => {}}
+          slot={slot}
+          pager={<PreviewPager slot={slot} onPageChange={() => {}} />}
           onDismiss={() => {}}
         />
       </I18nProvider>,
@@ -129,6 +128,8 @@ describe("ActivePreviewContextRail", () => {
     );
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next window of Data preview"');
+    // The plugin's own notes about its rows are stated, never rewritten.
+    for (const note of data.notes) expect(markup).toContain(note);
     expect(markup).not.toContain("data-tool-view__context-actions");
     expect(markup).not.toContain("data-inline-preview__close");
   });

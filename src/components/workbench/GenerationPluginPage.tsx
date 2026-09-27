@@ -28,6 +28,5 @@ export function GenerationPluginPage({
   }
   const generate = frontend.pluginContributions.generate;
   if (!generate) throw new Error("The generation producer has no Generate contribution");
-  return <generate.render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight}
-    LoadingContent={generate.renderLoading} />;
+  return <generate.render tab={tab} controller={controller} rootSelectionInFlight={rootSelectionInFlight} />;
 }

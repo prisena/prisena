@@ -19,7 +19,7 @@ import {
 import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./theme";
 import { followPluginDefaults } from "./formats/frontend/pluginDefaults";
-import { loadBrowserMockPayloads } from "./api/browserMockPayloads";
+import { loadBrowserMockSeed, type BrowserMockSeed } from "./api";
 
 export interface PrisenaBootstrapDependencies {
   /** Test seam. Production validates the bundled plugins against their manifests. */
@@ -54,11 +54,12 @@ export async function bootstrapPrisena(
     return;
   }
   // The Browser Mock replays recorded Worker results. Mounting stays
-  // immediate; only its Workbench waits for them, so the seeded Session
-  // starts with its Run. A missing fixture leaves the mock without a Run.
-  const browserMockPayloads = isNativeRealm()
+  // immediate; only its Workbench waits for its seed, so the seeded Session
+  // starts with its recorded document and Run. A build without a recording
+  // starts empty.
+  const browserMockSeed = isNativeRealm()
     ? null
-    : loadBrowserMockPayloads().then(() => undefined, () => undefined);
+    : loadBrowserMockSeed().catch(() => null);
   const store = (dependencies.createStore ?? createRealmFormatCapabilityStore)();
   const stopDefaults = followPluginDefaults(store);
   bindNativeFormatCapabilities(() => store.getSnapshot().capabilities);
@@ -70,7 +71,7 @@ export async function bootstrapPrisena(
           <ThemeProvider>
             <ReadyApplication
               currentEditorWindowId={currentEditorWindowId}
-              browserMockPayloads={browserMockPayloads}
+              browserMockSeed={browserMockSeed}
             />
           </ThemeProvider>
         </FormatFrontendProvider>
@@ -116,27 +117,24 @@ export function createRealmFormatCapabilityStore(): FormatCapabilityStore {
 
 function ReadyApplication({
   currentEditorWindowId,
-  browserMockPayloads,
+  browserMockSeed,
 }: {
   currentEditorWindowId(): string | null;
-  browserMockPayloads: Promise<void> | null;
+  browserMockSeed: Promise<BrowserMockSeed | null> | null;
 }) {
   const editorId = currentEditorWindowId();
   if (editorId) return <EditorWindowApp id={editorId} />;
-  if (!browserMockPayloads) return <App />;
+  if (!browserMockSeed) return <App />;
   return (
     <Suspense fallback={null}>
-      <BrowserMockPayloadGate ready={browserMockPayloads}>
-        <App />
-      </BrowserMockPayloadGate>
+      <BrowserMockSeededApp seed={browserMockSeed} />
     </Suspense>
   );
 }
 
-/** Suspends the Browser Mock Workbench until its recorded payloads settle. */
-function BrowserMockPayloadGate({ ready, children }: { ready: Promise<void>; children: ReactNode }) {
-  use(ready);
-  return children;
+/** Suspends the Browser Mock Workbench until its recorded seed settles. */
+function BrowserMockSeededApp({ seed }: { seed: Promise<BrowserMockSeed | null> }) {
+  return <App seed={use(seed)} />;
 }
 
 function mountRoot(content: ReactNode): void {

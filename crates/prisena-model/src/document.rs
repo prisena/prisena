@@ -6,16 +6,27 @@
 //! Open, Preview and Query with no frontend code; a plugin that needs a view
 //! the blocks cannot express registers a renderer for a `custom` block kind.
 //!
-//! Three JSON payloads carry documents over the private Worker boundary:
+//! Four JSON payloads and one frame carry documents over the private Worker
+//! boundary:
 //!
 //! - the Open result, [`OpenDocumentResultV1`] (`prisena-open-document-v1`):
 //!   the common Session identity plus the document;
 //! - a deferred page, [`DocumentPageResultV1`] (`prisena-document-page-v1`),
-//!   returned by the retained projection a page's `load` operation names;
+//!   returned by the operation a page's `load` (or a table's `more` or
+//!   `previous`) names: a retained projection, or a live read for a page the
+//!   reader opens explicitly;
+//! - lazily listed outline children, [`DocumentOutlineResultV1`]
+//!   (`prisena-document-outline-v1`), returned by the retained projection an
+//!   outline node's `more` names;
 //! - a `rows` block window, one tabular frame (`[u32 header length][JSON
 //!   header][Arrow IPC stream]`) whose header is [`DocumentRowsHeaderV1`]
 //!   (`prisena-document-rows-v1`), returned by the live read a `rows` block's
-//!   operation names for a [`DocumentRowsRequestV1`].
+//!   (or a `rows` link's) operation names for a [`DocumentRowsRequestV1`].
+//!
+//! Pages a document cannot list within its bounds (one per Row Group, Column
+//! Chunk or physical Page, say) are reached through links: a
+//! [`LinkTarget::DeferredPage`] carries the [`PageDescriptor`] the Workbench
+//! opens, projects through its `load` and keeps for the Session.
 //!
 //! Every collection and string is bounded by the constants below, and
 //! [`InspectionDocumentV1::validate`] rejects a document that exceeds one. The
@@ -35,6 +46,8 @@ pub const INSPECTION_DOCUMENT_SCHEMA_V1: &str = "prisena-inspection-document-v1"
 pub const OPEN_DOCUMENT_SCHEMA_V1: &str = "prisena-open-document-v1";
 /// `schemaVersion` of one deferred page returned by a retained projection.
 pub const DOCUMENT_PAGE_SCHEMA_V1: &str = "prisena-document-page-v1";
+/// `schemaVersion` of lazily listed outline children.
+pub const DOCUMENT_OUTLINE_SCHEMA_V1: &str = "prisena-document-outline-v1";
 /// `schemaVersion` of a `rows` block window's frame header.
 pub const DOCUMENT_ROWS_SCHEMA_V1: &str = "prisena-document-rows-v1";
 
@@ -48,9 +61,11 @@ pub const MAX_TABLE_ROWS: usize = 4_096;
 pub const MAX_TABLE_COLUMNS: usize = 64;
 /// Rows of one `keyValues` block.
 pub const MAX_KEY_VALUE_ROWS: usize = 256;
-/// Outline nodes in one document, at every depth together.
+/// Outline nodes in one document, or in one lazily listed result, at every
+/// depth together.
 pub const MAX_OUTLINE_NODES: usize = 1_024;
-/// Nesting depth of the outline, the top level being depth 1.
+/// Nesting depth of the outline, the top level being depth 1; a lazily listed
+/// result counts its own top level as depth 1.
 pub const MAX_OUTLINE_DEPTH: usize = 8;
 /// Nodes of one `tree` block, at every depth together.
 pub const MAX_TREE_NODES: usize = 4_096;
@@ -60,15 +75,15 @@ pub const MAX_TREE_DEPTH: usize = 32;
 pub const MAX_BADGES: usize = 32;
 /// Items of one `warnings` block, and warnings of one Open overview.
 pub const MAX_WARNINGS: usize = 64;
-/// Breadcrumb labels of one page.
+/// Breadcrumb labels of one page or page descriptor.
 pub const MAX_BREADCRUMBS: usize = 8;
 /// Column hints of one `rows` block.
 pub const MAX_COLUMNS_HINT: usize = 4_096;
 /// Bytes of a page or outline identifier.
 pub const MAX_ID_BYTES: usize = 128;
-/// Bytes of a label, title, column name or badge.
+/// Bytes of a label, title, column name, link label or badge.
 pub const MAX_LABEL_BYTES: usize = 256;
-/// Bytes of a text, path or revision value and of one warning.
+/// Bytes of a text, path or revision value and of one warning or note.
 pub const MAX_TEXT_BYTES: usize = 4_096;
 /// Bytes of one `code` block's text.
 pub const MAX_CODE_BYTES: usize = 16 * 1024;
@@ -80,6 +95,10 @@ pub const MAX_CUSTOM_PAYLOAD_BYTES: usize = 64 * 1024;
 pub const MAX_ROWS_WINDOW: u64 = 100;
 /// Columns one `rows` window frame may carry; wider sources project a prefix.
 pub const MAX_ROWS_COLUMNS: usize = 1_024;
+/// Per-row annotations one `rows` window may carry.
+pub const MAX_ROWS_ANNOTATIONS: usize = 8;
+/// Notes one `rows` window may carry.
+pub const MAX_ROWS_NOTES: usize = 16;
 /// Integers cross to the WebView as JSON numbers, which are exact to 2^53.
 pub const MAX_EXACT_INTEGER: u64 = (1 << 53) - 1;
 
@@ -96,19 +115,43 @@ pub struct InspectionDocumentV1 {
 }
 
 /// One node of the document's navigation tree.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutlineNode {
     pub id: String,
     pub label: String,
-    /// The page this node opens; a grouping node opens none.
+    /// The listed page this node opens; a grouping node opens none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    /// A page the document does not list, opened as a deferred page. A node
+    /// names `pageId` or `deferredPage`, never both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deferred_page: Option<PageDescriptor>,
     /// How many members the node stands for, when the plugin counted them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<OutlineNode>,
+    /// Children listed lazily: a retained projection returning a
+    /// [`DocumentOutlineResultV1`], asked for only when the reader asks the
+    /// Outline for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<OperationRef>,
+}
+
+/// A page a document does not list: what the Workbench needs to open it as a
+/// route, name it before it is projected, and project it through `load`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageDescriptor {
+    /// The page's identifier; the projected page carries the same one.
+    pub id: String,
+    pub title: String,
+    /// Outermost first, ending with the page's own crumb.
+    pub breadcrumbs: Vec<String>,
+    /// The operation returning the page whole as a [`DocumentPageResultV1`]:
+    /// a retained projection, or a live read the reader starts by opening it.
+    pub load: OperationRef,
 }
 
 /// One page of typed blocks.
@@ -140,8 +183,22 @@ pub struct OperationRef {
     pub request: serde_json::Value,
 }
 
+/// Which Workbench Tool presents a block besides (or, for `preview` and
+/// `physical`, instead of) the page: the Evidence Tool's compact ledger, the
+/// Preview Tool's one rows window, or the Physical entries Tool. `none`
+/// keeps the block on its page only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BlockTool {
+    Evidence,
+    Preview,
+    Physical,
+    None,
+}
+
 /// One typed block of a page, tagged by `type` (a `custom` block's own
-/// `kind` names its registered renderer).
+/// `kind` names its registered renderer). Every block may name the Tool that
+/// presents it; see [`Block::tool`] for the defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Block {
@@ -151,10 +208,14 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         rows: Vec<KeyValueRow>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
-    /// A bounded table of typed values. `total` counts the whole population
-    /// when the retained rows are a prefix of it; `more` names a retained
-    /// projection that returns this page again with more of it.
+    /// A bounded table of typed values. The rows are one window of a
+    /// population: `offset` is the population position of the first row
+    /// (0 when absent) and `total` counts the whole population when the rows
+    /// do not cover it. `more` and `previous` name the operations that
+    /// return this page again with the next or the previous window.
     #[serde(rename_all = "camelCase")]
     Table {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,9 +223,15 @@ pub enum Block {
         columns: Vec<TableColumn>,
         rows: Vec<Vec<Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         total: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         more: Option<OperationRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous: Option<OperationRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
     /// A labelled hierarchy.
     #[serde(rename_all = "camelCase")]
@@ -172,6 +239,8 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
         root: TreeNode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
     /// Source text shown verbatim in a monospace face, never reformatted.
     #[serde(rename_all = "camelCase")]
@@ -180,13 +249,23 @@ pub enum Block {
         title: Option<String>,
         language: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
     /// Short labelled facts with a tone.
     #[serde(rename_all = "camelCase")]
-    Badges { items: Vec<Badge> },
+    Badges {
+        items: Vec<Badge>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
+    },
     /// Caveats the reader must see.
     #[serde(rename_all = "camelCase")]
-    Warnings { items: Vec<String> },
+    Warnings {
+        items: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
+    },
     /// An Arrow-framed tabular window loaded lazily, and only on an explicit
     /// reader action, through the plugin's live read `operation`.
     #[serde(rename_all = "camelCase")]
@@ -198,6 +277,8 @@ pub enum Block {
         /// before any row is read.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         columns_hint: Option<Vec<TableColumn>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
     /// An escape hatch rendered only by a renderer the plugin's frontend
     /// registered for `kind`; any other Workbench shows it as an explained
@@ -206,6 +287,8 @@ pub enum Block {
     Custom {
         kind: String,
         payload: serde_json::Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
     },
 }
 
@@ -287,10 +370,35 @@ pub enum Value {
     Revision {
         value: String,
     },
+    /// A way on from this value: another page, a page the document does not
+    /// list, or a rows window. Following one is a reader action; a link to a
+    /// page performs no source read unless its descriptor's `load` is a live
+    /// read, and a rows link reads only when activated.
+    Link {
+        label: String,
+        target: LinkTarget,
+    },
     /// No value, and why: the source did not report one, or it was not read.
     Absent {
         reason: String,
     },
+}
+
+/// Where a [`Value::Link`] leads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum LinkTarget {
+    /// A page the document lists.
+    Page { page_id: String },
+    /// A page the document does not list.
+    DeferredPage { page: PageDescriptor },
+    /// One window of a live read, read into the File Tab's Preview Tool.
+    Rows { operation: OperationRef },
 }
 
 /// The kind of a [`Value`], for a table column.
@@ -305,6 +413,7 @@ pub enum ValueKind {
     Boolean,
     Path,
     Revision,
+    Link,
 }
 
 impl Value {
@@ -360,6 +469,13 @@ impl Value {
         }
     }
 
+    pub fn link(label: impl Into<String>, target: LinkTarget) -> Self {
+        Self::Link {
+            label: label.into(),
+            target,
+        }
+    }
+
     pub fn absent(reason: impl Into<String>) -> Self {
         Self::Absent {
             reason: reason.into(),
@@ -377,6 +493,7 @@ impl Value {
             Self::Boolean { .. } => Some(ValueKind::Boolean),
             Self::Path { .. } => Some(ValueKind::Path),
             Self::Revision { .. } => Some(ValueKind::Revision),
+            Self::Link { .. } => Some(ValueKind::Link),
             Self::Absent { .. } => None,
         }
     }
@@ -389,6 +506,49 @@ impl OperationRef {
             function_id: function_id.into(),
             request: serde_json::Value::Object(serde_json::Map::new()),
         }
+    }
+
+    /// An operation with a request object.
+    pub fn with_request(function_id: impl Into<String>, request: serde_json::Value) -> Self {
+        Self {
+            function_id: function_id.into(),
+            request,
+        }
+    }
+}
+
+impl LinkTarget {
+    pub fn page(page_id: impl Into<String>) -> Self {
+        Self::Page {
+            page_id: page_id.into(),
+        }
+    }
+
+    pub fn deferred(page: PageDescriptor) -> Self {
+        Self::DeferredPage { page }
+    }
+
+    pub fn rows(operation: OperationRef) -> Self {
+        Self::Rows { operation }
+    }
+}
+
+impl Block {
+    /// The Tool that presents this block: its own `tool`, else `evidence` for
+    /// a `keyValues` block, `preview` for a `rows` block and `none` for the
+    /// rest.
+    pub fn tool(&self) -> BlockTool {
+        let (declared, default) = match self {
+            Self::KeyValues { tool, .. } => (tool, BlockTool::Evidence),
+            Self::Rows { tool, .. } => (tool, BlockTool::Preview),
+            Self::Table { tool, .. }
+            | Self::Tree { tool, .. }
+            | Self::Code { tool, .. }
+            | Self::Badges { tool, .. }
+            | Self::Warnings { tool, .. }
+            | Self::Custom { tool, .. } => (tool, BlockTool::None),
+        };
+        declared.unwrap_or(default)
     }
 }
 
@@ -415,7 +575,7 @@ pub struct OpenDocumentResultV1 {
     pub document: InspectionDocumentV1,
 }
 
-/// One deferred page, returned by the retained projection its `load` names
+/// One deferred page, returned by the operation its `load` names
 /// (`prisena-document-page-v1`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -423,6 +583,20 @@ pub struct DocumentPageResultV1 {
     /// [`DOCUMENT_PAGE_SCHEMA_V1`].
     pub schema_version: String,
     pub page: Page,
+}
+
+/// Lazily listed outline children, returned by the retained projection an
+/// outline node's `more` names (`prisena-document-outline-v1`). The nodes
+/// follow those already listed; `more` lists the ones after them. A listed
+/// node opens a deferred page or nothing: it cannot name a document page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentOutlineResultV1 {
+    /// [`DOCUMENT_OUTLINE_SCHEMA_V1`].
+    pub schema_version: String,
+    pub nodes: Vec<OutlineNode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<OperationRef>,
 }
 
 /// The request a `rows` block's live read receives: the block's own request
@@ -444,6 +618,19 @@ pub struct DocumentRowsColumn {
     #[serde(rename = "type")]
     pub data_type: String,
     pub type_family: DataTypeFamily,
+}
+
+/// One per-row fact about the retained rows of a `rows` window that is not
+/// data, such as which structural unit of the source holds each row: one
+/// value per retained row, absent where the plugin cannot prove it. The
+/// Workbench shows annotations beside the rows as metadata columns and never
+/// as data columns of the Arrow table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentRowsAnnotation {
+    pub id: String,
+    pub label: String,
+    pub values: Vec<Option<u64>>,
 }
 
 /// The JSON header of a `rows` window's tabular frame.
@@ -471,6 +658,11 @@ pub struct DocumentRowsHeaderV1 {
     /// Top-level string and binary cells were cut to this many characters.
     pub cell_character_limit: u64,
     pub truncated_cells: u64,
+    /// Per-row facts beside the rows, one value per retained row.
+    pub annotations: Vec<DocumentRowsAnnotation>,
+    /// Facts about the window that are not warnings, such as what its rows
+    /// are rows of.
+    pub notes: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -583,6 +775,15 @@ fn text(value: &str, maximum: usize, subject: &str) -> Checked {
     }
 }
 
+/// Non-empty bounded text, such as a warning or a note.
+fn statement(value: &str, subject: &str) -> Checked {
+    if value.is_empty() {
+        Err(DocumentError::new("documentInvalidText", subject))
+    } else {
+        text(value, MAX_TEXT_BYTES, subject)
+    }
+}
+
 fn identifier(value: &str, subject: &str) -> Checked {
     if valid_document_id(value) {
         Ok(())
@@ -603,6 +804,13 @@ fn encoded_len(value: &serde_json::Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
 
+fn breadcrumbs(crumbs: &[String]) -> Checked {
+    limit(crumbs.len(), MAX_BREADCRUMBS, "breadcrumbs")?;
+    crumbs
+        .iter()
+        .try_for_each(|crumb| label(crumb, "breadcrumb"))
+}
+
 impl OperationRef {
     pub fn validate(&self) -> Checked {
         if !valid_function_id(&self.function_id) {
@@ -618,6 +826,25 @@ impl OperationRef {
             ));
         }
         Ok(())
+    }
+}
+
+impl PageDescriptor {
+    pub fn validate(&self) -> Checked {
+        identifier(&self.id, "page descriptor id")?;
+        label(&self.title, "page descriptor title")?;
+        breadcrumbs(&self.breadcrumbs)?;
+        self.load.validate()
+    }
+}
+
+impl LinkTarget {
+    pub fn validate(&self) -> Checked {
+        match self {
+            Self::Page { page_id } => identifier(page_id, "link page"),
+            Self::DeferredPage { page } => page.validate(),
+            Self::Rows { operation } => operation.validate(),
+        }
     }
 }
 
@@ -639,7 +866,25 @@ impl Value {
                     Ok(())
                 }
             }
+            Self::Link {
+                label: link_label,
+                target,
+            } => {
+                label(link_label, subject)?;
+                target.validate()
+            }
             Self::Absent { reason } => label(reason, subject),
+        }
+    }
+
+    /// The listed page this value links to, for the document's own check.
+    fn linked_page(&self) -> Option<&str> {
+        match self {
+            Self::Link {
+                target: LinkTarget::Page { page_id },
+                ..
+            } => Some(page_id),
+            _ => None,
         }
     }
 }
@@ -676,10 +921,33 @@ fn tree(node: &TreeNode, depth: usize, nodes: &mut usize) -> Checked {
         .try_for_each(|child| tree(child, depth + 1, nodes))
 }
 
+fn tree_values<'a>(node: &'a TreeNode, values: &mut Vec<&'a Value>) {
+    if let Some(value) = &node.value {
+        values.push(value);
+    }
+    for child in &node.children {
+        tree_values(child, values);
+    }
+}
+
+/// Which Tools a block of this kind may name: a `rows` block is read into
+/// the Preview Tool or on its page; every other block stays on its page and
+/// may also be stated by the Evidence or the Physical entries Tool.
+fn tool_admitted(block: &Block) -> bool {
+    match (block, block.tool()) {
+        (Block::Rows { .. }, BlockTool::Preview | BlockTool::None) => true,
+        (Block::Rows { .. }, _) | (_, BlockTool::Preview) => false,
+        _ => true,
+    }
+}
+
 impl Block {
     pub fn validate(&self) -> Checked {
+        if !tool_admitted(self) {
+            return Err(DocumentError::new("documentInvalidTool", "block tool"));
+        }
         match self {
-            Self::KeyValues { title, rows } => {
+            Self::KeyValues { title, rows, .. } => {
                 optional_title(title)?;
                 limit(rows.len(), MAX_KEY_VALUE_ROWS, "key-value rows")?;
                 rows.iter().try_for_each(|row| {
@@ -691,8 +959,11 @@ impl Block {
                 title,
                 columns,
                 rows,
+                offset,
                 total,
                 more,
+                previous,
+                ..
             } => {
                 optional_title(title)?;
                 if columns.is_empty() {
@@ -714,15 +985,18 @@ impl Block {
                         }
                     }
                 }
+                let first = offset.unwrap_or(0);
+                exact_integer(first, "table offset")?;
                 if let Some(total) = total {
                     exact_integer(*total, "table total")?;
-                    if (*total as usize) < rows.len() {
+                    if first.saturating_add(rows.len() as u64) > *total {
                         return Err(DocumentError::new("documentTableShape", "table total"));
                     }
                 }
-                more.as_ref().map_or(Ok(()), OperationRef::validate)
+                more.as_ref().map_or(Ok(()), OperationRef::validate)?;
+                previous.as_ref().map_or(Ok(()), OperationRef::validate)
             }
-            Self::Tree { title, root } => {
+            Self::Tree { title, root, .. } => {
                 optional_title(title)?;
                 tree(root, 1, &mut 0)
             }
@@ -730,6 +1004,7 @@ impl Block {
                 title,
                 language,
                 text: code,
+                ..
             } => {
                 optional_title(title)?;
                 if !valid_language(language) {
@@ -737,26 +1012,23 @@ impl Block {
                 }
                 text(code, MAX_CODE_BYTES, "code text")
             }
-            Self::Badges { items } => {
+            Self::Badges { items, .. } => {
                 limit(items.len(), MAX_BADGES, "badges")?;
                 items
                     .iter()
                     .try_for_each(|badge| label(&badge.label, "badge"))
             }
-            Self::Warnings { items } => {
+            Self::Warnings { items, .. } => {
                 limit(items.len(), MAX_WARNINGS, "warnings")?;
-                items.iter().try_for_each(|warning| {
-                    if warning.is_empty() {
-                        Err(DocumentError::new("documentInvalidText", "warning"))
-                    } else {
-                        text(warning, MAX_TEXT_BYTES, "warning")
-                    }
-                })
+                items
+                    .iter()
+                    .try_for_each(|warning| statement(warning, "warning"))
             }
             Self::Rows {
                 title,
                 operation,
                 columns_hint,
+                ..
             } => {
                 optional_title(title)?;
                 operation.validate()?;
@@ -764,7 +1036,7 @@ impl Block {
                     table_columns(columns, MAX_COLUMNS_HINT, "rows columns hint")
                 })
             }
-            Self::Custom { kind, payload } => {
+            Self::Custom { kind, payload, .. } => {
                 if !valid_custom_kind(kind) {
                     return Err(DocumentError::new(
                         "documentInvalidIdentifier",
@@ -781,16 +1053,28 @@ impl Block {
             }
         }
     }
+
+    /// Every value this block holds: key-value values, table cells and tree
+    /// node values.
+    fn values(&self) -> Vec<&Value> {
+        match self {
+            Self::KeyValues { rows, .. } => rows.iter().map(|row| &row.value).collect(),
+            Self::Table { rows, .. } => rows.iter().flatten().collect(),
+            Self::Tree { root, .. } => {
+                let mut values = Vec::new();
+                tree_values(root, &mut values);
+                values
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl Page {
     pub fn validate(&self) -> Checked {
         identifier(&self.id, "page id")?;
         label(&self.title, "page title")?;
-        limit(self.breadcrumbs.len(), MAX_BREADCRUMBS, "breadcrumbs")?;
-        self.breadcrumbs
-            .iter()
-            .try_for_each(|crumb| label(crumb, "breadcrumb"))?;
+        breadcrumbs(&self.breadcrumbs)?;
         limit(self.blocks.len(), MAX_PAGE_BLOCKS, "page blocks")?;
         if let Some(load) = &self.load {
             load.validate()?;
@@ -798,15 +1082,37 @@ impl Page {
                 return Err(DocumentError::new("documentDeferredPage", &self.id));
             }
         }
-        self.blocks.iter().try_for_each(Block::validate)
+        self.blocks.iter().try_for_each(Block::validate)?;
+        let previews = self
+            .blocks
+            .iter()
+            .filter(|block| {
+                matches!(block, Block::Rows { .. }) && block.tool() == BlockTool::Preview
+            })
+            .count();
+        if previews > 1 {
+            return Err(DocumentError::new("documentInvalidTool", "preview rows"));
+        }
+        Ok(())
+    }
+
+    /// The listed pages this page's links name.
+    fn linked_pages(&self) -> impl Iterator<Item = &str> {
+        self.blocks
+            .iter()
+            .flat_map(Block::values)
+            .filter_map(Value::linked_page)
     }
 }
 
+/// One outline node and its listed descendants, within the shared node and
+/// depth bounds. `pages` holds the document's page ids, or `None` for a
+/// lazily listed result, whose nodes may not name a document page.
 fn outline(
     node: &OutlineNode,
     depth: usize,
     ids: &mut BTreeSet<String>,
-    pages: &BTreeSet<&str>,
+    pages: Option<&BTreeSet<&str>>,
 ) -> Checked {
     limit(ids.len() + 1, MAX_OUTLINE_NODES, "outline nodes")?;
     limit(depth, MAX_OUTLINE_DEPTH, "outline depth")?;
@@ -815,13 +1121,24 @@ fn outline(
     if !ids.insert(node.id.clone()) {
         return Err(DocumentError::new("documentDuplicateOutline", &node.id));
     }
-    if let Some(page_id) = &node.page_id
-        && !pages.contains(page_id.as_str())
-    {
-        return Err(DocumentError::new("documentUnknownPage", page_id));
+    match (&node.page_id, &node.deferred_page, pages) {
+        (Some(_), Some(_), _) => {
+            return Err(DocumentError::new("documentOutlineTarget", &node.id));
+        }
+        (Some(page_id), None, Some(pages)) if !pages.contains(page_id.as_str()) => {
+            return Err(DocumentError::new("documentUnknownPage", page_id));
+        }
+        (Some(_), None, None) => {
+            return Err(DocumentError::new("documentOutlineTarget", &node.id));
+        }
+        (None, Some(descriptor), _) => descriptor.validate()?,
+        _ => {}
     }
     if let Some(count) = node.count {
         exact_integer(count, "outline count")?;
+    }
+    if let Some(more) = &node.more {
+        more.validate()?;
     }
     node.children
         .iter()
@@ -859,10 +1176,15 @@ impl InspectionDocumentV1 {
                 return Err(DocumentError::new("documentDuplicatePage", &page.id));
             }
         }
+        for page in &self.pages {
+            if let Some(unknown) = page.linked_pages().find(|id| !page_ids.contains(id)) {
+                return Err(DocumentError::new("documentUnknownPage", unknown));
+            }
+        }
         let mut outline_ids = BTreeSet::new();
         self.outline
             .iter()
-            .try_for_each(|node| outline(node, 1, &mut outline_ids, &page_ids))
+            .try_for_each(|node| outline(node, 1, &mut outline_ids, Some(&page_ids)))
     }
 
     pub fn page(&self, page_id: &str) -> Option<&Page> {
@@ -922,6 +1244,8 @@ impl DocumentPageResultV1 {
     }
 
     /// A projected page is whole: it carries its blocks and defers nothing.
+    /// Its links to listed pages are checked against the document by the
+    /// Workbench, which alone holds it.
     pub fn validate(&self) -> Checked {
         if self.schema_version != DOCUMENT_PAGE_SCHEMA_V1 {
             return Err(DocumentError::new(
@@ -933,6 +1257,32 @@ impl DocumentPageResultV1 {
             return Err(DocumentError::new("documentDeferredPage", &self.page.id));
         }
         self.page.validate()
+    }
+}
+
+impl DocumentOutlineResultV1 {
+    pub fn new(nodes: Vec<OutlineNode>, more: Option<OperationRef>) -> Self {
+        Self {
+            schema_version: DOCUMENT_OUTLINE_SCHEMA_V1.into(),
+            nodes,
+            more,
+        }
+    }
+
+    /// Within the outline node and depth bounds on its own, with unique ids,
+    /// and naming no document page.
+    pub fn validate(&self) -> Checked {
+        if self.schema_version != DOCUMENT_OUTLINE_SCHEMA_V1 {
+            return Err(DocumentError::new(
+                "documentSchemaVersion",
+                &self.schema_version,
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        self.nodes
+            .iter()
+            .try_for_each(|node| outline(node, 1, &mut ids, None))?;
+        self.more.as_ref().map_or(Ok(()), OperationRef::validate)
     }
 }
 
@@ -961,8 +1311,42 @@ impl DocumentRowsHeaderV1 {
         }
         limit(self.columns.len(), MAX_ROWS_COLUMNS, "rows columns")?;
         limit(self.warnings.len(), MAX_WARNINGS, "rows warnings")?;
+        limit(self.notes.len(), MAX_ROWS_NOTES, "rows notes")?;
+        limit(
+            self.annotations.len(),
+            MAX_ROWS_ANNOTATIONS,
+            "rows annotations",
+        )?;
         for column in &self.columns {
             label(&column.name, "rows column")?;
+        }
+        self.notes
+            .iter()
+            .try_for_each(|note| statement(note, "rows note"))?;
+        self.warnings
+            .iter()
+            .try_for_each(|warning| statement(warning, "rows warning"))?;
+        let mut ids = BTreeSet::new();
+        for annotation in &self.annotations {
+            identifier(&annotation.id, "rows annotation id")?;
+            label(&annotation.label, "rows annotation label")?;
+            if !ids.insert(annotation.id.as_str()) {
+                return Err(DocumentError::new(
+                    "documentDuplicateColumn",
+                    "rows annotations",
+                ));
+            }
+            if annotation.values.len() as u64 != self.retained_rows {
+                return Err(DocumentError::new(
+                    "documentLimitExceeded",
+                    "rows annotation values",
+                ));
+            }
+            annotation
+                .values
+                .iter()
+                .flatten()
+                .try_for_each(|value| exact_integer(*value, "rows annotation value"))?;
         }
         if self.limit == 0
             || self.limit > MAX_ROWS_WINDOW
@@ -983,15 +1367,23 @@ impl DocumentRowsHeaderV1 {
 mod tests {
     use super::*;
 
+    fn facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
+        Block::KeyValues {
+            title: Some(title.into()),
+            rows,
+            tool: None,
+        }
+    }
+
     fn overview_page() -> Page {
         Page {
             id: "overview".into(),
             title: "Overview".into(),
             breadcrumbs: Vec::new(),
             blocks: vec![
-                Block::KeyValues {
-                    title: Some("Source".into()),
-                    rows: vec![
+                facts(
+                    "Source",
+                    vec![
                         KeyValueRow {
                             label: "Path".into(),
                             value: Value::path("/tmp/a.csv"),
@@ -1001,12 +1393,13 @@ mod tests {
                             value: Value::bytes(47),
                         },
                     ],
-                },
+                ),
                 Block::Badges {
                     items: vec![Badge {
                         label: "csv-standard-v1".into(),
                         tone: BadgeTone::Info,
                     }],
+                    tool: None,
                 },
             ],
             load: None,
@@ -1023,27 +1416,75 @@ mod tests {
         }
     }
 
+    fn node(id: &str, page_id: Option<&str>) -> OutlineNode {
+        OutlineNode {
+            id: id.into(),
+            label: id.into(),
+            page_id: page_id.map(Into::into),
+            ..OutlineNode::default()
+        }
+    }
+
     fn document() -> InspectionDocumentV1 {
         InspectionDocumentV1::new(
             "a.csv",
             vec![
                 OutlineNode {
-                    id: "overview".into(),
                     label: "Overview".into(),
-                    page_id: Some("overview".into()),
-                    count: None,
-                    children: Vec::new(),
+                    ..node("overview", Some("overview"))
                 },
                 OutlineNode {
-                    id: "schema".into(),
                     label: "Schema".into(),
-                    page_id: Some("schema".into()),
                     count: Some(3),
-                    children: Vec::new(),
+                    ..node("schema", Some("schema"))
                 },
             ],
             vec![overview_page(), deferred_page()],
         )
+    }
+
+    fn descriptor(id: &str) -> PageDescriptor {
+        PageDescriptor {
+            id: id.into(),
+            title: "Row Group 3".into(),
+            breadcrumbs: vec!["Row Groups".into(), "Row Group 3".into()],
+            load: OperationRef::with_request(
+                "parquet.column-chunks",
+                serde_json::json!({ "rowGroup": 3 }),
+            ),
+        }
+    }
+
+    fn table(rows: usize) -> Block {
+        table_with(rows, None, None, None)
+    }
+
+    fn table_with(
+        rows: usize,
+        offset: Option<u64>,
+        total: Option<u64>,
+        tool: Option<BlockTool>,
+    ) -> Block {
+        let paging = |offset: u64| {
+            Some(OperationRef::with_request(
+                "parquet.row-groups",
+                serde_json::json!({ "offset": offset, "limit": 100 }),
+            ))
+        };
+        Block::Table {
+            title: None,
+            columns: vec![TableColumn {
+                id: "n".into(),
+                label: "n".into(),
+                kind: ValueKind::Number,
+            }],
+            rows: vec![vec![Value::count(1)]; rows],
+            offset,
+            total,
+            more: offset.and_then(|offset| paging(offset + rows as u64)),
+            previous: offset.and_then(|offset| paging(offset.saturating_sub(100))),
+            tool,
+        }
     }
 
     #[test]
@@ -1060,6 +1501,8 @@ mod tests {
         );
         assert_eq!(wire["pages"][1]["load"]["functionId"], "csv.schema");
         assert!(wire["pages"][0].get("load").is_none());
+        assert!(wire["pages"][0]["blocks"][0].get("tool").is_none());
+        assert!(wire["outline"][0].get("more").is_none());
         let decoded: InspectionDocumentV1 = serde_json::from_value(wire).unwrap();
         assert_eq!(decoded, document);
     }
@@ -1074,6 +1517,9 @@ mod tests {
         assert!(serde_json::from_value::<InspectionDocumentV1>(wire).is_err());
         let mut wire = serde_json::to_value(document()).unwrap();
         wire["unexpected"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<InspectionDocumentV1>(wire).is_err());
+        let mut wire = serde_json::to_value(document()).unwrap();
+        wire["pages"][0]["blocks"][0]["tool"] = serde_json::json!("sidebar");
         assert!(serde_json::from_value::<InspectionDocumentV1>(wire).is_err());
     }
 
@@ -1092,24 +1538,13 @@ mod tests {
         let mut blocks = document();
         blocks.pages[0].blocks = vec![
             Block::Warnings {
-                items: vec!["w".into()]
+                items: vec!["w".into()],
+                tool: None,
             };
             MAX_PAGE_BLOCKS + 1
         ];
         assert_eq!(blocks.validate().unwrap_err().code, "documentLimitExceeded");
 
-        let column = TableColumn {
-            id: "n".into(),
-            label: "n".into(),
-            kind: ValueKind::Number,
-        };
-        let table = |rows: usize| Block::Table {
-            title: None,
-            columns: vec![column.clone()],
-            rows: vec![vec![Value::count(1)]; rows],
-            total: None,
-            more: None,
-        };
         table(MAX_TABLE_ROWS).validate().unwrap();
         assert_eq!(
             table(MAX_TABLE_ROWS + 1).validate().unwrap_err().code,
@@ -1118,13 +1553,7 @@ mod tests {
 
         let mut outline = document();
         outline.outline = (0..=MAX_OUTLINE_NODES)
-            .map(|index| OutlineNode {
-                id: format!("n{index}"),
-                label: "n".into(),
-                page_id: None,
-                count: None,
-                children: Vec::new(),
-            })
+            .map(|index| node(&format!("n{index}"), None))
             .collect();
         assert_eq!(
             outline.validate().unwrap_err().code,
@@ -1135,6 +1564,7 @@ mod tests {
             title: None,
             language: "json".into(),
             text: "x".repeat(bytes),
+            tool: None,
         };
         code(MAX_CODE_BYTES).validate().unwrap();
         assert_eq!(
@@ -1161,7 +1591,8 @@ mod tests {
         assert_eq!(
             Block::Tree {
                 title: None,
-                root: deep
+                root: deep,
+                tool: None,
             }
             .validate()
             .unwrap_err()
@@ -1191,6 +1622,7 @@ mod tests {
         let mut deferred = document();
         deferred.pages[1].blocks = vec![Block::Warnings {
             items: vec!["w".into()],
+            tool: None,
         }];
         assert_eq!(
             deferred.validate().unwrap_err().code,
@@ -1218,8 +1650,11 @@ mod tests {
                 kind: ValueKind::Number,
             }],
             rows: vec![vec![Value::text("one")], vec![Value::absent("empty")]],
+            offset: None,
             total: Some(2),
             more: None,
+            previous: None,
+            tool: None,
         };
         assert_eq!(
             mismatched.validate().unwrap_err().code,
@@ -1244,6 +1679,213 @@ mod tests {
         assert!(request.validate().is_err());
         request.request = serde_json::json!({ "pad": "x".repeat(MAX_REQUEST_BYTES) });
         assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn links_lead_to_listed_pages_deferred_pages_or_rows() {
+        let link = Value::link(
+            "Row Group 3",
+            LinkTarget::deferred(descriptor("row-group:3")),
+        );
+        link.validate("cell").unwrap();
+        let wire = serde_json::to_value(&link).unwrap();
+        assert_eq!(wire["kind"], "link");
+        assert_eq!(wire["target"]["kind"], "deferredPage");
+        assert_eq!(wire["target"]["page"]["id"], "row-group:3");
+        assert_eq!(wire["target"]["page"]["load"]["request"]["rowGroup"], 3);
+        assert_eq!(serde_json::from_value::<Value>(wire).unwrap(), link);
+        assert_eq!(link.kind(), Some(ValueKind::Link));
+
+        let rows = Value::link(
+            "Preview rows",
+            LinkTarget::rows(OperationRef::with_request(
+                "parquet.preview",
+                serde_json::json!({ "scope": { "kind": "file" } }),
+            )),
+        );
+        rows.validate("cell").unwrap();
+        assert_eq!(
+            serde_json::to_value(&rows).unwrap()["target"]["kind"],
+            "rows"
+        );
+
+        // A descriptor is bounded like a page, and names a valid load.
+        let mut long = descriptor("row-group:3");
+        long.breadcrumbs = vec!["crumb".into(); MAX_BREADCRUMBS + 1];
+        assert_eq!(
+            LinkTarget::deferred(long).validate().unwrap_err().code,
+            "documentLimitExceeded"
+        );
+        let mut bad_id = descriptor("row group");
+        bad_id.id = "row group".into();
+        assert_eq!(
+            LinkTarget::deferred(bad_id).validate().unwrap_err().code,
+            "documentInvalidIdentifier"
+        );
+        let mut bad_load = descriptor("row-group:3");
+        bad_load.load.function_id = "Parquet.x".into();
+        assert!(LinkTarget::deferred(bad_load).validate().is_err());
+        assert!(
+            Value::link("", LinkTarget::page("overview"))
+                .validate("cell")
+                .is_err()
+        );
+
+        // A document's links to listed pages name pages it lists.
+        let mut document = document();
+        document.pages[0].blocks.push(facts(
+            "Next",
+            vec![KeyValueRow {
+                label: "Schema".into(),
+                value: Value::link("Open", LinkTarget::page("schema")),
+            }],
+        ));
+        document.validate().unwrap();
+        document.pages[0].blocks.push(facts(
+            "Broken",
+            vec![KeyValueRow {
+                label: "Nowhere".into(),
+                value: Value::link("Open", LinkTarget::page("missing")),
+            }],
+        ));
+        assert_eq!(document.validate().unwrap_err().code, "documentUnknownPage");
+    }
+
+    #[test]
+    fn outline_nodes_open_one_target_and_list_children_lazily() {
+        let mut document = document();
+        document.outline.push(OutlineNode {
+            id: "row-groups".into(),
+            label: "Row Groups".into(),
+            count: Some(320),
+            more: Some(OperationRef::with_request(
+                "parquet.row-groups",
+                serde_json::json!({ "offset": 0, "limit": 100, "outline": true }),
+            )),
+            ..OutlineNode::default()
+        });
+        document.outline.push(OutlineNode {
+            deferred_page: Some(descriptor("row-group:0")),
+            ..node("row-group-0", None)
+        });
+        document.validate().unwrap();
+        let wire = serde_json::to_value(&document).unwrap();
+        assert_eq!(
+            wire["outline"][2]["more"]["functionId"],
+            "parquet.row-groups"
+        );
+        assert_eq!(wire["outline"][3]["deferredPage"]["id"], "row-group:0");
+
+        let mut both = document.clone();
+        both.outline[3].page_id = Some("schema".into());
+        assert_eq!(both.validate().unwrap_err().code, "documentOutlineTarget");
+
+        let result = DocumentOutlineResultV1::new(
+            (0..100)
+                .map(|index| OutlineNode {
+                    deferred_page: Some(descriptor(&format!("row-group:{index}"))),
+                    count: Some(12),
+                    more: Some(OperationRef::with_request(
+                        "parquet.column-chunks",
+                        serde_json::json!({ "rowGroup": index, "outline": true }),
+                    )),
+                    ..node(&format!("row-group-{index}"), None)
+                })
+                .collect(),
+            Some(OperationRef::with_request(
+                "parquet.row-groups",
+                serde_json::json!({ "offset": 100, "limit": 100, "outline": true }),
+            )),
+        );
+        result.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&result).unwrap()["schemaVersion"],
+            DOCUMENT_OUTLINE_SCHEMA_V1
+        );
+
+        // A listed result names no document page, repeats no id and keeps
+        // within the node bound on its own.
+        let mut named = result.clone();
+        named.nodes[0].deferred_page = None;
+        named.nodes[0].page_id = Some("overview".into());
+        assert_eq!(named.validate().unwrap_err().code, "documentOutlineTarget");
+        let mut repeated = result.clone();
+        repeated.nodes[1].id = repeated.nodes[0].id.clone();
+        assert_eq!(
+            repeated.validate().unwrap_err().code,
+            "documentDuplicateOutline"
+        );
+        let many = DocumentOutlineResultV1::new(
+            (0..=MAX_OUTLINE_NODES)
+                .map(|index| node(&format!("n{index}"), None))
+                .collect(),
+            None,
+        );
+        assert_eq!(many.validate().unwrap_err().code, "documentLimitExceeded");
+        let mut version = result;
+        version.schema_version = "prisena-document-outline-v0".into();
+        assert_eq!(
+            version.validate().unwrap_err().code,
+            "documentSchemaVersion"
+        );
+    }
+
+    #[test]
+    fn block_tools_default_by_kind_and_admit_only_their_blocks() {
+        let rows = |tool| Block::Rows {
+            title: None,
+            operation: OperationRef::new("csv.preview"),
+            columns_hint: None,
+            tool,
+        };
+        assert_eq!(facts("f", Vec::new()).tool(), BlockTool::Evidence);
+        assert_eq!(rows(None).tool(), BlockTool::Preview);
+        assert_eq!(table(1).tool(), BlockTool::None);
+        rows(Some(BlockTool::None)).validate().unwrap();
+        for tool in [BlockTool::Evidence, BlockTool::Physical] {
+            assert_eq!(
+                rows(Some(tool)).validate().unwrap_err().code,
+                "documentInvalidTool"
+            );
+        }
+        let physical = table_with(2, None, None, Some(BlockTool::Physical));
+        physical.validate().unwrap();
+        assert_eq!(serde_json::to_value(&physical).unwrap()["tool"], "physical");
+        let preview_table = table_with(1, None, None, Some(BlockTool::Preview));
+        assert_eq!(
+            preview_table.validate().unwrap_err().code,
+            "documentInvalidTool"
+        );
+
+        // One page presents at most one rows block in the Preview Tool.
+        let mut page = overview_page();
+        page.blocks.push(rows(None));
+        page.validate().unwrap();
+        page.blocks.push(rows(Some(BlockTool::None)));
+        page.validate().unwrap();
+        page.blocks.push(rows(None));
+        assert_eq!(page.validate().unwrap_err().code, "documentInvalidTool");
+    }
+
+    #[test]
+    fn a_table_window_places_its_rows_in_the_population() {
+        let window = |offset, total| table_with(100, offset, total, None);
+        window(Some(100), Some(320)).validate().unwrap();
+        window(Some(220), Some(320)).validate().unwrap();
+        assert_eq!(
+            window(Some(221), Some(320)).validate().unwrap_err().code,
+            "documentTableShape"
+        );
+        assert_eq!(
+            window(Some(MAX_EXACT_INTEGER + 1), None)
+                .validate()
+                .unwrap_err()
+                .code,
+            "documentInvalidValue"
+        );
+        let wire = serde_json::to_value(window(Some(100), Some(320))).unwrap();
+        assert_eq!(wire["offset"], 100);
+        assert_eq!(wire["previous"]["request"]["offset"], 0);
     }
 
     #[test]
@@ -1303,9 +1945,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_rows_header_agrees_with_its_window() {
-        let header = DocumentRowsHeaderV1 {
+    fn rows_header() -> DocumentRowsHeaderV1 {
+        DocumentRowsHeaderV1 {
             schema_version: DOCUMENT_ROWS_SCHEMA_V1.into(),
             offset: 0,
             limit: 50,
@@ -1321,12 +1962,28 @@ mod tests {
             byte_limited: false,
             cell_character_limit: 4_096,
             truncated_cells: 0,
+            annotations: vec![DocumentRowsAnnotation {
+                id: "rowGroup".into(),
+                label: "Row Group".into(),
+                values: vec![Some(0), None],
+            }],
+            notes: vec!["Logical rows of the file.".into()],
             warnings: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_rows_header_agrees_with_its_window() {
+        let header = rows_header();
         header.validate().unwrap();
         let wire = serde_json::to_value(&header).unwrap();
         assert_eq!(wire["columns"][0]["type"], "Int64");
         assert_eq!(wire["columns"][0]["typeFamily"], "number");
+        assert_eq!(
+            wire["annotations"][0]["values"],
+            serde_json::json!([0, null])
+        );
+        assert_eq!(wire["notes"][0], "Logical rows of the file.");
         assert!(
             DocumentRowsHeaderV1 {
                 retained_rows: 3,
@@ -1346,13 +2003,56 @@ mod tests {
     }
 
     #[test]
+    fn row_annotations_and_notes_are_bounded_and_one_value_per_row() {
+        let mut short = rows_header();
+        short.annotations[0].values.pop();
+        assert_eq!(short.validate().unwrap_err().code, "documentLimitExceeded");
+        let mut many = rows_header();
+        many.annotations = (0..=MAX_ROWS_ANNOTATIONS)
+            .map(|index| DocumentRowsAnnotation {
+                id: format!("a{index}"),
+                label: "a".into(),
+                values: vec![None, None],
+            })
+            .collect();
+        assert_eq!(many.validate().unwrap_err().code, "documentLimitExceeded");
+        let mut repeated = rows_header();
+        repeated.annotations.push(repeated.annotations[0].clone());
+        assert_eq!(
+            repeated.validate().unwrap_err().code,
+            "documentDuplicateColumn"
+        );
+        let mut inexact = rows_header();
+        inexact.annotations[0].values[0] = Some(MAX_EXACT_INTEGER + 1);
+        assert_eq!(inexact.validate().unwrap_err().code, "documentInvalidValue");
+        let mut notes = rows_header();
+        notes.notes = vec!["n".into(); MAX_ROWS_NOTES + 1];
+        assert_eq!(notes.validate().unwrap_err().code, "documentLimitExceeded");
+        let mut blank = rows_header();
+        blank.notes = vec![String::new()];
+        assert_eq!(blank.validate().unwrap_err().code, "documentInvalidText");
+    }
+
+    #[test]
     fn the_schemas_are_generated_from_the_same_types() {
         let schema = schemars::schema_for!(OpenDocumentResultV1);
         let wire = serde_json::to_value(&schema).unwrap();
         let text = wire.to_string();
-        for name in ["InspectionDocumentV1", "Block", "Value", "OperationRef"] {
+        for name in [
+            "InspectionDocumentV1",
+            "Block",
+            "Value",
+            "OperationRef",
+            "LinkTarget",
+            "PageDescriptor",
+            "BlockTool",
+        ] {
             assert!(text.contains(name), "{name} is described");
         }
         assert!(text.contains("keyValues") && text.contains("columnsHint"));
+        let outline = serde_json::to_value(schemars::schema_for!(DocumentOutlineResultV1))
+            .unwrap()
+            .to_string();
+        assert!(outline.contains("deferredPage") && outline.contains("more"));
     }
 }

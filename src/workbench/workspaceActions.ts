@@ -1,13 +1,14 @@
 import type {
+  DocumentOperationRef,
+  DocumentOutlineListing,
+  DocumentPage,
+  DocumentPageDescriptor,
+  DocumentRowsWindow,
   GenerationSnapshot,
   InspectionRoute,
   InspectorErrorCategory,
   PaneId,
-  InspectionDataPreview,
-  InspectionPreviewScope,
   QueryRun,
-  QuickLookAccount,
-  QuickLookRequest,
   OpeningTarget,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -15,8 +16,6 @@ import type {
   WorkspaceSplitDirection,
 } from "../types";
 import type { InspectionSessionSeed, SessionOpenPlacement } from "./workspaceState";
-import type { ParquetEvidenceAction } from "../formats/frontend/parquetEvidenceContract";
-import type { DocumentEvidenceAction } from "../formats/frontend/documentEvidenceContract";
 
 export interface LiveWorkerEpoch {
   readonly entryReference: string;
@@ -162,49 +161,6 @@ export type InspectorWorkspaceAction =
   /** A newer reading of a running job; ignored by a Tab whose job has ended. */
   | { type: "generation/tab-synced"; snapshot: GenerationSnapshot }
   | { type: "session/set-query-draft"; sessionId: string; sql: string }
-  /**
-   * One Quick Look Account, keyed by `quickLookKey(request)` (ADR-0087). The
-   * key travels on the action rather than being rebuilt in the reducer so the
-   * map is written under exactly the key the page looks it up by; a reducer
-   * that minted its own would be a second grammar for the same address.
-   */
-  | {
-      type: "quick-look/started";
-      sessionId: string;
-      targetRevision: string;
-      key: string;
-      requestId: string;
-      request: QuickLookRequest;
-    }
-  | {
-      type: "quick-look/loaded";
-      sessionId: string;
-      targetRevision: string;
-      key: string;
-      requestId: string;
-      account: QuickLookAccount;
-    }
-  | {
-      type: "quick-look/failed";
-      sessionId: string;
-      targetRevision: string;
-      key: string;
-      requestId: string;
-      error: string;
-    }
-  /** Tab state: the reader asked one subject's picture for the rows it capped. */
-  | { type: "quick-look/expand"; tabId: string; key: string }
-  /** Tab state: the one node the picture, the Outline and the page all ring. */
-  | { type: "quick-look/hover"; tabId: string; key: string | null }
-  /**
-   * Tab state: which rows of one target's picture the reader is looking for.
-   *
-   * The key is the route's own unfiltered folded key, so one Tab can hold a
-   * filter per subject it has visited; the text is what the input holds, and an
-   * empty one removes the entry rather than storing a filter that narrows
-   * nothing.
-   */
-  | { type: "quick-look/row-filter"; tabId: string; key: string; text: string }
   | {
       type: "session/set-scroll";
       sessionId: string;
@@ -212,43 +168,7 @@ export type InspectorWorkspaceAction =
       top: number;
       left: number;
     }
-  | ParquetEvidenceAction
-  /** Inspection Document pages (Session) and `rows` windows (File Tab). */
-  | DocumentEvidenceAction
-  | {
-      type: "preview/started";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      scope: InspectionPreviewScope;
-      scopeKey: string;
-      offset: number;
-      limit: number;
-    }
-  | {
-      type: "preview/loaded";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      scope: InspectionPreviewScope;
-      scopeKey: string;
-      offset: number;
-      limit: number;
-      data: InspectionDataPreview;
-    }
-  | {
-      type: "preview/failed";
-      sessionId: string;
-      tabId: string;
-      requestId: string;
-      scope: InspectionPreviewScope;
-      scopeKey: string;
-      offset: number;
-      limit: number;
-      error: string;
-    }
-  | { type: "preview/dismissed"; sessionId: string; tabId: string }
-  | { type: "page-detail/dismissed"; sessionId: string; tabId: string }
+  | DocumentAction
   | {
       type: "run/started";
       sessionId: string;
@@ -293,3 +213,57 @@ export type InspectorWorkspaceAction =
       direction: WorkspaceSplitDirection;
     }
   | { type: "layout/set-split-ratio"; splitId: string; ratio: number };
+
+/**
+ * The Inspection Document's reads (ADR-0155 decision 5). Pages, descriptors
+ * and outline listings are Session evidence; `rows` windows and the Preview
+ * Tool's window are File-Tab evidence. Every completion names the request it
+ * answers; the reducer ignores one that no longer matches.
+ */
+export type DocumentAction =
+  | { type: "document/page-started"; sessionId: string; pageId: string; requestId: string }
+  | { type: "document/page-loaded"; sessionId: string; pageId: string; requestId: string; page: DocumentPage }
+  | { type: "document/page-failed"; sessionId: string; pageId: string; requestId: string; error: string }
+  /** A link or an Outline node opened a page the document does not list. */
+  | { type: "document/descriptor-recorded"; sessionId: string; descriptor: DocumentPageDescriptor }
+  | { type: "document/outline-started"; sessionId: string; nodeId: string; requestId: string }
+  | {
+      type: "document/outline-loaded";
+      sessionId: string;
+      nodeId: string;
+      requestId: string;
+      listing: DocumentOutlineListing;
+    }
+  | { type: "document/outline-failed"; sessionId: string; nodeId: string; requestId: string; error: string }
+  | {
+      type: "document/rows-started";
+      sessionId: string;
+      tabId: string;
+      key: string;
+      requestId: string;
+      offset: number;
+      limit: number;
+    }
+  | {
+      type: "document/rows-loaded";
+      sessionId: string;
+      tabId: string;
+      key: string;
+      requestId: string;
+      data: DocumentRowsWindow;
+    }
+  | { type: "document/rows-failed"; sessionId: string; tabId: string; key: string; requestId: string; error: string }
+  | {
+      type: "document/preview-started";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      pageId: string;
+      title: string;
+      operation: DocumentOperationRef;
+      offset: number;
+      limit: number;
+    }
+  | { type: "document/preview-loaded"; sessionId: string; tabId: string; requestId: string; data: DocumentRowsWindow }
+  | { type: "document/preview-failed"; sessionId: string; tabId: string; requestId: string; error: string }
+  | { type: "document/preview-dismissed"; sessionId: string; tabId: string };

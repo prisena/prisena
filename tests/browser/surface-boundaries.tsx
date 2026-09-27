@@ -1,27 +1,35 @@
 // Run through Vite at /tests/browser/surface-boundaries.html. This entry is not
 // imported by the application or emitted by its production build. SSR cannot
 // test React ErrorBoundary behavior, so these assertions use real createRoot.
+// Its Session and Run are the recorded Worker document and Query the Browser
+// Mock replays, loaded exactly as the mock-seeded application loads them.
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { loadBrowserMockSeed } from "../../src/api";
 import { I18nProvider } from "../../src/i18n";
 import {
   createFixedFormatCapabilityStore,
   createReducedFormatFrontendsForTest,
   FormatFrontendProvider,
 } from "../../src/formats/frontend";
-import { mockOverview } from "../../src/mockData";
-import type { InspectionSessionBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../../src/types";
+import type {
+  DocumentSessionView,
+  InspectionSessionBinding,
+  InspectorWorkspaceActions,
+  QueryRun,
+  SessionActions,
+  WorkspacePaneBinding,
+} from "../../src/types";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer } from "../../src/workbench/workspaceReducer";
 import { projectSessionState } from "../../src/workbench/workspaceSelectors";
-import { parquetRoute } from "../../src/formats/frontend/parquetFileRoute";
+import { documentFileRoute, overviewFileRoute } from "../../src/workbench/inspectionRoute";
 import { SessionRoute } from "../../src/components/workbench/SessionRoute";
 import { WorkbenchDockHost } from "../../src/components/workbench/WorkbenchDockHost";
 import { sessionPresentationResetKey } from "../../src/components/workbench/WorkbenchSurfaceBoundary";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../../src/components/workbench/WorkbenchProjectionContext";
 import { createWorkbenchLayout, projectWorkbenchLayout, transitionWorkbenchLayout } from "../../src/workbenchLayout";
 import "../../src/styles.css";
-import { mockQueryRun } from "../tabularFixtures";
 
 const report = document.querySelector<HTMLPreElement>("#report")!;
 const fixture = document.querySelector<HTMLDivElement>("#fixture")!;
@@ -37,22 +45,28 @@ const root = createRoot(fixture, {
   onCaughtError: (error) => { caught.push(error); },
   onUncaughtError: (error) => { uncaught.push(error); },
 });
+const seed = await loadBrowserMockSeed();
+if (seed === null || seed.run === undefined) throw new Error("The Browser Mock records no document and Query to replay");
+const recordedRun: QueryRun = seed.run;
+// Producer-less, so the reduced test directory below decides Callability.
+const { worker: _producer, ...producerless } = seed.overview;
+const overview: typeof seed.overview = producerless;
 const capabilities = createReducedFormatFrontendsForTest({ declared: ["parquet.recognize", "parquet.open", "parquet.schema"] });
 const store = createFixedFormatCapabilityStore(capabilities);
 const sourceAction = (name: string) => () => { sourceActions.push(name); };
-const actions = new Proxy({ targetKind: "parquetFile" }, {
-  get(target, name) { return name === "targetKind" ? target.targetKind : sourceAction(String(name)); },
-}) as InspectionSessionBinding["actions"];
+const actions = new Proxy({}, {
+  get(_target, name) { return sourceAction(String(name)); },
+}) as SessionActions;
 const workspaceActions = new Proxy({}, {
   get(_target, name) { return sourceAction(String(name)); },
 }) as InspectorWorkspaceActions;
 
+const landingRoute = overviewFileRoute(overview.targetKind);
 let state = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
   type: "session/opened", placement: "current",
-  session: { overview: mockOverview, openedAt: mockOverview.modifiedAt,
-    route: { root: "file", file: parquetRoute({ page: "schema" }) } },
+  session: { overview, openedAt: overview.modifiedAt, route: { root: "file", file: landingRoute } },
 });
-const projected = projectSessionState(state, mockOverview.sessionId)!;
+const projected = projectSessionState(state, overview.sessionId)!;
 let session: InspectionSessionBinding = { ...projected, actions };
 let failFile = true;
 let failRun = false;
@@ -61,18 +75,27 @@ let fileAttempts = 0;
 let toolAttempts = 0;
 let manualVisualMode = false;
 let testPanelHeight: number | null = null;
-const data = { ...session.data };
-Object.defineProperty(data, "overview", { get() {
+// Only the File page reads the Session's projected pages; the injected
+// failure throws from inside the real Document renderer's read of them.
+// Not enumerable, so React's development prop diffing (which walks enumerable
+// props outside any boundary) never trips the injected failure itself.
+const documentState: DocumentSessionView = { ...session.document };
+Object.defineProperty(documentState, "pages", { enumerable: false, get() {
   fileAttempts += 1;
   if (failFile) throw new Error(privateMarker);
-  return projected.data.overview;
+  return projected.document.pages;
 } });
-Object.defineProperty(data, "query", { get() {
-  if (failRun) throw new Error(privateMarker);
-  return mockQueryRun;
-} });
-session = { ...session, data };
+session = { ...session, document: documentState };
 const fileSession = session;
+/** One immutable Run whose row total, which its Run page states, throws while `failRun` holds. */
+function injectedRun(runId: string): QueryRun {
+  const run = { ...recordedRun, runId };
+  Object.defineProperty(run, "totalRows", { enumerable: false, get() {
+    if (failRun) throw new Error(privateMarker);
+    return recordedRun.totalRows;
+  } });
+  return run;
+}
 
 function PeerPane() {
   const [count, setCount] = useState(0);
@@ -153,7 +176,7 @@ const failure = (surface: string) => fixture.querySelector(`[data-surface-failur
 
 try {
   render();
-  check(failure("file") !== null, "actual Parquet File render failure is confined to its page");
+  check(failure("file") !== null, "actual File document render failure is confined to its page");
   check(fixture.querySelector('[data-tool="evidence"]'), "File failure keeps a Tool mounted");
   check(!fixture.textContent?.includes(privateMarker), "fallback never exposes the exception payload");
   click("[data-peer]");
@@ -161,9 +184,9 @@ try {
   check(fixture.textContent?.includes("Other pane: 1") && fixture.textContent.includes("Tabs usable: 1"),
     "other pane state and Tab controls remain interactive");
   const attempts = fileAttempts;
-  session = { ...session, ui: { ...session.ui, quickLookHover: "new-hover" } };
+  session = { ...session, ui: { ...session.ui, queryDraft: "SELECT 2" } };
   render();
-  check(fileAttempts === attempts, "hover and parent updates do not retry a failed File renderer");
+  check(fileAttempts === attempts, "parent updates do not retry a failed File renderer");
   click('[data-surface-failure="file"] button');
   check(failure("file") && fileAttempts > attempts, "a persistent error stays local after explicit display retry");
   failFile = false;
@@ -196,7 +219,7 @@ try {
   render();
   check(!failure("file"), "replacing the Session clears the old presentation failure");
   failFile = true;
-  session = { ...session, route: { root: "file", file: parquetRoute({ page: "schema-field", fieldId: "0" }) } };
+  session = { ...session, route: { root: "file", file: documentFileRoute(overview.targetKind, "row-groups", overview.document.pages[0]!.id) } };
   render();
   check(failure("file"), "a changed File route receives its own render attempt");
   failFile = false;
@@ -207,12 +230,12 @@ try {
   failRun = true;
   const runRoute = { root: "run", page: "results" } as const;
   session = { ...fileSession, route: runRoute,
-    runSnapshot: { ...mockQueryRun, runId: "run-a" },
+    runSnapshot: injectedRun("run-a"),
     tab: { ...fileSession.tab, kind: "run", route: runRoute, runId: "run-a", producer: null } };
   render();
   check(failure("run"), "actual Run page failure is confined to its page");
   failRun = false;
-  session = { ...session, runSnapshot: { ...mockQueryRun, runId: "run-b" },
+  session = { ...session, runSnapshot: injectedRun("run-b"),
     tab: { ...session.tab, kind: "run", route: runRoute, runId: "run-b", producer: null } };
   render();
   check(!failure("run"), "a replacement immutable Run clears the old failure even with the same Tab and route");
@@ -287,7 +310,7 @@ function showFailure(surface: "file" | "run" | "tool") {
   failTool = surface === "tool";
   const route = { root: "run", page: "results" } as const;
   session = surface === "run"
-    ? { ...fileSession, route, runSnapshot: { ...mockQueryRun, runId: `visual-run-${manualSequence}` },
+    ? { ...fileSession, route, runSnapshot: injectedRun(`visual-run-${manualSequence}`),
       tab: { ...fileSession.tab, kind: "run", route,
         tabId: `visual-run-${manualSequence}`, runId: `visual-run-${manualSequence}`, producer: null } }
     : { ...fileSession, tab: { ...fileSession.tab, tabId: `visual-file-${manualSequence}` } };

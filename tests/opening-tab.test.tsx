@@ -8,10 +8,9 @@ import {
 } from "../src/formats/frontend";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
-import { ParquetPreviewLoadingStatus } from "../src/components/parquet/ParquetPreviewLoadingStatus";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
 import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
 import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";
@@ -77,7 +76,7 @@ function binding(state: InspectorWorkspaceState): OpeningTabBinding {
   return tab;
 }
 
-test("a selected Parquet Open mounts its own loading content while the host keeps Cancel", () => {
+test("a selected producer's Open keeps the one Opening page, its readings and Cancel", () => {
   const state = progress(start(createInspectorWorkspaceState()));
   const tab = binding(state);
   const withProducer: OpeningTabBinding = { ...tab, attempt: {
@@ -89,16 +88,19 @@ test("a selected Parquet Open mounts its own loading content while the host keep
       <OpenPluginProgress tab={withProducer} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
     </FormatFrontendProvider>
   </I18nProvider>);
-  expect(html).toContain("parquet-open-loading");
-  expect(html).toContain("Reading this source’s structure");
+  // No plugin draws its own Opening page: the readings are the Workbench's.
+  expect(html).toContain("opening-page");
+  expect(html).toContain("24 / 60");
   expect(html).toContain("Cancel Open");
   expect(html).not.toContain('role="progressbar"');
-  const preview = renderToStaticMarkup(<I18nProvider>
-    <ParquetPreviewLoadingStatus scope={{ kind: "rowGroup", rowGroup: 2 }} />
-  </I18nProvider>);
-  expect(preview).toContain('data-preview-scope="rowGroup"');
-  expect(preview).toContain('role="status"');
-  expect(preview).not.toContain('role="progressbar"');
+  // A producer whose compiled frontend disagrees with the Open fails loudly.
+  const mismatched: OpeningTabBinding = { ...withProducer, attempt: { ...withProducer.attempt!,
+    snapshot: { ...withProducer.attempt!.snapshot!, plugin: { pluginId: "csv", workerGroupId: "prisena.plugin.parquet.v1" } } } };
+  expect(() => renderToStaticMarkup(<I18nProvider>
+    <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
+      <OpenPluginProgress tab={mismatched} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+    </FormatFrontendProvider>
+  </I18nProvider>)).toThrow("does not match its compiled frontend");
 });
 
 /**
@@ -247,7 +249,8 @@ describe("source Open readings", () => {
     expect(html).toContain("8.00 KiB");
     expect(html).toContain("Includes reads still in flight");
     expect(html).toContain("24 / 60");
-    expect(html).toContain("Row groups");
+    // The units are the producer's own count, named without a format's word.
+    expect(html).toContain("Processed");
     expect(html).not.toContain("Average download");
     expect(html).not.toContain("9,000,000");
   });
@@ -291,12 +294,10 @@ describe("source Open readings", () => {
     const running = snapshot.progress;
     if (!running) throw new Error("this fixture carries a live reading");
     let state = progress(start(createInspectorWorkspaceState()));
-    // A local standalone Parquet capture's metadata phase counts Row Groups,
-    // and the band names them, so which reading it was is held with it.
     expect(binding(state).heldPhaseUnits)
-      .toEqual({ completedUnits: 24, totalUnits: 60, rowGroups: true });
+      .toEqual({ completedUnits: 24, totalUnits: 60 });
     const captured = binding(state).heldPhaseUnits;
-    expect(markup(binding(state))).toContain("Row groups");
+    expect(markup(binding(state))).toContain("24 / 60");
 
     for (const phase of ["finalValidation", "admission", "publishing"] as const) {
       state = progress(state, {

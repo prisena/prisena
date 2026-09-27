@@ -1,6 +1,6 @@
 import { createPluginRetentionRecorder } from "./pluginRetention";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import type { InspectorData, QueryRun } from "../types";
+import type { DocumentOverview, QueryRun } from "../types";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
@@ -15,11 +15,11 @@ export type WorkspaceDispatch = (action: InspectorWorkspaceAction) => boolean;
  * Keeps the reducer as the only admission authority while making an accepted
  * transition visible synchronously to later callbacks in the same React batch.
  */
-export function useWorkspaceReducer(initialData: InspectorData, initialRun?: QueryRun) {
+export function useWorkspaceReducer(initialOverview: DocumentOverview | null = null, initialRun?: QueryRun) {
   const [workspace, reactDispatch] = useReducer(
     inspectorWorkspaceReducer,
-    { initialData, initialRun },
-    (seed) => createInspectorWorkspaceState(seed.initialData, seed.initialRun),
+    { initialOverview, initialRun },
+    (seed) => createInspectorWorkspaceState(seed.initialOverview, seed.initialRun),
   );
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;

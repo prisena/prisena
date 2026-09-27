@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
-import type { InspectorActions, QueryRun } from "../src/types";
+import type { QueryRun, SessionActions } from "../src/types";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
   createInspectorWorkspaceState,
@@ -9,28 +9,9 @@ import {
 } from "../src/workbench/workspaceReducer";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 import { mockQueryRun } from "./tabularFixtures";
+import { noopSessionActions } from "./sessionFixtures";
 
-const inspectorActions: InspectorActions = {
-  targetKind: "parquetFile",
-  async pickFile() {},
-  selectSection() {},
-  async loadRowGroupPage() {},
-  async selectRowGroup() {},
-  async loadColumnChunkPage() {},
-  selectColumn() {},
-  async loadParquetPagePage() {},
-  selectParquetPage() {},
-  async loadParquetPageDetail() {},
-  dismissPageDetail() {},
-  async loadPreview() {},
-  dismissPreview() {},
-  updateQueryDraft() {},
-  async runQuery() {},
-  async loadQuickLook() {},
-  expandQuickLook() {},
-  setQuickLookHover() {},
-  setQuickLookRowFilter() {},
-};
+const inspectorActions: SessionActions = noopSessionActions();
 
 describe("Workspace Pane binding projector", () => {
   test("projects a plugin's Run as the one shared Run in every binding slot", () => {
@@ -50,7 +31,6 @@ describe("Workspace Pane binding projector", () => {
       ?.activeSession;
     expect(active?.runSnapshot).toBe(run);
     expect(active?.latestRun).toBe(run);
-    expect(active?.data.query).toBe(run);
     expect(active?.runPages).toEqual(["summary", "plans", "arrow"]);
   });
 

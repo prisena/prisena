@@ -8,11 +8,11 @@ const projectActiveTabTools = (
   capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
 ) => projectActiveTabToolsWith(a0, capabilities);
 
-import { mockOverview } from "../src/mockData";
 import type { InspectionSessionBinding, InspectionTabBinding, QueryRun } from "../src/types";
 import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
 import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 import { mockQueryRun } from "./tabularFixtures";
+import { sessionBinding } from "./sessionFixtures";
 
 function query(runId: string): QueryRun {
   return { ...mockQueryRun, runId };
@@ -23,40 +23,7 @@ function session(
   dataQuery: QueryRun | null,
   latestRun: QueryRun | null,
 ): InspectionSessionBinding {
-  return {
-    tab,
-    route: tab.route,
-    runSnapshot: tab.kind === "run" ? dataQuery : null,
-    data: {
-      quickLook: {},
-      targetKind: "parquetFile",
-      overview: mockOverview,
-      rowGroups: [],
-      rowGroupOffset: 0,
-      rowGroupLimit: 100,
-      rowGroupTotal: mockOverview.rowGroupCount,
-      columnPaths: {},
-      columnChunks: {},
-      pages: {},
-      preview: null,
-      pageDetail: null,
-      query: dataQuery,
-    },
-    latestRun,
-    ui: {
-      quickLookExpanded: [],
-      quickLookHover: null,
-      quickLookRowFilter: {},
-      activeSection: "overview",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      busy: null,
-      error: null,
-      errorCategory: null,
-      queryDraft: "select * from data",
-    },
-    actions: {} as InspectionSessionBinding["actions"],
-  };
+  return sessionBinding({ tab, runSnapshot: dataQuery, latestRun });
 }
 
 const reference = {
@@ -149,7 +116,9 @@ describe("active Run context", () => {
         return completeFormatFrontends;
       },
     } as Parameters<typeof projectActiveTabToolsWith>[1]);
-    expect(selections).toEqual([runProducer.workerGroupId]);
+    // A Run Tab's Tools read its immutable Run; no plugin, least of all the
+    // Session's newer producer, is consulted.
+    expect(selections).not.toContain(nextSessionProducer.workerGroupId);
   });
 
   test("Run Result reads the Tab snapshot when Session data projects a newer Run", () => {

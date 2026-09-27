@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { QueryLoadingPage, queryElapsedMillis } from "../src/components/query/QueryLoadingPage";
 import { QueryLoadingStatus } from "../src/components/query/QueryLoadingStatus";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";

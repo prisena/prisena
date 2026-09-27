@@ -29,8 +29,11 @@ mod tabular_frame;
 #[allow(dead_code)]
 mod session_admission;
 
-// The Parquet plugin's Worker glue, source bindings and S3 transport, kept
-// beside its adapter module and compiled with it behind `plugin-parquet`.
+// The Parquet plugin's Inspection Document pages, Worker glue, source
+// bindings and S3 transport, kept beside its adapter module and compiled with
+// it behind `plugin-parquet`.
+#[cfg(feature = "plugin-parquet")]
+mod parquet_document;
 #[cfg(feature = "plugin-parquet")]
 mod parquet_plugin_support;
 #[cfg(feature = "plugin-parquet")]

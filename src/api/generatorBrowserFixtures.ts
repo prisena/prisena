@@ -1,7 +1,8 @@
-import type { FileOverview, GeneratedOutput, GenerationRequest, GenerationSnapshot, GenerationTable } from "../types";
+import type { DocumentOverview, GeneratedOutput, GenerationRequest, GenerationSnapshot, GenerationTable } from "../types";
 import { generationIsActive, generationTargetKind } from "../generator/generationModel";
-import { browserSessions, browserWorkspaceRoots, freshMockOverview } from "./browserFixtures";
-import { mockOverview, mockWorkspaceRoot } from "../mockData";
+import { browserWorkspaceRoots, freshMockOverview } from "./browserFixtures";
+import { browserMockDocumentOverview } from "./browserMockDocuments";
+import { mockWorkspaceRoot } from "../mockData";
 
 /** Presentation fixture only: no generator, filesystem, runtime, or native acceptance. */
 export function createBrowserGenerator({
@@ -82,14 +83,11 @@ export function createBrowserGenerator({
       if (generationIsActive(current.phase)) { canceledAt = now(); current = { ...current, phase: "canceling" }; }
       return structuredClone(current);
     },
-    open(jobId: string, outputId: string): FileOverview {
+    /** A generated target opens its format producer's recorded Open: the mock writes nothing. */
+    async open(jobId: string, outputId: string): Promise<DocumentOverview> {
       const output = current?.jobId === jobId && current.phase === "completed" ? current.outputs.find((item) => item.outputId === outputId) : null;
       if (!output) return fail("notFound", "The generated target is not available.");
-      const opened = freshMockOverview(mockOverview);
-      const overview = { ...opened, sourceName: output.displayPath.split("/").pop() ?? output.table, sourcePath: output.displayPath };
-      const session = browserSessions.get(overview.sessionId);
-      if (session) browserSessions.set(overview.sessionId, { ...session, overview });
-      return overview;
+      return freshMockOverview(await browserMockDocumentOverview(output.targetKind), null);
     },
     reveal(jobId: string): void {
       if (current?.jobId !== jobId || current.phase !== "completed") fail("notFound", "The generated directory is not available.");

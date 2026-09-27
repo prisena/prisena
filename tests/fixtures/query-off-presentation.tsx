@@ -6,11 +6,10 @@ import { BUILD_GENERATOR, BUILD_QUERY, BUILT_FORMAT_IDS } from "../../src/buildS
 import { I18nProvider, useI18n } from "../../src/i18n";
 import { en } from "../../src/i18n/en";
 import { WorkspaceWelcome } from "../../src/components/workbench/WorkspaceWelcome";
-import { DataInlinePreview } from "../../src/components/parquet/ParquetPageViews";
-import { ActivePreviewContextRail } from "../../src/components/workbench/ActiveDataContextRail";
+import { PreviewContextRail, PreviewPager } from "../../src/components/workbench/PreviewToolView";
 import { revisionGuardRows } from "../../src/components/revision/revisionRows";
 import { SETTINGS_CATALOG, SETTINGS_DOMAINS } from "../../src/components/settings/settingsCatalog";
-import type { InspectionPreviewState } from "../../src/types";
+import type { DocumentPreviewSlot } from "../../src/types";
 import { tableFromArrays } from "apache-arrow";
 
 const render = (child: ReactNode) => renderToStaticMarkup(<I18nProvider>{child}</I18nProvider>);
@@ -41,37 +40,34 @@ for (const id of [
 assert(settingIds.includes("workerJobs.openConcurrency"));
 assert.doesNotMatch(en["settings.appearance.codeThemeDescription"], /SQL editor/);
 
-// The last admitted window of a lower-bound Preview: its Pager explains the
-// stop without offering the omitted public Query as the way to continue.
-const preview: InspectionPreviewState = {
-  requestId: "query-off-preview",
-  scope: { kind: "file" },
-  scopeKey: "file", offset: 500, limit: 50,
-  navigationOffsets: [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500],
-  loading: false, error: null,
-  data: {
-    kind: "rows", evidenceOrigin: "native", semantics: "logicalRows",
-    offset: 500, limit: 50, total: 550, totalIsExact: false,
-    columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
-    table: tableFromArrays({ id: Int32Array.from({ length: 50 }, (_, index) => index) }),
-    capturedColumns: 1, totalColumns: 1, byteLimited: false,
-    cellCharacterLimit: 4_096, truncatedCells: 0, warnings: [],
-    positions: { kind: "none" },
+// A rows window of unknown length: its Pager steps on without offering the
+// omitted public Query as the way to continue.
+const operation = { functionId: "parquet.preview", request: { scope: { kind: "file" } } };
+const slot: DocumentPreviewSlot = {
+  pageId: "overview",
+  title: "Logical rows of the file",
+  operation,
+  rows: {
+    requestId: "query-off-preview", offset: 500, limit: 50, loading: false, error: null,
+    data: {
+      evidenceOrigin: "native", offset: 500, limit: 50, total: null,
+      columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
+      table: tableFromArrays({ id: Int32Array.from({ length: 50 }, (_, index) => index) }),
+      capturedColumns: 1, totalColumns: 1, byteLimited: false,
+      cellCharacterLimit: 4_096, truncatedCells: 0, annotations: [], notes: [], warnings: [],
+    },
   },
 };
-const inlinePreview = render(<DataInlinePreview state={preview} actions={{} as never}
-  onPageChange={noop} />);
-assert.match(inlinePreview, /Preview limit reached/);
-assert.doesNotMatch(inlinePreview, /Query for a full scan|Use Query to continue/);
-
-const contextRail = render(<ActivePreviewContextRail
+const contextRail = render(<PreviewContextRail
   context={{ kind: "filePreview", sessionId: "session", tabId: "tab",
     sourceName: "events.parquet", sourceRevision: "revision-1",
-    preview, showRowGroupColumn: false }}
-  onPageChange={noop} onDismiss={noop}
+    pageId: "overview", pageTitle: "Overview", blocks: [], slot }}
+  slot={slot}
+  pager={<PreviewPager slot={slot} onPageChange={noop} />}
+  onDismiss={noop}
 />);
-assert.match(contextRail, /Preview limit reached/);
-assert.doesNotMatch(contextRail, /Use Query to continue/);
+assert.match(contextRail, /more rows may follow/);
+assert.doesNotMatch(contextRail, /Use Query to continue|Query for a full scan/);
 
 function GuardRows() {
   const { t } = useI18n();

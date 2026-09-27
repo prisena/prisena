@@ -313,6 +313,24 @@ interfaces are still experimental.
   with exactly one hand-written shared edit; `docs/SIMPLIFICATION_PLAN.md`
   tracks the remaining P4–P8 phases (shared Query, generic presentation,
   generated types, transport, governance).
+- Stage P5b-2 of ADR-0155 (2026-09-27) moved Parquet onto the generic
+  Inspection Document path. The Parquet adapter now publishes an Overview,
+  Schema and Row Groups document with links to Row Group, Column Chunk, Page,
+  schema-field and Page detail pages, lazily listed outline nodes and Tool
+  placement; the document model gained link values, page descriptors, outline
+  continuations, table `previous` windows, a per-block `tool` and rows-window
+  annotations and notes. The Parquet frontend module is now only its Quick
+  Look block renderer and SQL defaults, registered through
+  `defineDocumentPlugin(declaration, frontend?, generator?)`: every Parquet
+  page, view, state slot, reducer action, route and type in shared Workbench
+  code (`src/components/parquet/`, the Preview scope trail, the private File
+  page and minimum-Open machinery, `completePlugin`) is gone, and the
+  Workbench keeps one typed Document state for every plugin. Navigation
+  projects only retained pages; rows windows and the Page detail read run only
+  on the reader's explicit action; a read the producer cannot serve is
+  explained, not offered. The Browser Mock replays the recorded Parquet
+  document, listings, Quick Look accounts, rows windows and Query Run, with
+  each Function's recorded class. Query and Generate are unchanged.
 
 ### Removed
 

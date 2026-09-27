@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { browserMockSeededOverview, isTauri, nativeWindowLabel } from "./api";
+import { isTauri, nativeWindowLabel, type BrowserMockSeed } from "./api";
 import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
-import { BUILD_QUERY } from "./buildSelection";
 import {
   preloadSqlEditor,
   releaseSqlEditorDocument,
@@ -13,39 +12,23 @@ import {
   useFormatCapabilities,
   useFormatCapabilityStore,
   type AdmittedCapabilityDirectory,
-  type FormatCapabilities,
   type FormatId,
 } from "./formats/frontend";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
-import { browserMockQueryRun, loadedBrowserMockPayloads } from "./api/browserMockPayloads";
-import { mockOverview } from "./mockData";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { errorMessage } from "./shared/errors";
 import type {
-  ColumnChunk,
   GenerationSnapshot,
   InspectionRoute,
-  InspectorActions,
-  InspectorData,
   InspectorWorkspaceActions,
-  ParquetFileRoute,
-  ParquetPage,
-  ParquetPreviewScope,
-  QuickLookRequest,
-  SectionKey,
-  TargetKind,
+  SessionActions,
   WorkbenchProps,
 } from "./types";
 import { editorTabPlacement, projectEditorWindowState } from "./workbench/editorWindowState";
-import {
-  structureWindowRows
-} from "./workbench/inspectionPaging";
-import { routeToParquetLevel } from "./workbench/inspectionRoute";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
-import { readSessionStructure } from "./workbench/pluginSessionSlot";
 import { useWorkspaceReducer } from "./workbench/useWorkspaceReducer";
 import { useWorkspaceSources } from "./workbench/useWorkspaceSources";
 import { createWorkspacePaneBindingsProjector } from "./workbench/workspaceBindings";
@@ -55,53 +38,23 @@ import {
   projectWorkspaceRootBinding,
   sessionTabRoute,
 } from "./workbench/workspaceSelectors";
-import type {
-  InspectionSessionState,
-  InspectorWorkspaceState,
-} from "./workbench/workspaceState";
+import type { InspectorWorkspaceState } from "./workbench/workspaceState";
 
 const browser = !isTauri();
-const browserMockSeed = browser ? browserMockSeededOverview : null;
-
-// Browser Mock seeds its one published Session (a Parquet file fixture) when a
-// selected plugin publishes that target with structural Open evidence. Its
-// producing plugin owns every structural window and loads it through its own
-// scoped I/O.
-const initialData: InspectorData = {
-  targetKind: mockOverview.targetKind,
-  overview: browserMockSeed,
-  quickLook: {},
-  rowGroups: [],
-  rowGroupOffset: 0,
-  rowGroupLimit: structureWindowRows(),
-  rowGroupTotal: 0,
-  columnPaths: {},
-  columnChunks: {},
-  pages: {},
-  preview: null,
-  pageDetail: null,
-  query: null,
-};
 
 /**
- * Browser Mock seeds its recorded Run as the Session's producer publishes it,
- * when bootstrap has already loaded the recorded Worker payloads.
+ * The Workspace owner. `seed` is the Browser Mock's one recorded Session and
+ * its recorded Run, loaded by bootstrap before the Workbench mounts; native
+ * Windows start empty.
  */
-function browserMockInitialRun() {
-  const payloads = loadedBrowserMockPayloads();
-  if (!BUILD_QUERY || !initialData.overview || !payloads) return undefined;
-  return browserMockQueryRun(payloads, initialData.overview, {
-    runId: "mock-run-seeded",
-    sql: payloads.query.header.sql,
-    durationMs: 1_842,
-  });
-}
-
-export function App() {
+export function App({ seed = null }: { seed?: BrowserMockSeed | null } = {}) {
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
-  const [initialRun] = useState(browserMockInitialRun);
-  const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(initialData, initialRun);
+  const [initial] = useState(() => seed);
+  const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(
+    initial?.overview ?? null,
+    initial?.run,
+  );
   // The Workspace owner alone applies epoch loss (ADR-0145): each valid
   // directory snapshot marks every Session whose exact Worker epoch ended.
   // Editor Windows receive the resulting Tab state through the owner
@@ -159,23 +112,13 @@ export function App() {
     }
     retainedSqlSessionIdsRef.current = currentSessionIds;
   }, [workspace.sessions]);
-  const {
-    loadRowGroupPage,
-    loadColumnChunkPage,
-    loadParquetPagePage,
-    loadParquetPageDetail,
-    loadPreview,
-    ensureRouteData,
-    loadQuickLook,
-    initializeSession,
-    loadDocumentPage,
-    loadDocumentRows,
-  } = useInspectionSessionIO({
+  const io = useInspectionSessionIO({
     workspaceRef,
     dispatch,
     formatFunctions: formatCapabilities,
     lifetimes,
   });
+  const initializeSession = io.initializeSession;
   const {
     loadWorkspaceEntries,
     pickWorkspaceRoot,
@@ -227,59 +170,8 @@ export function App() {
   }, [editorWindows, openFile, pickWorkspaceRoot]);
 
   const navigate = useCallback((tabId: string, route: InspectionRoute) => {
-    const snapshot = workspaceRef.current;
-    const tab = getTabState(snapshot, tabId);
-    if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
-    const sessionId = tab.sessionId;
-    if (!getSessionState(snapshot, sessionId)) return;
-    dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
-    void ensureRouteData(sessionId, route);
-  }, [ensureRouteData]);
-
-  const navigateToLevel = useCallback((
-    tabId: string,
-    page: ParquetFileRoute,
-  ) => {
-    const tab = getTabState(workspaceRef.current, tabId);
-    const session = tab && (tab.kind === "file" || tab.kind === "run")
-      ? getSessionState(workspaceRef.current, tab.sessionId) : undefined;
-    if (!session) return;
-    navigate(tabId, routeToParquetLevel(session.overview.targetKind, page));
-  }, [navigate, workspaceRef]);
-
-  const selectRowGroup = useCallback(async (tabId: string, ordinal: number) => {
-    navigateToLevel(tabId, { page: "row-group", rowGroup: ordinal });
-  }, [navigateToLevel]);
-
-  const selectColumn = useCallback((tabId: string, column: ColumnChunk) => {
-    navigateToLevel(tabId, {
-      page: "column-chunk",
-      rowGroup: column.rowGroup,
-      column: column.ordinal,
-    });
-  }, [navigateToLevel]);
-
-  const selectParquetPage = useCallback((
-    tabId: string,
-    page: ParquetPage,
-  ) => {
-    navigateToLevel(tabId, {
-      page: "page",
-      rowGroup: page.rowGroup,
-      column: page.column,
-      parquetPage: page.ordinal,
-    });
-  }, [navigateToLevel]);
-
-  const selectSection = useCallback((tabId: string, section: SectionKey) => {
-    const tab = getTabState(workspaceRef.current, tabId);
-    if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
-    const sessionId = tab.sessionId;
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session) return;
-    const route = routeForSection(session, tab.route, section, formatCapabilities);
-    navigate(tabId, route);
-  }, [formatCapabilities, navigate]);
+    io.navigate(tabId, route);
+  }, [io]);
 
   const runQuery = useCallback(async (
     sessionId: string,
@@ -296,144 +188,51 @@ export function App() {
     );
   }, [formatCapabilities, dispatch, workspaceRef]);
 
+  // One Tab's actions over its Session's Inspection Document. Every plugin's
+  // Tab gets the same actions: the Workbench knows Sessions, Tabs, Runs,
+  // Documents and Arrow tables, and no format's own vocabulary.
   const makeSessionActions = useCallback((
     sessionId: string,
     tabId: string,
-    targetKind: TargetKind,
-  ): InspectorActions => {
-    const routeOf = () => sessionTabRoute(getTabState(workspaceRef.current, tabId));
-    const shared = {
-    selectSection(section: SectionKey) {
-      selectSection(tabId, section);
-    },
-    loadRowGroupPage(offset: number) {
-      return loadRowGroupPage(sessionId, offset);
-    },
-    selectRowGroup(ordinal: number) {
-      return selectRowGroup(tabId, ordinal);
-    },
-    loadColumnChunkPage(
-      rowGroup: number,
-      offset: number,
-      owner: "route" | "outline" = "route",
-    ) {
-      return loadColumnChunkPage(
-        sessionId,
-        rowGroup,
-        offset,
-        owner,
-      );
-    },
-    selectColumn(column: ColumnChunk) {
-      selectColumn(tabId, column);
-    },
-    loadParquetPagePage(
-      rowGroup: number,
-      column: number,
-      offset: number,
-      owner: "route" | "outline" = "route",
-    ) {
-      const route = routeOf();
-      return route
-        ? loadParquetPagePage(
-            sessionId,
-            route,
-            rowGroup,
-            column,
-            offset,
-            owner,
-          )
-        : Promise.resolve();
-    },
-    selectParquetPage(page: ParquetPage) {
-      selectParquetPage(tabId, page);
-    },
-    loadParquetPageDetail(rowGroup: number, column: number, page: number) {
-      return loadParquetPageDetail(
-        sessionId,
-        tabId,
-        rowGroup,
-        column,
-        page,
-      );
-    },
-    loadPreview(scope: ParquetPreviewScope, offset: number) {
-      return loadPreview(sessionId, tabId, scope, offset);
-    },
-    dismissPreview() {
-      dispatch({ type: "preview/dismissed", sessionId, tabId });
-    },
-    dismissPageDetail() {
-      dispatch({ type: "page-detail/dismissed", sessionId, tabId });
-    },
-    updateQueryDraft(sql: string) {
+  ): SessionActions => ({
+    updateQueryDraft(sql) {
       dispatch({ type: "session/set-query-draft", sessionId, sql });
     },
-    runQuery(sql: string) {
+    runQuery(sql) {
       return runQuery(sessionId, tabId, sql);
     },
     cancelQuery() {
       return cancelSessionQuery(workspaceRef, dispatch, sessionId, tabId);
     },
-    // The picture's three intents (ADR-0087). The account is Session state and
-    // the two readings are the Tab's, which is why only the first is I/O.
-    loadQuickLook(request: QuickLookRequest) {
-      return loadQuickLook(sessionId, request);
+    loadDocumentPage(pageId, paging) {
+      return io.loadDocumentPage(sessionId, pageId, paging);
     },
-    expandQuickLook(key: string) {
-      dispatch({ type: "quick-look/expand", tabId, key });
+    openDocumentLink(fromPageId, target, label) {
+      io.openDocumentLink(sessionId, tabId, fromPageId, target, label);
     },
-    setQuickLookHover(key: string | null) {
-      dispatch({ type: "quick-look/hover", tabId, key });
+    loadDocumentRows(pageId, blockIndex, offset) {
+      return io.loadDocumentRows(sessionId, tabId, pageId, blockIndex, offset);
     },
-    setQuickLookRowFilter(key: string, text: string) {
-      dispatch({ type: "quick-look/row-filter", tabId, key, text });
+    readPreview(pageId, source, offset) {
+      return io.readPreview(sessionId, tabId, pageId, source, offset);
     },
-    // Inspection Document reads (ADR-0155 P5): a deferred page's Retry and
-    // one `rows` window, both scoped to this Session's producer.
-    loadDocumentPage(pageId: string, blockIndex?: number) {
-      return loadDocumentPage(sessionId, pageId, blockIndex);
+    dismissPreview() {
+      dispatch({ type: "document/preview-dismissed", sessionId, tabId });
     },
-    loadDocumentRows(pageId: string, blockIndex: number, offset: number) {
-      return loadDocumentRows(sessionId, tabId, pageId, blockIndex, offset);
+    loadOutlineChildren(nodeId) {
+      return io.loadOutlineChildren(sessionId, nodeId);
     },
-    };
-    const owner = getSessionState(workspaceRef.current, sessionId);
-    if (!owner) throw new Error("A File action cannot outlive its Session");
-    const scoped = owner.overview.worker
-      ? formatCapabilities.forProvider(owner.overview.worker) : formatCapabilities;
-    const formatModule = scoped
-      .frontendModule(targetKind);
-    const boundActions = formatModule.bindActions?.({
-      targetKind,
-      sharedActions: shared,
-      parquetLevelActions: shared,
-      openTarget: () => openFormat(formatModule.descriptor.formatId),
-    });
-    if (boundActions) return boundActions;
-    throw new Error(`Selected frontend module has no action binding for ${targetKind}`);
-  }, [
-    loadColumnChunkPage,
-    loadDocumentPage,
-    loadDocumentRows,
-    loadParquetPagePage,
-    loadParquetPageDetail,
-    loadPreview,
-    loadQuickLook,
-    loadRowGroupPage,
-    openFormat,
-    runQuery,
-    selectColumn,
-    selectParquetPage,
-    selectRowGroup,
-    selectSection,
-    workspaceRef,
-    formatCapabilities,
-  ]);
+    projectDocument(operation) {
+      return io.projectDocument(sessionId, operation);
+    },
+    readDocumentRows(operation, offset, limit) {
+      return io.readDocumentRows(sessionId, tabId, operation, offset, limit);
+    },
+  }), [dispatch, io, runQuery, workspaceRef]);
 
   const projectPaneBindings = useMemo(
-    () => createWorkspacePaneBindingsProjector(makeSessionActions, formatCapabilities),
-    [formatCapabilities, makeSessionActions],
+    () => createWorkspacePaneBindingsProjector(makeSessionActions),
+    [makeSessionActions],
   );
   const panes = useMemo(
     () => projectPaneBindings(projectEditorWindowState(workspace, null)),
@@ -629,21 +428,4 @@ function presentingOnEditorWindow(
       { presentingWindow: nativeLabel() ?? undefined },
     ),
   };
-}
-
-function routeForSection(
-  session: InspectionSessionState,
-  route: InspectionRoute,
-  section: SectionKey,
-  formatCapabilities: FormatCapabilities,
-): InspectionRoute {
-  if (section === "query") return { root: "query" };
-  const scoped = session.overview.worker
-    ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
-  const moduleRoute = scoped.frontendModule(session.overview.targetKind).projectSectionRoute?.({
-    overview: session.overview,
-    firstRowGroupOrdinal: readSessionStructure(session).metadata.rowGroups[0]?.ordinal ?? null,
-  }, route, section);
-  if (moduleRoute) return moduleRoute;
-  throw new Error(`Selected ${session.overview.targetKind} frontend has no Section navigation projection`);
 }

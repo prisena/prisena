@@ -1,6 +1,6 @@
 # Prisena Data Engineering Workbench
 
-Prisena is a desktop data engineering application for examining data-storage structure and query evidence. Parquet is the only product format; CSV is a development-only format, added through the generic plugin path as an Inspection Document plugin ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)). This glossary names concepts across the current product, including its multi-Window, multi-Session Workspace.
+Prisena is a desktop data engineering application for examining data-storage structure and query evidence. Parquet is the only product format; CSV is a development-only format. Both are presented through the one generic plugin path, as Inspection Documents ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)). This glossary names concepts across the current product, including its multi-Window, multi-Session Workspace.
 
 > **Scope note:** The default and only product is Parquet inspection, read-only
 > SQL, and Parquet test-data generation
@@ -219,11 +219,11 @@ The Pane-local work item for one source Open before an Inspection Session exists
 _Avoid_: Inspection Session, partial File Tab, Query Run, global loading overlay
 
 **File Tab**:
-The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable format-native File-or-Query Route and one replaceable, route-local Preview; navigating within that Target's native Structure changes this Route in place and never creates another Tab.
+The stable Pane-local work item for one revision-bound Inspection Session. It owns one mutable File-or-Query Route over the Session's Inspection Document pages, its bounded rows windows and one replaceable, page-local Preview; navigating within the document changes this Route in place and never creates another Tab.
 _Avoid_: structure Page Tab, route Tab, Inspection Session
 
 **Preview**:
-The single replaceable, bounded current-data inspection state owned by one File Tab for its current structural scope. It is distinct from Results and has no Run identity or result history. Its navigation addresses can remember previously visited windows without retaining their data.
+The single replaceable, bounded current-data window owned by one File Tab for the page it was read from: the rows of that page's preview block or of a rows link on it, read only on the reader's action and shown in the Preview Tool. Per-row annotations the plugin states (such as Row Group or Page row) are metadata beside the rows. It is distinct from Results and has no Run identity or result history.
 _Avoid_: Run result, Preview Tab, Results fallback, Query current data
 
 **Page Preview**:
@@ -231,20 +231,20 @@ The Page-scoped form of Preview: a bounded decoded logical-row window shown only
 _Avoid_: Page dump, encoded values, Page Detail, file offset
 
 **Page Detail**:
-A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page and rendered inline beneath that Page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions; it is neither Preview nor logical rows.
+A fixed-budget structural evidence snapshot bound to one exact revision-scoped physical Parquet Page, presented as its own deferred Page detail page after Introspect. It describes the Page header, retained on-disk payload sample, encoded stream layout, and bounded Page-local level/value positions, the latter in the Physical entries Tool; it is neither Preview nor logical rows.
 _Avoid_: Preview, raw file access, complete Page export, logical rows
 
 **Introspect**:
-The explicit action on one exact format-native physical subject that admits its matching bounded Detail, expands structural evidence inline on the current Route, and may reveal matching Physical entries beside Preview. Parquet Pages are the current Introspect subject kind; a future format's plugin declares its own or none. The action does not change the File-or-Query Route and is neither a destination nor a Preview mode.
-_Avoid_: Introspect Route, Detail Tab, eager physical load
+The explicit reader action on one exact format-native physical subject that opens its matching bounded Detail as a page: in Parquet, the link on a Page that opens its Page detail, whose projection is a live read performed only then. A plugin declares such a link or none; navigation alone never performs it, and it is not a Preview mode.
+_Avoid_: Detail Tab, eager physical load, Preview mode
 
 **Physical entries**:
-The contextual presentation identity for bounded format-native physical entries committed by the active subject's matching Detail. Its content is a discriminated native variant: Parquet presents decoded Page positions. It has a lifecycle separate from Preview and introduces no shared entry evidence model.
+The contextual Tool presenting the current page's `physical` blocks: bounded format-native physical entries an explicit read committed, such as Parquet's decoded Page positions. It has a lifecycle separate from Preview and introduces no shared entry evidence model beyond the document's blocks.
 _Avoid_: Preview mode, universal physical entry, logical rows
 
 **Stored payload**:
-The typed Editor child directly beneath one exact physical subject that renders its matching Detail's already-retained bounded on-disk prefix as read-only Hex + ASCII. A Parquet Page sample keeps its own provenance. Entering the child creates no additional native read and never accepts or claims a caller-supplied file offset, codec-decoded section, or complete-subject coverage.
-_Avoid_: child of Introspect, hex editor, complete payload dump, arbitrary file range, raw file access
+The already-retained bounded on-disk prefix of one exact physical subject, stated on its Detail page as a read-only hexdump labelled with its sampled and stored byte counts and codec. A Parquet Page sample keeps its own provenance and never accepts or claims a caller-supplied file offset, codec-decoded section, or complete-subject coverage.
+_Avoid_: hex editor, complete payload dump, arbitrary file range, raw file access
 
 **Decoder Safety Ceiling**:
 A non-adjustable upper limit enforced inside a format decoder on source-controlled decoded output or work before or during allocation. It is distinct from an adjustable Open or Live Read Budget, a Retained Account, and a process-RSS guarantee.
@@ -359,7 +359,7 @@ The requirement that distinct Inspection Target kinds support the same Workspace
 _Avoid_: Structural isomorphism, universal structure hierarchy, feature checkbox parity
 
 **Format Plugin**:
-A complete provider of a format's interpretation and matching presentation, with Open as its required capability and Metadata Preview, Data Preview, Query with Run presentation, and Generate as optional capabilities. Distinct Format Plugins may interpret the same Format Identity without sharing their private evidence or Session identities.
+A complete provider of a format's interpretation, published as an Inspection Document, with Open as its required capability and Metadata Preview, Data Preview, Query and Generate as optional capabilities. Its optional frontend module adds only Custom Block Renderers and SQL defaults. Distinct Format Plugins may interpret the same Format Identity without sharing their private evidence or Session identities.
 _Avoid_: Format Identity, Tauri plugin, Query-only provider, universal structure adapter
 
 **Format Identity**:
@@ -551,12 +551,24 @@ One Run Tab's current presentation path through Summary, Plans, optional Query S
 _Avoid_: Latest Run pointer, File Route, Run history
 
 **Structural Breadcrumb**:
-The clickable rendering of the active File Tab's File-or-Query Route or active Run Tab's Run Route ancestors. It expresses the current hierarchy, not the order in which destinations were visited.
+The rendering of the active File Tab's page trail, as the Inspection Document states it, or of the active Run Tab's Run Route ancestors; an entry naming a page the Session knows is a way back to it. It expresses the current hierarchy, not the order in which destinations were visited.
 _Avoid_: Browser history, canonical native ancestry
 
 **Tab Outline**:
 The single shared Tool View projection of the active Pane's active Tab hierarchy, expressed as a complete but bounded and lazily expanded address tree that is collapsed by default. Changing the active Route changes its current-location indication, not the disclosed revision-bound structure; it may also project the active Plans selection, but owns no Tab, Route, Revision, Run, Plan evidence, selected-node identity, or native lifetime.
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
+
+**Inspection Document**:
+The format-neutral presentation a Format Plugin publishes for one Inspection Session: an outline and pages of typed blocks (key-values, tables, trees, code, badges, warnings, rows windows and custom blocks), links, Deferred Pages and lazily listed outline nodes, each bounded and validated before it leaves the Worker. The Workbench draws every plugin's document with one renderer and keeps one typed Document state; no shared Workbench code names a plugin's page or evidence type.
+_Avoid_: Inspection Session, universal structure DTO, private File page
+
+**Deferred Page**:
+A page an Inspection Document does not list, named by a descriptor (id, title, breadcrumbs and the operation that projects it) carried by a link or an outline node. Opening it records the descriptor for the Session and projects it: without a source read when its operation is a retained projection, and only on the reader's explicit action (the link itself, or the page's Read) when it is a live read.
+_Avoid_: route cache, prefetched page
+
+**Custom Block Renderer**:
+A plugin frontend module's renderer for one of its own `custom` block kinds (`<formatId>.<name>`), for a view the other blocks cannot express. It receives the block's bounded payload and the Session's scoped projection, rows and link reads, keeps its own UI state, and adds no Workbench state or action; the Parquet Quick Look is the current one.
+_Avoid_: private File page, format-specific Workbench component
 
 **Quick Look Account**:
 One bounded zero-I/O projection of a Session's retained structure as two axes and their crossed cells, for one subject. It states its own coverage, carries a lineage ribbon only on a target's own page, and names a node by typed identity rather than by route; it owns no Tab, Route, source authority, or evidence the Session did not already retain.

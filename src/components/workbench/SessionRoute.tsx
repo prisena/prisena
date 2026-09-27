@@ -26,6 +26,7 @@ import {
   inspectionRouteKey,
   overviewFileRoute
 } from "../../workbench/inspectionRoute";
+import { DocumentFileView } from "../document/DocumentFileView";
 import { DeferredPlanPane } from "../plan/DeferredPlanPane";
 import { RevisionLinkScope } from "../primitives/AccountGridPage";
 import { QueryLoadingPage } from "../query/QueryLoadingPage";
@@ -97,14 +98,14 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
     ) return;
     if (route.root === "query") {
       if (!BUILD_QUERY) return;
-      const query = formatCapabilities.projectQuery(session.data.targetKind);
+      const query = formatCapabilities.projectQuery(session.tab.targetKind);
       if (!formatActionIsRequestable(query)) return;
     }
     workspaceActions.navigate(session.tab.tabId, route);
   }, [
     formatCapabilities,
     lost,
-    session.data.targetKind,
+    session.tab.targetKind,
     session.tab.kind,
     session.tab.tabId,
     workspaceActions,
@@ -135,7 +136,6 @@ function SessionRouteContent({ session }: { session: InspectionSessionBinding })
         <SessionRouteView
           session={session}
           formatCapabilities={formatCapabilities}
-          scrollMemory={scrollMemory}
           // A conflicting Open or lost producer blocks this Session's Query.
           // A Query in another Session does not occupy this plugin's UI lane.
           queryBlockedReason={lost
@@ -209,21 +209,17 @@ function routeHeightMode(route: InspectionRoute): RouteHeightMode {
 function SessionRouteView({
   session,
   formatCapabilities,
-  scrollMemory,
   queryBlockedReason = null,
   onNavigate,
 }: {
   session: InspectionSessionBinding;
   formatCapabilities: FormatCapabilities;
-  scrollMemory: WorkbenchScrollMemory;
   queryBlockedReason?: string | null;
   onNavigate(route: InspectionRoute): void;
 }) {
   const { t } = useI18n();
-  const { route, data, ui, actions, tab: sessionReference } = session;
-  const tableKey = `${sessionReference.sessionId}:${inspectionRouteKey(route)}:table`;
-  const tableScroll = scrollMemory.read(tableKey);
-  const rememberTableScroll = (value: number) => scrollMemory.write(tableKey, value);
+  const { route, ui, actions, tab: sessionReference } = session;
+  const targetKind = sessionReference.targetKind;
   // One page for every target kind, so the branch is a root rather than a
   // per-format render (ADR-0109).
   if (route.root === "revision") return <RevisionAccountPage session={session} />;
@@ -233,7 +229,7 @@ function SessionRouteView({
   const lost = session.tab.presentation.state === "lost";
   if (route.root === "query") {
     if (!BUILD_QUERY) return null;
-    const query = formatCapabilities.projectQuery(data.targetKind);
+    const query = formatCapabilities.projectQuery(targetKind);
     if (query.kind === "notProvided") {
       return <div className="empty-table format-function-unavailable" role="status"><p>{t("plugins.capabilityMissing")}</p></div>;
     }
@@ -249,7 +245,7 @@ function SessionRouteView({
         disabled={Boolean(queryBlockedReason) || (ui.busy !== null && ui.busy !== "query")}
         blockedReason={queryBlockedReason}
         sourceName={sessionReference.sourceName}
-        completionFields={queryCompletionFields(data, formatCapabilities)}
+        completionFields={queryCompletionFields(session, formatCapabilities)}
         error={ui.error}
         errorCategory={ui.errorCategory}
         onSqlChange={actions.updateQueryDraft}
@@ -282,18 +278,8 @@ function SessionRouteView({
     }
   }
 
-  const frontendModule = formatCapabilities.frontendModule(route.file.kind);
-  const modulePresentation = frontendModule.renderFile?.({
-    session,
-    route: route.file,
-    capabilities: formatCapabilities,
-    tableScroll,
-    rememberTableScroll,
-    onNavigate,
-  });
-  if (modulePresentation !== undefined) return modulePresentation;
-
-  throw new Error(`Selected ${data.targetKind} frontend has no File renderer`);
+  // Every plugin's File Routes are pages of its Inspection Document.
+  return <DocumentFileView session={session} route={route.file} />;
 }
 
 /**
@@ -309,13 +295,13 @@ function LostSessionBanner({ session }: { session: InspectionSessionBinding }) {
   const formatCapabilities = useFormatCapabilities();
   const presentation = session.tab.presentation;
   if (presentation.state !== "lost") return null;
-  const producer = session.producer ?? session.data.overview?.worker;
+  const producer = session.producer ?? session.document.overview.worker;
   // Reopen may start the same provider's new epoch; retained reads keep the old epoch fence.
   const reopenCapabilities = producer
     ? formatCapabilities.forProvider({ workerGroupId: producer.workerGroupId })
     : formatCapabilities;
   const open = reopenCapabilities
-    .projectRoute(overviewFileRoute(session.data.targetKind))
+    .projectRoute(overviewFileRoute(session.tab.targetKind))
     .required.callability;
   const reopenable = isRequestableCallability(open);
   const waits = reopenable && open.workerStatus !== "ready";
@@ -408,9 +394,8 @@ function FormatFunctionUnavailable({
 }
 
 
-/** The column paths a target's query surface exposes, for SQL completion. */
-function queryCompletionFields(data: InspectionSessionBinding["data"], capabilities: FormatCapabilities): string[] {
-  const moduleFields = capabilities.frontendModule(data.targetKind).queryCompletionFields?.(data);
-  if (moduleFields === undefined) throw new Error("The Session plugin has no SQL completion projection");
-  return [...moduleFields];
+/** The field names the SQL editor offers, from the producer's own Query defaults. */
+function queryCompletionFields(session: InspectionSessionBinding, capabilities: FormatCapabilities): string[] {
+  const query = capabilities.frontendModule(session.tab.targetKind).query;
+  return query ? [...query.queryCompletionFields(session.document)] : [];
 }

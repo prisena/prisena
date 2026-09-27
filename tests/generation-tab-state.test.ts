@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
-import type { InspectorActions } from "../src/types";
+import { mockOverview } from "./documentFixtures";
+import { noopSessionActions } from "./sessionFixtures";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer } from "../src/workbench/workspaceReducer";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 import { getActiveSessionState, getTabState, projectWorkspacePanes, sessionTabReferenceCount } from "../src/workbench/workspaceSelectors";
 import { generationJob } from "./generationFixtures";
 
-const inspectorActions = {} as InspectorActions;
+const inspectorActions = noopSessionActions();
 
 function withSession() {
   return inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
@@ -87,7 +87,8 @@ describe("generation Tabs (ADR-0092)", () => {
     state = inspectorWorkspaceReducer(state, { type: "generation/tab-opened", snapshot: generationJob("generating"), paneId: "pane-1" });
     const navigated = inspectorWorkspaceReducer(state, { type: "tab/navigate", sourceTabId: "generation-tab-1", route: { root: "query" } });
     expect(navigated).toBe(state);
-    const expanded = inspectorWorkspaceReducer(state, { type: "quick-look/expand", tabId: "generation-tab-1", key: "target" });
-    expect(expanded).toBe(state);
+    const preview = inspectorWorkspaceReducer(state, { type: "document/preview-dismissed",
+      sessionId: mockOverview.sessionId, tabId: "generation-tab-1" });
+    expect(preview).toBe(state);
   });
 });

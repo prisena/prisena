@@ -5,7 +5,6 @@ import {
   type HTMLAttributes,
   type UIEvent,
 } from "react";
-import type { SchemaField } from "../../types";
 import { LazyCodeMirrorEditor } from "./LazyCodeMirrorEditor";
 import { cx } from "../../shared/classNames";
 
@@ -289,19 +288,6 @@ export function SqlEditorLoadingShell({
       <pre className="sql-editor-loading__content" aria-hidden="true">{value}</pre>
     </div>
   );
-}
-
-export function sqlCompletionFields(schema: readonly SchemaField[]): string[] {
-  const fields: string[] = [];
-  const visit = (items: readonly SchemaField[], prefix: string) => {
-    for (const field of items) {
-      const path = prefix ? `${prefix}.${field.name}` : field.name;
-      if (field.children?.length) visit(field.children, path);
-      else fields.push(path);
-    }
-  };
-  visit(schema, "");
-  return fields;
 }
 
 export function SqlEditorFallback({

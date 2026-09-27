@@ -10,7 +10,7 @@ import {
 } from "../src/components/primitives/deferredPresentation";
 import { SurfaceBoundary } from "../src/components/workbench/WorkbenchSurfaceBoundary";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
-import { parquetPluginCapabilities } from "../src/formats/frontend/parquetCapabilities";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { validatePluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
 
 interface ViewModule {
@@ -113,10 +113,10 @@ describe("deferred heavy presentations", () => {
   });
 
   test("the selected Plan and Generate pages stay declared while their code is deferred", async () => {
-    validatePluginCapabilities(["open", "metadataPreview", "dataPreview", "query", "generate"],
-      parquetPluginCapabilities, "parquet");
-    expect(typeof parquetPluginCapabilities.generate?.render).toBe("function");
-    expect(parquetPluginCapabilities.generate?.render.name).toBe("DeferredGenerationTabPage");
+    const parquet = BUNDLED_PLUGINS[0]!;
+    validatePluginCapabilities(parquet.declaration.capabilities, parquet.contributions, "parquet");
+    expect(typeof parquet.contributions.generate?.render).toBe("function");
+    expect(parquet.contributions.generate?.render.name).toBe("DeferredGenerationTabPage");
     await expect(preloadDeferredPresentations()).resolves.toBeUndefined();
   });
 });

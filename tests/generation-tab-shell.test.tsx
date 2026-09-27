@@ -1,4 +1,6 @@
-import { defineTestPlugin } from "./completePluginTestAdapter";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
+import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
+import type { CompiledPlugin } from "../src/formats/frontend/pluginCapabilities";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -54,14 +56,18 @@ function generationTab(): GenerationTabBinding {
 describe("generation Tab in the Workbench shell", () => {
   test("keeps the accepted plugin's page after the default changes", () => {
     const full = BUNDLED_PLUGINS[0]!;
-    const make = (pluginId: string, label: string) => defineTestPlugin({
-      ...full.declaration,
-      pluginId,
-      providerId: `prisena.plugin.${pluginId}.v1`,
-    }, full.frontend, {
-      ...full.contributions,
-      generate: { ...full.contributions.generate!, render: () => <span>{label}</span> },
-    });
+    // Each synthetic plugin's Generate page names itself, so the test can see
+    // which producer's page the Tab kept.
+    const make = (pluginId: string, label: string): CompiledPlugin => {
+      const plugin = defineDocumentPlugin({
+        ...full.declaration,
+        pluginId,
+        providerId: `prisena.plugin.${pluginId}.v1`,
+      }, {}, parquetGeneratorContribution);
+      const generate = { ...plugin.contributions.generate!, render: () => <span>{label}</span> };
+      return { ...plugin, contributions: { generate },
+        frontend: { ...plugin.frontend, pluginContributions: { generate } } };
+    };
     const a = make("parquet-a", "A writer page");
     const b = make("parquet-b", "B writer page");
     const capabilities = createFormatCapabilities({

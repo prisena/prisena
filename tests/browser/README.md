@@ -13,8 +13,9 @@ bun run dev:browser --host 127.0.0.1
 ```
 
 Open `/tests/browser/surface-boundaries.html` on the printed local URL. The
-report must have `data-result="passed"` and 27 `PASS` lines. It covers actual
-Parquet File and Run render failures, Tool contribution callbacks, independent
+report must have `data-result="passed"` and 27 `PASS` lines. It replays the
+recorded Worker document and Query the Browser Mock uses, and covers actual
+File (Inspection Document) and Run render failures, Tool contribution callbacks, independent
 controls, stable/reset identities, explicit display retry and a short Tool
 body whose error card must scroll to expose Retry.
 

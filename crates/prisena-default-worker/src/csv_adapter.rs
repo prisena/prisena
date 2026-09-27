@@ -42,7 +42,7 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest,
 };
 use prisena_model::document::{
-    Badge, BadgeTone, Block, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
+    Badge, BadgeTone, Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
     MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, OutlineNode, Page, TableColumn, Value, ValueKind,
 };
 use prisena_model::{CsvOpenBudget, FileStamp, OpenBudgetPolicy, file_stamp, source_revision};
@@ -271,7 +271,7 @@ fn outline(id: &str, label: &str, count: Option<u64>) -> OutlineNode {
         label: label.into(),
         page_id: Some(id.into()),
         count,
-        children: Vec::new(),
+        ..OutlineNode::default()
     }
 }
 
@@ -314,6 +314,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                     tone: BadgeTone::Neutral,
                 },
             ],
+            tool: None,
         },
         Block::KeyValues {
             title: Some("Source".into()),
@@ -324,6 +325,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Revision", Value::revision(&facts.overview.source_revision)),
                 key("Modified", Value::timestamp(&facts.overview.modified_at)),
             ],
+            tool: None,
         },
         Block::KeyValues {
             title: Some("Read contract".into()),
@@ -340,6 +342,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Record ending", Value::text(facts.record_ending)),
                 key("Empty field", Value::text("missing value (NULL)")),
             ],
+            tool: None,
         },
         Block::KeyValues {
             title: Some("Shape".into()),
@@ -350,11 +353,13 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 key("Typed columns", Value::count(typed)),
                 key("Nullable columns", Value::count(nullable)),
             ],
+            tool: None,
         },
     ];
     if !facts.warnings.is_empty() {
         overview_blocks.push(Block::Warnings {
             items: facts.warnings.to_vec(),
+            tool: None,
         });
     }
     let (window, _) = session.window_schema();
@@ -393,10 +398,13 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 id: "sample".into(),
                 title: "Sample rows".into(),
                 breadcrumbs: vec!["Sample rows".into()],
+                // The page exists for its rows, so the window reads on the
+                // page itself rather than into the Preview Tool.
                 blocks: vec![Block::Rows {
                     title: Some("First rows".into()),
                     operation: operation_of(FORMAT, "csv.preview"),
                     columns_hint: Some(hint),
+                    tool: Some(BlockTool::None),
                 }],
                 load: None,
             },
@@ -443,9 +451,12 @@ fn schema_page(session: &CsvSession) -> Page {
                 column("empty", "Empty fields", ValueKind::Number),
                 column("sample", "Sample value", ValueKind::Text),
             ],
+            offset: None,
             total: (total > rows.len() as u64).then_some(total),
             rows,
             more: None,
+            previous: None,
+            tool: None,
         }],
         load: None,
     }
@@ -712,6 +723,8 @@ impl CsvAdapter {
                 limit: window.limit,
                 total: Some(session.rows),
                 total_columns: session.columns.len() as u64,
+                annotations: &[],
+                notes: &[],
                 warnings: &warnings,
             },
             job.result_policy.payload_bytes,

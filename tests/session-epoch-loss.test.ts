@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
-import type { FileOverview, WorkerPresentationBinding } from "../src/types";
+import type { DocumentOverview, WorkerPresentationBinding } from "../src/types";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
   type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
 import { getSessionState, getTabState, projectSessionState } from "../src/workbench/workspaceSelectors";
-import { readSessionQuickLook } from "../src/workbench/pluginSessionSlot";
 import { sessionIsLive, type InspectorWorkspaceState } from "../src/workbench/workspaceState";
 
 const BINDING: WorkerPresentationBinding = {
@@ -21,7 +20,7 @@ function reduce(state: InspectorWorkspaceState, ...actions: InspectorWorkspaceAc
   return actions.reduce(inspectorWorkspaceReducer, state);
 }
 
-function opened(overview: FileOverview, worker: WorkerPresentationBinding | null = BINDING): InspectorWorkspaceAction {
+function opened(overview: DocumentOverview, worker: WorkerPresentationBinding | null = BINDING): InspectorWorkspaceAction {
   return {
     type: "session/opened",
     placement: "current",
@@ -110,22 +109,20 @@ describe("Session epoch loss", () => {
       execution: { sql: "SELECT 2", startedAtMillis: 2 },
     });
     state = reduce(state, {
-      type: "quick-look/started",
+      type: "document/page-started",
       sessionId: "session-parquet",
-      targetRevision: parquet.sourceRevision,
-      key: "quick-look-key",
-      requestId: "ql-1",
-      request: { subject: { kind: "file" }, detail: "folded" } as never,
+      pageId: "schema",
+      requestId: "page-1",
     });
-    expect(readSessionQuickLook(getSessionState(state, "session-parquet")!)["quick-look-key"]?.loading).toBe(true);
+    expect(getSessionState(state, "session-parquet")!.document.pages.schema?.status).toBe("loading");
 
     const lost = reduce(state, directory([{ entryReference: BINDING.entryReference, epochReference: null, status: "failed" }]));
     expect(lost.runningSessionIds).toEqual([]);
     const fileTab = getTabState(lost, tabId);
     expect(fileTab?.kind === "file" && fileTab.queryProgress).toBeFalsy();
     const session = getSessionState(lost, "session-parquet")!;
-    expect(session.pendingMetadata).toBeNull();
-    expect(readSessionQuickLook(session)["quick-look-key"]).toBeUndefined();
+    // The in-flight projection is dropped with the epoch that owned it.
+    expect(session.document.pages.schema).toBeUndefined();
     expect(session.latestRun?.runId).toBe("run-1");
     expect(Object.values(lost.tabs).filter((tab) => tab.kind === "run")).toHaveLength(1);
 
@@ -137,15 +134,14 @@ describe("Session epoch loss", () => {
       query: mockParquetPluginRun("run-late"),
     });
     expect(lateRun).toBe(lost);
-    const lateQuickLook = reduce(lost, {
-      type: "quick-look/loaded",
+    const latePage = reduce(lost, {
+      type: "document/page-loaded",
       sessionId: "session-parquet",
-      targetRevision: parquet.sourceRevision,
-      key: "quick-look-key",
-      requestId: "ql-1",
-      account: {} as never,
+      pageId: "schema",
+      requestId: "page-1",
+      page: { id: "schema", title: "Schema", breadcrumbs: ["Schema"], blocks: [] },
     });
-    expect(lateQuickLook).toEqual(lost);
+    expect(latePage).toBe(lost);
     // A lost Session admits no new Run either.
     expect(reduce(lost, {
       type: "run/started",
@@ -197,7 +193,7 @@ describe("Session epoch loss", () => {
         overview: { ...parquet, sessionId: "session-parquet-2", worker: fresh },
         openedAt: "2026-09-19T00:01:00Z",
         queryDraft: "SELECT 1",
-        route: { root: "file", file: { kind: "parquetFile", page: { page: "schema" } } },
+        route: { root: "file", file: { kind: "parquetFile", page: { page: "document", pageId: "schema" } } },
       },
     });
     const publishedPane = published.panes[state.activePaneId]!;
@@ -211,7 +207,7 @@ describe("Session epoch loss", () => {
     const reopenedTab = getTabState(published, "session-parquet-2");
     expect(reopenedTab?.kind === "file" ? reopenedTab.route : null).toEqual({
       root: "file",
-      file: { kind: "parquetFile", page: { page: "schema" } },
+      file: { kind: "parquetFile", page: { page: "document", pageId: "schema" } },
     });
     // The new epoch keeps the reopened Session live while the old loss stands.
     const later = reduce(published, directory([{ entryReference: BINDING.entryReference, epochReference: "worker-entry-1:2", status: "ready" }], "9"));

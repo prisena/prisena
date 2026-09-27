@@ -1,6 +1,7 @@
 import { FormatFrontendProvider, createFixedFormatCapabilityStore, createFormatCapabilities } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineTestPlugin } from "./completePluginTestAdapter";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
+import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -26,8 +27,8 @@ describe("Generator Activity", () => {
   test("renders a disabled explanation while the default plugin selection is loading", () => {
     // Two compiled plugins present the target, so new work waits for the default.
     const full = BUNDLED_PLUGINS[0]!;
-    const second = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second",
-      providerId: "prisena.plugin.parquet-second.v1" }, full.frontend, full.contributions);
+    const second = defineDocumentPlugin({ ...full.declaration, pluginId: "parquet-second",
+      providerId: "prisena.plugin.parquet-second.v1" }, {}, parquetGeneratorContribution);
     const unresolved = createFormatCapabilities({
       phase: "syncing", admitted: null, fault: null, defaultPlugins: { parquet: null },
     }, [full.frontend, second.frontend]);

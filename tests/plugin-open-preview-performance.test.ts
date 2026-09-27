@@ -4,9 +4,12 @@ import { pluginPerformanceLog } from "../src/api/pluginPerformance";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
 import { tableFromArrays } from "apache-arrow";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
-import { filePreviewFrame, tabularFrame } from "./tabularFixtures";
+import { documentRowsFrame, tabularFrame } from "./tabularFixtures";
 
-test("real native Open and Parquet Preview paths export correlated, data-free stages", async () => {
+/** The file-scope rows read the recorded Parquet document names. */
+const FILE_ROWS = { functionId: "parquet.preview", request: { scope: { kind: "file" } } };
+
+test("real native Open and document rows paths export correlated, data-free stages", async () => {
   const snapshots: Array<{ records: Array<Record<string, unknown>> }> = [];
   const host = createFakeHost({
     command(command) {
@@ -20,7 +23,7 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
         return { privatePayload: parquetOpenResult() };
       }
       if (operationKey === "parquet.preview.v1") {
-        return { privatePayloadBytes: filePreviewFrame({ offset: 0, limit: 2, total: 2,
+        return { privatePayloadBytes: documentRowsFrame({ offset: 0, limit: 2, total: 2,
           table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }) }) };
       }
       throw new Error(`Unexpected operation ${operationKey}`);
@@ -42,9 +45,8 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
   try {
     const picked = await native.pickSource("open-perf-1", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
-    const preview = await native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
-      "preview-ui-42");
-    expect(preview.kind).toBe("rows");
+    const preview = await native.readDocumentRows(picked.file.sessionId, FILE_ROWS, 0, 2);
+    expect(preview.table.numRows).toBe(2);
     expect(snapshots).toHaveLength(2);
     // Open's result is JSON; a Preview is one binary tabular frame whose
     // header and Arrow rows are decoded together in the decode stage.
@@ -61,7 +63,7 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
       expect(new Set(records.map(record => record.jobId).filter(Boolean)).size).toBe(1);
     }
     expect(snapshots[0]?.records[0]?.attemptId).toBe("open-perf-1");
-    expect(snapshots[1]?.records[0]?.attemptId).toBe("preview-ui-42");
+    expect(snapshots[1]?.records[0]?.attemptId).toMatch(/^preview-read-/);
     expect(JSON.stringify(snapshots)).not.toContain("private_secret");
     expect(JSON.stringify(snapshots)).not.toContain("/private/");
   } finally {
@@ -106,8 +108,7 @@ test("rejected private Preview data flushes failure stages without its secret te
   try {
     const picked = await native.pickSource("open-perf-failure", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
-    await expect(native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
-      "/private/secret"))
+    await expect(native.readDocumentRows(picked.file.sessionId, FILE_ROWS, 0, 2))
       .rejects.toThrow();
     expect(uploads).toHaveLength(2);
     const preview = JSON.parse(uploads[1] ?? "null");

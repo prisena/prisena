@@ -39,7 +39,7 @@ const deferredPresentationSources = [
   "src/components/generator/GenerationTabPage.tsx",
 ];
 
-/** The generic Inspection Document presentation, owned by no plugin. */
+/** The one Inspection Document presentation, owned by no plugin and used by all. */
 const documentPathSources = [
   "src/formats/frontend/documentPlugin.ts",
   "src/components/document/DocumentFileView.tsx",
@@ -113,7 +113,7 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
   }
   const requiredSources = [
     ...(plugins.includes("parquet")
-      ? ["src/formats/frontend/parquet.ts", "src/components/parquet/ParquetStructureViews.tsx"] : []),
+      ? ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetQuickLook.tsx"] : []),
     ...(profile.generate ? ["src/formats/generator/parquet.ts"] : []),
   ];
   for (const source of requiredSources) {
@@ -131,27 +131,24 @@ async function inspectProfile(profile: Profile, outputRoot: string): Promise<voi
       `${profile.name}: the deferred Generate view was not emitted`);
   }
   if (!plugins.includes("parquet")) {
-    // A build without the default plugin carries none of its modules, state or renderers.
-    for (const source of ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetCapabilities.tsx",
-      "src/components/parquet/ParquetStructureViews.tsx"]) {
+    // A build without the default plugin carries none of its renderers, nor
+    // the Quick Look picture only its renderer draws.
+    for (const source of ["src/formats/frontend/parquet.ts", "src/formats/frontend/parquetQuickLook.tsx",
+      "src/components/quicklook/QuickLookCard.tsx"]) {
       assert.equal(rendered.get(source) ?? 0, 0,
         `${profile.name}: default Parquet ${source} entered a bundle without the parquet plugin`);
     }
   }
-  // A frontend-less plugin compiles no frontend source of its own to audit.
+  // A plugin's frontend module is emitted exactly when the plugin is selected.
   for (const manifest of PLUGIN_MANIFESTS) {
-    if (manifest.frontendCapabilities === null) continue;
-    assert.equal((rendered.get(manifest.frontendCapabilities.entry) ?? 0) > 0,
-      plugins.includes(manifest.id), `${profile.name}: ${manifest.id} unique contribution closure`);
+    if (manifest.frontend === null) continue;
+    assert.equal((rendered.get(manifest.frontend.entry) ?? 0) > 0,
+      plugins.includes(manifest.id), `${profile.name}: ${manifest.id} unique frontend module closure`);
   }
-  // Frontend-less plugins are presented by the generic Inspection Document
-  // path (ADR-0155 P5): it is emitted exactly when one of them is selected.
-  const documentPluginSelected = PLUGIN_MANIFESTS.some((manifest) => (
-    manifest.frontendCapabilities === null && plugins.includes(manifest.id)
-  ));
+  // Every plugin is presented through its Inspection Document (ADR-0155
+  // decision 5), so the one Document presentation is in every bundle.
   for (const source of documentPathSources) {
-    assert.equal((rendered.get(source) ?? 0) > 0, documentPluginSelected,
-      `${profile.name}: generic Inspection Document ${source} ${documentPluginSelected ? "was removed" : "entered a bundle without a document plugin"}`);
+    assert((rendered.get(source) ?? 0) > 0, `${profile.name}: Inspection Document ${source} was removed`);
   }
   const generatorSource = "src/api/generatorBrowserFixtures.ts";
   if (profile.generate) {

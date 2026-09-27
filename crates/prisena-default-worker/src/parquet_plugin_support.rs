@@ -4,8 +4,9 @@
 //! private request/result DTOs and routes. What lives here is the
 //! Parquet-specific glue kept beside it: the Parquet target kind and operation
 //! scope, the Job-bound capture control for the public leaf reader, frozen
-//! Open-budget validation, generation progress and the framed Arrow Preview
-//! result. Format-neutral glue lives in `plugin_support.rs`.
+//! Open-budget validation, generation progress and the Preview window framed
+//! as a document `rows` window. Format-neutral glue lives in
+//! `plugin_support.rs`; the pages themselves are built in `parquet_document.rs`.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -16,17 +17,16 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
+use prisena_model::document::DocumentRowsAnnotation;
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget};
 use prisena_parquet::{
-    PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, ParquetCaptureControl, ParquetDataPreview,
-    ParquetPreviewScope, PreviewColumn, PreviewSemantics, RowRangeSource,
+    ParquetCaptureControl, ParquetDataPreview, ParquetPreviewScope, PreviewSemantics,
+    RowRangeSource,
 };
-use prisena_query::{RowRetainer, TabularRetention, empty_ipc_stream};
-use serde::Serialize;
 
 use crate::catalog::{AdapterOperationDeclaration, PrivateProfileDeclaration};
+use crate::document_support::{RowsWindow, encode_rows_frame};
 use crate::plugin_support::{OperationScope, production_operation};
-use crate::tabular_frame::{PREVIEW_ROWS_SCHEMA, body_allowance, encode_frame, encode_header};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -254,49 +254,53 @@ pub(crate) fn resolve_open_budget(
     Ok(policy)
 }
 
-/// Frame one read Preview window: bound its rows by the Parquet Preview
-/// cell and response budgets (never above the Job allowance), trim its row
-/// positions with them and restate the scope, window and bounds in a
-/// `prisena-preview-rows-v2` header over the Arrow IPC rows.
-pub(crate) fn encode_preview_frame(
+/// Frame one read Preview window as a document `rows` window
+/// (`prisena-document-rows-v1`): the rows and their Arrow columns, the
+/// structural position of each row as annotations beside the rows (never as
+/// data columns), what the rows are rows of as notes, and the scope's leaf
+/// capture. An unavailable scope returns an empty window whose warning says
+/// why, so a reader sees the reason rather than an empty-looking page.
+///
+/// `file_fields` is the file's top-level Arrow field count, the column
+/// population of a file or Row Group window.
+pub(crate) fn encode_preview_rows(
     scope: &ParquetPreviewScope,
     preview: ParquetDataPreview,
+    offset: u64,
+    limit: u64,
+    file_fields: u64,
     payload_limit_bytes: u64,
 ) -> Result<Vec<u8>, AdapterFailure> {
-    let maximum = payload_limit_bytes.min(PREVIEW_RESPONSE_BYTES as u64);
-    let arrow = |_| AdapterFailure::new("privateResult", "arrow");
-    let (
-        evidence_origin,
-        semantics,
-        offset,
-        limit,
-        total,
-        columns,
-        schema,
-        batches,
-        row_group_ordinals,
-        page_ordinals,
-        page_row_offsets,
-        captured_leaf_columns,
-        total_leaf_columns,
-        row_range_source,
-        warnings,
-    ) = match preview {
+    match preview {
         ParquetDataPreview::Unavailable {
-            evidence_origin,
             code,
             message,
             warnings,
+            ..
         } => {
-            return encode_unavailable(scope, evidence_origin, code, &message, &warnings, maximum);
+            let schema = std::sync::Arc::new(datafusion::arrow::datatypes::Schema::empty());
+            let mut all = vec![message];
+            all.extend(warnings);
+            all.truncate(prisena_model::document::MAX_WARNINGS);
+            encode_rows_frame(
+                schema,
+                &[],
+                RowsWindow {
+                    offset,
+                    limit,
+                    total: None,
+                    total_columns: 0,
+                    annotations: &[],
+                    notes: &[format!("Preview unavailable for this scope ({code}).")],
+                    warnings: &all,
+                },
+                payload_limit_bytes,
+            )
         }
         ParquetDataPreview::Rows {
-            evidence_origin,
             semantics,
-            offset,
-            limit,
+            offset: first,
             total,
-            columns,
             schema,
             batches,
             row_group_ordinals,
@@ -306,167 +310,95 @@ pub(crate) fn encode_preview_frame(
             total_leaf_columns,
             row_range_source,
             warnings,
-        } => (
-            evidence_origin,
-            semantics,
-            offset,
-            limit,
-            total,
-            columns,
-            schema,
-            batches,
-            row_group_ordinals,
-            page_ordinals,
-            page_row_offsets,
-            captured_leaf_columns,
-            total_leaf_columns,
-            row_range_source,
-            warnings,
-        ),
-    };
-    let mut retainer = RowRetainer::new(
-        std::sync::Arc::clone(&schema),
-        TabularRetention {
-            rows: usize::MAX,
-            cell_characters: PREVIEW_CELL_CHARACTERS,
-            bytes: maximum,
-        },
-    )
-    .map_err(arrow)?;
-    for batch in &batches {
-        retainer.offer(batch).map_err(arrow)?;
-    }
-    let mut retained = retainer.finish();
-    let header = |retained_rows: usize, byte_limited: bool, truncated_cells: u64| {
-        encode_header(&PreviewHeader {
-            schema_version: PREVIEW_ROWS_SCHEMA,
-            scope,
-            body: PreviewHeaderBody::Rows {
-                evidence_origin,
-                semantics,
-                offset,
-                limit,
-                total,
-                columns: &columns,
-                positions: PreviewPositions {
-                    row_group_ordinals: &row_group_ordinals[..retained_rows],
-                    page_ordinals: &page_ordinals[..retained_rows],
-                    page_row_offsets: &page_row_offsets[..retained_rows],
-                    row_range_source,
+            ..
+        } => {
+            let annotation =
+                |id: &str, label: &str, values: Vec<Option<u64>>| DocumentRowsAnnotation {
+                    id: id.into(),
+                    label: label.into(),
+                    values,
+                };
+            let row_groups = || {
+                annotation(
+                    "rowGroup",
+                    "Row Group",
+                    row_group_ordinals
+                        .iter()
+                        .map(|ordinal| Some(*ordinal as u64))
+                        .collect(),
+                )
+            };
+            let pages = || {
+                annotation(
+                    "page",
+                    "Page",
+                    page_ordinals
+                        .iter()
+                        .map(|ordinal| ordinal.map(|value| value as u64))
+                        .collect(),
+                )
+            };
+            let page_rows = || annotation("pageRow", "Page row", page_row_offsets.clone());
+            // A Row Group or Page window fixes that identity already, so it
+            // is stated only where the scope spans several.
+            let annotations = match scope {
+                ParquetPreviewScope::File | ParquetPreviewScope::SchemaField { .. } => {
+                    vec![row_groups()]
+                }
+                ParquetPreviewScope::RowGroup { .. } => Vec::new(),
+                ParquetPreviewScope::ColumnChunk { .. } => vec![pages(), page_rows()],
+                ParquetPreviewScope::Page { .. } => vec![page_rows()],
+            };
+            let mut notes = vec![
+                match semantics {
+                    PreviewSemantics::LogicalRows => {
+                        "Rows are logical rows of this scope, in file order."
+                    }
+                    PreviewSemantics::ColumnValues => {
+                        "Rows are this Column Chunk's values, in Row Group order."
+                    }
+                    PreviewSemantics::PageRows => {
+                        "Rows are the logical rows this physical Page holds."
+                    }
+                }
+                .to_owned(),
+            ];
+            if let Some(source) = row_range_source {
+                notes.push(format!(
+                    "Page-to-row mapping from {}.",
+                    match source {
+                        RowRangeSource::OffsetIndex => "the Parquet Offset Index",
+                        RowRangeSource::PageHeader => "the Data Page header",
+                        RowRangeSource::FlatValueCount => "the flat-column value count",
+                        RowRangeSource::Unknown => "no established evidence",
+                    }
+                ));
+            }
+            if captured_leaf_columns < total_leaf_columns {
+                notes.push(format!(
+                    "This window carries {captured_leaf_columns} of {total_leaf_columns} leaf columns."
+                ));
+            }
+            let total_columns = match scope {
+                ParquetPreviewScope::File | ParquetPreviewScope::RowGroup { .. } => {
+                    file_fields.max(schema.fields().len() as u64)
+                }
+                _ => schema.fields().len() as u64,
+            };
+            encode_rows_frame(
+                schema,
+                &batches,
+                RowsWindow {
+                    offset: first as u64,
+                    limit,
+                    total: Some(total),
+                    total_columns,
+                    annotations: &annotations,
+                    notes: &notes,
+                    warnings: &warnings,
                 },
-                captured_leaf_columns,
-                total_leaf_columns,
-                retained_rows: retained_rows as u64,
-                byte_limited,
-                cell_character_limit: PREVIEW_CELL_CHARACTERS as u64,
-                truncated_cells,
-                warnings: &warnings,
-            },
-        })
-    };
-    let rows = |retained: &prisena_query::RetainedRows| {
-        usize::try_from(retained.rows)
-            .ok()
-            .filter(|rows| *rows <= row_group_ordinals.len())
-            .ok_or_else(|| AdapterFailure::new("privateResult", "preview-positions"))
-    };
-    let first = header(
-        rows(&retained)?,
-        retained.byte_limited,
-        retained.truncated_cells,
-    )?;
-    let fits = match body_allowance(&first, maximum) {
-        Some(allowance) => retained.trim_to(allowance).map_err(arrow)?,
-        None => false,
-    };
-    if !fits {
-        return encode_unavailable(
-            scope,
-            evidence_origin,
-            "previewMetadataBudgetExceeded",
-            &format!(
-                "The projected Arrow column metadata exceeds the {maximum}-byte inline preview response budget. Select a narrower field or Column Chunk."
-            ),
-            &warnings,
-            maximum,
-        );
+                payload_limit_bytes,
+            )
+        }
     }
-    let header = header(
-        rows(&retained)?,
-        retained.byte_limited,
-        retained.truncated_cells,
-    )?;
-    encode_frame(&header, &retained.encode().map_err(arrow)?, maximum)
-}
-
-fn encode_unavailable(
-    scope: &ParquetPreviewScope,
-    evidence_origin: &'static str,
-    code: &'static str,
-    message: &str,
-    warnings: &[String],
-    maximum: u64,
-) -> Result<Vec<u8>, AdapterFailure> {
-    let header = encode_header(&PreviewHeader {
-        schema_version: PREVIEW_ROWS_SCHEMA,
-        scope,
-        body: PreviewHeaderBody::Unavailable {
-            evidence_origin,
-            code,
-            message,
-            warnings,
-        },
-    })?;
-    let stream = empty_ipc_stream().map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
-    encode_frame(&header, &stream, maximum)
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PreviewHeader<'a> {
-    schema_version: &'static str,
-    scope: &'a ParquetPreviewScope,
-    #[serde(flatten)]
-    body: PreviewHeaderBody<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-enum PreviewHeaderBody<'a> {
-    Rows {
-        evidence_origin: &'static str,
-        semantics: PreviewSemantics,
-        offset: usize,
-        limit: usize,
-        total: u64,
-        columns: &'a [PreviewColumn],
-        positions: PreviewPositions<'a>,
-        captured_leaf_columns: usize,
-        total_leaf_columns: usize,
-        retained_rows: u64,
-        byte_limited: bool,
-        cell_character_limit: u64,
-        truncated_cells: u64,
-        warnings: &'a [String],
-    },
-    Unavailable {
-        evidence_origin: &'static str,
-        code: &'static str,
-        message: &'a str,
-        warnings: &'a [String],
-    },
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PreviewPositions<'a> {
-    row_group_ordinals: &'a [usize],
-    page_ordinals: &'a [Option<usize>],
-    page_row_offsets: &'a [Option<u64>],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    row_range_source: Option<RowRangeSource>,
 }

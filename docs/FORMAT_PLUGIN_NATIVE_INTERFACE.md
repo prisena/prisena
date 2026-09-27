@@ -6,8 +6,9 @@ defines complete Parquet plugin ownership; the
 [same-build SDK](FORMAT_PLUGIN_SDK.md) and
 [ADR-0154](decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
 define authoring and contract identity. The default application selects only
-`parquet` inspection, Query and Parquet Generate; the `csv` document plugin is
-an explicit development selection.
+`parquet` inspection, Query and Parquet Generate; the `csv` plugin is an
+explicit development selection. Both present their Sessions as Inspection
+Documents.
 
 Each selected plugin has its own native adapter and lazily started
 application-wide process, compiled into the one Worker binary
@@ -142,7 +143,7 @@ checks; there is no public declaration fingerprint, no per-plugin wire-profile
 digest and no build receipt. Changing a payload shape means changing its
 `schemaVersion` and both ends in the same build; there is no mixed-build
 fallback or independently distributed version-compatibility promise.
-See [the SDK identity rules](FORMAT_PLUGIN_SDK.md#identity-and-generation).
+See [the SDK identity rules](FORMAT_PLUGIN_SDK.md#identity).
 
 ## Operation catalog
 
@@ -242,14 +243,14 @@ state. The renderer never chooses a Worker or routes by display path.
 
 Host Session Attachment is result delivery, not publication permission:
 
-1. Worker publishes and returns its Session identity plus a bounded private
-   overview in the Open Job Result.
-2. Host checks common correlation, ownership, epoch and bytes; the compiled
-   format adapter strictly decodes private display evidence.
+1. Worker publishes and returns its Session identity plus its bounded
+   Inspection Document in the Open Job Result.
+2. Host checks common correlation, ownership, epoch and bytes; the frontend
+   strictly decodes the document.
 3. Host reserves one opaque handle for the exact live destination, then combines
    idempotent receipt and attachment behind pre/post ownership checks. An
    uncertain receipt retries with the same reservation.
-4. Closed owner, absent destination or private decode failure discards/releases
+4. Closed owner, absent destination or document decode failure discards/releases
    only this new Session. Receipt, attachment, close and expiry races settle at
    most one attachment.
 
@@ -405,27 +406,40 @@ polling are deferred to phase P7 of the
 
 ### Inspection Document payloads
 
-A plugin without a frontend module publishes an Inspection Document
-([SDK](FORMAT_PLUGIN_SDK.md#document-plugins),
+Every plugin publishes an Inspection Document
+([SDK](FORMAT_PLUGIN_SDK.md#the-inspection-document),
 `crates/prisena-model/src/document.rs`). Its payloads use the ordinary
 operation classes and Host paths; nothing in the Host names a document:
 
 | Payload | Operation class | Request | Result |
 | --- | --- | --- | --- |
 | Open | `open` | the Host's Open request | JSON `prisena-open-document-v1`: the common overview (Session id, source name, path, Revision, size, modification time, warnings) and the document |
-| Deferred page | `retainedProjection` | the page's `load.request` | JSON `prisena-document-page-v1`: the whole page |
-| `rows` window | `liveRead` | `{request, offset, limit}` with `limit` from 1 to 100 | a tabular frame with a `prisena-document-rows-v1` header: `offset`, `limit`, exact `total` or null, `columns`, `capturedColumns`, `totalColumns`, `retainedRows`, `byteLimited`, `cellCharacterLimit`, `truncatedCells`, `warnings` |
+| Page | `retainedProjection`, or `liveRead` for a page the reader opens explicitly | the page's or descriptor's `load.request`, or a table's `more`/`previous` request | JSON `prisena-document-page-v1`: the whole page |
+| Outline listing | `retainedProjection` | an outline node's `more.request` | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
+| Custom block account | `retainedProjection` | the request the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
+| `rows` window | `liveRead` | `{request, offset, limit}` with `limit` from 1 to 100 | a tabular frame with a `prisena-document-rows-v1` header: `offset`, `limit`, exact `total` or null, `columns`, `capturedColumns`, `totalColumns`, `retainedRows`, `byteLimited`, `cellCharacterLimit`, `truncatedCells`, `annotations` (at most 8, one value per retained row), `notes` (at most 16), `warnings` |
 
-The Worker validates every document and page against the model's bounds
-before encoding (`document_support.rs`) and fails the Job rather than emit an
-invalid payload. A `rows` window is bounded like a Preview window: the smaller
-of its result allowance and 2 MiB, top-level string and binary cells cut to
-4,096 characters, trailing rows trimmed with `byteLimited`. The frontend
-resolves a document's `functionId` only to a Function of the Session's own
-format with the class above and then dispatches it like any other operation,
-so source authority, capability and epoch checks are unchanged. A document
-page is projected from retained Session state; only a `rows` window reads the
-source again.
+The Worker validates every document, page and listing against the model's
+bounds before encoding (`document_support.rs`) and fails the Job rather than
+emit an invalid payload. A `rows` window is bounded like any rows frame: the
+smaller of its result allowance and 2 MiB, top-level string and binary cells
+cut to 4,096 characters, trailing rows trimmed with `byteLimited`. The
+frontend resolves a document's `functionId` only to a Function of the
+Session's own format with the class its directory states, and then dispatches
+it like any other operation, so source authority, capability and epoch checks
+are unchanged. Retained projections read no source; a live page read (such as
+Parquet's Page detail, `parquet.page-introspect`) and every `rows` window
+read the source again, and only on the reader's explicit action.
+
+The Parquet adapter (`parquet_document.rs` over `parquet_adapter.rs`)
+publishes the Overview, Schema and Row Groups pages, and links to Row Group,
+Column Chunk, Page and Page detail pages and to schema fields; its outline
+lists Row Groups, Column Chunks and Pages lazily. Its `parquet.preview` rows
+windows annotate what their scope does not fix: each row's Row Group for the
+file and a schema field, its Page and Page row for a Column Chunk, its Page
+row for a Page; a note names the Page-to-row evidence (the Offset Index, the
+Data Page header or the flat value count), and a position is never presented
+as a logical row.
 
 The `csv` plugin (a development selection) serves one local standalone file:
 table members and remote sources are refused. Its Query binds a DataFusion

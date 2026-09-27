@@ -28,8 +28,9 @@ through the generic Inspection Document path with no frontend code of its own
 - **See how data is laid out.** Quick Look visualizes structure and load
   distribution. Drill into a Row Group or column and preview a bounded window
   of its data.
-- **Inspect physical details.** Explicit Page Introspect exposes bounded
-  decoded-position evidence and a retained sample of stored bytes.
+- **Inspect physical details.** A Page's explicit Introspect link opens its
+  Page detail: bounded decoded-position evidence and a retained sample of
+  stored bytes.
 - **Query with SQL.** Apache DataFusion executes read-only queries against the
   open file as `data`. Each successful query gets its own Run with plans,
   metrics, results, and Arrow batch summaries.
@@ -105,9 +106,10 @@ Worker binary ends up.
    [`test-data/prisena-demo.parquet`](test-data/prisena-demo.parquet) is a
    ready-to-use example. You can also add a local Workspace folder and open
    Parquet files from Explorer.
-2. Use Outline and the structural Breadcrumb to move through Schema,
-   Row Groups, Column Chunks, and Pages. Choose **Preview data** for records
-   or **Introspect** on a Page for physical evidence.
+2. Use Outline, the structural Breadcrumb and the links on each page to move
+   through Schema, Row Groups, Column Chunks, and Pages. Read a page's rows
+   into the **Preview** Tool, or follow a Page's **Introspect** link for its
+   physical evidence.
 3. Open **Query** and run SQL against `data`:
 
    ```sql

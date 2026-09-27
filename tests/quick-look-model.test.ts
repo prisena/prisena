@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { quickLookKey } from "../src/api/quickLookDecode";
+import { quickLookKey } from "../src/components/quicklook/quickLookDecode";
 import {
   EMPTY_LOAD,
   QUICK_LOOK_COLUMN_EXPANDED_CAP,
@@ -21,7 +21,6 @@ import {
   loadValue,
   nestedSegments,
   quickLookColumnTracks,
-  quickLookFilteredSubject,
   quickLookInfoParagraphs,
   lutGradient,
   evenShare,
@@ -48,7 +47,7 @@ import type {
   QuickLookCell,
   QuickLookHead,
   QuickLookLoad,
-} from "../src/types";
+} from "../src/components/quicklook/quickLookTypes";
 
 /**
  * The arithmetic and the colour behind one picture (ADR-0087).
@@ -818,20 +817,5 @@ describe("a narrowed Quick Look subject", () => {
     // nothing.
     expect(quickLookInfoParagraphs(account(), "bytes", "4x", t, formats).join(" "))
       .not.toContain("Colour is read against the whole target");
-  });
-
-  test("is its own subject, named by the text the reader typed", () => {
-    const target: QuickLookAccount["subject"] = { kind: "target" };
-    expect(quickLookFilteredSubject(target, "east"))
-      .toEqual({ kind: "target", rowFilter: "east" });
-    // The trim decides identity, and an empty filter is the whole target again
-    // rather than a subject that narrows nothing.
-    expect(quickLookFilteredSubject(target, "  east  "))
-      .toEqual({ kind: "target", rowFilter: "east" });
-    expect(quickLookFilteredSubject(target, "   ")).toEqual({ kind: "target" });
-    expect(quickLookFilteredSubject(target, undefined)).toEqual({ kind: "target" });
-    // Nothing beneath the target has rows of its own to narrow.
-    const rowGroup: QuickLookAccount["subject"] = { kind: "parquetRowGroup", rowGroup: 0 };
-    expect(quickLookFilteredSubject(rowGroup, "east")).toBe(rowGroup);
   });
 });

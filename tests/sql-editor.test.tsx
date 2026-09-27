@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   SqlEditor,
   SqlEditorLoadingShell,
-  sqlCompletionFields,
   tokenizeSql,
 } from "../src/components/sql-editor/SqlEditor";
 import { preloadSqlEditor } from "../src/components/sql-editor/LazyCodeMirrorEditor";
@@ -67,38 +66,6 @@ describe("SQL editor", () => {
 
     expect(markup).toContain('data-sql-document="session-a"');
     expect(markup).not.toContain("sql-editor--loading");
-  });
-
-  test("projects only leaf Schema paths into completion", () => {
-    expect(sqlCompletionFields([
-      {
-        id: "group",
-        name: "trip",
-        logicalType: "STRUCT",
-        logicalTypeFamily: "nested",
-        physicalType: "GROUP",
-        physicalTypeFamily: "nested",
-        repetition: "REQUIRED",
-        children: [{
-          id: "fare",
-          name: "fare_amount",
-          logicalType: "DOUBLE",
-          logicalTypeFamily: "number",
-          physicalType: "DOUBLE",
-          physicalTypeFamily: "number",
-          repetition: "OPTIONAL",
-        }],
-      },
-      {
-        id: "vendor",
-        name: "vendor_id",
-        logicalType: "INT64",
-        logicalTypeFamily: "number",
-        physicalType: "INT64",
-        physicalTypeFamily: "number",
-        repetition: "REQUIRED",
-      },
-    ])).toEqual(["trip.fare_amount", "vendor_id"]);
   });
 
   test("offers bounded identifiers from the current SQL document", () => {

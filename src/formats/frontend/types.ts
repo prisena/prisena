@@ -1,55 +1,15 @@
-import type { ReactNode } from "react";
 import type { PluginCapabilities, PluginCapabilityName } from "./pluginCapabilities";
+import type { DocumentBlockRenderer } from "../../components/document/documentBlockRenderer";
 import type {
-  InspectionNavigationLabels,
-  InspectionNavigationNode,
-} from "../../components/workbench/inspectionNavigationModel";
-import type {
-  InspectionOutlineLoad,
-  InspectionOutlineRow,
-} from "../../components/workbench/inspectionOutlineModel";
-import type {
-  BreadcrumbItem,
-  Translate,
-} from "../../components/workbench/PaneNavigation";
-import type {
-  BoundedPage,
-  ColumnChunkPage,
-  DocumentOperationRef,
-  DocumentRowsWindow,
-  FileOverview,
+  DocumentOverview,
+  DocumentSessionView,
   FileRoute,
-  FileTabRoute,
-  InspectionDataPreview,
-  InspectionPageDetailState,
-  InspectionPreviewScope,
-  InspectionPreviewState,
-  InspectionRoute,
-  InspectionSessionBinding,
-  InspectorActions,
-  InspectorData,
-  ParquetPageDetail,
-  ParquetPagePage,
-  ParquetLevels,
-  ParquetLevelActions,
-  QueryRun,
-  QuickLookRequest,
-  QuickLookState,
-  RowGroup,
-  SectionKey,
-  SharedInspectorActions,
   TargetKind,
 } from "../../types";
-import type { MetadataRequestCoordinator } from "../../workbench/metadataRequestCoordinator";
-import type {
-  ParquetEvidenceAction,
-  ParquetFileTabEvidenceSnapshot,
-  ParquetSessionEvidenceSnapshot,
-} from "./parquetEvidenceContract";
-import type { DocumentEvidenceAction } from "./documentEvidenceContract";
-import type {
-  FormatFunctionId,
-  FormatId,
+import {
+  isKnownFormatFunctionId,
+  type FormatFunctionId,
+  type FormatId,
 } from "./catalog";
 import type {
   FormatCapabilityDirectory,
@@ -193,312 +153,31 @@ export interface FormatCapabilities {
   ): FormatNativeActionProjection<"generate">;
 }
 
-/** Internal Workbench presentation adapter; complete plugins author through completePlugin. */
-export interface FormatFrontendModule {
-  readonly authoringVersion: "prisena-complete-frontend-v1";
-  readonly pluginContributions: PluginCapabilities;
-  readonly descriptor: FormatFrontendModuleDescriptor;
-  /** Stable private File keys are admitted by the producing compiled plugin. */
-  acceptPrivateFileRoute?(key: string): boolean;
-  /** Opaque Session evidence retained by the owner Workbench. */
-  readonly sessionState?: FormatSessionStateContribution;
-  /** Opaque File-Tab payload; the owner Workbench retains it by producer. */
-  readonly fileState?: FormatFileStateContribution;
-  /** Keep this switch format-native; the producing plugin admits its own File Routes. */
-  projectRoute(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatFrontendRouteProjection;
-  /** File presentation supplied by the complete-plugin adapter. */
-  renderFile?(input: FormatFilePresentationInput): ReactNode;
-  /** Metadata-capable modules project their typed Session data; source-only views omit it. */
-  projectData?(input: FormatSessionDataProjectionInput): InspectorData;
-  /** Present only when the module supplies data Preview admission and reading. */
-  projectPreview?(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatNativeActionProjection<"preview">;
-  /** A complete plugin reads only through one Host-bound request, never a Session handle. */
-  readScopedPreview?(input: FormatScopedPreviewReadInput): Promise<InspectionDataPreview>;
-  projectQuickLook?(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatQuickLookProjection;
-  projectPageIntrospect?(
-    route: FileRoute,
-    capabilities: FormatCapabilities,
-  ): FormatNativeActionProjection<"pageIntrospect">;
-  /** Complete plugins receive no Workspace reader or global dispatcher. */
-  createScopedSessionIO?(
-    runtime: ScopedSessionIORuntime,
-  ): FormatSessionIOContribution;
-  /** Format-native action binding for modules that expose structural File actions. */
-  bindActions?(input: FormatSessionActionBindingInput): InspectorActions;
-  /** Custom Quick Access labels; the complete-plugin adapter supplies route defaults. */
-  routeLabel?(route: FileRoute, t: Translate): string;
-  /** Initial SQL draft for a module that provides Query. */
-  defaultQuery?(overview: FileOverview): string;
-  /** Complete plugins map Section actions from bounded route context. */
-  projectSectionRoute?(
-    session: FormatSectionProjectionInput,
-    route: InspectionRoute,
-    section: SectionKey,
-  ): InspectionRoute;
-  /** Available field names for a module that provides SQL completion. */
-  queryCompletionFields?(data: InspectorData): readonly string[];
-  /** Map Quick Look subjects to Outline identities when that presentation is supplied. */
-  projectQuickLookOutlineIds?(
-    session: InspectionSessionBinding,
-  ): ReadonlyMap<string, string>;
-  /** Custom format-native navigation; simple source views use SDK defaults. */
-  projectNavigation?(
-    session: InspectionSessionBinding,
-    labels: InspectionNavigationLabels,
-  ): InspectionNavigationNode;
-  projectOutline?(
-    session: InspectionSessionBinding,
-    labels: InspectionNavigationLabels,
-    expandedIds: ReadonlySet<string>,
-  ): readonly InspectionOutlineRow[];
-  outlineAncestorIds?(session: InspectionSessionBinding): readonly string[];
-  outlineLoadIsAvailable?(
-    load: InspectionOutlineLoad,
-    capabilities: FormatCapabilities,
-  ): boolean;
-  outlineRouteAllowsExpansion?(
-    route: InspectionRoute | null,
-    capabilities: FormatCapabilities,
-    session: InspectionSessionBinding,
-  ): boolean;
-  projectBreadcrumbs?(
-    session: InspectionSessionBinding,
-    items: readonly BreadcrumbItem[],
-    t: Translate,
-  ): BreadcrumbItem[];
-}
-
-export interface FormatSessionStateContribution {
-  create(overview: FileOverview): unknown;
-  readQuickLook?(value: unknown): Readonly<Record<string, QuickLookState>>;
-  transitionQuickLook?(value: unknown, action: unknown, closing: boolean): unknown;
-  discardPending?(value: unknown): unknown;
-  /**
-   * Bounded structural windows the owner Workbench projects to Outline,
-   * routes and I/O. `transitionStructure` is their only writer.
-   */
-  readRowGroups?(value: unknown): Readonly<{
-    items: readonly RowGroup[];
-    offset: number;
-    limit: number;
-    total: number;
-  }>;
-  readColumns?(value: unknown): Readonly<{
-    columnPaths: Readonly<Record<number, string>>;
-    columnChunks: Readonly<Record<number, ColumnChunkPage>>;
-  }>;
-  readPages?(value: unknown): Readonly<{
-    pages: Readonly<Record<string, ParquetPagePage>>;
-    outlinePages: Readonly<Record<string, ParquetPagePage>>;
-  }>;
-  readStructuralPending?(value: unknown): Readonly<{
-    pendingMetadata: unknown;
-    pendingOutlineColumn: unknown;
-    pendingOutlinePage: unknown;
-  }>;
-  transitionStructure?(
-    value: unknown,
-    action: unknown,
-    context: FormatStructureTransitionContext,
-  ): FormatStructureTransitionOutcome | undefined;
-  navigateStructure?(value: unknown, route: InspectionRoute): unknown;
-}
-
-export interface FormatStructureTransitionContext {
-  readonly closing: boolean;
-  readonly running: boolean;
-  readonly previewBusy: boolean;
-  readonly routeIsOpen: boolean;
-}
-
-export interface FormatStructureTransitionOutcome {
-  readonly value: unknown;
-  readonly error?: "clear" | { readonly message: string };
-}
-
-export interface FormatFileStateContribution {
-  create(): unknown;
-  readQuickLookUi?(value: unknown): Readonly<{
-    expanded: readonly string[];
-    hoverKey: string | null;
-    rowFilter: Readonly<Record<string, string>>;
-  }>;
-  transitionQuickLookUi?(value: unknown, action: unknown): unknown;
-  /** Shared Preview Tool projection is optional for a plugin. */
-  readPreview?(value: unknown): InspectionPreviewState | null;
-  withPreview?(value: unknown, preview: InspectionPreviewState | null): unknown;
-  /** Shared Page Detail Tool projection is optional for a plugin. */
-  readPageDetail?(value: unknown): InspectionPageDetailState | null;
-  withPageDetail?(
-    value: unknown,
-    pageDetail: InspectionPageDetailState | null,
-  ): unknown;
-  /**
-   * Plugin-private File-Tab evidence (`file-evidence/*` events, such as an
-   * Inspection Document `rows` window); the Workbench has already checked the
-   * Session, its producer and Tab ownership. Undefined declines the event.
-   */
-  transitionFileEvidence?(
-    value: unknown,
-    route: FileTabRoute,
-    action: unknown,
-    sessionClosing: boolean,
-  ): unknown;
-  /** Drop in-flight File-Tab readings when the Session is lost or closing. */
-  discardPending?(value: unknown): unknown;
-  /** Plugin-private transition; the Workbench has already checked Tab ownership. */
-  transitionPageDetail?(
-    value: unknown,
-    route: FileTabRoute,
-    action: unknown,
-    sessionClosing: boolean,
-  ): unknown;
-  /** Undefined means the Preview action was not accepted. */
-  transitionPreview?(
-    value: unknown,
-    route: FileTabRoute,
-    action: unknown,
-    busy: boolean,
-  ): unknown;
-}
-
-export interface FormatFilePresentationInput {
-  readonly session: InspectionSessionBinding;
-  readonly route: FileRoute;
-  readonly capabilities: FormatCapabilities;
-  readonly tableScroll: number;
-  rememberTableScroll(value: number): void;
-  onNavigate(route: InspectionRoute): void;
-}
-
-export interface FormatSessionDataProjectionInput {
-  readonly overview: FileOverview;
-  /** The producer's own Session slot value, when it declares Session state. */
-  readonly pluginSession?: unknown;
-  /** The producer's own slot value of this File Tab, when it declares File state. */
-  readonly pluginFile?: unknown;
-  /** Bounded structural evidence for the current Parquet-first complete-plugin contract. */
-  readonly parquet: Readonly<ParquetLevels>;
-  readonly quickLook: Record<string, QuickLookState>;
-  readonly preview: InspectionPreviewState | null;
-  readonly pageDetail: InspectionPageDetailState | null;
-  readonly query: QueryRun | null;
-}
-
-export interface FormatSectionProjectionInput {
-  readonly overview: FileOverview;
-  readonly firstRowGroupOrdinal: number | null;
-}
-
-export interface FormatScopedPreviewReadInput {
-  readonly route: FileRoute;
-  readonly scope: InspectionPreviewScope;
-  readonly offset: number;
-  readonly limit: number;
-  /** Correlates diagnostics only; never authorizes a read or changes Preview semantics. */
-  readonly diagnosticAttemptId?: string;
-  /** One pre-admitted, exact-Session native read; no arbitrary Session or source reference. */
-  readonly readRows: () => Promise<InspectionDataPreview>;
-}
-
-export interface FormatQuickLookProjection {
-  readonly action: FormatNativeActionProjection<"quickLook">;
-  readonly request: QuickLookRequest | null;
-}
-
-/** Common lifecycle services available to one statically linked format module. */
-export interface FrontendScopeLease {
-  readonly signal: AbortSignal;
-  current(): boolean;
-  release(): void;
-}
-
-export type { ParquetEvidenceAction } from "./parquetEvidenceContract";
-
-/** Complete Parquet contributions see only the evidence used by their reader. */
-export interface ParquetScopedSessionIORuntime {
-  /** Live, producer-checked Session evidence; never the Workspace collection. */
-  readonly readSession: (sessionId: string) => ParquetSessionEvidenceSnapshot | null;
-  /** The exact File Tab of that Session, for Tab-owned Page Detail only. */
-  readonly readFileTab: (sessionId: string, tabId: string) => ParquetFileTabEvidenceSnapshot | null;
-  /** Parquet actions pass through the owner Session/Tab/producer gate. */
-  readonly publishParquet: (action: ParquetEvidenceAction) => boolean;
-  /** Native reads are admitted for the producing Session; Detail also binds its File Tab. */
-  readonly readParquetRowGroups: (
-    sessionId: string, offset: number, limit: number,
-  ) => Promise<BoundedPage<RowGroup>>;
-  readonly readParquetColumnChunks: (
-    sessionId: string, rowGroup: number, offset: number, limit: number,
-  ) => Promise<ColumnChunkPage>;
-  readonly readParquetPages: (
-    sessionId: string, rowGroup: number, column: number,
-    offset: number, limit: number,
-  ) => Promise<ParquetPagePage>;
-  readonly readParquetPageDetail: (
-    sessionId: string, tabId: string, rowGroup: number,
-    column: number, page: number,
-  ) => Promise<ParquetPageDetail>;
-  readonly formatFunctions: FormatCapabilities;
-  readonly metadataRequests: MetadataRequestCoordinator;
-  readonly nextMetadataRequestId: () => string;
-  readonly nextDetailRequestId: () => string;
-  /** Temporary adapter while Parquet structural reads move to bound contexts. */
-  readonly acquireParquetSessionLease: (sessionId: string) => FrontendScopeLease | null;
-  readonly acquireParquetTabLease: (sessionId: string, tabId: string) => FrontendScopeLease | null;
-  readonly routeIsOpen: (sessionId: string, route: InspectionRoute) => boolean;
-  readonly ensureQuickLook: (sessionId: string, route: InspectionRoute) => Promise<void>;
+/**
+ * SQL defaults and completion of a plugin that declares Query. Plugins define
+ * no Run type: the Worker runtime executes every Query and the Workbench
+ * presents every Run.
+ */
+export interface DocumentQueryContribution {
+  /** The first draft of a new Session's Query editor. */
+  defaultQuery(overview: DocumentOverview): string;
+  /** Field names the SQL editor offers, from what the Session has read so far. */
+  queryCompletionFields(view: DocumentSessionView): readonly string[];
 }
 
 /**
- * What the generic Inspection Document path reads and publishes for one
- * Session: only its producer's own Functions, slots and events, each checked
- * against the live Session, its producer epoch and, for a window, its Tab.
+ * One compiled plugin as the Workbench mounts it (ADR-0155 decision 5):
+ * its identity, its Generate contribution, the renderers of its `custom`
+ * block kinds and its SQL defaults. Everything else it presents is its
+ * Inspection Document, drawn by the one renderer.
  */
-export interface DocumentScopedSessionIORuntime {
-  /** The live Session's overview; null once it is lost, closing or replaced. */
-  readonly readOverview: (sessionId: string) => FileOverview | null;
-  /** The producer's own Session slot value. */
-  readonly readPluginSession: (sessionId: string) => unknown;
-  /** The producer's own slot value of one of the Session's File Tabs. */
-  readonly readPluginFile: (sessionId: string, tabId: string) => unknown;
-  /** One retained projection of the producer's own Function, as private JSON. */
-  readonly projectDocumentPage: (sessionId: string, operation: DocumentOperationRef) => Promise<unknown>;
-  /** One `rows` window of the producer's own live read, decoded. */
-  readonly readDocumentRows: (
-    sessionId: string, tabId: string, operation: DocumentOperationRef, offset: number, limit: number,
-  ) => Promise<DocumentRowsWindow>;
-  readonly publishDocument: (action: DocumentEvidenceAction) => boolean;
-  readonly nextDocumentRequestId: () => string;
-}
-
-/** Every scoped service a complete plugin's Session I/O may use. */
-export type ScopedSessionIORuntime = ParquetScopedSessionIORuntime & DocumentScopedSessionIORuntime;
-
-export interface FormatSessionIOContribution {
-  ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void>;
-  initializeSession(sessionId: string, route: InspectionRoute): Promise<void>;
-  /** Inspection Document plugins: project one deferred page again, or a table's `more`. */
-  loadDocumentPage?(sessionId: string, pageId: string, blockIndex?: number): Promise<void>;
-  /** Inspection Document plugins: read one `rows` window into a File Tab. */
-  loadDocumentRows?(
-    sessionId: string, tabId: string, pageId: string, blockIndex: number, offset: number,
-  ): Promise<void>;
-}
-
-export interface FormatSessionActionBindingInput {
-  readonly targetKind: TargetKind;
-  readonly sharedActions: SharedInspectorActions;
-  readonly parquetLevelActions: ParquetLevelActions;
-  readonly openTarget: () => Promise<void>;
+export interface FormatFrontendModule {
+  readonly descriptor: FormatFrontendModuleDescriptor;
+  readonly pluginContributions: PluginCapabilities;
+  /** Renderers of the producer's own `custom` block kinds, by kind. */
+  readonly blockRenderers: Readonly<Record<string, DocumentBlockRenderer>>;
+  /** Present exactly when the plugin declares Query. */
+  readonly query?: DocumentQueryContribution;
 }
 
 export type FormatFrontendErrorCode =
@@ -605,4 +284,36 @@ export function notApplicableFormatNativeAction<Action extends string>(
   action: Action,
 ): FormatNativeActionProjection<Action> {
   return Object.freeze({ kind: "notApplicable", targetKind, action });
+}
+
+/** What one document operation costs: zero source I/O, or a source read. */
+export type DocumentOperationClass = "retainedProjection" | "liveRead";
+
+/**
+ * The class the producer's directory implementation states for one Function a
+ * document names; `null` while the directory states none, which callers treat
+ * as a read that needs the reader's explicit action. Never the caller's guess.
+ */
+export function documentOperationClass(
+  capabilities: FormatCapabilities,
+  functionId: string,
+): DocumentOperationClass | null {
+  if (!isKnownFormatFunctionId(functionId)) return null;
+  const operationClass = capabilities.capability(functionId).implementation?.class;
+  return operationClass === "retainedProjection" || operationClass === "liveRead" ? operationClass : null;
+}
+
+/**
+ * Whether the Session producer declares one Function a document names and it
+ * can be requested now. A document names only its producer's own Functions;
+ * native admission still decides every call.
+ */
+export function documentFunctionIsRequestable(
+  capabilities: FormatCapabilities,
+  module: FormatFrontendModule,
+  functionId: string,
+): boolean {
+  return isKnownFormatFunctionId(functionId)
+    && module.descriptor.functionIds.includes(functionId)
+    && isRequestableCallability(capabilities.capability(functionId).callability);
 }

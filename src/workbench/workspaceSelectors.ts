@@ -1,21 +1,20 @@
 import { getSessionState, getTabState } from "./workspaceState";
 export { getSessionState, getTabState } from "./workspaceState";
-import { bundledFormatFrontendModule, type FormatCapabilities } from "../formats/frontend";
 import type {
-  ColumnChunk,
+  DocumentPreviewSlot,
+  DocumentRowsState,
+  DocumentSessionView,
   GenerationTabBinding,
   InspectionRoute,
   InspectionSessionBinding,
   InspectionSessionReference,
   InspectionTabBinding,
-  InspectorActions,
-  InspectorData,
-  InspectorUiState,
   PaneId,
   QueryRun,
   RunRoutePage,
-  SectionKey,
-  TargetKind,
+  SessionActions,
+  SessionBusy,
+  SessionUiState,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
@@ -23,14 +22,9 @@ import type {
   WorkspaceTabBinding,
 } from "../types";
 import { workspacePaneIds } from "./editorWindowState";
-import {
-  addressedParquetPage,
-  addressedParquetSubjectKey,
-  inspectionRouteKey,
-} from "./inspectionRoute";
+import { documentPageIdOfRoute } from "../formats/frontend/documentModel";
+import { documentHasPendingReads, EMPTY_TAB_ROWS, type DocumentSessionState } from "./documentState";
 import { getLeafPaneIds } from "./layoutTree";
-import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
-import { projectParquetLevels, readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
 import { offeredRunPages } from "./runPages";
 import {
   createEmptyWorkspaceEntryCollection,
@@ -38,8 +32,6 @@ import {
   tabSessionId,
   workspaceCollectionKey,
   type GenerationTabState,
-  type InspectionMetadataRequest,
-  type InspectionSessionBusy,
   type InspectionSessionState,
   type InspectionSessionTabState,
   type InspectionTabState,
@@ -52,13 +44,12 @@ import {
 export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
-  data: InspectorData;
+  document: DocumentSessionView;
   runSnapshot: QueryRun | null;
   runPages: readonly RunRoutePage[] | null;
   producer: InspectionSessionBinding["producer"];
-  outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
-  ui: InspectorUiState;
+  ui: SessionUiState;
 }
 
 export interface ProjectedWorkspacePane {
@@ -216,93 +207,68 @@ export function getActiveSessionState(
   return sessionId ? state.sessions[sessionId] ?? null : null;
 }
 
+const documentViews = new WeakMap<
+  InspectionSessionState["overview"],
+  WeakMap<DocumentSessionState, WeakMap<Readonly<Record<string, DocumentRowsState>>, Map<DocumentPreviewSlot | null, DocumentSessionView>>>
+>();
+
+/**
+ * One stable view per overview, Session document, Tab rows and Preview slot,
+ * so an unchanged Session projects the identical object and the Workbench's
+ * memo holds.
+ */
+function documentView(
+  session: InspectionSessionState,
+  rows: Readonly<Record<string, DocumentRowsState>>,
+  preview: DocumentPreviewSlot | null,
+): DocumentSessionView {
+  let byDocument = documentViews.get(session.overview);
+  if (!byDocument) documentViews.set(session.overview, byDocument = new WeakMap());
+  let byRows = byDocument.get(session.document);
+  if (!byRows) byDocument.set(session.document, byRows = new WeakMap());
+  let byPreview = byRows.get(rows);
+  if (!byPreview) byRows.set(rows, byPreview = new Map());
+  let view = byPreview.get(preview);
+  if (!view) {
+    view = Object.freeze({
+      overview: session.overview,
+      pages: session.document.pages,
+      descriptors: session.document.descriptors,
+      outline: session.document.outline,
+      rows,
+      preview,
+    });
+    // Only the current Preview slot is ever read again.
+    byPreview.clear();
+    byPreview.set(preview, view);
+  }
+  return view;
+}
+
 export function projectSessionState(
   state: InspectorWorkspaceState,
   tabId: string,
-  formatCapabilities?: FormatCapabilities,
 ): ProjectedInspectionSession | null {
   const tab = state.tabs[tabId];
   if (!tab || !isSessionTab(tab)) return null;
   const session = state.sessions[tab.sessionId];
   if (!session) return null;
-  const structure = readSessionStructure(session);
-  const selectedRowGroup = selectedRowGroupFromRoute(tab.route);
-  const selectedColumn = selectedColumnFromRoute(session, tab.route);
-  const preview = tab.kind === "file" ? readFilePreview(tab) : null;
-  const pageDetail = tab.kind === "file" ? readFilePageDetail(tab) : null;
-  const quickLookUi = tab.kind === "file" ? readFileQuickLookUi(tab) : {
-    expanded: tab.quickLookExpanded,
-    hoverKey: tab.quickLookHover,
-    rowFilter: tab.quickLookRowFilter,
-  };
-  const query = tab.kind === "run" ? tab.run : null;
-  // Outline reads the windows of the one subject a Session holds: its own file.
-  const outlineSubjectKey = "session";
-  const pendingOutlinePage = structure.pendingOutlinePage;
-  const outline = structure.metadata.parquetSubjectKey === outlineSubjectKey
-    ? {
-        pages: structure.metadata.outlinePages,
-        pendingColumn: structure.pendingOutlineColumn?.subjectKey === outlineSubjectKey
-          ? {
-              rowGroup: structure.pendingOutlineColumn.rowGroup,
-              offset: structure.pendingOutlineColumn.offset,
-            }
-          : null,
-        pendingPage: pendingOutlinePage?.subjectKey === outlineSubjectKey
-          ? {
-              rowGroup: pendingOutlinePage.rowGroup,
-              column: pendingOutlinePage.column,
-              offset: pendingOutlinePage.offset,
-            }
-          : null,
-      }
-    : undefined;
-  // The Session's own Quick Look accounts (ADR-0087), handed over by reference
-  // rather than copied: `workspaceBindings` memoizes on identity, so rebuilding
-  // the map here would make every Pane's projection look changed on every call
-  // and defeat the memo for every surface downstream of it.
-  const quickLook = readSessionQuickLook(session);
-  const scoped = session.overview.worker && formatCapabilities
-    ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
-  const module = scoped?.frontendModule(session.overview.targetKind)
-    ?? bundledFormatFrontendModule(session.overview.targetKind, session.overview.worker);
-  // A producer projects only its own slots, never another plugin's.
-  const ownSlot = (slot: { readonly providerId: string; readonly value: unknown } | null | undefined) => (
-    slot && slot.providerId === module.descriptor.providerId ? slot.value : undefined
-  );
-  const data = module.projectData?.({
-    overview: session.overview,
-    pluginSession: ownSlot(session.pluginSessionState),
-    pluginFile: tab.kind === "file" ? ownSlot(tab.pluginFileState) : undefined,
-    parquet: projectParquetLevels(structure.metadata),
-    quickLook,
-    preview,
-    pageDetail,
-    query,
-  });
-  if (!data) {
-    throw new Error(`Selected ${session.overview.targetKind} frontend has no Session data projector`);
-  }
+  const document = tab.kind === "file"
+    ? documentView(session, tab.rows, tab.preview)
+    : documentView(session, EMPTY_TAB_ROWS, null);
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,
-    data,
+    document,
     runSnapshot: tab.kind === "run" ? tab.run : null,
     runPages: tab.kind === "run" ? offeredRunPages(tab.run) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
-    outline,
     latestRun: session.latestRun,
     ui: {
-      activeSection: sectionFromRoute(tab.route),
-      selectedRowGroup,
-      selectedColumn,
       queryDraft: session.queryDraft,
       busy: inspectionSessionBusy(state, tabId),
       error: session.error,
       errorCategory: session.errorCategory,
-      quickLookExpanded: quickLookUi.expanded as string[],
-      quickLookHover: quickLookUi.hoverKey,
-      quickLookRowFilter: quickLookUi.rowFilter as Record<string, string>,
     },
   };
 }
@@ -310,7 +276,6 @@ export function projectSessionState(
 export function projectPaneState(
   state: InspectorWorkspaceState,
   paneId: PaneId,
-  formatCapabilities?: FormatCapabilities,
 ): ProjectedWorkspacePane | null {
   const pane = state.panes[paneId];
   if (!pane) return null;
@@ -350,7 +315,7 @@ export function projectPaneState(
     }),
     activeTabId: pane.activeTabId,
     activeSession: pane.activeTabId
-      ? projectSessionState(state, pane.activeTabId, formatCapabilities)
+      ? projectSessionState(state, pane.activeTabId)
       : null,
     activeGeneration: activeTab?.kind === "generation"
       ? projectGenerationTab(activeTab)
@@ -360,40 +325,28 @@ export function projectPaneState(
 
 export function projectWorkspacePanes(
   state: InspectorWorkspaceState,
-  formatCapabilities?: FormatCapabilities,
 ): ProjectedWorkspacePane[] {
   return getLeafPaneIds(state.layout)
-    .map((paneId) => projectPaneState(state, paneId, formatCapabilities))
+    .map((paneId) => projectPaneState(state, paneId))
     .filter((pane): pane is ProjectedWorkspacePane => Boolean(pane));
 }
 
 export function projectWorkspacePaneBindings(
   state: InspectorWorkspaceState,
-  actionsForTab: (
-    sessionId: string,
-    tabId: string,
-    targetKind: TargetKind,
-  ) => InspectorActions,
-  formatCapabilities?: FormatCapabilities,
+  actionsForTab: (sessionId: string, tabId: string) => SessionActions,
 ): WorkspacePaneBinding[] {
-  return projectWorkspacePanes(state, formatCapabilities).map((pane) => ({
+  return projectWorkspacePanes(state).map((pane) => ({
     ...pane,
     activeSession: pane.activeSession
       ? {
           ...pane.activeSession,
-          actions: actionsForTab(
-            pane.activeSession.tab.sessionId,
-            pane.activeSession.tab.tabId,
-            pane.activeSession.data.targetKind,
-          ),
+          actions: actionsForTab(pane.activeSession.tab.sessionId, pane.activeSession.tab.tabId),
         } satisfies InspectionSessionBinding
       : null,
   }));
 }
 
-export function workspaceBusy(
-  state: InspectorWorkspaceState,
-): InspectorUiState["busy"] {
+export function workspaceBusy(state: InspectorWorkspaceState): SessionBusy {
   if (state.rootSelectionInFlight) return "opening";
   const pane = state.panes[state.activePaneId];
   return pane?.activeTabId
@@ -401,117 +354,43 @@ export function workspaceBusy(
     : null;
 }
 
+/**
+ * The one native activity a Tab waits on: its Query, the projection of the
+ * page its route shows, its Preview or inline rows, or an Outline listing.
+ */
 export function inspectionSessionBusy(
   state: InspectorWorkspaceState,
   tabId: string,
-): InspectionSessionBusy {
+): SessionBusy {
   const tab = state.tabs[tabId];
   if (!tab || !isSessionTab(tab)) return null;
   if (state.runningSessionIds.includes(tab.sessionId)) return "query";
   const session = state.sessions[tab.sessionId];
   if (!session) return null;
-  const metadataBusy = routeMetadataBusy(session, tab.route);
-  if (metadataBusy !== null) return metadataBusy;
-  const structure = readSessionStructure(session);
-  // Outline uses an independent request lane. It must disable conflicting
-  // Session actions without replacing the ready Editor Route with a loader.
-  if (structure.pendingOutlineColumn || structure.pendingOutlinePage) {
-    return "outline-pages";
-  }
-  return tab.kind === "file" && readFilePreview(tab)?.loading ? "preview" : null;
-}
-
-function routeMetadataBusy(
-  session: InspectionSessionState,
-  route: InspectionRoute,
-): InspectionSessionBusy {
-  const structure = readSessionStructure(session);
-  const request = structure.pendingMetadata;
-  if (!request) return null;
-  if (route.root === "run") return null;
-  if (route.root === "query") return metadataRequestBusyKind(request);
-  // The Revision page projects the Session's own binding and asks for no
-  // structure, so a structural read in flight elsewhere leaves it readable —
-  // the opposite of Query, which is the surface that read is for (ADR-0109).
-  if (route.root === "revision") return null;
-
-  switch (request.kind) {
-    case "rowGroups": {
-      if (addressedParquetSubjectKey(route) !== request.subjectKey) return null;
-      const page = addressedParquetPage(route);
-      if (page === null) return null;
-      if (
-        page.page === "overview"
-        || page.page === "schema"
-        || page.page === "schema-field"
-      ) {
-        const initialWindowMissing = structure.metadata.parquetSubjectKey
-            !== request.subjectKey
-          || structure.metadata.rowGroups.length === 0;
-        return initialWindowMissing ? "row-groups" : null;
-      }
-      if (page.page === "row-groups") return "row-groups";
-      return ordinalInWindow(page.rowGroup, request.offset, request.limit)
-        ? "row-groups"
-        : null;
+  if (tab.kind === "file") {
+    if (tab.route.root === "file") {
+      const pageId = documentPageIdOfRoute(tab.route.file, session.overview, session.document.descriptors);
+      if (pageId !== null && session.document.pages[pageId]?.status === "loading") return "page";
     }
-    case "columnChunks": {
-      if (addressedParquetSubjectKey(route) !== request.subjectKey) return null;
-      const page = addressedParquetPage(route);
-      if (!page) return null;
-      if (page.page === "row-group") {
-        return page.rowGroup === request.rowGroup ? "columns" : null;
-      }
-      if (
-        page.page === "column-chunk"
-        || page.page === "page"
-        || page.page === "page-stored-payload"
-      ) {
-        return page.rowGroup === request.rowGroup
-          && ordinalInWindow(page.column, request.offset, request.limit)
-          ? "columns"
-          : null;
-      }
-      return null;
-    }
-    case "pages":
-      return inspectionRouteKey(request.route) === inspectionRouteKey(route)
-        ? "pages"
-        : null;
+    if (tab.preview?.rows.loading) return "preview";
+    if (Object.values(tab.rows).some((rows) => rows.loading)) return "rows";
   }
+  return Object.values(session.document.outline).some((children) => children.status === "loading")
+    ? "outline" : null;
 }
 
-function metadataRequestBusyKind(
-  request: InspectionMetadataRequest,
-): Exclude<InspectionSessionBusy, "outline-pages" | "preview" | "query" | null> {
-  switch (request.kind) {
-    case "rowGroups": return "row-groups";
-    case "columnChunks": return "columns";
-    case "pages": return "pages";
-  }
-}
-
-function ordinalInWindow(ordinal: number, offset: number, limit: number): boolean {
-  return ordinal >= offset && ordinal < offset + limit;
-}
-
+/** Whether a Session waits on any native read or close; Query then waits. */
 export function sessionHasPendingActivity(
   state: InspectorWorkspaceState,
   sessionId: string,
 ): boolean {
   if (state.runningSessionIds.includes(sessionId)) return true;
   const session = state.sessions[sessionId];
-  const structure = session ? readSessionStructure(session) : null;
-  if (
-    structure?.pendingMetadata
-    || structure?.pendingOutlineColumn
-    || structure?.pendingOutlinePage
-    || session?.closeRequest
-  ) return true;
+  if (!session || session.closeRequest || documentHasPendingReads(session.document)) return true;
   return Object.values(state.tabs).some(
     (tab) => tab.kind === "file"
       && tab.sessionId === sessionId
-      && (readFilePreview(tab)?.loading || readFilePageDetail(tab)?.loading),
+      && (tab.preview?.rows.loading === true || Object.values(tab.rows).some((rows) => rows.loading)),
   );
 }
 
@@ -612,75 +491,6 @@ function projectWorkspaceEntryCollection(
     truncated: collection.truncated,
     error: collection.error,
   };
-}
-
-function sectionFromRoute(route: InspectionRoute): SectionKey {
-  if (route.root === "query") return "query";
-  // `SectionKey` is the Detail Inspector's vocabulary — which Row Group and
-  // Column the reader is inside — and the Revision page is inside neither.
-  // `overview` is this union's word for "no structural selection", so the page
-  // gets no section of its own rather than a synthetic one that would have to
-  // be answered everywhere a section becomes a Route (ADR-0109).
-  if (route.root === "revision") return "overview";
-  if (route.root === "run") {
-    if (route.page === "results") return "results";
-    if (route.page === "arrow") return "arrow";
-    return "plan";
-  }
-  const filePage = addressedParquetPage(route);
-  if (!filePage) return "overview";
-  switch (filePage.page) {
-    case "overview":
-      return "overview";
-    case "schema":
-    case "schema-field":
-      return "schema";
-    case "row-groups":
-    case "row-group":
-      return "row-groups";
-    case "column-chunk":
-    case "page":
-    case "page-stored-payload":
-      return "columns";
-  }
-}
-
-function selectedRowGroupFromRoute(route: InspectionRoute): number | null {
-  if (route.root !== "file") return null;
-  const filePage = addressedParquetPage(route);
-  if (
-    filePage
-    && (filePage.page === "row-group"
-      || filePage.page === "column-chunk"
-      || filePage.page === "page"
-      || filePage.page === "page-stored-payload")
-  ) {
-    return filePage.rowGroup;
-  }
-  return null;
-}
-
-function selectedColumnFromRoute(
-  session: InspectionSessionState,
-  route: InspectionRoute,
-): ColumnChunk | null {
-  if (route.root !== "file") return null;
-  const filePage = addressedParquetPage(route);
-  if (
-    !filePage
-    || (filePage.page !== "column-chunk"
-      && filePage.page !== "page"
-      && filePage.page !== "page-stored-payload")
-  ) {
-    return null;
-  }
-  const { metadata } = readSessionStructure(session);
-  if (
-    metadata.parquetSubjectKey !== addressedParquetSubjectKey(route)
-  ) return null;
-  return metadata.columnChunks[filePage.rowGroup]?.items.find(
-    (column) => column.ordinal === filePage.column,
-  ) ?? null;
 }
 
 const EMPTY_SESSION_ID_SET: ReadonlySet<string> = new Set();

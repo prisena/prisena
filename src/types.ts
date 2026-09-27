@@ -7,16 +7,6 @@ import type {
 import type { GeneratorController } from "./generator/useGenerator";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 
-export type SectionKey =
-  | "overview"
-  | "schema"
-  | "row-groups"
-  | "columns"
-  | "query"
-  | "plan"
-  | "results"
-  | "arrow";
-
 export type InspectorErrorCategory =
   | "workspaceDiscovery"
   | "sourceOpen"
@@ -42,18 +32,6 @@ export type DataTypeFamily =
   | "nested"
   | "binary"
   | "other";
-
-export interface SchemaField {
-  id: string;
-  name: string;
-  logicalType: string;
-  logicalTypeFamily: DataTypeFamily;
-  physicalType: string;
-  physicalTypeFamily: DataTypeFamily;
-  repetition: "REQUIRED" | "OPTIONAL" | "REPEATED";
-  fieldId?: number;
-  children?: SchemaField[];
-}
 
 /**
  * Which kind of Inspection Target a Session resolved: a plugin manifest's
@@ -230,29 +208,6 @@ export interface InspectionTargetIdentity {
   worker?: WorkerPresentationBinding;
 }
 
-export interface ParquetFileOverview extends InspectionTargetIdentity {
-  targetKind: "parquetFile";
-  openEvidence?: "full";
-  parquetVersion: string;
-  createdBy: string;
-  rowCount: number;
-  rowGroupCount: number;
-  leafColumnCount: number;
-  compressedBytes: number;
-  uncompressedBytes: number;
-  footerBytes: number;
-  codecSummary: string[];
-  hasColumnIndex: boolean;
-  hasOffsetIndex: boolean;
-  hasBloomFilter: boolean;
-  schema: SchemaField[];
-}
-
-export interface ParquetMinimumOverview extends InspectionTargetIdentity {
-  targetKind: "parquetFile";
-  openEvidence: "minimum";
-}
-
 
 /**
  * A bounded window over a sequence: where it starts, how wide it is, how long
@@ -268,21 +223,14 @@ export interface BoundedPage<T> {
 }
 
 /**
- * A Session whose producer publishes its structure and metadata as an
- * Inspection Document (ADR-0155 P5): the common identity plus the document
- * the generic Workbench renderer presents. `openEvidence` discriminates it
- * from the Parquet overviews, since its `targetKind` is any manifest's.
+ * What one Open published: the common identity plus the Inspection Document
+ * (ADR-0155 decision 5) the one Workbench renderer presents. Every plugin
+ * publishes one; the document is the Session's whole File presentation.
  */
 export interface DocumentOverview extends InspectionTargetIdentity {
   targetKind: TargetKind;
-  openEvidence: "document";
   document: InspectionDocument;
 }
-
-export type FileOverview =
-  | ParquetFileOverview
-  | ParquetMinimumOverview
-  | DocumentOverview;
 
 export type OpenAttemptPhase =
   | "bindingRevision"
@@ -404,8 +352,6 @@ export type OpeningReplay =
 export interface OpeningPhaseUnits {
   completedUnits: number;
   totalUnits: number | null;
-  /** Whether that count was of Parquet Row Groups, which the band names. */
-  rowGroups: boolean;
 }
 
 /** Display hints only; neither a source authority nor a bound Revision. */
@@ -428,288 +374,6 @@ export interface OpeningTarget {
    */
   remote: boolean;
   replay: OpeningReplay | null;
-}
-
-export interface RowGroup {
-  ordinal: number;
-  rows: number;
-  columns: number;
-  compressedBytes: number;
-  uncompressedBytes: number;
-  offset: number;
-  totalByteSize: number;
-  indexCoverage: number;
-  bloomCoverage: number;
-  sortKey?: string;
-}
-
-export interface ColumnChunk {
-  rowGroup: number;
-  ordinal: number;
-  path: string;
-  physicalType: string;
-  physicalTypeFamily: DataTypeFamily;
-  logicalType: string;
-  logicalTypeFamily: DataTypeFamily;
-  codec: string;
-  encodings: string[];
-  values: number;
-  nullCount: number | null;
-  compressedBytes: number;
-  uncompressedBytes: number;
-  dataOffset: number;
-  min: string;
-  max: string;
-  columnIndex: "Loaded" | "NotLoaded" | "NotPresent";
-  offsetIndex: "Loaded" | "NotLoaded" | "NotPresent";
-  bloomFilter: "Loaded" | "NotLoaded" | "NotPresent";
-}
-
-export interface ColumnChunkPage {
-  status: "available";
-  offset: number;
-  limit: number;
-  total: number;
-  items: ColumnChunk[];
-}
-
-export type ParquetPageKind =
-  | "dictionary"
-  | "dataPageV1"
-  | "dataPageV2"
-  | "index"
-  | "unknown";
-
-export type ParquetPageRowRangeSource =
-  | "offsetIndex"
-  | "pageHeader"
-  | "flatValueCount"
-  | "unknown";
-
-/** One physical Page inside one revision-bound Parquet Column Chunk. */
-export interface ParquetPage {
-  rowGroup: number;
-  column: number;
-  /** Physical order, including Dictionary and Index Pages. */
-  ordinal: number;
-  /** Data-Page-only order used by the Parquet Offset Index. */
-  dataPageOrdinal?: number;
-  kind: ParquetPageKind;
-  encoding?: string;
-  offset: number;
-  headerBytes: number;
-  compressedBytes: number;
-  uncompressedBytes: number;
-  numValues?: number;
-  numRows?: number;
-  numNulls?: number;
-  firstRowIndex?: number;
-  rowCount?: number;
-  rowRangeSource: ParquetPageRowRangeSource;
-  previewAvailable: boolean;
-  previewUnavailableReason?: string;
-}
-
-export interface ParquetPagePage {
-  status: "available";
-  rowGroup: number;
-  column: number;
-  offset: number;
-  limit: number;
-  total: number;
-  items: ParquetPage[];
-  warnings: string[];
-}
-
-export type ParquetPageLayoutKind =
-  | "repetitionLevels"
-  | "definitionLevels"
-  | "encodedValues"
-  | "dictionaryValues";
-
-export interface ParquetPageHeaderDetail {
-  kind: ParquetPageKind;
-  fileOffset: number;
-  headerBytes: number;
-  compressedBytes: number;
-  uncompressedBytes: number;
-  crc?: number;
-  valueEncoding?: string;
-  definitionLevelEncoding?: string;
-  repetitionLevelEncoding?: string;
-  numValues?: number;
-  numRows?: number;
-  numNulls?: number;
-  dictionarySorted?: boolean;
-  v2ValuesCompressed?: boolean;
-}
-
-export interface ParquetPageStorageDetail {
-  codec: string;
-  compressionApplied: boolean;
-  compressionRatio?: number;
-  /** Bounded hexadecimal prefix of the bytes stored after the Page header. */
-  onDiskPrefixHex: string;
-  sampledBytes: number;
-  sampleTruncated: boolean;
-}
-
-export interface ParquetPageLayoutSection {
-  kind: ParquetPageLayoutKind;
-  encoding?: string;
-  /** Offset within the decompressed Page payload, never a caller-supplied file offset. */
-  decompressedOffset: number;
-  byteLength: number;
-  encodedPrefixHex: string;
-  sampledBytes: number;
-  sampleTruncated: boolean;
-}
-
-export interface ParquetPageDecodedEntry {
-  position: number;
-  repetitionLevel?: number;
-  definitionLevel?: number;
-  /** Physical value ordinal when the native decoder can prove one exists. */
-  physicalValueOrdinal?: number;
-  physicalValuePresent: boolean;
-  decodedPhysicalValue?: string;
-  displayTruncated: boolean;
-}
-
-export type ParquetPageDecodedEntries =
-  | {
-      status: "available";
-      total: number;
-      items: ParquetPageDecodedEntry[];
-      truncated: boolean;
-      byteLimited: boolean;
-    }
-  | {
-      status: "unavailable";
-      code: string;
-      message: string;
-    };
-
-/** Bounded native evidence loaded only for the currently addressed physical Page. */
-export interface ParquetPageDetail {
-  evidenceOrigin: "native" | "browserMock";
-  rowGroup: number;
-  column: number;
-  page: number;
-  columnPath: string;
-  physicalType: string;
-  physicalTypeFamily: DataTypeFamily;
-  maxDefinitionLevel: number;
-  maxRepetitionLevel: number;
-  header: ParquetPageHeaderDetail;
-  storage: ParquetPageStorageDetail;
-  layout: { sections: ParquetPageLayoutSection[] };
-  decodedEntries: ParquetPageDecodedEntries;
-  warnings: string[];
-  /** Present only when this exact committed snapshot used the guarded remote reader. */
-  remoteReadSummary?: RemoteReadSummary;
-}
-
-export interface InspectionPageDetailState {
-  requestId: string;
-  subjectKey: string;
-  rowGroup: number;
-  column: number;
-  page: number;
-  data: ParquetPageDetail | null;
-  loading: boolean;
-  error: string | null;
-}
-
-/** Format-native target for an inline inspection preview, never a SQL Run. */
-export type ParquetPreviewScope =
-  | { kind: "file" }
-  | { kind: "schemaField"; fieldPath: string }
-  | { kind: "rowGroup"; rowGroup: number }
-  | { kind: "columnChunk"; rowGroup: number; column: number }
-  | {
-      kind: "page";
-      rowGroup: number;
-      column: number;
-      page: number;
-    };
-
-export type InspectionPreviewScope = ParquetPreviewScope;
-
-export type InspectionPreviewSemantics =
-  | "logicalRows"
-  | "columnValues"
-  | "pageRows";
-
-interface InspectionRowsPreviewEnvelope {
-  /** False when total is only a lower bound established by one lookahead row. */
-  totalIsExact?: boolean;
-  kind: "rows";
-  evidenceOrigin: "native" | "browserMock";
-  offset: number;
-  limit: number;
-  total: number;
-  /** Engine labels and families of the retained columns, in schema order. */
-  columns: ResultColumn[];
-  /** The retained window rows in scope order, exactly as the Worker encoded them. */
-  table: Table;
-  capturedColumns: number;
-  totalColumns: number;
-  /** Rows were dropped at the encoded response budget. */
-  byteLimited: boolean;
-  /** Top-level string and binary cells were truncated to this many characters. */
-  cellCharacterLimit: number;
-  truncatedCells: number;
-  warnings: string[];
-  /** Replaced together with this Preview slot; never accumulated as history. */
-  remoteReadSummary?: RemoteReadSummary;
-}
-
-export interface ParquetPreviewPositions {
-  kind: "parquet";
-  /** Native Row Group ownership for each retained row; not a projected data column. */
-  rowGroupOrdinals: number[];
-  /**
-   * Physical Page ownership for each retained row. `null` means this Preview
-   * scope does not carry a trustworthy Page-to-row mapping; it is never guessed.
-   */
-  pageOrdinals: Array<number | null>;
-  /** Offset within the owning physical Page; null when ownership is unproven. */
-  pageRowOffsets: Array<number | null>;
-  rowRangeSource?: ParquetPageRowRangeSource;
-}
-
-export type InspectionPreviewPositions = { kind: "none" } | ParquetPreviewPositions;
-
-export type InspectionRowsPreview = InspectionRowsPreviewEnvelope & (
-  | { semantics: "logicalRows"; positions: InspectionPreviewPositions }
-  | { semantics: "columnValues" | "pageRows"; positions: ParquetPreviewPositions }
-);
-
-export interface InspectionUnavailablePreview {
-  kind: "unavailable";
-  evidenceOrigin: "native" | "browserMock";
-  code: string;
-  message: string;
-  warnings: string[];
-  remoteReadSummary?: RemoteReadSummary;
-}
-
-export type InspectionDataPreview =
-  | InspectionRowsPreview
-  | InspectionUnavailablePreview;
-
-export interface InspectionPreviewState {
-  requestId: string;
-  scope: InspectionPreviewScope;
-  scopeKey: string;
-  offset: number;
-  limit: number;
-  /** Bounded successful offsets for navigation; no previous result windows. */
-  navigationOffsets: readonly number[];
-  data: InspectionDataPreview | null;
-  loading: boolean;
-  error: string | null;
 }
 
 export interface ResultColumn {
@@ -940,7 +604,7 @@ export interface QueryRun {
 }
 
 // ---------------------------------------------------------------------------
-// Inspection Document (ADR-0155 P5)
+// Inspection Document (ADR-0155 decision 5)
 //
 // The format-neutral account a plugin publishes of one Session: an outline
 // tree and pages of typed blocks, rendered by the one Document renderer. The
@@ -949,6 +613,33 @@ export interface QueryRun {
 // payload against the same bounds. Values are evidence: text, paths and
 // revisions are shown verbatim.
 // ---------------------------------------------------------------------------
+
+/** A plugin Function the Workbench may call with the Session's handle. */
+export interface DocumentOperationRef {
+  readonly functionId: string;
+  readonly request: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A page the document does not list: its route id, what to call it before it
+ * is projected, and the operation returning it whole. A retained projection
+ * reads no source; a live read runs only when the reader opens the page.
+ */
+export interface DocumentPageDescriptor {
+  readonly id: string;
+  readonly title: string;
+  readonly breadcrumbs: readonly string[];
+  readonly load: DocumentOperationRef;
+}
+
+/** Where a link value leads. */
+export type DocumentLinkTarget =
+  /** A page the document lists. */
+  | { readonly kind: "page"; readonly pageId: string }
+  /** A page the document does not list. */
+  | { readonly kind: "deferredPage"; readonly page: DocumentPageDescriptor }
+  /** One window of a live read, read into the File Tab's Preview Tool. */
+  | { readonly kind: "rows"; readonly operation: DocumentOperationRef };
 
 export type DocumentValue =
   | { readonly kind: "text"; readonly value: string }
@@ -961,15 +652,10 @@ export type DocumentValue =
   | { readonly kind: "boolean"; readonly value: boolean }
   | { readonly kind: "path"; readonly value: string }
   | { readonly kind: "revision"; readonly value: string }
+  | { readonly kind: "link"; readonly label: string; readonly target: DocumentLinkTarget }
   | { readonly kind: "absent"; readonly reason: string };
 
 export type DocumentValueKind = Exclude<DocumentValue["kind"], "absent">;
-
-/** A plugin Function the Workbench may call with the Session's handle. */
-export interface DocumentOperationRef {
-  readonly functionId: string;
-  readonly request: Readonly<Record<string, unknown>>;
-}
 
 export interface DocumentTableColumn {
   readonly id: string;
@@ -985,7 +671,14 @@ export interface DocumentTreeNode {
 
 export type DocumentBadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
 
-export type DocumentBlock =
+/**
+ * The Workbench Tool that presents a block: the Evidence Tool's compact
+ * ledger (besides the page), the Preview Tool's one rows window or the
+ * Physical entries Tool (instead of the page), or the page alone.
+ */
+export type DocumentBlockTool = "evidence" | "preview" | "physical" | "none";
+
+export type DocumentBlock = (
   | {
       readonly type: "keyValues";
       readonly title?: string;
@@ -996,10 +689,14 @@ export type DocumentBlock =
       readonly title?: string;
       readonly columns: readonly DocumentTableColumn[];
       readonly rows: readonly (readonly DocumentValue[])[];
-      /** The whole population when the rows are a prefix of it. */
+      /** The population position of the first row; 0 when absent. */
+      readonly offset?: number;
+      /** The whole population when the rows are a window of it. */
       readonly total?: number;
-      /** A retained projection returning this page again with more rows. */
+      /** The operation returning this page again with the next window. */
       readonly more?: DocumentOperationRef;
+      /** The operation returning this page again with the previous window. */
+      readonly previous?: DocumentOperationRef;
     }
   | { readonly type: "tree"; readonly title?: string; readonly root: DocumentTreeNode }
   | { readonly type: "code"; readonly title?: string; readonly language: string; readonly text: string }
@@ -1015,8 +712,12 @@ export type DocumentBlock =
       readonly operation: DocumentOperationRef;
       readonly columnsHint?: readonly DocumentTableColumn[];
     }
-  /** Rendered only by a renderer a frontend module registered for `kind`. */
-  | { readonly type: "custom"; readonly kind: string; readonly payload: unknown };
+  /** Rendered only by a renderer the producer's frontend declares for `kind`. */
+  | { readonly type: "custom"; readonly kind: string; readonly payload: unknown }
+) & {
+  /** The declared Tool; `documentBlockTool` resolves the default. */
+  readonly tool?: DocumentBlockTool;
+};
 
 export interface DocumentPage {
   readonly id: string;
@@ -1031,9 +732,14 @@ export interface DocumentPage {
 export interface DocumentOutlineNode {
   readonly id: string;
   readonly label: string;
+  /** The listed page this node opens. */
   readonly pageId?: string;
+  /** A page the document does not list, opened as a deferred page. */
+  readonly deferredPage?: DocumentPageDescriptor;
   readonly count?: number;
   readonly children: readonly DocumentOutlineNode[];
+  /** Children listed lazily, only when the reader asks the Outline for them. */
+  readonly more?: DocumentOperationRef;
 }
 
 export interface InspectionDocument {
@@ -1042,6 +748,19 @@ export interface InspectionDocument {
   readonly outline: readonly DocumentOutlineNode[];
   /** The first page is the Session's landing page. */
   readonly pages: readonly DocumentPage[];
+}
+
+/** Lazily listed outline children (`prisena-document-outline-v1`). */
+export interface DocumentOutlineListing {
+  readonly nodes: readonly DocumentOutlineNode[];
+  readonly more: DocumentOperationRef | null;
+}
+
+/** One per-row fact beside a rows window, absent where unproven. */
+export interface DocumentRowsAnnotation {
+  readonly id: string;
+  readonly label: string;
+  readonly values: readonly (number | null)[];
 }
 
 /** One window of a `rows` block, decoded from its tabular frame. */
@@ -1058,16 +777,39 @@ export interface DocumentRowsWindow {
   readonly byteLimited: boolean;
   readonly cellCharacterLimit: number;
   readonly truncatedCells: number;
+  /** Metadata columns beside the rows, one value per retained row. */
+  readonly annotations: readonly DocumentRowsAnnotation[];
+  readonly notes: readonly string[];
   readonly warnings: readonly string[];
 }
 
-/** A deferred page as its Session projected it so far. */
+/**
+ * A page as its Session projected it so far. A reload keeps the page it
+ * replaces visible, so a table's next window never blanks the page it pages.
+ */
 export type DocumentPageState =
-  | { readonly status: "loading"; readonly requestId: string }
+  | { readonly status: "loading"; readonly requestId: string; readonly page: DocumentPage | null }
   | { readonly status: "loaded"; readonly page: DocumentPage }
-  | { readonly status: "failed"; readonly requestId: string; readonly error: string };
+  | {
+      readonly status: "failed";
+      readonly requestId: string;
+      readonly error: string;
+      readonly page: DocumentPage | null;
+    };
 
-/** One File Tab's window of one `rows` block. */
+/** The lazily listed children of one outline node, as far as the reader asked. */
+export interface DocumentOutlineChildren {
+  readonly status: "loading" | "loaded" | "failed";
+  readonly requestId: string | null;
+  readonly nodes: readonly DocumentOutlineNode[];
+  /** The next listing, when more children remain unlisted. */
+  readonly more: DocumentOperationRef | null;
+  /** The Session's listing bound stopped this node's listing. */
+  readonly truncated: boolean;
+  readonly error: string | null;
+}
+
+/** One File Tab's window of one `rows` block, or of its Preview Tool. */
 export interface DocumentRowsState {
   readonly requestId: string;
   readonly offset: number;
@@ -1077,364 +819,83 @@ export interface DocumentRowsState {
   readonly error: string | null;
 }
 
-/** What the Document renderer and projections read for one File Tab. */
+/**
+ * The File Tab's one replaceable Preview Tool window: the rows of one page's
+ * `preview` block or of one `rows` link on it. Route-local: navigating to
+ * another page clears it.
+ */
+export interface DocumentPreviewSlot {
+  readonly pageId: string;
+  readonly title: string;
+  readonly operation: DocumentOperationRef;
+  readonly rows: DocumentRowsState;
+}
+
+/** What the Document renderer, Tools and projections read for one Tab. */
 export interface DocumentSessionView {
   readonly overview: DocumentOverview;
-  /** Deferred pages projected so far, by page id; Session evidence. */
+  /** Pages projected so far, by page id; Session evidence. */
   readonly pages: Readonly<Record<string, DocumentPageState>>;
-  /** This File Tab's `rows` windows, by `<pageId>/<blockIndex>`. */
+  /** Deferred pages the Session opened through links, by page id. */
+  readonly descriptors: Readonly<Record<string, DocumentPageDescriptor>>;
+  /** Lazily listed outline children, by outline node id. */
+  readonly outline: Readonly<Record<string, DocumentOutlineChildren>>;
+  /** This File Tab's inline `rows` windows, by `<pageId>/<blockIndex>`. */
   readonly rows: Readonly<Record<string, DocumentRowsState>>;
+  /** This File Tab's Preview Tool window. */
+  readonly preview: DocumentPreviewSlot | null;
 }
 
-// ---------------------------------------------------------------------------
-// Quick Look (ADR-0087)
-//
-// One bounded zero-I/O projection of a Session's already-retained structure as
-// two axes and their crossed cells, for one subject. The card that draws it
-// knows no format: every word it prints and every address it opens comes from
-// the account, which is why the axis words below are keys the catalog renders
-// rather than sentences the projection wrote.
-// ---------------------------------------------------------------------------
+/** Where a Preview Tool window reads from on its page. */
+export type DocumentPreviewSource =
+  | { readonly kind: "block"; readonly blockIndex: number }
+  | { readonly kind: "link"; readonly operation: DocumentOperationRef; readonly title: string };
 
-/** Which node of the Session's retained structure the picture is drawn for. */
-export type QuickLookSubject =
-  /**
-   * The whole target, or the rows of it whose label holds `rowFilter`.
-   *
-   * The filter is part of the SUBJECT and never a state of one (the owner's
-   * decision of 2026-09-12): a filtered target has its own folded/all pair, its
-   * own remembered ask and its own bounds, so a picture is never both elided
-   * and partially filtered — and a table whose whole `all` is refused has an
-   * exit, because the bounds are computed on the rows that matched. Absent
-   * rather than empty when nothing is filtered, so the request a Route sends is
-   * the one it has always sent.
-   */
-  | { kind: "target"; rowFilter?: string }
-  | { kind: "parquetRowGroup"; rowGroup: number }
-  | { kind: "parquetColumnChunk"; rowGroup: number; column: number };
+/** A Session's one in-flight native activity a Tab is waiting on. */
+export type SessionBusy =
+  | "opening"
+  | "page"
+  | "outline"
+  | "rows"
+  | "preview"
+  | "query"
+  | null;
 
-/**
- * How much of one subject's layer a picture draws.
- *
- * Exactly two states and never a third (ADR-0087, Phase 7): `folded` is the
- * whole layer in an elided form — an axis longer than the folded bounds becomes
- * that many ranges — and `all` is the whole layer with nothing elided on either
- * axis. A picture is never both elided and not fully loaded, which is why the
- * cap and the opened range that used to sit between these two are gone.
- */
-export type QuickLookDetail = "folded" | "all";
-
-export interface QuickLookRequest {
-  subject: QuickLookSubject;
-  detail: QuickLookDetail;
-}
-
-/** The format's own words, as keys the catalog renders. */
-export type QuickLookAxisKind = "rowGroup" | "column" | "page" | "pagePosition";
-
-export type QuickLookLeafKind = "page";
-export type QuickLookRecordWord = "rows" | "values";
-
-export interface QuickLookLoad {
-  bytes: number;
-  /** Null when this layer declares no such reading. */
-  records: number | null;
-  deleteRecords: number | null;
-  leaves: number;
-}
-
-/** Typed identity of a node the picture can open. Never a route. */
-export type QuickLookIdentity =
-  | { kind: "parquetRowGroup"; rowGroup: number }
-  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
-  | { kind: "parquetPage"; rowGroup: number; column: number; page: number }
-  /**
-   * One leaf column of a Parquet target, across every Row Group (ADR-0087,
-   * Phase 10). Not an arena node like the three above it — a column is not one
-   * Column Chunk — but a column does have its own page, the Schema field page,
-   * and `fieldId` is what addresses it: the leaf's dotted path, which is the
-   * string the native mints `SchemaField.id` from. The ordinal is the axis
-   * position the head was drawn at, so a reading can be told from an address.
-   */
-  | { kind: "parquetColumn"; column: number; fieldId: string };
-
-export interface QuickLookHead {
-  key: string;
-  /** Verbatim evidence (a partition value, a column path, "p3"); never translated. */
-  label: string;
-  short: string;
-  load: QuickLookLoad;
-  identity: QuickLookIdentity | null;
-  /**
-   * Present on a folded range: how many heads it stands for. Only a `folded`
-   * account carries any, and a folded head opens nothing — it has no identity
-   * and no gesture, because the one way past a fold is the whole layer.
-   */
-  folded: number | null;
-}
-
-export type QuickLookFlag = "dictionary";
-
-export interface QuickLookCell {
-  row: number;
-  column: number;
-  load: QuickLookLoad;
-  identity: QuickLookIdentity | null;
-  flags: QuickLookFlag[];
-  /**
-   * A non-additive population beneath an exact cell, counted in one of the
-   * account's own axis words; absent on folded cells and on any cell that
-   * stands for more than one node, because a distinct count is neither summed
-   * nor inherited from one member of a range.
-   */
-  nestedCount?: { kind: QuickLookAxisKind; count: number };
-}
-
-export interface QuickLookRibbonMember {
-  key: string;
-  label: string;
-  /** The member's own lead reading, verbatim. */
-  lead: string;
-  bytes: number;
-  identity: QuickLookIdentity | null;
-  folded: number | null;
-}
-
-export interface QuickLookRibbonHead {
-  key: string;
-  kind: "footer" | "columnIndex" | "offsetIndex" | "bloomFilters";
-  label: string;
-  lead: string | null;
-  bytes: number;
-  members: QuickLookRibbonMember[];
-  /** Consecutive memberless heads with `chain: true` are drawn joined by an arrow. */
-  chain: boolean;
-}
-
-/**
- * What a filter kept, counted in members and before anything folded.
- *
- * Members rather than drawn heads: a filtered account that folded 300 matching
- * partitions into 24 ranges still matched 300 of them, and "24 of 5,000" would
- * state the bound where the reader asked about the table.
- */
-export interface QuickLookRowFilter {
-  /** The text the rows were matched against, trimmed as the subject carries it. */
-  text: string;
-  matched: number;
-  of: number;
-}
-
-/**
- * The scale a filtered picture is coloured on: the WHOLE subject's load and the
- * crossings it is spread over (the owner's decision of 2026-09-12).
- *
- * A filtered picture that recomputed its even share over the rows that survived
- * would recolour every cell as the list shortened, and a coordinate that reads
- * red beside three peers and yellow beside five hundred is a reading of the
- * filter rather than of the table. `crossings` counts the crossings the whole
- * subject's cells occupy, which is what `evenShare` divides by.
- */
-export interface QuickLookScale {
-  load: QuickLookLoad;
-  crossings: number;
-}
-
-export type QuickLookCoverage =
-  | { kind: "complete"; leaves: number }
-  | { kind: "notApplicable"; reason: string }
-  | { kind: "notRetained"; axis: string; attempted: number; limit: number }
-  | { kind: "unavailable"; reason: string };
-
-export interface QuickLookAccount {
-  subject: QuickLookSubject;
-  /** Which of the two states this account is; it decides which bounds hold it. */
-  detail: QuickLookDetail;
-  rowKind: QuickLookAxisKind;
-  columnKind: QuickLookAxisKind;
-  rowsNative: boolean;
-  columnsNative: boolean;
-  leafKind: QuickLookLeafKind;
-  recordWord: QuickLookRecordWord;
-  rows: QuickLookHead[];
-  columns: QuickLookHead[];
-  cells: QuickLookCell[];
-  /** Only on a `target` subject; a layer beneath it inherits nothing. */
-  ribbon: QuickLookRibbonHead[] | null;
-  /**
-   * What the subject's row filter kept, and only when it carries one, so an
-   * unfiltered account is the one this contract published before filters
-   * existed.
-   */
-  rowFilter?: QuickLookRowFilter;
-  /** The whole subject's scale, published under the same condition. */
-  scale?: QuickLookScale;
-  coverage: QuickLookCoverage;
-  provenance: "accountDerived";
-  /** Labels the account had to fold or omit, as terms the caption states. */
-  notes: string[];
-}
-
-export interface QuickLookState {
-  requestId: string;
-  request: QuickLookRequest;
-  data: QuickLookAccount | null;
-  loading: boolean;
+export interface SessionUiState {
+  queryDraft: string;
+  busy: SessionBusy;
   error: string | null;
+  errorCategory: InspectorErrorCategory | null;
 }
 
-/** The bounded Parquet level windows for one physical file. */
-export interface ParquetLevels {
-  rowGroups: RowGroup[];
-  rowGroupOffset: number;
-  rowGroupLimit: number;
-  rowGroupTotal: number;
-  /** Lightweight structural labels accumulated from bounded arena projections. */
-  columnPaths: Record<number, string>;
-  columnChunks: Record<number, ColumnChunkPage>;
-  /** Retains only the currently reachable bounded Page metadata window. */
-  pages: Record<string, ParquetPagePage>;
-}
-
-export interface ParquetInspectorData extends ParquetLevels {
-  /** The Session's own target; the Parquet fields below are empty for any other. */
-  targetKind: TargetKind;
-  overview: ParquetFileOverview | null;
-  /**
-   * Present exactly for a Session presented by the generic Inspection
-   * Document path: its document, projected pages and this Tab's windows.
-   */
-  document?: DocumentSessionView;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  /** Retains only the current Route's bounded inline data window. */
-  preview: InspectionPreviewState | null;
-  /** One replaceable detail snapshot projected by the current physical Page Route. */
-  pageDetail: InspectionPageDetailState | null;
-  query: QueryRun | null;
-}
-
-export type InspectorData = ParquetInspectorData;
-
-/** What every target's inspector can do, whatever its kind. */
-export interface SharedInspectorActions {
-  selectSection(section: SectionKey): void;
-  loadPreview(scope: InspectionPreviewScope, offset: number): Promise<void>;
-  dismissPreview(): void;
+/** What a File or Run Tab can do with its Session, whatever its format. */
+export interface SessionActions {
   updateQueryDraft(sql: string): void;
   runQuery(sql: string): Promise<void>;
   /** Cancel only the unfinished Query owned by this File Tab. */
   cancelQuery?(): Promise<void>;
   /**
-   * Asks the Session for one Quick Look Account (ADR-0087).
-   *
-   * A page never calls this on mount — the Route asks, in
-   * `useInspectionSessionIO` — so the one caller here is a reader opening a
-   * folded range in place, which is a gesture and not a route.
+   * Project one page again (its Retry, or the explicit read of a page whose
+   * load is a live read), or, with a table's block index, the page its
+   * `more` or `previous` operation returns.
    */
-  loadQuickLook(request: QuickLookRequest): Promise<void>;
-  /** Asks this subject's picture for the rows its cap hid. Tab state. */
-  expandQuickLook(key: string): void;
-  /** Points the Tab at one picture node or Outline node, or at none. */
-  setQuickLookHover(key: string | null): void;
-  /**
-   * Narrows one target's picture to the rows whose label holds `text`
-   * (ADR-0087, Phase 13).
-   *
-   * The key is the route's own unfiltered folded key, and the text is what the
-   * reader typed: the Tab holds it at once so the input never lags a keystroke,
-   * and the host asks the Session for the filtered subject it names. An empty
-   * text is the whole target again.
-   */
-  setQuickLookRowFilter(key: string, text: string): void;
-  /**
-   * Project one deferred Inspection Document page again, or, with a block
-   * index, the page its `table` block's `more` operation returns. Route
-   * changes load deferred pages on their own; this is a reader's Retry.
-   */
-  loadDocumentPage?(pageId: string, blockIndex?: number): Promise<void>;
-  /** Read one window of a Document `rows` block into this File Tab. */
-  loadDocumentRows?(pageId: string, blockIndex: number, offset: number): Promise<void>;
-}
-
-/** Navigation inside one physical Parquet file's levels. */
-export interface ParquetLevelActions {
-  loadRowGroupPage(offset: number): Promise<void>;
-  selectRowGroup(ordinal: number): Promise<void>;
-  loadColumnChunkPage(
-    rowGroup: number,
-    offset: number,
-    owner?: "route" | "outline",
+  loadDocumentPage(
+    pageId: string,
+    paging?: { readonly blockIndex: number; readonly direction: "more" | "previous" },
   ): Promise<void>;
-  selectColumn(column: ColumnChunk): void;
-  loadParquetPagePage(
-    rowGroup: number,
-    column: number,
-    offset: number,
-    owner?: "route" | "outline",
-  ): Promise<void>;
-  selectParquetPage(page: ParquetPage): void;
-  /** Explicitly loads the bounded physical evidence for the current Page. */
-  loadParquetPageDetail(
-    rowGroup: number,
-    column: number,
-    page: number,
-  ): Promise<void>;
-  /** Clears only the File Tab's retained Page Detail and derived Tool context. */
-  dismissPageDetail(): void;
-}
-
-export interface ParquetInspectorActions
-  extends SharedInspectorActions, ParquetLevelActions {
-  /** The target these actions are bound to: the Session's own. */
-  targetKind: TargetKind;
-  pickFile(): Promise<void>;
-}
-
-export type InspectorActions = ParquetInspectorActions;
-
-export interface InspectorUiState {
-  activeSection: SectionKey;
-  selectedRowGroup: number | null;
-  selectedColumn: ColumnChunk | null;
-  queryDraft: string;
-  busy:
-    | "opening"
-    | "row-groups"
-    | "columns"
-    | "pages"
-    | "outline-pages"
-    | "preview"
-    | "query"
-    | null;
-  error: string | null;
-  errorCategory: InspectorErrorCategory | null;
-  /**
-   * The `folded` account keys whose subjects the reader asked to see in full
-   * (ADR-0087). Tab state rather than Session state: which of the two states of
-   * detail a subject is read at is a reading posture, so it survives every move
-   * within the Tab and dies with it.
-   */
-  quickLookExpanded: string[];
-  /**
-   * The one node the Tab is pointing at — a Quick Look head or cell key, or an
-   * Outline node id. One id, so the picture, the Outline and the page's
-   * collection can only ever ring the same node.
-   */
-  quickLookHover: string | null;
-  /**
-   * What a target's picture is narrowed by, keyed by the route's own unfiltered
-   * folded key (ADR-0087, Phase 13). Tab state like the two above: a filter is
-   * which rows the reader is looking for, and the filtered subject it names is
-   * what the host asks the Session for.
-   */
-  quickLookRowFilter: Record<string, string>;
+  /** Follow one link from a page: open a page, or read a rows link into the Preview Tool. */
+  openDocumentLink(fromPageId: string, target: DocumentLinkTarget, label: string): void;
+  /** Read one window of an inline `rows` block into this File Tab. */
+  loadDocumentRows(pageId: string, blockIndex: number, offset: number): Promise<void>;
+  /** Read one window of a page's `preview` rows or `rows` link into the Preview Tool. */
+  readPreview(pageId: string, source: DocumentPreviewSource, offset: number): Promise<void>;
+  dismissPreview(): void;
+  /** List (more of) an outline node's children. */
+  loadOutlineChildren(nodeId: string): Promise<void>;
+  /** A custom block renderer's retained projection of one of the producer's Functions. */
+  projectDocument(operation: DocumentOperationRef): Promise<unknown>;
+  /** A custom block renderer's Arrow window of one of the producer's live reads. */
+  readDocumentRows(operation: DocumentOperationRef, offset: number, limit: number): Promise<DocumentRowsWindow>;
 }
 
 export type PaneId = string;
@@ -1560,7 +1021,7 @@ export type WorkspaceActivation =
       sessionIds: string[];
       sourceRevision: string;
     }
-  | { kind: "opened"; overview: FileOverview };
+  | { kind: "opened"; overview: DocumentOverview };
 
 export type WorkspaceEntryLoadStatus =
   | "idle"
@@ -1596,49 +1057,22 @@ export interface WorkspaceEntryActivationOptions {
   query?: "selectAll";
 }
 
-export type ParquetFileRoute =
-  | { page: "overview" }
-  | { page: "schema" }
-  | { page: "schema-field"; fieldId: string }
-  | { page: "row-groups" }
-  | { page: "row-group"; rowGroup: number }
-  | { page: "column-chunk"; rowGroup: number; column: number }
-  | {
-      page: "page";
-      rowGroup: number;
-      column: number;
-      parquetPage: number;
-    }
-  | {
-      /** Read-only viewer for the bounded payload sample already retained. */
-      page: "page-stored-payload";
-      rowGroup: number;
-      column: number;
-      parquetPage: number;
-    };
-
-/** Only standalone Parquet Sessions admit a compiled plugin's private File page. */
-export interface PluginParquetFileRoute {
-  page: "plugin";
-  providerId: string;
-  key: string;
+/** The document's landing page, whatever its id. */
+export interface DocumentLandingRoute {
+  page: "overview";
 }
-export type StandaloneParquetFileRoute = ParquetFileRoute | PluginParquetFileRoute;
 
 /**
- * One page of a Session's Inspection Document (ADR-0155 P5). The landing
- * page is addressed as `overview`; every other page by its document id.
+ * One other page of a Session's Inspection Document, listed or deferred, by
+ * its document id.
  */
 export interface DocumentPageRoute {
   page: "document";
   pageId: string;
 }
 
-/**
- * A target's File Route: the Parquet page structure its bespoke plugin
- * presents, a plugin's private page, or a page of an Inspection Document.
- */
-export type FileRoute = { kind: TargetKind; page: StandaloneParquetFileRoute | DocumentPageRoute };
+/** A target's File Route: one page of its Session's Inspection Document. */
+export type FileRoute = { kind: TargetKind; page: DocumentLandingRoute | DocumentPageRoute };
 
 export type RunRoutePage =
   | "summary"
@@ -1780,30 +1214,18 @@ export type WorkspaceTabBinding = InspectionTabBinding | GenerationTabBinding | 
 export interface InspectionSessionBinding {
   tab: InspectionTabBinding;
   route: InspectionRoute;
-  data: InspectorData;
-  /** Run Tab-owned immutable content, separate from Session data projection. */
+  /** The Session's document, its projected pages and this Tab's windows. */
+  document: DocumentSessionView;
+  /** Run Tab-owned immutable content, separate from Session evidence. */
   runSnapshot?: QueryRun | null;
   /** The Run pages this Run's own evidence offers. */
   runPages?: readonly RunRoutePage[] | null;
-  /** Frozen producer, including minimum-Open plugins without a data overview. */
+  /** The frozen producer. */
   producer?: WorkerPresentationBinding | null;
-  /** Bounded Session evidence loaded lazily by the shared Outline. */
-  outline?: {
-    pages: Record<string, ParquetPagePage>;
-    pendingColumn: {
-      rowGroup: number;
-      offset: number;
-    } | null;
-    pendingPage: {
-      rowGroup: number;
-      column: number;
-      offset: number;
-    } | null;
-  };
   /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
   latestRun: QueryRun | null;
-  ui: InspectorUiState;
-  actions: InspectorActions;
+  ui: SessionUiState;
+  actions: SessionActions;
 }
 
 export interface WorkspacePaneBinding {

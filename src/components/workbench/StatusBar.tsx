@@ -2,7 +2,7 @@ import { useI18n } from "../../i18n";
 import { Spinner } from "../primitives/Spinner";
 import { Tag } from "../primitives/Tag";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
-import type { FileOverview, OpeningTabBinding } from "../../types";
+import type { DocumentOverview, OpeningTabBinding } from "../../types";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { cx } from "../../shared/classNames";
@@ -20,7 +20,7 @@ export function StatusBar({
   generating = false,
   browserPreview,
 }: {
-  overview: FileOverview | null;
+  overview: DocumentOverview | null;
   openingTab?: OpeningTabBinding | null;
   queryRunning: boolean;
   /** The Window's one generation is running; its Tab is the authority. */

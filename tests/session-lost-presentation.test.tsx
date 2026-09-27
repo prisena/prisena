@@ -8,15 +8,15 @@ import {
   type FormatCapabilities,
 } from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
-import { mockOverview } from "../src/mockData";
+import { mockOverview } from "./documentFixtures";
 import { ThemeProvider } from "../src/theme";
 import type {
   InspectionSessionBinding,
-  InspectorActions,
   InspectorWorkspaceActions,
   SessionPresentationState,
   WorkspacePaneBinding,
 } from "../src/types";
+import { fileTabBinding, sessionBinding } from "./sessionFixtures";
 import { idleGeneratorController } from "./generationFixtures";
 
 // The theme reads the system appearance while the Shell renders on the server.
@@ -68,58 +68,13 @@ const PARQUET_FUNCTIONS = [
 ];
 
 function session(presentation: SessionPresentationState): InspectionSessionBinding {
-  const route = { root: "file", file: { kind: "parquetFile", page: { page: "overview" } } } as const;
-  return {
-    tab: {
+  return sessionBinding({
+    tab: fileTabBinding(mockOverview, {
       sessionId: "session-1",
-      targetKind: "parquetFile",
-      sourceName: mockOverview.sourceName,
-      sourcePath: mockOverview.sourcePath,
-      sourceRevision: mockOverview.sourceRevision,
-      fileSize: mockOverview.fileSize,
-      modifiedAt: mockOverview.modifiedAt,
-      openedAt: mockOverview.modifiedAt,
-      duplicateOrdinal: 1,
       presentation,
       resourceReport: presentation.state === "lost" ? "lastReported" : "notReported",
-      hasError: false,
-      closing: false,
-      tabId: "tab-1",
-      kind: "file",
-      route,
-      producer: null,
-    },
-    route,
-    data: {
-      targetKind: "parquetFile",
-      overview: mockOverview,
-      quickLook: {},
-      rowGroups: [],
-      rowGroupOffset: 0,
-      rowGroupLimit: 100,
-      rowGroupTotal: mockOverview.rowGroupCount,
-      columnPaths: {},
-      columnChunks: {},
-      pages: {},
-      preview: null,
-      pageDetail: null,
-      query: null,
-    },
-    latestRun: null,
-    ui: {
-      activeSection: "overview",
-      selectedRowGroup: null,
-      selectedColumn: null,
-      queryDraft: "SELECT * FROM data",
-      busy: null,
-      error: null,
-      errorCategory: null,
-      quickLookExpanded: [],
-      quickLookHover: null,
-      quickLookRowFilter: {},
-    },
-    actions: { targetKind: "parquetFile" } as unknown as InspectorActions,
-  };
+    }),
+  });
 }
 
 function render(current: InspectionSessionBinding, capabilities: FormatCapabilities): string {

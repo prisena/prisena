@@ -1,222 +1,471 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { inspectorApi } from "../api";
 import {
-  enabledPluginPerformanceContext,
-  observePluginPerformance,
-  pluginPerformanceNow,
-} from "../api/pluginPerformance";
-import { pluginRenderPerformance } from "../api/pluginRenderPerformance";
-import { quickLookKey } from "../api/quickLookDecode";
-import {
-  FormatFrontendError,
-  formatFunctionId,
+  documentFunctionIsRequestable,
+  documentOperationClass,
   type FormatCapabilities,
-  type FormatNativeActionProjection,
-  type FormatSessionIOContribution,
-  type ScopedSessionIORuntime,
+  type FormatFrontendModule,
 } from "../formats/frontend";
-import type { ParquetSessionIO } from "../formats/frontend/parquetSessionIO";
+import {
+  DOCUMENT_BOUNDS,
+  decodeDocumentPage,
+  decodeOutlineListing,
+  documentPageIdOfRoute,
+  landingPageId,
+} from "../formats/frontend/documentModel";
 import { errorMessage } from "../shared/errors";
 import type {
-  InspectionPreviewScope,
+  DocumentBlock,
+  DocumentLinkTarget,
+  DocumentOperationRef,
+  DocumentOutlineNode,
+  DocumentPage,
+  DocumentPreviewSource,
+  DocumentRowsWindow,
+  DocumentValue,
   InspectionRoute,
-  QuickLookRequest,
-  TargetKind,
-  WorkerPresentationBinding,
 } from "../types";
-import { INLINE_PREVIEW_PAGE_SIZE } from "./inspectionPaging";
-import { inspectionRouteKey } from "./inspectionRoute";
-import { createMetadataRequestCoordinator } from "./metadataRequestCoordinator";
-import {
-  inspectionPreviewScopeKey,
-  inspectionPreviewScopeKeyForRoute,
-} from "./previewScope";
-import type { WorkspaceDispatch } from "./useWorkspaceReducer";
-import {
-  getSessionState,
-  getTabState,
-  sessionTabRoute,
-} from "./workspaceSelectors";
-import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
+import { documentRowsKey, sameOperation } from "./documentState";
+import { documentFileRoute } from "./inspectionRoute";
 import { WorkbenchPluginLifetimes } from "./pluginLifetimeScope";
-import { readFilePageDetail, readFilePreview } from "./pluginFileSlot";
-import { readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
-import { createParquetActionPublisher } from "./parquetActionPublisher";
-import { createDocumentEvidencePublisher } from "./documentEvidencePublisher";
+import type { WorkspaceDispatch } from "./useWorkspaceReducer";
+import { getSessionState, getTabState } from "./workspaceSelectors";
+import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceState } from "./workspaceState";
 
-/** The levels of a producer whose plugin contributes no structural reader. */
-const EMPTY_PARQUET_SESSION_IO: ParquetSessionIO = Object.freeze({
-  loadRowGroupPage: async () => {},
-  loadColumnChunkPage: async () => {},
-  loadParquetPagePage: async () => {},
-  loadParquetPageDetail: async () => {},
-  ensureRouteData: async () => {},
-  initializeSession: async () => {},
-});
+/**
+ * The Workbench's one Session I/O (ADR-0155 decision 5): every read a File
+ * Tab makes of its Session's Inspection Document, whatever the plugin.
+ *
+ * - A route change projects the page it shows only when that page's
+ *   operation is a retained projection (zero source I/O) by the producer's
+ *   directory. A page whose projection reads the source waits for the
+ *   reader's explicit action: its link, or the page's own Read.
+ * - `rows` windows, the Preview Tool and custom block row reads are live
+ *   reads and run only on an explicit action.
+ * - Every call names only the Session producer's own Functions, holds a
+ *   frontend lease on the Session (or File Tab) and publishes only while
+ *   that lease holds; the reducer fences each reply by its request id.
+ */
 
-/** A plugin's Session I/O carries the level loaders only when it reads structure. */
-function isParquetSessionIO(io: FormatSessionIOContribution): io is ParquetSessionIO {
-  return "loadRowGroupPage" in io
-    && "loadColumnChunkPage" in io
-    && "loadParquetPagePage" in io
-    && "loadParquetPageDetail" in io;
-}
-
-function metadataRequestKey(
-  ...parts: readonly (string | number | undefined)[]
-): string {
-  return JSON.stringify(parts.map((part) => part ?? null));
-}
-
-function inspectionRouteIsOpen(
-  state: InspectorWorkspaceState,
-  sessionId: string,
-  route: InspectionRoute,
-): boolean {
-  const routeKey = inspectionRouteKey(route);
-  return Object.values(state.tabs).some(
-    (tab) => tab.kind === "file"
-      && tab.sessionId === sessionId
-      && inspectionRouteKey(tab.route) === routeKey,
-  );
-}
-
-interface InspectionSessionIOSequences {
-  metadata: number;
-  preview: number;
-  pageDetail: number;
-}
+/** Rows one window asks for, inline or in the Preview Tool. */
+export const DOCUMENT_ROWS_WINDOW = 50;
 
 interface InspectionSessionIODependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
   readonly dispatch: WorkspaceDispatch;
   readonly formatFunctions: FormatCapabilities;
   readonly lifetimes?: WorkbenchPluginLifetimes;
-  readonly metadataRequests?: ReturnType<typeof createMetadataRequestCoordinator>;
-  readonly sequences?: InspectionSessionIOSequences;
+  readonly sequence?: { value: number };
 }
 
-interface InspectionSessionIOCallbackDependencies {
-  readonly workspaceRef: RefObject<InspectorWorkspaceState>;
-  readonly dispatch: WorkspaceDispatch;
-  /** Bound to the Session's producer whenever it has one; never a default plugin. */
-  readonly formatFunctions: FormatCapabilities;
-  readonly lifetimes: WorkbenchPluginLifetimes;
-  readonly metadataRequests: ReturnType<typeof createMetadataRequestCoordinator>;
-  readonly sequences: InspectionSessionIOSequences;
-  readonly producer: WorkerPresentationBinding | null;
-  readonly sessionId: string;
-  /** The Session's own target; its producer's module presents and reads it. */
-  readonly targetKind: TargetKind;
+/** A live Session, the capabilities of its frozen producer and that producer's module. */
+interface ScopedSession {
+  readonly session: InspectionSessionState;
+  readonly capabilities: FormatCapabilities;
+  readonly module: FormatFrontendModule;
 }
 
-function requireSelectedFormatFunction(
-  formatFunctions: FormatCapabilities,
-  functionId: Parameters<FormatCapabilities["requireRequestable"]>[0],
-): boolean {
-  try {
-    formatFunctions.requireRequestable(functionId);
-    return true;
-  } catch (error) {
-    // Package selection is an expected negative admission result. Invalid
-    // manifests, owner drift and malformed projections remain programmer or
-    // bootstrap errors and must reach the caller instead of looking like an
-    // unavailable source.
-    if (error instanceof FormatFrontendError && error.code === "functionUnavailable") {
-      return false;
+/** The page a Session's document lists or a link opened, as far as it was projected. */
+function sessionPage(session: InspectionSessionState, pageId: string): {
+  readonly load: DocumentOperationRef | null;
+  readonly page: DocumentPage | null;
+} | null {
+  const listed = session.overview.document.pages.find((page) => page.id === pageId);
+  const descriptor = listed ? undefined : session.document.descriptors[pageId];
+  if (!listed && !descriptor) return null;
+  const projected = session.document.pages[pageId]?.page ?? null;
+  const load = listed ? listed.load ?? null : descriptor!.load;
+  return { load, page: projected ?? (listed && listed.load === undefined ? listed : null) };
+}
+
+function linkValues(block: DocumentBlock): readonly DocumentValue[] {
+  switch (block.type) {
+    case "keyValues":
+      return block.rows.map((row) => row.value);
+    case "table":
+      return block.rows.flat();
+    case "tree": {
+      const values: DocumentValue[] = [];
+      const walk = (node: typeof block.root) => {
+        if (node.value) values.push(node.value);
+        node.children.forEach(walk);
+      };
+      walk(block.root);
+      return values;
     }
-    throw error;
+    default:
+      return [];
   }
 }
 
-function requireProjectedFormatAction(
-  formatFunctions: FormatCapabilities,
-  projection: FormatNativeActionProjection,
-): boolean {
-  return projection.kind === "function"
-    && requireSelectedFormatFunction(formatFunctions, projection.functionId);
+/** Whether a page offers one `rows` link: the Preview Tool reads nothing a page does not name. */
+function pageNamesRowsLink(page: DocumentPage, operation: DocumentOperationRef): boolean {
+  return page.blocks.some((block) => linkValues(block).some((value) => (
+    value.kind === "link" && value.target.kind === "rows" && sameOperation(value.target.operation, operation)
+  )));
 }
 
-function requireProjectedFormatRoute(
-  formatFunctions: FormatCapabilities,
-  route: InspectionRoute,
-): boolean {
-  if (route.root !== "file") return true;
-  return requireSelectedFormatFunction(
-    formatFunctions,
-    formatFunctions.projectRoute(route.file).required.functionId,
-  );
+/** One outline node with the given id, among the document's and the lazily listed ones. */
+function findOutlineNode(session: InspectionSessionState, nodeId: string): DocumentOutlineNode | null {
+  const walk = (nodes: readonly DocumentOutlineNode[]): DocumentOutlineNode | null => {
+    for (const node of nodes) {
+      if (node.id === nodeId) return node;
+      const found = walk(node.children);
+      if (found) return found;
+    }
+    return null;
+  };
+  const listed = walk(session.overview.document.outline);
+  if (listed) return listed;
+  for (const children of Object.values(session.document.outline)) {
+    const found = walk(children.nodes);
+    if (found) return found;
+  }
+  return null;
 }
 
 /**
- * Builds the Session I/O adapter without requiring a React renderer. Keeping
- * the hooks wrapper below this seam lets lifecycle tests count native calls at
- * the actual admission boundary rather than only exercising reducer actions.
+ * Builds the Session I/O without a React renderer, so lifecycle tests count
+ * native calls at the actual admission boundary.
  */
 export function createInspectionSessionIO({
   workspaceRef,
   dispatch,
   formatFunctions,
-  lifetimes,
-  metadataRequests = createMetadataRequestCoordinator(),
-  sequences = { metadata: 0, preview: 0, pageDetail: 0 },
+  lifetimes = new WorkbenchPluginLifetimes(() => workspaceRef.current),
+  sequence = { value: 0 },
 }: InspectionSessionIODependencies) {
-  const dependencies = {
-    workspaceRef, dispatch, metadataRequests, sequences,
-    lifetimes: lifetimes ?? new WorkbenchPluginLifetimes(() => workspaceRef.current),
-  };
-  type Callbacks = ReturnType<typeof createInspectionSessionIOCallbacks>;
-  const bySession = new Map<string, { binding: string; callbacks: Callbacks }>();
+  const nextRequestId = () => `document-${++sequence.value}`;
 
-  /**
-   * One set of callbacks per live Session and producer epoch. A request that
-   * is already in flight keeps the callbacks it selected; a Session that no
-   * longer exists has nothing to read.
-   */
-  function forSession(sessionId: string): Callbacks | null {
-    const owner = getSessionState(workspaceRef.current, sessionId);
-    if (!owner) return null;
-    for (const id of bySession.keys()) {
-      if (!workspaceRef.current.sessions[id]) bySession.delete(id);
+  function scoped(sessionId: string): ScopedSession | null {
+    const session = getSessionState(workspaceRef.current, sessionId);
+    if (!session || !sessionIsLive(session)) return null;
+    const producer = session.overview.worker ?? null;
+    const capabilities = producer ? formatFunctions.forProvider(producer) : formatFunctions;
+    let module: FormatFrontendModule;
+    try {
+      module = capabilities.frontendModule(session.overview.targetKind);
+    } catch {
+      return null;
     }
-    const producer = owner.overview.worker ?? null;
-    const binding = JSON.stringify([producer?.workerGroupId,
-      producer?.entryReference, producer?.epochReference]);
-    const held = bySession.get(sessionId);
-    if (held?.binding === binding) return held.callbacks;
-    const callbacks = createInspectionSessionIOCallbacks({
-      ...dependencies,
-      formatFunctions: producer ? formatFunctions.forProvider(producer) : formatFunctions,
-      producer,
-      sessionId,
-      targetKind: owner.overview.targetKind,
-    });
-    bySession.set(sessionId, { binding, callbacks });
-    return callbacks;
+    return { session, capabilities, module };
   }
 
-  function bind<Args extends unknown[]>(
-    select: (scoped: Callbacks) => (sessionId: string, ...args: Args) => Promise<void>,
-  ): (sessionId: string, ...args: Args) => Promise<void> {
-    return (sessionId, ...args) => {
-      const scoped = forSession(sessionId);
-      return scoped ? select(scoped)(sessionId, ...args) : Promise.resolve();
-    };
+  function requestable(scope: ScopedSession, operation: DocumentOperationRef): boolean {
+    return documentFunctionIsRequestable(scope.capabilities, scope.module, operation.functionId);
+  }
+
+  /** A live read waits while the Session's Query holds its Worker lane. */
+  function queryRunning(sessionId: string): boolean {
+    return workspaceRef.current.runningSessionIds.includes(sessionId);
+  }
+
+  function fileTabOf(sessionId: string, tabId: string) {
+    const tab = getTabState(workspaceRef.current, tabId);
+    return tab?.kind === "file" && tab.sessionId === sessionId ? tab : null;
+  }
+
+  /** Project one page, or with a table's block index the page its `more` or `previous` returns. */
+  async function loadPage(
+    sessionId: string,
+    pageId: string,
+    paging?: { readonly blockIndex: number; readonly direction: "more" | "previous" },
+  ): Promise<void> {
+    const scope = scoped(sessionId);
+    if (!scope) return;
+    const target = sessionPage(scope.session, pageId);
+    if (!target) return;
+    const state = scope.session.document.pages[pageId];
+    if (state?.status === "loading") return;
+    let operation: DocumentOperationRef | null;
+    if (paging === undefined) {
+      operation = target.load;
+    } else {
+      const block = target.page?.blocks[paging.blockIndex];
+      operation = block?.type === "table"
+        ? (paging.direction === "more" ? block.more : block.previous) ?? null
+        : null;
+    }
+    if (operation === null || !requestable(scope, operation)) return;
+    const live = documentOperationClass(scope.capabilities, operation.functionId) !== "retainedProjection";
+    if (live && queryRunning(sessionId)) return;
+    const lease = lifetimes.acquireSession(sessionId);
+    if (!lease) return;
+    const requestId = nextRequestId();
+    try {
+      if (!dispatch({ type: "document/page-started", sessionId, pageId, requestId })) return;
+      try {
+        const value = await inspectorApi.readDocumentOperation(sessionId, operation, "page");
+        const page = decodeDocumentPage(value, pageId, scope.session.overview.document);
+        if (lease.current()) dispatch({ type: "document/page-loaded", sessionId, pageId, requestId, page });
+      } catch (error) {
+        if (lease.current()) {
+          dispatch({ type: "document/page-failed", sessionId, pageId, requestId, error: errorMessage(error) });
+        }
+      }
+    } finally {
+      lease.release();
+    }
+  }
+
+  /**
+   * The reads a route change may make: the page it shows, projected only when
+   * its operation is a retained projection and it has not been projected or
+   * refused yet. Query, Revision and Run routes read nothing.
+   */
+  async function ensureRouteData(sessionId: string, route: InspectionRoute): Promise<void> {
+    if (route.root !== "file") return;
+    const scope = scoped(sessionId);
+    if (!scope) return;
+    const { session } = scope;
+    const pageId = documentPageIdOfRoute(route.file, session.overview, session.document.descriptors);
+    if (pageId === null) return;
+    const target = sessionPage(session, pageId);
+    if (!target?.load || session.document.pages[pageId] !== undefined) return;
+    if (documentOperationClass(scope.capabilities, target.load.functionId) !== "retainedProjection") return;
+    await loadPage(sessionId, pageId);
+  }
+
+  function navigate(tabId: string, route: InspectionRoute): void {
+    const tab = getTabState(workspaceRef.current, tabId);
+    if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
+    if (!dispatch({ type: "tab/navigate", sourceTabId: tabId, route })) return;
+    void ensureRouteData(tab.sessionId, route);
+  }
+
+  /**
+   * Follow one link from a page: open the page it leads to (a deferred page
+   * is projected now, the link being the reader's explicit action), or read
+   * a `rows` link's window into the Preview Tool.
+   */
+  function openDocumentLink(
+    sessionId: string,
+    tabId: string,
+    fromPageId: string,
+    target: DocumentLinkTarget,
+    label: string,
+  ): void {
+    const scope = scoped(sessionId);
+    if (!scope || !fileTabOf(sessionId, tabId)) return;
+    const { overview } = scope.session;
+    const landing = landingPageId(overview);
+    switch (target.kind) {
+      case "page":
+        if (!overview.document.pages.some((page) => page.id === target.pageId)) return;
+        navigate(tabId, { root: "file", file: documentFileRoute(overview.targetKind, target.pageId, landing) });
+        return;
+      case "deferredPage": {
+        if (overview.document.pages.some((page) => page.id === target.page.id)) {
+          navigate(tabId, { root: "file", file: documentFileRoute(overview.targetKind, target.page.id, landing) });
+          return;
+        }
+        // The page opens even when its producer cannot serve it now: it then
+        // explains that instead of the link doing nothing. `loadPage` refuses
+        // an operation the producer cannot take.
+        dispatch({ type: "document/descriptor-recorded", sessionId, descriptor: target.page });
+        navigate(tabId, { root: "file", file: documentFileRoute(overview.targetKind, target.page.id, landing) });
+        const state = getSessionState(workspaceRef.current, sessionId)?.document.pages[target.page.id];
+        if (state?.status !== "loaded" && state?.status !== "loading") void loadPage(sessionId, target.page.id);
+        return;
+      }
+      case "rows":
+        void readPreview(sessionId, tabId, fromPageId, { kind: "link", operation: target.operation, title: label }, 0);
+        return;
+    }
+  }
+
+  /** Read one window of an inline `rows` block into its File Tab. */
+  async function loadDocumentRows(
+    sessionId: string,
+    tabId: string,
+    pageId: string,
+    blockIndex: number,
+    offset: number,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(offset) || offset < 0) return;
+    const scope = scoped(sessionId);
+    const tab = fileTabOf(sessionId, tabId);
+    if (!scope || !tab || queryRunning(sessionId)) return;
+    const block = sessionPage(scope.session, pageId)?.page?.blocks[blockIndex];
+    if (block?.type !== "rows" || !requestable(scope, block.operation)) return;
+    const key = documentRowsKey(pageId, blockIndex);
+    const held = tab.rows[key];
+    if (held?.loading && held.offset === offset) return;
+    const lease = lifetimes.acquireTab(sessionId, tabId);
+    if (!lease) return;
+    const requestId = nextRequestId();
+    const request = { sessionId, tabId, key, requestId } as const;
+    try {
+      if (!dispatch({ type: "document/rows-started", ...request, offset, limit: DOCUMENT_ROWS_WINDOW })) return;
+      try {
+        const data = await inspectorApi.readDocumentRows(sessionId, block.operation, offset, DOCUMENT_ROWS_WINDOW);
+        if (lease.current()) dispatch({ type: "document/rows-loaded", ...request, data });
+      } catch (error) {
+        if (lease.current()) dispatch({ type: "document/rows-failed", ...request, error: errorMessage(error) });
+      }
+    } finally {
+      lease.release();
+    }
+  }
+
+  /**
+   * Read one window into the File Tab's Preview Tool: the rows of a page's
+   * `preview` block, or of one `rows` link the page names. Another page's
+   * window, or another read, replaces the slot.
+   */
+  async function readPreview(
+    sessionId: string,
+    tabId: string,
+    pageId: string,
+    source: DocumentPreviewSource,
+    offset: number,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(offset) || offset < 0) return;
+    const scope = scoped(sessionId);
+    const tab = fileTabOf(sessionId, tabId);
+    if (!scope || !tab || queryRunning(sessionId)) return;
+    const page = sessionPage(scope.session, pageId)?.page;
+    if (!page) return;
+    let operation: DocumentOperationRef;
+    let title: string;
+    if (source.kind === "block") {
+      const block = page.blocks[source.blockIndex];
+      if (block?.type !== "rows") return;
+      operation = block.operation;
+      title = block.title ?? page.title;
+    } else {
+      if (!pageNamesRowsLink(page, source.operation)) return;
+      operation = source.operation;
+      title = source.title;
+    }
+    if (!requestable(scope, operation)) return;
+    const slot = tab.preview;
+    if (slot?.rows.loading && slot.pageId === pageId && slot.rows.offset === offset
+      && sameOperation(slot.operation, operation)) return;
+    const lease = lifetimes.acquireTab(sessionId, tabId);
+    if (!lease) return;
+    const requestId = nextRequestId();
+    try {
+      if (!dispatch({
+        type: "document/preview-started",
+        sessionId,
+        tabId,
+        requestId,
+        pageId,
+        title,
+        operation,
+        offset,
+        limit: DOCUMENT_ROWS_WINDOW,
+      })) return;
+      try {
+        const data = await inspectorApi.readDocumentRows(sessionId, operation, offset, DOCUMENT_ROWS_WINDOW);
+        if (lease.current()) dispatch({ type: "document/preview-loaded", sessionId, tabId, requestId, data });
+      } catch (error) {
+        if (lease.current()) {
+          dispatch({ type: "document/preview-failed", sessionId, tabId, requestId, error: errorMessage(error) });
+        }
+      }
+    } finally {
+      lease.release();
+    }
+  }
+
+  /** List (more of) one outline node's children through its retained listing. */
+  async function loadOutlineChildren(sessionId: string, nodeId: string): Promise<void> {
+    const scope = scoped(sessionId);
+    if (!scope) return;
+    const held = scope.session.document.outline[nodeId];
+    if (held?.status === "loading") return;
+    // A listing continues from where the last one stopped; a node whose first
+    // listing has not landed lists from its own operation.
+    const operation = held?.more
+      ?? (held === undefined || held.nodes.length === 0 ? findOutlineNode(scope.session, nodeId)?.more : null)
+      ?? null;
+    if (!operation || !requestable(scope, operation)) return;
+    const lease = lifetimes.acquireSession(sessionId);
+    if (!lease) return;
+    const requestId = nextRequestId();
+    try {
+      if (!dispatch({ type: "document/outline-started", sessionId, nodeId, requestId })) return;
+      try {
+        const listing = decodeOutlineListing(
+          await inspectorApi.readDocumentOperation(sessionId, operation, "retainedProjection"),
+        );
+        if (lease.current()) dispatch({ type: "document/outline-loaded", sessionId, nodeId, requestId, listing });
+      } catch (error) {
+        if (lease.current()) {
+          dispatch({ type: "document/outline-failed", sessionId, nodeId, requestId, error: errorMessage(error) });
+        }
+      }
+    } finally {
+      lease.release();
+    }
+  }
+
+  /**
+   * A custom block renderer's retained projection of one of the producer's
+   * Functions. The renderer keeps the result as its own state; nothing here
+   * enters the Workbench's.
+   */
+  async function projectDocument(sessionId: string, operation: DocumentOperationRef): Promise<unknown> {
+    const scope = scoped(sessionId);
+    if (!scope || !requestable(scope, operation)) {
+      throw new Error("This Session cannot project that operation now");
+    }
+    const lease = lifetimes.acquireSession(sessionId);
+    if (!lease) throw new Error("This Session is no longer live");
+    try {
+      const value = await inspectorApi.readDocumentOperation(sessionId, operation, "retainedProjection");
+      if (!lease.current()) throw new Error("This Session is no longer live");
+      return value;
+    } finally {
+      lease.release();
+    }
+  }
+
+  /** A custom block renderer's Arrow window of one of the producer's live reads. */
+  async function readDocumentRows(
+    sessionId: string,
+    tabId: string,
+    operation: DocumentOperationRef,
+    offset: number,
+    limit: number,
+  ): Promise<DocumentRowsWindow> {
+    const scope = scoped(sessionId);
+    if (!scope || !fileTabOf(sessionId, tabId) || !requestable(scope, operation) || queryRunning(sessionId)) {
+      throw new Error("This Session cannot read those rows now");
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error("A rows window needs a non-negative offset and a positive limit");
+    }
+    const lease = lifetimes.acquireTab(sessionId, tabId);
+    if (!lease) throw new Error("This Session is no longer live");
+    try {
+      const window = await inspectorApi.readDocumentRows(
+        sessionId, operation, offset, Math.min(limit, DOCUMENT_BOUNDS.rowsWindow),
+      );
+      if (!lease.current()) throw new Error("This Session is no longer live");
+      return window;
+    } finally {
+      lease.release();
+    }
   }
 
   return {
-    loadRowGroupPage: bind((scoped) => scoped.loadRowGroupPage),
-    loadColumnChunkPage: bind((scoped) => scoped.loadColumnChunkPage),
-    loadParquetPagePage: bind((scoped) => scoped.loadParquetPagePage),
-    loadParquetPageDetail: bind((scoped) => scoped.loadParquetPageDetail),
-    loadPreview: bind((scoped) => scoped.loadPreview),
-    ensureRouteData: bind((scoped) => scoped.ensureRouteData),
-    loadQuickLook: bind((scoped) => scoped.loadQuickLook),
-    initializeSession: bind((scoped) => scoped.initializeSession),
-    loadDocumentPage: bind((scoped) => scoped.loadDocumentPage),
-    loadDocumentRows: bind((scoped) => scoped.loadDocumentRows),
-  } satisfies Callbacks;
+    ensureRouteData,
+    initializeSession: ensureRouteData,
+    navigate,
+    loadDocumentPage: loadPage,
+    openDocumentLink,
+    loadDocumentRows,
+    readPreview,
+    loadOutlineChildren,
+    projectDocument,
+    readDocumentRows,
+  };
 }
+
+export type InspectionSessionIO = ReturnType<typeof createInspectionSessionIO>;
 
 export function useInspectionSessionIO({
   workspaceRef,
@@ -228,401 +477,13 @@ export function useInspectionSessionIO({
   dispatch: WorkspaceDispatch;
   formatFunctions: FormatCapabilities;
   lifetimes: WorkbenchPluginLifetimes;
-}) {
-  const sequencesRef = useRef<InspectionSessionIOSequences>({
-    metadata: 0,
-    preview: 0,
-    pageDetail: 0,
-  });
-  const metadataRequestsRef = useRef(createMetadataRequestCoordinator());
-
+}): InspectionSessionIO {
+  const sequence = useRef({ value: 0 });
   return useMemo(() => createInspectionSessionIO({
     workspaceRef,
     dispatch,
     formatFunctions,
     lifetimes,
-    metadataRequests: metadataRequestsRef.current,
-    sequences: sequencesRef.current,
+    sequence: sequence.current,
   }), [dispatch, formatFunctions, lifetimes, workspaceRef]);
-}
-
-/** The Session I/O of one Session, bound to the producer it had when selected. */
-function createInspectionSessionIOCallbacks({
-  workspaceRef,
-  dispatch,
-  formatFunctions,
-  lifetimes,
-  metadataRequests,
-  sequences,
-  producer,
-  sessionId: scopedSessionId,
-  targetKind,
-}: InspectionSessionIOCallbackDependencies) {
-  /** The Session producer's own compiled module presents and reads this Session. */
-  const sessionModule = formatFunctions.frontendModule(targetKind);
-  const quickLookFunction = formatFunctionId(sessionModule.descriptor.formatId, "quick-look");
-  /**
-   * One bounded, zero-I/O Quick Look Account for one subject (ADR-0087).
-   *
-   * Idempotent per key for the Session's whole life, not per Route: the
-   * account is a projection of what this Session already retained, so once it
-   * has landed there is nothing a second call could learn. A failed one is
-   * asked again, because a failure is the one state a reader can act on by
-   * coming back.
-   */
-  const loadQuickLook = (sessionId: string, request: QuickLookRequest) => {
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || !sessionIsLive(session)) return Promise.resolve();
-    if (quickLookFunction === null || !requireSelectedFormatFunction(formatFunctions, quickLookFunction)) {
-      return Promise.resolve();
-    }
-    const targetRevision = session.overview.sourceRevision;
-    const key = quickLookKey(request);
-    const held = readSessionQuickLook(session)[key];
-    if (held && (held.loading || held.data !== null)) return Promise.resolve();
-    // A lane per key rather than per Session: the un-elided account is a second
-    // account under its own key, and it must not displace the folded one the
-    // reader is looking at while it loads.
-    return metadataRequests.run(
-      `${sessionId}:quick-look:${key}`,
-      metadataRequestKey("quickLook", sessionId, targetRevision, key),
-      () => {
-        const current = getSessionState(workspaceRef.current, sessionId);
-        const pending = current ? readSessionQuickLook(current)[key] : null;
-        return pending?.loading === true;
-      },
-      async () => {
-        sequences.metadata += 1;
-        const requestId = `quick-look-${sequences.metadata}`;
-        if (!dispatch({
-          type: "quick-look/started",
-          sessionId,
-          targetRevision,
-          key,
-          requestId,
-          request,
-        })) return;
-        try {
-          const account = await inspectorApi.getQuickLookAccount(sessionId, request);
-          dispatch({
-            type: "quick-look/loaded",
-            sessionId,
-            targetRevision,
-            key,
-            requestId,
-            account,
-          });
-        } catch (error) {
-          dispatch({
-            type: "quick-look/failed",
-            sessionId,
-            targetRevision,
-            key,
-            requestId,
-            error: errorMessage(error),
-          });
-        }
-      },
-    );
-  };
-
-  /**
-   * The picture the page this Route opens will draw, asked for by the Route
-   * rather than by the card.
-   *
-   * Always the `folded` account: it is the whole layer in the form that fits a
-   * page, and the un-elided one is the reader's own ask (ADR-0087, Phase 7). A
-   * Route that fetched both would spend a projection on a picture nobody asked
-   * to see.
-   *
-   * A card that fetched its own account would fetch it again on every mount,
-   * and the Account Grid mounts a page whenever a Tab becomes active. The
-   * subject comes from the producer's own module so the key requested here is
-   * character-for-character the key the page looks up.
-   */
-  const ensureQuickLook = async (sessionId: string, route: InspectionRoute) => {
-    if (route.root !== "file") return;
-    const projected = formatFunctions.frontendModule(route.file.kind)
-      .projectQuickLook?.(route.file, formatFunctions);
-    if (!projected || !requireProjectedFormatAction(formatFunctions, projected.action)) return;
-    if (projected.request) await loadQuickLook(sessionId, projected.request);
-  };
-
-  const scopedParquetSession = (sessionId: string) => {
-    if (sessionId !== scopedSessionId) return null;
-    const session = getSessionState(workspaceRef.current, sessionId);
-    if (!session || !sessionIsLive(session)) return null;
-    const binding = session.worker ?? session.overview.worker;
-    if (producer && (!binding
-      || binding.workerGroupId !== producer.workerGroupId
-      || binding.entryReference !== producer.entryReference
-      || binding.epochReference !== producer.epochReference)) return null;
-    return session;
-  };
-  /** A native read is admitted only for this Session and, for Detail, its own File Tab. */
-  const parquetReadAllowed = (sessionId: string, tabId?: string): boolean => {
-    if (!scopedParquetSession(sessionId)) return false;
-    if (tabId === undefined) return true;
-    const tab = getTabState(workspaceRef.current, tabId);
-    return tab?.kind === "file" && tab.sessionId === sessionId;
-  };
-  const requireParquetRead = (sessionId: string, tabId?: string) => {
-    if (!parquetReadAllowed(sessionId, tabId)) {
-      throw new Error("Parquet native read scope expired");
-    }
-  };
-  const parquetPublisher = createParquetActionPublisher({
-    sessionId: scopedSessionId,
-    producer,
-    readWorkspace: () => workspaceRef.current,
-    dispatch,
-  });
-  const documentPublisher = createDocumentEvidencePublisher({
-    sessionId: scopedSessionId,
-    producer,
-    readWorkspace: () => workspaceRef.current,
-    dispatch,
-  });
-  /** The producer's own slot, never another plugin's. */
-  const ownSlot = (slot: { readonly providerId: string; readonly value: unknown } | null | undefined) => (
-    slot && (producer === null || slot.providerId === producer.workerGroupId) ? slot.value : null
-  );
-  const parquetScopedRuntime = Object.freeze({
-    readSession: (sessionId) => {
-      const session = scopedParquetSession(sessionId);
-      if (!session) return null;
-      const structure = readSessionStructure(session);
-      return {
-        overview: session.overview,
-        metadata: {
-          parquetSubjectKey: structure.metadata.parquetSubjectKey,
-          rowGroups: structure.metadata.rowGroups,
-          columnChunks: structure.metadata.columnChunks,
-          pages: structure.metadata.pages,
-        },
-        pendingMetadata: structure.pendingMetadata,
-        pendingOutlineColumn: structure.pendingOutlineColumn,
-        pendingOutlinePage: structure.pendingOutlinePage,
-      };
-    },
-    readFileTab: (sessionId, tabId) => {
-      if (!scopedParquetSession(sessionId)) return null;
-      const tab = getTabState(workspaceRef.current, tabId);
-      if (tab?.kind !== "file" || tab.sessionId !== sessionId) return null;
-      return { kind: tab.kind, sessionId: tab.sessionId,
-        route: tab.route, pageDetail: readFilePageDetail(tab) };
-    },
-    publishParquet: parquetPublisher,
-    readParquetRowGroups: (sessionId, offset, limit) => {
-      requireParquetRead(sessionId);
-      return inspectorApi.getRowGroups(sessionId, offset, limit);
-    },
-    readParquetColumnChunks: (sessionId, rowGroup, offset, limit) => {
-      requireParquetRead(sessionId);
-      return inspectorApi.getColumnChunks(sessionId, rowGroup, offset, limit);
-    },
-    readParquetPages: (sessionId, rowGroup, column, offset, limit) => {
-      requireParquetRead(sessionId);
-      return inspectorApi.getParquetPages(sessionId, rowGroup, column, offset, limit);
-    },
-    readParquetPageDetail: (sessionId, tabId, rowGroup, column, page) => {
-      requireParquetRead(sessionId, tabId);
-      return inspectorApi.getParquetPageDetail(sessionId, rowGroup, column, page);
-    },
-    formatFunctions,
-    metadataRequests,
-    nextMetadataRequestId: () => `metadata-${++sequences.metadata}`,
-    nextDetailRequestId: () => `page-detail-${++sequences.pageDetail}`,
-    acquireParquetSessionLease: (sessionId) => scopedSessionId === sessionId
-      ? lifetimes.acquireSession(sessionId) : null,
-    acquireParquetTabLease: (sessionId, tabId) => scopedSessionId === sessionId
-      ? lifetimes.acquireTab(sessionId, tabId) : null,
-    routeIsOpen: (sessionId, route) => scopedSessionId === sessionId
-      && inspectionRouteIsOpen(workspaceRef.current, sessionId, route),
-    ensureQuickLook: (sessionId, route) => scopedSessionId === sessionId
-      ? ensureQuickLook(sessionId, route) : Promise.resolve(),
-    readOverview: (sessionId) => scopedParquetSession(sessionId)?.overview ?? null,
-    readPluginSession: (sessionId) => ownSlot(scopedParquetSession(sessionId)?.pluginSessionState),
-    readPluginFile: (sessionId, tabId) => {
-      if (!scopedParquetSession(sessionId)) return null;
-      const tab = getTabState(workspaceRef.current, tabId);
-      return tab?.kind === "file" && tab.sessionId === sessionId ? ownSlot(tab.pluginFileState) : null;
-    },
-    projectDocumentPage: (sessionId, operation) => {
-      requireParquetRead(sessionId);
-      return inspectorApi.projectDocumentPage(sessionId, operation);
-    },
-    readDocumentRows: (sessionId, tabId, operation, offset, limit) => {
-      requireParquetRead(sessionId, tabId);
-      return inspectorApi.readDocumentRows(sessionId, operation, offset, limit);
-    },
-    publishDocument: documentPublisher,
-    nextDocumentRequestId: () => `document-${++sequences.metadata}`,
-  } satisfies ScopedSessionIORuntime);
-  const sessionIO: FormatSessionIOContribution = sessionModule.createScopedSessionIO?.(parquetScopedRuntime)
-    ?? EMPTY_PARQUET_SESSION_IO;
-  const levelIO = isParquetSessionIO(sessionIO) ? sessionIO : EMPTY_PARQUET_SESSION_IO;
-
-  const loadPreview = async (
-    sessionId: string,
-    tabId: string,
-    scope: InspectionPreviewScope,
-    offset: number,
-  ) => {
-    // Freeze the address: the scope must be the one this Tab's Route owns.
-    const workspace = workspaceRef.current;
-    const tab = getTabState(workspace, tabId);
-    const route = sessionTabRoute(tab);
-    if (tab?.kind !== "file" || tab.sessionId !== sessionId || route?.root !== "file") return;
-    const session = getSessionState(workspace, sessionId);
-    if (
-      !session
-      || !sessionIsLive(session)
-      || workspace.runningSessionIds.includes(sessionId)
-      || readSessionStructure(session).pendingMetadata !== null
-    ) return;
-    const scopeKey = inspectionPreviewScopeKey(scope);
-    if (inspectionPreviewScopeKeyForRoute(route) !== scopeKey) return;
-    const retainedPreview = readFilePreview(tab);
-    if (
-      retainedPreview?.loading
-      && retainedPreview.scopeKey === scopeKey
-      && retainedPreview.offset === offset
-      && retainedPreview.limit === INLINE_PREVIEW_PAGE_SIZE
-    ) return;
-    const requestedRouteKey = inspectionRouteKey(route);
-    if (!requireProjectedFormatRoute(formatFunctions, route)) return;
-    const previewModule = formatFunctions.frontendModule(route.file.kind);
-    const previewProjection = previewModule.projectPreview?.(route.file, formatFunctions);
-    if (previewProjection && !requireProjectedFormatAction(formatFunctions, previewProjection)) {
-      return;
-    }
-
-    // The producing plugin's frontend lease fences late publication; native
-    // Job cancellation keeps its own owner.
-    const lifetime = lifetimes.acquireTab(sessionId, tabId);
-    if (!lifetime) return;
-    sequences.preview += 1;
-    const requestId = `preview-${sequences.preview}`;
-    const performanceContext = enabledPluginPerformanceContext("dataPreview",
-      session.overview.worker?.workerGroupId, requestId, session.overview.worker?.epochReference);
-    const feedbackKey = `feedback:${requestId}`;
-    pluginRenderPerformance.arm(performanceContext,
-      { key: feedbackKey, kind: "feedback" }, pluginPerformanceNow(performanceContext));
-    if (!dispatch({
-      type: "preview/started",
-      sessionId,
-      tabId,
-      requestId,
-      scope,
-      scopeKey,
-      offset,
-      limit: INLINE_PREVIEW_PAGE_SIZE,
-    })) {
-      pluginRenderPerformance.expire(feedbackKey, "admissionRejected", "failed");
-      lifetime.release();
-      return;
-    }
-    try {
-      if (!previewModule.readScopedPreview) {
-        throw new FormatFrontendError(
-          "incompleteModuleOwnership",
-          "Selected Parquet frontend has no scoped Preview reader",
-        );
-      }
-      let readRowsIssued = false;
-      const data = await previewModule.readScopedPreview({
-        route: route.file,
-        scope,
-        offset,
-        limit: INLINE_PREVIEW_PAGE_SIZE,
-        diagnosticAttemptId: requestId,
-        readRows: () => {
-          if (readRowsIssued) {
-            throw new FormatFrontendError("invalidModule", "Parquet Preview read was repeated");
-          }
-          readRowsIssued = true;
-          if (!lifetime.current()) throw new Error("Parquet Preview lease expired");
-          const currentTab = getTabState(workspaceRef.current, tabId);
-          if (currentTab?.kind !== "file" || currentTab.sessionId !== sessionId
-            || inspectionRouteKey(currentTab.route) !== requestedRouteKey) {
-            throw new Error("Parquet Preview route changed");
-          }
-          return inspectorApi.previewParquetData(
-            sessionId, scope, offset, INLINE_PREVIEW_PAGE_SIZE, requestId,
-          );
-        },
-      });
-      if (!lifetime.current()) {
-        pluginRenderPerformance.expire(feedbackKey, "leaseRevoked", "canceled");
-        return;
-      }
-      pluginRenderPerformance.expire(feedbackKey, "feedbackSuperseded", "canceled");
-      const publishStartedAt = pluginPerformanceNow(performanceContext);
-      pluginRenderPerformance.arm(performanceContext, { key: requestId }, publishStartedAt);
-      const published = dispatch({
-        type: "preview/loaded",
-        sessionId,
-        tabId,
-        requestId,
-        scope,
-        scopeKey,
-        offset,
-        limit: INLINE_PREVIEW_PAGE_SIZE,
-        data,
-      });
-      observePluginPerformance(performanceContext, "statePublish", publishStartedAt,
-        { outcome: published ? "observed" : "failed" });
-      if (!published) pluginRenderPerformance.expire(requestId, "publicationRejected", "failed");
-    } catch (error) {
-      if (!lifetime.current()) {
-        pluginRenderPerformance.expire(feedbackKey, "leaseRevoked", "canceled");
-        return;
-      }
-      pluginRenderPerformance.expire(feedbackKey, "requestFailed", "failed");
-      dispatch({
-        type: "preview/failed",
-        sessionId,
-        tabId,
-        requestId,
-        scope,
-        scopeKey,
-        offset,
-        limit: INLINE_PREVIEW_PAGE_SIZE,
-        error: errorMessage(error),
-      });
-    } finally {
-      lifetime.release();
-    }
-  };
-
-  /** Only a File Route owns structural reads; Query, Revision and Run Routes read nothing. */
-  const ensureRouteData = async (sessionId: string, route: InspectionRoute) => {
-    if (route.root === "file") await sessionIO.ensureRouteData(sessionId, route);
-  };
-
-  const initializeSession = async (sessionId: string, route: InspectionRoute) => {
-    await sessionIO.initializeSession(sessionId, route);
-  };
-
-  /** Inspection Document reads, when the Session's producer presents one. */
-  const loadDocumentPage = (sessionId: string, pageId: string, blockIndex?: number) => (
-    sessionIO.loadDocumentPage?.(sessionId, pageId, blockIndex) ?? Promise.resolve()
-  );
-  const loadDocumentRows = (
-    sessionId: string, tabId: string, pageId: string, blockIndex: number, offset: number,
-  ) => sessionIO.loadDocumentRows?.(sessionId, tabId, pageId, blockIndex, offset) ?? Promise.resolve();
-
-  return {
-    loadRowGroupPage: levelIO.loadRowGroupPage,
-    loadColumnChunkPage: levelIO.loadColumnChunkPage,
-    loadParquetPagePage: levelIO.loadParquetPagePage,
-    loadParquetPageDetail: levelIO.loadParquetPageDetail,
-    loadPreview,
-    ensureRouteData,
-    loadQuickLook,
-    initializeSession,
-    loadDocumentPage,
-    loadDocumentRows,
-  };
 }
