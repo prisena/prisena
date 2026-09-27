@@ -82,10 +82,11 @@ import {
   formatHostErrorMessage,
   projectRetainedFormatEvidence,
   runFormatJob,
-  waitForFormatJobPoll,
+  tauriJobChannel,
   type FormatDispatchResponse,
   type FormatAckDisposition,
-  type FormatJobSnapshot,
+  type FormatJobChannelFactory,
+  type FormatJobReading,
   type FormatOperationTransport,
   type PublishedGenerationBinding,
 } from "./formatOperation";
@@ -126,7 +127,8 @@ export interface NativeInspectorDependencies {
   /** The realm's live capability facade; read on every call, never cached. */
   capabilities(): FormatCapabilities;
   transport?: FormatOperationTransport;
-  wait?(milliseconds: number): Promise<void>;
+  /** The Channel each Job's events arrive on; a Tauri Channel unless a test supplies one. */
+  channel?: FormatJobChannelFactory;
   now?(): number;
 }
 
@@ -137,7 +139,7 @@ interface OpeningRecord {
   status: "selecting" | "dispatching" | "running" | "succeeded" | "failed" | "canceled";
   jobId: string | null;
   submissionSequence: number | null;
-  latest: FormatJobSnapshot | null;
+  latest: FormatJobReading | null;
   cancelRequested: boolean;
   dispatchedAt: number | null;
   failure: string | null;
@@ -166,7 +168,7 @@ interface GenerationRecord {
   submissionSequence: number | null;
   request: GenerationRequest;
   destinationDisplayPath: string;
-  latest: FormatJobSnapshot | null;
+  latest: FormatJobReading | null;
   phase: GenerationPhase;
   published: PublishedGenerationBinding | null;
   error: GenerationFailure | null;
@@ -253,7 +255,7 @@ function requiredTargetKind(formatId: FormatId) {
 
 export function createNativeInspectorApi(dependencies: NativeInspectorDependencies) {
   const transport: FormatOperationTransport = dependencies.transport ?? invoke;
-  const wait = dependencies.wait ?? waitForFormatJobPoll;
+  const channel = dependencies.channel ?? tauriJobChannel;
   const now = dependencies.now ?? (() => performance.now());
   const openings = new Map<string, OpeningRecord>();
   const queries = new Map<string, QueryRecord>();
@@ -433,15 +435,23 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       opening.status = "dispatching";
       opening.dispatchedAt = now();
       const outcome = await runFormatJob(
-        () => dispatchFormatOperation(
-          impl.operationKey,
-          { kind: "opening", openRequestId: opening.openRequestId },
-          {},
-          transport,
-        ),
+        async (events) => {
+          const dispatched = await dispatchFormatOperation(
+            impl.operationKey,
+            { kind: "opening", openRequestId: opening.openRequestId },
+            {},
+            events,
+            transport,
+          );
+          // Until the Host names the Job, only its submission can be fenced.
+          opening.submissionSequence = dispatched.submissionSequence;
+          if (opening.cancelRequested && opening.jobId === null && dispatched.jobId === undefined) {
+            void cancelFormatSubmission(dispatched.submissionSequence, transport).catch(() => {});
+          }
+          return dispatched;
+        },
         {
-          transport,
-          wait,
+          channel,
           performance: performanceContext,
           onJob: (jobId, submissionSequence) => {
             opening.jobId = jobId;
@@ -454,8 +464,8 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
               });
             }
           },
-          onSnapshot: (snapshot) => {
-            opening.latest = snapshot;
+          onReading: (reading) => {
+            opening.latest = reading;
           },
         },
       );
@@ -503,7 +513,7 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
       : opening.status === "dispatching"
         ? "queued"
         : opening.status === "running"
-          ? latest === null || latest.state === "unseen" || latest.state === "queued"
+          ? latest === null || latest.state === "queued"
             ? "queued"
             : latest.state === "canceling"
               ? "canceling"
@@ -657,17 +667,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     });
   }
 
-  function generationPhaseOf(snapshot: FormatJobSnapshot): GenerationPhase {
-    switch (snapshot.state) {
+  function generationPhaseOf(reading: FormatJobReading): GenerationPhase {
+    switch (reading.state) {
       case "canceling": return "canceling";
       case "canceled": return "canceled";
       case "failed": return "failed";
       case "succeeded": return "finalizing";
       case "running":
       case "awaitingCredentials":
-        return snapshot.phase === "generating"
+        return reading.phase === "generating"
           ? "generating"
-          : snapshot.phase === "verifying" || snapshot.phase === "publishing"
+          : reading.phase === "verifying" || reading.phase === "publishing"
             ? "finalizing"
             : "preparing";
       default: return "preparing";
@@ -692,11 +702,13 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
     };
   }
 
-  async function followGeneration(active: GenerationRecord, dispatch: () => Promise<FormatDispatchResponse>): Promise<void> {
+  async function followGeneration(
+    active: GenerationRecord,
+    dispatch: Parameters<typeof runFormatJob>[0],
+  ): Promise<void> {
     try {
       const outcome = await runFormatJob(dispatch, {
-        transport,
-        wait,
+        channel,
         onJob: (jobId, submissionSequence) => {
           active.jobId = jobId;
           active.submissionSequence = submissionSequence;
@@ -704,9 +716,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
             void cancelFormatJob(jobId, transport).catch(() => {});
           }
         },
-        onSnapshot: (snapshot) => {
-          active.latest = snapshot;
-          active.phase = generationPhaseOf(snapshot);
+        onReading: (reading) => {
+          active.latest = reading;
+          active.phase = generationPhaseOf(reading);
         },
       });
       const claimed = await claimFormatJobResult(outcome.jobId, (_payload, result) => {
@@ -773,21 +785,41 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         error: null,
         cancelRequested: false,
       };
-      const dispatched = await dispatchFormatGeneration({
-        operationKey: impl.operationKey,
-        workerGroupId: impl.workerGroupId,
-        generationId: active.generationId,
-        destination: request.destination,
-        directoryName: request.directoryName,
-        privatePayload: {
-          scaleFactor: request.scaleFactor,
-          tables: request.tables,
-          formats: request.formats,
-          formatOptions: request.formatOptions,
-        },
-      }, transport);
+      // The Job follows its own Channel; the caller waits only for the dispatch reply.
+      let dispatching = false;
+      let settleDispatch!: { resolve(dispatched: FormatDispatchResponse): void; reject(error: unknown): void };
+      const dispatchReply = new Promise<FormatDispatchResponse>((resolve, reject) => {
+        settleDispatch = { resolve, reject };
+      });
+      const followed = followGeneration(active, async (events) => {
+        dispatching = true;
+        try {
+          const dispatched = await dispatchFormatGeneration({
+            operationKey: impl.operationKey,
+            workerGroupId: impl.workerGroupId,
+            generationId: active.generationId,
+            destination: request.destination,
+            directoryName: request.directoryName,
+            privatePayload: {
+              scaleFactor: request.scaleFactor,
+              tables: request.tables,
+              formats: request.formats,
+              formatOptions: request.formatOptions,
+            },
+          }, events, transport);
+          active.submissionSequence = dispatched.submissionSequence;
+          settleDispatch.resolve(dispatched);
+          return dispatched;
+        } catch (error) {
+          settleDispatch.reject(error);
+          throw error;
+        }
+      });
+      await Promise.race([dispatchReply, followed.then(() => {
+        // A follow that ended without dispatching never reached the host.
+        if (!dispatching) throw new Error(active.error?.message ?? "The generation was not dispatched");
+      })]);
       generation = active;
-      void followGeneration(active, async () => dispatched);
       return generationSnapshot(active);
     },
     async cancelGeneration(jobId) {
@@ -1063,9 +1095,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         return projectRetainedFormatEvidence(impl.operationKey, owner.handle, operation.request, transport);
       }
       const outcome = await runFormatJob(
-        () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
-          operation.request, transport),
-        { transport, wait },
+        (events) => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
+          operation.request, events, transport),
+        { channel },
       );
       return (await claimFormatJobResult(outcome.jobId, (value) => value, transport)).value;
     },
@@ -1089,9 +1121,9 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         `preview-read-${++rowsPerformanceSequence}`, owner.worker.epochReference);
       try {
         const outcome = await runFormatJob(
-          () => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
-            { request: operation.request, offset, limit } satisfies DocumentRowsRequestV1, transport),
-          { transport, wait, performance: performanceContext },
+          (events) => dispatchFormatOperation(impl.operationKey, { kind: "session", sessionHandle: owner.handle },
+            { request: operation.request, offset, limit } satisfies DocumentRowsRequestV1, events, transport),
+          { channel, performance: performanceContext },
         );
         return (await claimFormatJobBinaryResult(outcome.jobId,
           (bytes) => decodeDocumentRowsPayload(bytes, { offset, limit }), transport, performanceContext)).value;
@@ -1135,17 +1167,17 @@ export function createNativeInspectorApi(dependencies: NativeInspectorDependenci
         const targetBinding: RunTargetBinding = runTargetBindingForOverview(owner.overview);
         const startedAt = now();
         const outcome = await runFormatJob(
-          () => dispatchFormatQuery(functionId, owner.handle, { sql } satisfies QueryRequestV1, transport),
+          (events) => dispatchFormatQuery(functionId, owner.handle, { sql } satisfies QueryRequestV1, events, transport),
           {
-            transport, wait, performance: performanceContext,
+            channel, performance: performanceContext,
             onJob(jobId) {
               active.jobId = jobId;
               if (active.cancelRequested) requestQueryCancel(active);
               active.resolveJobReady(jobId);
             },
-            onSnapshot(snapshot) {
-              const reading = queryJobReading(snapshot);
-              if (reading) observer?.onProgress(reading);
+            onReading(reading) {
+              const progress = queryJobReading(reading);
+              if (progress) observer?.onProgress(progress);
             },
           },
         );

@@ -67,13 +67,14 @@
       ]
     }
   },
-  "description": "`dispatch_format_operation`: one Job of an operation the directory names.",
+  "description": "`dispatch_format_operation`: one Job of an operation the directory names. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.",
   "properties": {
     "operationKey": {
       "type": "string"
     },
-    "privatePayloadJson": {
-      "type": "string"
+    "privatePayload": {
+      "additionalProperties": true,
+      "type": "object"
     },
     "target": {
       "$ref": "#/definitions/FormatJobTarget"
@@ -81,7 +82,7 @@
   },
   "required": [
     "operationKey",
-    "privatePayloadJson",
+    "privatePayload",
     "target"
   ],
   "title": "FormatDispatchRequest",

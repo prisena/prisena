@@ -3,8 +3,11 @@ import {
   cancelFormatJob,
   claimFormatJobResult,
   runFormatJob,
+  type FormatDispatchResponse,
+  type FormatJobChannel,
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
+import { framedResponse } from "./nativeHostFake";
 import {
   PLUGIN_PERFORMANCE_SCHEMA,
   PluginPerformanceLog,
@@ -13,6 +16,19 @@ import {
   safePluginPerformanceCode,
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
+
+/** A plain dispatch Channel; the dispatch below pushes its events. */
+const channel = (): FormatJobChannel => ({ onmessage() {} });
+
+/** A dispatch whose Job's events the Host pushes after it replies. */
+function pushedJob(events: unknown[]) {
+  return async (target: FormatJobChannel): Promise<FormatDispatchResponse> => {
+    setTimeout(() => {
+      for (const event of events) target.onmessage(event);
+    }, 0);
+    return { disposition: "accepted", submissionSequence: 1, jobId: "job-1" };
+  };
+}
 
 function context(log: PluginPerformanceLog): PluginPerformanceContext {
   let tick = 0;
@@ -66,9 +82,10 @@ describe("opt-in plugin performance evidence", () => {
       { ...valid, safeCode: "path/to/secret" },
     ]) expect(log.record(value)).toBe(false);
     expect(log.record(valid)).toBe(true);
-    expect(log.record({ ...valid, stage: "jobRead" })).toBe(true);
+    expect(log.record({ ...valid, stage: "jobRead" })).toBe(false);
+    expect(log.record({ ...valid, stage: "jobEvents" })).toBe(true);
     expect(log.record({ ...valid, stage: "terminalObserved" })).toBe(true);
-    expect(log.snapshot().records.map(item => item.stage)).toEqual(["jobRead", "terminalObserved"]);
+    expect(log.snapshot().records.map(item => item.stage)).toEqual(["jobEvents", "terminalObserved"]);
     expect(log.snapshot().dropped).toBe(1);
     expect(Object.isFrozen(log.snapshot().records)).toBe(true);
     expect(log.snapshot().records[0]?.epochReference).toBe("plugin-parquet:epoch-1");
@@ -84,41 +101,32 @@ describe("opt-in plugin performance evidence", () => {
     log.setEnabled(true);
     const diagnostics = context(log);
     const commands: string[] = [];
-    let polls = 0;
+    const payload = new TextEncoder().encode('{"sql":"SELECT private_secret","path":"/private/secret.parquet"}');
     const transport: FormatOperationTransport = async <T,>(command: string): Promise<T> => {
       commands.push(command);
-      if (command === "poll_format_job") {
-        polls += 1;
-        return (polls === 1
-          ? { jobId: "job-1", state: "running", phase: "execute", resultDisposition: "unavailable",
-            generationOutputDisposition: "unavailable", resultAvailable: false }
-          : { jobId: "job-1", state: "succeeded", resultDisposition: "available",
-            generationOutputDisposition: "unavailable", resultAvailable: true }) as T;
-      }
-      if (command === "fetch_format_job_result") return {
-        workerJobId: "worker-job-1",
-        privatePayloadJson: '{"sql":"SELECT private_secret","path":"/private/secret.parquet"}',
-        publishesSession: false,
-      } as T;
+      if (command === "fetch_format_job_result") return framedResponse({
+        workerJobId: "worker-job-1", payloadKind: "json", payloadBytes: payload.byteLength, publishesSession: false,
+      }, payload) as T;
       if (command === "acknowledge_format_job_result") return { disposition: "claimed" } as T;
       throw new Error(`unexpected command ${command}`);
     };
-    const result = await runFormatJob(
-      async () => ({ disposition: "accepted", submissionSequence: 1, jobId: "job-1" }),
-      { transport, wait: async () => {}, performance: diagnostics },
-    );
-    const claimed = await claimFormatJobResult(result.jobId, payload => payload,
+    const result = await runFormatJob(pushedJob([
+      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "progress", jobId: "job-1", state: "running", phase: "execute" },
+      { kind: "completed", jobId: "job-1" },
+    ]), { channel, performance: diagnostics });
+    const claimed = await claimFormatJobResult(result.jobId, value => value,
       transport, diagnostics);
     expect(claimed.value).toEqual({ sql: "SELECT private_secret", path: "/private/secret.parquet" });
     expect(claimed.receipt.disposition).toBe("claimed");
-    expect(commands).toEqual([
-      "poll_format_job", "poll_format_job", "fetch_format_job_result", "acknowledge_format_job_result",
-    ]);
+    expect(commands).toEqual(["fetch_format_job_result", "acknowledge_format_job_result"]);
     const records = log.snapshot().records;
     expect(records.map(item => item.stage)).toEqual([
-      "dispatch", "jobRead", "firstJobReading", "jobRead", "terminalObserved",
+      "dispatch", "firstJobReading", "jobEvents", "terminalObserved",
       "resultBridge", "jsonDecode", "pluginDecode", "ack",
     ]);
+    // The event count, not a poll count, is what the Job's reads cost.
+    expect(records.find(item => item.stage === "jobEvents")).toMatchObject({ jobId: "job-1", calls: 3 });
     expect(records.find(item => item.stage === "jsonDecode")?.bytes).toBeGreaterThan(0);
     expect(records.every(item => item.durationMs >= 0)).toBe(true);
     const safe = JSON.stringify(log.snapshot());
@@ -132,9 +140,9 @@ describe("opt-in plugin performance evidence", () => {
     const commands: string[] = [];
     const transport: FormatOperationTransport = async <T,>(command: string): Promise<T> => {
       commands.push(command);
-      if (command === "fetch_format_job_result") return {
-        workerJobId: "worker-job-1", privatePayloadJson: "{}", publishesSession: true,
-      } as T;
+      if (command === "fetch_format_job_result") return framedResponse({
+        workerJobId: "worker-job-1", payloadKind: "json", payloadBytes: 2, publishesSession: true,
+      }, new TextEncoder().encode("{}")) as T;
       if (command === "discard_format_job_result") return { disposition: "discarded" } as T;
       throw new Error(`unexpected command ${command}`);
     };
@@ -149,18 +157,10 @@ describe("opt-in plugin performance evidence", () => {
   test("a failed Job records only its fixed safe code", async () => {
     const log = new PluginPerformanceLog();
     log.setEnabled(true);
-    const transport: FormatOperationTransport = async <T,>(command: string): Promise<T> => {
-      if (command !== "poll_format_job") throw new Error("unexpected call");
-      return {
-        jobId: "job-1", state: "failed", failureCode: "sourceChanged",
-        resultDisposition: "unavailable", generationOutputDisposition: "unavailable",
-        resultAvailable: false,
-      } as T;
-    };
-    await expect(runFormatJob(
-      async () => ({ disposition: "accepted", submissionSequence: 1, jobId: "job-1" }),
-      { transport, performance: context(log) },
-    )).rejects.toThrow("sourceChanged");
+    await expect(runFormatJob(pushedJob([
+      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "failed", jobId: "job-1", code: "sourceChanged", subject: "/private/secret.parquet" },
+    ]), { channel, performance: context(log) })).rejects.toThrow("sourceChanged");
     const terminal = log.snapshot().records.find(item => item.stage === "terminalObserved");
     expect(terminal).toMatchObject({ outcome: "failed", safeCode: "sourceChanged" });
     expect(JSON.stringify(log.snapshot())).not.toContain("/private/");
@@ -180,18 +180,13 @@ describe("opt-in plugin performance evidence", () => {
   });
 
   test("a broken diagnostic sink cannot change a successful Job", async () => {
-    const transport: FormatOperationTransport = async <T,>(command: string): Promise<T> => {
-      if (command !== "poll_format_job") throw new Error("unexpected call");
-      return { jobId: "job-1", state: "succeeded", resultDisposition: "available",
-        generationOutputDisposition: "unavailable", resultAvailable: true } as T;
-    };
-    const result = await runFormatJob(
-      async () => ({ disposition: "accepted", submissionSequence: 1, jobId: "job-1" }),
-      { transport, performance: {
-        operation: "query", log: { record() { throw new Error("sink failed"); } },
-        now: () => 1,
-      } },
-    );
-    expect(result.snapshot.state).toBe("succeeded");
+    const result = await runFormatJob(pushedJob([
+      { kind: "submitted", jobId: "job-1", submissionSequence: 1 },
+      { kind: "completed", jobId: "job-1" },
+    ]), { channel, performance: {
+      operation: "query", log: { record() { throw new Error("sink failed"); } },
+      now: () => 1,
+    } });
+    expect(result.reading.state).toBe("succeeded");
   });
 });

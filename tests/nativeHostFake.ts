@@ -15,10 +15,13 @@ import { parquetDocument } from "./documentFixtures";
 
 /**
  * A scripted stand-in for the single default host, speaking the Worker Job
- * protocol back to the native data layer: sources are accepted, Jobs run to
- * the outcome a test scripted, results are fetched and acknowledged, retained
- * projections answer synchronously. Every command and its arguments are kept
- * in order so a test can assert the exact wire the frontend produced.
+ * protocol back to the native data layer: sources are accepted, each
+ * dispatched Job pushes `submitted`, its scripted `progress` readings and one
+ * terminal event on the dispatch's Channel (`submitted` before the dispatch
+ * replies, the rest on later turns), results are fetched as framed raw
+ * responses and acknowledged, retained projections answer synchronously with
+ * the same framing. Every command and its arguments are kept in order so a
+ * test can assert the exact wire the frontend produced.
  */
 
 export type FakeHostCall = { command: string; args: Record<string, unknown> | undefined };
@@ -130,9 +133,9 @@ export function acceptedLocalSource(formatId: string, displayName: string): Loca
 }
 
 export interface FakeJobOutcome {
-  /** The Worker's private result; JSON-encoded by the fake host. */
+  /** The Worker's private result; UTF-8 JSON in the framed response. */
   privatePayload?: unknown;
-  /** A binary private result (a tabular frame), served as raw bytes. */
+  /** A binary private result (a tabular frame), framed as raw bytes. */
   privatePayloadBytes?: Uint8Array;
   workerJobId?: string;
   publishesSession?: boolean;
@@ -140,12 +143,15 @@ export interface FakeJobOutcome {
   generationResult?: GenerationResultEnvelopeV1;
   /** A failure code makes the Job end `failed` without a result. */
   failureCode?: string;
-  /** Extra readings before the terminal one, in order. */
-  progress?: Array<Partial<FakeSnapshot>>;
+  /** Readings pushed as `progress` events before the terminal one, in order. */
+  progress?: Array<Partial<FakeReading>>;
+  /** Keep the Job running after its progress until `release` or a cancel. */
+  hold?: boolean;
 }
 
-export interface FakeSnapshot {
-  state: string;
+/** One nonterminal reading a `progress` event states. */
+export interface FakeReading {
+  state: "queued" | "awaitingCredentials" | "running" | "canceling";
   phase?: string;
   completed?: string;
   total?: string;
@@ -154,7 +160,27 @@ export interface FakeSnapshot {
   acknowledgedRows?: number;
   completedOutputs?: number;
   totalOutputs?: number;
-  generationOutputDisposition?: string;
+}
+
+/** The part of a Job Channel the fake pushes events through. */
+interface FakeChannel {
+  onmessage(message: unknown): void;
+}
+
+/** `[u32 BE envelope length][UTF-8 JSON envelope][payload]`, as Tauri delivers a raw response. */
+export function framedResponse(envelope: unknown, payload: Uint8Array): ArrayBuffer {
+  const json = new TextEncoder().encode(JSON.stringify(envelope));
+  const frame = new Uint8Array(4 + json.byteLength + payload.byteLength);
+  new DataView(frame.buffer).setUint32(0, json.byteLength, false);
+  frame.set(json, 4);
+  frame.set(payload, 4 + json.byteLength);
+  return frame.buffer;
+}
+
+/** A retained projection's framed answer. */
+export function framedProjection(value: unknown): ArrayBuffer {
+  const payload = new TextEncoder().encode(JSON.stringify(value));
+  return framedResponse({ payloadKind: "json", payloadBytes: payload.byteLength }, payload);
 }
 
 export interface FakeHostScript {
@@ -177,14 +203,19 @@ export interface FakeHostScript {
 
 interface FakeJob {
   jobId: string;
+  submissionSequence: number;
   kind: "opening" | "session" | "generation" | "query";
   openRequestId: string | null;
   generationId: string | null;
   outcome: FakeJobOutcome;
-  polls: number;
+  channel: FakeChannel;
+  /** Events pushed so far, in order. */
+  events: unknown[];
   canceled: boolean;
+  terminal: boolean;
   fetched: boolean;
   acknowledged: boolean;
+  release(): void;
 }
 
 export function functionClass(functionId: string): string {
@@ -218,6 +249,7 @@ export function createFakeHost(script: FakeHostScript) {
   let sequence = 0;
   let sources = 0;
   let handles = 0;
+  const holdWaiters: Array<(jobId: string) => void> = [];
 
   function request(args: Record<string, unknown> | undefined): Record<string, unknown> {
     const value = args?.request;
@@ -238,42 +270,63 @@ export function createFakeHost(script: FakeHostScript) {
     return sourceReference;
   }
 
-  function startJob(kind: FakeJob["kind"], outcome: FakeJobOutcome, ids: Partial<Pick<FakeJob, "openRequestId" | "generationId">>) {
-    sequence += 1;
-    const jobId = `job-${sequence}`;
-    jobs.set(jobId, {
-      jobId, kind, outcome, polls: 0, canceled: false, fetched: false, acknowledged: false,
-      openRequestId: ids.openRequestId ?? null,
-      generationId: ids.generationId ?? null,
-    });
-    return { submissionSequence: sequence, disposition: "accepted", jobId };
+  function eventChannel(args: Record<string, unknown> | undefined): FakeChannel {
+    const channel = args?.onEvent as FakeChannel | undefined;
+    if (typeof channel?.onmessage !== "function") throw new Error("a dispatch carries no event Channel");
+    return channel;
   }
 
-  function snapshot(job: FakeJob): Record<string, unknown> {
-    const base = {
-      jobId: job.jobId,
-      resultDisposition: "unavailable",
-      generationOutputDisposition: "unavailable",
-      resultAvailable: false,
-    };
-    if (job.canceled) return { ...base, state: "canceled" };
+  function push(job: FakeJob, event: Record<string, unknown>): void {
+    if (job.terminal) return;
+    job.events.push(event);
+    if (["completed", "failed", "canceled"].includes(String(event.kind))) job.terminal = true;
+    job.channel.onmessage(event);
+  }
+
+  const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  /** The Host's watch: progress readings on later turns, then one terminal event. */
+  async function drive(job: FakeJob, released: Promise<void>): Promise<void> {
     const progress = job.outcome.progress ?? [{ state: "running", phase: "capture", completed: "0" }];
-    if (job.polls < progress.length) {
-      const reading = progress[job.polls]!;
-      job.polls += 1;
-      return { ...base, ...reading, state: reading.state ?? "running" };
+    for (const reading of progress) {
+      await nextTurn();
+      if (job.canceled) break;
+      push(job, { kind: "progress", jobId: job.jobId, ...reading, state: reading.state ?? "running" });
     }
-    job.polls += 1;
-    if (job.outcome.failureCode !== undefined) {
-      return { ...base, state: "failed", failureCode: job.outcome.failureCode };
+    if (job.outcome.hold && !job.canceled) {
+      for (const waiter of holdWaiters.splice(0)) waiter(job.jobId);
+      await released;
     }
-    return {
-      ...base,
-      state: "succeeded",
-      resultDisposition: job.fetched ? "claimed" : "available",
-      resultAvailable: !job.fetched,
-      ...(job.kind === "generation" ? { generationOutputDisposition: "published" } : {}),
+    await nextTurn();
+    if (job.canceled) push(job, { kind: "canceled", jobId: job.jobId });
+    else if (job.outcome.failureCode !== undefined) {
+      push(job, { kind: "failed", jobId: job.jobId, code: job.outcome.failureCode, subject: "source" });
+    } else push(job, { kind: "completed", jobId: job.jobId });
+  }
+
+  function startJob(
+    kind: FakeJob["kind"],
+    outcome: FakeJobOutcome,
+    channel: FakeChannel,
+    ids: Partial<Pick<FakeJob, "openRequestId" | "generationId">>,
+  ) {
+    sequence += 1;
+    const jobId = `job-${sequence}`;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const job: FakeJob = {
+      jobId, submissionSequence: sequence, kind, outcome, channel, events: [],
+      canceled: false, terminal: false, fetched: false, acknowledged: false, release,
+      openRequestId: ids.openRequestId ?? null,
+      generationId: ids.generationId ?? null,
     };
+    jobs.set(jobId, job);
+    // The Host announces a known Job before its dispatch replies; like a Tauri
+    // Channel message, it arrives on a later turn than the call that sent it.
+    const submissionSequence = sequence;
+    queueMicrotask(() => push(job, { kind: "submitted", jobId, submissionSequence }));
+    void drive(job, released);
+    return { submissionSequence: sequence, disposition: "accepted", jobId };
   }
 
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -303,63 +356,53 @@ export function createFakeHost(script: FakeHostScript) {
       case "dispatch_format_operation": {
         const r = request(args);
         const target = r.target as Record<string, unknown>;
-        const payload = JSON.parse(String(r.privatePayloadJson));
+        const channel = eventChannel(args);
         if (target.kind === "opening") {
           const opening = openings.get(String(target.openRequestId));
           if (!opening) throw '{"code":"invalidAuthority","subject":"open-source"}';
         }
-        const outcome = script.job({ command, operationKey: String(r.operationKey), target, payload });
-        return startJob(target.kind === "opening" ? "opening" : "session", outcome, {
+        const outcome = script.job({ command, operationKey: String(r.operationKey), target, payload: r.privatePayload });
+        return startJob(target.kind === "opening" ? "opening" : "session", outcome, channel, {
           openRequestId: target.kind === "opening" ? String(target.openRequestId) : null,
         });
       }
       case "dispatch_format_query": {
         const r = request(args);
-        const payload = JSON.parse(String(r.privatePayloadJson));
-        const outcome = script.job({ command, functionId: String(r.functionId), sessionHandle: String(r.sessionHandle), payload });
-        return startJob("query", outcome, {});
+        const channel = eventChannel(args);
+        const outcome = script.job({ command, functionId: String(r.functionId), sessionHandle: String(r.sessionHandle), payload: r.privatePayload });
+        return startJob("query", outcome, channel, {});
       }
       case "dispatch_format_generation": {
         const r = request(args);
-        const payload = JSON.parse(String(r.privatePayloadJson));
-        const outcome = script.job({ command, operationKey: String(r.operationKey), target: { kind: "generation", generationId: r.generationId }, payload });
-        return startJob("generation", outcome, { generationId: String(r.generationId) });
-      }
-      case "poll_format_job": {
-        const job = jobs.get(String(request(args).jobId));
-        return job ? snapshot(job) : null;
+        const channel = eventChannel(args);
+        const outcome = script.job({ command, operationKey: String(r.operationKey), target: { kind: "generation", generationId: r.generationId }, payload: r.privatePayload });
+        return startJob("generation", outcome, channel, { generationId: String(r.generationId) });
       }
       case "cancel_format_job": {
         const job = jobs.get(String(request(args).jobId));
         if (!job) throw '{"code":"ownerMismatch","subject":"job"}';
         job.canceled = true;
+        job.release();
         return { disposition: "accepted" };
       }
       case "fetch_format_job_result": {
         const r = request(args);
         const job = jobs.get(String(r.jobId));
-        if (!job || job.outcome.failureCode !== undefined || job.canceled) return null;
-        job.fetched = true;
-        const binary = job.outcome.privatePayloadBytes;
-        if (r.binaryPayload === true && binary === undefined) {
-          throw '{"code":"formatPluginPrivateResponseInvalid","subject":"binary"}';
+        if (!job || !job.terminal || job.outcome.failureCode !== undefined || job.canceled) {
+          throw "formatPluginResultUnavailable";
         }
-        return {
+        job.fetched = true;
+        // Like the Host, the bytes are the Worker's: JSON text or a tabular frame.
+        const payload = job.outcome.privatePayloadBytes
+          ?? new TextEncoder().encode(JSON.stringify(job.outcome.privatePayload ?? {}));
+        return framedResponse({
           workerJobId: job.outcome.workerJobId ?? job.jobId,
-          ...(r.binaryPayload === true
-            ? { privatePayloadBytes: binary!.byteLength }
-            : { privatePayloadJson: JSON.stringify(job.outcome.privatePayload ?? {}) }),
+          payloadKind: r.payloadKind,
+          payloadBytes: payload.byteLength,
           publishesSession: job.outcome.publishesSession ?? job.kind === "opening",
           ...(job.outcome.queryRun ? { queryRun: job.outcome.queryRun } : {}),
           ...(job.outcome.generationResult ? { generationResult: job.outcome.generationResult } : {}),
-        };
-      }
-      case "fetch_format_job_result_payload": {
-        const job = jobs.get(String(request(args).jobId));
-        const binary = job?.outcome.privatePayloadBytes;
-        if (!job || !job.fetched || binary === undefined) throw "formatPluginResultUnavailable";
-        // Tauri delivers a raw `ipc::Response` to the WebView as an ArrayBuffer.
-        return binary.slice().buffer;
+        }, payload);
       }
       case "acknowledge_format_job_result": {
         const job = jobs.get(String(request(args).jobId));
@@ -414,8 +457,7 @@ export function createFakeHost(script: FakeHostScript) {
       case "project_retained_format_evidence": {
         const r = request(args);
         if (!script.projection) throw new Error("no projection scripted");
-        const value = script.projection(String(r.operationKey), String(r.sessionHandle), JSON.parse(String(r.privatePayloadJson)));
-        return { privatePayloadJson: JSON.stringify(value) };
+        return framedProjection(script.projection(String(r.operationKey), String(r.sessionHandle), r.privatePayload));
       }
       case "close_format_session":
         return true;
@@ -449,10 +491,16 @@ export function createFakeHost(script: FakeHostScript) {
 
   return {
     transport,
+    /** The dispatch Channels, plain objects the fake pushes through. */
+    channel: (): FakeChannel => ({ onmessage() {} }),
     calls,
     jobs,
     commands: () => calls.map((call) => call.command),
     lastJob: () => [...jobs.values()].at(-1)!,
+    /** The Job id of the next Job that reaches its scripted hold. */
+    held: () => new Promise<string>((resolve) => { holdWaiters.push(resolve); }),
+    /** Let a held Job end with its scripted outcome. */
+    release: (jobId: string) => jobs.get(jobId)?.release(),
   };
 }
 

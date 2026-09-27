@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Local measurement only: decode one binary Query Run frame the way the
- * WebView does after `fetch_format_job_result_payload` returns its bytes.
+ * WebView does once it has split it from `fetch_format_job_result`'s framed
+ * raw response.
  *
  *   bun run scripts/measure-query-result-decode.ts FRAME.bin [SAMPLES]
  *

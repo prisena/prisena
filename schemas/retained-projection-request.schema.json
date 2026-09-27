@@ -6,8 +6,9 @@
     "operationKey": {
       "type": "string"
     },
-    "privatePayloadJson": {
-      "type": "string"
+    "privatePayload": {
+      "additionalProperties": true,
+      "type": "object"
     },
     "sessionHandle": {
       "type": "string"
@@ -15,7 +16,7 @@
   },
   "required": [
     "operationKey",
-    "privatePayloadJson",
+    "privatePayload",
     "sessionHandle"
   ],
   "title": "RetainedProjectionRequest",

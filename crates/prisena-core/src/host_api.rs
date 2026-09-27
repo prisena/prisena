@@ -1,20 +1,20 @@
 //! The Tauri command payloads and event payloads of the Host (ADR-0155
-//! decision 6).
+//! decisions 6 and 7).
 //!
 //! Every request a command the frontend calls accepts, every response it
-//! returns and every event the Host emits is defined here, beside the Host
-//! types it carries, so `prisena-schemas` can export them without depending on
-//! the Tauri package. The frontend's types and validators are generated from
-//! these definitions. The Tauri package keeps private request types only for
-//! the Session presentation, reference and reopen commands no frontend path
-//! calls (phase P7 retires them).
+//! returns, every Channel message it receives and every event the Host emits
+//! is defined here, beside the Host types it carries, so `prisena-schemas` can
+//! export them without depending on the Tauri package. The frontend's types
+//! and validators are generated from these definitions. Private payloads cross
+//! as nested JSON objects in requests and as the payload of one framed raw
+//! response ([`encode_framed_response`]); never as JSON text inside JSON.
 
 use std::collections::BTreeMap;
 
-use prisena_format_plugin_host::contract::grpc_wire::{
-    AckDisposition, GenerationOutputDisposition, JobState, ResultDisposition, SubmissionDisposition,
+use prisena_format_plugin_host::contract::grpc_wire::{AckDisposition, SubmissionDisposition};
+use prisena_format_plugin_host::contract::{
+    GenerationResultEnvelopeV1, MAX_OPERATION_PRIVATE_PAYLOAD_BYTES, QueryRunEnvelopeV1,
 };
-use prisena_format_plugin_host::contract::{GenerationResultEnvelopeV1, QueryRunEnvelopeV1};
 use prisena_model::wire::NON_EMPTY_PATTERN;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -76,25 +76,33 @@ prisena_model::constant_schemas! {
 // Worker Jobs
 // ---------------------------------------------------------------------------
 
+/// A plugin-private request object. The frontend sends it as a nested JSON
+/// object; the Host passes its JSON encoding to the Worker unchanged in
+/// meaning and bounded like any private payload.
+pub type PrivatePayloadObject = serde_json::Map<String, serde_json::Value>;
+
 /// `dispatch_format_operation`: one Job of an operation the directory names.
+/// The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatDispatchRequest {
     pub operation_key: String,
     pub target: FormatJobTarget,
-    pub private_payload_json: String,
+    pub private_payload: PrivatePayloadObject,
 }
 
-/// `dispatch_format_query`: one Query of a Session's own Function.
+/// `dispatch_format_query`: one Query of a Session's own Function. The
+/// command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatQueryRequest {
     pub function_id: String,
     pub session_handle: String,
-    pub private_payload_json: String,
+    pub private_payload: PrivatePayloadObject,
 }
 
 /// `dispatch_format_generation`: one generation into a create-only output.
+/// The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatGenerationRequest {
@@ -105,7 +113,7 @@ pub struct FormatGenerationRequest {
     pub generation_id: String,
     pub destination: SelectedGenerationDestination,
     pub directory_name: String,
-    pub private_payload_json: String,
+    pub private_payload: PrivatePayloadObject,
 }
 
 /// `accept_published_generation_output`: open one published output.
@@ -127,34 +135,36 @@ pub struct PublishedGenerationDirectoryRequest {
     pub generation_id: String,
 }
 
-/// `poll_format_job`, `cancel_format_job`, `acknowledge_format_job_result`,
-/// `discard_format_job_result` and `fetch_format_job_result_payload`.
+/// `cancel_format_job`, `acknowledge_format_job_result` and
+/// `discard_format_job_result`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatJobIdRequest {
     pub job_id: String,
 }
 
-/// `fetch_format_job_result`.
+/// How the payload of one framed response is encoded: UTF-8 JSON, or a binary
+/// tabular frame (`[u32 BE header length][JSON header][Arrow IPC stream]`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FormatPayloadKind {
+    Json,
+    Binary,
+}
+
+/// `fetch_format_job_result`: the framed result of one succeeded Job.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatJobResultRequest {
     pub job_id: String,
-    /// The caller decodes this result as a binary tabular frame (a Query Run
-    /// or a `rows` window) and reads its bytes through
-    /// `fetch_format_job_result_payload`; the envelope then omits the JSON
-    /// text and states the byte length instead.
-    #[serde(default)]
-    #[schemars(skip_serializing_if = "is_false")]
-    pub binary_payload: bool,
+    /// How the caller decodes the private result: JSON (an Open, a page, a
+    /// generation) or a binary tabular frame (a Query Run or a `rows`
+    /// window). The Host checks a JSON result is JSON and restates the kind
+    /// in the envelope.
+    pub payload_kind: FormatPayloadKind,
 }
 
-/// A `false` flag the frontend omits.
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-/// `lookup_format_submission` and `cancel_format_submission`.
+/// `cancel_format_submission`: fence a dispatch whose Job is not known yet.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatSubmissionRequest {
@@ -167,10 +177,11 @@ pub struct FormatSubmissionRequest {
 pub struct RetainedProjectionRequest {
     pub operation_key: String,
     pub session_handle: String,
-    pub private_payload_json: String,
+    pub private_payload: PrivatePayloadObject,
 }
 
-/// How a dispatch ended; `uncertain` names only a prepared sequence.
+/// How a dispatch ended; `uncertain` names only a prepared sequence, whose
+/// outcome the Host resolves itself and reports on the dispatch's Channel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FormatDispatchDisposition {
@@ -192,7 +203,7 @@ impl From<SubmissionDisposition> for FormatDispatchDisposition {
     }
 }
 
-/// The reply of every dispatch and of a submission retry.
+/// The reply of every dispatch.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FormatDispatchResponse {
@@ -203,115 +214,99 @@ pub struct FormatDispatchResponse {
     pub job_id: Option<String>,
 }
 
+/// A nonterminal Job state, as a `progress` event reports it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum FormatJobState {
-    Unseen,
+pub enum FormatJobProgressState {
     Queued,
     AwaitingCredentials,
     Running,
     Canceling,
-    Succeeded,
-    Failed,
-    Canceled,
 }
 
-impl From<JobState> for FormatJobState {
-    fn from(state: JobState) -> Self {
-        match state {
-            JobState::Unspecified => Self::Unseen,
-            JobState::Queued => Self::Queued,
-            JobState::AwaitingCredentials => Self::AwaitingCredentials,
-            JobState::Running => Self::Running,
-            JobState::Canceling => Self::Canceling,
-            JobState::Succeeded => Self::Succeeded,
-            JobState::Failed => Self::Failed,
-            JobState::Canceled => Self::Canceled,
-        }
+/// One event of a dispatched Job, pushed by the Host on the dispatch
+/// command's Channel (`onEvent`) until the Job is terminal: `submitted` once
+/// the Host knows the Job, `progress` whenever a newer nonterminal reading
+/// differs from the last one sent, then exactly one terminal event —
+/// `completed` (the result is ready to fetch), `failed` or `canceled`. A
+/// dispatch whose submission the Host resolved without a Job ends with a
+/// terminal event that names no Job. Progress counters are exact decimals.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FormatJobEvent {
+    #[serde(rename_all = "camelCase")]
+    Submitted {
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: String,
+        submission_sequence: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: String,
+        state: FormatJobProgressState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        phase: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "EXACT_DECIMAL_PATTERN")]
+        completed: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "EXACT_DECIMAL_PATTERN")]
+        total: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        current_table: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        current_format: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        acknowledged_rows: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        completed_outputs: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        total_outputs: Option<u32>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Completed {
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: String,
+    },
+    /// The Worker's failure code and subject, or the Host's own when it could
+    /// no longer follow the Job (a lost epoch, a closed Window, a fenced
+    /// source).
+    #[serde(rename_all = "camelCase")]
+    Failed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: Option<String>,
+        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        code: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
+        subject: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Canceled {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "HOST_ID_PATTERN")]
+        job_id: Option<String>,
+    },
+}
+
+impl FormatJobEvent {
+    /// `completed`, `failed` and `canceled` end a Job's events.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            Self::Completed { .. } | Self::Failed { .. } | Self::Canceled { .. }
+        )
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum FormatJobResultDisposition {
-    Unavailable,
-    Available,
-    Claimed,
-    Discarded,
-    Expired,
-}
-
-impl From<ResultDisposition> for FormatJobResultDisposition {
-    fn from(disposition: ResultDisposition) -> Self {
-        match disposition {
-            ResultDisposition::Unspecified => Self::Unavailable,
-            ResultDisposition::Available => Self::Available,
-            ResultDisposition::Claimed => Self::Claimed,
-            ResultDisposition::Discarded => Self::Discarded,
-            ResultDisposition::Expired => Self::Expired,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum FormatGenerationOutputDisposition {
-    Unavailable,
-    NotPublished,
-    Published,
-    Unknown,
-}
-
-impl From<GenerationOutputDisposition> for FormatGenerationOutputDisposition {
-    fn from(disposition: GenerationOutputDisposition) -> Self {
-        match disposition {
-            GenerationOutputDisposition::Unspecified => Self::Unavailable,
-            GenerationOutputDisposition::NotPublished => Self::NotPublished,
-            GenerationOutputDisposition::Published => Self::Published,
-            GenerationOutputDisposition::Unknown => Self::Unknown,
-        }
-    }
-}
-
-/// One coalesced Host reading of a Job; progress counters are exact decimals.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FormatJobSnapshot {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "HOST_ID_PATTERN")]
-    pub job_id: Option<String>,
-    pub state: FormatJobState,
-    pub result_disposition: FormatJobResultDisposition,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
-    pub phase: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "EXACT_DECIMAL_PATTERN")]
-    pub completed: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "EXACT_DECIMAL_PATTERN")]
-    pub total: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
-    pub current_table: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
-    pub current_format: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub acknowledged_rows: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub completed_outputs: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub total_outputs: Option<u32>,
-    pub generation_output_disposition: FormatGenerationOutputDisposition,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(regex = "JOB_TEXT_PATTERN", length(max = "MAX_JOB_TEXT_CHARS"))]
-    pub failure_code: Option<String>,
-    pub result_available: bool,
-}
-
-/// One claimable Job result: its private payload (JSON text, or the byte
-/// length of a binary frame fetched separately) and the Host's envelopes.
+/// The envelope of one framed Job result: everything the Host knows about
+/// the result except its private payload, which follows the envelope as raw
+/// bytes.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FormatJobResultEnvelope {
@@ -319,13 +314,9 @@ pub struct FormatJobResultEnvelope {
     /// Private evidence keeps this worker-local identity; IPC Job IDs do not.
     #[schemars(regex = "HOST_ID_PATTERN")]
     pub worker_job_id: String,
-    /// A JSON private result, validated as JSON text.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub private_payload_json: Option<String>,
-    /// The exact length of a binary private result (a tabular frame), whose
-    /// bytes `fetch_format_job_result_payload` returns without JSON encoding.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub private_payload_bytes: Option<u64>,
+    pub payload_kind: FormatPayloadKind,
+    /// The exact length of the payload that follows the envelope.
+    pub payload_bytes: u64,
     pub publishes_session: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query_run: Option<QueryRunEnvelopeV1>,
@@ -379,11 +370,77 @@ pub struct FormatJobReceipt {
     pub published_generation: Option<PublishedGenerationBinding>,
 }
 
-/// The reply of one retained projection: the plugin's private JSON.
+/// The envelope of one framed retained projection: the plugin's private JSON
+/// follows it as raw UTF-8 bytes.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct RetainedProjectionResponse {
-    pub private_payload_json: String,
+pub struct RetainedProjectionEnvelope {
+    pub payload_kind: FormatPayloadKind,
+    /// The exact length of the payload that follows the envelope.
+    pub payload_bytes: u64,
+}
+
+// ---------------------------------------------------------------------------
+// Framed responses
+// ---------------------------------------------------------------------------
+
+/// The most bytes the JSON envelope of one framed response may occupy. A Job
+/// result envelope carries at most a Query Run envelope (128 KiB) or a
+/// generation result envelope (256 KiB) beside a few scalars.
+pub const MAX_FRAME_ENVELOPE_BYTES: usize = 1024 * 1024;
+
+/// Why a framed response could not be built or split.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FrameError {
+    /// The envelope does not serialize, or exceeds [`MAX_FRAME_ENVELOPE_BYTES`].
+    Envelope,
+    /// The payload exceeds the private payload bound.
+    Payload,
+    /// The bytes are shorter than the frame their length prefix states.
+    Truncated,
+}
+
+/// One raw response body: `[u32 big-endian envelope length][UTF-8 JSON
+/// envelope][payload bytes]`. The Host returns it as a `tauri::ipc::Response`,
+/// which the WebView receives as one `ArrayBuffer`; the payload is never
+/// re-encoded, so a JSON payload stays UTF-8 text and a binary payload stays
+/// the Worker's tabular frame.
+pub fn encode_framed_response<T: Serialize>(
+    envelope: &T,
+    payload: &[u8],
+) -> Result<Vec<u8>, FrameError> {
+    let envelope = serde_json::to_vec(envelope).map_err(|_| FrameError::Envelope)?;
+    if envelope.is_empty() || envelope.len() > MAX_FRAME_ENVELOPE_BYTES {
+        return Err(FrameError::Envelope);
+    }
+    if payload.len() > MAX_OPERATION_PRIVATE_PAYLOAD_BYTES as usize {
+        return Err(FrameError::Payload);
+    }
+    let length = u32::try_from(envelope.len()).map_err(|_| FrameError::Envelope)?;
+    let mut frame = Vec::with_capacity(4 + envelope.len() + payload.len());
+    frame.extend_from_slice(&length.to_be_bytes());
+    frame.extend_from_slice(&envelope);
+    frame.extend_from_slice(payload);
+    Ok(frame)
+}
+
+/// Split one framed response into its envelope's JSON bytes and its payload.
+pub fn decode_framed_response(frame: &[u8]) -> Result<(&[u8], &[u8]), FrameError> {
+    let Some((length, rest)) = frame.split_first_chunk::<4>() else {
+        return Err(FrameError::Truncated);
+    };
+    let length = u32::from_be_bytes(*length) as usize;
+    if length == 0 || length > MAX_FRAME_ENVELOPE_BYTES {
+        return Err(FrameError::Envelope);
+    }
+    if rest.len() < length {
+        return Err(FrameError::Truncated);
+    }
+    let (envelope, payload) = rest.split_at(length);
+    if payload.len() > MAX_OPERATION_PRIVATE_PAYLOAD_BYTES as usize {
+        return Err(FrameError::Payload);
+    }
+    Ok((envelope, payload))
 }
 
 // ---------------------------------------------------------------------------
@@ -1457,7 +1514,7 @@ pub enum PluginPerformanceOperation {
 #[serde(rename_all = "camelCase")]
 pub enum PluginPerformanceStage {
     Dispatch,
-    JobRead,
+    JobEvents,
     FirstJobReading,
     TerminalObserved,
     ResultBridge,
@@ -1478,7 +1535,7 @@ pub enum PluginPerformanceStage {
     FrameApiSupport,
     FrameGapMax,
     NativeDispatch,
-    NativePoll,
+    NativeWatch,
     NativeFetch,
     NativeCancel,
     WorkerExecute,
@@ -1558,4 +1615,182 @@ pub struct PluginPerformanceSnapshot {
     pub dropped: u64,
     #[schemars(length(max = "MAX_PLUGIN_PERFORMANCE_RECORDS"))]
     pub records: Vec<PluginPerformanceRecord>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result_envelope(kind: FormatPayloadKind, payload: &[u8]) -> FormatJobResultEnvelope {
+        FormatJobResultEnvelope {
+            worker_job_id: "worker-job-1".into(),
+            payload_kind: kind,
+            payload_bytes: payload.len() as u64,
+            publishes_session: true,
+            query_run: None,
+            generation_result: None,
+        }
+    }
+
+    #[test]
+    fn a_framed_response_round_trips_its_envelope_and_raw_payload() {
+        let json = br#"{"schemaVersion":"prisena-open-document-v1"}"#;
+        let frame =
+            encode_framed_response(&result_envelope(FormatPayloadKind::Json, json), json).unwrap();
+        let length = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
+        let (envelope, payload) = decode_framed_response(&frame).unwrap();
+        assert_eq!(envelope.len(), length);
+        assert_eq!(payload, json);
+        let envelope: serde_json::Value = serde_json::from_slice(envelope).unwrap();
+        assert_eq!(
+            envelope,
+            serde_json::json!({
+                "workerJobId": "worker-job-1",
+                "payloadKind": "json",
+                "payloadBytes": json.len(),
+                "publishesSession": true,
+            })
+        );
+
+        // A binary payload is carried byte for byte, including a nested frame.
+        let binary = [0u8, 0, 0, 2, b'{', b'}', 0xff, 0xff, 0xff, 0xff, 0, 1];
+        let frame = encode_framed_response(
+            &result_envelope(FormatPayloadKind::Binary, &binary),
+            &binary,
+        )
+        .unwrap();
+        let (envelope, payload) = decode_framed_response(&frame).unwrap();
+        assert_eq!(payload, binary);
+        let envelope: serde_json::Value = serde_json::from_slice(envelope).unwrap();
+        assert_eq!(envelope["payloadKind"], "binary");
+        assert_eq!(envelope["payloadBytes"], binary.len());
+
+        // An empty payload is a valid frame.
+        let projection = RetainedProjectionEnvelope {
+            payload_kind: FormatPayloadKind::Json,
+            payload_bytes: 0,
+        };
+        let frame = encode_framed_response(&projection, &[]).unwrap();
+        assert_eq!(decode_framed_response(&frame).unwrap().1, b"");
+    }
+
+    #[test]
+    fn a_framed_response_refuses_truncation_and_oversized_parts() {
+        assert_eq!(
+            decode_framed_response(&[0, 0, 0]),
+            Err(FrameError::Truncated)
+        );
+        assert_eq!(
+            decode_framed_response(&[0, 0, 0, 0, b'{']),
+            Err(FrameError::Envelope)
+        );
+        assert_eq!(
+            decode_framed_response(&[0, 0, 0, 9, b'{', b'}']),
+            Err(FrameError::Truncated)
+        );
+        let oversized = (MAX_FRAME_ENVELOPE_BYTES as u32 + 1).to_be_bytes();
+        assert_eq!(
+            decode_framed_response(&oversized),
+            Err(FrameError::Envelope)
+        );
+        let huge = "x".repeat(MAX_FRAME_ENVELOPE_BYTES);
+        assert_eq!(
+            encode_framed_response(&huge, b""),
+            Err(FrameError::Envelope)
+        );
+        let payload = vec![0u8; MAX_OPERATION_PRIVATE_PAYLOAD_BYTES as usize + 1];
+        assert_eq!(
+            encode_framed_response(&serde_json::json!({}), &payload),
+            Err(FrameError::Payload)
+        );
+    }
+
+    #[test]
+    fn job_events_are_tagged_and_omit_absent_fields() {
+        let events = [
+            FormatJobEvent::Submitted {
+                job_id: "job-1".into(),
+                submission_sequence: 4,
+            },
+            FormatJobEvent::Progress {
+                job_id: "job-1".into(),
+                state: FormatJobProgressState::Running,
+                phase: Some("capture".into()),
+                completed: Some("1".into()),
+                total: Some("2".into()),
+                current_table: None,
+                current_format: None,
+                acknowledged_rows: None,
+                completed_outputs: None,
+                total_outputs: None,
+            },
+            FormatJobEvent::Completed {
+                job_id: "job-1".into(),
+            },
+            FormatJobEvent::Failed {
+                job_id: None,
+                code: "unseen".into(),
+                subject: Some("submission".into()),
+            },
+            FormatJobEvent::Canceled {
+                job_id: Some("job-2".into()),
+            },
+        ];
+        let encoded = events
+            .iter()
+            .map(|event| serde_json::to_value(event).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            encoded,
+            [
+                serde_json::json!({ "kind": "submitted", "jobId": "job-1", "submissionSequence": 4 }),
+                serde_json::json!({
+                    "kind": "progress", "jobId": "job-1", "state": "running",
+                    "phase": "capture", "completed": "1", "total": "2",
+                }),
+                serde_json::json!({ "kind": "completed", "jobId": "job-1" }),
+                serde_json::json!({ "kind": "failed", "code": "unseen", "subject": "submission" }),
+                serde_json::json!({ "kind": "canceled", "jobId": "job-2" }),
+            ]
+        );
+        assert_eq!(
+            events
+                .iter()
+                .map(FormatJobEvent::is_terminal)
+                .collect::<Vec<_>>(),
+            [false, false, true, true, true]
+        );
+    }
+
+    #[test]
+    fn a_private_payload_crosses_as_a_nested_object_never_as_json_text() {
+        let request: FormatDispatchRequest = serde_json::from_value(serde_json::json!({
+            "operationKey": "parquet.preview.v1",
+            "target": { "kind": "session", "sessionHandle": "session-handle-1" },
+            "privatePayload": { "offset": 0, "limit": 50 },
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_vec(&request.private_payload).unwrap(),
+            br#"{"limit":50,"offset":0}"#
+        );
+        for payload in [serde_json::json!("{}"), serde_json::json!([1])] {
+            assert!(
+                serde_json::from_value::<FormatDispatchRequest>(serde_json::json!({
+                    "operationKey": "parquet.preview.v1",
+                    "target": { "kind": "session", "sessionHandle": "session-handle-1" },
+                    "privatePayload": payload,
+                }))
+                .is_err()
+            );
+        }
+        // The retired JSON-text field is an unknown field, not an alias.
+        let retired = ["private", "Payload", "Json"].concat();
+        let mut request = serde_json::json!({
+            "operationKey": "parquet.preview.v1",
+            "target": { "kind": "session", "sessionHandle": "session-handle-1" },
+        });
+        request[retired.as_str()] = serde_json::json!("{}");
+        assert!(serde_json::from_value::<FormatDispatchRequest>(request).is_err());
+    }
 }

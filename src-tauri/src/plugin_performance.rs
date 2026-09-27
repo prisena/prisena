@@ -123,6 +123,33 @@ pub(crate) fn observe(
     emit(&record);
 }
 
+/// One watched Job's whole Host watch, emitted once at its terminal event:
+/// the elapsed time from dispatch to the terminal reading and the number of
+/// batched readings that covered the Job.
+pub(crate) fn observe_watch(
+    started: Option<Instant>,
+    job_id: Option<&str>,
+    readings: u64,
+    outcome: Outcome,
+) {
+    let Some(started) = started else { return };
+    emit(&PluginPerformanceRecord {
+        schema_version: SCHEMA.into(),
+        realm: Realm::NativeHost,
+        operation: Operation::Job,
+        stage: Stage::NativeWatch,
+        duration_ms: started.elapsed().as_secs_f64() * 1000.0,
+        provider_id: None,
+        epoch_reference: None,
+        attempt_id: None,
+        job_id: job_id.map(str::to_owned),
+        bytes: None,
+        calls: Some(readings.min(MAX_CALLS)),
+        outcome: Some(outcome),
+        safe_code: None,
+    });
+}
+
 /// Diagnostic-only Worker durations arrive with a terminal snapshot. The
 /// public Host Job handle correlates them to the WebView without interpreting
 /// them as admission, publication or cancellation facts.

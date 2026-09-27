@@ -32,7 +32,7 @@ function api(script: FakeHostScript) {
   const native = createNativeInspectorApi({
     capabilities: () => capabilities,
     transport: host.transport,
-    wait: async () => {},
+    channel: host.channel,
     now: () => 1_000,
   });
   return { host, native };
@@ -145,16 +145,16 @@ describe("native inspector data layer", () => {
       pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1",
     });
     expect(readings).toEqual(["selecting"]);
+    // Progress arrives on the dispatch's Channel: no command reads the Job.
     expect(host.commands().slice(2)).toEqual([
       "resolve_new_plugin_operation",
       "accept_workspace_entry_source",
       "dispatch_format_operation",
-      "poll_format_job",
-      "poll_format_job",
-      "poll_format_job",
       "fetch_format_job_result",
       "acknowledge_format_job_result",
     ]);
+    expect(host.lastJob().events.map((event) => (event as { kind: string }).kind))
+      .toEqual(["submitted", "progress", "progress", "completed"]);
     expect(host.calls[3]?.args).toEqual({
       request: {
         operationKey: "parquet.open.v1",
@@ -164,8 +164,10 @@ describe("native inspector data layer", () => {
       },
     });
     expect(host.calls[4]?.args).toEqual({
-      request: { operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayloadJson: "{}" },
+      request: { operationKey: "parquet.open.v1", target: { kind: "opening", openRequestId: "open-1" }, privatePayload: {} },
+      onEvent: expect.objectContaining({ onmessage: expect.any(Function) }),
     });
+    expect(host.calls[5]?.args).toEqual({ request: { jobId: "job-1", payloadKind: "json" } });
     const [settled] = await native.getOpenRequests(["open-1"]);
     expect(settled?.status).toBe("succeeded");
     expect(settled?.sourceName).toBe("orders.parquet");
@@ -234,14 +236,13 @@ describe("native inspector data layer", () => {
     const rows = await native.readDocumentRows("session-handle-0001",
       { functionId: "parquet.preview", request: { scope: { kind: "file" } } }, 0, 2);
     expect(rows.table.numRows).toBe(2);
+    // One framed raw response carries the rows window; there is no second fetch.
     expect(host.commands().slice(before)).toEqual([
       "dispatch_format_operation",
-      "poll_format_job",
-      "poll_format_job",
       "fetch_format_job_result",
-      "fetch_format_job_result_payload",
       "acknowledge_format_job_result",
     ]);
+    expect(host.calls.at(-2)?.args).toEqual({ request: { jobId: host.lastJob().jobId, payloadKind: "binary" } });
     await expect(native.readDocumentOperation("session-handle-unknown", rowGroups, "retainedProjection"))
       .rejects.toThrow("not open");
   });
@@ -278,38 +279,33 @@ describe("native inspector data layer", () => {
   });
 
   test("cancels only the accepted Query and publishes no Run", async () => {
-    let releaseWait!: () => void;
-    let enteredWait!: () => void;
-    const waitGate = new Promise<void>(resolve => { releaseWait = resolve; });
-    const waitEntered = new Promise<void>(resolve => { enteredWait = resolve; });
-    let holdQuery = false;
     const host = createFakeHost({
       job: ({ command }) => command === "dispatch_format_operation"
         ? { privatePayload: parquetOpenResult() }
-        : { progress: [{ state: "running", phase: "execute", completed: "0", total: "2" }] },
+        : { progress: [{ state: "running", phase: "execute", completed: "0", total: "2" }], hold: true },
       command: workspaceCommands,
     });
     const native = createNativeInspectorApi({
       capabilities: () => capabilities,
       transport: host.transport,
-      wait: async () => { if (holdQuery) { enteredWait(); await waitGate; } },
+      channel: host.channel,
       now: () => 1_000,
     });
     await listWorkspace(native);
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-for-query-cancel");
     if (opened.kind !== "opened") throw new Error("expected a Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
-    holdQuery = true;
     const readings: unknown[] = [];
+    const held = host.held();
     const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
       attemptId: "attempt-query-1",
       onProgress: reading => { readings.push(reading); },
     });
-    await waitEntered;
+    await held;
+    // The pushed progress reached the observer; the Job still runs.
     expect(readings).toEqual([{ state: "running", phase: "execute", completed: "0", total: "2" }]);
     expect(await native.cancelQuery(opened.overview.sessionId, "another-attempt")).toBe("notRegistered");
     expect(await native.cancelQuery(opened.overview.sessionId, "attempt-query-1")).toBe("accepted");
-    releaseWait();
     await expect(running).rejects.toThrow("canceled");
     expect(host.commands().filter(command => command === "fetch_format_job_result")).toHaveLength(fetchedBefore);
     expect(await native.cancelQuery(opened.overview.sessionId, "attempt-query-1")).toBe("notRegistered");
@@ -332,7 +328,8 @@ describe("native inspector data layer", () => {
         if (command === "dispatch_format_query") { enteredDispatch(); await dispatchGate; }
         return host.transport(command, args);
       },
-      wait: async () => {}, now: () => 1_000,
+      channel: host.channel,
+      now: () => 1_000,
     });
     await listWorkspace(native);
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-before-query-cancel");
@@ -355,15 +352,10 @@ describe("native inspector data layer", () => {
   });
 
   test("already-applied cancel after a Query completed does not hide its Run", async () => {
-    let releaseWait!: () => void;
-    let enteredWait!: () => void;
-    const waitGate = new Promise<void>(resolve => { releaseWait = resolve; });
-    const waitEntered = new Promise<void>(resolve => { enteredWait = resolve; });
-    let holdQuery = false;
     const host = createFakeHost({
       job: ({ command }) => command === "dispatch_format_operation"
         ? { privatePayload: parquetOpenResult() }
-        : { progress: [{ state: "running", phase: "execute" }],
+        : { progress: [{ state: "running", phase: "execute" }], hold: true,
           privatePayloadBytes: queryFrame({
             runId: "job-2", sql: "SELECT 1", targetRevision: "mtime·1",
             table: tableFromArrays({ one: BigInt64Array.from([1n]) }),
@@ -375,19 +367,19 @@ describe("native inspector data layer", () => {
       transport: async (command, args) => command === "cancel_format_job"
         ? { disposition: "alreadyApplied" } as never
         : host.transport(command, args),
-      wait: async () => { if (holdQuery) { enteredWait(); await waitGate; } },
+      channel: host.channel,
       now: () => 1_000,
     });
     await listWorkspace(native);
     const opened = await native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-query-too-late");
     if (opened.kind !== "opened") throw new Error("expected a Session");
-    holdQuery = true;
+    const held = host.held();
     const running = native.runQuery(opened.overview.sessionId, "SELECT 1", {
       attemptId: "late-query", onProgress() {},
     });
-    await waitEntered;
+    const queryJob = await held;
     expect(await native.cancelQuery(opened.overview.sessionId, "late-query")).toBe("tooLate");
-    releaseWait();
+    host.release(queryJob);
     expect((await running).runId).toBe("job-2");
     expect(host.commands()).toContain("fetch_format_job_result");
   });
@@ -403,37 +395,26 @@ describe("native inspector data layer", () => {
   });
 
   test("cancels a running Open through the host and settles the Opening as canceled", async () => {
-    let cancelDuring: Promise<string> | null = null;
     const { host, native } = api({
       job: () => ({
         privatePayload: parquetOpenResult(),
-        progress: [{ state: "running", phase: "capture", completed: "0" }, { state: "running", phase: "capture", completed: "0" }],
+        progress: [{ state: "running", phase: "capture", completed: "0" }],
+        hold: true,
       }),
     });
     await listWorkspace(native);
-    const originalTransport = host.transport;
-    let polls = 0;
-    const cancelling = createNativeInspectorApi({
-      capabilities: () => capabilities,
-      transport: async (command, args) => {
-        if (command === "poll_format_job") {
-          polls += 1;
-          if (polls === 1) cancelDuring = cancelling.cancelOpenRequest("open-1");
-        }
-        return originalTransport(command, args);
-      },
-      wait: async () => {},
-      now: () => 0,
-    });
-    await cancelling.getWindowWorkspaceRoot();
-    await cancelling.listWorkspaceEntries("root-1", undefined, undefined, 100);
-    await expect(cancelling.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1")).rejects.toThrow("canceled");
-    expect(await cancelDuring!).toBe("accepted");
+    const held = host.held();
+    const opening = native.activateWorkspaceEntry("root-1", "entry-1", "fresh", "open-1");
+    await held;
+    expect((await native.getOpenRequests(["open-1"]))[0]?.status).toBe("running");
+    expect(await native.cancelOpenRequest("open-1")).toBe("accepted");
+    await expect(opening).rejects.toThrow("canceled");
     expect(host.commands()).toContain("cancel_format_job");
-    const [snapshot] = await cancelling.getOpenRequests(["open-1"]);
+    expect(host.lastJob().events.at(-1)).toEqual({ kind: "canceled", jobId: host.lastJob().jobId });
+    const [snapshot] = await native.getOpenRequests(["open-1"]);
     expect(snapshot?.status).toBe("canceled");
-    expect(await cancelling.cancelOpenRequest("open-1")).toBe("tooLate");
-    expect(await cancelling.cancelOpenRequest("open-none")).toBe("notRegistered");
+    expect(await native.cancelOpenRequest("open-1")).toBe("tooLate");
+    expect(await native.cancelOpenRequest("open-none")).toBe("notRegistered");
   });
 
   test("closes a Session by handle and forgets it", async () => {
@@ -555,7 +536,7 @@ describe("native inspector data layer on an object-store Root", () => {
         throw new Error(`unexpected command ${command}`);
       },
     });
-    const native = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, wait: async () => {}, now: () => 0 });
+    const native = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, channel: host.channel, now: () => 0 });
     return { host, native };
   }
 

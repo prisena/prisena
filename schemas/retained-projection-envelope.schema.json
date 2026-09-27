@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "FormatPayloadKind": {
+      "description": "How the payload of one framed response is encoded: UTF-8 JSON, or a binary tabular frame (`[u32 BE header length][JSON header][Arrow IPC stream]`).",
+      "enum": [
+        "json",
+        "binary"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "The envelope of one framed retained projection: the plugin's private JSON follows it as raw UTF-8 bytes.",
+  "properties": {
+    "payloadBytes": {
+      "description": "The exact length of the payload that follows the envelope.",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "payloadKind": {
+      "$ref": "#/definitions/FormatPayloadKind"
+    }
+  },
+  "required": [
+    "payloadBytes",
+    "payloadKind"
+  ],
+  "title": "RetainedProjectionEnvelope",
+  "type": "object",
+  "x-prisena-direction": "output"
+}

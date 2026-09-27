@@ -196,9 +196,10 @@ The native registry reserves a retained Binding before releasing its application
 mutex for vault I/O. This delays cleanup without blocking revocation; a completion
 after revocation is rejected. Vault lock denies subsequent acquisition but does
 not cancel work that already acquired credentials, revoke its Revision or recall
-copied bytes. Password/mode changes and reset follow the same rule. Worker polling
-never opens an unlock prompt; explicit native entry points can present an
-owner-Window sheet before submission. See the vault guide for protection modes.
+copied bytes. Password/mode changes and reset follow the same rule. The Host's
+Job watch never opens an unlock prompt; explicit native entry points can present
+an owner-Window sheet before submission. See the vault guide for protection
+modes.
 
 Rename is presentation-only. Access edits create a new Connection Revision and
 rebuild related Roots unchecked; existing Sessions remain on their old retained

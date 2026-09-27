@@ -1,18 +1,29 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "`fetch_format_job_result`.",
-  "properties": {
-    "binaryPayload": {
-      "description": "The caller decodes this result as a binary tabular frame (a Query Run or a `rows` window) and reads its bytes through `fetch_format_job_result_payload`; the envelope then omits the JSON text and states the byte length instead.",
-      "type": "boolean"
-    },
-    "jobId": {
+  "definitions": {
+    "FormatPayloadKind": {
+      "description": "How the payload of one framed response is encoded: UTF-8 JSON, or a binary tabular frame (`[u32 BE header length][JSON header][Arrow IPC stream]`).",
+      "enum": [
+        "json",
+        "binary"
+      ],
       "type": "string"
     }
   },
+  "description": "`fetch_format_job_result`: the framed result of one succeeded Job.",
+  "properties": {
+    "jobId": {
+      "type": "string"
+    },
+    "payloadKind": {
+      "$ref": "#/definitions/FormatPayloadKind",
+      "description": "How the caller decodes the private result: JSON (an Open, a page, a generation) or a binary tabular frame (a Query Run or a `rows` window). The Host checks a JSON result is JSON and restates the kind in the envelope."
+    }
+  },
   "required": [
-    "jobId"
+    "jobId",
+    "payloadKind"
   ],
   "title": "FormatJobResultRequest",
   "type": "object",

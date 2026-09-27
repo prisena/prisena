@@ -1,0 +1,851 @@
+//! Host-owned delivery of Worker Job events (ADR-0155 decision 7).
+//!
+//! A dispatch command hands its Job and the WebView's Channel to the
+//! [`JobEventHub`]. The hub runs one watch task per Worker connection epoch:
+//! at once when a Job joins, then every [`JOB_EVENT_INTERVAL`], it reads all
+//! of that connection's watched Jobs with one batched `PollJobs` call per
+//! owning Window, answers credential requests, and pushes each Job's events in
+//! order: `submitted`, `progress` whenever the reading changed, then exactly
+//! one terminal event, after which the Job leaves the watch and its Channel is
+//! dropped. The Worker's `WatchLane` stream carries only lane liveness, so the
+//! Host keeps polling its private lane; a lost connection fails the Jobs it
+//! carried. An uncertain dispatch is resolved here through its submission
+//! sequence, so the WebView never looks a submission up itself.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use prisena_core::connection_registry::{AccessLease, SessionAccessIntent};
+use prisena_core::host_api::{
+    FormatDispatchDisposition, FormatDispatchResponse, FormatJobEvent, FormatJobProgressState,
+    PluginPerformanceOutcome,
+};
+use prisena_core::{
+    PendingCredentialResolution, SelectedHostError, SelectedHostErrorCode, Workbench,
+    WorkerPresentationBinding,
+};
+use prisena_format_plugin_host::contract::grpc_wire::{JobState, SubmissionSnapshot};
+use tauri::ipc::Channel;
+use tokio::sync::Notify;
+
+/// How often the Host reads a connection's watched Jobs; a Job that joins a
+/// watch is read at once.
+pub(crate) const JOB_EVENT_INTERVAL: Duration = Duration::from_millis(150);
+
+/// The WebView's end of one dispatch: the Job's ordered events.
+pub(crate) type JobEventChannel = Channel<FormatJobEvent>;
+
+pub(crate) type CredentialFuture =
+    Pin<Box<dyn Future<Output = Result<AccessLease, &'static str>> + Send>>;
+
+/// Resolves the fresh credentials a remote Job asks for at readiness. Local
+/// and anonymous Jobs never ask.
+pub(crate) trait JobCredentials: Send + Sync + 'static {
+    fn resolve(&self, intent: SessionAccessIntent) -> CredentialFuture;
+}
+
+impl JobCredentials for crate::connection_runtime::ApplicationRegistryState {
+    fn resolve(&self, intent: SessionAccessIntent) -> CredentialFuture {
+        let registry = self.clone();
+        Box::pin(async move { registry.resolve_worker_job_credentials(intent).await })
+    }
+}
+
+/// Every watched Job of the application, grouped by Worker connection epoch.
+#[derive(Clone, Default)]
+pub(crate) struct JobEventHub {
+    inner: Arc<Mutex<HubState>>,
+}
+
+#[derive(Default)]
+struct HubState {
+    next_watch: u64,
+    connections: BTreeMap<WorkerPresentationBinding, ConnectionWatch>,
+}
+
+struct ConnectionWatch {
+    jobs: Vec<WatchedJob>,
+    wake: Arc<Notify>,
+}
+
+struct WatchedJob {
+    id: u64,
+    workbench: Arc<Workbench>,
+    target: WatchTarget,
+    channel: JobEventChannel,
+    credentials: Arc<dyn JobCredentials>,
+    last_progress: Option<FormatJobEvent>,
+    started: Option<Instant>,
+    readings: u64,
+}
+
+#[derive(Clone)]
+enum WatchTarget {
+    Job(String),
+    /// An uncertain dispatch: only its prepared submission sequence is known.
+    Submission(u64),
+}
+
+/// One tick's reads of one connection: each watched Job with its Window.
+type WatchBatch = Vec<(u64, Arc<Workbench>, WatchTarget)>;
+
+/// One blocking read of one watched Job.
+enum Reading {
+    Job {
+        job_id: String,
+        polled: Box<PolledJob>,
+    },
+    Submission {
+        sequence: u64,
+        lookup: Box<Result<SubmissionSnapshot, SelectedHostError>>,
+    },
+}
+
+/// A known Job's batched reading and the credential request it carries.
+struct PolledJob {
+    reading: Result<Option<SubmissionSnapshot>, SelectedHostError>,
+    credentials: Result<Option<PendingCredentialResolution>, SelectedHostError>,
+}
+
+/// One credential request to answer for one watch.
+struct CredentialTask {
+    watch: u64,
+    job_id: String,
+    workbench: Arc<Workbench>,
+    credentials: Arc<dyn JobCredentials>,
+    pending: PendingCredentialResolution,
+}
+
+impl JobEventHub {
+    /// Follow one dispatched Job on its Channel. A known Job is announced
+    /// with `submitted` before this returns; an `uncertain` dispatch is
+    /// resolved through its submission sequence; a dispatch the Host refused
+    /// without a Job registers nothing and drops the Channel.
+    pub(crate) fn watch(
+        &self,
+        workbench: Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+        channel: JobEventChannel,
+        credentials: Arc<dyn JobCredentials>,
+    ) {
+        let (target, worker) = match (&dispatched.job_id, dispatched.disposition) {
+            (Some(job_id), _) => {
+                let _ = channel.send(FormatJobEvent::Submitted {
+                    job_id: job_id.clone(),
+                    submission_sequence: dispatched.submission_sequence,
+                });
+                (
+                    WatchTarget::Job(job_id.clone()),
+                    workbench.job_worker(job_id),
+                )
+            }
+            (None, FormatDispatchDisposition::Uncertain) => (
+                WatchTarget::Submission(dispatched.submission_sequence),
+                workbench.submission_worker(dispatched.submission_sequence),
+            ),
+            (None, _) => return,
+        };
+        let Some(worker) = worker else {
+            let job_id = match &target {
+                WatchTarget::Job(job_id) => Some(job_id.clone()),
+                WatchTarget::Submission(_) => None,
+            };
+            let _ = channel.send(host_failure(
+                job_id,
+                &SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "job"),
+            ));
+            return;
+        };
+        let Ok(mut state) = self.inner.lock() else {
+            return;
+        };
+        state.next_watch += 1;
+        let id = state.next_watch;
+        let start = !state.connections.contains_key(&worker);
+        let watch = state
+            .connections
+            .entry(worker.clone())
+            .or_insert_with(|| ConnectionWatch {
+                jobs: Vec::new(),
+                wake: Arc::new(Notify::new()),
+            });
+        watch.jobs.push(WatchedJob {
+            id,
+            workbench,
+            target,
+            channel,
+            credentials,
+            last_progress: None,
+            started: crate::plugin_performance::started(),
+            readings: 0,
+        });
+        // A running watch reads the new Job at once; a new one starts by reading.
+        if !start {
+            watch.wake.notify_one();
+        }
+        drop(state);
+        if start {
+            tauri::async_runtime::spawn(self.clone().run(worker));
+        }
+    }
+
+    /// The number of Jobs currently watched on every connection.
+    #[cfg(test)]
+    fn watched(&self) -> usize {
+        self.inner.lock().map_or(0, |state| {
+            state
+                .connections
+                .values()
+                .map(|watch| watch.jobs.len())
+                .sum()
+        })
+    }
+
+    async fn run(self, worker: WorkerPresentationBinding) {
+        loop {
+            let Some((batch, wake)) = self.batch(&worker) else {
+                return;
+            };
+            let readings = tauri::async_runtime::spawn_blocking(move || read(batch))
+                .await
+                .unwrap_or_default();
+            let tasks = self.apply(&worker, readings);
+            for task in tasks {
+                self.answer_credentials(&worker, task).await;
+            }
+            if self.retire_if_idle(&worker) {
+                return;
+            }
+            let _ = tokio::time::timeout(JOB_EVENT_INTERVAL, wake.notified()).await;
+        }
+    }
+
+    /// What this tick reads, or `None` once the connection has no Job left
+    /// (the watch is then removed under the same lock `watch` inserts under).
+    fn batch(&self, worker: &WorkerPresentationBinding) -> Option<(WatchBatch, Arc<Notify>)> {
+        let mut state = self.inner.lock().ok()?;
+        let watch = state.connections.get(worker)?;
+        if watch.jobs.is_empty() {
+            state.connections.remove(worker);
+            return None;
+        }
+        let batch = watch
+            .jobs
+            .iter()
+            .map(|job| (job.id, Arc::clone(&job.workbench), job.target.clone()))
+            .collect();
+        Some((batch, Arc::clone(&watch.wake)))
+    }
+
+    fn retire_if_idle(&self, worker: &WorkerPresentationBinding) -> bool {
+        let Ok(mut state) = self.inner.lock() else {
+            return true;
+        };
+        match state.connections.get(worker) {
+            Some(watch) if watch.jobs.is_empty() => {
+                state.connections.remove(worker);
+                true
+            }
+            Some(_) => false,
+            None => true,
+        }
+    }
+
+    /// Turn one tick's readings into events, push them, and return the
+    /// credential requests to answer. Terminal Jobs leave the watch.
+    fn apply(
+        &self,
+        worker: &WorkerPresentationBinding,
+        readings: Vec<(u64, Reading)>,
+    ) -> Vec<CredentialTask> {
+        let mut deliveries = Vec::new();
+        let mut tasks = Vec::new();
+        {
+            let Ok(mut state) = self.inner.lock() else {
+                return tasks;
+            };
+            let Some(watch) = state.connections.get_mut(worker) else {
+                return tasks;
+            };
+            for (id, reading) in readings {
+                let Some(position) = watch.jobs.iter().position(|job| job.id == id) else {
+                    continue;
+                };
+                let job = &mut watch.jobs[position];
+                job.readings += 1;
+                let (events, pending) = job.observe(reading);
+                if let Some((job_id, pending)) = pending {
+                    tasks.push(CredentialTask {
+                        watch: id,
+                        job_id,
+                        workbench: Arc::clone(&job.workbench),
+                        credentials: Arc::clone(&job.credentials),
+                        pending,
+                    });
+                }
+                let terminal = events.last().is_some_and(FormatJobEvent::is_terminal);
+                if terminal {
+                    let job = watch.jobs.remove(position);
+                    job.observe_terminal(events.last());
+                    deliveries.push((job.channel, events));
+                } else if !events.is_empty() {
+                    deliveries.push((job.channel.clone(), events));
+                }
+            }
+        }
+        for (channel, events) in deliveries {
+            for event in events {
+                let _ = channel.send(event);
+            }
+        }
+        tasks
+    }
+
+    /// Resolve one credential request and supply the outcome to the Worker.
+    /// An unavailable credential is itself an answer the Worker fails the
+    /// Job with; only a Host that cannot supply ends the watch here.
+    async fn answer_credentials(&self, worker: &WorkerPresentationBinding, task: CredentialTask) {
+        let resolution = task.credentials.resolve(task.pending.intent()).await;
+        let workbench = Arc::clone(&task.workbench);
+        let pending = task.pending;
+        let supplied = tauri::async_runtime::spawn_blocking(move || match resolution {
+            Ok(lease) => workbench.supply_resolved_credentials(pending, lease),
+            Err(code) => workbench.supply_unavailable_credentials(pending, code),
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(SelectedHostError::new(
+                SelectedHostErrorCode::WorkerFailure,
+                "credential-supply",
+            ))
+        });
+        if let Err(error) = supplied {
+            self.fail_watch(worker, task.watch, host_failure(Some(task.job_id), &error));
+        }
+    }
+
+    fn fail_watch(&self, worker: &WorkerPresentationBinding, id: u64, event: FormatJobEvent) {
+        let job = self.inner.lock().ok().and_then(|mut state| {
+            let watch = state.connections.get_mut(worker)?;
+            let position = watch.jobs.iter().position(|job| job.id == id)?;
+            Some(watch.jobs.remove(position))
+        });
+        if let Some(job) = job {
+            job.observe_terminal(Some(&event));
+            let _ = job.channel.send(event);
+        }
+    }
+}
+
+impl WatchedJob {
+    /// The events one reading asks for, and a credential request to answer.
+    fn observe(
+        &mut self,
+        reading: Reading,
+    ) -> (
+        Vec<FormatJobEvent>,
+        Option<(String, PendingCredentialResolution)>,
+    ) {
+        match reading {
+            Reading::Job { job_id, polled } => match (polled.reading, polled.credentials) {
+                (Err(error), _) | (Ok(Some(_)), Err(error)) => {
+                    (vec![host_failure(Some(job_id), &error)], None)
+                }
+                (Ok(None), _) => (
+                    vec![host_failure(
+                        Some(job_id),
+                        &SelectedHostError::new(SelectedHostErrorCode::ReferenceNotFound, "job"),
+                    )],
+                    None,
+                ),
+                (Ok(Some(snapshot)), Ok(pending)) => {
+                    let events = self.reading_events(&job_id, &snapshot);
+                    let pending =
+                        pending.filter(|_| !events.last().is_some_and(FormatJobEvent::is_terminal));
+                    (events, pending.map(|pending| (job_id, pending)))
+                }
+            },
+            Reading::Submission { sequence, lookup } => match *lookup {
+                Err(error) => (vec![host_failure(None, &error)], None),
+                Ok(snapshot) => match snapshot.job.as_ref().and_then(|job| job.job_id.clone()) {
+                    Some(job_id) => {
+                        self.target = WatchTarget::Job(job_id.clone());
+                        let mut events = vec![FormatJobEvent::Submitted {
+                            job_id: job_id.clone(),
+                            submission_sequence: sequence,
+                        }];
+                        events.extend(self.reading_events(&job_id, &snapshot));
+                        (events, None)
+                    }
+                    None => (vec![unsubmitted_event(&snapshot)], None),
+                },
+            },
+        }
+    }
+
+    /// `progress` when the nonterminal reading differs from the last one sent,
+    /// or the terminal event.
+    fn reading_events(
+        &mut self,
+        job_id: &str,
+        snapshot: &SubmissionSnapshot,
+    ) -> Vec<FormatJobEvent> {
+        let event = reading_event(job_id, snapshot);
+        if event.is_terminal() {
+            return vec![event];
+        }
+        if self.last_progress.as_ref() == Some(&event) {
+            return Vec::new();
+        }
+        self.last_progress = Some(event.clone());
+        vec![event]
+    }
+
+    fn observe_terminal(&self, event: Option<&FormatJobEvent>) {
+        let (job_id, outcome) = match event {
+            Some(FormatJobEvent::Completed { job_id }) => {
+                (Some(job_id), PluginPerformanceOutcome::Observed)
+            }
+            Some(FormatJobEvent::Canceled { job_id }) => {
+                (job_id.as_ref(), PluginPerformanceOutcome::Canceled)
+            }
+            Some(FormatJobEvent::Failed { job_id, .. }) => {
+                (job_id.as_ref(), PluginPerformanceOutcome::Failed)
+            }
+            _ => return,
+        };
+        crate::plugin_performance::observe_watch(
+            self.started,
+            job_id.map(String::as_str),
+            self.readings,
+            outcome,
+        );
+    }
+}
+
+/// Read one tick's batch: every watched Job of one Window with one batched
+/// poll, and each uncertain submission by its sequence. Blocking.
+fn read(batch: WatchBatch) -> Vec<(u64, Reading)> {
+    /// One Window's watched Jobs: watch ids and Host Job ids.
+    struct WindowJobs {
+        workbench: Arc<Workbench>,
+        jobs: Vec<(u64, String)>,
+    }
+    let mut readings = Vec::with_capacity(batch.len());
+    let mut windows: Vec<WindowJobs> = Vec::new();
+    for (id, workbench, target) in batch {
+        match target {
+            WatchTarget::Submission(sequence) => readings.push((
+                id,
+                Reading::Submission {
+                    sequence,
+                    lookup: Box::new(workbench.lookup_submission(sequence)),
+                },
+            )),
+            WatchTarget::Job(job_id) => {
+                match windows
+                    .iter_mut()
+                    .find(|window| Arc::ptr_eq(&window.workbench, &workbench))
+                {
+                    Some(window) => window.jobs.push((id, job_id)),
+                    None => windows.push(WindowJobs {
+                        workbench,
+                        jobs: vec![(id, job_id)],
+                    }),
+                }
+            }
+        }
+    }
+    for WindowJobs { workbench, jobs } in windows {
+        let job_ids = jobs
+            .iter()
+            .map(|(_, job_id)| job_id.clone())
+            .collect::<Vec<_>>();
+        let polled = workbench.poll_jobs(&job_ids);
+        for ((id, job_id), reading) in jobs.into_iter().zip(polled) {
+            let credentials = match &reading {
+                Ok(Some(snapshot)) => {
+                    observe_worker_diagnostics(&workbench, &job_id, snapshot);
+                    workbench.credential_resolution_for(&job_id, snapshot)
+                }
+                _ => Ok(None),
+            };
+            readings.push((
+                id,
+                Reading::Job {
+                    job_id,
+                    polled: Box::new(PolledJob {
+                        reading,
+                        credentials,
+                    }),
+                },
+            ));
+        }
+    }
+    readings
+}
+
+fn observe_worker_diagnostics(workbench: &Workbench, job_id: &str, snapshot: &SubmissionSnapshot) {
+    if snapshot.worker_timing.is_none() {
+        return;
+    }
+    crate::plugin_performance::observe_worker_timing(snapshot, job_id);
+    if let Ok(Some((provider, counts))) = workbench.wire_counts_for_job(job_id) {
+        crate::plugin_performance::observe_wire_counts(&provider, job_id, counts);
+    }
+}
+
+/// The event one reading of a known Job states.
+fn reading_event(job_id: &str, snapshot: &SubmissionSnapshot) -> FormatJobEvent {
+    let job_id = job_id.to_owned();
+    let progress_state = match JobState::try_from(snapshot.state) {
+        Ok(JobState::Succeeded) => return FormatJobEvent::Completed { job_id },
+        Ok(JobState::Canceled) => {
+            return FormatJobEvent::Canceled {
+                job_id: Some(job_id),
+            };
+        }
+        Ok(JobState::Failed) => {
+            let failure = snapshot.failure.as_ref();
+            return FormatJobEvent::Failed {
+                job_id: Some(job_id),
+                code: failure
+                    .and_then(|failure| failure.code.clone())
+                    .unwrap_or_else(|| "unspecified".to_owned()),
+                subject: failure.and_then(|failure| failure.subject.clone()),
+            };
+        }
+        Ok(JobState::Queued) => FormatJobProgressState::Queued,
+        Ok(JobState::AwaitingCredentials) => FormatJobProgressState::AwaitingCredentials,
+        Ok(JobState::Running) => FormatJobProgressState::Running,
+        Ok(JobState::Canceling) => FormatJobProgressState::Canceling,
+        Ok(JobState::Unspecified) | Err(_) => {
+            return host_failure(
+                Some(job_id),
+                &SelectedHostError::new(SelectedHostErrorCode::InvalidState, "job-state"),
+            );
+        }
+    };
+    let progress = snapshot.progress.clone().unwrap_or_default();
+    FormatJobEvent::Progress {
+        job_id,
+        state: progress_state,
+        phase: progress.phase,
+        completed: progress.completed,
+        total: progress.total,
+        current_table: progress.current_table,
+        current_format: progress.current_format,
+        acknowledged_rows: progress.acknowledged_rows,
+        completed_outputs: progress.completed_outputs,
+        total_outputs: progress.total_outputs,
+    }
+}
+
+/// The terminal event of a submission the Worker names no Job for: fenced
+/// (canceled before its Job existed) or never seen or already retired.
+fn unsubmitted_event(snapshot: &SubmissionSnapshot) -> FormatJobEvent {
+    let failure = snapshot.failure.as_ref();
+    let code = failure.and_then(|failure| failure.code.clone());
+    if JobState::try_from(snapshot.state) == Ok(JobState::Canceled)
+        || code.as_deref() == Some("fenced")
+    {
+        return FormatJobEvent::Canceled { job_id: None };
+    }
+    FormatJobEvent::Failed {
+        job_id: None,
+        code: code.unwrap_or_else(|| "unspecified".to_owned()),
+        subject: failure.and_then(|failure| failure.subject.clone()),
+    }
+}
+
+/// A `failed` event carrying a Host error's fixed code and subject.
+fn host_failure(job_id: Option<String>, error: &SelectedHostError) -> FormatJobEvent {
+    FormatJobEvent::Failed {
+        job_id,
+        code: serde_json::to_value(error.code)
+            .ok()
+            .and_then(|code| code.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "unspecified".to_owned()),
+        subject: (!error.subject.is_empty()).then(|| error.subject.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_worker::{TestWorker, prepare_open};
+    use tauri::ipc::InvokeResponseBody;
+
+    /// No test Job reads a remote source, so none asks for credentials.
+    struct NoCredentials;
+
+    impl JobCredentials for NoCredentials {
+        fn resolve(&self, _intent: SessionAccessIntent) -> CredentialFuture {
+            Box::pin(async { Err("credentialUnavailable") })
+        }
+    }
+
+    /// A Channel without a WebView that records every event it is sent.
+    fn recording_channel() -> (JobEventChannel, Arc<Mutex<Vec<serde_json::Value>>>) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&events);
+        let channel = Channel::new(move |body| {
+            let InvokeResponseBody::Json(json) = body else {
+                panic!("a Job event is JSON");
+            };
+            recorded
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str::<serde_json::Value>(&json).unwrap());
+            Ok(())
+        });
+        (channel, events)
+    }
+
+    fn wait_until(
+        events: &Mutex<Vec<serde_json::Value>>,
+        done: impl Fn(&[serde_json::Value]) -> bool,
+    ) -> Vec<serde_json::Value> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let seen = events.lock().unwrap().clone();
+            if done(&seen) {
+                return seen;
+            }
+            assert!(Instant::now() < deadline, "no such events: {seen:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn terminal(events: &[serde_json::Value]) -> bool {
+        events.last().is_some_and(|event| {
+            matches!(
+                event["kind"].as_str(),
+                Some("completed" | "failed" | "canceled")
+            )
+        })
+    }
+
+    fn submit(workbench: &Workbench, sequence: u64) -> FormatDispatchResponse {
+        let submission = workbench.submit_prepared(sequence).unwrap();
+        FormatDispatchResponse {
+            submission_sequence: submission.sequence,
+            disposition: submission.disposition.into(),
+            job_id: submission.job_id,
+        }
+    }
+
+    fn watch(
+        hub: &JobEventHub,
+        workbench: &Arc<Workbench>,
+        dispatched: &FormatDispatchResponse,
+    ) -> Arc<Mutex<Vec<serde_json::Value>>> {
+        let (channel, events) = recording_channel();
+        hub.watch(
+            Arc::clone(workbench),
+            dispatched,
+            channel,
+            Arc::new(NoCredentials),
+        );
+        events
+    }
+
+    /// Every event but the first and the last is a nonterminal `progress` of
+    /// the same Job, and no two consecutive ones repeat a reading.
+    fn assert_progress_between(events: &[serde_json::Value], job_id: &str) {
+        let middle = &events[1..events.len() - 1];
+        for event in middle {
+            assert_eq!(event["kind"], "progress", "{events:?}");
+            assert_eq!(event["jobId"], job_id);
+            assert!(matches!(
+                event["state"].as_str(),
+                Some("queued" | "awaitingCredentials" | "running" | "canceling")
+            ));
+        }
+        assert!(
+            middle.windows(2).all(|pair| pair[0] != pair[1]),
+            "a repeated reading was pushed again: {events:?}"
+        );
+    }
+
+    #[test]
+    fn a_completed_job_pushes_submitted_then_changed_progress_then_completed() {
+        let worker = TestWorker::start("epoch-events-complete");
+        let (_process, workbench) = worker.workbench("window-events-complete");
+        let hub = JobEventHub::default();
+        let sequence = prepare_open(&workbench, "open-complete", r#"{"holdMillis":400}"#);
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        let events = wait_until(&events, terminal);
+        assert_eq!(
+            events[0],
+            serde_json::json!({ "kind": "submitted", "jobId": job_id, "submissionSequence": sequence })
+        );
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({ "kind": "completed", "jobId": job_id })
+        );
+        assert_progress_between(&events, &job_id);
+        assert!(
+            events.iter().any(|event| event["kind"] == "progress"
+                && event["state"] == "running"
+                && event["phase"] == "capture"
+                && event["completed"] == "1"
+                && event["total"] == "2"),
+            "{events:?}"
+        );
+        // The terminal Job left the watch and the connection's task retired.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while hub.watched() > 0 || !hub.inner.lock().unwrap().connections.is_empty() {
+            assert!(Instant::now() < deadline, "the watch was not retired");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The result stays claimable after its events: the Job is delivered, not consumed.
+        assert!(workbench.fetch_result(&job_id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_failed_job_pushes_the_worker_failure_code_and_subject() {
+        let worker = TestWorker::start("epoch-events-failed");
+        let (_process, workbench) = worker.workbench("window-events-failed");
+        let hub = JobEventHub::default();
+        let sequence = prepare_open(&workbench, "open-failed", r#"{"fail":"sourceChanged"}"#);
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = wait_until(&watch(&hub, &workbench, &dispatched), terminal);
+        assert_eq!(events[0]["kind"], "submitted");
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({
+                "kind": "failed", "jobId": job_id, "code": "sourceChanged", "subject": "source",
+            })
+        );
+        assert_progress_between(&events, &job_id);
+    }
+
+    #[test]
+    fn a_canceled_job_pushes_canceled_after_the_cancel_command() {
+        let worker = TestWorker::start("epoch-events-canceled");
+        let (_process, workbench) = worker.workbench("window-events-canceled");
+        let hub = JobEventHub::default();
+        let sequence = prepare_open(&workbench, "open-canceled", r#"{"holdUntilCanceled":true}"#);
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        wait_until(&events, |events| {
+            events.iter().any(|event| event["state"] == "running")
+        });
+        assert!(!terminal(&events.lock().unwrap()));
+        workbench.cancel_job(&job_id).unwrap();
+        let events = wait_until(&events, terminal);
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({ "kind": "canceled", "jobId": job_id })
+        );
+        assert_progress_between(&events, &job_id);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event["kind"] == "submitted")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn an_uncertain_dispatch_is_resolved_by_its_submission_sequence() {
+        let worker = TestWorker::start("epoch-events-uncertain");
+        let (_process, workbench) = worker.workbench("window-events-uncertain");
+        let hub = JobEventHub::default();
+        // The Worker accepted the submission, but the dispatch reply lost it.
+        let sequence = prepare_open(&workbench, "open-uncertain", "{}");
+        let accepted = submit(&workbench, sequence);
+        let uncertain = FormatDispatchResponse {
+            submission_sequence: sequence,
+            disposition: FormatDispatchDisposition::Uncertain,
+            job_id: None,
+        };
+        let events = wait_until(&watch(&hub, &workbench, &uncertain), terminal);
+        let job_id = accepted.job_id.unwrap();
+        assert_eq!(
+            events[0],
+            serde_json::json!({ "kind": "submitted", "jobId": job_id, "submissionSequence": sequence })
+        );
+        assert_eq!(
+            events.last().unwrap(),
+            &serde_json::json!({ "kind": "completed", "jobId": job_id })
+        );
+
+        // A submission the Worker never saw ends without naming a Job.
+        let unseen = prepare_open(&workbench, "open-unseen", "{}");
+        let events = wait_until(
+            &watch(
+                &hub,
+                &workbench,
+                &FormatDispatchResponse {
+                    submission_sequence: unseen,
+                    disposition: FormatDispatchDisposition::Uncertain,
+                    job_id: None,
+                },
+            ),
+            terminal,
+        );
+        assert_eq!(
+            events,
+            [serde_json::json!({ "kind": "failed", "code": "unseen", "subject": "submission" })]
+        );
+
+        // One canceled before its Job existed ends `canceled`, still without a Job.
+        let fenced = prepare_open(&workbench, "open-fenced", "{}");
+        workbench.cancel_submission(fenced).unwrap();
+        let events = wait_until(
+            &watch(
+                &hub,
+                &workbench,
+                &FormatDispatchResponse {
+                    submission_sequence: fenced,
+                    disposition: FormatDispatchDisposition::Uncertain,
+                    job_id: None,
+                },
+            ),
+            terminal,
+        );
+        assert_eq!(events, [serde_json::json!({ "kind": "canceled" })]);
+    }
+
+    #[test]
+    fn a_refused_dispatch_registers_nothing_and_a_closed_window_fails_its_jobs() {
+        let worker = TestWorker::start("epoch-events-closed");
+        let (_process, workbench) = worker.workbench("window-events-closed");
+        let hub = JobEventHub::default();
+        let refused = watch(
+            &hub,
+            &workbench,
+            &FormatDispatchResponse {
+                submission_sequence: 1,
+                disposition: FormatDispatchDisposition::Fenced,
+                job_id: None,
+            },
+        );
+        assert_eq!(hub.watched(), 0);
+        assert!(refused.lock().unwrap().is_empty());
+
+        let sequence = prepare_open(&workbench, "open-closed", r#"{"holdUntilCanceled":true}"#);
+        let dispatched = submit(&workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = watch(&hub, &workbench, &dispatched);
+        wait_until(&events, |events| {
+            events.iter().any(|event| event["state"] == "running")
+        });
+        workbench.fence();
+        let events = wait_until(&events, terminal);
+        let last = events.last().unwrap();
+        assert_eq!(last["kind"], "failed");
+        assert_eq!(last["jobId"], job_id);
+        assert!(last["code"].is_string());
+    }
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "`poll_format_job`, `cancel_format_job`, `acknowledge_format_job_result`, `discard_format_job_result` and `fetch_format_job_result_payload`.",
+  "description": "`cancel_format_job`, `acknowledge_format_job_result` and `discard_format_job_result`.",
   "properties": {
     "jobId": {
       "type": "string"

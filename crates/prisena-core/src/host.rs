@@ -70,7 +70,8 @@ pub struct SelectedHostError {
 }
 
 impl SelectedHostError {
-    pub(crate) fn new(code: SelectedHostErrorCode, subject: &str) -> Self {
+    /// A fixed code and a sanitized subject.
+    pub fn new(code: SelectedHostErrorCode, subject: &str) -> Self {
         Self {
             code,
             subject: safe_subject(subject),
@@ -139,6 +140,9 @@ impl PrivateFormatPayload {
 }
 
 const MAX_SQL_DRAFT_BYTES: usize = 1024 * 1024;
+
+/// The Worker's fixed bound on one `PollJobs` page.
+pub const MAX_POLLED_JOBS: usize = 256;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2574,68 +2578,142 @@ impl Workbench {
     }
 
     pub fn poll_job(&self, job_id: &str) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
-        self.ensure_open()?;
-        let record = lock(&self.state)?.jobs.get(job_id).cloned();
-        let Some(record) = record else {
-            return Ok(None);
+        self.poll_jobs(&[job_id.to_owned()])
+            .pop()
+            .expect("one reading per requested Job")
+    }
+
+    /// Read several of this Window's Jobs at once: one `PollJobs` call per
+    /// Worker connection (in pages of at most [`MAX_POLLED_JOBS`]), one
+    /// reading per requested Job in request order. A Job this Window does
+    /// not track reads `Ok(None)`; a failed call fails every Job it covered,
+    /// except that a generation's lost epoch settles its disposition.
+    pub fn poll_jobs(
+        &self,
+        job_ids: &[String],
+    ) -> Vec<Result<Option<SubmissionSnapshot>, SelectedHostError>> {
+        let records = match self
+            .ensure_open()
+            .and_then(|()| lock(&self.state))
+            .map(|state| {
+                job_ids
+                    .iter()
+                    .map(|job_id| state.jobs.get(job_id).cloned())
+                    .collect::<Vec<_>>()
+            }) {
+            Ok(records) => records,
+            Err(error) => return job_ids.iter().map(|_| Err(error.clone())).collect(),
         };
-        let mut reply = match record.route.connection.poll_jobs(vec![JobReference {
-            job_id: Some(record.worker_job_id.clone()),
-        }]) {
-            Ok(reply) => reply,
-            Err(error)
-                if record.generation.is_some()
-                    && matches!(
-                        error,
-                        WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure
-                    ) =>
+        let mut readings = job_ids.iter().map(|_| Ok(None)).collect::<Vec<_>>();
+        let mut groups: Vec<(Arc<WorkerConnection>, Vec<usize>)> = Vec::new();
+        for (index, record) in records.iter().enumerate() {
+            let Some(record) = record else { continue };
+            match groups
+                .iter_mut()
+                .find(|(connection, _)| Arc::ptr_eq(connection, &record.route.connection))
             {
-                let mut state = lock(&self.state)?;
-                if self.closed.load(Ordering::Acquire) {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::InvalidState,
-                        "window-closed",
-                    ));
-                }
-                if !state.jobs.contains_key(job_id)
-                    || record
-                        .source
-                        .as_ref()
-                        .and_then(DelegatedSource::connection_revision)
-                        .is_some_and(|revision| {
-                            state.revoked_connection_revisions.contains(revision)
-                        })
-                {
-                    return Err(SelectedHostError::new(
-                        SelectedHostErrorCode::PermissionDenied,
-                        "source-fenced",
-                    ));
-                }
-                let job = state
-                    .jobs
-                    .get_mut(job_id)
-                    .expect("Job presence was checked");
-                let snapshot = generation_worker_loss_snapshot(
-                    &job.submission,
-                    job.last_snapshot.as_ref(),
-                    job.generation_publication_fenced,
-                    job_id,
-                );
-                job.retirable = true;
-                job.last_snapshot = Some(snapshot.clone());
-                if record.generation.as_ref().is_some_and(|generation| {
-                    state.unfinished_generation.as_deref()
-                        == Some(generation.generation_id.as_str())
-                }) {
-                    state.unfinished_generation = None;
-                }
-                return Ok(Some(snapshot));
+                Some((_, indices)) => indices.push(index),
+                None => groups.push((Arc::clone(&record.route.connection), vec![index])),
             }
-            Err(error) => return Err(error.into()),
-        };
-        let mut snapshot = reply.jobs.pop();
+        }
+        for (connection, indices) in groups {
+            for page in indices.chunks(MAX_POLLED_JOBS) {
+                let record = |index: usize| records[index].as_ref().expect("grouped Job record");
+                let references = page
+                    .iter()
+                    .map(|&index| JobReference {
+                        job_id: Some(record(index).worker_job_id.clone()),
+                    })
+                    .collect();
+                match connection.poll_jobs(references) {
+                    Ok(reply) => {
+                        let mut snapshots = reply.jobs;
+                        for &index in page {
+                            let record = record(index);
+                            let snapshot = snapshots
+                                .iter()
+                                .position(|snapshot| {
+                                    snapshot.job.as_ref().and_then(|job| job.job_id.as_deref())
+                                        == Some(record.worker_job_id.as_str())
+                                })
+                                .map(|position| snapshots.swap_remove(position));
+                            readings[index] =
+                                self.apply_polled_snapshot(&job_ids[index], record, snapshot);
+                        }
+                    }
+                    Err(error) => {
+                        for &index in page {
+                            readings[index] =
+                                self.apply_poll_failure(&job_ids[index], record(index), error);
+                        }
+                    }
+                }
+            }
+        }
+        readings
+    }
+
+    fn apply_poll_failure(
+        &self,
+        job_id: &str,
+        record: &JobRecord,
+        error: WorkerConnectionError,
+    ) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
+        if record.generation.is_none()
+            || !matches!(
+                error,
+                WorkerConnectionError::WorkerLost | WorkerConnectionError::ProtocolFailure
+            )
+        {
+            return Err(error.into());
+        }
+        let mut state = lock(&self.state)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::InvalidState,
+                "window-closed",
+            ));
+        }
+        if !state.jobs.contains_key(job_id)
+            || record
+                .source
+                .as_ref()
+                .and_then(DelegatedSource::connection_revision)
+                .is_some_and(|revision| state.revoked_connection_revisions.contains(revision))
+        {
+            return Err(SelectedHostError::new(
+                SelectedHostErrorCode::PermissionDenied,
+                "source-fenced",
+            ));
+        }
+        let job = state
+            .jobs
+            .get_mut(job_id)
+            .expect("Job presence was checked");
+        let snapshot = generation_worker_loss_snapshot(
+            &job.submission,
+            job.last_snapshot.as_ref(),
+            job.generation_publication_fenced,
+            job_id,
+        );
+        job.retirable = true;
+        job.last_snapshot = Some(snapshot.clone());
+        if record.generation.as_ref().is_some_and(|generation| {
+            state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
+        }) {
+            state.unfinished_generation = None;
+        }
+        Ok(Some(snapshot))
+    }
+
+    fn apply_polled_snapshot(
+        &self,
+        job_id: &str,
+        record: &JobRecord,
+        mut snapshot: Option<SubmissionSnapshot>,
+    ) -> Result<Option<SubmissionSnapshot>, SelectedHostError> {
         if let Some(snapshot) = &snapshot {
-            validate_worker_snapshot(&record, snapshot)?;
+            validate_worker_snapshot(record, snapshot)?;
         }
         let mut state = lock(&self.state)?;
         if self.closed.load(Ordering::Acquire) {
@@ -2664,18 +2742,11 @@ impl Workbench {
                 job.retirable = true;
             }
         }
-        if snapshot.as_ref().is_some_and(|snapshot| {
-            JobState::try_from(snapshot.state)
-                .ok()
-                .is_some_and(|state| {
-                    matches!(
-                        state,
-                        JobState::Succeeded | JobState::Failed | JobState::Canceled
-                    )
-                })
-        }) && record.generation.as_ref().is_some_and(|generation| {
-            state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
-        }) {
+        if snapshot.as_ref().is_some_and(snapshot_is_terminal)
+            && record.generation.as_ref().is_some_and(|generation| {
+                state.unfinished_generation.as_deref() == Some(generation.generation_id.as_str())
+            })
+        {
             state.unfinished_generation = None;
         }
         if let Some(snapshot) = &mut snapshot {
@@ -2684,6 +2755,24 @@ impl Workbench {
             });
         }
         Ok(snapshot)
+    }
+
+    /// The Worker binding of one of this Window's Jobs: the exact connection
+    /// epoch whose `PollJobs` reads it. `None` once the Window no longer
+    /// tracks the Job.
+    pub fn job_worker(&self, job_id: &str) -> Option<WorkerPresentationBinding> {
+        let state = self.state.lock().ok()?;
+        state.jobs.get(job_id).map(|job| job.route.worker.clone())
+    }
+
+    /// The Worker binding of one prepared submission whose Job is not known
+    /// yet (an uncertain dispatch).
+    pub fn submission_worker(&self, sequence: u64) -> Option<WorkerPresentationBinding> {
+        let state = self.state.lock().ok()?;
+        state
+            .prepared
+            .get(&sequence)
+            .map(|record| record.route.worker.clone())
     }
 
     /// Cumulative two-lane socket bytes of the owning plugin process. A
@@ -2709,7 +2798,17 @@ impl Workbench {
         let Some(snapshot) = self.poll_job(job_id)? else {
             return Ok(None);
         };
-        let Some(request) = snapshot.credential_request else {
+        self.credential_resolution_for(job_id, &snapshot)
+    }
+
+    /// The credential request one reading of `job_id` carries, claimed once
+    /// per readiness nonce: a second reading with the same nonce is `None`.
+    pub fn credential_resolution_for(
+        &self,
+        job_id: &str,
+        snapshot: &SubmissionSnapshot,
+    ) -> Result<Option<PendingCredentialResolution>, SelectedHostError> {
+        let Some(request) = snapshot.credential_request.clone() else {
             return Ok(None);
         };
         let readiness_nonce = request
@@ -5965,6 +6064,88 @@ mod tests {
         assert!(delivery.attachment.is_some());
         let _ = workbench.shutdown();
         let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn one_batched_poll_reads_every_job_of_a_connection_in_request_order() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-batched-poll").unwrap();
+        let (worker, runtime) = connected_worker("worker-batched-poll", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "worker-entry-batched".into(),
+                "worker-entry-batched:epoch-1".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let (first, _, _) = completed_open(&workbench, &worker, "open-batched-1");
+        // The adapter publishes one Session at a time: a second Open fails.
+        let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
+        workbench
+            .accept_local_source(
+                "lifecycle.open",
+                "open-batched-2",
+                LocalSourceSelection::StandaloneFile(&executable),
+            )
+            .unwrap();
+        let second = workbench
+            .submit_job(
+                "lifecycle.open",
+                &FormatJobTarget::Opening {
+                    open_request_id: "open-batched-2".into(),
+                },
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap()
+            .job_id
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !snapshot_is_terminal(&workbench.poll_job(&second).unwrap().unwrap()) {
+            assert!(std::time::Instant::now() < deadline, "Job did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            workbench
+                .job_worker(&first)
+                .map(|worker| worker.epoch_reference),
+            Some("worker-entry-batched:epoch-1".to_owned())
+        );
+        assert_eq!(workbench.job_worker("job-untracked"), None);
+
+        let readings =
+            workbench.poll_jobs(&[second.clone(), "job-untracked".to_owned(), first.clone()]);
+        assert_eq!(readings.len(), 3);
+        let job_of = |reading: &Result<Option<SubmissionSnapshot>, SelectedHostError>| {
+            reading
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .and_then(|snapshot| snapshot.job.as_ref())
+                .and_then(|job| job.job_id.clone())
+        };
+        // Each reading names the Host Job it answers, never the Worker's.
+        assert_eq!(job_of(&readings[0]), Some(second.clone()));
+        assert!(matches!(readings[1], Ok(None)));
+        assert_eq!(job_of(&readings[2]), Some(first.clone()));
+        let state_of = |reading: &Result<Option<SubmissionSnapshot>, SelectedHostError>| {
+            JobState::try_from(reading.as_ref().unwrap().as_ref().unwrap().state).unwrap()
+        };
+        assert_eq!(state_of(&readings[0]), JobState::Failed);
+        assert_eq!(state_of(&readings[2]), JobState::Succeeded);
+
+        // A lost connection fails every Job the call covered.
+        worker.abort();
+        let lost = workbench.poll_jobs(&[first, second]);
+        assert!(lost.iter().all(|reading| {
+            reading
+                .as_ref()
+                .is_err_and(|error| error.code == SelectedHostErrorCode::WorkerEpochFailed)
+        }));
+        let _ = workbench.shutdown();
         let _ = runtime.join();
     }
 

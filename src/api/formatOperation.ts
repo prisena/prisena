@@ -1,57 +1,70 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   FormatAckDisposition,
   FormatDispatchRequest,
   FormatDispatchResponse,
   FormatGenerationRequest,
+  FormatJobEvent,
   FormatJobIdRequest,
+  FormatJobProgressState,
   FormatJobReceipt,
+  FormatJobResultEnvelope,
   FormatJobResultRequest,
+  FormatJobTarget,
+  FormatPayloadKind,
   FormatQueryRequest,
   FormatSubmissionRequest,
-  RetainedProjectionRequest,
-  FormatJobResultEnvelope,
-  FormatJobSnapshot,
-  FormatJobState,
-  FormatJobTarget,
   GenerationResultEnvelopeV1,
   QueryRunEnvelopeV1,
+  RetainedProjectionEnvelope,
+  RetainedProjectionRequest,
   SelectedGenerationDestination,
 } from "../generated/wire/types";
 import {
   validateFormatDispatchResponse,
+  validateFormatJobEvent,
   validateFormatJobReceipt,
   validateFormatJobResultEnvelope,
-  validateFormatJobSnapshot,
-  validateRetainedProjectionResponse,
+  validateRetainedProjectionEnvelope,
 } from "../generated/wire/validators";
-import { validateWire, WireValidationError } from "./wire";
+import { utf8ByteLength, validateWire, WireValidationError, type WireValidator } from "./wire";
 import {
   observePluginPerformance,
   pluginPerformanceNow,
+  recordPluginPerformanceDuration,
   safePluginPerformanceCode,
   type PluginPerformanceContext,
 } from "./pluginPerformance";
 import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
 
 /**
- * The Worker Job protocol of the single default host (ADR-0140..0146).
+ * The Worker Job protocol of the single default host (ADR-0142, ADR-0155
+ * decision 7).
  *
- * Every format-owned read travels one of three ways: a synchronous retained
- * projection, or a Job that is dispatched, polled, fetched and acknowledged.
- * Nothing here knows a format: private payloads are opaque JSON that the
- * caller encodes and decodes, except tabular results (Query Runs and Preview
- * windows), whose binary frame is fetched as raw bytes and decoded by
- * `./tabularPayload`. The host-minted identities (job ids, Session Handles,
+ * Every format-owned read travels one of two ways: a synchronous retained
+ * projection, or a Job. A Job is dispatched with a Tauri Channel on which
+ * the Host pushes its events in order (`submitted`, `progress` when its
+ * reading changes, then exactly one of `completed`, `failed` or `canceled`);
+ * the Host follows the Job itself, so nothing here polls. A completed Job's
+ * result is fetched once as one framed raw response,
+ * `[u32 BE envelope length][JSON envelope][private payload]`, then
+ * acknowledged or discarded; a retained projection answers with the same
+ * framing. Cancellation stays a command.
+ *
+ * Nothing here knows a format: private requests are JSON objects the caller
+ * builds, private JSON results are parsed from their UTF-8 bytes, and tabular
+ * results (Query Runs and `rows` windows) stay binary frames for
+ * `./tabularPayload`. The host-minted identities (Job ids, Session Handles,
  * source references) are strings the frontend never constructs. Every Host
- * reply is proven by the validator generated from its Rust type
- * (`prisena-core`'s `host_api`); what remains here are the payload byte
- * bounds and the cross-field rules a schema cannot state.
+ * reply, envelope and event is proven by the validator generated from its
+ * Rust type (`prisena-core`'s `host_api`); what remains here are the payload
+ * byte bounds and the cross-field rules a schema cannot state.
  */
 
 /** The host bound on one private payload in either direction. */
 export const MAX_PRIVATE_PAYLOAD_BYTES = 64 * 1024 * 1024;
-export const FORMAT_JOB_POLL_INTERVAL_MS = 150;
+/** The Host's bound on the JSON envelope of one framed response. */
+export const MAX_FRAME_ENVELOPE_BYTES = 1024 * 1024;
 const WIRE_ID = /^[a-z][a-z0-9._-]{0,95}$/;
 const OPERATION_KEY = /^[a-z][a-z0-9._-]{0,127}$/;
 
@@ -59,22 +72,42 @@ export type {
   FormatAckDisposition,
   FormatDispatchDisposition,
   FormatDispatchResponse,
-  FormatGenerationOutputDisposition,
+  FormatJobEvent,
+  FormatJobProgressState,
   FormatJobReceipt,
-  FormatJobResultDisposition,
-  FormatJobSnapshot,
-  FormatJobState,
   FormatJobTarget,
+  FormatPayloadKind,
   HostSessionAttachment as FormatSessionAttachment,
   PublishedGeneratedOutput,
   PublishedGenerationBinding,
   WorkerPresentationBinding as WorkerPresentationBindingWire,
 } from "../generated/wire/types";
 
+/** A plugin-private request object, sent as a nested JSON object. */
+export type FormatPrivatePayload = FormatDispatchRequest["privatePayload"];
+
+/** A Job state as its events state it: a progress state or a terminal outcome. */
+export type FormatJobState = FormatJobProgressState | "succeeded" | "failed" | "canceled";
+
+/** The latest reading of one Job, folded from its events. */
+export interface FormatJobReading {
+  readonly state: FormatJobState;
+  readonly phase?: string;
+  readonly completed?: string;
+  readonly total?: string;
+  readonly currentTable?: string;
+  readonly currentFormat?: string;
+  readonly acknowledgedRows?: number;
+  readonly completedOutputs?: number;
+  readonly totalOutputs?: number;
+  /** The Worker's or the Host's fixed code of a failed Job. */
+  readonly failureCode?: string;
+}
+
 export interface FormatJobResult {
   /** Host-verified worker-local identity; private evidence retains this original ID. */
   workerJobId: string;
-  /** The Worker's private result, already parsed from its JSON text. */
+  /** The Worker's private result, parsed from its UTF-8 JSON bytes. */
   privatePayload: unknown;
   /** Exact UTF-8 bytes observed before JSON parsing; not a heap measurement. */
   encodedPayloadBytes: number;
@@ -87,7 +120,7 @@ export interface FormatJobResult {
 export interface FormatJobBinaryResult {
   /** Host-verified worker-local identity; private evidence retains this original ID. */
   workerJobId: string;
-  /** The exact private result bytes, received without JSON encoding. */
+  /** The exact private result bytes, received without any re-encoding. */
   payload: Uint8Array;
   /** Exact encoded size stated by the host envelope and matched by `payload`. */
   encodedPayloadBytes: number;
@@ -102,7 +135,7 @@ export interface FormatGenerationDispatch {
   generationId: string;
   destination: SelectedGenerationDestination;
   directoryName: string;
-  privatePayload: unknown;
+  privatePayload: FormatPrivatePayload;
 }
 
 export type FormatOperationTransport = <T>(
@@ -110,29 +143,40 @@ export type FormatOperationTransport = <T>(
   args?: Record<string, unknown>,
 ) => Promise<T>;
 
-export const TERMINAL_FORMAT_JOB_STATES: ReadonlySet<FormatJobState> = new Set([
-  "succeeded",
-  "failed",
-  "canceled",
-]);
+/**
+ * The part of a Tauri `Channel` the Job client uses. A Tauri Channel delivers
+ * the Host's messages in the order they were sent; a test supplies a plain
+ * object and calls `onmessage` itself.
+ */
+export interface FormatJobChannel {
+  onmessage: (message: unknown) => void;
+}
 
-/** A Job that ended without a claimable result, named by the host's fixed code. */
+/** Makes the Channel one dispatch receives its Job's events on. */
+export type FormatJobChannelFactory = () => FormatJobChannel;
+
+/** The native factory: one Tauri IPC Channel per dispatch. */
+export const tauriJobChannel: FormatJobChannelFactory = () => new Channel<unknown>();
+
+/** A Job that ended without a claimable result, named by the fixed code the Host pushed. */
 export class FormatJobFailure extends Error {
   readonly jobId: string;
   readonly state: FormatJobState;
   readonly code: string | null;
-  constructor(jobId: string, state: FormatJobState, code: string | null) {
+  readonly subject: string | null;
+  constructor(jobId: string, state: FormatJobState, code: string | null, subject: string | null = null) {
     super(
       state === "canceled"
         ? "The Worker Job was canceled"
         : code === null
           ? "The Worker Job failed"
-          : `The Worker Job failed: ${code}`,
+          : `The Worker Job failed: ${code}${subject === null ? "" : ` (${subject})`}`,
     );
     this.name = "FormatJobFailure";
     this.jobId = jobId;
     this.state = state;
     this.code = code;
+    this.subject = subject;
   }
 }
 
@@ -175,15 +219,16 @@ async function hostCommand<T>(
   }
 }
 
-function encodePrivatePayload(privatePayload: unknown): string {
-  const privatePayloadJson = JSON.stringify(privatePayload);
-  if (
-    privatePayloadJson === undefined
-    || new TextEncoder().encode(privatePayloadJson).byteLength > MAX_PRIVATE_PAYLOAD_BYTES
-  ) {
+/** A private request must be a JSON object whose encoding fits the host bound. */
+function privateRequest(privatePayload: FormatPrivatePayload): FormatPrivatePayload {
+  if (typeof privatePayload !== "object" || privatePayload === null || Array.isArray(privatePayload)) {
+    throw new Error("Format operation private payload is not a JSON object");
+  }
+  const encoded = JSON.stringify(privatePayload);
+  if (encoded === undefined || utf8ByteLength(encoded) > MAX_PRIVATE_PAYLOAD_BYTES) {
     throw new Error("Format operation private payload exceeds its fixed bound");
   }
-  return privatePayloadJson;
+  return privatePayload;
 }
 
 function validateTarget(target: FormatJobTarget): void {
@@ -204,36 +249,50 @@ function validateTarget(target: FormatJobTarget): void {
   if (target.kind === "generation") wireId(target.generationId, "generationId");
 }
 
+/** Dispatch one Job; its events arrive on `channel`. */
 export async function dispatchFormatOperation(
   operationKey: string,
   target: FormatJobTarget,
-  privatePayload: unknown,
+  privatePayload: FormatPrivatePayload,
+  channel: FormatJobChannel,
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatDispatchResponse> {
   operationKeyValue(operationKey);
   validateTarget(target);
-  const privatePayloadJson = encodePrivatePayload(privatePayload);
   return dispatchResponse(await hostCommand(transport, "dispatch_format_operation", {
-    request: { operationKey, target, privatePayloadJson } satisfies FormatDispatchRequest,
+    request: {
+      operationKey,
+      target,
+      privatePayload: privateRequest(privatePayload),
+    } satisfies FormatDispatchRequest,
+    onEvent: channel,
   }));
 }
 
+/** Dispatch one Query of a Session's own Function; its events arrive on `channel`. */
 export async function dispatchFormatQuery(
   functionId: string,
   sessionHandle: string,
-  privatePayload: unknown,
+  privatePayload: FormatPrivatePayload,
+  channel: FormatJobChannel,
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatDispatchResponse> {
   wireId(functionId, "functionId");
   id(sessionHandle, "sessionHandle");
-  const privatePayloadJson = encodePrivatePayload(privatePayload);
   return dispatchResponse(await hostCommand(transport, "dispatch_format_query", {
-    request: { functionId, sessionHandle, privatePayloadJson } satisfies FormatQueryRequest,
+    request: {
+      functionId,
+      sessionHandle,
+      privatePayload: privateRequest(privatePayload),
+    } satisfies FormatQueryRequest,
+    onEvent: channel,
   }));
 }
 
+/** Dispatch one generation; its events arrive on `channel`. */
 export async function dispatchFormatGeneration(
   dispatch: FormatGenerationDispatch,
+  channel: FormatJobChannel,
   transport: FormatOperationTransport = invoke,
 ): Promise<FormatDispatchResponse> {
   operationKeyValue(dispatch.operationKey);
@@ -241,7 +300,6 @@ export async function dispatchFormatGeneration(
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(dispatch.directoryName)) {
     throw new Error("Generation directory name is invalid");
   }
-  const privatePayloadJson = encodePrivatePayload(dispatch.privatePayload);
   return dispatchResponse(await hostCommand(transport, "dispatch_format_generation", {
     request: {
       operationKey: dispatch.operationKey,
@@ -249,21 +307,13 @@ export async function dispatchFormatGeneration(
       generationId: dispatch.generationId,
       destination: dispatch.destination,
       directoryName: dispatch.directoryName,
-      privatePayloadJson,
+      privatePayload: privateRequest(dispatch.privatePayload),
     } satisfies FormatGenerationRequest,
+    onEvent: channel,
   }));
 }
 
-export async function lookupFormatSubmission(
-  submissionSequence: number,
-  transport: FormatOperationTransport = invoke,
-): Promise<FormatJobSnapshot> {
-  sequence(submissionSequence);
-  return jobSnapshot(await hostCommand(transport, "lookup_format_submission", {
-    request: { submissionSequence } satisfies FormatSubmissionRequest,
-  }));
-}
-
+/** Fence a dispatch whose Job the Host has not named yet (an uncertain one). */
 export async function cancelFormatSubmission(
   submissionSequence: number,
   transport: FormatOperationTransport = invoke,
@@ -272,17 +322,6 @@ export async function cancelFormatSubmission(
   return receipt(await hostCommand(transport, "cancel_format_submission", {
     request: { submissionSequence } satisfies FormatSubmissionRequest,
   })).disposition;
-}
-
-export async function pollFormatJob(
-  jobId: string,
-  transport: FormatOperationTransport = invoke,
-): Promise<FormatJobSnapshot | null> {
-  id(jobId, "jobId");
-  const raw = await hostCommand<unknown>(transport, "poll_format_job", {
-    request: { jobId } satisfies FormatJobIdRequest,
-  });
-  return raw === null || raw === undefined ? null : jobSnapshot(raw);
 }
 
 export async function cancelFormatJob(
@@ -304,56 +343,19 @@ export async function cancelFormatJob(
   }
 }
 
-export async function fetchFormatJobResult(
-  jobId: string,
-  transport: FormatOperationTransport = invoke,
-  performanceContext?: PluginPerformanceContext,
-): Promise<FormatJobResult | null> {
-  id(jobId, "jobId");
-  const bridgeStartedAt = pluginPerformanceNow(performanceContext);
-  let raw: unknown;
-  try {
-    raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
-      request: { jobId } satisfies FormatJobResultRequest,
-    });
-  } catch (error) {
-    observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
-      { jobId, calls: 1, outcome: "failed" });
-    throw error;
-  }
-  observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt, { jobId, calls: 1 });
-  if (raw === null || raw === undefined) return null;
-  const envelope = resultEnvelope(raw);
-  const privatePayloadJson = envelope.privatePayloadJson;
-  if (privatePayloadJson === undefined || envelope.privatePayloadBytes !== undefined) {
-    throw new Error("Job result private payload is invalid");
-  }
-  const encodedBytes = new TextEncoder().encode(privatePayloadJson).byteLength;
-  if (encodedBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
-    throw new Error("Job result private payload exceeds its fixed bound");
-  }
-  let privatePayload: unknown;
-  const decodeStartedAt = pluginPerformanceNow(performanceContext);
-  try {
-    privatePayload = JSON.parse(privatePayloadJson);
-  } catch {
-    observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
-      { jobId, bytes: encodedBytes, outcome: "failed" });
-    throw new Error("Job result private payload is not JSON");
-  }
-  observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
-    { jobId, bytes: encodedBytes });
-  return Object.freeze({
-    workerJobId: envelope.workerJobId,
-    privatePayload,
-    encodedPayloadBytes: encodedBytes,
-    publishesSession: envelope.publishesSession,
-    ...(envelope.queryRun === undefined ? {} : { queryRun: envelope.queryRun }),
-    ...(envelope.generationResult === undefined ? {} : { generationResult: envelope.generationResult }),
-  });
+// ---------------------------------------------------------------------------
+// Framed responses
+// ---------------------------------------------------------------------------
+
+/** One framed Host response, split but not yet validated. */
+export interface FramedResponse {
+  /** The parsed JSON envelope. */
+  readonly envelope: unknown;
+  /** The payload bytes that followed the envelope, as a view of the response. */
+  readonly payload: Uint8Array;
 }
 
-function binaryBytes(value: unknown): Uint8Array {
+function binaryBytes(value: unknown, subject: string): Uint8Array {
   if (value instanceof Uint8Array) return value;
   if (ArrayBuffer.isView(value)) {
     const view = value as ArrayBufferView;
@@ -362,59 +364,130 @@ function binaryBytes(value: unknown): Uint8Array {
   if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
     return new Uint8Array(value as ArrayBuffer);
   }
-  throw new Error("Job result payload is not binary");
+  throw new WireValidationError(subject, "is not a raw response");
 }
 
 /**
- * Fetch one binary private result: its host envelope (which states the exact
- * byte length instead of JSON text), then its raw bytes through
- * `fetch_format_job_result_payload`, received as an `ArrayBuffer`.
+ * Split one raw Host response, `[u32 big-endian envelope length][UTF-8 JSON
+ * envelope][payload bytes]`, which Tauri delivers as an `ArrayBuffer`. The
+ * payload is a view of the same bytes; nothing is copied or re-encoded.
  */
+export function splitFramedResponse(value: unknown, subject: string): FramedResponse {
+  const bytes = binaryBytes(value, subject);
+  if (bytes.byteLength < 4) throw new WireValidationError(subject, "has no envelope length");
+  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, false);
+  if (length < 2 || length > MAX_FRAME_ENVELOPE_BYTES || length > bytes.byteLength - 4) {
+    throw new WireValidationError(subject, "envelope length is outside its bounds");
+  }
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(4, 4 + length)));
+  } catch {
+    throw new WireValidationError(subject, "envelope is not UTF-8 JSON");
+  }
+  const payload = bytes.subarray(4 + length);
+  if (payload.byteLength > MAX_PRIVATE_PAYLOAD_BYTES) {
+    throw new WireValidationError(subject, "payload exceeds its fixed bound");
+  }
+  return { envelope, payload };
+}
+
+/** A framed response whose envelope states the payload it carries. */
+function framed<Envelope extends { readonly payloadKind: FormatPayloadKind; readonly payloadBytes: number }>(
+  value: unknown,
+  validator: WireValidator<Envelope>,
+  subject: string,
+  kind: FormatPayloadKind,
+): { envelope: Envelope; payload: Uint8Array } {
+  const { envelope, payload } = splitFramedResponse(value, subject);
+  const checked = validateWire(envelope, validator, subject, {
+    check: (candidate) => {
+      if (candidate.payloadKind !== kind) {
+        throw new WireValidationError(subject, `carries a ${candidate.payloadKind} payload, not ${kind}`);
+      }
+      if (candidate.payloadBytes !== payload.byteLength) {
+        throw new WireValidationError(subject, "payload length disagrees with its envelope");
+      }
+    },
+  });
+  return { envelope: checked, payload };
+}
+
+function jsonPayload(payload: Uint8Array, subject: string): unknown {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+  } catch {
+    throw new Error(`${subject} private payload is not UTF-8 JSON`);
+  }
+}
+
+async function fetchFramedResult(
+  jobId: string,
+  payloadKind: FormatPayloadKind,
+  transport: FormatOperationTransport,
+  performanceContext?: PluginPerformanceContext,
+): Promise<{ envelope: FormatJobResultEnvelope; payload: Uint8Array }> {
+  id(jobId, "jobId");
+  const bridgeStartedAt = pluginPerformanceNow(performanceContext);
+  let raw: unknown;
+  try {
+    raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
+      request: { jobId, payloadKind } satisfies FormatJobResultRequest,
+    });
+  } catch (error) {
+    observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
+      { jobId, calls: 1, outcome: "failed" });
+    throw error;
+  }
+  observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt, { jobId, calls: 1 });
+  return framed(raw, validateFormatJobResultEnvelope, "Job result", payloadKind);
+}
+
+function resultFields(envelope: FormatJobResultEnvelope) {
+  return {
+    workerJobId: envelope.workerJobId,
+    publishesSession: envelope.publishesSession,
+    ...(envelope.queryRun === undefined ? {} : { queryRun: envelope.queryRun }),
+    ...(envelope.generationResult === undefined ? {} : { generationResult: envelope.generationResult }),
+  };
+}
+
+/** Fetch one succeeded Job's JSON result: one framed response, parsed once. */
+export async function fetchFormatJobResult(
+  jobId: string,
+  transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
+): Promise<FormatJobResult> {
+  const { envelope, payload } = await fetchFramedResult(jobId, "json", transport, performanceContext);
+  const decodeStartedAt = pluginPerformanceNow(performanceContext);
+  let privatePayload: unknown;
+  try {
+    privatePayload = jsonPayload(payload, "Job result");
+  } catch (error) {
+    observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
+      { jobId, bytes: payload.byteLength, outcome: "failed" });
+    throw error;
+  }
+  observePluginPerformance(performanceContext, "jsonDecode", decodeStartedAt,
+    { jobId, bytes: payload.byteLength });
+  return Object.freeze({
+    ...resultFields(envelope),
+    privatePayload,
+    encodedPayloadBytes: payload.byteLength,
+  });
+}
+
+/** Fetch one succeeded Job's binary result (a tabular frame): one framed response. */
 export async function fetchFormatJobBinaryResult(
   jobId: string,
   transport: FormatOperationTransport = invoke,
   performanceContext?: PluginPerformanceContext,
-): Promise<FormatJobBinaryResult | null> {
-  id(jobId, "jobId");
-  const bridgeStartedAt = pluginPerformanceNow(performanceContext);
-  let raw: unknown;
-  let payload: unknown;
-  try {
-    raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
-      request: { jobId, binaryPayload: true } satisfies FormatJobResultRequest,
-    });
-    if (raw !== null && raw !== undefined) {
-      payload = await hostCommand<unknown>(transport, "fetch_format_job_result_payload", {
-        request: { jobId } satisfies FormatJobIdRequest,
-      });
-    }
-  } catch (error) {
-    observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
-      { jobId, calls: 2, outcome: "failed" });
-    throw error;
-  }
-  observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
-    { jobId, calls: raw === null || raw === undefined ? 1 : 2 });
-  if (raw === null || raw === undefined) return null;
-  const envelope = resultEnvelope(raw);
-  const encodedPayloadBytes = envelope.privatePayloadBytes;
-  if (encodedPayloadBytes === undefined || envelope.privatePayloadJson !== undefined) {
-    throw new Error("Job result private payload is invalid");
-  }
-  if (encodedPayloadBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
-    throw new Error("Job result private payload exceeds its fixed bound");
-  }
-  const bytes = binaryBytes(payload);
-  if (bytes.byteLength !== encodedPayloadBytes) {
-    throw new Error("Job result payload length disagrees with its envelope");
-  }
+): Promise<FormatJobBinaryResult> {
+  const { envelope, payload } = await fetchFramedResult(jobId, "binary", transport, performanceContext);
   return Object.freeze({
-    workerJobId: envelope.workerJobId,
-    payload: bytes,
-    encodedPayloadBytes,
-    publishesSession: envelope.publishesSession,
-    ...(envelope.queryRun === undefined ? {} : { queryRun: envelope.queryRun }),
-    ...(envelope.generationResult === undefined ? {} : { generationResult: envelope.generationResult }),
+    ...resultFields(envelope),
+    payload,
+    encodedPayloadBytes: payload.byteLength,
   });
 }
 
@@ -442,24 +515,21 @@ export async function discardFormatJobResult(
 export async function projectRetainedFormatEvidence(
   operationKey: string,
   sessionHandle: string,
-  privatePayload: unknown,
+  privatePayload: FormatPrivatePayload,
   transport: FormatOperationTransport = invoke,
 ): Promise<unknown> {
   operationKeyValue(operationKey);
   id(sessionHandle, "sessionHandle");
-  const privatePayloadJson = encodePrivatePayload(privatePayload);
   const raw = await hostCommand<unknown>(transport, "project_retained_format_evidence", {
-    request: { operationKey, sessionHandle, privatePayloadJson } satisfies RetainedProjectionRequest,
+    request: {
+      operationKey,
+      sessionHandle,
+      privatePayload: privateRequest(privatePayload),
+    } satisfies RetainedProjectionRequest,
   });
-  const envelope = validateWire(raw, validateRetainedProjectionResponse, "Retained projection");
-  if (new TextEncoder().encode(envelope.privatePayloadJson).byteLength > MAX_PRIVATE_PAYLOAD_BYTES) {
-    throw new Error("Retained projection private payload exceeds its fixed bound");
-  }
-  try {
-    return JSON.parse(envelope.privatePayloadJson);
-  } catch {
-    throw new Error("Retained projection private payload is not JSON");
-  }
+  const { payload } = framed<RetainedProjectionEnvelope>(
+    raw, validateRetainedProjectionEnvelope, "Retained projection", "json");
+  return jsonPayload(payload, "Retained projection");
 }
 
 /** Release this Window's Session Handle; `true` once the record is dropped. */
@@ -473,12 +543,16 @@ export async function closeFormatSession(
   return raw;
 }
 
+// ---------------------------------------------------------------------------
+// Following a Job
+// ---------------------------------------------------------------------------
+
 export interface FormatJobRunPorts {
-  transport?: FormatOperationTransport;
-  wait?(milliseconds: number): Promise<void>;
-  /** Every host reading, including the terminal one. */
-  onSnapshot?(snapshot: FormatJobSnapshot): void;
-  /** The Job identity, as soon as the host names it. */
+  /** Makes the dispatch's Channel; the Tauri Channel unless a test supplies one. */
+  channel?: FormatJobChannelFactory;
+  /** Every Job reading the Host pushes, including the terminal one. */
+  onReading?(reading: FormatJobReading): void;
+  /** The Job identity, as soon as the Host names it. */
   onJob?(jobId: string, submissionSequence: number): void;
   /** Opt-in local timings; never part of the public Job state. */
   performance?: PluginPerformanceContext;
@@ -486,20 +560,19 @@ export interface FormatJobRunPorts {
 
 export interface FormatJobOutcome {
   jobId: string;
-  snapshot: FormatJobSnapshot;
-}
-
-export function waitForFormatJobPoll(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => globalThis.setTimeout(resolve, milliseconds));
+  /** The terminal reading of a succeeded Job. */
+  reading: FormatJobReading;
 }
 
 /**
- * Dispatch one Job and follow it to its terminal state. An `uncertain`
- * dispatch is resolved through its submission sequence before any poll; a Job
- * the host no longer knows is a failure, never a silent success.
+ * Dispatch one Job with a fresh Channel and resolve on its terminal event:
+ * `completed` resolves, `failed` and `canceled` reject with a
+ * `FormatJobFailure`. Events may arrive before the dispatch reply; the Host
+ * resolves an `uncertain` dispatch itself and announces the Job with
+ * `submitted`, or ends it with a terminal event that names no Job.
  */
 export async function runFormatJob(
-  dispatch: () => Promise<FormatDispatchResponse>,
+  dispatch: (channel: FormatJobChannel) => Promise<FormatDispatchResponse>,
   ports: FormatJobRunPorts = {},
 ): Promise<FormatJobOutcome> {
   const frameSample = beginNativePluginFramePerformance(ports.performance);
@@ -511,78 +584,155 @@ export async function runFormatJob(
   }
 }
 
+function progressReading(event: Extract<FormatJobEvent, { kind: "progress" }>): FormatJobReading {
+  const { kind: _kind, jobId: _jobId, ...reading } = event;
+  return Object.freeze(reading);
+}
+
+/** What one followed Job's events have established so far. */
+interface JobFollow {
+  jobId: string | null;
+  /** The Job the dispatch reply named, once it arrived. */
+  replyJobId: string | null;
+  latest: FormatJobReading | null;
+  settled: boolean;
+  events: number;
+  /** WebView time spent validating and fanning out the events before this one. */
+  handlingMs: number;
+  /** When the event being handled arrived. */
+  eventStartedAt: number;
+  sawReading: boolean;
+}
+
 async function followFormatJob(
-  dispatch: () => Promise<FormatDispatchResponse>,
+  dispatch: (channel: FormatJobChannel) => Promise<FormatDispatchResponse>,
   ports: FormatJobRunPorts,
 ): Promise<FormatJobOutcome> {
-  const transport = ports.transport ?? invoke;
-  const wait = ports.wait ?? waitForFormatJobPoll;
-  const startedAt = pluginPerformanceNow(ports.performance);
+  const context = ports.performance;
+  const startedAt = pluginPerformanceNow(context);
+  const follow: JobFollow = {
+    jobId: null, replyJobId: null, latest: null, settled: false,
+    events: 0, handlingMs: 0, eventStartedAt: startedAt, sawReading: false,
+  };
+  let resolveTerminal!: (outcome: FormatJobOutcome) => void;
+  let rejectTerminal!: (error: unknown) => void;
+  const terminal = new Promise<FormatJobOutcome>((resolve, reject) => {
+    resolveTerminal = resolve;
+    rejectTerminal = reject;
+  });
+  // A refused dispatch never awaits its terminal event.
+  terminal.catch(() => undefined);
+
+  const record = (reading: FormatJobReading) => {
+    follow.latest = reading;
+    if (!follow.sawReading) {
+      follow.sawReading = true;
+      observePluginPerformance(context, "firstJobReading", startedAt,
+        { ...(follow.jobId === null ? {} : { jobId: follow.jobId }), calls: 1 });
+    }
+    ports.onReading?.(reading);
+  };
+  const finish = (reading: FormatJobReading | null, failure?: unknown) => {
+    follow.settled = true;
+    const job = follow.jobId === null ? {} : { jobId: follow.jobId };
+    const safeCode = safePluginPerformanceCode(reading?.failureCode);
+    const handlingMs = follow.handlingMs + pluginPerformanceNow(context) - follow.eventStartedAt;
+    recordPluginPerformanceDuration(context, "jobEvents", handlingMs, { ...job, calls: follow.events });
+    observePluginPerformance(context, "terminalObserved", startedAt, {
+      ...job,
+      outcome: reading?.state === "canceled" ? "canceled"
+        : reading?.state === "succeeded" ? "observed" : "failed",
+      ...(safeCode === undefined ? {} : { safeCode }),
+    });
+    if (failure === undefined && reading !== null && follow.jobId !== null) {
+      resolveTerminal({ jobId: follow.jobId, reading });
+    } else {
+      rejectTerminal(failure);
+    }
+  };
+  const requireJob = (named: string | undefined) => {
+    if (named === undefined ? follow.jobId !== null : named !== follow.jobId) {
+      throw new WireValidationError("Job event", follow.jobId === null
+        ? "names a Job the Host has not submitted"
+        : "does not name the submitted Job");
+    }
+  };
+  const apply = (event: FormatJobEvent) => {
+    switch (event.kind) {
+      case "submitted":
+        if (follow.jobId !== null || (follow.replyJobId !== null && follow.replyJobId !== event.jobId)) {
+          throw new WireValidationError("Job event", "names a second submission");
+        }
+        follow.jobId = event.jobId;
+        ports.onJob?.(event.jobId, event.submissionSequence);
+        return;
+      case "progress":
+        requireJob(event.jobId);
+        if (event.completed !== undefined && event.total !== undefined
+          && BigInt(event.completed) > BigInt(event.total)) {
+          throw new WireValidationError("Job event", "progress exceeds its total");
+        }
+        record(progressReading(event));
+        return;
+      case "completed": {
+        requireJob(event.jobId);
+        // The last progress reading (never a failure) with its terminal state.
+        const reading: FormatJobReading = Object.freeze({ ...follow.latest, state: "succeeded" });
+        record(reading);
+        finish(reading);
+        return;
+      }
+      case "failed": {
+        requireJob(event.jobId);
+        const reading: FormatJobReading = Object.freeze({ state: "failed", failureCode: event.code });
+        record(reading);
+        finish(reading, new FormatJobFailure(follow.jobId ?? "", "failed", event.code, event.subject ?? null));
+        return;
+      }
+      case "canceled": {
+        requireJob(event.jobId);
+        const reading: FormatJobReading = Object.freeze({ state: "canceled" });
+        record(reading);
+        finish(reading, new FormatJobFailure(follow.jobId ?? "", "canceled", null));
+      }
+    }
+  };
+
+  const channel = (ports.channel ?? tauriJobChannel)();
+  channel.onmessage = (message) => {
+    if (follow.settled) return;
+    follow.eventStartedAt = pluginPerformanceNow(context);
+    try {
+      follow.events += 1;
+      apply(jobEvent(message));
+    } catch (error) {
+      if (!follow.settled) finish(null, error);
+    } finally {
+      follow.handlingMs += pluginPerformanceNow(context) - follow.eventStartedAt;
+    }
+  };
+
   let dispatched: FormatDispatchResponse;
   try {
-    dispatched = await dispatch();
-    observePluginPerformance(ports.performance, "dispatch", startedAt, { calls: 1 });
+    dispatched = await dispatch(channel);
+    observePluginPerformance(context, "dispatch", startedAt, { calls: 1 });
   } catch (error) {
-    observePluginPerformance(ports.performance, "dispatch", startedAt,
-      { calls: 1, outcome: "failed" });
+    follow.settled = true;
+    observePluginPerformance(context, "dispatch", startedAt, { calls: 1, outcome: "failed" });
     throw error;
   }
-  let jobId = dispatched.jobId ?? null;
-  let latest: FormatJobSnapshot | null = null;
-  let sawFirstReading = false;
-  if (jobId === null) {
-    if (dispatched.disposition !== "uncertain") {
-      throw new Error(`The host ${dispatched.disposition === "fenced" ? "fenced" : "refused"} the Job dispatch`);
-    }
-    // Only the prepared sequence survives a control timeout; ask what became of it.
-    const lookupStartedAt = pluginPerformanceNow(ports.performance);
-    try {
-      latest = await lookupFormatSubmission(dispatched.submissionSequence, transport);
-    } catch (error) {
-      observePluginPerformance(ports.performance, "jobRead", lookupStartedAt,
-        { calls: 1, outcome: "failed" });
-      throw error;
-    }
-    observePluginPerformance(ports.performance, "jobRead", lookupStartedAt, { calls: 1 });
-    sawFirstReading = true;
-    observePluginPerformance(ports.performance, "firstJobReading", startedAt, { calls: 1 });
-    ports.onSnapshot?.(latest);
-    if (latest.jobId === undefined) {
-      throw new FormatJobFailure("", latest.state, latest.failureCode ?? null);
-    }
-    jobId = latest.jobId;
+  if (dispatched.jobId === undefined && dispatched.disposition !== "uncertain") {
+    follow.settled = true;
+    throw new Error(`The host ${dispatched.disposition === "fenced" ? "fenced" : "refused"} the Job dispatch`);
   }
-  ports.onJob?.(jobId, dispatched.submissionSequence);
-  while (latest === null || !TERMINAL_FORMAT_JOB_STATES.has(latest.state)) {
-    if (latest !== null) await wait(FORMAT_JOB_POLL_INTERVAL_MS);
-    const pollStartedAt = pluginPerformanceNow(ports.performance);
-    let snapshot: FormatJobSnapshot | null;
-    try {
-      snapshot = await pollFormatJob(jobId, transport);
-    } catch (error) {
-      observePluginPerformance(ports.performance, "jobRead", pollStartedAt,
-        { jobId, calls: 1, outcome: "failed" });
-      throw error;
+  if (dispatched.jobId !== undefined) {
+    if (follow.jobId !== null && follow.jobId !== dispatched.jobId) {
+      follow.settled = true;
+      throw new WireValidationError("Job dispatch", "names another Job than its events");
     }
-    observePluginPerformance(ports.performance, "jobRead", pollStartedAt, { jobId, calls: 1 });
-    if (snapshot === null) throw new Error("The host no longer tracks this Worker Job");
-    latest = snapshot;
-    if (!sawFirstReading) {
-      sawFirstReading = true;
-      observePluginPerformance(ports.performance, "firstJobReading", startedAt, { jobId, calls: 1 });
-    }
-    ports.onSnapshot?.(snapshot);
+    follow.replyJobId = dispatched.jobId;
   }
-  const safeCode = safePluginPerformanceCode(latest.failureCode);
-  observePluginPerformance(ports.performance, "terminalObserved", startedAt, {
-    jobId, outcome: latest.state === "canceled" ? "canceled"
-      : latest.state === "failed" ? "failed" : "observed",
-    ...(safeCode === undefined ? {} : { safeCode }),
-  });
-  if (latest.state !== "succeeded") {
-    throw new FormatJobFailure(jobId, latest.state, latest.failureCode ?? null);
-  }
-  return { jobId, snapshot: latest };
+  return terminal;
 }
 
 export interface ClaimedFormatJobResult<T> {
@@ -620,12 +770,11 @@ export async function claimFormatJobBinaryResult<T>(
 
 async function claimFetched<R, T>(
   jobId: string,
-  result: R | null,
+  result: R,
   decode: (result: R) => T,
   transport: FormatOperationTransport,
   performanceContext?: PluginPerformanceContext,
 ): Promise<ClaimedFormatJobResult<T>> {
-  if (result === null) throw new Error("The Worker Job result is no longer available");
   let value: T;
   const decodeStartedAt = pluginPerformanceNow(performanceContext);
   try {
@@ -671,23 +820,12 @@ function dispatchResponse(raw: unknown): FormatDispatchResponse {
   });
 }
 
-function jobSnapshot(raw: unknown): FormatJobSnapshot {
-  return validateWire(raw, validateFormatJobSnapshot, "Job snapshot", {
-    check: (snapshot) => {
-      if (snapshot.completed !== undefined && snapshot.total !== undefined
-        && BigInt(snapshot.completed) > BigInt(snapshot.total)) {
-        throw new WireValidationError("Job snapshot", "progress exceeds its total");
-      }
-    },
-  });
+function jobEvent(raw: unknown): FormatJobEvent {
+  return validateWire(raw, validateFormatJobEvent, "Job event");
 }
 
 function receipt(raw: unknown): FormatJobReceipt {
   return validateWire(raw, validateFormatJobReceipt, "Job receipt");
-}
-
-function resultEnvelope(raw: unknown): FormatJobResultEnvelope {
-  return validateWire(raw, validateFormatJobResultEnvelope, "Job result");
 }
 
 function id(value: unknown, subject: string): string {

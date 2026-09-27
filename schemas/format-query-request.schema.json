@@ -1,13 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "`dispatch_format_query`: one Query of a Session's own Function.",
+  "description": "`dispatch_format_query`: one Query of a Session's own Function. The command's `onEvent` Channel receives the Job's [`FormatJobEvent`]s.",
   "properties": {
     "functionId": {
       "type": "string"
     },
-    "privatePayloadJson": {
-      "type": "string"
+    "privatePayload": {
+      "additionalProperties": true,
+      "type": "object"
     },
     "sessionHandle": {
       "type": "string"
@@ -15,7 +16,7 @@
   },
   "required": [
     "functionId",
-    "privatePayloadJson",
+    "privatePayload",
     "sessionHandle"
   ],
   "title": "FormatQueryRequest",

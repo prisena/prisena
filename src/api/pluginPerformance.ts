@@ -45,14 +45,14 @@ const operations: ReadonlySet<string> = new Set(everyMember<PluginPerformanceOpe
   "job", "open", "metadataPreview", "dataPreview", "query", "generate",
 ]));
 const stages: ReadonlySet<string> = new Set(everyMember<PluginPerformanceStage>()([
-  "dispatch", "jobRead", "firstJobReading", "terminalObserved",
+  "dispatch", "jobEvents", "firstJobReading", "terminalObserved",
   "resultBridge", "jsonDecode", "pluginDecode", "ack", "cancel",
   "cancelControl", "cancelDrain",
   "statePublish", "renderCommit", "firstFrameOpportunity", "renderProbeExpired",
   "feedbackCommit", "firstFeedbackFrame",
   "cancelFeedbackCommit", "firstCancelFeedbackFrame",
   "frameApiSupport", "frameGapMax",
-  "nativeDispatch", "nativePoll", "nativeFetch", "nativeCancel", "truncated",
+  "nativeDispatch", "nativeWatch", "nativeFetch", "nativeCancel", "truncated",
   "workerExecute", "workerFinalize",
   "retainedSessions", "retainedLiveSessions", "retainedFileTabs", "retainedRunTabs", "retainedLatestReferences", "retainedLogicalRuns", "retainedRunObjects", "retainedPayloadObjects", "retainedEncodedBytes", "retainedUnknownBytes", "retainedLiveLeases",
   "controlReadTotal", "controlWrittenTotal", "bulkReadTotal", "bulkWrittenTotal",

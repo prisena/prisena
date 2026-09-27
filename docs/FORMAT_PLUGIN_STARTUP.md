@@ -139,8 +139,8 @@ stateDiagram-v2
 
 Failure is published immediately while cleanup continues. No old epoch remains
 callable during cleanup. Repeated first-use or retry requests coalesce into one
-attempt. The Worker state does not carry Job progress; Jobs keep their bounded
-owner-correlated polling.
+attempt. The Worker state does not carry Job progress; the Host pushes each
+Job's events on its own dispatch Channel.
 
 ## Lazy start and request ownership
 

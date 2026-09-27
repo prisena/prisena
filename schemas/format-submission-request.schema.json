@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "`lookup_format_submission` and `cancel_format_submission`.",
+  "description": "`cancel_format_submission`: fence a dispatch whose Job is not known yet.",
   "properties": {
     "submissionSequence": {
       "format": "uint64",

@@ -430,6 +430,10 @@ _Avoid_: Per-Window worker, Per-Session process, plugin sandbox, host-owned Sess
 One epoch-scoped operation accepted by a Format Worker for a Window owner and, where applicable, an Inspection Session, with a frozen Job Policy Snapshot and an execution lifetime independent of its RPCs. Open, Query, Generate, Preview and Introspect use queued, credential-wait, running, canceling and immutable terminal states; retained zero-I/O projections are separate.
 _Avoid_: RPC lifetime, host request, Execution Run, synchronous structure page
 
+**Job Event**:
+One ordered message the native host pushes on a dispatched Worker Job's own Channel: `submitted` once the Job is known, `progress` whenever its nonterminal reading changes, then exactly one of `completed`, `failed` or `canceled`. The host watches the Job itself, answering credential requests and resolving an uncertain dispatch by its submission sequence; the WebView never reads a Job's state.
+_Avoid_: poll result, Job snapshot, progress history, Availability Stream
+
 **Job Policy Snapshot**:
 The immutable non-secret settings and policy selected when the native host accepts a request, retained through its eventual Worker Job and result lifetime. It is separate from fresh credentials resolved at execution readiness and from the current shared admission policy that controls available capacity.
 _Avoid_: Credential Generation, mutable settings lookup, whole application settings dump, host resource ledger
@@ -439,8 +443,12 @@ The bounded immutable terminal payload of one Worker Job, whose available, claim
 _Avoid_: complete query dataset, Structure arena, progress history, latest mutable Run
 
 **Result Receipt**:
-The atomic acknowledgement that the host has stored a bounded Job Result and accepted cleanup responsibility for any delivered Session handle. It competes with expiry/discard, is idempotent, and never authorizes Worker Session creation or restores an expired handle.
+The atomic acknowledgement that the host has stored a bounded Job Result and accepted cleanup responsibility for any delivered Session handle. It follows the repeatable fetch of the result as one Framed Response, competes with expiry/discard, is idempotent, and never authorizes Worker Session creation or restores an expired handle.
 _Avoid_: candidate commit, Session Publication Point, destructive fetch, durable Run persistence
+
+**Framed Response**:
+One raw Host reply, `[u32 big-endian envelope length][UTF-8 JSON envelope][payload bytes]`, that carries a Job Result or a retained projection to the WebView as one `ArrayBuffer`. The envelope states the payload's kind (`json` or `binary`) and exact length; the payload is the Worker's own bytes, never re-encoded, base64 or JSON text inside JSON.
+_Avoid_: result envelope with embedded JSON, two-call fetch, tabular frame (the Worker's `binary` payload inside it)
 
 **Worker Availability**:
 The current ability of one Format Worker to serve its declared capabilities, independently of other Workers and of whether an inspected source supports an operation. An unstarted Worker may start on demand; a failed Worker requires an explicit retry and never recovers its old Sessions automatically.

@@ -65,15 +65,18 @@ configurable Job policy.
 | `prisena-default-worker` | Worker crate compiled separately for each complete Parquet plugin and for the selected aggregate development Worker | Own each package's Inspection Sessions, private engine dependencies, Preview/Introspect and selected Generate implementations, and the one Query executor every plugin's Query runs through (`query_engine.rs`). |
 
 The host never owns a format arena, provider, query engine, writer, helper pipe
-or universal Structure DTO. Private Open and metadata evidence remains bounded
+or universal Structure DTO. Private Open and metadata evidence is bounded
 JSON: an Inspection Document payload whose Rust type in `prisena-model` is its
 only definition. Query Runs and document `rows` windows (data Preview
 included) are [tabular result frames](#tabular-result-frames): a closed JSON
-header and an Arrow IPC stream, passed through the host as raw bytes and
-decoded by the shared frontend decoder. Common Protobuf messages carry only
-identity, lifecycle, authority, policy and bounded payload envelopes.
+header and an Arrow IPC stream. Either kind reaches the WebView as the payload
+of one [framed raw response](#delivery-to-the-webview), passed through the
+host without re-encoding and decoded once by the frontend. Common Protobuf
+messages carry only identity, lifecycle, authority, policy and bounded payload
+envelopes.
 
-Every payload and command type that reaches the WebView is a Rust type with a
+Every command request and reply, Channel message, framed-response envelope and
+private payload that crosses the WebView boundary is a Rust type with a
 `schemars` schema; `crates/prisena-schemas` exports those schemas to
 `schemas/` and `scripts/generate-types.ts` renders the TypeScript types and
 standalone validators under `src/generated/wire/` (`bun run wire:write`;
@@ -220,8 +223,9 @@ continues. Password/mode changes and reset likewise do not cancel running Jobs.
 Queued work without a Generation can receive credential-unavailable/locked.
 Never implement soft lock by revoking a Connection Revision, and never send the
 master password or vault encryption key to a Worker. Explicit native operations
-may present the owner-Window unlock sheet before submission; Worker polling never
-opens a password prompt. Local and anonymous operations do not need vault unlock.
+may present the owner-Window unlock sheet before submission; the Host's Job
+watch, which answers credential requests, never opens a password prompt. Local
+and anonymous operations do not need vault unlock.
 
 Connection revocation immediately fences host dispatch and late reading-job
 results. The Worker acknowledges only after installing the exact revision's
@@ -313,6 +317,81 @@ with terminal/urgent control independent from progress. Do not accumulate an
 event history. Input and result transfer use exact declared totals, bounded
 chunks and aggregate buffering; compression cannot evade decoded-size limits.
 
+### Delivery to the WebView
+
+The WebView never reads a Job's state; the Host pushes it
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md),
+decision 7). `dispatch_format_operation`, `dispatch_format_query` and
+`dispatch_format_generation` each take a `tauri::ipc::Channel<FormatJobEvent>`
+(`onEvent`) beside their request, whose private payload is a nested JSON
+object the Host encodes for the Worker. The reply is the dispatch disposition
+(`accepted`, `duplicate`, `fenced`, `unspecified` or `uncertain`) with the
+submission sequence and, when known, the Host Job id. On the Channel the Host
+pushes, in order:
+
+| Event | Fields | When |
+| --- | --- | --- |
+| `submitted` | `jobId`, `submissionSequence` | Once the Host knows the Job: before the dispatch replies, or after it resolved an `uncertain` dispatch |
+| `progress` | `jobId`, `state` (`queued`, `awaitingCredentials`, `running` or `canceling`), optional `phase`, `completed`, `total` and the generation counters `currentTable`, `currentFormat`, `acknowledgedRows`, `completedOutputs`, `totalOutputs` | Whenever a nonterminal reading differs from the last one pushed |
+| `completed` | `jobId` | The Job succeeded; its result is ready to fetch |
+| `failed` | optional `jobId`, `code`, optional `subject` | The Worker's failure code and subject (`unspecified` if it stated none), or the Host's own fixed code and subject when it can no longer follow the Job (a lost epoch, a closed Window, a fenced source, a Job it no longer tracks) |
+| `canceled` | optional `jobId` | The Job, or a submission fenced before its Job existed, was canceled |
+
+Exactly one terminal event ends the stream; the Host then drops the Channel.
+A dispatch the Host refuses without a Job (`fenced` or `unspecified`)
+registers no watch and pushes nothing. Progress counters are exact decimals;
+phase, code and subject text keep the Worker's bounds above.
+
+The Host owns the watching (`src-tauri/src/job_events.rs`). It keeps one watch
+task per Worker connection epoch: when a Job joins, the task reads at once,
+and then every 150 ms it reads every watched Job of that connection with one
+batched `PollJobs` call per owning Window (`Workbench::poll_jobs`, at most 256
+Job ids per call), with the same validation, source fencing and
+generation-loss rules as any Host reading, and fans the readings out to the
+Jobs' Channels. The Worker's `WatchLane` stream carries only lane liveness, so
+this private poll stays between Host and Worker; a lost connection fails every
+Job it carried with `workerEpochFailed` (a generation with `workerLost`, while
+the Host records its publication as `unknown`). A reading that carries a
+credential request is answered by the watch: it resolves a fresh credential
+through the retained binding and supplies it, or supplies its unavailability.
+
+An `uncertain` dispatch (the submit RPC timed out) is resolved by the watch,
+not by the WebView: it looks the submission up by its sequence
+(`LookupSubmission`), pushes `submitted` when the Worker knows the Job, and
+otherwise ends the stream without a Job — `failed` with the Worker's `unseen`
+or `retired` code, or `canceled` for a submission fenced before its Job
+existed. It never resubmits. Cancellation stays a command:
+`cancel_format_job` for a named Job and `cancel_format_submission` for a
+submission whose Job the Host has not named yet; the Job's own terminal event
+reports the outcome.
+
+A completed Job's result is fetched with one command,
+`fetch_format_job_result` `{jobId, payloadKind}` (`json` or `binary`), which
+returns one raw `tauri::ipc::Response` that the WebView receives as an
+`ArrayBuffer`:
+
+```text
+[u32 big-endian envelope length][UTF-8 JSON envelope][private payload bytes]
+```
+
+The envelope is `FormatJobResultEnvelope`: the verified worker-local
+`workerJobId`, `payloadKind`, the exact `payloadBytes`, `publishesSession`
+and the optional `queryRun` and `generationResult` envelopes. The envelope is
+at most 1 MiB and the payload at most the 64 MiB private-payload bound. A
+`json` payload is the Worker's UTF-8 JSON, which the Host checks is JSON
+(discarding the result otherwise) and the frontend parses once; a `binary`
+payload is the Worker's [tabular frame](#tabular-result-frames), passed
+through untouched. Nothing is base64-encoded or wrapped as JSON text. Fetch
+stays repeatable while the result is retained; an absent result is the error
+`formatPluginResultUnavailable`. Acknowledgement
+(`acknowledge_format_job_result`), discard (`discard_format_job_result`) and
+the Host's delivered-result retention below are unchanged.
+`project_retained_format_evidence` answers with the same framing: a
+`RetainedProjectionEnvelope` (`payloadKind` `json`, `payloadBytes`) and the
+plugin's private JSON. Both envelopes and `FormatJobEvent` are schema roots,
+so the frontend proves them with generated validators and then checks the kind
+it asked for, the payload length and the event order.
+
 ## Scheduling, settings and results
 
 The complete configurable defaults, timing classes and cross-field behavior
@@ -399,19 +478,14 @@ header is described [below](#inspection-document-payloads). Top-level `Utf8`,
 than the frozen `resultCellCharacters` bound (default 4,096; always 4,096 for a
 `rows` window) are cut in the Worker and counted; nested values are not cut.
 
-The host does not parse frames. `fetch_format_job_result` with
-`binaryPayload: true` returns the result envelope with the exact byte length
-(`privatePayloadBytes`) instead of `privatePayloadJson`;
-`fetch_format_job_result_payload` then returns the retained bytes as a raw
-`tauri::ipc::Response`, which the WebView receives as an `ArrayBuffer`.
-`src/api/tabularPayload.ts` validates the length, fatal UTF-8, the header
-against its generated validator, the IPC continuation marker, columns against
-the Arrow schema and coverage against the retained rows, and for a Query the
-Job, statement and source Revision it dispatched, before building one
-immutable `{header, table}`. Open, metadata reads and retained projections remain JSON;
-moving them, Tauri Channels and the removal of the two-call fetch and 150 ms
-polling are deferred to phase P7 of the
-[simplification plan](SIMPLIFICATION_PLAN.md).
+The host does not parse frames: a tabular frame is the `binary` payload of
+the [framed result](#delivery-to-the-webview) and reaches the WebView as a view
+of the same `ArrayBuffer`. `src/api/tabularPayload.ts` validates the length,
+fatal UTF-8, the header against its generated validator, the IPC continuation
+marker, columns against the Arrow schema and coverage against the retained
+rows, and for a Query the Job, statement and source Revision it dispatched,
+before building one immutable `{header, table}`. Open results, pages, listings
+and custom-block accounts are the `json` payloads of the same framing.
 
 ### Inspection Document payloads
 
@@ -465,8 +539,12 @@ duration and retained private-result byte count in the exact gRPC
 explicit local trace mode, but they are not Job status, source authority,
 publication evidence or a frontend result field. The descriptor identity and
 the one Worker binary change together with the Host; the build identity in
-Hello refuses an older Worker and no compatibility fallback accepts it. See [plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
-for stage meanings and the [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+Hello refuses an older Worker and no compatibility fallback accepts it. See
+[plugin performance diagnostics V1](research/plugin-performance-diagnostics-v1.md)
+for stage meanings (since phase P7 its per-poll `jobRead` and `nativePoll`
+stages are `jobEvents`, one record of a Job's event count and WebView handling
+time, and `nativeWatch`, one record of a Job's Host watch) and the
+[SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 for receipt-bound native measurements and their limits.
 The Host's inherited control and bulk Unix streams additionally count actual
 HTTP2 transport bytes by direction. Their cumulative totals belong to one
@@ -624,7 +702,13 @@ integration tests that started real Workers were removed on 2026-09-26. Query
 and Preview frames are checked end to end without UI by the Worker crate's
 `host_query_tests.rs`, which drives the real Parquet and CSV adapters through
 the Host API over an in-process gRPC runtime; it spawns no Worker process.
-Build or Browser Mock evidence alone does not establish native acceptance.
+Job delivery is checked the same way: `src-tauri/src/job_events.rs` drives
+the Host's watch over the lifecycle test Worker (`src-tauri/src/test_worker.rs`)
+and records the events a `tauri::ipc::Channel` receives without a WebView for
+a completed, failed, canceled, uncertain, unseen, fenced and Window-closed Job,
+and `src-tauri/src/host.rs` checks the framed result and projection through
+the real command handlers. Build or Browser Mock evidence alone does not
+establish native acceptance.
 
 - [P09 local native acceptance](research/parquet-plugin-p09-native-acceptance-20260926.md)
   records the default and A+B package matrix, independent process failure/retry,

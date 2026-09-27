@@ -177,6 +177,50 @@ for this exact Session/Revision, and a failed Worker does not turn source
 corruption into a liveness reason. Queue capacity, credentials and policy are
 native outcomes, not catalog states.
 
+## Worker Jobs and results
+
+`src/api/formatOperation.ts` is the one Job client; nothing in it names a
+format ([native delivery](FORMAT_PLUGIN_NATIVE_INTERFACE.md#delivery-to-the-webview)).
+`runFormatJob(dispatch, ports)` makes one Channel per dispatch
+(`tauriJobChannel`, a Tauri `Channel`; a test supplies a plain object with
+`onmessage` through `ports.channel`), hands it to the dispatch
+(`dispatchFormatOperation`, `dispatchFormatQuery` or
+`dispatchFormatGeneration`, whose private request is a nested JSON object
+within the 64 MiB bound) and follows the events the Host pushes:
+
+- every event passes the generated `FormatJobEvent` validator, then the order
+  rules a schema cannot state: `submitted` exactly once and before any event
+  naming its Job, every later event naming that Job (or no Job, for a
+  submission the Host resolved without one), and `completed` never above
+  `total`;
+- `submitted` reaches `ports.onJob(jobId, submissionSequence)`, and every
+  `progress` and terminal event reaches `ports.onReading` as one
+  `FormatJobReading` (state, phase, counters, failure code), which the
+  Opening, Query and Generation observers read;
+- `completed` resolves `{jobId, reading}`; `failed` and `canceled` reject with
+  a `FormatJobFailure` carrying the Host's code and subject; an invalid event
+  rejects without guessing an outcome.
+
+Events may arrive before the dispatch reply. A reply that names no Job and is
+not `uncertain` rejects at once; an `uncertain` one waits for the Host to name
+the Job or end the stream, so the client never looks a submission up.
+Cancellation calls `cancelFormatJob` once the Job is named and
+`cancelFormatSubmission` for an uncertain dispatch before then; the outcome is
+the Job's own terminal event. There is no timer, wait port or polling loop.
+
+`claimFormatJobResult` (JSON) and `claimFormatJobBinaryResult` (tabular
+frames) fetch one framed raw response (`fetch_format_job_result` with its
+`payloadKind`), split it with `splitFramedResponse`, prove the envelope with
+its generated validator, check the kind and the exact payload length, parse a
+JSON payload once from its UTF-8 bytes (a binary payload stays a view of the
+same `ArrayBuffer` for `tabularPayload.ts`), run the caller's decoder and then
+acknowledge, or discard what the decoder refused.
+`projectRetainedFormatEvidence` reads a retained projection through the same
+framing. Opt-in plugin performance records count a Job's reads as one
+`jobEvents` record (the number of events and the WebView time spent handling
+them) beside `firstJobReading` and `terminalObserved`; the native side records
+one `nativeWatch` record per watched Job.
+
 ## Opening sources
 
 The Welcome page, Command Center and the native File menu's Open File offer
@@ -356,6 +400,11 @@ or native Window propagation.
   `lastReported` state, immutable Run navigation and same-slot Reopen.
 - Generation request/Job/loss/result-binding states separately from directory
   availability.
+- The Job client: terminal resolution, progress fan-out, event order,
+  uncertain dispatch, cancellation and framed-response splitting and
+  validation (`tests/format-operation-api.test.ts`), and the native data
+  layer over the Channel-emulating host fake
+  (`tests/native-inspector-api.test.ts`, `tests/nativeHostFake.ts`).
 - Inspection Document decoding and bounds, renderer states, navigation,
   Tool placement, Session I/O and Browser Mock replay against the recorded
   fixtures (`tests/inspection-document.test.tsx`,

@@ -5,11 +5,6 @@ import type { FormatOperationTransport } from "../src/api/formatOperation";
 import { acceptedLocalSource, completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
 test("accepted Query cancel separates control acknowledgement from terminal drain", async () => {
-  let releaseWait!: () => void;
-  let enteredWait!: () => void;
-  const waitGate = new Promise<void>(resolve => { releaseWait = resolve; });
-  const waitEntered = new Promise<void>(resolve => { enteredWait = resolve; });
-  let hold = false;
   const uploads: Array<{ records: Array<Record<string, unknown>> }> = [];
   const host = createFakeHost({
     command(command) {
@@ -21,7 +16,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     job({ command }) {
       return command === "dispatch_format_operation"
         ? { privatePayload: parquetOpenResult() }
-        : { progress: [{ state: "running", phase: "execute" }] };
+        : { progress: [{ state: "running", phase: "execute" }], hold: true };
     },
   });
   const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>) => {
@@ -34,7 +29,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
   const native = createNativeInspectorApi({
     capabilities: completeNativeCapabilities,
     transport,
-    wait: async () => { if (hold) { enteredWait(); await waitGate; } },
+    channel: host.channel,
   });
   pluginPerformanceLog.setEnabled(true);
   try {
@@ -42,13 +37,12 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     if (!picked.file) throw new Error("Expected Parquet Session");
     const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     uploads.length = 0;
-    hold = true;
+    const held = host.held();
     const running = native.runQuery(picked.file.sessionId,
       "SELECT private_secret FROM data",
       { attemptId: "cancel-attempt-1", onProgress() {} });
-    await waitEntered;
+    await held;
     expect(await native.cancelQuery(picked.file.sessionId, "cancel-attempt-1")).toBe("accepted");
-    releaseWait();
     await expect(running).rejects.toThrow("canceled");
     const records = uploads.flatMap(batch => batch.records)
       .filter(record => record.operation === "query");

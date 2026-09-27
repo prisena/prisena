@@ -10,6 +10,7 @@ mod editor_window_presentation;
 mod editor_windows;
 mod format_plugin_runtime;
 mod host;
+mod job_events;
 #[cfg(target_os = "macos")]
 mod macos_credential_sheet;
 #[cfg(target_os = "macos")]
@@ -21,6 +22,8 @@ mod native_tab_drag_reveal;
 mod native_window_management;
 mod plugin_performance;
 mod remote_roots;
+#[cfg(test)]
+mod test_worker;
 mod workspace_webview;
 
 pub(crate) use host::SelectedHostState;
