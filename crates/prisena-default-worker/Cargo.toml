@@ -1,7 +1,7 @@
 [package]
 name = "prisena-default-worker"
 version = "0.1.0"
-description = "Prisena's single feature-gated first-party Format Worker package"
+description = "Prisena's one first-party Format Worker binary; each selected plugin is a Cargo feature"
 authors = ["Prisena contributors"]
 edition = "2024"
 rust-version = "1.94"
@@ -9,139 +9,36 @@ publish = false
 
 [features]
 # Workspace development exercises only the explicitly non-shipping adapter.
-# Production chooses inspection formats, Query, and Rust writers independently.
+# `scripts/build-worker.ts` maps a build configuration to one `plugin-<id>`
+# feature per selected plugin plus `query` and `generate`; every selected
+# plugin is compiled into this one binary (ADR-0155). A plugin feature names
+# only what its adapter needs; `scripts/format-plugins.ts` requires one per
+# `plugins/formats/<id>/plugin.json`.
 default = ["lifecycle-test-adapter"]
 lifecycle-test-adapter = ["dep:prisena-generator"]
 query = []
+# Deterministic Query hold/fail controls for cancellation and failure
+# acceptance (`/* prisena-test:hold */`, `/* prisena-test:fail */`). Only a
+# build configuration with `testControls: true` enables it; the shipping
+# default never compiles the controls.
+query-test-controls = []
+generate = ["dep:prisena-generator"]
+plugin-csv = ["dep:prisena-csv", "dep:chrono", "dep:url"]
+plugin-parquet = ["format-parquet", "prisena-generator?/parquet-writer"]
+plugin-parquet-auditor = ["format-parquet", "prisena-generator?/parquet-writer"]
+plugin-parquet-basic = ["format-parquet"]
+plugin-parquet-verifier = ["format-parquet", "prisena-generator?/parquet-writer"]
+# Shared support of the Parquet plugins, compiled once for all of them.
 format-parquet = [
     "dep:async-trait",
     "dep:bytes",
     "dep:chrono",
     "dep:http",
     "dep:object_store",
-    "dep:prisena-model",
     "dep:prisena-parquet",
     "dep:reqwest",
     "dep:url",
 ]
-format-orc = [
-    "dep:async-stream",
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:futures-util",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:prisena-orc",
-    "dep:reqwest",
-    "dep:url",
-]
-format-avro = [
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-avro",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:reqwest",
-    "dep:tokio-stream",
-    "dep:url",
-]
-format-csv = [
-    "dep:bytes",
-    "dep:chrono",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-csv",
-    "dep:prisena-model",
-    "dep:reqwest",
-    "dep:tokio-stream",
-    "dep:url",
-]
-format-paimon = [
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:futures-util",
-    "dep:http",
-    "dep:object_store",
-    "dep:opendal",
-    "dep:paimon-datafusion",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:prisena-paimon",
-    "dep:prisena-parquet",
-    "dep:prisena-orc",
-    "dep:prisena-avro",
-    "dep:reqwest",
-    "dep:url",
-]
-format-iceberg = [
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:futures-util",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:prisena-iceberg",
-    "dep:prisena-parquet",
-    "dep:prisena-orc",
-    "dep:prisena-avro",
-    "dep:reqwest",
-    "dep:url",
-]
-format-delta = [
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:futures-util",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:prisena-delta",
-    "dep:prisena-parquet",
-    "dep:reqwest",
-    "dep:url",
-]
-format-hudi = [
-    "dep:async-stream",
-    "dep:async-trait",
-    "dep:bytes",
-    "dep:chrono",
-    "dep:futures-util",
-    "dep:http",
-    "dep:object_store",
-    "dep:prisena-capture",
-    "dep:prisena-model",
-    "dep:prisena-hudi",
-    "dep:prisena-parquet",
-    "dep:reqwest",
-    "dep:rustix",
-    "dep:url",
-]
-all-formats = [
-    "format-parquet",
-    "format-orc",
-    "format-avro",
-    "format-csv",
-    "format-paimon",
-    "format-iceberg",
-    "format-delta",
-    "format-hudi",
-]
-generate-parquet = ["dep:prisena-generator", "prisena-generator/parquet-writer"]
-generate-avro = ["dep:prisena-generator", "prisena-generator/avro-writer"]
-generate-csv = ["dep:prisena-generator", "prisena-generator/csv-writer"]
-generate-paimon = ["dep:prisena-generator", "prisena-generator/paimon-writer"]
-generate-iceberg = ["dep:prisena-generator", "prisena-generator/iceberg-writer"]
-generate-delta = ["dep:prisena-generator", "prisena-generator/delta-writer"]
 
 [[bin]]
 name = "prisena-default-worker"
@@ -150,36 +47,32 @@ test = false
 bench = false
 
 [dependencies]
-async-stream = { version = "0.3", optional = true }
 async-trait = { version = "0.1", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 datafusion.workspace = true
-futures-util = { workspace = true, optional = true }
 http = { version = "1", optional = true }
 libc = "0.2"
 object_store = { workspace = true, optional = true }
-opendal = { workspace = true, optional = true }
-paimon-datafusion = { workspace = true, optional = true }
 prisena-format-plugin-contract = { path = "../prisena-format-plugin-contract" }
 prisena-format-worker-runtime = { path = "../prisena-format-worker-runtime" }
 prisena-query = { path = "../prisena-query" }
-prisena-capture = { path = "../prisena-capture", optional = true }
 prisena-generator = { path = "../prisena-generator", optional = true, default-features = false }
-prisena-model = { path = "../prisena-model", optional = true }
+# Shared model types, including the Inspection Document every document plugin
+# publishes (ADR-0155 P5); the Arrow family classification frames `rows` windows.
+prisena-model = { path = "../prisena-model", features = ["arrow"] }
+prisena-csv = { path = "../prisena-csv", optional = true }
 prisena-parquet = { path = "../prisena-parquet", optional = true }
 reqwest = { version = "=0.12.28", default-features = false, features = ["http2", "rustls-tls-native-roots", "stream"], optional = true }
-rustix = { version = "1.1.4", features = ["fs"], optional = true }
-prisena-orc = { path = "../prisena-orc", optional = true }
-prisena-avro = { path = "../prisena-avro", optional = true }
-prisena-csv = { path = "../prisena-csv", optional = true }
-prisena-paimon = { path = "../prisena-paimon", optional = true }
-prisena-iceberg = { path = "../prisena-iceberg", optional = true }
-prisena-delta = { path = "../prisena-delta", optional = true }
-prisena-hudi = { path = "../prisena-hudi", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
 tokio.workspace = true
-tokio-stream = { version = "0.1", optional = true }
 url = { version = "2.5.8", optional = true }
+
+[dev-dependencies]
+# The end-to-end Query test drives a real plugin adapter through the Host
+# API (Workbench, Worker connection and the in-process gRPC runtime). These
+# edges exist only for tests; the Worker's normal graph stays host-free.
+prisena-core = { path = "../prisena-core" }
+prisena-format-plugin-host = { path = "../prisena-format-plugin-host" }

@@ -25,9 +25,8 @@ import {
 } from "./inspectionNavigationModel";
 import { workbenchTabTitle } from "./workbenchTabPresentation";
 import { projectActiveRunContext } from "./activeRunContext";
-import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
-import { pluginRunEvidenceRows } from "../../formats/frontend/pluginRunPresentation";
 import { useFormatCapabilities } from "../../formats/frontend";
+import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
 
 /**
  * Read-only Tool projection of facts already owned by the active Tab's
@@ -80,8 +79,8 @@ export function ActiveEvidenceView() {
   const runTab = session.tab.kind === "run";
   const run = runTab ? runContext?.run ?? null : session.latestRun;
 
-  const icon = targetKindIcon[session.tab.targetKind];
-  const tone = targetKindTone(session.tab.targetKind);
+  const icon = targetKindIcon(session.tab.targetKind);
+  const tone = TARGET_IDENTITY_TONE;
   // The one reading here the Tab binding does not carry: where the bytes came
   // from is a property of the Open Attempt the Session retained. Absent on
   // older fixtures, which is the same thing as local.
@@ -91,7 +90,7 @@ export function ActiveEvidenceView() {
   const sourceRows: EvidenceRow[] = [
     {
       term: t("evidence.target"),
-      value: { kind: "text", value: t(evidenceTargetLabelKey(session.tab.targetKind)) },
+      value: { kind: "text", value: evidenceTargetLabel(session.tab.targetKind, t) },
     },
     {
       term: t("evidence.revision"),
@@ -127,12 +126,10 @@ export function ActiveEvidenceView() {
           term: t("run.summaryTitle"),
           value: { kind: "code", value: run.runId },
         },
-        ...(isPluginRunSnapshot(run) ? pluginRunEvidenceRows(run, t) : [
-          { term: t("evidence.outputRows"),
-            value: { kind: "count" as const, value: run.totalRows } },
-          { term: t("evidence.outputBatches"),
-            value: { kind: "count" as const, value: run.totalBatches } },
-        ]),
+        { term: t("evidence.outputRows"),
+          value: { kind: "count" as const, value: run.totalRows } },
+        { term: t("evidence.outputBatches"),
+          value: { kind: "count" as const, value: run.totalBatches } },
         {
           term: t("run.duration"),
           value: { kind: "text", value: formats.duration(run.durationMs) },
@@ -274,41 +271,20 @@ function EvidenceGroup({
   );
 }
 
-export function evidenceTargetLabelKey(targetKind: TargetKind): MessageKey {
-  switch (targetKind) {
-    case "parquetFile": return "evidence.targetParquet";
-    case "orcFile": return "evidence.targetOrc";
-    case "avroFile": return "evidence.targetAvro";
-    case "csvFile": return "evidence.targetCsv";
-    case "paimonTable": return "evidence.targetPaimon";
-    case "icebergTable": return "evidence.targetIceberg";
-    case "deltaTable": return "evidence.targetDelta";
-    case "hudiTable": return "evidence.targetHudi";
-  }
+/** What a target is called: its plugin manifest's `open.label`, else its bare kind. */
+export function evidenceTargetLabel(targetKind: TargetKind, t: (key: MessageKey) => string): string {
+  const label = targetKindLabelKey(targetKind);
+  return label === null ? targetKind : t(label);
 }
 
 /**
  * The tone a target's own identity carries — the same split the source heading
- * already draws, where a table's emblem is metadata rather than file.
+ * already draws. A Session's identity is its source, whatever its format.
  *
  * Exported for the Revision page, which names the same subject on the same
- * split (ADR-0109). A second copy would be a second place for the eighth
- * format to be forgotten.
+ * split (ADR-0109).
  */
-export function targetKindTone(targetKind: TargetKind): OverviewDetailTone {
-  switch (targetKind) {
-    case "parquetFile":
-    case "orcFile":
-    case "avroFile":
-    case "csvFile":
-      return "file";
-    case "paimonTable":
-    case "icebergTable":
-    case "deltaTable":
-    case "hudiTable":
-      return "snapshot";
-  }
-}
+export const TARGET_IDENTITY_TONE: OverviewDetailTone = "file";
 
 /**
  * One sentence for the Session's state, said the same way in the ledger row

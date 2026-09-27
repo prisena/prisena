@@ -1,5 +1,8 @@
 # ADR-0144: Build one default Format Worker with the application
 
+> [!WARNING]
+> **Superseded by [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the Application Build Plan, receipts, source manifest, atomic staging and per-plugin package admission are replaced by a single build identity exchanged in the Worker Hello, one Worker binary and the Tauri CLI build. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 > **Default product follow-up:** [ADR-0149](0149-focus-the-default-product-on-parquet.md)
 > selects only Parquet inspection, Query and generation. Other formats are
 > under development. The all-format composition below records the original

@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { mockOverview, mockPaimonOverview, mockQueryResult } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
-import type { InspectorActions, PaimonAccountPageRequest, PluginRunSnapshot } from "../src/types";
-import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import type { InspectorActions, QueryRun } from "../src/types";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
 } from "../src/workbench/workspaceReducer";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
+import { mockQueryRun } from "./tabularFixtures";
 
 const inspectorActions: InspectorActions = {
   targetKind: "parquetFile",
@@ -32,9 +33,9 @@ const inspectorActions: InspectorActions = {
 };
 
 describe("Workspace Pane binding projector", () => {
-  test("keeps a private Run and Latest Run opaque in the Workbench projection", () => {
-    const providerId = BUNDLED_PARQUET_PLUGINS[0]!.declaration.providerId;
-    const run: PluginRunSnapshot = mockParquetPluginRun("run-private");
+  test("projects a plugin's Run as the one shared Run in every binding slot", () => {
+    const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
+    const run: QueryRun = mockParquetPluginRun("run-private");
     const state = [
       { type: "session/opened" as const, placement: "current" as const,
         session: { overview: { ...mockOverview, sessionId: "session-private",
@@ -49,7 +50,8 @@ describe("Workspace Pane binding projector", () => {
       ?.activeSession;
     expect(active?.runSnapshot).toBe(run);
     expect(active?.latestRun).toBe(run);
-    expect(active?.data.query).toBeNull();
+    expect(active?.data.query).toBe(run);
+    expect(active?.runPages).toEqual(["summary", "plans", "arrow"]);
   });
 
   test("preserves unaffected Pane projections across reducer changes", () => {
@@ -158,13 +160,13 @@ describe("Workspace Pane binding projector", () => {
         ...state.sessions,
         "session-a": {
           ...state.sessions["session-a"],
-          latestRun: mockQueryResult,
+          latestRun: mockQueryRun,
         },
       },
     };
     const afterLatestRun = project(state);
     expect(afterLatestRun[0]).not.toBe(afterDraft[0]);
-    expect(afterLatestRun[0].activeSession?.latestRun).toBe(mockQueryResult);
+    expect(afterLatestRun[0].activeSession?.latestRun).toBe(mockQueryRun);
 
     state = {
       ...state,
@@ -180,63 +182,6 @@ describe("Workspace Pane binding projector", () => {
       },
     };
     expect(project(state)[0]).not.toBe(afterLatestRun[0]);
-  });
-
-  test("invalidates a Paimon projection when an equal-message failure belongs to another page", () => {
-    let state = createInspectorWorkspaceState();
-    state = inspectorWorkspaceReducer(state, {
-      type: "session/opened",
-      placement: "current",
-      session: {
-        overview: { ...mockPaimonOverview, sessionId: "session-paimon" },
-        openedAt: "2026-09-12T00:00:00Z",
-      },
-    });
-    const firstRequest: PaimonAccountPageRequest = {
-      kind: "partitions",
-      parent: null,
-      offset: 0,
-      limit: 100,
-    };
-    const secondRequest: PaimonAccountPageRequest = {
-      kind: "dataFileIdentities",
-      parent: null,
-      offset: 0,
-      limit: 100,
-    };
-    const fail = (requestId: string, request: PaimonAccountPageRequest) => {
-      state = inspectorWorkspaceReducer(state, {
-        type: "paimon-current/page-started",
-        sessionId: "session-paimon",
-        targetRevision: mockPaimonOverview.sourceRevision,
-        owner: "route",
-        requestId,
-        request,
-      });
-      state = inspectorWorkspaceReducer(state, {
-        type: "paimon-current/page-failed",
-        sessionId: "session-paimon",
-        targetRevision: mockPaimonOverview.sourceRevision,
-        owner: "route",
-        requestId,
-        request,
-        error: "same transport failure",
-      });
-    };
-    const project = createWorkspacePaneBindingsProjector(() => inspectorActions);
-
-    fail("paimon-page-a", firstRequest);
-    const afterFirstFailure = project(state);
-    fail("paimon-page-b", secondRequest);
-    const afterSecondFailure = project(state);
-
-    expect(afterSecondFailure[0]).not.toBe(afterFirstFailure[0]);
-    const data = afterSecondFailure[0].activeSession?.data;
-    if (data?.targetKind !== "paimonTable") throw new Error("Paimon binding");
-    expect(data.sessionProjection.currentRevisionPageError).toEqual({
-      request: secondRequest,
-      message: "same transport failure",
-    });
   });
 });
 

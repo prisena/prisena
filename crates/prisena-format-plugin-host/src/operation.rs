@@ -23,8 +23,8 @@ use std::{
 
 use hyper_util::rt::TokioIo;
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GenerationResultEnvelopeV1,
-    InspectionTargetKindV1, MAX_GENERATION_RESULT_ENVELOPE_BYTES, MAX_QUERY_RUN_ENVELOPE_BYTES,
+    GENERATION_RESULT_ENVELOPE_SCHEMA_V1, GenerationResultEnvelopeV1, InspectionTargetKindV1,
+    MAX_GENERATION_RESULT_ENVELOPE_BYTES, MAX_QUERY_RUN_ENVELOPE_BYTES,
     MAX_QUERY_SETTINGS_SNAPSHOT_BYTES, OperationCatalogV1, OperationClassV1,
     OperationContractIdentity, OperationDeclarationV1, OperationProtocolPolicyV1,
     QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryRunEnvelopeV1, QuerySettingsSnapshotV1, WorkerCallPolicyV1,
@@ -33,20 +33,20 @@ use prisena_format_plugin_contract::{
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_ENCODED_MESSAGE_BYTES, CONTROL_ENCODED_MESSAGE_BYTES,
         HANDSHAKE_TIMEOUT_MILLIS, HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_OBJECT_BYTES,
-        TransferValidator, submission_envelope_sha256, valid_sha256_hex, valid_wire_id,
+        TransferValidator, submission_envelope_sha256, valid_wire_id,
     },
     grpc_wire::{
-        AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest,
-        ArtifactIdentity as WireArtifactIdentity, CallContext, CallPolicySnapshot,
-        CancelJobRequest, ContractIdentity, ControlAck, DelegatedOutputAuthority,
-        FetchResultRequest, GenerationOutputDisposition, JobPolicySnapshot, JobReference, JobState,
-        Lane, LaneBinding, LaneHelloRequest, LookupSubmissionRequest, OwnerKind, OwnerReference,
-        PollJobsReply, PollJobsRequest, ProjectRetainedRequest, ReleaseOwnerRequest,
-        ReleaseSessionRequest, ResultDisposition, ResultReference, RetireSubmissionsRequest,
-        RevokeConnectionRevisionRequest, SessionReference, ShutdownRequest, SourceAuthority,
-        SubmissionDisposition, SubmissionReference, SubmissionSnapshot, SubmitJobReply,
-        SubmitJobRequest, SupplyCredentialsRequest, TransferChunk, TransferReference,
-        WatchLaneRequest, bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
+        AckDisposition, ApplyAdmissionPolicyReply, ApplyAdmissionPolicyRequest, CallContext,
+        CallPolicySnapshot, CancelJobRequest, ContractIdentity, ControlAck,
+        DelegatedOutputAuthority, FetchResultRequest, GenerationOutputDisposition,
+        JobPolicySnapshot, JobReference, JobState, Lane, LaneBinding, LaneHelloRequest,
+        LookupSubmissionRequest, OwnerKind, OwnerReference, PollJobsReply, PollJobsRequest,
+        ProjectRetainedRequest, ReleaseOwnerRequest, ReleaseSessionRequest, ResultDisposition,
+        ResultReference, RetireSubmissionsRequest, RevokeConnectionRevisionRequest,
+        SessionReference, ShutdownRequest, SourceAuthority, SubmissionDisposition,
+        SubmissionReference, SubmissionSnapshot, SubmitJobReply, SubmitJobRequest,
+        SupplyCredentialsRequest, TransferChunk, TransferReference, WatchLaneRequest,
+        bulk_lane_client::BulkLaneClient, control_lane_client::ControlLaneClient,
     },
     managed_operation_protocol_policy_v1, operation_catalog_sha256, validate_operation_catalog_v1,
     validate_query_settings_v1, validate_worker_job_policy_v1, validate_worker_job_settings_v1,
@@ -74,7 +74,6 @@ static NEXT_HOST_SUBMISSION: AtomicU64 = AtomicU64::new(1);
 pub struct WorkerConnectionConfig {
     pub operation_contract: OperationContractIdentity,
     pub operation_catalog: OperationCatalogV1,
-    pub artifact: ArtifactIdentity,
     pub launch_nonce: String,
     pub process_epoch: String,
     pub connection_epoch: u64,
@@ -350,8 +349,8 @@ impl WorkerConnection {
 
     pub fn inspection_target_kinds(
         &self,
-    ) -> impl ExactSizeIterator<Item = InspectionTargetKindV1> + '_ {
-        self.inner.inspection_target_kinds.iter().copied()
+    ) -> impl ExactSizeIterator<Item = &InspectionTargetKindV1> + '_ {
+        self.inner.inspection_target_kinds.iter()
     }
 
     pub fn process_epoch(&self) -> Option<&str> {
@@ -758,7 +757,6 @@ impl WorkerConnection {
             }),
             operation_key: Some(declaration.operation_key.clone()),
             function_id: Some(declaration.function_id.clone()),
-            private_request_schema_sha256: Some(declaration.request_schema_sha256.0.clone()),
             inline_private_json: if staged_input.is_some() {
                 Vec::new()
             } else {
@@ -1443,7 +1441,6 @@ impl WorkerConnection {
                     session_id: Some(session_id),
                 }),
                 operation_key: Some(operation_key.into()),
-                private_request_schema_sha256: Some(declaration.request_schema_sha256.0.clone()),
                 inline_private_json: if staged_input.is_some() {
                     Vec::new()
                 } else {
@@ -1468,12 +1465,6 @@ impl WorkerConnection {
             let Some(projected) = projected else {
                 break;
             };
-            if projected.private_result_schema_sha256.as_deref()
-                != Some(declaration.response_schema_sha256.0.as_str())
-            {
-                self.fail_protocol();
-                return Err(WorkerConnectionError::ProtocolFailure);
-            }
             let Some(chunk) = projected.transfer else {
                 self.fail_protocol();
                 return Err(WorkerConnectionError::ProtocolFailure);
@@ -2039,10 +2030,6 @@ fn binding(
             ),
         }),
         catalog_sha256: Some(catalog_sha256.to_owned()),
-        artifact: Some(WireArtifactIdentity {
-            manifest_sha256: Some(config.artifact.manifest_sha256.0.clone()),
-            content_sha256: Some(config.artifact.content_sha256.0.clone()),
-        }),
         launch_nonce: Some(config.launch_nonce.clone()),
         worker_epoch: Some(config.process_epoch.clone()),
         bootstrap_nonce: Some(bootstrap_nonce.to_owned()),
@@ -2228,10 +2215,6 @@ fn valid_result_reference(result: &ResultReference, job_id: &str, context: &Call
             .result_id
             .as_deref()
             .is_some_and(|value| valid_wire_id(value, 128))
-        && result
-            .private_result_schema_sha256
-            .as_deref()
-            .is_some_and(valid_sha256_hex)
         && result.encoded_bytes <= MAX_TRANSFER_OBJECT_BYTES
         && result.object_sha256.len() == 32
         && result.published_session.as_ref().is_none_or(|session| {
@@ -2282,9 +2265,7 @@ fn streams_are_distinct(left: &StdUnixStream, right: &StdUnixStream) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prisena_format_plugin_contract::{
-        PlatformIdentity, Sha256Digest, lifecycle_test_operation_catalog_v1,
-    };
+    use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
 
     #[tokio::test]
     async fn counted_io_records_completed_reads_and_writes() {
@@ -2333,10 +2314,6 @@ mod tests {
         let config = WorkerConnectionConfig {
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
-            artifact: ArtifactIdentity {
-                manifest_sha256: Sha256Digest("a".repeat(64)),
-                content_sha256: Sha256Digest("b".repeat(64)),
-            },
             launch_nonce: "1".repeat(64),
             process_epoch: "deadline-test".into(),
             connection_epoch: 1,

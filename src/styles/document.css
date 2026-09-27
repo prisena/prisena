@@ -1,0 +1,136 @@
+/*
+ * The Inspection Document renderer (ADR-0155 P5): one presentation for every
+ * plugin that publishes a document. Blocks sit in Account Grid cards, so this
+ * sheet styles only what is inside a card. Every colour is a semantic token,
+ * which follows system, light and dark appearance on its own; tones name the
+ * badge's meaning, never the target's identity.
+ */
+.document-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.document-state > .spinner { margin-right: var(--space-2); }
+.document-state[aria-busy="true"] { flex-direction: row; align-items: center; }
+.document-state.is-failed { color: var(--status-danger-fg); }
+.document-state__evidence {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.document-state p { margin: 0; }
+
+.document-action {
+  padding: 3px 10px;
+  color: var(--button-secondary-foreground);
+  background: var(--button-secondary-background);
+  border: 1px solid var(--button-secondary-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.document-action:hover { background: var(--button-secondary-hover); }
+.document-action:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+
+.document-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+}
+.document-badge {
+  max-width: 240px;
+  overflow: hidden;
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.document-badge.is-info { color: var(--semantic-metadata-fg); background: var(--semantic-metadata-soft); border-color: var(--semantic-metadata-border); }
+.document-badge.is-success { color: var(--status-success-fg); background: var(--status-success-soft); border-color: var(--status-success-border); }
+.document-badge.is-warning { color: var(--status-warning-fg); background: var(--status-warning-soft); border-color: var(--status-warning-border); }
+.document-badge.is-danger { color: var(--status-danger-fg); background: var(--status-danger-soft); border-color: var(--status-danger-border); }
+
+.document-warnings {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--space-3) + 14px);
+  color: var(--status-warning-fg);
+  font-size: var(--font-size-sm);
+}
+.document-warnings li { overflow-wrap: anywhere; }
+
+.document-code {
+  max-height: 420px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  color: var(--text-code);
+  background: var(--surface-code);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: pre;
+}
+.document-code:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+
+.document-tree,
+.document-tree ul {
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  list-style: none;
+}
+.document-tree { padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
+.document-tree__item { padding: 1px 0; }
+.document-tree__label { color: var(--text-primary); }
+.document-tree__value {
+  margin-left: var(--space-2);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.document-cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-cell.is-number,
+.document-cell.is-bytes,
+.document-cell.is-duration { font-variant-numeric: tabular-nums; }
+.document-cell.is-absent { color: var(--text-faint); font-style: italic; }
+
+.document-rows { display: grid; gap: var(--space-2); }
+.document-rows__notes,
+.document-rows__hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  list-style: none;
+}
+.document-rows__hint { padding: 0; }
+.document-rows__hint li {
+  padding: 1px 6px;
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+}
+
+.document-open-loading { display: grid; gap: var(--space-2); }
+.document-open-loading__hint { margin: 0; color: var(--text-muted); font-size: var(--font-size-sm); }

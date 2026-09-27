@@ -2,13 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
 import {
   makeMockColumnChunks,
-  makeMockPaimonEntries,
   makeMockParquetPageDetail,
   makeMockParquetPages,
-  makeMockPaimonResourceVector,
   mockOverview,
-  mockPaimonOverview,
-  mockQueryResult,
   mockRowGroups,
 } from "../src/mockData";
 import type {
@@ -18,7 +14,7 @@ import type {
   InspectionRoute,
   OpenAttemptSnapshot,
   ParquetFileOverview,
-  QueryResult,
+  QueryRun,
   RowGroup,
   WorkspaceEntryPage,
   WorkspaceRoot,
@@ -34,10 +30,9 @@ import {
   addressedPhysicalPage,
   inspectionRouteKey,
   normalizeInspectionRoute,
-  paimonRoute,
-  parquetRoute,
   routeForLatestRevision,
 } from "../src/workbench/inspectionRoute";
+import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 import {
   getLeafPaneIds,
   splitPaneNode,
@@ -64,6 +59,8 @@ import type {
   InspectorWorkspaceState,
   SessionOpenPlacement,
 } from "../src/workbench/workspaceState";
+import { mockQueryRun } from "./tabularFixtures";
+import { tableFromArrays } from "apache-arrow";
 
 const firstChunks = makeMockColumnChunks(0);
 const firstColumnPage: ColumnChunkPage = {
@@ -94,9 +91,6 @@ function openAttemptSnapshot(openRequestId: string): OpenAttemptSnapshot {
       witnessedSubjects: 2,
       providerPaths: 3,
       opaqueHandles: 1,
-      paimonRetained: makeMockPaimonResourceVector(),
-      paimonReserved: makeMockPaimonResourceVector(),
-      paimonPhysicalWorkingBytes: 0,
       inFlightBlockingTasks: 2,
       openSubjects: 1,
       outstandingReservations: 1,
@@ -745,8 +739,8 @@ describe("Inspector Workspace state", () => {
       .toBe("columns-current");
   });
 
-  test("keeps initial prefetch visible but hides later manifest paging from ready routes", () => {
-    let state = reduce(
+  test("keeps the initial Row Group prefetch visible", () => {
+    const state = reduce(
       createInspectorWorkspaceState(),
       opened(seed("session-initial", "2026-08-01T10:00:00Z")),
       {
@@ -760,40 +754,6 @@ describe("Inspector Workspace state", () => {
     );
     expect(projectSessionState(state, "session-initial")?.ui.busy)
       .toBe("row-groups");
-
-    state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-paimon", "2026-08-01T10:01:00Z", {
-        overview: { ...mockPaimonOverview, sessionId: "session-paimon" },
-        route: { root: "file", file: paimonRoute({ page: "manifests" }) },
-        metadata: {
-          ...metadata(),
-          parquetSubjectKey: null,
-          rowGroups: [],
-          rowGroupTotal: 0,
-          columnChunks: {},
-          manifests: { status: "available", offset: 0, limit: 100, total: 0, items: [] },
-        },
-      })),
-      {
-        type: "metadata/manifests-started",
-        sessionId: "session-paimon",
-        requestId: "manifests-next",
-        offset: 100,
-        limit: 100,
-      },
-    );
-    expect(projectSessionState(state, "session-paimon")?.ui.busy)
-      .toBe("manifests");
-
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-paimon",
-      route: { root: "file", file: paimonRoute({ page: "overview" }) },
-    });
-    expect(projectSessionState(state, "session-paimon")?.ui.busy).toBeNull();
-    expect(getSessionState(state, "session-paimon")?.pendingMetadata?.requestId)
-      .toBe("manifests-next");
   });
 
   test("admits one metadata target and ignores reverse-order Row Group completions", () => {
@@ -862,156 +822,6 @@ describe("Inspector Workspace state", () => {
     });
     expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
     expect(getSessionState(state, "session-a")?.metadata.rowGroupOffset).toBe(100);
-  });
-
-  test("keeps matching ordinals from distinct Parquet subjects separate", () => {
-    const tableFilePage = {
-      items: [{ ...mockRowGroups[0], ordinal: 0 }],
-      offset: 0,
-      limit: 100,
-      total: 1,
-    };
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z")),
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-file-a",
-        subjectKey: "file:opaque-a",
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-started",
-        sessionId: "session-a",
-        requestId: "rows-file-b",
-        subjectKey: "file:opaque-b",
-        offset: 0,
-        limit: 100,
-      },
-      {
-        type: "metadata/row-groups-loaded",
-        sessionId: "session-a",
-        requestId: "rows-file-a",
-        subjectKey: "file:opaque-a",
-        page: tableFilePage,
-      },
-    );
-
-    expect(getSessionState(state, "session-a")?.pendingMetadata?.requestId)
-      .toBe("rows-file-b");
-    expect(getSessionState(state, "session-a")?.metadata.rowGroups).toEqual([]);
-
-    state = reduce(state, {
-      type: "metadata/row-groups-loaded",
-      sessionId: "session-a",
-      requestId: "rows-file-b",
-      subjectKey: "file:opaque-b",
-      page: tableFilePage,
-    });
-    expect(getSessionState(state, "session-a")?.pendingMetadata).toBeNull();
-    expect(getSessionState(state, "session-a")?.metadata.rowGroups)
-      .toEqual(tableFilePage.items);
-  });
-
-  test("never projects one Paimon data file's Parquet window under another", () => {
-    const entries = makeMockPaimonEntries("mf-0").filter(
-      (entry) => entry.drillIn.status === "available",
-    );
-    const firstReference = entries[0].drillIn.status === "available"
-      ? entries[0].drillIn.fileReference
-      : "unreachable";
-    const secondReference = entries[1].drillIn.status === "available"
-      ? entries[1].drillIn.fileReference
-      : "unreachable";
-    const routeFor = (
-      entry: number,
-      fileReference: string,
-      within: { page: "row-group"; rowGroup: number } | null = {
-        page: "row-group",
-        rowGroup: 0,
-      },
-    ): InspectionRoute => ({
-      root: "file",
-      file: paimonRoute({
-        page: "data-file",
-        manifest: "mf-0",
-        entry,
-        fileReference,
-        within,
-      }),
-    });
-    let state = reduce(
-      createInspectorWorkspaceState(),
-      opened(seed("session-a", "2026-08-01T10:00:00Z", {
-        overview: { ...mockPaimonOverview, sessionId: "session-a" },
-        route: routeFor(entries[0].ordinal, firstReference),
-        metadata: {
-          ...emptyMetadata(),
-          parquetSubjectKey: `file:${firstReference}`,
-          rowGroups: mockRowGroups.slice(0, 1),
-          rowGroupOffset: 0,
-          rowGroupLimit: 100,
-          rowGroupTotal: 1,
-          columnChunks: { 0: firstColumnPage },
-          pages: {},
-          outlinePages: {},
-          manifests: null,
-          manifestEntries: {},
-        },
-      })),
-    );
-    expect(nestedRowGroups(state)).toHaveLength(1);
-
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: routeFor(entries[0].ordinal, firstReference, null),
-    });
-    expect(nestedRowGroups(state)).toHaveLength(1);
-
-    const previewScope = { kind: "file" as const };
-    const previewScopeKey = inspectionPreviewScopeKey(
-      previewScope,
-      firstReference,
-    );
-    state = reduce(state, {
-      type: "preview/started",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "preview-file-a",
-      scope: previewScope,
-      scopeKey: previewScopeKey,
-      offset: 0,
-      limit: 50,
-    });
-    expect(getSessionTabState(state, "session-a")?.preview?.loading).toBe(true);
-
-    state = reduce(state, {
-      type: "tab/navigate",
-      sourceTabId: "session-a",
-      route: routeFor(entries[1].ordinal, secondReference, null),
-    });
-    const projected = projectSessionState(state, "session-a");
-    expect(projected?.data.targetKind === "paimonTable"
-      ? projected.data.nested?.rowGroups
-      : "not-paimon").toEqual([]);
-    expect(projected?.ui.selectedColumn).toBeNull();
-    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
-
-    state = reduce(state, {
-      type: "preview/failed",
-      sessionId: "session-a",
-      tabId: "session-a",
-      requestId: "preview-file-a",
-      scope: previewScope,
-      scopeKey: previewScopeKey,
-      offset: 0,
-      limit: 50,
-      error: "stale A preview",
-    });
-    expect(getSessionTabState(state, "session-a")?.preview).toBeNull();
   });
 
   test("ignores reverse-order Column Chunk success and failure", () => {
@@ -1256,7 +1066,9 @@ describe("Inspector Workspace state", () => {
       limit: 50,
       total: 500,
       columns: [{ name: "id", type: "Int64", typeFamily: "number" as const }],
-      rows: [[50], [51]],
+      table: tableFromArrays({ id: BigInt64Array.from([50n, 51n]) }),
+      cellCharacterLimit: 4_096,
+      truncatedCells: 0,
       positions: {
         kind: "parquet" as const,
         rowGroupOrdinals: [0, 0],
@@ -2245,7 +2057,9 @@ describe("Inspector Workspace state", () => {
       limit: 50,
       total: 1,
       columns: [{ name: "id", type: "Int64", typeFamily: "number" as const }],
-      rows: [[1]],
+      table: tableFromArrays({ id: BigInt64Array.from([1n]) }),
+      cellCharacterLimit: 4_096,
+      truncatedCells: 0,
       positions: {
         kind: "parquet" as const,
         rowGroupOrdinals: [0],
@@ -2936,18 +2750,18 @@ describe("Inspector Workspace state", () => {
   });
 
   test("a re-listed entry keeps the recognition its path already had", () => {
-    const table = {
-      entryId: "table-1",
-      structuralKind: "directory" as const,
-      recognition: { status: "candidate" as const, targetKind: "paimon" as const },
-      name: "orders",
-      relativeDisplayPath: "warehouse/orders",
+    const file = {
+      entryId: "file-1",
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
+      name: "orders.parquet",
+      relativeDisplayPath: "warehouse/orders.parquet",
     };
     let state = reduce(
       createInspectorWorkspaceState(),
       { type: "workspace-root/added", root: workspaceRoot },
       entryLoadStarted("root-1"),
-      entryLoadSucceeded("root-1", workspacePage(1, [table])),
+      entryLoadSucceeded("root-1", workspacePage(1, [file])),
     );
 
     // The refresh re-lists the same path under a fresh Entry reference, and
@@ -2956,28 +2770,27 @@ describe("Inspector Workspace state", () => {
       state,
       entryLoadStarted("root-2"),
       entryLoadSucceeded("root-2", workspacePage(2, [{
-        ...table,
-        entryId: "table-2",
+        ...file,
+        entryId: "file-2",
         recognition: { status: "checking" },
       }])),
     );
 
-    // Without the carry-over the table row would spend the whole recognition
-    // round trip as a plain directory: no badge, and a click that discloses
-    // instead of opening it.
+    // Without the carry-over the file row would spend the whole recognition
+    // round trip as a checking row: no Parquet badge, and nothing to open.
     const projected = projectWorkspaceRootBinding(state)?.entries.items[0];
-    expect(projected?.entryId).toBe("table-2");
+    expect(projected?.entryId).toBe("file-2");
     expect(projected?.recognition).toEqual({
       status: "candidate",
-      targetKind: "paimon",
+      targetKind: "parquet",
     });
   });
 
   test("a re-listed path whose structural kind changed is recognized afresh", () => {
-    const asDirectory = {
+    const asFile = {
       entryId: "entry-1",
-      structuralKind: "directory" as const,
-      recognition: { status: "candidate" as const, targetKind: "paimon" as const },
+      structuralKind: "file" as const,
+      recognition: { status: "candidate" as const, targetKind: "parquet" as const },
       name: "orders",
       relativeDisplayPath: "warehouse/orders",
     };
@@ -2985,16 +2798,16 @@ describe("Inspector Workspace state", () => {
       createInspectorWorkspaceState(),
       { type: "workspace-root/added", root: workspaceRoot },
       entryLoadStarted("root-1"),
-      entryLoadSucceeded("root-1", workspacePage(1, [asDirectory])),
+      entryLoadSucceeded("root-1", workspacePage(1, [asFile])),
     );
 
     state = reduce(
       state,
       entryLoadStarted("root-2"),
       entryLoadSucceeded("root-2", workspacePage(2, [{
-        ...asDirectory,
+        ...asFile,
         entryId: "entry-2",
-        structuralKind: "file",
+        structuralKind: "directory",
         recognition: { status: "checking" },
       }])),
     );
@@ -3281,50 +3094,6 @@ describe("Inspector Workspace state", () => {
     expect(keptChildren?.items.map((entry) => entry.entryId)).toEqual(["kept-file"]);
   });
 
-  test("a child listing can refine its remote parent into a Paimon target", () => {
-    const directory = {
-      entryId: "remote-table",
-      structuralKind: "directory" as const,
-      recognition: { status: "checking" as const },
-      name: "orders",
-      relativeDisplayPath: "orders",
-    };
-    const state = reduce(
-      createInspectorWorkspaceState(),
-      { type: "workspace-root/added", root: { ...workspaceRoot, kind: "objectStore" } },
-      entryLoadStarted("root"),
-      entryLoadSucceeded("root", workspacePage(1, [directory])),
-      entryLoadStarted("child", directory.entryId),
-      entryLoadSucceeded("child", workspacePage(1, [{
-        entryId: "manifest-child",
-        parentEntryId: directory.entryId,
-        structuralKind: "file",
-        recognition: { status: "notTarget" },
-        name: "manifest-list-1",
-        relativeDisplayPath: "orders/manifest-list-1",
-      }], directory.entryId), directory.entryId),
-      {
-        type: "workspace-entry/recognition-succeeded",
-        batch: {
-          rootId: workspaceRoot.rootId,
-          generation: 1,
-          items: [{
-            ...directory,
-            recognition: { status: "candidate", targetKind: "paimon" },
-          }],
-          remaining: 0,
-        },
-      },
-    );
-
-    expect(
-      projectWorkspaceRootBinding(state)?.entries.items[0]?.recognition,
-    ).toEqual({ status: "candidate", targetKind: "paimon" });
-    expect(
-      projectWorkspaceRootBinding(state)?.entries.items[0]?.children?.items[0]?.entryId,
-    ).toBe("manifest-child");
-  });
-
   test("focusOrOpen prefers the requested Pane then stable Split and Tab order", () => {
     let state = reduce(
       createInspectorWorkspaceState(),
@@ -3469,9 +3238,9 @@ function seed(
   sessionId: string,
   openedAt: string,
   overrides: {
-    overview?: SeedOverview;
+    overview?: Partial<ParquetFileOverview>;
     metadata?: InspectionSessionSeed["metadata"];
-    latestRun?: QueryResult | null;
+    latestRun?: QueryRun | null;
     route?: InspectionRoute;
     queryDraft?: string;
   } = {},
@@ -3486,48 +3255,24 @@ function seed(
   };
 }
 
-/**
- * The Parquet Row Group window a projection retained.
- *
- * `data` is a union across every target kind, so reaching straight for
- * `rowGroups` asserts a member the projection may not be. Naming the narrowing
- * once keeps the assertions short and keeps the mistake impossible.
- */
+/** The Parquet Row Group window a projection retained. */
 function retainedRowGroups(
   projected: ReturnType<typeof projectSessionState>,
 ): RowGroup[] | undefined {
-  return projected?.data.targetKind === "parquetFile"
-    ? projected.data.rowGroups
-    : undefined;
-}
-
-/** The nested Parquet window a Paimon projection reached through a data file. */
-function nestedRowGroups(state: InspectorWorkspaceState): RowGroup[] | undefined {
-  const projected = projectSessionState(state, "session-a");
-  return projected?.data.targetKind === "paimonTable"
-    ? projected.data.nested?.rowGroups
-    : undefined;
+  return projected?.data.rowGroups;
 }
 
 /**
  * A seed overview.
  *
- * The base is Parquet, so a partial override is a partial *Parquet* overview:
- * spreading an arbitrary `Partial<FileOverview>` over it can build a shape no
- * member of the union describes — half a Paimon table over a whole Parquet
- * file. A seed for another target kind hands over a complete overview instead,
- * which is what every such caller already does.
+ * The base is the complete Parquet overview, so a partial override stays a
+ * complete Parquet overview.
  */
-function overviewFor(sessionId: string, overrides: SeedOverview = {}): FileOverview {
-  return isCompleteOverview(overrides)
-    ? { ...overrides, sessionId }
-    : { ...mockOverview, ...overrides, sessionId };
-}
-
-type SeedOverview = Partial<ParquetFileOverview> | FileOverview;
-
-function isCompleteOverview(overview: SeedOverview): overview is FileOverview {
-  return "sourceRevision" in overview && overview.sourceRevision !== undefined;
+function overviewFor(
+  sessionId: string,
+  overrides: Partial<ParquetFileOverview> = {},
+): FileOverview {
+  return { ...mockOverview, ...overrides, sessionId };
 }
 
 function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
@@ -3548,8 +3293,8 @@ function metadata(): NonNullable<InspectionSessionSeed["metadata"]> {
   };
 }
 
-function run(runId: string): QueryResult {
-  return { ...mockQueryResult, runId };
+function run(runId: string): QueryRun {
+  return { ...mockQueryRun, runId };
 }
 
 const workspaceRoot: WorkspaceRoot = {

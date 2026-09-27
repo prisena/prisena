@@ -1,4 +1,4 @@
-import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
+import { defineTestPlugin } from "./completePluginTestAdapter";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +11,7 @@ import {
   createFormatCapabilities,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
-import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {} from "../src/formats/frontend/pluginCapabilities";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
@@ -41,8 +41,7 @@ const workspaceActions = {
   async openFormat() {},
   activateTab() {}, activatePane() {}, async closeTab() {}, moveTab() {}, splitTab() {}, movePaneGroup() {}, splitPaneGroup() {},
   navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
-  async openFile() {}, async openOrc() {}, async openAvro() {}, async openCsv() {}, async openPaimonTable() {}, async openIcebergTable() {},
-  async openDeltaTable() {}, async openHudiTable() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
+  async openFile() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
   async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {}, async reopenLostSession() {},
   async openLatestRevision() {},
 } satisfies InspectorWorkspaceActions;
@@ -54,12 +53,11 @@ function generationTab(): GenerationTabBinding {
 
 describe("generation Tab in the Workbench shell", () => {
   test("keeps the accepted plugin's page after the default changes", () => {
-    const full = BUNDLED_PARQUET_PLUGINS[0]!;
-    const make = (pluginId: string, label: string) => defineParquetPlugin({
+    const full = BUNDLED_PLUGINS[0]!;
+    const make = (pluginId: string, label: string) => defineTestPlugin({
       ...full.declaration,
       pluginId,
       providerId: `prisena.plugin.${pluginId}.v1`,
-      legacyDefault: false,
     }, full.frontend, {
       ...full.contributions,
       generate: { ...full.contributions.generate!, render: () => <span>{label}</span> },

@@ -4,14 +4,17 @@
 //! single physical-plan `Arc`, complete stream drainage, and terminal metrics.
 //! Plan text is retained as authoritative native evidence. The operator graph
 //! is a bounded, versioned projection built directly from DataFusion objects;
-//! it is never reconstructed by parsing display text.
+//! it is never reconstructed by parsing display text. Result rows are retained
+//! as bounded Arrow record batches ([`retention`]); nothing here renders a
+//! value as text.
+
+mod retention;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use datafusion::arrow::array::Array;
 use datafusion::arrow::datatypes::SchemaRef;
-use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::common::{
     DFSchema,
     tree_node::{Transformed, TreeNode, TreeNodeRecursion},
@@ -27,15 +30,21 @@ use datafusion::physical_plan::{
 use datafusion::prelude::SessionContext;
 use futures::StreamExt;
 use serde::Serialize;
-use serde_json::Value;
 
-use prisena_model::{CommandResult, DataTypeFamily, fnv1a, truncate_chars};
+use prisena_model::{CommandResult, DataTypeFamily, fnv1a};
+
+pub use retention::{
+    RetainedRows, RowRetainer, TabularRetention, empty_ipc_stream, encode_ipc_stream,
+};
 
 // These are the hard maxima admitted by ADR-0142's validated Worker Job
 // settings. Individual Jobs normally retain the smaller configured values.
 const MAX_RETAINED_ROWS: usize = 100_000;
 const MAX_BATCH_SUMMARIES: usize = 4_096;
 const MAX_CELL_CHARS: usize = 65_536;
+/// The contract ceiling of one private result (64 MiB); a Job's frozen
+/// `resultPayloadMib` is normally smaller.
+const MAX_RESULT_BYTES: u64 = 64 * 1024 * 1024;
 
 const MAX_PLAN_ARTIFACTS: usize = 4;
 const MAX_PLAN_RAW_BYTES: usize = 1_048_576;
@@ -80,15 +89,15 @@ pub struct ArrowBatchSummary {
     pub layout_signature: String,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+/// One terminal execution: plan evidence, totals over every produced row and
+/// batch, and the bounded retained rows.
 pub struct ExecutionRunOutput {
     pub plan_evidence: PlanEvidence,
     pub columns: Vec<ResultColumn>,
-    pub rows: Vec<Vec<Value>>,
     pub total_rows: u64,
     pub total_batches: usize,
     pub batches: Vec<ArrowBatchSummary>,
+    pub retained: RetainedRows,
 }
 
 impl ExecutionRunOutput {
@@ -102,6 +111,8 @@ pub struct ExecutionRetentionLimits {
     pub rows: usize,
     pub batch_summaries: usize,
     pub cell_characters: usize,
+    /// Encoded Arrow IPC stream bytes the retained rows may occupy.
+    pub result_bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,6 +127,7 @@ impl ExecutionRetentionLimits {
             rows,
             batch_summaries: MAX_BATCH_SUMMARIES,
             cell_characters: MAX_CELL_CHARS,
+            result_bytes: MAX_RESULT_BYTES,
         }
     }
 
@@ -124,6 +136,7 @@ impl ExecutionRetentionLimits {
             rows: self.rows.min(MAX_RETAINED_ROWS),
             batch_summaries: self.batch_summaries.min(MAX_BATCH_SUMMARIES),
             cell_characters: self.cell_characters.clamp(1, MAX_CELL_CHARS),
+            result_bytes: self.result_bytes.min(MAX_RESULT_BYTES),
         }
     }
 }
@@ -512,8 +525,14 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
         })
         .collect();
 
-    let preview_limit = retention.rows;
-    let mut rows = Vec::with_capacity(preview_limit);
+    let mut retainer = RowRetainer::new(
+        Arc::clone(&output_schema),
+        TabularRetention {
+            rows: retention.rows,
+            cell_characters: retention.cell_characters,
+            bytes: retention.result_bytes,
+        },
+    )?;
     let mut total_rows = 0_u64;
     let mut total_batches = 0_usize;
     let mut batches = Vec::new();
@@ -521,6 +540,8 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
     let mut stream = execute_stream(Arc::clone(&physical), context.task_ctx())
         .map_err(|error| format!("Query execution could not start: {error}"))?;
 
+    // Every batch is drained so totals and terminal metrics describe the
+    // complete execution; retention stops at its first reached bound.
     while let Some(batch) = stream.next().await {
         let batch = batch.map_err(|error| format!("Query execution failed: {error}"))?;
         let sequence = total_batches;
@@ -530,26 +551,7 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
         if batches.len() < retention.batch_summaries {
             batches.push(batch_summary(run_id, sequence, &batch));
         }
-
-        let remaining = preview_limit.saturating_sub(rows.len());
-        for row_index in 0..remaining.min(batch.num_rows()) {
-            let mut row = Vec::with_capacity(batch.num_columns());
-            for column in batch.columns() {
-                if column.is_null(row_index) {
-                    row.push(Value::Null);
-                } else {
-                    let value =
-                        array_value_to_string(column.as_ref(), row_index).map_err(|error| {
-                            format!("Could not format query preview value: {error}")
-                        })?;
-                    row.push(Value::String(truncate_chars(
-                        value,
-                        retention.cell_characters,
-                    )));
-                }
-            }
-            rows.push(row);
-        }
+        retainer.offer(&batch)?;
     }
 
     // Only now are the metrics terminal. `physical` is the exact Arc passed to
@@ -597,10 +599,10 @@ pub async fn execute_datafusion_run_with_limits_and_cooperation(
             warnings,
         },
         columns,
-        rows,
         total_rows,
         total_batches,
         batches,
+        retained: retainer.finish(),
     })
 }
 
@@ -1309,7 +1311,9 @@ mod tests {
         assert_eq!(json["typeFamily"], "number");
         assert!(output.total_rows > 0);
         assert!(output.total_batches > 0);
-        assert!(output.rows.len() <= 500);
+        assert!(output.retained.rows <= 500);
+        assert_eq!(output.retained.rows, output.total_rows.min(500));
+        assert_eq!(output.retained.schema.fields().len(), 5);
         assert!(output.batches.len() <= MAX_BATCH_SUMMARIES);
 
         let executed = &output.plan_evidence.artifacts[3];
@@ -1436,12 +1440,61 @@ mod tests {
                 rows: 600,
                 batch_summaries: 128,
                 cell_characters: 8_192,
+                result_bytes: 1 << 20,
             },
         )
         .await
         .expect("query should execute");
         assert_eq!(output.total_rows, 600);
-        assert_eq!(output.rows.len(), 600);
+        assert_eq!(output.retained.rows, 600);
+        assert!(!output.retained.row_limited && !output.retained.byte_limited);
+    }
+
+    #[tokio::test]
+    async fn row_and_byte_bounds_limit_retention_but_not_the_drained_totals() {
+        let context = SessionContext::new();
+        let values = (0..2_000)
+            .map(|value| format!("({value}, '{}')", "x".repeat(100)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!("SELECT id, label FROM (VALUES {values}) AS t(id, label)");
+        let rows_limited = execute_datafusion_run_with_limits(
+            &context,
+            context.sql(&sql).await.expect("query should plan"),
+            "run-row-bound",
+            ExecutionRetentionLimits {
+                rows: 10,
+                batch_summaries: 128,
+                cell_characters: 8,
+                result_bytes: 1 << 20,
+            },
+        )
+        .await
+        .expect("query should execute");
+        assert_eq!(rows_limited.total_rows, 2_000);
+        assert_eq!(rows_limited.retained.rows, 10);
+        assert!(rows_limited.retained.row_limited);
+        assert_eq!(rows_limited.retained.truncated_cells, 10);
+        let executed = &rows_limited.plan_evidence.artifacts[3];
+        assert!(executed.raw.text.contains("output_rows"));
+
+        let bytes_limited = execute_datafusion_run_with_limits(
+            &context,
+            context.sql(&sql).await.expect("query should plan"),
+            "run-byte-bound",
+            ExecutionRetentionLimits {
+                rows: 100_000,
+                batch_summaries: 128,
+                cell_characters: 4_096,
+                result_bytes: 16 * 1024,
+            },
+        )
+        .await
+        .expect("query should execute");
+        assert_eq!(bytes_limited.total_rows, 2_000);
+        assert!(bytes_limited.retained.byte_limited);
+        assert!(bytes_limited.retained.rows > 0 && bytes_limited.retained.rows < 2_000);
+        assert!(bytes_limited.retained.encode().unwrap().len() <= 16 * 1024);
     }
 
     #[test]

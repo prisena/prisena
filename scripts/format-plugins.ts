@@ -1,0 +1,739 @@
+/**
+ * The one format-plugin generator (ADR-0155).
+ *
+ *   bun run scripts/format-plugins.ts write   # validate and rewrite the owned outputs
+ *   bun run scripts/format-plugins.ts check   # validate, render to memory and diff
+ *
+ * `plugins/formats/<id>/plugin.json` (`prisena-format-plugin-source-v3`) is the
+ * only declaration of a plugin. This script validates every declaration and
+ * renders the frontend manifest facts and registration, the build-selection
+ * constants, the Generator registration and the Worker factory table from it.
+ * It never evaluates plugin code and never reads a build configuration, so the
+ * tracked outputs do not change with the selected build.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+
+export const PLUGIN_SOURCE_SCHEMA = "prisena-format-plugin-source-v3";
+export const PLUGIN_CAPABILITIES = ["open", "metadataPreview", "dataPreview", "query", "generate"] as const;
+export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number];
+export const TARGET_SHAPES = ["file", "directory"] as const;
+export type TargetShape = (typeof TARGET_SHAPES)[number];
+
+export interface EntryPoint {
+  readonly entry: string;
+  readonly moduleExport: string;
+}
+
+export interface PluginRecognition {
+  readonly extensions: readonly string[];
+  readonly magic: { readonly start: string | null; readonly end: string | null };
+}
+
+export interface PluginOpen {
+  readonly label: string;
+  readonly hint: string;
+  readonly icon: string;
+  readonly order: number;
+  readonly picker: TargetShape;
+  readonly start: { readonly label: string; readonly help: string } | null;
+}
+
+/** One validated `plugin.json`. Absent optional entries are `null`. */
+export interface PluginManifest {
+  readonly id: string;
+  readonly formatId: string;
+  readonly targetKind: string;
+  readonly targetShape: TargetShape;
+  readonly capabilities: readonly PluginCapability[];
+  readonly functions: readonly string[];
+  readonly recognition: PluginRecognition;
+  readonly open: PluginOpen;
+  readonly frontend: EntryPoint | null;
+  readonly frontendCapabilities: EntryPoint | null;
+  readonly generator: EntryPoint | null;
+  readonly native: { readonly adapter: { readonly entry: string; readonly factory: string } };
+}
+
+export interface GeneratedFile {
+  readonly path: string;
+  readonly content: string;
+}
+
+const PLUGIN_ROOT = "plugins/formats";
+const WORKER_ROOT = "crates/prisena-default-worker";
+const WORKER_SOURCE = `${WORKER_ROOT}/src/`;
+const FRONTEND_SOURCE = "src/formats/frontend/";
+const GENERATOR_SOURCE = "src/formats/generator/";
+const MESSAGE_CATALOG = "src/i18n/en.ts";
+const ICON_BINDINGS = "src/generated/semanticMarks.ts";
+const MAX_MANIFEST_BYTES = 1024 * 1024;
+const MAX_EXTENSIONS = 16;
+const MAX_MAGIC_BYTES = 64;
+const MAX_FUNCTIONS = 128;
+
+export const OUTPUTS = {
+  manifests: "src/formats/frontend/manifests.generated.ts",
+  plugins: "src/formats/frontend/plugins.generated.ts",
+  buildSelection: "src/buildSelection.ts",
+  generators: "src/formats/generator/bundled.generated.ts",
+  workerFactories: `${WORKER_ROOT}/src/plugin_factories.generated.rs`,
+} as const;
+
+const PLUGIN_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const IDENTIFIER = /^[a-z][A-Za-z0-9]{0,63}$/;
+/** A format id prefixes Function ids and `<function>.vN` operation keys, which are lowercase wire identifiers. */
+const FORMAT_ID = /^[a-z][a-z0-9]{0,63}$/;
+const FUNCTION_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const EXTENSION = /^\.[a-z0-9][a-z0-9_-]{0,22}$/;
+const MESSAGE_KEY = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]{0,95}$/;
+const RUST_TYPE = /^[A-Z][A-Za-z0-9]{0,95}$/;
+const HEX = /^0x(?:[0-9a-f]{2})+$/;
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
+export class PluginManifestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluginManifestError";
+  }
+}
+
+function fail(message: string): never {
+  throw new PluginManifestError(message);
+}
+
+type JsonRecord = Readonly<Record<string, unknown>>;
+
+function closedRecord(value: unknown, label: string, required: readonly string[], optional: readonly string[] = []): JsonRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail(`${label} must be an object`);
+  const record = value as JsonRecord;
+  const allowed = new Set([...required, ...optional]);
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) fail(`${label} has unknown field ${key}`);
+  }
+  for (const key of required) {
+    if (!Object.hasOwn(record, key)) fail(`${label} is missing ${key}`);
+  }
+  return record;
+}
+
+function text(value: unknown, label: string, pattern: RegExp): string {
+  if (typeof value !== "string" || !pattern.test(value)) fail(`${label} is invalid`);
+  return value;
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+    fail(`${label} must be one of ${allowed.join(", ")}`);
+  }
+  return value as T;
+}
+
+function uniqueTexts(value: unknown, label: string, pattern: RegExp, maximum: number): string[] {
+  if (!Array.isArray(value) || value.length > maximum) fail(`${label} must be an array of at most ${maximum}`);
+  const values = value.map((item, index) => text(item, `${label}[${index}]`, pattern));
+  if (new Set(values).size !== values.length) fail(`${label} repeats a value`);
+  return values;
+}
+
+function entryPoint(value: unknown, label: string, prefix: string, extensions: readonly string[]): EntryPoint {
+  const record = closedRecord(value, label, ["entry", "moduleExport"]);
+  const entry = safeRelativePath(record.entry, `${label}.entry`);
+  if (!entry.startsWith(prefix) || !extensions.some((extension) => entry.endsWith(extension))) {
+    fail(`${label}.entry must be a ${extensions.join("/")} file under ${prefix}`);
+  }
+  return { entry, moduleExport: text(record.moduleExport, `${label}.moduleExport`, TS_IDENTIFIER) };
+}
+
+function safeRelativePath(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 512
+    || value.startsWith("/") || value.includes("\\")
+    || value.split("/").some((part) => part === "" || part === "." || part === ".."
+      || !/^[A-Za-z0-9._-]+$/.test(part))) {
+    fail(`${label} must be a normalized repository-relative path`);
+  }
+  return value;
+}
+
+function magic(value: unknown, label: string): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string") fail(`${label} must be a string`);
+  const bytes = magicBytes(value, label);
+  if (bytes.length === 0 || bytes.length > MAX_MAGIC_BYTES) fail(`${label} must be 1..${MAX_MAGIC_BYTES} bytes`);
+  return value;
+}
+
+/** `0x`-prefixed lowercase hex or printable ASCII; the Host compares raw bytes. */
+export function magicBytes(value: string, label = "magic"): Uint8Array {
+  if (value.startsWith("0x")) {
+    if (!HEX.test(value)) fail(`${label} hex must be 0x followed by lowercase byte pairs`);
+    return Uint8Array.from(value.slice(2).match(/../g)!.map((pair) => Number.parseInt(pair, 16)));
+  }
+  if (!PRINTABLE_ASCII.test(value)) fail(`${label} must be printable ASCII or 0x-prefixed hex`);
+  return new TextEncoder().encode(value);
+}
+
+export function magicHex(value: string): string {
+  return [...magicBytes(value)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Decode one closed v3 declaration without touching the filesystem. */
+export function parseManifest(value: unknown, label = "plugin.json"): PluginManifest {
+  const raw = closedRecord(value, label, [
+    "schemaVersion", "id", "formatId", "targetKind", "targetShape", "capabilities", "functions",
+    "recognition", "open", "native",
+  ], ["frontend", "frontendCapabilities", "generator"]);
+  if (raw.schemaVersion !== PLUGIN_SOURCE_SCHEMA) fail(`${label} must declare ${PLUGIN_SOURCE_SCHEMA}`);
+  const id = text(raw.id, `${label} id`, PLUGIN_ID);
+  if (id.length > 64) fail(`${label} id exceeds 64 characters`);
+  const formatId = text(raw.formatId, `${id} formatId`, IDENTIFIER);
+  if (!FORMAT_ID.test(formatId)) {
+    fail(`${id} formatId must be lowercase alphanumeric: it prefixes Function ids and operation keys, which are wire identifiers`);
+  }
+  const targetKind = text(raw.targetKind, `${id} targetKind`, IDENTIFIER);
+  const targetShape = oneOf(raw.targetShape, TARGET_SHAPES, `${id} targetShape`);
+  if (!Array.isArray(raw.capabilities)) fail(`${id} capabilities must be an array`);
+  const capabilities = raw.capabilities.map((capability, index) => (
+    oneOf(capability, PLUGIN_CAPABILITIES, `${id} capabilities[${index}]`)
+  ));
+  if (new Set(capabilities).size !== capabilities.length) fail(`${id} capabilities repeat a value`);
+  const functions = uniqueTexts(raw.functions, `${id} functions`, /^[^\s]+$/, MAX_FUNCTIONS);
+  const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, ["extensions"], ["magic"]);
+  const extensions = uniqueTexts(recognitionRaw.extensions, `${id} recognition.extensions`, EXTENSION, MAX_EXTENSIONS);
+  const magicRaw = recognitionRaw.magic === undefined
+    ? {}
+    : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end"]);
+  const recognition: PluginRecognition = {
+    extensions,
+    magic: {
+      start: magic(magicRaw.start, `${id} recognition.magic.start`),
+      end: magic(magicRaw.end, `${id} recognition.magic.end`),
+    },
+  };
+  const openRaw = closedRecord(raw.open, `${id} open`, ["label", "hint", "icon", "order", "picker"], ["start"]);
+  if (!Number.isInteger(openRaw.order) || (openRaw.order as number) < 0 || (openRaw.order as number) > 65535) {
+    fail(`${id} open.order must be an integer in 0..65535`);
+  }
+  const startRaw = openRaw.start === undefined ? null : closedRecord(openRaw.start, `${id} open.start`, ["label", "help"]);
+  const open: PluginOpen = {
+    label: text(openRaw.label, `${id} open.label`, MESSAGE_KEY),
+    hint: text(openRaw.hint, `${id} open.hint`, MESSAGE_KEY),
+    icon: text(openRaw.icon, `${id} open.icon`, /^[a-z][A-Za-z0-9]{0,63}$/),
+    order: openRaw.order as number,
+    picker: oneOf(openRaw.picker, TARGET_SHAPES, `${id} open.picker`),
+    start: startRaw === null ? null : {
+      label: text(startRaw.label, `${id} open.start.label`, MESSAGE_KEY),
+      help: text(startRaw.help, `${id} open.start.help`, MESSAGE_KEY),
+    },
+  };
+  const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"]);
+  const adapterRaw = closedRecord(nativeRaw.adapter, `${id} native.adapter`, ["entry", "factory"]);
+  const adapterEntry = safeRelativePath(adapterRaw.entry, `${id} native.adapter.entry`);
+  if (!adapterEntry.startsWith(WORKER_SOURCE) || !adapterEntry.endsWith(".rs")
+    || adapterEntry.slice(WORKER_SOURCE.length).includes("/")) {
+    fail(`${id} native.adapter.entry must be a .rs file directly under ${WORKER_SOURCE}`);
+  }
+  const manifest: PluginManifest = {
+    id,
+    formatId,
+    targetKind,
+    targetShape,
+    capabilities,
+    functions,
+    recognition,
+    open,
+    frontend: raw.frontend === undefined ? null
+      : entryPoint(raw.frontend, `${id} frontend`, FRONTEND_SOURCE, [".ts", ".tsx"]),
+    frontendCapabilities: raw.frontendCapabilities === undefined ? null
+      : entryPoint(raw.frontendCapabilities, `${id} frontendCapabilities`, FRONTEND_SOURCE, [".ts", ".tsx"]),
+    generator: raw.generator === undefined ? null
+      : entryPoint(raw.generator, `${id} generator`, GENERATOR_SOURCE, [".ts"]),
+    native: {
+      adapter: {
+        entry: adapterEntry,
+        factory: text(adapterRaw.factory, `${id} native.adapter.factory`, RUST_TYPE),
+      },
+    },
+  };
+  validateCapabilityRules(manifest);
+  return manifest;
+}
+
+/**
+ * Functions are `<formatId>.<name>`. Open requires `open` and `recognize`;
+ * Query, Generate and Data Preview require `query`, `generate` and `preview`,
+ * and those names require their capability. Every other Function is a
+ * metadata read and requires Metadata Preview.
+ */
+function validateCapabilityRules(manifest: PluginManifest): void {
+  const { id, formatId, capabilities, functions } = manifest;
+  const sorted = [...functions].sort();
+  if (sorted.some((value, index) => value !== functions[index])) fail(`${id} functions must be sorted`);
+  const names = new Set<string>();
+  for (const functionId of functions) {
+    const prefix = `${formatId}.`;
+    if (!functionId.startsWith(prefix) || !FUNCTION_NAME.test(functionId.slice(prefix.length))
+      || functionId.length > 96) {
+      fail(`${id} function ${functionId} must be ${prefix}<kebab-name>`);
+    }
+    names.add(functionId.slice(prefix.length));
+  }
+  if (!capabilities.includes("open")) fail(`${id} capabilities must include open`);
+  const required: Record<PluginCapability, readonly string[]> = {
+    open: ["open", "recognize"],
+    metadataPreview: [],
+    dataPreview: ["preview"],
+    query: ["query"],
+    generate: ["generate"],
+  };
+  const owner = new Map<string, PluginCapability>();
+  for (const capability of PLUGIN_CAPABILITIES) {
+    for (const name of required[capability]) owner.set(name, capability);
+  }
+  for (const capability of capabilities) {
+    for (const name of required[capability]) {
+      if (!names.has(name)) fail(`${id} capability ${capability} requires ${formatId}.${name}`);
+    }
+  }
+  const metadata = [...names].filter((name) => !owner.has(name));
+  for (const name of names) {
+    const capability = owner.get(name) ?? "metadataPreview";
+    if (!capabilities.includes(capability)) fail(`${id} function ${formatId}.${name} requires capability ${capability}`);
+  }
+  if (capabilities.includes("metadataPreview") && metadata.length === 0) {
+    fail(`${id} capability metadataPreview declares no metadata Function`);
+  }
+  if ((manifest.frontend === null) !== (manifest.frontendCapabilities === null)) {
+    fail(`${id} frontend and frontendCapabilities are declared together`);
+  }
+  if (manifest.generator !== null && (manifest.frontend === null || !capabilities.includes("generate"))) {
+    fail(`${id} generator requires the generate capability and a frontend`);
+  }
+  if (manifest.frontend !== null && capabilities.includes("generate") && manifest.generator === null) {
+    fail(`${id} declares generate with a frontend but no generator options`);
+  }
+  if (manifest.frontend === null && capabilities.includes("generate")) {
+    fail(`${id} declares generate without a frontend; the Inspection Document path offers no Generator options`);
+  }
+}
+
+/** Read every declaration under `plugins/formats` in identity order. */
+export function loadManifests(root: string): PluginManifest[] {
+  const directory = join(root, PLUGIN_ROOT);
+  const stat = lstatSync(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) fail(`${PLUGIN_ROOT} must be a real directory`);
+  const manifests: PluginManifest[] = [];
+  for (const name of readdirSync(directory).sort()) {
+    if (name.startsWith(".")) continue;
+    const pluginDirectory = join(directory, name);
+    const entry = lstatSync(pluginDirectory);
+    if (!entry.isDirectory() || entry.isSymbolicLink()) fail(`${PLUGIN_ROOT}/${name} must be a real directory`);
+    const path = join(pluginDirectory, "plugin.json");
+    const file = existsSync(path) ? lstatSync(path) : null;
+    if (file === null || !file.isFile() || file.isSymbolicLink() || file.size > MAX_MANIFEST_BYTES) {
+      fail(`${PLUGIN_ROOT}/${name}/plugin.json must be a regular file of at most 1 MiB`);
+    }
+    const others = readdirSync(pluginDirectory).filter((child) => child !== "plugin.json" && !child.startsWith("."));
+    if (others.length > 0) fail(`${PLUGIN_ROOT}/${name} contains undeclared files: ${others.join(", ")}`);
+    let value: unknown;
+    try {
+      value = JSON.parse(readFileSync(path, "utf8"));
+    } catch (error) {
+      fail(`${PLUGIN_ROOT}/${name}/plugin.json is not JSON: ${(error as Error).message}`);
+    }
+    const manifest = parseManifest(value, `${PLUGIN_ROOT}/${name}/plugin.json`);
+    if (manifest.id !== name) fail(`${PLUGIN_ROOT}/${name}/plugin.json declares id ${manifest.id}`);
+    manifests.push(manifest);
+  }
+  if (manifests.length === 0) fail(`${PLUGIN_ROOT} declares no plugin`);
+  return manifests;
+}
+
+function repositoryFile(root: string, path: string, label: string): string {
+  let current = root;
+  for (const part of path.split("/")) {
+    current = join(current, part);
+    if (!existsSync(current)) fail(`${label} ${path} does not exist`);
+    if (lstatSync(current).isSymbolicLink()) fail(`${label} ${path} crosses a symlink`);
+  }
+  if (!lstatSync(current).isFile()) fail(`${label} ${path} is not a regular file`);
+  return readFileSync(current, "utf8");
+}
+
+function declaredWorkerFeatures(root: string): Set<string> {
+  const manifest = repositoryFile(root, `${WORKER_ROOT}/Cargo.toml`, "Worker manifest");
+  const section = manifest.match(/^\[features\]\n([\s\S]*?)(?:^\[|(?![\s\S]))/m)?.[1] ?? "";
+  return new Set([...section.matchAll(/^([A-Za-z0-9_-]+)\s*=/gm)].map((match) => match[1]!));
+}
+
+/** Cross-declaration rules and the source facts each declaration names. */
+export function validateManifests(root: string, manifests: readonly PluginManifest[]): void {
+  const orders = new Map<number, string>();
+  const formats = new Map<string, PluginManifest>();
+  const targets = new Map<string, string>();
+  const generators = new Map<string, string>();
+  const features = declaredWorkerFeatures(root);
+  const messages = repositoryFile(root, MESSAGE_CATALOG, "message catalog");
+  const icons = repositoryFile(root, ICON_BINDINGS, "icon bindings");
+  const iconBindings = icons.slice(icons.indexOf("WORKBENCH_ICON_BINDINGS"));
+  for (const manifest of manifests) {
+    const priorOrder = orders.get(manifest.open.order);
+    if (priorOrder !== undefined) fail(`${manifest.id} repeats open.order ${manifest.open.order} of ${priorOrder}`);
+    orders.set(manifest.open.order, manifest.id);
+    const peer = formats.get(manifest.formatId);
+    if (peer && (peer.targetKind !== manifest.targetKind || peer.targetShape !== manifest.targetShape)) {
+      fail(`${manifest.id} disagrees with ${peer.id} on the ${manifest.formatId} target`);
+    }
+    formats.set(manifest.formatId, manifest);
+    const targetOwner = targets.get(manifest.targetKind);
+    if (targetOwner !== undefined && targetOwner !== manifest.formatId) {
+      fail(`${manifest.id} reuses target kind ${manifest.targetKind} of format ${targetOwner}`);
+    }
+    targets.set(manifest.targetKind, manifest.formatId);
+    if (manifest.generator !== null) {
+      const identity = `${manifest.generator.entry}#${manifest.generator.moduleExport}`;
+      const prior = generators.get(manifest.formatId);
+      if (prior !== undefined && prior !== identity) {
+        fail(`${manifest.id} declares another ${manifest.formatId} Generator than its format peers`);
+      }
+      generators.set(manifest.formatId, identity);
+    }
+    if (!features.has(`plugin-${manifest.id}`)) {
+      fail(`${WORKER_ROOT}/Cargo.toml declares no plugin-${manifest.id} feature`);
+    }
+    if (!iconBindings.includes(`"${manifest.open.icon}":`)) fail(`${manifest.id} names unknown icon ${manifest.open.icon}`);
+    for (const key of [manifest.open.label, manifest.open.hint, manifest.open.start?.label, manifest.open.start?.help]) {
+      if (key !== undefined && !messages.includes(`"${key}":`)) fail(`${manifest.id} names unknown message ${key}`);
+    }
+    for (const [label, point] of [
+      ["frontend", manifest.frontend],
+      ["frontendCapabilities", manifest.frontendCapabilities],
+      ["generator", manifest.generator],
+    ] as const) {
+      if (point === null) continue;
+      const source = repositoryFile(root, point.entry, `${manifest.id} ${label}`);
+      if (!new RegExp(`\\bexport const ${point.moduleExport.replace(/\$/g, "\\$")}\\b`).test(source)) {
+        fail(`${manifest.id} ${label} ${point.entry} does not export ${point.moduleExport}`);
+      }
+    }
+    const adapter = repositoryFile(root, manifest.native.adapter.entry, `${manifest.id} native adapter`);
+    if (!new RegExp(`\\bstruct ${manifest.native.adapter.factory}\\b`).test(adapter)) {
+      fail(`${manifest.id} native adapter ${manifest.native.adapter.entry} defines no struct ${manifest.native.adapter.factory}`);
+    }
+  }
+}
+
+export function providerId(pluginId: string): string {
+  return `prisena.plugin.${pluginId}.v1`;
+}
+
+function constantSuffix(id: string): string {
+  return id.toUpperCase().replaceAll("-", "_");
+}
+
+function manifestConstant(manifest: PluginManifest): string {
+  return `PLUGIN_MANIFEST_${constantSuffix(manifest.id)}`;
+}
+
+function selectedConstant(manifest: PluginManifest): string {
+  return `PLUGIN_SELECTED_${constantSuffix(manifest.id)}`;
+}
+
+function importPath(from: string, entry: string): string {
+  const path = relative(dirname(from), entry).replace(/\.tsx?$/, "");
+  return path.startsWith(".") ? path : `./${path}`;
+}
+
+function byOpenOrder(manifests: readonly PluginManifest[]): PluginManifest[] {
+  return [...manifests].sort((left, right) => left.open.order - right.open.order);
+}
+
+/** Without Vite defines (Bun tests), each format's first plugin by `open.order` is selected. */
+function defaultSelected(manifests: readonly PluginManifest[]): Set<string> {
+  const selected = new Set<string>();
+  const formats = new Set<string>();
+  for (const manifest of byOpenOrder(manifests)) {
+    if (formats.has(manifest.formatId)) continue;
+    formats.add(manifest.formatId);
+    selected.add(manifest.id);
+  }
+  return selected;
+}
+
+const HEADER = "// @generated by scripts/format-plugins.ts from plugins/formats/*/plugin.json; do not edit.\n"
+  + "// Run `bun run format-plugins:write` after changing a declaration.\n";
+
+function renderManifests(manifests: readonly PluginManifest[]): string {
+  const ordered = byOpenOrder(manifests);
+  let output = `${HEADER}\n`;
+  for (const manifest of ordered) {
+    const facts = {
+      id: manifest.id,
+      providerId: providerId(manifest.id),
+      formatId: manifest.formatId,
+      targetKind: manifest.targetKind,
+      targetShape: manifest.targetShape,
+      capabilities: manifest.capabilities,
+      functions: manifest.functions,
+      open: manifest.open,
+      frontend: manifest.frontend,
+      frontendCapabilities: manifest.frontendCapabilities,
+      generator: manifest.generator,
+    };
+    output += `export const ${manifestConstant(manifest)} = Object.freeze(${JSON.stringify(facts, null, 2)} as const);\n\n`;
+  }
+  output += "/**\n * Every declared plugin in `open.order`, for build tooling and types. The\n"
+    + " * application reads the selected subset from `src/buildSelection.ts`.\n */\n";
+  output += `export const PLUGIN_MANIFESTS = Object.freeze([\n${ordered.map((manifest) => `  ${manifestConstant(manifest)},\n`).join("")}] as const);\n\n`;
+  output += "export type PluginManifest = (typeof PLUGIN_MANIFESTS)[number];\n";
+  output += "export type PluginId = PluginManifest[\"id\"];\n";
+  output += "export type FormatId = PluginManifest[\"formatId\"];\n";
+  output += "export type TargetKind = PluginManifest[\"targetKind\"];\n";
+  output += "export type TargetShape = PluginManifest[\"targetShape\"];\n";
+  output += "export type FormatFunctionId = PluginManifest[\"functions\"][number];\n";
+  return output;
+}
+
+function renderBuildSelection(manifests: readonly PluginManifest[]): string {
+  const ordered = byOpenOrder(manifests);
+  const defaults = defaultSelected(manifests);
+  let output = `${HEADER}// Vite defines the selected build (vite.config.ts). Without those defines (Bun\n`
+    + "// tests) each format's first plugin by open.order is selected with Query and Generate.\n\n";
+  output += `import {\n${ordered.map((manifest) => `  ${manifestConstant(manifest)},\n`).join("")}`
+    + "  type FormatId,\n  type PluginId,\n  type PluginManifest,\n  type TargetKind,\n"
+    + "} from \"./formats/frontend/manifests.generated\";\n\n";
+  for (const manifest of ordered) {
+    output += `declare const __PRISENA_PLUGIN_SELECTED_${constantSuffix(manifest.id)}__: boolean;\n`;
+  }
+  output += "declare const __PRISENA_QUERY__: boolean;\ndeclare const __PRISENA_GENERATE__: boolean;\n\n";
+  for (const manifest of ordered) {
+    const define = `__PRISENA_PLUGIN_SELECTED_${constantSuffix(manifest.id)}__`;
+    output += `export const ${selectedConstant(manifest)}: boolean = typeof ${define} === "undefined" ? ${defaults.has(manifest.id)} : ${define};\n`;
+  }
+  output += "export const BUILD_QUERY: boolean = typeof __PRISENA_QUERY__ === \"undefined\" ? true : __PRISENA_QUERY__;\n";
+  output += "export const BUILD_GENERATE: boolean = typeof __PRISENA_GENERATE__ === \"undefined\" ? true : __PRISENA_GENERATE__;\n\n";
+  const writers = ordered.filter((manifest) => manifest.generator !== null);
+  output += "/** A selected plugin contributes Generator options. */\n";
+  output += `export const BUILD_GENERATOR: boolean = BUILD_GENERATE && (${writers.length === 0 ? "false"
+    : writers.map(selectedConstant).join(" || ")});\n\n`;
+  output += "/** The build-selected plugin declarations in `open.order`. */\n";
+  output += `export const SELECTED_PLUGIN_MANIFESTS: readonly PluginManifest[] = Object.freeze([\n${ordered
+    .map((manifest) => `  ...(${selectedConstant(manifest)} ? [${manifestConstant(manifest)}] : []),\n`).join("")}]);\n\n`;
+  output += "export const BUILT_PLUGIN_IDS: readonly PluginId[] = Object.freeze(\n"
+    + "  SELECTED_PLUGIN_MANIFESTS.map((manifest) => manifest.id),\n);\n";
+  output += "export const BUILT_FORMAT_IDS: readonly FormatId[] = Object.freeze([\n"
+    + "  ...new Set(SELECTED_PLUGIN_MANIFESTS.map((manifest) => manifest.formatId)),\n]);\n";
+  output += "export const BUILT_TARGET_KINDS: readonly TargetKind[] = Object.freeze([\n"
+    + "  ...new Set(SELECTED_PLUGIN_MANIFESTS.map((manifest) => manifest.targetKind)),\n]);\n\n";
+  output += "export function isBuiltFormatId(value: string): value is FormatId {\n"
+    + "  return (BUILT_FORMAT_IDS as readonly string[]).includes(value);\n}\n\n";
+  output += "export function isBuiltTargetKind(value: string): value is TargetKind {\n"
+    + "  return (BUILT_TARGET_KINDS as readonly string[]).includes(value);\n}\n";
+  return output;
+}
+
+function renderPlugins(manifests: readonly PluginManifest[]): string {
+  const registered = byOpenOrder(manifests);
+  const bespoke = registered.filter((manifest) => manifest.frontend !== null);
+  const documents = registered.filter((manifest) => manifest.frontend === null);
+  let output = HEADER;
+  if (registered.length > 0) {
+    output += `import {\n  BUILD_GENERATE,\n  BUILD_QUERY,\n${registered.map((manifest) => `  ${selectedConstant(manifest)},\n`).join("")}`
+      + "} from \"../../buildSelection\";\n";
+    output += `import {\n${registered.map((manifest) => `  ${manifestConstant(manifest)},\n`).join("")}`
+      + "} from \"./manifests.generated\";\n";
+    output += `import { ${bespoke.length > 0 ? "definePlugin, " : ""}pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";\n`;
+  } else {
+    output += "import type { CompiledPlugin } from \"./pluginCapabilities\";\n";
+  }
+  if (documents.length > 0) {
+    // A plugin without a frontend module is presented by the generic
+    // Inspection Document path (ADR-0155 P5): its Open returns a document.
+    output += "import { defineDocumentPlugin } from \"./documentPlugin\";\n";
+  }
+  bespoke.forEach((manifest) => {
+    const index = registered.indexOf(manifest);
+    const frontend = manifest.frontend!;
+    const capabilities = manifest.frontendCapabilities!;
+    output += `import { ${frontend.moduleExport} as frontend${index} } from "${importPath(OUTPUTS.plugins, frontend.entry)}";\n`;
+    output += `import { ${capabilities.moduleExport} as capabilities${index} } from "${importPath(OUTPUTS.plugins, capabilities.entry)}";\n`;
+  });
+  output += "\n/**\n * The build-selected plugins in `open.order`: each with its own frontend\n"
+    + " * module, or presented by the generic Inspection Document path.\n */\n";
+  output += "export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([\n";
+  registered.forEach((manifest, index) => {
+    const declaration = `pluginDeclaration(${manifestConstant(manifest)}, BUILD_QUERY, BUILD_GENERATE)`;
+    if (manifest.frontend === null) {
+      output += `  ...(${selectedConstant(manifest)} ? [defineDocumentPlugin(\n    ${declaration},\n  )] : []),\n`;
+      return;
+    }
+    const contributions = [`open: capabilities${index}.open`];
+    for (const capability of ["metadataPreview", "dataPreview"] as const) {
+      if (manifest.capabilities.includes(capability)) contributions.push(`${capability}: capabilities${index}.${capability}`);
+    }
+    // Query contributes nothing: the Worker runtime executes every plugin's
+    // Query and the Workbench presents every Run (ADR-0155, P4).
+    if (manifest.capabilities.includes("generate")) {
+      contributions.push(`...(BUILD_GENERATE ? { generate: capabilities${index}.generate } : {})`);
+    }
+    output += `  ...(${selectedConstant(manifest)} ? [definePlugin(\n`
+      + `    ${declaration},\n`
+      + `    frontend${index},\n`
+      + `    { ${contributions.join(", ")} },\n  )] : []),\n`;
+  });
+  output += "]);\n";
+  return output;
+}
+
+function renderGenerators(manifests: readonly PluginManifest[]): string {
+  const ordered = byOpenOrder(manifests).filter((manifest) => manifest.generator !== null);
+  const byFormat = new Map<string, { generator: EntryPoint; plugins: PluginManifest[] }>();
+  for (const manifest of ordered) {
+    const existing = byFormat.get(manifest.formatId);
+    if (existing) existing.plugins.push(manifest);
+    else byFormat.set(manifest.formatId, { generator: manifest.generator!, plugins: [manifest] });
+  }
+  let output = HEADER;
+  const entries = [...byFormat.values()];
+  if (entries.length > 0) {
+    output += `import {\n  BUILD_GENERATE,\n${ordered.map((manifest) => `  ${selectedConstant(manifest)},\n`).join("")}`
+      + "} from \"../../buildSelection\";\n";
+  }
+  output += "import type { AnyFormatGeneratorContribution } from \"./types\";\n";
+  entries.forEach(({ generator }, index) => {
+    output += `import { ${generator.moduleExport} as generator${index} } from "${importPath(OUTPUTS.generators, generator.entry)}";\n`;
+  });
+  output += "\n/** One Generator contribution per format with a selected Generate plugin. */\n";
+  output += "export const BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS: readonly AnyFormatGeneratorContribution[] = Object.freeze([\n";
+  entries.forEach(({ plugins }, index) => {
+    output += `  ...(BUILD_GENERATE && (${plugins.map(selectedConstant).join(" || ")}) ? [generator${index}] : []),\n`;
+  });
+  output += "]);\n";
+  return output;
+}
+
+function rustString(value: string): string {
+  return JSON.stringify(value);
+}
+
+function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
+  const ordered = [...manifests].sort((left, right) => left.id.localeCompare(right.id));
+  const modules = new Map<string, { index: number; plugins: string[] }>();
+  for (const manifest of ordered) {
+    const existing = modules.get(manifest.native.adapter.entry);
+    if (existing) existing.plugins.push(manifest.id);
+    else modules.set(manifest.native.adapter.entry, { index: modules.size, plugins: [manifest.id] });
+  }
+  const feature = (id: string) => `feature = ${rustString(`plugin-${id}`)}`;
+  let output = HEADER;
+  output += "//\n// Each plugin compiles behind its own `plugin-<id>` Cargo feature (ADR-0155).\n\n";
+  output += "#[allow(unused_imports)]\nuse crate::plugin::{CompiledPlugin, PluginManifest, PluginRecognition};\n";
+  output += "#[allow(unused_imports)]\nuse prisena_format_plugin_contract::InspectionTargetShapeV1;\n\n";
+  for (const [entry, { index, plugins }] of modules) {
+    const selection = plugins.length === 1 ? feature(plugins[0]!) : `any(${plugins.map(feature).join(", ")})`;
+    output += `#[cfg(${selection})]\n#[path = ${rustString(entry.slice(WORKER_SOURCE.length))}]\nmod implementation_${index};\n`;
+  }
+  output += "\n/// Every plugin compiled into this Worker binary, in identity order.\n";
+  output += "pub(crate) const COMPILED: &[CompiledPlugin] = &[\n";
+  for (const manifest of ordered) {
+    const module = modules.get(manifest.native.adapter.entry)!;
+    const { magic } = manifest.recognition;
+    const optional = (value: string | null) => (value === null ? "None" : `Some(${rustString(magicHex(value))})`);
+    output += `    #[cfg(${feature(manifest.id)})]\n    CompiledPlugin {\n`
+      + "        manifest: PluginManifest {\n"
+      + `            id: ${rustString(manifest.id)},\n`
+      + `            format_id: ${rustString(manifest.formatId)},\n`
+      + `            target_kind: ${rustString(manifest.targetKind)},\n`
+      + `            target_shape: InspectionTargetShapeV1::${manifest.targetShape === "file" ? "File" : "Directory"},\n`
+      + `            functions: &[${manifest.functions.map(rustString).join(", ")}],\n`
+      + "            recognition: PluginRecognition {\n"
+      + `                extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`
+      + `                magic_start_hex: ${optional(magic.start)},\n`
+      + `                magic_end_hex: ${optional(magic.end)},\n`
+      + "            },\n        },\n"
+      + `        create: |admission| std::sync::Arc::new(implementation_${module.index}::${manifest.native.adapter.factory}::new(admission)),\n`
+      + "    },\n";
+  }
+  output += "];\n";
+  return rustfmt(output);
+}
+
+function rustfmt(source: string): string {
+  const result = spawnSync("rustfmt", ["--edition", "2024", "--emit", "stdout"], { input: source, encoding: "utf8" });
+  if (result.error) fail(`rustfmt could not start: ${result.error.message}`);
+  if (result.status !== 0) fail(`rustfmt rejected the generated Worker factory table: ${result.stderr}`);
+  return result.stdout;
+}
+
+/** Validate every declaration, then render every owned output in memory. */
+export function renderOutputs(root: string, manifests: readonly PluginManifest[] = loadManifests(root)): GeneratedFile[] {
+  validateManifests(root, manifests);
+  return [
+    { path: OUTPUTS.manifests, content: renderManifests(manifests) },
+    { path: OUTPUTS.buildSelection, content: renderBuildSelection(manifests) },
+    { path: OUTPUTS.plugins, content: renderPlugins(manifests) },
+    { path: OUTPUTS.generators, content: renderGenerators(manifests) },
+    { path: OUTPUTS.workerFactories, content: renderWorkerFactories(manifests) },
+  ];
+}
+
+export function staleOutputs(root: string, files: readonly GeneratedFile[]): string[] {
+  return files
+    .filter((file) => {
+      const path = join(root, file.path);
+      return !existsSync(path) || readFileSync(path, "utf8") !== file.content;
+    })
+    .map((file) => file.path);
+}
+
+/** Replace each changed output through a sibling temporary file and a rename. */
+export function writeOutputs(root: string, files: readonly GeneratedFile[]): string[] {
+  const changed = staleOutputs(root, files);
+  for (const file of files.filter((candidate) => changed.includes(candidate.path))) {
+    const destination = join(root, file.path);
+    const temporary = join(dirname(destination), `.${file.path.split("/").pop()}.${process.pid}.tmp`);
+    try {
+      writeFileSync(temporary, file.content);
+      renameSync(temporary, destination);
+    } catch (error) {
+      rmSync(temporary, { force: true });
+      throw error;
+    }
+  }
+  return changed;
+}
+
+function main(): void {
+  const mode = process.argv[2];
+  if ((mode !== "write" && mode !== "check") || process.argv.length !== 3) {
+    console.error("usage: bun run scripts/format-plugins.ts <write|check>");
+    process.exit(2);
+  }
+  const root = resolve(import.meta.dir, "..");
+  try {
+    const files = renderOutputs(root);
+    if (mode === "check") {
+      const stale = staleOutputs(root, files);
+      if (stale.length > 0) {
+        console.error(`format-plugins: generated outputs are stale; run \`bun run format-plugins:write\`:\n  ${stale.join("\n  ")}`);
+        process.exit(1);
+      }
+      console.log(`format-plugins: ${files.length} generated outputs match ${PLUGIN_ROOT}`);
+    } else {
+      const changed = writeOutputs(root, files);
+      console.log(changed.length === 0
+        ? "format-plugins: generated outputs are current"
+        : `format-plugins: wrote ${changed.join(", ")}`);
+    }
+  } catch (error) {
+    if (error instanceof PluginManifestError) {
+      console.error(`format-plugins: ${error.message}`);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
+
+if (import.meta.main) main();

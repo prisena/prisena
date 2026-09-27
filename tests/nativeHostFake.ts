@@ -1,10 +1,9 @@
 import {
-  ALL_FORMAT_FUNCTION_IDS,
   createFormatCapabilitiesFromDirectory,
   type FormatCapabilities,
 } from "../src/formats/frontend";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
-import { directoryWire, implementationWire } from "./formatCapabilityFixtures";
+import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire } from "./formatCapabilityFixtures";
 
 /**
  * A scripted stand-in for the single default host, speaking the Worker Job
@@ -19,6 +18,8 @@ export type FakeHostCall = { command: string; args: Record<string, unknown> | un
 export interface FakeJobOutcome {
   /** The Worker's private result; JSON-encoded by the fake host. */
   privatePayload?: unknown;
+  /** A binary private result (a tabular frame), served as raw bytes. */
+  privatePayloadBytes?: Uint8Array;
   workerJobId?: string;
   publishesSession?: boolean;
   queryRun?: Record<string, unknown>;
@@ -83,10 +84,10 @@ export function functionClass(functionId: string): string {
   return "retainedProjection";
 }
 
-/** Every catalog Function implemented by the one test Worker, keys `<functionId>.v1`. */
+/** Every default Parquet plugin Function implemented by its test Worker, keys `<functionId>.v1`. */
 export function completeNativeCapabilities(): FormatCapabilities {
   return createFormatCapabilitiesFromDirectory(directoryWire({
-    implementations: ALL_FORMAT_FUNCTION_IDS.map((functionId) => implementationWire({
+    implementations: PARQUET_FUNCTION_IDS.map((functionId) => implementationWire({
       functionId,
       operationKey: `${functionId}.v1`,
       class: functionClass(functionId),
@@ -162,9 +163,9 @@ export function createFakeHost(script: FakeHostScript) {
 
   function handle(command: string, args: Record<string, unknown> | undefined): unknown {
     switch (command) {
-      case "resolve_new_parquet_operation": {
+      case "resolve_new_plugin_operation": {
         const choice = script.defaultPlugin?.() ?? { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" };
-        const functionId = `parquet.${String(args?.kind)}`;
+        const functionId = `${String(args?.formatId)}.${String(args?.kind)}`;
         return { ...choice, functionId, operationKey: `${functionId}.v1` };
       }
       case "accept_workspace_entry_source": {
@@ -215,16 +216,30 @@ export function createFakeHost(script: FakeHostScript) {
         return { disposition: "accepted" };
       }
       case "fetch_format_job_result": {
-        const job = jobs.get(String(request(args).jobId));
+        const r = request(args);
+        const job = jobs.get(String(r.jobId));
         if (!job || job.outcome.failureCode !== undefined || job.canceled) return null;
         job.fetched = true;
+        const binary = job.outcome.privatePayloadBytes;
+        if (r.binaryPayload === true && binary === undefined) {
+          throw '{"code":"formatPluginPrivateResponseInvalid","subject":"binary"}';
+        }
         return {
           workerJobId: job.outcome.workerJobId ?? job.jobId,
-          privatePayloadJson: JSON.stringify(job.outcome.privatePayload ?? {}),
+          ...(r.binaryPayload === true
+            ? { privatePayloadBytes: binary!.byteLength }
+            : { privatePayloadJson: JSON.stringify(job.outcome.privatePayload ?? {}) }),
           publishesSession: job.outcome.publishesSession ?? job.kind === "opening",
           ...(job.outcome.queryRun ? { queryRun: job.outcome.queryRun } : {}),
           ...(job.outcome.generationResult ? { generationResult: job.outcome.generationResult } : {}),
         };
+      }
+      case "fetch_format_job_result_payload": {
+        const job = jobs.get(String(request(args).jobId));
+        const binary = job?.outcome.privatePayloadBytes;
+        if (!job || !job.fetched || binary === undefined) throw "formatPluginResultUnavailable";
+        // Tauri delivers a raw `ipc::Response` to the WebView as an ArrayBuffer.
+        return binary.slice().buffer;
       }
       case "acknowledge_format_job_result": {
         const job = jobs.get(String(request(args).jobId));
@@ -357,98 +372,5 @@ export function parquetBasicOpenResult() {
       modifiedAt: "2026-09-19T00:00:00Z",
       warnings: [],
     },
-  };
-}
-
-/**
- * A table-format Open result shaped the way the Worker publishes it, from a
- * Browser Mock Overview wire: Delta and Hudi nest their arena under `format`,
- * Iceberg and Paimon publish the arena fields beside the identity.
- */
-export function tableOpenResult(
-  format: "delta" | "hudi" | "iceberg" | "paimon",
-  wire: Record<string, unknown>,
-): Record<string, unknown> {
-  const {
-    targetKind: _targetKind,
-    sessionId: _sessionId,
-    sourceAccess: _sourceAccess,
-    remoteReadSummary: _remoteReadSummary,
-    worker: _worker,
-    warnings,
-    sourceName,
-    sourcePath,
-    sourceRevision,
-    fileSize,
-    modifiedAt,
-    ...arena
-  } = wire;
-  const identity = { sourceName, sourcePath, sourceRevision, fileSize, modifiedAt };
-  return {
-    schemaVersion: `prisena-${format}-open-result-v1`,
-    overview: format === "delta" || format === "hudi"
-      ? { ...identity, format: arena }
-      : { ...identity, warnings: warnings ?? [], ...arena },
-    appliedOpenBudget: {},
-    retainedAccount: {},
-  };
-}
-
-export interface OpenedNativeSession {
-  native: ReturnType<typeof import("../src/api/nativeInspectorApi").createNativeInspectorApi>;
-  host: ReturnType<typeof createFakeHost>;
-  sessionId: string;
-  overview: import("../src/types").FileOverview;
-  /** Every command issued after the Open completed. */
-  since(): FakeHostCall[];
-}
-
-/** One picked source opened through the fake host, ready for Session reads. */
-export async function openNativeSession(options: {
-  format: "parquet" | "orc" | "avro" | "csv" | "paimon" | "iceberg" | "delta" | "hudi";
-  openResult: unknown;
-  projection?: FakeHostScript["projection"];
-  job?: FakeHostScript["job"];
-  command?: FakeHostScript["command"];
-}): Promise<OpenedNativeSession> {
-  const { createNativeInspectorApi } = await import("../src/api/nativeInspectorApi");
-  const host = createFakeHost({
-    job: (request) => (
-      request.target?.kind === "opening"
-        ? { privatePayload: options.openResult }
-        : options.job?.(request) ?? { failureCode: "unscripted" }
-    ),
-    projection: options.projection,
-    command: (command, args) => {
-      if (command === "pick_local_open_source") {
-        return {
-          kind: "accepted",
-          sourceReference: "source-picked",
-          formatId: options.format,
-          selection: "standaloneFile",
-          displayName: "picked",
-          displayPath: "/picked",
-        };
-      }
-      if (options.command) return options.command(command, args);
-      throw new Error(`unexpected command ${command}`);
-    },
-  });
-  const native = createNativeInspectorApi({
-    capabilities: () => completeNativeCapabilities(),
-    transport: host.transport,
-    wait: async () => {},
-    now: () => 0,
-  });
-  const kind = options.format === "paimon" || options.format === "delta" || options.format === "hudi" ? "directory" : "file";
-  const picked = await native.pickSource("open-test", kind, [options.format]);
-  if (picked.canceled || picked.file === null) throw new Error("the fake host did not open the source");
-  const opened = host.calls.length;
-  return {
-    native,
-    host,
-    sessionId: picked.file.sessionId,
-    overview: picked.file,
-    since: () => host.calls.slice(opened),
   };
 }

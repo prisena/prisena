@@ -1,5 +1,14 @@
-//! DataFusion belongs to the default Worker. The redirect host sees only the
-//! engine-neutral catalog and Run envelope declared by the contract crate.
+//! The Worker runtime's Query service (ADR-0155 decision 4).
+//!
+//! Every `EngineExecution` operation of every plugin runs here: decode the
+//! `{sql}` request, validate the Job's frozen DataFusion settings against the
+//! operation's Query declaration, register the plugin's Session table as
+//! `data` in a fresh `SessionContext`, admit only read-only single statements,
+//! execute under the Job's row/batch/cell/payload bounds with cooperative
+//! cancellation, let the plugin validate its source Revision after the plan
+//! drained, and encode one tabular frame plus the common Run envelope. A
+//! plugin supplies only [`DefaultFormatAdapter::table_provider`]; it never
+//! sees SQL. The Host sees only the engine-neutral catalog and Run envelope.
 
 use std::sync::Arc;
 
@@ -8,12 +17,25 @@ use datafusion::execution::context::SessionContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
 use datafusion::prelude::{SQLOptions, SessionConfig};
-use prisena_format_plugin_contract::{QuerySettingValueV1, QuerySettingsSnapshotV1};
-use prisena_query::{
-    ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
-    execute_datafusion_run_with_limits_and_cooperation,
+use prisena_format_plugin_contract::{
+    OperationDeclarationV1, QUERY_RUN_ENVELOPE_SCHEMA_V1, QueryEngineBindingV1,
+    QueryEngineVersionV1, QueryEvidenceAvailabilityV1, QueryEvidenceOutcomeV1,
+    QueryImplementationDeclarationV1, QueryResultCoverageV1, QueryRunEnvelopeV1,
+    QuerySettingValueV1, QuerySettingsSnapshotV1, QueryTargetBindingV1, QueryWorkerBindingV1,
+    validate_query_settings_v1,
 };
-use serde::Serialize;
+use prisena_format_worker_runtime::{
+    AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext,
+};
+use prisena_query::{
+    ArrowBatchSummary, ExecutionCooperation, ExecutionRetentionLimits, ExecutionRunOutput,
+    PlanEvidence, ResultColumn, execute_datafusion_run_with_limits_and_cooperation,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use crate::plugin_support::{current_thread_runtime, decode, query_profile_identity};
+use crate::tabular_frame::{QUERY_RUN_RESULT_SCHEMA, body_allowance, encode_frame, encode_header};
 
 const BYTES_PER_MEBIBYTE: usize = 1024 * 1024;
 
@@ -36,8 +58,6 @@ pub(crate) struct ObservedEngineOption {
     pub description: String,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct DataFusionQueryOutput {
     pub execution: ExecutionRunOutput,
     pub observed_engine_options: Vec<ObservedEngineOption>,
@@ -87,20 +107,139 @@ impl DataFusionSettings {
     }
 }
 
-pub(crate) fn execute_query(
-    provider: Arc<dyn TableProvider>,
+/// The one private request every Query operation accepts.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QueryRequest {
+    sql: String,
+}
+
+/// Why a statement never reached execution, or why execution failed.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum QueryFailure {
+    /// Parsing, analysis, planning or the read-only admission guard refused it.
+    Planning(String),
+    Execution(String),
+}
+
+/// Run one Query Job of `adapter`'s `declaration`.
+pub(crate) fn execute_query_job(
+    adapter: &dyn DefaultFormatAdapter,
+    declaration: &OperationDeclarationV1,
+    mut job: AdapterJob,
+    context: JobExecutionContext,
+) -> Result<AdapterResult, AdapterFailure> {
+    context.check_cancelled()?;
+    let query = declaration
+        .query
+        .as_ref()
+        .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
+    let request = decode::<QueryRequest>(&job.private_request, "query")?;
+    let session_id = job
+        .session_id
+        .clone()
+        .ok_or_else(|| AdapterFailure::new("missingSession", "query"))?;
+    let window_id = job
+        .owner
+        .window_id
+        .clone()
+        .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+    let target_kind = job
+        .target_kind
+        .clone()
+        .ok_or_else(|| AdapterFailure::new("missingQueryTarget", "query"))?;
+    let engine_settings = job
+        .query_settings
+        .clone()
+        .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
+    validate_query_settings_v1(query, &engine_settings)
+        .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+    let mut settings = DataFusionSettings::decode(&engine_settings)
+        .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
+    // A Cartesian join may otherwise emit one enormous intermediate batch,
+    // keeping the executor from observing this Job's cancellation token.
+    settings.enforce_batch_size_in_joins = true;
+    let table = adapter.table_provider(
+        &session_id,
+        QueryTableRequest {
+            window_id,
+            source: job.source.clone(),
+            credential: job.credential.take(),
+            context: context.clone(),
+        },
+    )?;
+    let runtime = current_thread_runtime("query")?;
+    #[cfg(feature = "query-test-controls")]
+    if let Some(control) = test_controls::TestControl::of(&request.sql) {
+        return test_controls::run(control, &context, &runtime);
+    }
+
+    let policy = job.result_policy;
+    let retention = ExecutionRetentionLimits {
+        rows: usize::try_from(policy.rows).unwrap_or(usize::MAX),
+        batch_summaries: usize::try_from(policy.batch_summaries).unwrap_or(usize::MAX),
+        cell_characters: usize::try_from(policy.cell_characters).unwrap_or(usize::MAX),
+        result_bytes: policy.payload_bytes,
+    };
+    context.report_progress("execute", 0, Some(2));
+    let output = runtime.block_on(async {
+        tokio::select! {
+            biased;
+            _ = context.cancelled() => Err(AdapterFailure::canceled()),
+            output = execute_table_query(&table, &request.sql, &job.job_id, settings, retention) => output,
+        }
+    })?;
+    context.check_cancelled()?;
+    context.report_progress("validate", 1, Some(2));
+    let frame = encode_query_frame(
+        output,
+        QueryFrameFacts {
+            run_id: &job.job_id,
+            sql: &request.sql,
+            target_revision: &table.source_revision,
+            row_limit: policy.rows,
+            cell_character_limit: policy.cell_characters,
+            payload_limit_bytes: policy.payload_bytes,
+        },
+    )?;
+    let query_run = run_envelope(&job, query, target_kind, &table, &frame);
+    context.report_progress("complete", 2, Some(2));
+    Ok(AdapterResult {
+        private_result: frame.bytes,
+        published_session_id: None,
+        query_run: Some(query_run),
+        generation_result: None,
+    })
+}
+
+/// Execute against the plugin's table, then let the plugin validate its
+/// source Revision; an engine failure is explained by the plugin's recorded
+/// source failure when there is one.
+async fn execute_table_query(
+    table: &QueryTable,
     sql: &str,
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-) -> Result<DataFusionQueryOutput, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| format!("Could not create the Query runtime: {error}"))?;
-    runtime.block_on(execute_query_async(
-        provider, sql, run_id, settings, retention,
-    ))
+) -> Result<DataFusionQueryOutput, AdapterFailure> {
+    match execute_query_async(
+        Arc::clone(&table.provider),
+        sql,
+        run_id,
+        settings,
+        retention,
+    )
+    .await
+    {
+        Ok(output) => {
+            table.guard.validate_after_execution().await?;
+            Ok(output)
+        }
+        Err(QueryFailure::Planning(_)) => Err(AdapterFailure::new("queryPlanningFailed", "sql")),
+        Err(QueryFailure::Execution(_)) => Err(table
+            .guard
+            .explain_failure("queryExecutionFailed", "datafusion")),
+    }
 }
 
 pub(crate) async fn execute_query_async(
@@ -109,12 +248,15 @@ pub(crate) async fn execute_query_async(
     run_id: &str,
     settings: DataFusionSettings,
     retention: ExecutionRetentionLimits,
-) -> Result<DataFusionQueryOutput, String> {
-    let context = build_context(settings)
-        .map_err(|error| format!("Could not configure DataFusion: {error}"))?;
-    context
-        .register_table("data", provider)
-        .map_err(|error| format!("Could not register the Session provider: {error}"))?;
+) -> Result<DataFusionQueryOutput, QueryFailure> {
+    let context = build_context(settings).map_err(|error| {
+        QueryFailure::Execution(format!("Could not configure DataFusion: {error}"))
+    })?;
+    context.register_table("data", provider).map_err(|error| {
+        QueryFailure::Execution(format!("Could not register the Session provider: {error}"))
+    })?;
+    // DDL, DML and statements (SET, transactions) are refused before
+    // planning completes; DataFusion also accepts only one statement.
     let options = SQLOptions::new()
         .with_allow_ddl(false)
         .with_allow_dml(false)
@@ -122,7 +264,9 @@ pub(crate) async fn execute_query_async(
     let dataframe = context
         .sql_with_options(sql, options)
         .await
-        .map_err(|error| format!("Read-only Query planning failed: {error}"))?;
+        .map_err(|error| {
+            QueryFailure::Planning(format!("Read-only Query planning failed: {error}"))
+        })?;
     let observed_engine_options = observe_engine_options(&context);
     let cooperation = if settings.enforce_batch_size_in_joins {
         ExecutionCooperation::CrossJoins
@@ -136,11 +280,190 @@ pub(crate) async fn execute_query_async(
         retention,
         cooperation,
     )
-    .await?;
+    .await
+    .map_err(QueryFailure::Execution)?;
     Ok(DataFusionQueryOutput {
         execution,
         observed_engine_options,
     })
+}
+
+/// The facts one Query frame restates besides the execution itself.
+struct QueryFrameFacts<'a> {
+    run_id: &'a str,
+    sql: &'a str,
+    target_revision: &'a str,
+    row_limit: u64,
+    cell_character_limit: u64,
+    payload_limit_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryRunResultHeader<'a> {
+    schema_version: &'static str,
+    run_id: &'a str,
+    sql: &'a str,
+    target_revision: &'a str,
+    engine_version: &'static str,
+    plan_evidence: &'a PlanEvidence,
+    columns: &'a [ResultColumn],
+    batches: &'a [ArrowBatchSummary],
+    observed_engine_options: &'a [ObservedEngineOption],
+    coverage: QueryRunCoverage,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryRunCoverage {
+    total_rows: u64,
+    retained_rows: u64,
+    total_batches: u64,
+    retained_batch_summaries: u64,
+    row_limit: u64,
+    cell_character_limit: u64,
+    truncated_cells: u64,
+    payload_limit_bytes: u64,
+    row_limited: bool,
+    byte_limited: bool,
+}
+
+/// One encoded Query frame and the retained counts its envelope restates.
+pub(crate) struct QueryFrame {
+    pub bytes: Vec<u8>,
+    total_rows: u64,
+    retained_rows: u64,
+    total_batches: u64,
+    retained_batch_summaries: u64,
+    columns: u64,
+    plan_artifacts: u64,
+}
+
+/// Build the header, trim trailing rows until header and rows fit the Job's
+/// payload allowance together, and assemble the frame.
+fn encode_query_frame(
+    mut output: DataFusionQueryOutput,
+    facts: QueryFrameFacts<'_>,
+) -> Result<QueryFrame, AdapterFailure> {
+    let header = |output: &DataFusionQueryOutput| {
+        let execution = &output.execution;
+        encode_header(&QueryRunResultHeader {
+            schema_version: QUERY_RUN_RESULT_SCHEMA,
+            run_id: facts.run_id,
+            sql: facts.sql,
+            target_revision: facts.target_revision,
+            engine_version: datafusion::DATAFUSION_VERSION,
+            plan_evidence: &execution.plan_evidence,
+            columns: &execution.columns,
+            batches: &execution.batches,
+            observed_engine_options: &output.observed_engine_options,
+            coverage: QueryRunCoverage {
+                total_rows: execution.total_rows,
+                retained_rows: execution.retained.rows,
+                total_batches: execution.total_batches as u64,
+                retained_batch_summaries: execution.batches.len() as u64,
+                row_limit: facts.row_limit,
+                cell_character_limit: facts.cell_character_limit,
+                truncated_cells: execution.retained.truncated_cells,
+                payload_limit_bytes: facts.payload_limit_bytes,
+                row_limited: execution.retained.row_limited,
+                byte_limited: execution.retained.byte_limited,
+            },
+        })
+    };
+    // The header only shrinks when rows are trimmed (fewer digits, `true` is
+    // shorter than `false`), so its first encoding bounds the final one.
+    let first = header(&output)?;
+    let allowance = body_allowance(&first, facts.payload_limit_bytes)
+        .ok_or_else(|| AdapterFailure::new("resultTooLarge", "result"))?;
+    let fits = output
+        .execution
+        .retained
+        .trim_to(allowance)
+        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
+    if !fits {
+        return Err(AdapterFailure::new("resultTooLarge", "result"));
+    }
+    let header = header(&output)?;
+    let stream = output
+        .execution
+        .retained
+        .encode()
+        .map_err(|_| AdapterFailure::new("privateResult", "arrow"))?;
+    let bytes = encode_frame(&header, &stream, facts.payload_limit_bytes)?;
+    let execution = &output.execution;
+    Ok(QueryFrame {
+        bytes,
+        total_rows: execution.total_rows,
+        retained_rows: execution.retained.rows,
+        total_batches: execution.total_batches as u64,
+        retained_batch_summaries: execution.batches.len() as u64,
+        columns: execution.columns.len() as u64,
+        plan_artifacts: execution.retained_plan_artifacts() as u64,
+    })
+}
+
+fn run_envelope(
+    job: &AdapterJob,
+    query: &QueryImplementationDeclarationV1,
+    target_kind: prisena_format_plugin_contract::InspectionTargetKindV1,
+    table: &QueryTable,
+    frame: &QueryFrame,
+) -> QueryRunEnvelopeV1 {
+    QueryRunEnvelopeV1 {
+        schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
+        run_id: job.job_id.clone(),
+        function_id: job.function_id.clone(),
+        worker: QueryWorkerBindingV1 {
+            worker_group_id: job.worker_group_id.clone(),
+            process_epoch: job.process_epoch.clone(),
+            operation_key: job.operation_key.clone(),
+        },
+        target: QueryTargetBindingV1 {
+            target_kind,
+            private_binding_schema: query_profile_identity(table.binding_profile_id),
+            revision: table.revision_id.clone(),
+        },
+        engine: QueryEngineBindingV1 {
+            engine_id: query.engine_id.clone(),
+            version: QueryEngineVersionV1::Available {
+                version: datafusion::DATAFUSION_VERSION.into(),
+            },
+            execution_locus: query.execution_locus,
+        },
+        job_policy_revision: job.policy_revision.clone(),
+        job_policy: job.job_policy,
+        admission_policy_revision: job.admission_policy_revision.clone(),
+        settings: job
+            .query_settings
+            .clone()
+            .expect("validated before execution"),
+        result_coverage: QueryResultCoverageV1 {
+            total_rows: frame.total_rows,
+            retained_rows: frame.retained_rows,
+            total_batches: frame.total_batches,
+            retained_batch_summaries: frame.retained_batch_summaries,
+            total_cells: frame.total_rows.saturating_mul(frame.columns),
+            retained_cells: frame.retained_rows.saturating_mul(frame.columns),
+            total_plan_artifacts: frame.plan_artifacts,
+            retained_plan_artifacts: frame.plan_artifacts,
+            cell_character_limit: job.result_policy.cell_characters,
+            result_payload_bytes: frame.bytes.len() as u64,
+            result_payload_limit_bytes: job.result_policy.payload_bytes,
+            complete_execution: true,
+        },
+        evidence: query
+            .evidence
+            .iter()
+            .map(|item| QueryEvidenceOutcomeV1 {
+                kind: item.kind,
+                profile: item.profile.clone(),
+                execution_binding: item.execution_binding,
+                availability: QueryEvidenceAvailabilityV1::Available,
+                reason: None,
+            })
+            .collect(),
+    }
 }
 
 fn build_context(settings: DataFusionSettings) -> datafusion::error::Result<SessionContext> {
@@ -191,10 +514,74 @@ fn observe_engine_options(context: &SessionContext) -> Vec<ObservedEngineOption>
     options
 }
 
+/// Deterministic Query controls for cancellation and failure acceptance.
+/// They exist only in a Worker built with `query-test-controls`, which only
+/// development build configurations (`testControls: true`) enable; the
+/// shipping default never compiles them. A control is honoured only as the
+/// leading comment of an accepted statement, after the plugin bound its
+/// Session table and before any row is read; neither publishes a Run.
+#[cfg(feature = "query-test-controls")]
+mod test_controls {
+    use std::time::Duration;
+
+    use prisena_format_worker_runtime::{AdapterFailure, AdapterResult, JobExecutionContext};
+
+    pub(crate) const HOLD_DIRECTIVE: &str = "/* prisena-test:hold */";
+    pub(crate) const FAIL_DIRECTIVE: &str = "/* prisena-test:fail */";
+    /// A forgotten hold ends on its own instead of pinning an execution slot.
+    const MAXIMUM_HOLD: Duration = Duration::from_secs(120);
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum TestControl {
+        HoldUntilCanceled,
+        Fail,
+    }
+
+    impl TestControl {
+        pub(crate) fn of(sql: &str) -> Option<Self> {
+            let sql = sql.trim_start();
+            if sql.starts_with(HOLD_DIRECTIVE) {
+                Some(Self::HoldUntilCanceled)
+            } else if sql.starts_with(FAIL_DIRECTIVE) {
+                Some(Self::Fail)
+            } else {
+                None
+            }
+        }
+    }
+
+    pub(crate) fn run(
+        control: TestControl,
+        context: &JobExecutionContext,
+        runtime: &tokio::runtime::Runtime,
+    ) -> Result<AdapterResult, AdapterFailure> {
+        match control {
+            TestControl::HoldUntilCanceled => {
+                // Acknowledge the phase first so a test observes a running
+                // Job before it cancels.
+                context.report_progress("hold", 0, None);
+                runtime.block_on(async {
+                    tokio::select! {
+                        biased;
+                        _ = context.cancelled() => Err(AdapterFailure::canceled()),
+                        _ = tokio::time::sleep(MAXIMUM_HOLD) => {
+                            Err(AdapterFailure::new("queryHoldExpired", "query"))
+                        }
+                    }
+                })
+            }
+            TestControl::Fail => {
+                context.report_progress("fail", 0, None);
+                Err(AdapterFailure::new("queryInjectedFailure", "query"))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datafusion::arrow::array::UInt64Array;
+    use datafusion::arrow::array::{StringArray, UInt64Array};
     use datafusion::arrow::datatypes::{DataType, Field, Schema};
     use datafusion::arrow::record_batch::RecordBatch;
     use datafusion::datasource::MemTable;
@@ -231,29 +618,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn executes_one_physical_plan_and_observes_the_complete_engine_configuration() {
-        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
+    fn execute(
+        provider: Arc<dyn TableProvider>,
+        sql: &str,
+        retention: ExecutionRetentionLimits,
+    ) -> Result<DataFusionQueryOutput, QueryFailure> {
+        current_thread_runtime("test")
+            .unwrap()
+            .block_on(execute_query_async(
+                provider,
+                sql,
+                "run-test",
+                DataFusionSettings::decode(&settings()).unwrap(),
+                retention,
+            ))
+    }
+
+    fn numbers(rows: u64) -> Arc<dyn TableProvider> {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::UInt64, false),
+            Field::new("label", DataType::Utf8, false),
+        ]));
         let batch = RecordBatch::try_new(
             Arc::clone(&schema),
-            vec![Arc::new(UInt64Array::from(vec![1, 2, 3]))],
+            vec![
+                Arc::new(UInt64Array::from((0..rows).collect::<Vec<_>>())),
+                Arc::new(StringArray::from(
+                    (0..rows)
+                        .map(|row| format!("label-{row:0>40}"))
+                        .collect::<Vec<_>>(),
+                )),
+            ],
         )
         .unwrap();
-        let provider = Arc::new(MemTable::try_new(schema, vec![vec![batch]]).unwrap());
-        let output = execute_query(
-            provider,
+        Arc::new(MemTable::try_new(schema, vec![vec![batch]]).unwrap())
+    }
+
+    #[test]
+    fn executes_one_physical_plan_and_observes_the_complete_engine_configuration() {
+        let output = execute(
+            numbers(3),
             "select sum(id) as total from data",
-            "run-test",
-            DataFusionSettings::decode(&settings()).unwrap(),
-            ExecutionRetentionLimits {
-                rows: 8,
-                batch_summaries: 8,
-                cell_characters: 32,
-            },
+            ExecutionRetentionLimits::managed_defaults(8),
         )
         .unwrap();
         assert_eq!(output.execution.total_rows, 1);
-        assert_eq!(output.execution.rows[0][0], serde_json::json!("6"));
+        let retained = &output.execution.retained;
+        assert_eq!(retained.rows, 1);
+        let total = retained.batches[0]
+            .column(0)
+            .as_any()
+            .downcast_ref::<datafusion::arrow::array::UInt64Array>()
+            .unwrap();
+        assert_eq!(total.value(0), 3);
         assert!(output.observed_engine_options.len() > 100);
         assert!(
             output
@@ -264,19 +681,143 @@ mod tests {
     }
 
     #[test]
-    fn read_only_admission_rejects_writes_in_the_worker() {
-        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false)]));
-        let provider = Arc::new(MemTable::try_new(schema, vec![vec![]]).unwrap());
-        let error = match execute_query(
-            provider,
+    fn read_only_admission_rejects_ddl_dml_statements_and_multiple_statements() {
+        for sql in [
             "create table forbidden(x int)",
-            "run-test",
-            DataFusionSettings::decode(&settings()).unwrap(),
+            "insert into data values (1, 'x')",
+            "drop table data",
+            "set datafusion.execution.batch_size = 1",
+            "select 1; select 2",
+            "explain analyze create table forbidden(x int)",
+        ] {
+            let failure = match execute(
+                numbers(1),
+                sql,
+                ExecutionRetentionLimits::managed_defaults(8),
+            ) {
+                Ok(_) => panic!("{sql} must be refused"),
+                Err(failure) => failure,
+            };
+            assert!(
+                matches!(failure, QueryFailure::Planning(ref message) if message.contains("Read-only Query planning failed")),
+                "{sql}: {failure:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn row_and_byte_bounds_keep_totals_and_trim_the_frame_to_its_allowance() {
+        let rows = execute(
+            numbers(5_000),
+            "select * from data",
+            ExecutionRetentionLimits {
+                rows: 25,
+                batch_summaries: 8,
+                cell_characters: 12,
+                result_bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+        assert_eq!(rows.execution.total_rows, 5_000);
+        assert_eq!(rows.execution.retained.rows, 25);
+        assert!(rows.execution.retained.row_limited);
+        assert_eq!(rows.execution.retained.truncated_cells, 25);
+
+        let bytes = execute(
+            numbers(5_000),
+            "select * from data",
+            ExecutionRetentionLimits {
+                rows: 100_000,
+                batch_summaries: 8,
+                cell_characters: 4_096,
+                result_bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+        let limit = 96 * 1024;
+        let frame = encode_query_frame(
+            bytes,
+            QueryFrameFacts {
+                run_id: "run-test",
+                sql: "select * from data",
+                target_revision: "revision-1",
+                row_limit: 100_000,
+                cell_character_limit: 4_096,
+                payload_limit_bytes: limit,
+            },
+        )
+        .unwrap();
+        assert!(frame.bytes.len() as u64 <= limit);
+        let (header, schema, batches) = crate::tabular_frame::decode_frame(&frame.bytes);
+        assert_eq!(header["schemaVersion"], QUERY_RUN_RESULT_SCHEMA);
+        assert_eq!(header["coverage"]["totalRows"], 5_000);
+        assert_eq!(header["coverage"]["byteLimited"], true);
+        let retained = batches.iter().map(RecordBatch::num_rows).sum::<usize>() as u64;
+        assert_eq!(header["coverage"]["retainedRows"], retained);
+        assert_eq!(frame.retained_rows, retained);
+        assert!(retained > 0 && retained < 5_000);
+        assert_eq!(schema.fields().len(), 2);
+        assert_eq!(header["columns"][1]["name"], "label");
+
+        let too_small = execute(
+            numbers(1),
+            "select * from data",
+            ExecutionRetentionLimits::managed_defaults(8),
+        )
+        .unwrap();
+        assert_eq!(
+            encode_query_frame(
+                too_small,
+                QueryFrameFacts {
+                    run_id: "run-test",
+                    sql: "select * from data",
+                    target_revision: "revision-1",
+                    row_limit: 8,
+                    cell_character_limit: 4_096,
+                    payload_limit_bytes: 512,
+                },
+            )
+            .err()
+            .unwrap(),
+            AdapterFailure::new("resultTooLarge", "result")
+        );
+    }
+
+    #[test]
+    fn execution_failures_are_distinct_from_planning_refusals() {
+        let failure = match execute(
+            numbers(3),
+            "select cast(label as int) from data",
             ExecutionRetentionLimits::managed_defaults(8),
         ) {
-            Ok(_) => panic!("write statement must be rejected"),
-            Err(error) => error,
+            Ok(_) => panic!("an invalid cast of every row must fail"),
+            Err(failure) => failure,
         };
-        assert!(error.contains("Read-only Query planning failed"));
+        assert!(matches!(failure, QueryFailure::Execution(_)), "{failure:?}");
+        let refused = match execute(
+            numbers(3),
+            "select missing_column from data",
+            ExecutionRetentionLimits::managed_defaults(8),
+        ) {
+            Ok(_) => panic!("an unknown column must be refused"),
+            Err(failure) => failure,
+        };
+        assert!(matches!(refused, QueryFailure::Planning(_)), "{refused:?}");
+    }
+
+    #[cfg(feature = "query-test-controls")]
+    #[test]
+    fn only_a_leading_test_control_changes_query_behaviour() {
+        use test_controls::TestControl;
+        assert_eq!(
+            TestControl::of("  /* prisena-test:hold */ select 1"),
+            Some(TestControl::HoldUntilCanceled)
+        );
+        assert_eq!(
+            TestControl::of("/* prisena-test:fail */select 1"),
+            Some(TestControl::Fail)
+        );
+        assert_eq!(TestControl::of("select 1 /* prisena-test:hold */"), None);
+        assert_eq!(TestControl::of("select count(*) from data"), None);
     }
 }

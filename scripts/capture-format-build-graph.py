@@ -16,7 +16,6 @@ DEFAULT_ROOTS = [
     "prisena-query",
     "prisena-csv",
     "prisena-parquet",
-    "prisena-paimon",
     "prisena-generator",
 ]
 

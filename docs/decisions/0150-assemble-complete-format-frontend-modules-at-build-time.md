@@ -1,5 +1,8 @@
 # ADR-0150: Assemble complete format frontend modules at build time
 
+> [!WARNING]
+> **Superseded by [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the V1 development-format assembly, its source manifests and the legacy frontend adapters are removed rather than completed; every format uses the generalized typed plugin path. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted design on 2026-09-21; partially implemented. V1 source
   manifests generate selection, frontend registration and Open presentation.
   All eight selected formats own File rendering, typed Session data,

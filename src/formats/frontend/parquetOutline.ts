@@ -5,9 +5,9 @@ import type {
 } from "../../types";
 import {
   inspectionRouteKey,
-  parquetRoute,
   parquetRoutePage,
 } from "../../workbench/inspectionRoute";
+import { parquetRoute } from "./parquetFileRoute";
 import { parquetPageCollectionKey } from "../../workbench/previewScope";
 import type { InspectionOutlineRow } from "../../components/workbench/inspectionOutlineModel";
 import type { InspectionOutlineLoad } from "../../components/workbench/inspectionOutlineModel";
@@ -198,6 +198,7 @@ export function parquetOutlineRouteAllowsExpansion(
   if (route?.root !== "file" || route.file.kind !== "parquetFile") return true;
   switch (route.file.page.page) {
     case "plugin":
+    case "document":
       return false;
     case "overview":
       return formatFunctionIsRequestable(capabilities, "parquet.schema")

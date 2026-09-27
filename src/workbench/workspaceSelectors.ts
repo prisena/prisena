@@ -1,7 +1,6 @@
 import { getSessionState, getTabState } from "./workspaceState";
 export { getSessionState, getTabState } from "./workspaceState";
 import { bundledFormatFrontendModule, type FormatCapabilities } from "../formats/frontend";
-import type { LegacyFormatFrontendModule } from "../formats/frontend/legacySessionIO";
 import type {
   ColumnChunk,
   GenerationTabBinding,
@@ -13,28 +12,26 @@ import type {
   InspectorData,
   InspectorUiState,
   PaneId,
-  QueryResult,
-  RetainedRun,
+  QueryRun,
+  RunRoutePage,
   SectionKey,
   TargetKind,
   WorkspaceEntryBinding,
   WorkspaceEntryCollectionBinding,
   WorkspacePaneBinding,
   WorkspaceRootBinding,
-  WorkspaceTabBinding
+  WorkspaceTabBinding,
 } from "../types";
 import { workspacePaneIds } from "./editorWindowState";
 import {
   addressedParquetPage,
   addressedParquetSubjectKey,
-  icebergRoutePage,
   inspectionRouteKey,
-  paimonRoutePage
 } from "./inspectionRoute";
 import { getLeafPaneIds } from "./layoutTree";
 import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "./pluginFileSlot";
 import { projectParquetLevels, readSessionQuickLook, readSessionStructure } from "./pluginSessionSlot";
-import { isPluginRunSnapshot } from "./pluginRunSlot";
+import { offeredRunPages } from "./runPages";
 import {
   createEmptyWorkspaceEntryCollection,
   isSessionTab,
@@ -56,8 +53,8 @@ export interface ProjectedInspectionSession {
   tab: InspectionTabBinding;
   route: InspectionRoute;
   data: InspectorData;
-  runSnapshot: RetainedRun | null;
-  runPages: readonly string[] | null;
+  runSnapshot: QueryRun | null;
+  runPages: readonly RunRoutePage[] | null;
   producer: InspectionSessionBinding["producer"];
   outline?: InspectionSessionBinding["outline"];
   latestRun: InspectionSessionBinding["latestRun"];
@@ -238,16 +235,12 @@ export function projectSessionState(
     hoverKey: tab.quickLookHover,
     rowFilter: tab.quickLookRowFilter,
   };
-  const query = tab.kind === "run" && !isPluginRunSnapshot(tab.run) ? tab.run : null;
-  const outlineSubjectKey = session.overview.targetKind === "parquetFile"
-    ? "session"
-    : session.overview.targetKind === "paimonTable"
-      ? addressedParquetSubjectKey(tab.route)
-      : null;
+  const query = tab.kind === "run" ? tab.run : null;
+  // Outline reads the windows of the one subject a Session holds: its own file.
+  const outlineSubjectKey = "session";
   const pendingOutlinePage = structure.pendingOutlinePage;
-  const outline = outlineSubjectKey !== null
-    && structure.metadata.parquetSubjectKey === outlineSubjectKey
-      ? {
+  const outline = structure.metadata.parquetSubjectKey === outlineSubjectKey
+    ? {
         pages: structure.metadata.outlinePages,
         pendingColumn: structure.pendingOutlineColumn?.subjectKey === outlineSubjectKey
           ? {
@@ -269,33 +262,33 @@ export function projectSessionState(
   // the map here would make every Pane's projection look changed on every call
   // and defeat the memo for every surface downstream of it.
   const quickLook = readSessionQuickLook(session);
-  let data: InspectorData;
   const scoped = session.overview.worker && formatCapabilities
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
   const module = scoped?.frontendModule(session.overview.targetKind)
     ?? bundledFormatFrontendModule(session.overview.targetKind, session.overview.worker);
-  const projection = {
+  // A producer projects only its own slots, never another plugin's.
+  const ownSlot = (slot: { readonly providerId: string; readonly value: unknown } | null | undefined) => (
+    slot && slot.providerId === module.descriptor.providerId ? slot.value : undefined
+  );
+  const data = module.projectData?.({
     overview: session.overview,
+    pluginSession: ownSlot(session.pluginSessionState),
+    pluginFile: tab.kind === "file" ? ownSlot(tab.pluginFileState) : undefined,
+    parquet: projectParquetLevels(structure.metadata),
     quickLook,
     preview,
     pageDetail,
     query,
-  };
-  const moduleData = module.descriptor.pluginId !== undefined
-    ? module.projectData?.({ ...projection, parquet: projectParquetLevels(structure.metadata) })
-    : (module as LegacyFormatFrontendModule).projectLegacyData?.({
-        ...projection, session, route: tab.route, metadata: structure.metadata,
-      });
-  if (!moduleData) {
+  });
+  if (!data) {
     throw new Error(`Selected ${session.overview.targetKind} frontend has no Session data projector`);
   }
-  data = moduleData;
   return {
     tab: projectInspectionTab(tab, session),
     route: tab.route,
     data,
     runSnapshot: tab.kind === "run" ? tab.run : null,
-    runPages: tab.kind === "run" ? tab.offeredRunPageKeys : null,
+    runPages: tab.kind === "run" ? offeredRunPages(tab.run) : null,
     producer: tab.kind === "run" ? tab.producer : session.overview.worker,
     outline,
     latestRun: session.latestRun,
@@ -422,11 +415,7 @@ export function inspectionSessionBusy(
   const structure = readSessionStructure(session);
   // Outline uses an independent request lane. It must disable conflicting
   // Session actions without replacing the ready Editor Route with a loader.
-  if (
-    structure.pendingOutlineColumn
-    || structure.pendingOutlinePage
-    || Object.keys(session.paimonOutlineStructure.pending).length > 0
-  ) {
+  if (structure.pendingOutlineColumn || structure.pendingOutlinePage) {
     return "outline-pages";
   }
   return tab.kind === "file" && readFilePreview(tab)?.loading ? "preview" : null;
@@ -450,11 +439,7 @@ function routeMetadataBusy(
     case "rowGroups": {
       if (addressedParquetSubjectKey(route) !== request.subjectKey) return null;
       const page = addressedParquetPage(route);
-      if (page === null) {
-        return paimonRoutePage(route.file)?.page === "data-file"
-          ? "row-groups"
-          : null;
-      }
+      if (page === null) return null;
       if (
         page.page === "overview"
         || page.page === "schema"
@@ -493,26 +478,6 @@ function routeMetadataBusy(
       return inspectionRouteKey(request.route) === inspectionRouteKey(route)
         ? "pages"
         : null;
-    case "manifests": {
-      const page = paimonRoutePage(route.file);
-      if (!page) return null;
-      if (page.page === "overview") {
-        return session.metadata.manifests === null ? "manifests" : null;
-      }
-      return page.page === "manifests"
-        || page.page === "manifest"
-        || page.page === "data-file"
-        ? "manifests"
-        : null;
-    }
-    case "manifestEntries": {
-      const page = paimonRoutePage(route.file);
-      return page
-        && (page.page === "manifest" || page.page === "data-file")
-        && page.manifest === request.manifest
-        ? "manifests"
-        : null;
-    }
   }
 }
 
@@ -523,8 +488,6 @@ function metadataRequestBusyKind(
     case "rowGroups": return "row-groups";
     case "columnChunks": return "columns";
     case "pages": return "pages";
-    case "manifests":
-    case "manifestEntries": return "manifests";
   }
 }
 
@@ -543,7 +506,6 @@ export function sessionHasPendingActivity(
     structure?.pendingMetadata
     || structure?.pendingOutlineColumn
     || structure?.pendingOutlinePage
-    || Object.keys(session?.paimonOutlineStructure.pending ?? {}).length > 0
     || session?.closeRequest
   ) return true;
   return Object.values(state.tabs).some(
@@ -602,6 +564,7 @@ export function projectInspectionTab(
         tabId: tab.id,
         kind: "file",
         route: tab.route,
+        producer: session.worker ?? session.overview.worker ?? null,
         ...(tab.queryProgress ? { queryProgress: tab.queryProgress } : {}),
       }
     : {
@@ -663,33 +626,6 @@ function sectionFromRoute(route: InspectionRoute): SectionKey {
     if (route.page === "results") return "results";
     if (route.page === "arrow") return "arrow";
     return "plan";
-  }
-  const paimonPage = paimonRoutePage(route.file);
-  if (paimonPage) {
-    if (paimonPage.page === "snapshot") return "snapshot";
-    if (paimonPage.page === "schema") return "schema";
-    if (paimonPage.page === "manifests" || paimonPage.page === "manifest") {
-      return "manifests";
-    }
-  }
-  const icebergPage = icebergRoutePage(route.file);
-  if (icebergPage) {
-    if (icebergPage.page === "schema") return "schema";
-    if (icebergPage.page === "bound-snapshot") return "snapshot";
-    if (
-      icebergPage.page === "manifest-occurrences"
-      || icebergPage.page === "manifest-artifacts"
-      || icebergPage.page === "manifest-occurrence"
-      || icebergPage.page === "manifest"
-      || icebergPage.page === "manifest-entry"
-    ) return "manifests";
-    if (icebergPage.page === "file-identity" && icebergPage.within) {
-      const nested = addressedParquetPage(route);
-      if (nested?.page === "schema" || nested?.page === "schema-field") return "schema";
-      if (nested?.page === "row-groups" || nested?.page === "row-group") return "row-groups";
-      if (nested) return "columns";
-    }
-    return "overview";
   }
   const filePage = addressedParquetPage(route);
   if (!filePage) return "overview";

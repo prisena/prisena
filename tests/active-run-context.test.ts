@@ -8,19 +8,20 @@ const projectActiveTabTools = (
   capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
 ) => projectActiveTabToolsWith(a0, capabilities);
 
-import { mockOverview, mockQueryResult } from "../src/mockData";
-import type { InspectionSessionBinding, InspectionTabBinding, PluginRunSnapshot, QueryResult } from "../src/types";
+import { mockOverview } from "../src/mockData";
+import type { InspectionSessionBinding, InspectionTabBinding, QueryRun } from "../src/types";
 import { projectActiveRunContext } from "../src/components/workbench/activeRunContext";
 import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
+import { mockQueryRun } from "./tabularFixtures";
 
-function query(runId: string): QueryResult {
-  return { ...mockQueryResult, runId };
+function query(runId: string): QueryRun {
+  return { ...mockQueryRun, runId };
 }
 
 function session(
   tab: InspectionTabBinding,
-  dataQuery: QueryResult | null,
-  latestRun: QueryResult | null,
+  dataQuery: QueryRun | null,
+  latestRun: QueryRun | null,
 ): InspectionSessionBinding {
   return {
     tab,
@@ -81,6 +82,7 @@ describe("active Run context", () => {
       ...reference,
       kind: "file",
       tabId: "file-tab",
+      producer: null,
       route: { root: "query" },
     }, null, latest);
 
@@ -126,7 +128,8 @@ describe("active Run context", () => {
       entryReference: "entry-b",
       epochReference: "entry-b:2",
     };
-    const oldRun = query("run-old");
+    // Admission tags every published Run with its Tab's producer.
+    const oldRun: QueryRun = { ...query("run-old"), providerId: runProducer.workerGroupId };
     const active = session({
       ...reference,
       kind: "run",
@@ -137,6 +140,8 @@ describe("active Run context", () => {
     }, oldRun, query("run-new"));
     active.producer = nextSessionProducer;
     expect(projectActiveRunContext(active)?.producer).toBe(runProducer);
+    // A snapshot whose producer disagrees with its Tab fails closed.
+    expect(projectActiveRunContext({ ...active, runSnapshot: query("run-old") })).toBeNull();
     const selections: string[] = [];
     projectActiveTabTools(active, {
       forProvider(provider: { workerGroupId: string }) {
@@ -162,58 +167,13 @@ describe("active Run context", () => {
     expect(projectActiveRunContext(active)?.run).toBe(oldRun);
   });
 
-  test("never rewrites an older Run Tab's Query Scan Account terminal", () => {
-    const oldRun: QueryResult = {
-      ...query("run-old-scan"),
-      queryScanAccountAvailability: {
-        status: "notImplemented",
-        reason: "samePassObserverUnavailable",
-        dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
-      },
-    };
-    const newerRun: QueryResult = {
-      ...query("run-new-scan"),
-      queryScanAccountAvailability: {
-        status: "notRetained",
-        policyVersion: "run-evidence-v1",
-        phase: "processAdmission",
-        axis: "processAccounts",
-        attempted: 257,
-        limit: 256,
-        unit: "items",
-      },
-    };
-    const active = session({
-      ...reference,
-      kind: "run",
-      tabId: "run-tab-scan",
-      runId: oldRun.runId,
-      producer: null,
-      route: { root: "run", page: "query-scan-account" },
-    }, oldRun, newerRun);
-
-    const projected = projectActiveRunContext(active);
-    expect(projected?.run).toBe(oldRun);
-    if (!projected || "kind" in projected.run) throw new Error("Expected legacy Run");
-    expect(projected.run.queryScanAccountAvailability).toEqual(
-      oldRun.queryScanAccountAvailability,
-    );
-    expect(projected.run.queryScanAccountAvailability).not.toEqual(
-      newerRun.queryScanAccountAvailability,
-    );
-  });
-
-  test("passes an opaque private Run only to its producing plugin", () => {
+  test("passes a plugin's Run only to the Run Tab of its producing plugin", () => {
     const providerId = "prisena.plugin.private-result-test.v1";
     const producer = { workerGroupId: providerId,
       entryReference: "entry-private", epochReference: "entry-private:1" };
-    const run: PluginRunSnapshot = { kind: "plugin", providerId,
-      runId: "run-private", status: "completed", durationMs: 3,
-      sql: "SELECT 7", targetBinding: null,
-      privateResult: { answer: 7 }, offeredRunPageKeys: ["facts"] };
+    const run: QueryRun = { ...mockQueryRun, providerId, runId: "run-private" };
     const active = session({ ...reference, kind: "run", tabId: "run-private-tab",
-      runId: run.runId, producer,
-      route: { root: "run", page: "plugin", providerId, key: "facts" } },
+      runId: run.runId, producer, route: { root: "run", page: "summary" } },
     null, null);
     active.runSnapshot = run;
     expect(projectActiveRunContext(active)?.run).toBe(run);

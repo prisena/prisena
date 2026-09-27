@@ -1,39 +1,32 @@
 //! The non-shipping `parquet-auditor` plugin's native adapter.
 //!
-//! It is an independent implementation of the complete-plugin seam: its own
-//! local-file Session model, request/result DTOs, Summary/Rows Query result
-//! and create-only Parquet writer with readback. It shares no Session, DTO or
-//! result encoding with the default Parquet adapter; it uses only the public
-//! Parquet leaf reader, DataFusion and the plugin-neutral Worker glue.
-//!
-//! Only this plugin carries deterministic Query controls for cancellation and
-//! failure acceptance checks: an accepted statement that starts with `HOLD_DIRECTIVE` acknowledges
-//! `HOLD_PHASE` and then waits for cancellation, and one that starts with
-//! `FAIL_DIRECTIVE` fails with a stable code. Neither reads the source or
-//! publishes a Run. No shipping plugin interprets them.
+//! It is an independent implementation of the plugin seam: its own
+//! local-file Session model and request DTOs, its own Query table binding,
+//! metadata and data Preview, and a create-only Parquet writer with readback.
+//! It shares no Session or DTO with the default Parquet adapter; it uses only
+//! the public Parquet leaf reader and the plugin-neutral Worker glue. Its
+//! Queries run in the shared Worker Query service, which also owns the
+//! development-only test controls.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[cfg(feature = "generate-parquet")]
-use prisena_format_plugin_contract::InspectionTargetKindV1;
+#[cfg(feature = "generate")]
+use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_plugin_contract::{
-    OperationAuthorityKindV1, OperationClassV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
-    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
-    QueryEvidenceOutcomeV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
-    QueryWorkerBindingV1, validate_query_settings_v1,
+    OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, JobExecutionContext, RetainedProjectionRequest,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
     GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
     execute_generation_job,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
@@ -42,51 +35,24 @@ use prisena_parquet::{
     get_parquet_pages, get_row_groups, inspect_parquet_file_with_control,
     inspect_parquet_page_detail_from_random_access, preview_parquet_data_from_random_access,
 };
-use prisena_query::ExecutionRetentionLimits;
 use serde::Deserialize;
 
-use crate::adapter::DefaultFormatAdapter;
-use crate::catalog::{AdapterContribution, InspectionTargetKind, PrivateProfileKind};
+use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use crate::catalog::{AdapterContribution, PrivateProfileKind};
 use crate::parquet_plugin_support::{
-    WorkerCaptureControl, current_thread_runtime, decode, encode, encode_query_result, function,
-    parquet_frontend_profile, production_operation, profile, query_profile_identity,
-    query_revision, resolve_open_budget, source_access_failure,
+    PARQUET_FILE, WorkerCaptureControl, encode_preview_frame, parquet_operation,
+    resolve_open_budget,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use crate::parquet_plugin_support::{WorkerGenerationObserver, generation_failure};
 use crate::parquet_source::{
     JobReadBudget, ReadPurpose, WorkerParquetReader, guarded_table_provider, local_open_path,
 };
-use crate::query_engine::{DataFusionSettings, execute_query_async};
+use crate::plugin_support::{
+    current_thread_runtime, decode, encode, function, profile, query_revision,
+    source_access_failure,
+};
 use crate::session_admission::SessionAdmission;
-
-/// Test-only Query directives owned by this non-shipping plugin.
-pub(crate) const HOLD_DIRECTIVE: &str = "/* prisena-auditor:hold */";
-pub(crate) const FAIL_DIRECTIVE: &str = "/* prisena-auditor:fail */";
-const HOLD_PHASE: &str = "auditorHold";
-const FAIL_PHASE: &str = "auditorFail";
-/// A forgotten hold ends on its own instead of pinning a Worker slot.
-const MAXIMUM_HOLD: Duration = Duration::from_secs(120);
-
-#[derive(Debug, Eq, PartialEq)]
-enum AuditorDirective {
-    Execute,
-    HoldUntilCanceled,
-    Fail,
-}
-
-impl AuditorDirective {
-    fn of(sql: &str) -> Self {
-        let sql = sql.trim_start();
-        if sql.starts_with(HOLD_DIRECTIVE) {
-            Self::HoldUntilCanceled
-        } else if sql.starts_with(FAIL_DIRECTIVE) {
-            Self::Fail
-        } else {
-            Self::Execute
-        }
-    }
-}
 
 /// The host-owned Open request fields this plugin accepts; it serves only a
 /// standalone local file, so a table member or remote read is refused.
@@ -101,13 +67,7 @@ struct AuditorOpenRequest {
     _remote_read_budget: Option<RemoteReadBudgetPolicy>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AuditorQueryRequest {
-    sql: String,
-}
-
-/** Non-shipping auditor: separate process and private Open/Query result profiles. */
+/** Non-shipping auditor: separate process and private Open result profile. */
 pub(crate) struct ParquetAuditorAdapter {
     sessions: Mutex<BTreeMap<String, AuditorSession>>,
     admission: Arc<SessionAdmission>,
@@ -283,12 +243,13 @@ impl ParquetAuditorAdapter {
                 .block_on(preview_parquet_data_from_random_access(
                     &session.subject,
                     reader.as_random_access(),
-                    request.scope,
+                    request.scope.clone(),
                     request.offset,
                     request.limit.min(session.projection_limit),
                 ))
                 .map_err(|_| reader.failure_or("previewFailed", "auditor"))?;
-            encode(&value)?
+            runtime.block_on(reader.validate_final())?;
+            encode_preview_frame(&request.scope, value, job.result_policy.payload_bytes)?
         } else {
             let request = decode::<AuditorDetailRequest>(&job.private_request, "auditor-detail")?;
             let value = runtime
@@ -300,9 +261,9 @@ impl ParquetAuditorAdapter {
                     request.page,
                 ))
                 .map_err(|_| reader.failure_or("pageIntrospectionFailed", "auditor"))?;
+            runtime.block_on(reader.validate_final())?;
             encode(&value)?
         };
-        runtime.block_on(reader.validate_final())?;
         context.check_cancelled()?;
         Ok(AdapterResult {
             private_result,
@@ -312,22 +273,12 @@ impl ParquetAuditorAdapter {
         })
     }
 
-    fn query_local(
+    /// Bind one Session's local file as this Query's table.
+    fn query_table(
         &self,
-        job: &mut AdapterJob,
-        request: AuditorQueryRequest,
-        context: JobExecutionContext,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        context.check_cancelled()?;
-        let session_id = job
-            .session_id
-            .as_deref()
-            .ok_or_else(|| AdapterFailure::new("missingSession", "auditor-query"))?;
-        let window_id = job
-            .owner
-            .window_id
-            .as_deref()
-            .ok_or_else(|| AdapterFailure::new("missingOwner", "window"))?;
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
         let session = self
             .sessions
             .lock()
@@ -335,13 +286,11 @@ impl ParquetAuditorAdapter {
             .get(session_id)
             .cloned()
             .ok_or_else(|| AdapterFailure::new("unknownSession", "auditor-query"))?;
-        if session.window_id != window_id {
+        if session.window_id != request.window_id {
             return Err(AdapterFailure::new("sessionOwnerMismatch", "auditor-query"));
         }
-        let source = job
+        let source = request
             .source
-            .as_ref()
-            .cloned()
             .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "auditor-query"))?;
         if source.is_remote() || source.source_reference() != session.source_reference {
             return Err(AdapterFailure::new(
@@ -355,7 +304,7 @@ impl ParquetAuditorAdapter {
         ensure_unchanged(&session.subject)
             .map_err(|_| AdapterFailure::new("sourceChanged", "revision"))?;
         let budget = JobReadBudget::new(
-            context.clone(),
+            request.context,
             ReadPurpose::Query,
             &RemoteReadBudgetPolicy::default(),
             None,
@@ -367,157 +316,16 @@ impl ParquetAuditorAdapter {
             session.overview.file_size,
             budget,
         );
-        let provider = guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?;
-        let contribution = auditor_contribution();
-        let declaration = contribution
-            .operations
-            .iter()
-            .find(|operation| operation.operation.operation_key == job.operation_key)
-            .and_then(|operation| operation.operation.query.as_ref())
-            .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "auditor-query"))?;
-        let engine_settings = job
-            .query_settings
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "auditor-query"))?;
-        validate_query_settings_v1(declaration, engine_settings)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "auditor-query"))?;
-        let mut settings = DataFusionSettings::decode(engine_settings)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "auditor-query"))?;
-        settings.enforce_batch_size_in_joins = true;
-        let retention = ExecutionRetentionLimits {
-            rows: usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX),
-            batch_summaries: 0,
-            cell_characters: usize::try_from(job.result_policy.cell_characters)
-                .unwrap_or(usize::MAX),
-        };
-        let runtime = current_thread_runtime("auditor-query")?;
-        match AuditorDirective::of(&request.sql) {
-            AuditorDirective::Execute => {}
-            AuditorDirective::HoldUntilCanceled => {
-                // Acknowledge the phase first, so a test observes a running Job
-                // before it cancels; no source read or Run follows the hold.
-                context.report_progress(HOLD_PHASE, 0, None);
-                return runtime.block_on(async {
-                    tokio::select! {
-                        biased;
-                        _ = context.cancelled() => Err(AdapterFailure::canceled()),
-                        _ = tokio::time::sleep(MAXIMUM_HOLD) => Err(AdapterFailure::new(
-                            "auditorHoldExpired", "auditor-query",
-                        )),
-                    }
-                });
-            }
-            AuditorDirective::Fail => {
-                context.report_progress(FAIL_PHASE, 0, None);
-                return Err(AdapterFailure::new(
-                    "auditorInjectedFailure",
-                    "auditor-query",
-                ));
-            }
-        }
-        context.report_progress("execute", 0, Some(2));
-        let output = runtime.block_on(async {
-            tokio::select! {
-                biased;
-                _ = context.cancelled() => Err(AdapterFailure::canceled()),
-                output = async {
-                    let output = execute_query_async(
-                        provider, &request.sql, &job.job_id, settings, retention,
-                    ).await;
-                    if output.is_ok() { reader.validate_final().await?; }
-                    output.map_err(|_| reader.failure_or("queryExecutionFailed", "auditor-query"))
-                } => output,
-            }
-        })?;
-        context.check_cancelled()?;
-        context.report_progress("validate", 1, Some(2));
-        let execution = &output.execution;
-        let fields = execution
-            .columns
-            .iter()
-            .map(|column| {
-                serde_json::json!({
-                    "label": column.name, "type": column.data_type,
-                })
-            })
-            .collect::<Vec<_>>();
-        let private_result = encode_query_result(
-            &serde_json::json!({
-                "schemaVersion": "prisena-parquet-auditor-query-result-v1",
-                "runId": job.job_id,
-                "sql": request.sql,
-                "targetRevision": session.overview.source_revision,
-                "result": { "fields": fields, "cells": execution.rows,
-                    "total": execution.total_rows },
-            }),
-            job.result_policy.payload_bytes,
-        )?;
-        let target_kind = job
-            .target_kind
-            .ok_or_else(|| AdapterFailure::new("missingQueryTarget", "auditor-query"))?;
-        let query_run = QueryRunEnvelopeV1 {
-            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
-            run_id: job.job_id.clone(),
-            function_id: job.function_id.clone(),
-            worker: QueryWorkerBindingV1 {
-                worker_group_id: job.worker_group_id.clone(),
-                process_epoch: job.process_epoch.clone(),
-                operation_key: job.operation_key.clone(),
-            },
-            target: QueryTargetBindingV1 {
-                target_kind,
-                private_binding_schema: query_profile_identity("target.parquet.auditor.session.v1"),
-                revision: session.query_revision,
-            },
-            engine: QueryEngineBindingV1 {
-                engine_id: declaration.engine_id.clone(),
-                version: QueryEngineVersionV1::Available {
-                    version: datafusion::DATAFUSION_VERSION.into(),
-                },
-                execution_locus: declaration.execution_locus,
-            },
-            job_policy_revision: job.policy_revision.clone(),
-            job_policy: job.job_policy,
-            admission_policy_revision: job.admission_policy_revision.clone(),
-            settings: engine_settings.clone(),
-            result_coverage: QueryResultCoverageV1 {
-                total_rows: execution.total_rows,
-                retained_rows: execution.rows.len() as u64,
-                total_batches: execution.total_batches as u64,
-                retained_batch_summaries: 0,
-                total_cells: execution
-                    .total_rows
-                    .saturating_mul(execution.columns.len() as u64),
-                retained_cells: execution.rows.iter().map(|row| row.len() as u64).sum(),
-                total_plan_artifacts: execution.retained_plan_artifacts() as u64,
-                retained_plan_artifacts: 0,
-                cell_character_limit: job.result_policy.cell_characters,
-                result_payload_bytes: private_result.len() as u64,
-                result_payload_limit_bytes: job.result_policy.payload_bytes,
-                complete_execution: true,
-            },
-            evidence: declaration
-                .evidence
-                .iter()
-                .map(|item| QueryEvidenceOutcomeV1 {
-                    kind: item.kind,
-                    profile: item.profile.clone(),
-                    execution_binding: item.execution_binding,
-                    availability: QueryEvidenceAvailabilityV1::NotRetained,
-                    reason: Some("auditorProjection".into()),
-                })
-                .collect(),
-        };
-        context.report_progress("complete", 2, Some(2));
-        Ok(AdapterResult {
-            private_result,
-            published_session_id: None,
-            query_run: Some(query_run),
-            generation_result: None,
+        Ok(QueryTable {
+            provider: guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?,
+            source_revision: session.overview.source_revision.clone(),
+            revision_id: session.query_revision,
+            binding_profile_id: "target.parquet.auditor.session.v1",
+            guard: reader,
         })
     }
 
-    #[cfg(feature = "generate-parquet")]
+    #[cfg(feature = "generate")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -534,7 +342,8 @@ impl ParquetAuditorAdapter {
                     output_key: format!("{}-parquet", table.as_str()),
                     table: table.as_str().into(),
                     format: "parquet".into(),
-                    target_kind: InspectionTargetKindV1::ParquetFile,
+                    target_kind: PARQUET_FILE,
+                    target_shape: InspectionTargetShapeV1::File,
                     relative_output_path: format!("parquet/{}.parquet", table.as_str()),
                     relative_open_path: format!("parquet/{}.parquet", table.as_str()),
                 })
@@ -601,17 +410,21 @@ impl DefaultFormatAdapter for ParquetAuditorAdapter {
             "parquet.preview.v1" | "parquet.page-introspect.v1" => {
                 self.live_evidence(&job, context)
             }
-            "parquet.query.v1" => {
-                let request = decode::<AuditorQueryRequest>(&job.private_request, "auditor-query")?;
-                self.query_local(&mut job, request, context)
-            }
-            #[cfg(feature = "generate-parquet")]
+            #[cfg(feature = "generate")]
             "parquet.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "auditor-generation")?;
                 self.generate(job, spec, context)
             }
             _ => Err(AdapterFailure::new("unsupported", "auditor operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
+        self.query_table(session_id, request)
     }
 
     fn project_retained(
@@ -724,12 +537,12 @@ impl DefaultFormatAdapter for ParquetAuditorAdapter {
     }
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 struct AuditorGenerationExecutor {
     spec: GenerationSpec,
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 impl prisena_format_worker_runtime::GenerationExecutor for AuditorGenerationExecutor {
     fn execute(
         &self,
@@ -776,7 +589,8 @@ impl prisena_format_worker_runtime::GenerationExecutor for AuditorGenerationExec
                 output_key,
                 table: target.table.as_str().into(),
                 format: target.format.as_str().into(),
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: PARQUET_FILE,
+                target_shape: InspectionTargetShapeV1::File,
                 row_count: target.row_count,
                 byte_count: target.byte_count,
                 relative_output_path: declared.relative_output_path.clone(),
@@ -795,24 +609,23 @@ impl prisena_format_worker_runtime::GenerationExecutor for AuditorGenerationExec
 }
 
 fn auditor_contribution() -> AdapterContribution {
-    let frontend = parquet_frontend_profile();
     let editor = profile(
         "editor.datafusion.parquet-auditor.v1",
         PrivateProfileKind::Editor,
     );
-    let mut profiles = vec![frontend.clone(), editor.clone()];
+    let mut profiles = vec![editor.clone()];
     let mut operation = |key, function_id, class, requires: &[&str], authorities| {
-        production_operation(
+        parquet_operation(
+            Some(&editor.profile_id),
             key,
             function_id,
             class,
             requires,
             authorities,
-            (class == OperationClassV1::EngineExecution).then(|| editor.profile_id.clone()),
             &mut profiles,
         )
     };
-    let mut operations = vec![
+    let operations = vec![
         operation(
             "parquet.recognize.v1",
             "parquet.recognize",
@@ -884,7 +697,7 @@ fn auditor_contribution() -> AdapterContribution {
             &[],
             vec![OperationAuthorityKindV1::LocalFileRead],
         ),
-        #[cfg(feature = "generate-parquet")]
+        #[cfg(feature = "generate")]
         operation(
             "parquet.generate.v1",
             "parquet.generate",
@@ -893,99 +706,26 @@ fn auditor_contribution() -> AdapterContribution {
             vec![OperationAuthorityKindV1::OutputTransaction],
         ),
     ];
-    for (function_id, profile_id) in [
-        ("parquet.open", "schema.parquet-auditor.open.v1.result"),
-        ("parquet.query", "schema.parquet-auditor.query.v1.result"),
-        (
-            "parquet.generate",
-            "schema.parquet-auditor.generate.v1.result",
-        ),
-    ] {
-        let Some(operation) = operations
-            .iter_mut()
-            .find(|declaration| declaration.operation.function_id == function_id)
-        else {
-            continue;
-        };
-        let replacement = profile(profile_id, PrivateProfileKind::ResultSchema);
-        let previous = std::mem::replace(
-            &mut operation.profiles.result_profile_id,
-            replacement.profile_id.clone(),
-        );
-        operation.operation.response_schema_sha256 = replacement.sha256.clone();
-        profiles.retain(|profile| profile.profile_id != previous);
-        profiles.push(replacement);
-    }
-    crate::parquet_plugin_support::bind_parquet_wire_contract(
-        AdapterContribution {
-            adapter_id: "adapter.parquet.auditor.v1".into(),
-            format_id: "parquet".into(),
-            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-            functions: vec![
-                function("parquet.recognize", &[], &frontend.profile_id),
-                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-                function("parquet.schema", &["parquet.open"], &frontend.profile_id),
-                function(
-                    "parquet.row-groups",
-                    &["parquet.open"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.column-chunks",
-                    &["parquet.row-groups"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.pages",
-                    &["parquet.column-chunks"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.quick-look",
-                    &["parquet.open"],
-                    &frontend.profile_id,
-                ),
-                function("parquet.preview", &["parquet.open"], &frontend.profile_id),
-                function(
-                    "parquet.page-introspect",
-                    &["parquet.pages"],
-                    &frontend.profile_id,
-                ),
-                #[cfg(feature = "query")]
-                function("parquet.query", &[], &frontend.profile_id),
-                #[cfg(feature = "generate-parquet")]
-                function("parquet.generate", &[], &frontend.profile_id),
-            ],
-            profiles,
-            operations,
-            production_ready: true,
-        },
-        "parquet-auditor",
-        include_str!("../../../plugins/formats/parquet-auditor/wire-contract.json"),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_leading_directive_changes_auditor_query_behaviour() {
-        assert_eq!(
-            AuditorDirective::of("  /* prisena-auditor:hold */ select 1"),
-            AuditorDirective::HoldUntilCanceled
-        );
-        assert_eq!(
-            AuditorDirective::of("/* prisena-auditor:fail */select 1"),
-            AuditorDirective::Fail
-        );
-        assert_eq!(
-            AuditorDirective::of("select 1 /* prisena-auditor:hold */"),
-            AuditorDirective::Execute
-        );
-        assert_eq!(
-            AuditorDirective::of("select count(*) from data"),
-            AuditorDirective::Execute
-        );
+    AdapterContribution {
+        adapter_id: "adapter.parquet.auditor.v1".into(),
+        format_id: "parquet".into(),
+        inspection_target_kinds: vec![PARQUET_FILE],
+        functions: vec![
+            function("parquet.recognize", &[]),
+            function("parquet.open", &["parquet.recognize"]),
+            function("parquet.schema", &["parquet.open"]),
+            function("parquet.row-groups", &["parquet.open"]),
+            function("parquet.column-chunks", &["parquet.row-groups"]),
+            function("parquet.pages", &["parquet.column-chunks"]),
+            function("parquet.quick-look", &["parquet.open"]),
+            function("parquet.preview", &["parquet.open"]),
+            function("parquet.page-introspect", &["parquet.pages"]),
+            #[cfg(feature = "query")]
+            function("parquet.query", &[]),
+            #[cfg(feature = "generate")]
+            function("parquet.generate", &[]),
+        ],
+        profiles,
+        operations,
     }
 }

@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/prisena-default-worker"],
+    "resources": {
+      "icons/Assets.car": "Assets.car"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

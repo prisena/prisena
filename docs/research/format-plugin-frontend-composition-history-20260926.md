@@ -58,7 +58,7 @@ in the original dated reports linked below.
 > capability entries. The new destination is complete plugins with distinct
 > plugin/format identities, one process per plugin, explicit unavailable
 > capability entries and frozen bindings across default changes. The
-> [Parquet plugin refactor](../PARQUET_PLUGIN_REFACTOR.md) is the scoped
+> [Parquet plugin refactor](PARQUET_PLUGIN_REFACTOR.md) is the scoped
 > implementation record. Its statically compiled two-plugin runtime and a
 > focused local macOS acceptance are implemented and recorded in
 > [the #410 report](../research/parquet-plugin-native-acceptance-20260923.md).

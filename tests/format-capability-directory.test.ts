@@ -1,25 +1,31 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ALL_FORMAT_FUNCTION_IDS,
+  CAPABILITY_ROOT_STATUSES,
+  FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
+  FORMAT_OPERATION_CONTRACT_VERSION,
+  FORMAT_PLUGIN_DIAGNOSTIC_CODES,
   FormatCapabilityDirectoryDecodeError,
   MAX_DIRECTORY_IMPLEMENTATIONS,
   MAX_DIRECTORY_WORKERS,
+  OPERATION_CLASSES,
+  WORKER_AVAILABILITY_STATUSES,
+  WORKER_RECOVERY_STATES,
   admitFormatCapabilityDirectory,
-  catalogFunctionIdsForFormat,
   compareRevisions,
   decodeFormatCapabilityDirectory,
   decodeFormatCapabilityInvalidation,
+  type DirectoryAdmissionPlugin,
   type FormatCapabilityDirectoryDecodeErrorCode,
 } from "../src/formats/frontend";
 import {
-  ALL_FORMAT_IDS,
   ENTRY,
   EPOCH,
-  IDENTITY,
+  PARQUET_FUNCTION_IDS,
+  PARQUET_PROVIDER,
   directoryWire,
   failedWorkerWire,
-  formatWorkerWire,
   implementationWire,
+  pluginWorkerWire,
   workerWire,
   type WireRecord,
 } from "./formatCapabilityFixtures";
@@ -33,31 +39,50 @@ function decodeError(value: unknown): FormatCapabilityDirectoryDecodeErrorCode |
   }
 }
 
-function admit(wire: WireRecord) {
-  return admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(wire));
+function admit(wire: WireRecord, plugins?: readonly DirectoryAdmissionPlugin[]) {
+  return admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(wire), plugins);
 }
 
+describe("format capability directory vocabulary", () => {
+  test("mirrors the Host's v2 schema and closed enums exactly", () => {
+    expect(FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION).toBe("prisena-format-capability-directory-v2");
+    expect(FORMAT_OPERATION_CONTRACT_VERSION).toBe("prisena-format-operation-contract-v2");
+    expect([...WORKER_AVAILABILITY_STATUSES]).toEqual(["notStarted", "starting", "ready", "failed", "stopping"]);
+    expect([...WORKER_RECOVERY_STATES]).toEqual(["none", "cleanupPending", "retryable", "repairRequired"]);
+    expect([...CAPABILITY_ROOT_STATUSES]).toEqual(["ready", "failed", "stopping"]);
+    expect([...OPERATION_CLASSES]).toEqual([
+      "open", "retainedProjection", "liveRead", "engineExecution", "generation", "control",
+    ]);
+    expect([...FORMAT_PLUGIN_DIAGNOSTIC_CODES]).toEqual([
+      "invalidIdentifier", "descriptionBoundsExceeded", "missingWorkerArtifact", "platformMismatch",
+      "functionOwnerMismatch", "functionNotProvided", "incompleteFunctionClosure", "invalidRecognitionRule",
+      "recognitionBoundsExceeded", "missingRecognitionRule", "workerLaunchFailed", "workerHelloTimeout",
+      "workerProtocolFailure", "workerIdentityMismatch", "workerShutdownFailure",
+    ]);
+  });
+});
+
 describe("format capability directory decoder", () => {
-  test("decodes one exact snapshot into frozen values and keeps inventory order", () => {
-    const second = workerWire({
+  test("decodes one exact snapshot into frozen values and keeps Host order", () => {
+    const second = pluginWorkerWire("parquet-basic", "prisena.plugin.parquet-basic.v1", [], {
       entryReference: "worker-entry-second",
-      entryId: "second",
-      displayName: "Second",
-      expectedFunctionIds: [],
-      verifiedFormatIds: [],
-      verifiedFunctionIds: [],
       status: "notStarted",
     });
     delete second.epochReference;
+    delete second.verifiedWorkerGroupId;
+    second.verifiedFormatIds = [];
     const directory = decodeFormatCapabilityDirectory(directoryWire(
       { implementations: [implementationWire()] },
       [workerWire(), second],
     ));
     expect(directory.streamId).toBe("availability-test");
     expect(directory.revision).toBe("1");
+    expect(directory.root).toEqual({ status: "ready", diagnostics: [] });
     expect(directory.workers.map((worker) => worker.entryReference)).toEqual([ENTRY, "worker-entry-second"]);
+    expect(directory.workers.map((worker) => worker.pluginId)).toEqual(["parquet", "parquet-basic"]);
     expect(directory.workers[0]?.epochReference).toBe(EPOCH);
     expect(directory.workers[1]?.epochReference).toBeNull();
+    expect(directory.workers[1]?.verifiedWorkerGroupId).toBeNull();
     expect(directory.implementations[0]?.operationKey).toBe("parquet.query.v1");
     expect(Object.isFrozen(directory)).toBe(true);
     expect(Object.isFrozen(directory.workers)).toBe(true);
@@ -75,7 +100,23 @@ describe("format capability directory decoder", () => {
     const missing = directoryWire();
     delete missing.workers;
     expect(decodeError(missing)).toBe("invalidEnvelope");
-    expect(decodeError(directoryWire({ schemaVersion: "prisena-format-capability-directory-v0" }))).toBe("schemaMismatch");
+    const withoutPlugin = workerWire();
+    delete withoutPlugin.pluginId;
+    expect(decodeError(directoryWire({}, [withoutPlugin]))).toBe("invalidEnvelope");
+    expect(decodeError(directoryWire({ schemaVersion: "prisena-format-capability-directory-v1" }))).toBe("schemaMismatch");
+  });
+
+  test("rejects every field the v2 directory retired", () => {
+    const root = directoryWire().root as WireRecord;
+    expect(decodeError(directoryWire({ root: { ...root, functionCatalogSha256: "a".repeat(64) } }))).toBe("unknownField");
+    expect(decodeError(directoryWire({ root: { ...root, startupContract: {
+      startupContractVersion: "prisena-format-plugin-startup-contract-v1",
+      startupContractDigestSha256: "a".repeat(64),
+    } } }))).toBe("unknownField");
+    expect(decodeError(directoryWire({}, [workerWire({ launchPolicy: "lazy" })]))).toBe("unknownField");
+    expect(decodeError(directoryWire({}, [workerWire({ verifiedPackageId: "prisena.default-worker" })]))).toBe("unknownField");
+    expect(decodeError(directoryWire({ implementations: [implementationWire({ requestSchemaSha256: "d".repeat(64) })] }))).toBe("unknownField");
+    expect(decodeError(directoryWire({ implementations: [implementationWire({ responseSchemaSha256: "e".repeat(64) })] }))).toBe("unknownField");
   });
 
   test("rejects unsafe references, identifiers, digests, revisions and display names", () => {
@@ -85,18 +126,37 @@ describe("format capability directory decoder", () => {
     expect(decodeError(directoryWire({}, [workerWire({ stateRevision: "-1" })]))).toBe("invalidRevision");
     expect(decodeError(directoryWire({}, [workerWire({ entryReference: "worker entry" })]))).toBe("invalidReference");
     expect(decodeError(directoryWire({}, [workerWire({ entryId: "bad/id" })]))).toBe("invalidIdentifier");
-    expect(decodeError(directoryWire({}, [workerWire({ displayName: "Worker" })]))).toBe("invalidIdentifier");
+    expect(decodeError(directoryWire({}, [workerWire({ pluginId: "Parquet" })]))).toBe("invalidIdentifier");
+    expect(decodeError(directoryWire({}, [workerWire({ pluginId: "parquet--basic" })]))).toBe("invalidIdentifier");
+    expect(decodeError(directoryWire({}, [workerWire({ displayName: "Worker\u0007" })]))).toBe("invalidIdentifier");
     expect(decodeError(directoryWire({}, [workerWire({ displayName: "x".repeat(97) })]))).toBe("invalidIdentifier");
-    const root = directoryWire().root as WireRecord;
-    expect(decodeError(directoryWire({ root: { ...root, functionCatalogSha256: "A".repeat(64) } }))).toBe("invalidIdentity");
     expect(decodeError(directoryWire({ implementations: [implementationWire({ operationKey: "Parquet.Query" })] }))).toBe("invalidIdentifier");
-    expect(decodeError(directoryWire({ implementations: [implementationWire({ requestSchemaSha256: "short" })] }))).toBe("invalidIdentity");
+    expect(decodeError(directoryWire({
+      implementations: [implementationWire({
+        operationContract: { ...(implementationWire().operationContract as WireRecord), protobufDescriptorSha256: "short" },
+      })],
+    }))).toBe("invalidIdentity");
   });
 
-  test("accepts only the generated enum spellings and consistent status shapes", () => {
+  test("accepts camelCase format prefixes in Function identifiers and operation keys", () => {
+    const probe = pluginWorkerWire("csv-probe", "prisena.plugin.csv-probe.v1", ["csvProbe.open", "csvProbe.recognize"], {
+      entryReference: "worker-entry-probe",
+      verifiedFormatIds: ["csvProbe"],
+    });
+    const directory = decodeFormatCapabilityDirectory(directoryWire({
+      implementations: [implementationWire({
+        entryReference: "worker-entry-probe", workerGroupId: "prisena.plugin.csv-probe.v1",
+        functionId: "csvProbe.open", operationKey: "csvProbe.open.v1", class: "open",
+      })],
+    }, [workerWire(), probe]));
+    expect(directory.workers[1]?.expectedFunctionIds).toEqual(["csvProbe.open", "csvProbe.recognize"]);
+    expect(directory.implementations[0]?.operationKey).toBe("csvProbe.open.v1");
+  });
+
+  test("accepts only the Host's enum spellings and consistent status shapes", () => {
     expect(decodeError(directoryWire({}, [workerWire({ status: "Ready" })]))).toBe("invalidStatus");
+    expect(decodeError(directoryWire({}, [workerWire({ status: "checking" })]))).toBe("invalidStatus");
     expect(decodeError(directoryWire({}, [workerWire({ recovery: "retrying" })]))).toBe("invalidStatus");
-    expect(decodeError(directoryWire({}, [workerWire({ launchPolicy: "onDemand" })]))).toBe("invalidStatus");
     expect(decodeError(directoryWire({ root: { ...(directoryWire().root as WireRecord), status: "blocked" } }))).toBe("invalidStatus");
     expect(decodeError(directoryWire({ implementations: [implementationWire({ class: "query" })] }))).toBe("invalidStatus");
     const readyWithoutEpoch = workerWire();
@@ -104,7 +164,19 @@ describe("format capability directory decoder", () => {
     expect(decodeError(directoryWire({}, [readyWithoutEpoch]))).toBe("invalidStatus");
     expect(decodeError(directoryWire({}, [workerWire({ status: "failed", recovery: "retryable" })]))).toBe("invalidStatus");
     expect(decodeError(directoryWire({}, [workerWire({ recovery: "retryable" })]))).toBe("invalidStatus");
-    expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code: "diskOnFire", subject: "x" }] })]))).toBe("invalidDiagnostic");
+  });
+
+  test("accepts exactly the fifteen Host diagnostic codes", () => {
+    for (const code of FORMAT_PLUGIN_DIAGNOSTIC_CODES) {
+      expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code, subject: "parquet" }] })]))).toBeNull();
+    }
+    for (const retired of [
+      "inventoryUnavailable", "invalidManifest", "artifactIdentityMismatch",
+      "startupContractMismatch", "functionCatalogMismatch", "packageVerificationTimeout", "diskOnFire",
+    ]) {
+      expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code: retired, subject: "x" }] })])))
+        .toBe("invalidDiagnostic");
+    }
     expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code: "workerLaunchFailed", subject: "../x" }] })]))).toBe("invalidDiagnostic");
   });
 
@@ -160,83 +232,96 @@ describe("format capability directory decoder", () => {
 });
 
 describe("format capability directory admission", () => {
-  test("admits a complete default Worker and maps its implementations by Function", () => {
+  test("admits a compiled plugin's Worker and maps its implementations by Function", () => {
     const admitted = admit(directoryWire({ implementations: [implementationWire()] }));
-    expect(admitted.rootRejection).toBeNull();
     expect(admitted.workers).toHaveLength(1);
     const worker = admitted.workers[0]!;
     expect(worker.rejection).toBeNull();
-    expect(worker.functionIds).toEqual([...ALL_FORMAT_FUNCTION_IDS]);
-    expect(worker.formatIds).toEqual([...ALL_FORMAT_IDS]);
+    expect(worker.providerId).toBe(PARQUET_PROVIDER);
+    expect<readonly string[]>(worker.functionIds).toEqual(PARQUET_FUNCTION_IDS);
+    expect(worker.formatIds).toEqual(["parquet"]);
     expect(worker.implementations.get("parquet.query")?.[0]?.operationKey).toBe("parquet.query.v1");
-    expect(admitted.ownerByFunction.get("hudi.open")).toBe(ENTRY);
-    expect(admitted.ownerByFunction.size).toBe(ALL_FORMAT_FUNCTION_IDS.length);
+    expect(admitted.ownerByFunction.get("parquet.open")).toBe(ENTRY);
+    expect(admitted.ownerByFunction.size).toBe(PARQUET_FUNCTION_IDS.length);
   });
 
-  test("fails the root scope on catalog or contract identity mismatch without touching workers", () => {
-    const root = directoryWire().root as WireRecord;
-    const catalog = admit(directoryWire({ root: { ...root, functionCatalogSha256: "f".repeat(64) } }));
-    expect(catalog.rootRejection).toEqual({ code: "functionCatalogMismatch" });
-    expect(catalog.workers[0]?.rejection).toBeNull();
-    const contract = admit(directoryWire({
-      root: {
-        ...root,
-        startupContract: {
-          startupContractVersion: IDENTITY.startupContractVersion,
-          startupContractDigestSha256: "f".repeat(64),
-        },
-      },
-    }));
-    expect(contract.rootRejection).toEqual({ code: "startupContractMismatch" });
+  test("rejects a Worker whose plugin this build does not compile, at its own scope", () => {
+    const unknown = pluginWorkerWire("xlsx", "prisena.plugin.xlsx.v1", ["parquet.recognize", "parquet.open"], {
+      entryReference: "worker-entry-xlsx",
+    });
+    const admitted = admit(directoryWire({}, [workerWire(), unknown]));
+    expect(admitted.workers.map(({ rejection }) => rejection?.code ?? null)).toEqual([null, "unknownPlugin"]);
+    expect(admitted.workers[1]?.providerId).toBeNull();
+    expect(admitted.ownerByFunction.get("parquet.open")).toBe(ENTRY);
   });
 
-  test("fails one Worker scope for unknown, misowned, unexpected or unclosed declarations", () => {
-    const unknown = admit(directoryWire({}, [workerWire({ expectedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS, "parquet.telepathy"] })]));
+  test("admits a Worker against the compiled plugins it is given", () => {
+    const basic: DirectoryAdmissionPlugin = {
+      pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1",
+      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
+    };
+    const worker = pluginWorkerWire(basic.pluginId, basic.providerId, basic.functionIds);
+    expect(admit(directoryWire({}, [worker])).workers[0]?.rejection).toEqual({ code: "unknownPlugin" });
+    const admitted = admit(directoryWire({}, [worker]), [basic]);
+    expect(admitted.workers[0]?.rejection).toBeNull();
+    expect(admitted.workers[0]?.providerId).toBe(basic.providerId);
+  });
+
+  test("fails one Worker scope for unknown, undeclared, misowned, unexpected or unclosed declarations", () => {
+    const unknown = admit(directoryWire({}, [workerWire({ expectedFunctionIds: [...PARQUET_FUNCTION_IDS, "parquet.telepathy"] })]));
     expect(unknown.workers[0]?.rejection).toEqual({ code: "unknownFunction" });
     expect(unknown.ownerByFunction.size).toBe(0);
 
-    const parquetOnly = formatWorkerWire("parquet");
-    const misowned = admit(directoryWire({}, [{ ...parquetOnly, verifiedFormatIds: ["orc"] }]));
+    const basic: DirectoryAdmissionPlugin = {
+      pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1",
+      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
+    };
+    const undeclared = admit(directoryWire({}, [
+      pluginWorkerWire(basic.pluginId, basic.providerId, PARQUET_FUNCTION_IDS),
+    ]), [basic]);
+    expect(undeclared.workers[0]?.rejection).toEqual({ code: "undeclaredFunction" });
+
+    const misowned = admit(directoryWire({}, [workerWire({ verifiedFormatIds: [] })]));
     expect(misowned.workers[0]?.rejection).toEqual({ code: "functionOwnerMismatch" });
 
-    const unexpected = admit(directoryWire({}, [{
-      ...parquetOnly,
+    const unexpected = admit(directoryWire({}, [workerWire({
       expectedFunctionIds: ["parquet.recognize", "parquet.open"],
-    }]));
+    })]));
     expect(unexpected.workers[0]?.rejection).toEqual({ code: "verifiedFunctionNotExpected" });
 
-    const unclosed = admit(directoryWire({}, [{
-      ...parquetOnly,
+    const unclosed = admit(directoryWire({}, [workerWire({
       expectedFunctionIds: ["parquet.open"],
       verifiedFunctionIds: ["parquet.open"],
-    }]));
+    })]));
     expect(unclosed.workers[0]?.rejection).toEqual({ code: "incompleteFunctionClosure" });
 
-    const unknownFormat = admit(directoryWire({}, [{ ...parquetOnly, verifiedFormatIds: ["parquet", "xlsx"] }]));
+    const unknownFormat = admit(directoryWire({}, [workerWire({ verifiedFormatIds: ["parquet", "xlsx"] })]));
     expect(unknownFormat.workers[0]?.rejection).toEqual({ code: "unknownFormat" });
+
+    const otherGroup = admit(directoryWire({}, [workerWire({ verifiedWorkerGroupId: "prisena.plugin.other.v1" })]));
+    expect(otherGroup.workers[0]?.rejection).toEqual({ code: "workerGroupMismatch" });
   });
 
   test("keeps separate providers of one Function and leaves bare ownership ambiguous", () => {
-    const parquet = formatWorkerWire("parquet");
-    const other = formatWorkerWire("parquet", {
+    const basic: DirectoryAdmissionPlugin = {
+      pluginId: "parquet-basic", providerId: "prisena.plugin.parquet-basic.v1",
+      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
+    };
+    const other = pluginWorkerWire(basic.pluginId, basic.providerId, basic.functionIds, {
       entryReference: "worker-entry-other",
-      entryId: "other",
       epochReference: "worker-entry-other:1",
     });
-    const orc = formatWorkerWire("orc", {
-      entryReference: "worker-entry-orc",
-      entryId: "orc",
-      epochReference: "worker-entry-orc:1",
-    });
-    const admitted = admit(directoryWire({}, [parquet, other, orc]));
-    expect(admitted.workers.map((worker) => worker.rejection?.code ?? null))
-      .toEqual([null, null, null]);
+    const plugins: readonly DirectoryAdmissionPlugin[] = [{
+      pluginId: "parquet", providerId: PARQUET_PROVIDER, formatId: "parquet", functionIds: PARQUET_FUNCTION_IDS,
+    }, basic];
+    const admitted = admit(directoryWire({}, [workerWire(), other]), plugins);
+    expect(admitted.workers.map((worker) => worker.rejection?.code ?? null)).toEqual([null, null]);
     expect(admitted.ownersByFunction.get("parquet.open")).toEqual([ENTRY, "worker-entry-other"]);
     expect(admitted.ownerByFunction.get("parquet.open")).toBeUndefined();
-    expect(admitted.ownerByFunction.get("orc.open")).toBe("worker-entry-orc");
+    expect(admitted.ownerByFunction.get("parquet.query")).toBe(ENTRY);
   });
 
-  test("cross-checks implementations against declarations, group, contract and class", () => {
+  test("cross-checks implementations against declarations, provider, contract and build group", () => {
     const undeclared = admit(directoryWire({ implementations: [implementationWire({ functionId: "parquet.telepathy" })] }));
     expect(undeclared.workers[0]?.rejection).toEqual({ code: "undeclaredImplementation" });
     const group = admit(directoryWire({ implementations: [implementationWire({ workerGroupId: "someone-else" })] }));
@@ -260,21 +345,24 @@ describe("format capability directory admission", () => {
       implementations: [implementationWire({ functionId: "parquet.generate", operationKey: "parquet.generate.v1", class: "generation" })],
     }));
     expect(generate.workers[0]?.rejection).toBeNull();
+    const misclassedGenerate = admit(directoryWire({
+      implementations: [implementationWire({ functionId: "parquet.generate", operationKey: "parquet.generate.v1", class: "engineExecution" })],
+    }));
+    expect(misclassedGenerate.workers[0]?.rejection).toEqual({ code: "operationClassMismatch" });
   });
 
-  test("keeps a checking or failed Worker's trusted expectations without verified values", () => {
-    const checking = workerWire({ status: "checking", verifiedFormatIds: [], verifiedFunctionIds: [] });
-    delete checking.epochReference;
-    delete checking.verifiedPackageId;
-    delete checking.verifiedWorkerGroupId;
-    const admitted = admit(directoryWire({}, [checking]));
+  test("keeps a not-started or failed Worker's compiled expectations without verified values", () => {
+    const lazy = workerWire({ status: "notStarted", verifiedFormatIds: [], verifiedFunctionIds: [] });
+    delete lazy.epochReference;
+    delete lazy.verifiedWorkerGroupId;
+    const admitted = admit(directoryWire({}, [lazy]));
     expect(admitted.workers[0]?.rejection).toBeNull();
-    expect(admitted.workers[0]?.functionIds).toHaveLength(ALL_FORMAT_FUNCTION_IDS.length);
-    expect(admitted.ownerByFunction.get("csv.open")).toBe(ENTRY);
+    expect(admitted.workers[0]?.functionIds).toHaveLength(PARQUET_FUNCTION_IDS.length);
+    expect(admitted.ownerByFunction.get("parquet.open")).toBe(ENTRY);
 
     const failed = admit(directoryWire({}, [failedWorkerWire("repairRequired")]));
     expect(failed.workers[0]?.entry.status).toBe("failed");
     expect(failed.workers[0]?.entry.recovery).toBe("repairRequired");
-    expect(failed.workers[0]?.functionIds.length).toBe(catalogFunctionIdsForFormat("parquet").length * 0 + ALL_FORMAT_FUNCTION_IDS.length);
+    expect(failed.workers[0]?.functionIds.length).toBe(PARQUET_FUNCTION_IDS.length);
   });
 });

@@ -3,24 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PreviewScopeTrail } from "../src/components/workbench/PreviewScopeTrail";
 import { I18nProvider } from "../src/i18n";
 import { stylesheet as styles } from "./stylesheet";
-import { fixtureReference } from "./paimonFixtureReferences";
-
 
 describe("PreviewScopeTrail", () => {
-  test("uses the registered partition and bucket marks beside the containing Paimon target", () => {
-    const partition = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail scope={{ kind: "paimon", scope: {
-      kind: "partition", partitionReference: fixtureReference("paimon-partition-test-0"),
-    } }} scopeDisplay={{ partitionLabel: "east" }} /></I18nProvider>);
-    const bucket = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail scope={{ kind: "paimon", scope: {
-      kind: "bucket", bucketReference: fixtureReference("paimon-bucket-coordinate-test-0"),
-    } }} scopeDisplay={{ partitionLabel: "east", bucketId: 3 }} /></I18nProvider>);
-    expect(partition).toContain('workbench-icon--partition');
-    expect(bucket).toContain("codicon-package");
-    expect(partition).toContain("Partition · east");
-    expect(bucket).toContain("Partition · east");
-    expect(bucket).toContain("Bucket #3");
-    expect(bucket.match(/class="preview-scope-trail__part"/g)).toHaveLength(3);
-  });
   test("names a file scope without changing its structural kind", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
@@ -30,30 +14,6 @@ describe("PreviewScopeTrail", () => {
     expect(markup).toContain('class="preview-scope-trail__segment is-file"');
     expect(markup).toContain('title="File · trips &amp; fares.parquet"');
     expect(markup).toContain('<span>File · trips &amp; fares.parquet</span>');
-  });
-
-  test("keeps coordinate kinds explicit without parsing partition display text", () => {
-    const markup = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail
-      scope={{ kind: "paimon", scope: {
-        kind: "bucket", bucketReference: fixtureReference("paimon-bucket-coordinate-test-0"),
-      } }}
-      scopeDisplay={{ partitionLabel: "east · #3 / Bucket #99", bucketId: 0 }}
-    /></I18nProvider>);
-    expect(markup).toContain("Partition · east · #3 / Bucket #99");
-    expect(markup).toContain("Bucket #0");
-    expect(markup.match(/class="preview-scope-trail__part"/g)).toHaveLength(3);
-  });
-
-  test("names the selected Bucket without inventing absent partition ancestry", () => {
-    const markup = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail
-      scope={{ kind: "paimon", scope: {
-        kind: "bucket", bucketReference: fixtureReference("paimon-bucket-coordinate-test-0"),
-      } }}
-    /></I18nProvider>);
-    expect(markup).toContain("Bound Paimon table");
-    expect(markup).toContain("Selected Bucket");
-    expect(markup).not.toContain("Partition");
-    expect(markup).not.toContain("#0");
   });
 
   test("keeps the addressed file beside its complete physical ancestry", () => {
@@ -104,16 +64,6 @@ describe("PreviewScopeTrail", () => {
     expect(markup).toContain('data-scope-kind="file"');
     expect(markup).toContain('data-scope-kind="schema"');
     expect(markup).toContain('data-scope-kind="field"');
-    const bucket = renderToStaticMarkup(<I18nProvider><PreviewScopeTrail
-      scope={{ kind: "paimon", scope: {
-        kind: "bucket", bucketReference: fixtureReference("paimon-bucket-coordinate-test-0"),
-      } }}
-      scopeDisplay={{ partitionLabel: fieldPath, bucketId: 4095 }}
-    /></I18nProvider>);
-    expect(bucket).toContain(`title="Partition · ${fieldPath}"`);
-    expect(bucket).toContain('data-scope-kind="partition"');
-    expect(bucket).toContain('data-scope-kind="bucket"');
-    expect(bucket).toContain("Bucket #4,095");
     expect(styles).toMatch(/\.preview-scope-trail__segment > span:last-child \{[^}]*overflow-wrap: anywhere;/);
   });
 

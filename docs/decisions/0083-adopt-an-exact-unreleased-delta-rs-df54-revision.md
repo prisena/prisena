@@ -1,5 +1,8 @@
 # ADR-0083: Temporarily adopt an exact unreleased delta-rs DF54 revision
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the exact unreleased delta-rs revision and `prisena-delta` left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-08-30; prototype dependency, replacement required
 - **Relates to:** ADR-0003, ADR-0039, ADR-0050 through ADR-0056, ADR-0071,
   and ADR-0082

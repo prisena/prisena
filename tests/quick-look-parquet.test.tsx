@@ -15,6 +15,7 @@ import { QuickLookCard } from "../src/components/quicklook/QuickLookCard";
 import {
   cellKey,
   columnNodeKey,
+  quickLookMountRequest,
   rowNodeKey,
   type QuickLookTranslate,
 } from "../src/components/quicklook/quickLookModel";
@@ -51,7 +52,7 @@ import type {
   QuickLookRequest,
   QuickLookState,
 } from "../src/types";
-import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 
 /**
  * Parquet's half of the Quick Look wiring (ADR-0087).
@@ -222,9 +223,6 @@ describe("the Parquet Quick Look adapter", () => {
       column: 6,
       fieldId: "payment.type",
     })).toEqual({ page: "schema-field", fieldId: "payment.type" });
-    // A foreign identity opens nothing here. Another format's adapter owns it.
-    expect(parquetQuickLookRoute({ kind: "orcStripe", stripe: 1 })).toBeNull();
-    expect(parquetQuickLookOutlineId({ kind: "avroBlock", block: 1 })).toBeNull();
   });
 
   test("names the Outline node each identity rings", () => {
@@ -291,8 +289,43 @@ describe("the Parquet Quick Look adapter", () => {
   });
 });
 
-// The mount-time ask is format-free and lives with the model, so its tests moved
-// to `quick-look-paimon.test.tsx` alongside the second format that reads it.
+// The mount-time ask is format-free and lives with the model; Parquet's page
+// host is the one that reads it.
+describe("the picture a page still owes on mount", () => {
+  test("asks for nothing the Session already holds, whatever state it is in", () => {
+    const subject = targetRequest.subject;
+    expect(quickLookMountRequest(subject, "folded", settled(target, targetRequest)))
+      .toBeNull();
+    expect(quickLookMountRequest(subject, "folded", {
+      requestId: "quick-look-9",
+      request: targetRequest,
+      data: null,
+      loading: true,
+      error: null,
+    })).toBeNull();
+    // A failure is the reader's to retry, not a mount's.
+    expect(quickLookMountRequest(subject, "folded", {
+      requestId: "quick-look-9",
+      request: targetRequest,
+      data: null,
+      loading: false,
+      error: "the projection was refused",
+    })).toBeNull();
+  });
+
+  test("asks for either state of detail the Route pass never saw", () => {
+    expect(quickLookMountRequest(targetRequest.subject, "folded", undefined))
+      .toEqual(targetRequest);
+    // The Route never asks for the un-elided account at all, so a page returned
+    // to with the Tab's choice still remembered has to ask for it itself.
+    expect(quickLookMountRequest(rowGroupRequest.subject, "all", undefined))
+      .toEqual({ ...rowGroupRequest, detail: "all" });
+    expect(quickLookMountRequest(null, "folded", undefined)).toBeNull();
+    // ...and nothing is owed once it has landed.
+    expect(quickLookMountRequest(targetRequest.subject, "all", settled(all, allRequest)))
+      .toBeNull();
+  });
+});
 
 describe("a Parquet file wide enough to fold its column axis", () => {
   /**

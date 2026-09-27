@@ -1,10 +1,25 @@
-import type { GenerationParquetOptions } from "../../types";
 import {
   choiceField,
   numberField,
   type GenerationOptionField,
   type GenerationOptionIssue,
 } from "./types";
+
+export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
+export type GenerationBloomColumns = "none" | "keys" | "all";
+
+/** The Parquet writer's options in a generation request's `formatOptions.parquet`. */
+export type GenerationParquetOptions = {
+  rowGroupRows: number;
+  pageKiB: number;
+  pageRows: number;
+  compression: GenerationParquetCompression;
+  dictionary: boolean;
+  statistics: "none" | "chunk" | "page";
+  offsetIndex: boolean;
+  bloomColumns: GenerationBloomColumns;
+  bloomFpp: number;
+};
 
 const compressionChoices = [
   ["none", "generator.options.uncompressed"],
@@ -56,21 +71,11 @@ export function createDefaultParquetGeneratorOptions(): GenerationParquetOptions
 
 export function validateParquetGeneratorOptions(
   options: GenerationParquetOptions,
-  keyPrefix = "",
 ): readonly GenerationOptionIssue[] {
   return options.statistics === "page" && !options.offsetIndex
     ? [{
-        key: `${keyPrefix}offsetIndex`,
+        key: "offsetIndex",
         message: "generator.options.pageRequiresOffsets",
       }]
     : [];
-}
-
-export function prefixedParquetGeneratorFields(
-  prefix: string,
-): readonly GenerationOptionField[] {
-  return PARQUET_GENERATOR_FIELDS.map((field) => ({
-    ...field,
-    key: `${prefix}${field.key}`,
-  }));
 }

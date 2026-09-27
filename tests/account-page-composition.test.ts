@@ -16,17 +16,9 @@ import { accountBodyDepth, type AccountBodyKind } from "../src/components/primit
  */
 
 const MODULES = [
-  "src/components/csv/CsvStructureViews.tsx",
   "src/components/run/RunAccountPages.tsx",
-  "src/components/avro/AvroStructureViews.tsx",
-  "src/components/orc/OrcStructureViews.tsx",
-  "src/components/paimon/PaimonStructureViews.tsx",
-  "src/components/paimon/PaimonCurrentRevisionViews.tsx",
   "src/components/parquet/ParquetAccountPages.tsx",
-  "src/components/iceberg/IcebergStructureViews.tsx",
-  "src/components/delta/DeltaStructureViews.tsx",
-  "src/components/hudi/HudiStructureViews.tsx",
-  // Not a format module: one page shared by all eight target kinds (ADR-0109).
+  // Not a format module: one page shared by every target kind (ADR-0109).
   // It is here because the grammar is the same grammar, and a page that
   // answers for every format is the one most likely to drift from it.
   "src/components/revision/RevisionAccountPage.tsx",
@@ -39,22 +31,6 @@ interface PageComposition {
   /** Whether the page hands the shell a claims band. */
   claims: boolean;
 }
-
-/**
- * Pages whose only card is a collection and which state no claims, with the
- * reason the whole above them is not one this page could name.
- *
- * A listing states its parent's totals because they are the denominators of
- * every row under it. These two have no such parent: the Reader build's
- * capabilities are not parts of the Table the Session is bound to — naming it
- * here would make a build fact look like table metadata — and a Stream's
- * entries are measured by that Stream's own byte length and retained count,
- * both of which its identity bar already carries.
- */
-const CLAIMLESS_LISTINGS = new Set([
-  "PaimonCapabilitiesView",
-  "OrcStreamEntriesPage",
-]);
 
 /**
  * Every body kind the grammar admits.
@@ -119,7 +95,7 @@ describe("middle-page composition", () => {
 
   test("reads every format module's pages", () => {
     // A silent zero here would make every assertion below vacuous.
-    expect(compositions.length).toBeGreaterThan(25);
+    expect(compositions.length).toBeGreaterThan(8);
     expect(new Set(compositions.map((item) => item.module)).size).toBe(MODULES.length);
   });
 
@@ -152,20 +128,9 @@ describe("middle-page composition", () => {
       .filter((composition) => composition.kinds.length === 1)
       .filter((composition) => composition.kinds[0] === "collection")
       .filter((composition) => !composition.claims)
-      .filter((composition) => !CLAIMLESS_LISTINGS.has(composition.page))
       .map((composition) => `${composition.page} (${composition.module})`);
 
     expect(offenders).toEqual([]);
-  });
-
-  test("keeps the listed exceptions real listings", () => {
-    // The exception list earns nothing if a page can drift off it silently, or
-    // sit on it after growing cards that make the question moot.
-    for (const page of CLAIMLESS_LISTINGS) {
-      const found = compositions.find((composition) => composition.page === page);
-      expect(found, `${page} is no longer a page that declares cards`).toBeDefined();
-      expect(found?.kinds, `${page} is no longer a lone collection`).toEqual(["collection"]);
-    }
   });
 
   test("gives each page at most one picture", () => {
@@ -217,8 +182,8 @@ describe("middle-page composition", () => {
       for (const match of source.matchAll(/kind: "onDemand",?\s*\n?[^}]*\}/g)) {
         const literal = match[0];
         // Only the ones naming an operation the product can run. A bound that
-        // was hit ("Introspect the parent Stream before...") is prose about a
-        // different subject's operation, not this account's own wait.
+        // was hit, naming another subject's operation, is prose about that
+        // subject, not this account's own wait.
         if (!/introspectToAdmit/.test(literal)) continue;
         if (/admit:/.test(literal)) continue;
         const line = source.slice(0, match.index ?? 0).split("\n").length;

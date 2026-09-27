@@ -1,9 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { mockOverview, mockQueryResult } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 import { QueryLoadingPage, queryElapsedMillis } from "../src/components/query/QueryLoadingPage";
-import { ParquetQueryLoadingStatus } from "../src/components/parquet/ParquetQueryLoadingStatus";
+import { QueryLoadingStatus } from "../src/components/query/QueryLoadingStatus";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectInspectionTab } from "../src/workbench/workspaceSelectors";
 import type { InspectionTabBinding } from "../src/types";
@@ -12,6 +12,7 @@ import { QueryCanceledError } from "../src/api/queryOperation";
 import { createCompleteFormatFrontendsForTest } from "../src/formats/frontend";
 import { cancelSessionQuery, executeSessionQuery } from "../src/workbench/queryExecution";
 import { PARQUET_PROVIDER_ID, twoParquetPluginStore } from "./pluginRunFixtures";
+import { mockQueryRun } from "./tabularFixtures";
 
 const progress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
 function initialState() {
@@ -62,7 +63,7 @@ test("accepted SQL stays File-Tab-owned across draft edits and Tab moves", () =>
 
 test("completion removes loading state and creates one immutable Run while failure preserves the older Run", () => {
   const completed = reduce(reduce(initialState(), start), {
-    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult,
+    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun,
   });
   expect(completed.tabs.source).not.toHaveProperty('queryProgress');
   const run = Object.values(completed.tabs).find(tab => tab.kind === "run");
@@ -76,7 +77,7 @@ test("completion removes loading state and creates one immutable Run while failu
     expect(failed.tabs.source.route).toEqual({ root: "query" });
   expect(failed.tabs[run.id]).toBe(run);
   expect(failed.sessions.source.error).toBe("Query failed");
-  expect(failed.sessions.source.latestRun).toBe(mockQueryResult);
+  expect(failed.sessions.source.latestRun).toBe(mockQueryRun);
 });
 
 test("unknown input stays unknown and elapsed time derives from the retained start clock", () => {
@@ -98,7 +99,7 @@ test("exact Query readings and cancellation cannot publish a stale Run", () => {
   const canceling = reduce(observed, { type: "run/cancel-requested", sessionId: "source", tabId: "source", attemptId: "attempt-1" });
   if (canceling.tabs.source.kind !== "file") throw Error("Missing File Tab");
   expect(canceling.tabs.source.queryProgress?.cancelRequested).toBe(true);
-  expect(reduce(canceling, { type: "run/succeeded", sessionId: "source", tabId: "source", attemptId: "stale", query: mockQueryResult })).toBe(canceling);
+  expect(reduce(canceling, { type: "run/succeeded", sessionId: "source", tabId: "source", attemptId: "stale", query: mockQueryRun })).toBe(canceling);
   const canceled = reduce(canceling, { type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "attempt-1" });
   expect(canceled.runningSessionIds).toEqual([]);
   expect(canceled.tabs.source).not.toHaveProperty("queryProgress");
@@ -109,7 +110,7 @@ test("exact Query readings and cancellation cannot publish a stale Run", () => {
 
 test("a later canceled Query does not mark an earlier immutable Run as failed", () => {
   const completed = reduce(reduce(initialState(), start), {
-    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryResult,
+    type: "run/succeeded", sessionId: "source", tabId: "source", query: mockQueryRun,
   });
   const oldRun = Object.values(completed.tabs).find(tab => tab.kind === "run");
   if (!oldRun || oldRun.kind !== "run") throw Error("Missing Run Tab");
@@ -121,7 +122,7 @@ test("a later canceled Query does not mark an earlier immutable Run as failed", 
     type: "run/canceled", sessionId: "source", tabId: "source", attemptId: "second-query",
   });
   expect(canceled.tabs[oldRun.id]).toBe(oldRun);
-  expect(canceled.sessions.source.latestRun).toBe(mockQueryResult);
+  expect(canceled.sessions.source.latestRun).toBe(mockQueryRun);
   expect(projectInspectionTab(oldRun, canceled.sessions.source).hasError).toBe(false);
   const file = canceled.tabs.source;
   if (file.kind !== "file") throw Error("Missing File Tab");
@@ -132,13 +133,13 @@ test("Parquet loading content states only observed stages while the host owns Ca
   const observed = { ...progress, attemptId: "attempt-1",
     reading: { state: "running", phase: "execute", completed: "0", total: "2" } as const };
   const markup = renderToStaticMarkup(<I18nProvider><QueryLoadingPage tab={loadingTab()}
-    progress={observed} StatusContent={ParquetQueryLoadingStatus} onCancel={() => {}} /></I18nProvider>);
+    progress={observed} StatusContent={QueryLoadingStatus} onCancel={() => {}} /></I18nProvider>);
   expect(markup).toContain("The Worker is executing the read-only query.");
   expect(markup).toContain("Worker steps: 0 of 2.");
   expect(markup).toContain("Cancel query");
   expect(markup).not.toContain('role="progressbar"');
   const canceling = renderToStaticMarkup(<I18nProvider><QueryLoadingPage tab={loadingTab()}
-    progress={{ ...observed, cancelRequested: true }} StatusContent={ParquetQueryLoadingStatus}
+    progress={{ ...observed, cancelRequested: true }} StatusContent={QueryLoadingStatus}
     onCancel={() => {}} /></I18nProvider>);
   expect(canceling).toContain("Cancellation requested");
   expect(canceling).toMatch(/class="opening-page__cancel"[^>]*disabled=""/);
@@ -156,7 +157,7 @@ test("the File Tab cancels its exact native Query without creating a Run", async
   };
   let rejectQuery!: (error: Error) => void;
   const pendingResult = new Promise<never>((_resolve, reject) => { rejectQuery = reject; });
-  const run = spyOn(inspectorApi, "runQuery").mockImplementation(async (_sessionId, _sql, _iceberg, _delta, _hudi, observer) => {
+  const run = spyOn(inspectorApi, "runQuery").mockImplementation(async (_sessionId, _sql, observer) => {
     observer?.onProgress({ state: "running", phase: "execute", completed: "0", total: "2" });
     return pendingResult;
   });
@@ -197,7 +198,7 @@ test("a Run its Session's producer does not admit fails the attempt instead of p
     return changed;
   };
   // A shared-shape result for a complete-plugin producer is not its private Run.
-  const run = spyOn(inspectorApi, "runQuery").mockResolvedValue({ ...mockQueryResult, runId: "run-shared-shape" });
+  const run = spyOn(inspectorApi, "runQuery").mockResolvedValue({ ...mockQueryRun, runId: "run-shared-shape" });
   try {
     const outcome = await executeSessionQuery(workspaceRef, dispatch, "source", "source", "SELECT 1",
       store.getSnapshot().capabilities);

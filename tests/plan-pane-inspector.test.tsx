@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { mockQueryResult } from "../src/mockData";
 import { PlanComparePane } from "../src/components/plan/PlanComparePane";
 import { PlanPane } from "../src/components/plan/PlanPane";
 import { PlanNodeInspector } from "../src/components/plan/PlanNodeInspector";
 import { resolvePlanInspectorEvidence } from "../src/components/plan/PlanInspectorProjectionContext";
-import type { PlanArtifact, QueryResult } from "../src/types";
+import type { PlanArtifact, QueryRun } from "../src/types";
+import { mockQueryRun } from "./tabularFixtures";
 
 describe("single-Artifact Plan Inspector disclosure", () => {
   test("wraps the populated Plan panel in the shared, initially expanded disclosure", () => {
-    const markup = renderPlan(mockQueryResult);
+    const markup = renderPlan(mockQueryRun);
     const toggle = panelToggle(markup);
     const bodyId = attribute(toggle, "aria-controls");
 
@@ -22,7 +22,7 @@ describe("single-Artifact Plan Inspector disclosure", () => {
   });
 
   test("resolves typed operator evidence for the Outline Inspector", () => {
-    const resolved = resolvePlanInspectorEvidence(mockQueryResult, null);
+    const resolved = resolvePlanInspectorEvidence(mockQueryRun, null);
     expect(resolved).not.toBeNull();
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
@@ -54,7 +54,7 @@ describe("single-Artifact Plan Inspector disclosure", () => {
   });
 
   test("gives Profile the full central Plan surface without a second Inspector column", () => {
-    const markup = renderPlan(mockQueryResult);
+    const markup = renderPlan(mockQueryRun);
 
     expect(markup).toContain('class="plan-profile-view"');
     expect(markup).not.toContain("data-plan-inspector-toggle");
@@ -85,8 +85,8 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PlanComparePane
-          runId={mockQueryResult.runId}
-          evidence={mockQueryResult.planEvidence}
+          runId={mockQueryRun.runId}
+          evidence={mockQueryRun.planEvidence}
           height={420}
           onClose={() => {}}
         />
@@ -102,8 +102,8 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
         <PlanComparePane
-          runId={mockQueryResult.runId}
-          evidence={mockQueryResult.planEvidence}
+          runId={mockQueryRun.runId}
+          evidence={mockQueryRun.planEvidence}
           height="fill"
           onClose={() => {}}
         />
@@ -123,8 +123,8 @@ describe("single-Artifact Plan Inspector disclosure", () => {
   test("never recreates a central Inspector when multiple Plan Panes render", () => {
     const markup = renderToStaticMarkup(
       <I18nProvider locale="en">
-        <PlanPane query={mockQueryResult} />
-        <PlanPane query={{ ...mockQueryResult, runId: "run · independent-pane" }} />
+        <PlanPane query={mockQueryRun} />
+        <PlanPane query={{ ...mockQueryRun, runId: "run · independent-pane" }} />
       </I18nProvider>,
     );
     expect(markup).not.toContain("data-plan-inspector-toggle");
@@ -142,8 +142,8 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     );
     expect(nonRoot).toBeDefined();
 
-    const selected = resolvePlanInspectorEvidence(mockQueryResult, {
-      runId: mockQueryResult.runId,
+    const selected = resolvePlanInspectorEvidence(mockQueryRun, {
+      runId: mockQueryRun.runId,
       mode: "inspect",
       artifactId: artifact.artifactId,
       nodeId: nonRoot!.id,
@@ -152,7 +152,7 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     expect(selected?.artifact.artifactId).toBe(artifact.artifactId);
     expect(selected?.node?.id).toBe(nonRoot!.id);
 
-    const staleRun = resolvePlanInspectorEvidence(mockQueryResult, {
+    const staleRun = resolvePlanInspectorEvidence(mockQueryRun, {
       runId: "run · stale",
       mode: "inspect",
       artifactId: artifact.artifactId,
@@ -161,23 +161,23 @@ describe("single-Artifact Plan Inspector disclosure", () => {
     });
     expect(staleRun?.node?.id).not.toBe(nonRoot!.id);
 
-    const unknownArtifact = resolvePlanInspectorEvidence(mockQueryResult, {
-      runId: mockQueryResult.runId,
+    const unknownArtifact = resolvePlanInspectorEvidence(mockQueryRun, {
+      runId: mockQueryRun.runId,
       mode: "inspect",
       artifactId: "artifact · stale",
       nodeId: nonRoot!.id,
       representation: "profile",
     });
     expect(unknownArtifact?.node?.id).not.toBe(nonRoot!.id);
-    expect(resolvePlanInspectorEvidence(mockQueryResult, {
-      runId: mockQueryResult.runId,
+    expect(resolvePlanInspectorEvidence(mockQueryRun, {
+      runId: mockQueryRun.runId,
       mode: "phasePair",
       artifactId: artifact.artifactId,
       nodeId: nonRoot!.id,
       representation: "profile",
     })).toBeNull();
-    expect(resolvePlanInspectorEvidence(mockQueryResult, {
-      runId: mockQueryResult.runId,
+    expect(resolvePlanInspectorEvidence(mockQueryRun, {
+      runId: mockQueryRun.runId,
       mode: "inspect",
       artifactId: artifact.artifactId,
       nodeId: nonRoot!.id,
@@ -186,7 +186,7 @@ describe("single-Artifact Plan Inspector disclosure", () => {
   });
 });
 
-function renderPlan(query: QueryResult) {
+function renderPlan(query: QueryRun) {
   return renderToStaticMarkup(
     <I18nProvider locale="en">
       <PlanPane query={query} />
@@ -195,7 +195,7 @@ function renderPlan(query: QueryResult) {
 }
 
 function preferredArtifact() {
-  const artifact = mockQueryResult.planEvidence.artifacts.find(
+  const artifact = mockQueryRun.planEvidence.artifacts.find(
     (candidate) => candidate.phase.nativeId === "physical.executed",
   );
   if (!artifact) throw new Error("mock executed Plan Artifact is required");
@@ -212,12 +212,12 @@ function withoutMetrics(artifact: PlanArtifact): PlanArtifact {
   };
 }
 
-function queryWithArtifact(artifact: PlanArtifact): QueryResult {
+function queryWithArtifact(artifact: PlanArtifact): QueryRun {
   return {
-    ...mockQueryResult,
+    ...mockQueryRun,
     runId: `run · ${artifact.artifactId}`,
     planEvidence: {
-      ...mockQueryResult.planEvidence,
+      ...mockQueryRun.planEvidence,
       artifacts: [artifact],
     },
   };

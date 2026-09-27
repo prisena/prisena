@@ -2,16 +2,11 @@ import {
   bundledFormatFrontendModule,
   isRequestableCallability,
   type FormatCapabilities,
-  type ManagedFormatTargetKind,
 } from "../../formats/frontend";
 import type {
-  DeltaPageRequest,
-  HudiPageRequest,
-  IcebergPageRequest,
   InspectionRoute,
   InspectionSessionBinding,
-  PaimonAccountPageRequest,
-  PaimonOutlineStructureRequest
+  TargetKind,
 } from "../../types";
 import {
   inspectionRouteKey,
@@ -33,39 +28,6 @@ export type InspectionOutlineLoad =
       readonly rowGroup: number;
       readonly column: number;
       readonly offset: number;
-    }
-  | { readonly kind: "manifests"; readonly offset: number }
-  | {
-      readonly kind: "manifestEntries";
-      readonly manifest: string;
-      readonly offset: number;
-    }
-  | {
-      readonly kind: "paimonAccount";
-      readonly request: PaimonAccountPageRequest;
-    }
-  | {
-      readonly kind: "paimonStructure";
-      readonly request: PaimonOutlineStructureRequest;
-    }
-  | {
-      readonly kind: "icebergAccount";
-      readonly request: IcebergPageRequest;
-    }
-  | { readonly kind: "deltaAccount"; readonly request: DeltaPageRequest }
-  |{readonly kind:"hudiAccount";readonly request:HudiPageRequest}
-  /** A standalone ORC Target's own windows, loaded without navigating. */
-  | { readonly kind: "orcSchema" }
-  | { readonly kind: "orcStripes"; readonly offset: number }
-  | { readonly kind: "orcColumns"; readonly stripe: number; readonly offset: number }
-  | { readonly kind: "orcStreams"; readonly stripe: number; readonly column: number };
-
-export type InspectionOutlineActivation =
-  | { readonly kind: "manifest"; readonly manifest: string }
-  | {
-      readonly kind: "dataFile";
-      readonly manifest: string;
-      readonly entry: number;
     };
 
 /**
@@ -82,8 +44,6 @@ export type InspectionOutlineActivation =
  */
 export type InspectionOutlineLevel =
   | "schema"
-  | "manifest"
-  | "data-file"
   | "row-group"
   | "column-chunk"
   | "page";
@@ -97,7 +57,6 @@ export interface InspectionOutlineRow {
   readonly expandable: boolean;
   readonly expanded: boolean;
   readonly loadOnExpand?: InspectionOutlineLoad;
-  readonly activation?: InspectionOutlineActivation;
   readonly placeholder?: boolean;
   /** Declared only where the Route cannot name the level. */
   readonly level?: InspectionOutlineLevel;
@@ -267,7 +226,7 @@ function admitManagedOutlineRows(
 
 function outlineRouteIsAvailable(
   route: InspectionRoute | null,
-  targetKind: ManagedFormatTargetKind,
+  targetKind: TargetKind,
   formatCapabilities: FormatCapabilities,
   lost = false,
 ): boolean {
@@ -284,7 +243,7 @@ function outlineRouteIsAvailable(
 
 function outlineLoadIsAvailable(
   load: InspectionOutlineLoad,
-  targetKind: ManagedFormatTargetKind,
+  targetKind: TargetKind,
   formatCapabilities: FormatCapabilities,
 ): boolean {
   const moduleDecision = formatCapabilities.frontendModule(targetKind)

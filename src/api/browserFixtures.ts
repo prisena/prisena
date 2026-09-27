@@ -9,27 +9,20 @@
  * is what keeps the browser preview's ids from colliding.
  */
 import { browserOpen, cancelBrowserRequest } from "./browserOpenRequests";
-import { BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI, BUILD_FORMAT_ICEBERG, BUILD_FORMAT_PAIMON } from "../buildSelection";
-import { browserMockWorkerPresentationBinding } from "../formats/frontend/browserMock";
+import { isBuiltTargetKind } from "../buildSelection";
+import { browserMockPublishedOverview } from "../formats/frontend/browserMock";
+import { hasFullParquetEvidence } from "../shared/openEvidence";
 import {
   makeMockParquetPages,
-  mockDelay,
   mockOverview,
-  mockPaimonFileReferences,
-  mockPaimonParquetStructureFixture,
   mockParquetStructureFixture,
-  mockWorkspaceRootEntries,
+  mockWorkspaceOverviewByEntry,
 } from "../mockData";
 import type { MockParquetStructureFixture } from "../mockData";
-import { browserPaimonOwnsParquetFileReference } from "./paimonBrowserFixtures";
-import { browserIcebergOwnsFileReference } from "./icebergBrowserFixtures";
-import { browserDeltaOwnsFileReference } from "./deltaBrowserFixtures";
-import { browserHudiOwnsFileReference } from "./hudiBrowserFixtures";
 import type { PickResult } from "./types";
 import type {
   FileOverview,
-  IcebergTableOverview,
-  PaimonTableOverview,
+  InspectorData,
   ParquetFileOverview,
   ParquetPreviewScope,
   SchemaField,
@@ -101,7 +94,7 @@ export let browserConnectionRegistry: ConnectionRegistrySnapshot = {
   credentialCleanupTombstoneCount: 0,
 };
 
-/** Correlation only; it grants no path, Session, or File Reference authority. */
+/** Correlation only; it grants no path or Session authority. */
 export function createOpenRequestId(): string {
   openRequestSequence += 1;
   return `open-${Date.now().toString(36)}-${openRequestSequence.toString(36)}`;
@@ -112,18 +105,25 @@ interface BrowserSessionRecord {
   overview: FileOverview;
 }
 
-const primaryMockEntryId = mockWorkspaceRootEntries.find(
-  (entry) => entry.recognition.status === "candidate"
-    && entry.recognition.targetKind === "parquet"
-)?.entryId ?? null;
-/** Every Browser Mock Session carries the same producer binding the Workbench sees. */
-function withBrowserMockProducer<T extends FileOverview>(overview: T): T {
-  const worker = browserMockWorkerPresentationBinding();
-  return worker === null ? overview : { ...overview, worker };
-}
+/** The Explorer entry the seeded mock Session was opened from. */
+const primaryMockEntryId = Object.entries(mockWorkspaceOverviewByEntry).find(
+  ([, overview]) => overview === mockOverview,
+)?.[0] ?? null;
+/**
+ * The one Session the Browser Mock seeds at startup, as its producer publishes
+ * it (`browserMockPublishedOverview`). The Workbench seed carries structural
+ * Open evidence, so a producer whose Open publishes only the minimum source
+ * identity seeds nothing: that build starts empty and opens the fixture
+ * through its ordinary Open.
+ */
+export const browserMockSeededOverview: InspectorData["overview"] = (() => {
+  if (!isBuiltTargetKind(mockOverview.targetKind)) return null;
+  const published = browserMockPublishedOverview(mockOverview);
+  return hasFullParquetEvidence(published) ? published : null;
+})();
 
-export const browserSessions = new Map<string, BrowserSessionRecord>([
-  [mockOverview.sessionId, { entryId: primaryMockEntryId, overview: withBrowserMockProducer(mockOverview) }],
+export const browserSessions = new Map<string, BrowserSessionRecord>(browserMockSeededOverview === null ? [] : [
+  [browserMockSeededOverview.sessionId, { entryId: primaryMockEntryId, overview: browserMockSeededOverview }],
 ]);
 export const browserWorkspaceRoots = new Set<string>();
 export const browserMountedWorkspaceRoots = new Map<string, WorkspaceRoot>();
@@ -154,75 +154,32 @@ export function asCheckingWorkspaceEntry(entry: WorkspaceEntry): WorkspaceEntry 
   return { ...entry, recognition: { status: "checking" } };
 }
 
-export function freshMockOverview<T extends FileOverview>(
-  template: T,
+/**
+ * Publish one new Browser Mock Session from a fixture. A new Open follows the
+ * Settings default; Open Latest passes `keepProducer` so the new Session keeps
+ * the source Session's plugin.
+ */
+export function freshMockOverview(
+  template: FileOverview,
   entryId: string | null = primaryMockEntryId,
-): T {
+  options: { readonly keepProducer?: boolean } = {},
+): FileOverview {
   browserSessionSequence += 1;
-  const overview = withBrowserMockProducer({
+  const overview = browserMockPublishedOverview({
     ...template,
     sessionId: `${template.sessionId}-open-${browserSessionSequence}`,
-  });
+  }, options);
   browserSessions.set(overview.sessionId, { entryId, overview });
   return overview;
 }
 
 /** Resolve the exact browser-only Parquet subject behind the native seam. */
-export function browserParquetFixture(
-  sessionId: string,
-  fileReference?: string,
-): MockParquetStructureFixture {
+export function browserParquetFixture(sessionId: string): MockParquetStructureFixture {
   const { overview } = browserSession(sessionId);
-  if (overview.targetKind === "parquetFile") {
-    if (overview.openEvidence === "minimum") {
-      throw new Error("Browser Mock Parquet fixture has no structural Open evidence");
-    }
-    if (fileReference !== undefined) {
-      throw new Error("Standalone Browser Mock Parquet subjects accept no File Reference");
-    }
-    return { ...mockParquetStructureFixture, overview };
+  if (!hasFullParquetEvidence(overview)) {
+    throw new Error("Browser Mock Parquet fixture has no structural Open evidence");
   }
-  if (
-    fileReference === undefined
-    || (
-      BUILD_FORMAT_PAIMON && overview.targetKind === "paimonTable"
-        ? !mockPaimonFileReferences.has(fileReference)
-          && !browserPaimonOwnsParquetFileReference(overview, fileReference)
-        : BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable"
-          ? !browserIcebergOwnsFileReference(fileReference)
-          : BUILD_FORMAT_DELTA && overview.targetKind === "deltaTable"
-            ? !browserDeltaOwnsFileReference(fileReference)
-          : BUILD_FORMAT_HUDI && overview.targetKind === "hudiTable"
-            ? !browserHudiOwnsFileReference(fileReference)
-          : true
-    )
-  ) {
-    throw new Error("Browser Mock Parquet subject is not owned by this Session");
-  }
-  return mockPaimonParquetStructureFixture;
-}
-
-export function browserIcebergSession(sessionId: string): IcebergTableOverview {
-  const { overview } = browserSession(sessionId);
-  if (overview.targetKind !== "icebergTable") {
-    throw new Error("Mock Inspection Session is not an Iceberg table");
-  }
-  return overview;
-}
-
-export function browserParquetOverview(
-  sessionId: string,
-  fileReference?: string,
-): ParquetFileOverview {
-  return browserParquetFixture(sessionId, fileReference).overview;
-}
-
-export function browserPaimonSession(sessionId: string): PaimonTableOverview {
-  const { overview } = browserSession(sessionId);
-  if (overview.targetKind !== "paimonTable") {
-    throw new Error("Mock Inspection Session is not a Paimon table");
-  }
-  return overview;
+  return { ...mockParquetStructureFixture, overview };
 }
 
 export function browserSession(sessionId: string): BrowserSessionRecord {

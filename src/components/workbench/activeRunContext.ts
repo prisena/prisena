@@ -1,5 +1,4 @@
-import type { InspectionSessionBinding, RetainedRun, WorkerPresentationBinding } from "../../types";
-import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
+import type { InspectionSessionBinding, QueryRun, WorkerPresentationBinding } from "../../types";
 
 export interface ActiveRunContext {
   readonly kind: "runSnapshot";
@@ -7,7 +6,7 @@ export interface ActiveRunContext {
   readonly tabId: string;
   readonly sourceName: string;
   readonly producer: WorkerPresentationBinding | null;
-  readonly run: RetainedRun;
+  readonly run: QueryRun;
 }
 
 /**
@@ -23,7 +22,7 @@ export function projectActiveRunContext(
     session?.tab.kind !== "run"
     || run === null
     || run.runId !== session.tab.runId
-    || (isPluginRunSnapshot(run) && run.providerId !== session.tab.producer?.workerGroupId)
+    || run.providerId !== (session.tab.producer?.workerGroupId ?? null)
   ) return null;
   return {
     kind: "runSnapshot",

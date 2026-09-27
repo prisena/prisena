@@ -4,14 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    DirectoryEntryBody, DirectoryMarkerKind, RecognitionCandidateKind, SourceMode,
+    MAX_MAGIC_PATTERN_BYTES, MAX_PATH_COMPONENT_BYTES, MAX_PATH_COMPONENTS,
+    MAX_RECOGNITION_BYTES_PER_CANDIDATE, MAX_RECOGNITION_EXTENSIONS, MAX_RELATIVE_PATH_BYTES,
+    PluginRecognitionV1, SourceMode, StartupAdmissionDiagnosticCode,
 };
 
-use crate::secure_fs::{FsErrorKind, OpenedCandidate, SecureDirectory, read_at};
-use crate::{
-    MAX_DIRECTORY_ENTRIES_PER_CANDIDATE, MAX_PATH_COMPONENT_BYTES, MAX_PATH_COMPONENTS,
-    MAX_RELATIVE_PATH_BYTES,
-};
+use crate::candidate_fs::{FsErrorKind, OpenedCandidate, SecureDirectory, read_at};
+use crate::validation::{decode_hex, valid_extension};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecognitionRejectionCode {
@@ -20,7 +19,6 @@ pub enum RecognitionRejectionCode {
     CandidateSymlink,
     CandidateTypeUnsupported,
     CandidateChanged,
-    RecognitionBudgetExceeded,
     SourceIo,
 }
 
@@ -78,53 +76,84 @@ impl RecognitionCatalog {
         recognize(&self.recognitions, root, candidate_relative_path)
     }
 
-    /// Formats admitted by the verified package for a particular source mode.
-    pub fn format_ids_for_source_mode(&self, mode: SourceMode) -> BTreeSet<String> {
-        self.recognitions
+    /// The declared extensions of every format admitted for `mode`, by
+    /// format; object-store discovery recognizes names without reading bytes.
+    pub fn extensions_for_source_mode(
+        &self,
+        mode: SourceMode,
+    ) -> BTreeMap<String, BTreeSet<String>> {
+        let mut extensions = BTreeMap::<String, BTreeSet<String>>::new();
+        for entry in self
+            .recognitions
             .iter()
             .filter(|entry| entry.source_modes.contains(&mode))
-            .map(|entry| entry.format_id.clone())
-            .collect()
+        {
+            extensions
+                .entry(entry.format_id.clone())
+                .or_default()
+                .extend(entry.extensions.iter().cloned());
+        }
+        extensions
     }
 }
 
+/// One described plugin's offline recognition, compiled within the fixed
+/// bounds. A file candidate matches when its name ends with one declared
+/// extension (ASCII case-insensitive) and every declared magic matches.
 #[derive(Clone, Debug)]
 pub(crate) struct CompiledFormatRecognition {
     pub format_id: String,
     pub source_modes: Vec<SourceMode>,
-    pub recognizers: Vec<CompiledRecognizer>,
+    pub extensions: Vec<String>,
+    pub magic_start: Option<Vec<u8>>,
+    pub magic_end: Option<Vec<u8>>,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct CompiledRecognizer {
-    pub candidate_kind: RecognitionCandidateKind,
-    pub rules: Vec<CompiledRule>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum CompiledRule {
-    Extension {
-        extension: String,
-    },
-    StartMagic {
-        offset: u64,
-        bytes: Vec<u8>,
-    },
-    EndMagic {
-        offset_from_end: u64,
-        bytes: Vec<u8>,
-    },
-    DirectoryMarker {
-        path: String,
-        marker_kind: DirectoryMarkerKind,
-    },
-    DirectoryEntryName {
-        directory_path: String,
-        entry_kind: DirectoryMarkerKind,
-        prefix: String,
-        suffix: String,
-        body: DirectoryEntryBody,
-    },
+/// Compile the recognition a plugin's manifest declares. The rules never read
+/// bytes themselves; the Host evaluates them within the discovery bounds while
+/// the owning Worker is unstarted, starting or failed.
+pub(crate) fn compile_plugin_recognition(
+    format_id: &str,
+    source_modes: Vec<SourceMode>,
+    declaration: &PluginRecognitionV1,
+) -> Result<CompiledFormatRecognition, StartupAdmissionDiagnosticCode> {
+    if declaration.extensions.is_empty() {
+        return Err(StartupAdmissionDiagnosticCode::MissingRecognitionRule);
+    }
+    if declaration.extensions.len() > MAX_RECOGNITION_EXTENSIONS {
+        return Err(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded);
+    }
+    let mut extensions = Vec::with_capacity(declaration.extensions.len());
+    for extension in &declaration.extensions {
+        if !valid_extension(extension) || extensions.contains(&extension.to_ascii_lowercase()) {
+            return Err(StartupAdmissionDiagnosticCode::InvalidRecognitionRule);
+        }
+        extensions.push(extension.to_ascii_lowercase());
+    }
+    let magic = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(|hex| {
+                decode_hex(hex)
+                    .filter(|bytes| !bytes.is_empty() && bytes.len() <= MAX_MAGIC_PATTERN_BYTES)
+                    .ok_or(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+            })
+            .transpose()
+    };
+    let magic_start = magic(&declaration.magic_start_hex)?;
+    let magic_end = magic(&declaration.magic_end_hex)?;
+    let magic_bytes =
+        magic_start.as_ref().map_or(0, Vec::len) + magic_end.as_ref().map_or(0, Vec::len);
+    if magic_bytes > MAX_RECOGNITION_BYTES_PER_CANDIDATE {
+        return Err(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded);
+    }
+    Ok(CompiledFormatRecognition {
+        format_id: format_id.to_owned(),
+        source_modes,
+        extensions,
+        magic_start,
+        magic_end,
+    })
 }
 
 pub(crate) fn recognize(
@@ -151,20 +180,15 @@ pub(crate) fn recognize(
     let candidate_name = candidate_relative_path
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    let mut directory_cache = BTreeMap::new();
-    let mut enumerated_entries = 0usize;
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let mut matches = BTreeMap::<String, Vec<SourceMode>>::new();
-
-    for format in recognitions {
-        for recognizer in &format.recognizers {
-            match recognizer_matches(
-                recognizer,
-                &candidate,
-                candidate_name,
-                &mut directory_cache,
-                &mut enumerated_entries,
-            ) {
+    if let OpenedCandidate::File {
+        descriptor, bytes, ..
+    } = &candidate
+    {
+        for format in recognitions {
+            match file_matches(format, descriptor, *bytes, &candidate_name) {
                 Ok(true) => {
                     let modes = matches.entry(format.format_id.clone()).or_default();
                     for mode in &format.source_modes {
@@ -173,7 +197,6 @@ pub(crate) fn recognize(
                         }
                     }
                     modes.sort();
-                    break;
                 }
                 Ok(false) => {}
                 Err(code) => {
@@ -204,101 +227,33 @@ pub(crate) fn recognize(
     }
 }
 
-fn recognizer_matches(
-    recognizer: &CompiledRecognizer,
-    candidate: &OpenedCandidate,
+fn file_matches(
+    format: &CompiledFormatRecognition,
+    descriptor: &std::fs::File,
+    bytes: u64,
     candidate_name: &str,
-    directory_cache: &mut BTreeMap<String, Vec<(String, DirectoryMarkerKind)>>,
-    enumerated_entries: &mut usize,
 ) -> Result<bool, RecognitionRejectionCode> {
-    match (recognizer.candidate_kind, candidate) {
-        (
-            RecognitionCandidateKind::File,
-            OpenedCandidate::File {
-                descriptor, bytes, ..
-            },
-        ) => {
-            for rule in &recognizer.rules {
-                let matches = match rule {
-                    CompiledRule::Extension { extension } => candidate_name
-                        .to_ascii_lowercase()
-                        .ends_with(&extension.to_ascii_lowercase()),
-                    CompiledRule::StartMagic { offset, bytes } => {
-                        read_at(descriptor, *offset, bytes)
-                            .map_err(|error| rejection_code(error.kind))?
-                    }
-                    CompiledRule::EndMagic {
-                        offset_from_end,
-                        bytes: pattern,
-                    } => {
-                        let Some(offset) = bytes
-                            .checked_sub(*offset_from_end)
-                            .and_then(|offset| offset.checked_sub(pattern.len() as u64))
-                        else {
-                            return Ok(false);
-                        };
-                        read_at(descriptor, offset, pattern)
-                            .map_err(|error| rejection_code(error.kind))?
-                    }
-                    CompiledRule::DirectoryMarker { .. }
-                    | CompiledRule::DirectoryEntryName { .. } => false,
-                };
-                if !matches {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        (RecognitionCandidateKind::Directory, OpenedCandidate::Directory { directory, .. }) => {
-            for rule in &recognizer.rules {
-                let matches = match rule {
-                    CompiledRule::DirectoryMarker { path, marker_kind } => directory
-                        .marker_exists(path, *marker_kind)
-                        .map_err(|error| rejection_code(error.kind))?,
-                    CompiledRule::DirectoryEntryName {
-                        directory_path,
-                        entry_kind,
-                        prefix,
-                        suffix,
-                        body,
-                    } => {
-                        if !directory_cache.contains_key(directory_path) {
-                            let remaining = MAX_DIRECTORY_ENTRIES_PER_CANDIDATE
-                                .checked_sub(*enumerated_entries)
-                                .ok_or(RecognitionRejectionCode::RecognitionBudgetExceeded)?;
-                            if remaining == 0 {
-                                return Err(RecognitionRejectionCode::RecognitionBudgetExceeded);
-                            }
-                            let examined =
-                                match directory.directory_entry_names(directory_path, remaining) {
-                                    Ok(examined) => examined,
-                                    // The candidate itself is already open. An absent
-                                    // marker directory means this recognizer does not
-                                    // match, not that the candidate is unreadable.
-                                    Err(error) if error.kind == FsErrorKind::Unavailable => {
-                                        return Ok(false);
-                                    }
-                                    Err(error) => return Err(rejection_code(error.kind)),
-                                };
-                            *enumerated_entries += examined.examined;
-                            directory_cache.insert(directory_path.clone(), examined.entries);
-                        }
-                        directory_cache[directory_path].iter().any(|(name, kind)| {
-                            *kind == *entry_kind && entry_name_matches(name, prefix, suffix, *body)
-                        })
-                    }
-                    CompiledRule::Extension { .. }
-                    | CompiledRule::StartMagic { .. }
-                    | CompiledRule::EndMagic { .. } => false,
-                };
-                if !matches {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        _ => Ok(false),
+    if !format
+        .extensions
+        .iter()
+        .any(|extension| candidate_name.ends_with(extension.as_str()))
+    {
+        return Ok(false);
     }
+    if let Some(pattern) = &format.magic_start
+        && !read_at(descriptor, 0, pattern).map_err(|error| rejection_code(error.kind))?
+    {
+        return Ok(false);
+    }
+    if let Some(pattern) = &format.magic_end {
+        let Some(offset) = bytes.checked_sub(pattern.len() as u64) else {
+            return Ok(false);
+        };
+        if !read_at(descriptor, offset, pattern).map_err(|error| rejection_code(error.kind))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn valid_candidate_relative_path(path: &Path) -> bool {
@@ -321,28 +276,11 @@ fn valid_candidate_relative_path(path: &Path) -> bool {
     count > 0
 }
 
-fn entry_name_matches(name: &str, prefix: &str, suffix: &str, body: DirectoryEntryBody) -> bool {
-    let Some(remainder) = name.strip_prefix(prefix) else {
-        return false;
-    };
-    let Some(body_value) = remainder.strip_suffix(suffix) else {
-        return false;
-    };
-    if body_value.is_empty() {
-        return false;
-    }
-    match body {
-        DirectoryEntryBody::Any => body_value.is_ascii() && !body_value.contains('/'),
-        DirectoryEntryBody::Decimal => body_value.bytes().all(|byte| byte.is_ascii_digit()),
-    }
-}
-
 fn rejection_code(kind: FsErrorKind) -> RecognitionRejectionCode {
     match kind {
         FsErrorKind::InvalidRoot => RecognitionRejectionCode::InvalidCandidatePath,
         FsErrorKind::Unavailable => RecognitionRejectionCode::CandidateUnavailable,
         FsErrorKind::Symlink => RecognitionRejectionCode::CandidateSymlink,
-        FsErrorKind::TooLarge => RecognitionRejectionCode::RecognitionBudgetExceeded,
         FsErrorKind::WrongType => RecognitionRejectionCode::CandidateTypeUnsupported,
         FsErrorKind::Changed => RecognitionRejectionCode::CandidateChanged,
         FsErrorKind::Io => RecognitionRejectionCode::SourceIo,
@@ -353,108 +291,130 @@ fn rejection_code(kind: FsErrorKind) -> RecognitionRejectionCode {
 mod tests {
     use super::*;
 
-    #[test]
-    fn directory_formats_do_not_require_other_formats_marker_directories() {
-        let tree = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(tree.path().join("paimon/schema")).unwrap();
-        std::fs::write(tree.path().join("paimon/schema/schema-0"), b"{}").unwrap();
-        std::fs::create_dir_all(tree.path().join("delta/_delta_log")).unwrap();
-        std::fs::write(
-            tree.path()
-                .join("delta/_delta_log/00000000000000000000.json"),
-            b"{}",
-        )
-        .unwrap();
-        std::fs::create_dir(tree.path().join("ordinary")).unwrap();
-        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
-        std::fs::create_dir_all(tree.path().join("hudi/.hoodie")).unwrap();
-        std::fs::write(tree.path().join("hudi/.hoodie/hoodie.properties"), b"table").unwrap();
-        let mut recognitions = [
-            ("delta", "_delta_log", "", ".json"),
-            ("paimon", "schema", "schema-", ""),
-        ]
-        .into_iter()
-        .map(
-            |(format, directory, prefix, suffix)| CompiledFormatRecognition {
-                format_id: format.into(),
-                source_modes: vec![SourceMode::LocalFd],
-                recognizers: vec![CompiledRecognizer {
-                    candidate_kind: RecognitionCandidateKind::Directory,
-                    rules: vec![CompiledRule::DirectoryEntryName {
-                        directory_path: directory.into(),
-                        entry_kind: DirectoryMarkerKind::File,
-                        prefix: prefix.into(),
-                        suffix: suffix.into(),
-                        body: DirectoryEntryBody::Decimal,
-                    }],
-                }],
-            },
-        )
-        .collect::<Vec<_>>();
-        recognitions.push(CompiledFormatRecognition {
-            format_id: "hudi".into(),
-            source_modes: vec![SourceMode::LocalFd],
-            recognizers: vec![CompiledRecognizer {
-                candidate_kind: RecognitionCandidateKind::Directory,
-                rules: vec![CompiledRule::DirectoryMarker {
-                    path: ".hoodie/hoodie.properties".into(),
-                    marker_kind: DirectoryMarkerKind::File,
-                }],
-            }],
-        });
-        let catalog = RecognitionCatalog::new(recognitions);
-        for format in ["delta", "paimon", "hudi"] {
-            assert!(
-                matches!(catalog.recognize_relative(&root, Path::new(format)), RecognitionOutcome::Recognized { format_id, .. } if format_id == format)
-            );
-        }
-        assert_eq!(
-            catalog.recognize_relative(&root, Path::new("ordinary")),
-            RecognitionOutcome::NotRecognized
-        );
-        std::fs::create_dir(tree.path().join("linked")).unwrap();
-        std::os::unix::fs::symlink(
-            tree.path().join("paimon/schema"),
-            tree.path().join("linked/schema"),
-        )
-        .unwrap();
-        assert_eq!(
-            catalog.recognize_relative(&root, Path::new("linked")),
-            RecognitionOutcome::Rejected(RecognitionRejection {
-                code: RecognitionRejectionCode::CandidateSymlink
-            })
-        );
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-data/paimon")
-            .canonicalize()
-            .unwrap();
-        let fixture_root = RecognitionRoot::open_authorized(&fixtures).unwrap();
-        for name in ["append_only", "pk_dv", "showcase_pk_dv"] {
-            assert!(
-                matches!(catalog.recognize_relative(&fixture_root, Path::new(name)), RecognitionOutcome::Recognized { format_id, .. } if format_id == "paimon")
-            );
+    fn declaration() -> PluginRecognitionV1 {
+        PluginRecognitionV1 {
+            extensions: vec![".parquet".into(), ".pq".into()],
+            magic_start_hex: Some("50415231".into()),
+            magic_end_hex: Some("50415231".into()),
         }
     }
 
     #[test]
-    fn entry_name_body_is_bounded_between_prefix_and_suffix() {
-        assert!(entry_name_matches(
-            "schema-123",
-            "schema-",
-            "",
-            DirectoryEntryBody::Decimal
+    fn declared_extension_and_both_magics_recognize_a_file() {
+        let compiled = compile_plugin_recognition(
+            "parquet",
+            vec![SourceMode::LocalFd, SourceMode::RemoteProxy],
+            &declaration(),
+        )
+        .unwrap();
+        assert_eq!(compiled.extensions, [".parquet", ".pq"]);
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(tree.path().join("data.PQ"), b"PAR1bounded bodyPAR1").unwrap();
+        std::fs::write(tree.path().join("bad.parquet"), b"PAR1bounded bodyNOPE").unwrap();
+        std::fs::write(tree.path().join("data.csv"), b"PAR1bounded bodyPAR1").unwrap();
+        std::fs::write(tree.path().join("tiny.parquet"), b"PA").unwrap();
+        std::fs::create_dir(tree.path().join("folder.parquet")).unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        let catalog = RecognitionCatalog::new(vec![compiled]);
+        assert!(matches!(
+            catalog.recognize_relative(&root, Path::new("data.PQ")),
+            RecognitionOutcome::Recognized { format_id, source_modes }
+                if format_id == "parquet" && source_modes == [SourceMode::LocalFd, SourceMode::RemoteProxy]
         ));
-        assert!(!entry_name_matches(
-            "schema-current",
-            "schema-",
-            "",
-            DirectoryEntryBody::Decimal
+        for name in ["bad.parquet", "data.csv", "tiny.parquet", "folder.parquet"] {
+            assert_eq!(
+                catalog.recognize_relative(&root, Path::new(name)),
+                RecognitionOutcome::NotRecognized,
+                "{name}"
+            );
+        }
+        assert_eq!(
+            catalog.extensions_for_source_mode(SourceMode::RemoteProxy),
+            BTreeMap::from([(
+                "parquet".to_owned(),
+                BTreeSet::from([".parquet".to_owned(), ".pq".to_owned()])
+            )])
+        );
+    }
+
+    #[test]
+    fn two_formats_claiming_one_file_are_ambiguous_and_one_format_unions_modes() {
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::write(tree.path().join("data.bin"), b"data").unwrap();
+        let root = RecognitionRoot::open_authorized(tree.path()).unwrap();
+        let plain = |format: &str, mode: SourceMode| {
+            compile_plugin_recognition(
+                format,
+                vec![mode],
+                &PluginRecognitionV1 {
+                    extensions: vec![".bin".into()],
+                    magic_start_hex: None,
+                    magic_end_hex: None,
+                },
+            )
+            .unwrap()
+        };
+        let peers = RecognitionCatalog::new(vec![
+            plain("csvProbe", SourceMode::LocalFd),
+            plain("csvProbe", SourceMode::RemoteProxy),
+        ]);
+        assert!(matches!(
+            peers.recognize_relative(&root, Path::new("data.bin")),
+            RecognitionOutcome::Recognized { source_modes, .. }
+                if source_modes == [SourceMode::LocalFd, SourceMode::RemoteProxy]
         ));
-        assert!(entry_name_matches(
-            "00000000000000000001.json",
-            "",
-            ".json",
-            DirectoryEntryBody::Decimal
+        let rivals = RecognitionCatalog::new(vec![
+            plain("csvProbe", SourceMode::LocalFd),
+            plain("other", SourceMode::LocalFd),
+        ]);
+        assert!(matches!(
+            rivals.recognize_relative(&root, Path::new("data.bin")),
+            RecognitionOutcome::Ambiguous { format_ids } if format_ids.len() == 2
         ));
+    }
+
+    #[test]
+    fn recognition_compiler_rejects_invalid_rules_and_bounds() {
+        let compile = |declaration: PluginRecognitionV1| {
+            compile_plugin_recognition("fixture", vec![SourceMode::LocalFd], &declaration).err()
+        };
+        let mut missing = declaration();
+        missing.extensions.clear();
+        assert_eq!(
+            compile(missing),
+            Some(StartupAdmissionDiagnosticCode::MissingRecognitionRule)
+        );
+        for extension in ["parquet", ".", ".a/b", ".pq"] {
+            let mut invalid = declaration();
+            invalid.extensions = vec![".pq".into(), extension.into()];
+            assert_eq!(
+                compile(invalid),
+                Some(StartupAdmissionDiagnosticCode::InvalidRecognitionRule),
+                "{extension}"
+            );
+        }
+        for magic in ["", "5", "PAR1", "5041523"] {
+            let mut invalid = declaration();
+            invalid.magic_start_hex = Some(magic.into());
+            assert_eq!(
+                compile(invalid),
+                Some(StartupAdmissionDiagnosticCode::InvalidRecognitionRule),
+                "{magic}"
+            );
+        }
+        let mut oversized = declaration();
+        oversized.magic_end_hex = Some("aa".repeat(MAX_MAGIC_PATTERN_BYTES + 1));
+        assert_eq!(
+            compile(oversized),
+            Some(StartupAdmissionDiagnosticCode::InvalidRecognitionRule)
+        );
+        let mut many = declaration();
+        many.extensions = (0..=MAX_RECOGNITION_EXTENSIONS)
+            .map(|index| format!(".x{index}"))
+            .collect();
+        assert_eq!(
+            compile(many),
+            Some(StartupAdmissionDiagnosticCode::RecognitionBoundsExceeded)
+        );
     }
 }

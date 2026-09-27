@@ -1,16 +1,16 @@
-import { normalizeCompleteFrontendForTest } from "./completePluginTestAdapter";
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { quickLookKey } from "../src/api/quickLookDecode";
-import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPages, makeMockParquetPreview, mockOverview, mockQueryResult, mockRowGroups } from "../src/mockData";
-import type { WorkerPresentationBinding } from "../src/types";
+import { makeMockColumnChunks, makeMockParquetPageDetail, makeMockParquetPages, mockOverview, mockRowGroups } from "../src/mockData";
+import type { InspectionRoute, WorkerPresentationBinding } from "../src/types";
+import { offeredRunPages } from "../src/workbench/runPages";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { readFilePageDetail, readFilePreview, readFileQuickLookUi } from "../src/workbench/pluginFileSlot";
-import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 import { inspectionPreviewScopeKey, parquetPageCollectionKey } from "../src/workbench/previewScope";
 import { structureWindowRows } from "../src/workbench/inspectionPaging";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
-import { parquetFrontendModule as parquetDefinition } from "../src/formats/frontend/parquet";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { createParquetSessionIO } from "../src/formats/frontend/parquetSessionIO";
 import { readParquetFileState } from "../src/formats/frontend/parquetFileState";
 import {
@@ -30,8 +30,9 @@ import type { InspectorWorkspaceAction } from "../src/workbench/workspaceReducer
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { mockParquetPluginRun } from "./pluginRunFixtures";
+import { mockQueryRun, recordedPreview } from "./tabularFixtures";
 
-const parquetFrontendModule = normalizeCompleteFrontendForTest(parquetDefinition);
+const parquetFrontendModule = BUNDLED_PLUGINS[0]!.frontend;
 
 const producer: WorkerPresentationBinding = {
   workerGroupId: "prisena.plugin.parquet.v1",
@@ -131,7 +132,7 @@ test("the producer's Preview is private to its File Tab and late pages stay disc
   expect(pending.preview).toBeNull();
   expect(readFilePreview(pending)?.loading).toBe(true);
   expect(projectSessionState(state, pending.id)?.data.preview?.loading).toBe(true);
-  const data = makeMockParquetPreview(scope, 0, 50);
+  const data = recordedPreview(scope, 0, 50);
   state = reduce(state, {
     type: "preview/loaded", sessionId: "session-a", tabId: "session-a",
     requestId: "preview-a", scope, scopeKey, offset: 0, limit: 50, data,
@@ -238,7 +239,7 @@ test("private Quick Look keeps unfiltered evidence while bounding typed filters"
     }, false);
   }
   expect(state.quickLook[quickLookKey(target)]?.loading).toBe(true);
-  expect(Object.keys(state.quickLook).filter((key) => key.startsWith("-|target:"))).toHaveLength(8);
+  expect(Object.keys(state.quickLook).filter((key) => key.startsWith("target:"))).toHaveLength(8);
 });
 
 test("private Row Group window rejects an oversized page", () => {
@@ -438,14 +439,6 @@ test("a lost producer cannot start a new private structural request", () => {
   })).toBe(lost);
 });
 
-test("the complete Parquet producer does not fall through to table metadata actions", () => {
-  const state = opened();
-  expect(reduce(state, {
-    type: "metadata/manifests-started", sessionId: "session-a",
-    requestId: "foreign-manifests", offset: 0, limit: 50,
-  })).toBe(state);
-});
-
 test("private structural terminals require the exact admitted request", () => {
   const limit = structureWindowRows();
   let state = reduce(opened(), {
@@ -542,7 +535,7 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a",
     route: { root: "file", file: parquetRoute({ page: "schema" }) } });
   state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } });
+    route: { root: "run", page: "plans" } });
   state = reduce(state, { type: "quick-look/hover", tabId: "session-a", key: "row:rowGroup:4" });
   expect(state.tabs["session-a"]?.kind).toBe("file");
   if (state.tabs["session-a"]?.kind === "file") {
@@ -553,8 +546,7 @@ test("File and Run Tabs of one Session keep independent routes and interaction s
   const runTab = state.tabs[run.id];
   expect(runTab?.kind).toBe("run");
   if (runTab?.kind === "run") {
-    expect(runTab.route).toEqual({ root: "run", page: "plugin",
-      providerId: producer.workerGroupId, key: "plans" });
+    expect(runTab.route).toEqual({ root: "run", page: "plans" });
     expect(runTab.quickLookHover).toBeNull();
   }
   state = reduce(state, { type: "tab/close", tabId: "session-a" });
@@ -617,8 +609,8 @@ test("owner cleanup drops an in-flight Preview and a new setup admits a fresh re
   };
   const io = createInspectionSessionIO({ workspaceRef, dispatch,
     formatFunctions: completeNativeCapabilities(), lifetimes });
-  let releasePreview!: (value: ReturnType<typeof makeMockParquetPreview>) => void;
-  const heldPreview = new Promise<ReturnType<typeof makeMockParquetPreview>>(resolve => {
+  let releasePreview!: (value: ReturnType<typeof recordedPreview>) => void;
+  const heldPreview = new Promise<ReturnType<typeof recordedPreview>>(resolve => {
     releasePreview = resolve;
   });
   const previewSpy = spyOn(inspectorApi, "previewParquetData")
@@ -628,15 +620,15 @@ test("owner cleanup drops an in-flight Preview and a new setup admits a fresh re
     await Promise.resolve();
     expect(previewSpy).toHaveBeenCalledTimes(1);
     expect(previewSpy).toHaveBeenCalledWith(
-      "session-a", { kind: "file" }, 0, 50, undefined, "preview-1",
+      "session-a", { kind: "file" }, 0, 50, "preview-1",
     );
     lifetimes.deactivate();
-    releasePreview(makeMockParquetPreview({ kind: "file" }, 0, 50));
+    releasePreview(recordedPreview({ kind: "file" }, 0, 50));
     await stale;
     expect(actions).not.toContain("preview/loaded");
 
     lifetimes.activate();
-    previewSpy.mockImplementation(async () => makeMockParquetPreview({ kind: "file" }, 50, 50));
+    previewSpy.mockImplementation(async () => recordedPreview({ kind: "file" }, 50, 50));
     await io.loadPreview("session-a", "session-a", { kind: "file" }, 50);
     expect(actions).toContain("preview/loaded");
   } finally {
@@ -664,7 +656,7 @@ test("a route change before the bound read refuses native I/O", async () => {
   const io = createInspectionSessionIO({ workspaceRef, dispatch,
     formatFunctions: completeNativeCapabilities(), lifetimes });
   const previewSpy = spyOn(inspectorApi, "previewParquetData")
-    .mockImplementation(async () => makeMockParquetPreview({ kind: "file" }, 0, 50));
+    .mockImplementation(async () => recordedPreview({ kind: "file" }, 0, 50));
   try {
     await io.loadPreview("session-a", "session-a", { kind: "file" }, 0);
     expect(previewSpy).not.toHaveBeenCalled();
@@ -702,8 +694,8 @@ test("a delayed Parquet Preview cannot publish after its exact Worker epoch is l
   };
   const io = createInspectionSessionIO({ workspaceRef, dispatch,
     formatFunctions: completeNativeCapabilities(), lifetimes });
-  let releasePreview!: (value: ReturnType<typeof makeMockParquetPreview>) => void;
-  const heldPreview = new Promise<ReturnType<typeof makeMockParquetPreview>>(resolve => {
+  let releasePreview!: (value: ReturnType<typeof recordedPreview>) => void;
+  const heldPreview = new Promise<ReturnType<typeof recordedPreview>>(resolve => {
     releasePreview = resolve;
   });
   const previewSpy = spyOn(inspectorApi, "previewParquetData")
@@ -722,7 +714,7 @@ test("a delayed Parquet Preview cannot publish after its exact Worker epoch is l
         epochReference: nativeProducer.epochReference, directoryRevision: "2" },
     } } };
     lifetimes.reconcile();
-    releasePreview(makeMockParquetPreview({ kind: "file" }, 0, 50));
+    releasePreview(recordedPreview({ kind: "file" }, 0, 50));
     await loading;
     expect(actions).not.toContain("preview/loaded");
     expect(state.tabs["session-b"]?.kind).toBe("file");
@@ -916,6 +908,7 @@ test("the complete Parquet contribution receives no global Workspace or dispatch
     directory: complete.directory,
     forProvider: () => capabilities,
     frontendModule: (kind) => kind === "parquetFile" ? module : complete.frontendModule(kind),
+    providerModule: (workerGroupId) => complete.providerModule(workerGroupId),
     capability: (id) => complete.capability(id),
     requireRequestable: (id) => complete.requireRequestable(id),
     projectRoute: (route) => complete.projectRoute(route),
@@ -972,7 +965,7 @@ test("a File Tab refuses a private page from another or undeclared producer", ()
   expect(reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: undeclared })).toBe(state);
 });
 
-test("a Run Tab starts on its plugin page and refuses foreign or undeclared pages", () => {
+test("a Run Tab starts on the shared Summary and refuses pages its Run does not offer", () => {
   let state = opened();
   state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-private" } });
@@ -980,20 +973,16 @@ test("a Run Tab starts on its plugin page and refuses foreign or undeclared page
     attemptId: "query-private", query: mockParquetPluginRun("job-private") });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
   if (!run) throw new Error("Missing Run Tab");
-  expect(run.route).toEqual({ root: "run", page: "plugin",
-    providerId: producer.workerGroupId, key: "summary" });
-  const foreign = { root: "run" as const, page: "plugin" as const,
-    providerId: "prisena.plugin.parquet-basic.v1", key: "plans" };
-  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: foreign })).toBe(state);
-  const unknown = { root: "run" as const, page: "plugin" as const,
-    providerId: producer.workerGroupId, key: "unregistered" };
-  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: unknown })).toBe(state);
+  expect(run.route).toEqual({ root: "run", page: "summary" });
+  // A retired plugin-private Run route is not an address any Run offers.
+  const retired = { root: "run", page: "plugin", providerId: producer.workerGroupId,
+    key: "plans" } as unknown as InspectionRoute;
+  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: retired })).toBe(state);
   state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } });
+    route: { root: "run", page: "plans" } });
   const navigated = state.tabs[run.id];
   if (navigated?.kind !== "run") throw new Error("Missing navigated Run Tab");
-  expect(navigated.route).toEqual({ root: "run", page: "plugin",
-    providerId: producer.workerGroupId, key: "plans" });
+  expect(navigated.route).toEqual({ root: "run", page: "plans" });
 });
 
 test("a Run without retained Plan or Arrow evidence offers only its Summary page", () => {
@@ -1002,18 +991,20 @@ test("a Run without retained Plan or Arrow evidence offers only its Summary page
     execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-bounded" } });
   state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
     attemptId: "query-bounded", query: mockParquetPluginRun("job-bounded", {
-      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
+      planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
       batches: [], totalBatches: 0 }) });
   const run = Object.values(state.tabs).find(tab => tab.kind === "run");
-  if (!run) throw new Error("Missing bounded Run Tab");
-  expect(run.offeredRunPageKeys).toEqual(["summary"]);
-  expect(run.route).toEqual({ root: "run", page: "plugin",
-    providerId: producer.workerGroupId, key: "summary" });
-  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "plugin", providerId: producer.workerGroupId, key: "plans" } }))
-    .toBe(state);
-  expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "plans" } })).toBe(state);
+  if (!run || run.kind !== "run") throw new Error("Missing bounded Run Tab");
+  expect(offeredRunPages(run.run)).toEqual(["summary"]);
+  expect(run.route).toEqual({ root: "run", page: "summary" });
+  for (const page of ["plans", "arrow"] as const) {
+    expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+      route: { root: "run", page } })).toBe(state);
+  }
+  // Results opens the Run Result Tool and is always addressable.
+  const results = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
+    route: { root: "run", page: "results" } }).tabs[run.id];
+  expect(results?.kind === "run" ? results.route : null).toEqual({ root: "run", page: "results" });
 });
 
 test("a delayed Page Detail cannot publish into a closed File Tab", async () => {

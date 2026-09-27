@@ -10,26 +10,29 @@ import {
   inspectorApi,
   type ConnectionRegistryRuntime,
 } from "../../api";
-import { isBuiltInspectionFormat } from "../../buildSelection";
 import {
   bundledFormatFrontendModule,
   useFormatCapabilities,
   type FormatFrontendModule,
 } from "../../formats/frontend";
-import { BUNDLED_PARQUET_PLUGINS } from "../../formats/frontend/plugins.generated";
+import {
+  formatHintKey,
+  formatLabelKey,
+  openableFormatManifests,
+} from "../../formats/frontend/targetPresentation";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import type {
   InspectionRoute,
+  WorkerPresentationBinding,
   WorkspaceRootBinding,
   WorkspaceSplitNode
 } from "../../types";
-import { hudiRoute, paimonRoute } from "../../workbench/inspectionRoute";
 import { openingTargetLabel } from "../../workbench/openAttemptPresentation";
 import { generationPhaseLabelKey } from "../generator/generationPresentation";
 import { Popover } from "../overlays/Popover";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
-import { targetKindIcon } from "../primitives/targetKindIcon";
+import { formatIcon, targetKindIcon } from "../primitives/targetKindIcon";
 import {
   useWorkbenchActions,
   useWorkbenchLayout,
@@ -195,7 +198,7 @@ export function CommandCenter({
               column,
             }),
             keywords: [label, tab.target.sourcePath].filter(Boolean).join(" "),
-            icon: tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile",
+            icon: tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile",
             run: () => workspaceActions.activateTab(paneId, tab.tabId),
           });
           continue;
@@ -221,7 +224,7 @@ export function CommandCenter({
           kind: tab.kind === "file"
             ? t("commandCenter.fileTab")
             : t("commandCenter.runTab"),
-          route: commandRouteLabel(tab.route, t),
+          route: commandRouteLabel(tab.route, t, undefined, tab.producer),
           column,
         });
         next.push({
@@ -230,13 +233,7 @@ export function CommandCenter({
           label,
           description,
           keywords: `${label} ${description} ${tab.sourceName}`,
-          icon: tab.kind === "run"
-            ? "run"
-            : tab.targetKind === "paimonTable"
-              ? "paimon"
-              : tab.targetKind === "icebergTable" ? "iceberg"
-                : tab.targetKind === "deltaTable" ? "delta"
-                  : tab.targetKind === "hudiTable" ? "hudi" : "parquet",
+          icon: tab.kind === "run" ? "run" : targetKindIcon(tab.targetKind),
           run: () => workspaceActions.activateTab(paneId, tab.tabId),
         });
       }
@@ -259,41 +256,6 @@ export function CommandCenter({
           run: () => workspaceActions.navigate(activeSession.tab.tabId, item.route),
         });
       }
-      if (
-        activeSession.data.targetKind === "paimonTable"
-        && activeSession.data.sessionProjection?.currentRevision
-      ) {
-        next.push({
-          id: "action:paimon-reader-support",
-          group: "actions",
-          label: t("paimon.readerSupportTitle"),
-          description: t("paimon.readerSupportDescription"),
-          keywords: "paimon reader support format capabilities build",
-          icon: "paimon",
-          run: () => workspaceActions.navigate(activeSession.tab.tabId, {
-            root: "file",
-            file: paimonRoute({ page: "capabilities" }),
-          }),
-        });
-      }
-      // Hudi is the other format whose arena declares a per-family capability
-      // matrix, so it earns the same entry. Iceberg and Delta state their gates
-      // as one Query availability rather than a matrix, and their Overview
-      // boundary already carries that.
-      if (activeSession.data.targetKind === "hudiTable") {
-        next.push({
-          id: "action:hudi-capabilities",
-          group: "actions",
-          label: t("hudi.capabilitiesTitle"),
-          description: t("hudi.capabilitiesSubtitle"),
-          keywords: "hudi capabilities reader support format build disposition",
-          icon: "hudi",
-          run: () => workspaceActions.navigate(activeSession.tab.tabId, {
-            root: "file",
-            file: hudiRoute({ page: "capabilities" }),
-          }),
-        });
-      }
     }
 
     if (!rootSelectionInFlight) {
@@ -311,74 +273,23 @@ export function CommandCenter({
         icon: "root",
         run: () => { void workspaceActions.pickWorkspaceRoot(); },
       });
-      const openActions: CommandItem[] = [{
-        id: "action:open-parquet",
-        group: "actions",
-        label: t("commandCenter.openParquet"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open parquet pq file native picker",
-        icon: "parquet",
-        run: () => { void workspaceActions.openFile(); },
-      }, {
-        id: "action:open-orc",
-        group: "actions",
-        label: t("commandCenter.openOrc"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open orc file native picker stripe stream",
-        icon: "orc",
-        run: () => { void workspaceActions.openOrc(); },
-      }, {
-        id: "action:open-avro",
-        group: "actions",
-        label: t("commandCenter.openAvro"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open avro ocf block schema native picker",
-        icon: "avro",
-        run: () => { void workspaceActions.openAvro(); },
-      }, {
-        id: "action:open-csv",
-        group: "actions",
-        label: t("commandCenter.openCsv"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open csv utf8 header comma native picker",
-        icon: "csv",
-        run: () => { void workspaceActions.openCsv(); },
-      }, {
-        id: "action:open-paimon",
-        group: "actions",
-        label: t("commandCenter.openPaimon"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open paimon table directory native picker",
-        icon: "paimon",
-        run: () => { void workspaceActions.openPaimonTable(); },
-      }, {
-        id: "action:open-iceberg",
-        group: "actions",
-        label: t("commandCenter.openIceberg"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open iceberg explicit metadata json authorized root",
-        icon: "iceberg",
-        run: () => { void workspaceActions.openIcebergTable(); },
-      }, {
-        id: "action:open-delta",
-        group: "actions",
-        label: t("commandCenter.openDelta"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open delta lake table directory exact log version",
-        icon: "delta",
-        run: () => { void workspaceActions.openDeltaTable(); },
-      }, {
-        id: "action:open-hudi",
-        group: "actions",
-        label: t("commandCenter.openHudi"),
-        description: t("commandCenter.nativePickerDescription"),
-        keywords: "open hudi table exact instant",
-        icon: "hudi",
-        run: () => { void workspaceActions.openHudiTable(); },
-      }];
-      next.push(...openActions.filter((action) => (
-        isBuiltInspectionFormat(action.id.slice("action:open-".length))
-      )));
+      // One native-picker Open per format a selected plugin presents, named
+      // and drawn from that plugin's manifest.
+      for (const manifest of openableFormatManifests()) {
+        const label = formatLabelKey(manifest.formatId);
+        if (label === null) continue;
+        const format = t(label);
+        const hint = formatHintKey(manifest.formatId);
+        next.push({
+          id: `action:open-${manifest.formatId}`,
+          group: "actions",
+          label: t("commandCenter.openFormat", { format }),
+          description: t("commandCenter.nativePickerDescription"),
+          keywords: `open ${format} ${hint === null ? "" : t(hint)} native picker`,
+          icon: formatIcon(manifest.formatId),
+          run: () => { void workspaceActions.openFormat(manifest.formatId); },
+        });
+      }
     }
 
     if (capabilities.explorer) next.push({
@@ -545,7 +456,7 @@ export function CommandCenter({
   const triggerTitle = (openingTab ? workbenchTabTitle(openingTab, t) : activeTab?.sourceName)
     ?? workspaceRoot?.displayName
     ?? t("commandCenter.emptyTitle");
-  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t)
+  const triggerRoute = activeTab ? commandRouteLabel(activeTab.route, t, undefined, activeSession?.producer)
     : openingTab?.kind === "opening"
       ? t(openingTab.failure !== null ? "workspace.openFailed" : "workspace.openingTab")
       : "";
@@ -712,26 +623,23 @@ export function commandRouteLabel(
   route: InspectionRoute,
   t: Translate,
   modules?: readonly FormatFrontendModule[],
+  producer?: WorkerPresentationBinding | null,
 ): string {
   if (route.root === "query") return t("nav.query");
   if (route.root === "revision") return t("nav.revision");
   if (route.root === "run") {
-    if (route.page === "plugin") {
-      return BUNDLED_PARQUET_PLUGINS.find(plugin => plugin.declaration.providerId === route.providerId)
-        ?.contributions.query?.pages.find(page => page.key === route.key)
-        ?.labelInQuickAccess(t) ?? t("workspace.rootRun");
-    }
     if (route.page === "summary") return t("workspace.outlineRunSummary");
     if (route.page === "plans") return t("nav.plans");
-    if (route.page === "query-scan-account") return t("nav.queryScanAccount");
     if (route.page === "results") return t("nav.results");
     return t("nav.arrow");
   }
   // A private File page names its producing plugin; only that plugin labels it.
-  const producer = route.file.kind === "parquetFile" && route.file.page.page === "plugin"
-    ? { workerGroupId: route.file.page.providerId } : undefined;
+  // Every other File page is labelled by the Session's producer when known.
+  const provider = route.file.page.page === "plugin"
+    ? { workerGroupId: route.file.page.providerId }
+    : producer ?? undefined;
   const moduleLabel = bundledFormatFrontendModule(
-    route.file.kind, producer, modules,
+    route.file.kind, provider, modules,
   ).routeLabel?.(route.file, t);
   if (moduleLabel) return moduleLabel;
   throw new Error(`Selected ${route.file.kind} frontend has no Quick Access route labels`);

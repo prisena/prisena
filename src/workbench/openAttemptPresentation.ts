@@ -1,5 +1,6 @@
 import type { Formatters } from "../format";
 import type { MessageKey } from "../i18n";
+import { targetKindLabelKey } from "../formats/frontend/targetPresentation";
 import type { OpenAttemptPhase, OpeningTarget, RemoteReadProgress } from "../types";
 
 export const openPhaseLabels: Record<OpenAttemptPhase, MessageKey> = {
@@ -12,37 +13,20 @@ export const openPhaseLabels: Record<OpenAttemptPhase, MessageKey> = {
   canceling: "workspace.openPhaseCanceling",
 };
 
-const targetLabels: Record<NonNullable<OpeningTarget["targetKind"]>, MessageKey> = {
-  parquetFile: "workspace.openingParquet", orcFile: "workspace.openingOrc",
-  avroFile: "workspace.openingAvro", csvFile: "workspace.openingCsv",
-  paimonTable: "workspace.openingPaimon", icebergTable: "workspace.openingIceberg",
-  deltaTable: "workspace.openingDelta", hudiTable: "workspace.openingHudi",
-};
-
 /**
- * What to call a target that has no name yet.
- *
- * A table member is the one unnamed Open that is not a picker: its name is
- * minted by the native walk, so the request knows the *kind* of thing it asked
- * for without knowing which one. Saying so beats the bare "Opening…" that made
- * it the only Tab in the product that named nothing at all.
+ * What to call a target that has no name yet: its plugin manifest's name for
+ * its kind, or a bare "Opening…".
  */
 export function openingTargetLabel(target: OpeningTarget): MessageKey {
-  if (target.targetKind) return targetLabels[target.targetKind];
-  return target.replay?.kind === "tableMember"
-    ? "workspace.openingTableMember"
-    : "workspace.openingTab";
+  return (target.targetKind ? targetKindLabelKey(target.targetKind) : null) ?? "workspace.openingTab";
 }
 
 /**
  * Whether a native file dialog is still choosing this Open's source.
  *
  * The distinction is the copy's, not decoration: only a picker Open is waiting
- * on the *user*, and only it should say so. Read from the target rather than
- * from a missing `sourceName`, because a table member has no name either and
- * telling its reader to answer a dialog that is not on screen is worse than
- * saying nothing. A picker is exactly the Open that nothing named and nothing
- * can replay — its request is the dialog itself.
+ * on the *user*, and only it should say so. A picker is exactly the Open that
+ * nothing named and nothing can replay — its request is the dialog itself.
  */
 export function awaitsNativeSelection(target: OpeningTarget): boolean {
   return target.sourceName === null && target.replay === null;

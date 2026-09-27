@@ -1,26 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import {
-  QueryScanAccountPage,
-  RunSummaryPage,
-} from "../src/components/run/RunAccountPages";
+import { ArrowAccountPage, RunResultsPage, RunSummaryPage } from "../src/components/run/RunAccountPages";
+import { RunResultContextRail } from "../src/components/run/RunResultContextRail";
+import { ArrowGrid } from "../src/components/table/ArrowGrid";
+import { PARQUET_VERIFIER_PROVIDER_ID } from "../src/formats/frontend/parquetVerifier";
 import { I18nProvider } from "../src/i18n";
-import { mockQueryResult } from "../src/mockData";
-import type { QueryResult, QueryScanAccountAvailability, RunRoutePage } from "../src/types";
+import type { QueryRun, RunRoutePage } from "../src/types";
+import { offeredRunPages } from "../src/workbench/runPages";
+import { parquetPluginRun } from "./pluginRunFixtures";
+import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
 
-function withAvailability(availability: QueryScanAccountAvailability): QueryResult {
-  return { ...mockQueryResult, queryScanAccountAvailability: availability };
-}
-
-function renderScan(availability: QueryScanAccountAvailability) {
-  return renderToStaticMarkup(
-    <I18nProvider>
-      <QueryScanAccountPage query={withAvailability(availability)} />
-    </I18nProvider>,
-  );
-}
-
-function renderSummary(query: QueryResult | null, canNavigate?: (page: RunRoutePage) => boolean) {
+function renderSummary(query: QueryRun | null, canNavigate?: (page: RunRoutePage) => boolean) {
   return renderToStaticMarkup(
     <I18nProvider>
       <RunSummaryPage query={query} onNavigate={() => {}} canNavigate={canNavigate} />
@@ -30,27 +21,26 @@ function renderSummary(query: QueryResult | null, canNavigate?: (page: RunRouteP
 
 describe("Run pages under the Account Grid", () => {
   test("missing per-Run Plan and Arrow evidence keeps claims but removes empty-page actions", () => {
-    const limited = { ...mockQueryResult,
-      planEvidence: { ...mockQueryResult.planEvidence, artifacts: [] },
-      batches: [], totalBatches: 0,
-      queryScanAccountAvailability: { status: "noPaimonScan" as const } };
+    const limited = { ...mockQueryRun,
+      planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
+      batches: [], totalBatches: 0 };
     const markup = renderSummary(limited, () => false);
     expect(markup).toContain("Plan artifacts");
     expect(markup).not.toContain("Open 0 Plan artifacts");
     expect(markup).not.toContain("Open 0 retained Arrow batches");
-    expect(markup).not.toContain("Open the Query Scan Account");
   });
 
   test("composes the Run summary as one Account Grid page", () => {
-    const markup = renderSummary(mockQueryResult);
+    const markup = renderSummary(mockQueryRun);
 
     expect(markup).toContain("account-page run-summary-page");
     // A Run's subject is the Run, not a file, so the band names it directly.
     expect(markup).toContain("account-subject");
     expect(markup).toContain("run · 01JQ4Q7B");
 
+    // Rows, Arrow batches and Plan artifacts: the wholes the Run's pages list.
     expect(markup).toContain("account-page__claims");
-    expect(markup.match(/role="listitem"/g)?.length).toBe(4);
+    expect(markup.match(/role="listitem"/g)?.length).toBe(3);
 
     // The statement is the source text the engine was given, not a rendering
     // of something derived from it.
@@ -72,86 +62,56 @@ describe("Run pages under the Account Grid", () => {
     expect(markup).not.toContain("is-warning");
     expect(markup).not.toContain("is-danger");
   });
+});
 
-  test("maps every Query Scan Account availability onto coverage without translation", () => {
-    const noScan = renderScan({ status: "noPaimonScan" });
-    expect(noScan).toContain("not applicable");
-    expect(noScan).toContain("account-chip--coverage is-declared");
+describe("one Run presentation for every plugin", () => {
+  const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider>{node}</I18nProvider>);
+  const pages = (run: QueryRun) => [
+    markup(<RunSummaryPage query={run} onNavigate={() => {}}
+      canNavigate={(page) => offeredRunPages(run).includes(page)} />),
+    markup(<ArrowAccountPage query={run} />),
+    markup(<RunResultsPage query={run} />),
+    markup(<RunResultContextRail sourceName="demo.parquet" query={run} />),
+    markup(<ArrowGrid table={run.table} columns={run.columns} ariaLabel="Run result rows"
+      cellCharacterLimit={run.coverage.cellCharacterLimit} />),
+  ];
 
-    const notImplemented = renderScan({
-      status: "notImplemented",
-      reason: "samePassObserverUnavailable",
-      dependencyRevision: "paimon-observer-0.9",
-    });
-    expect(notImplemented).toContain("not implemented");
-    expect(notImplemented).toContain("account-chip--coverage is-declared");
-    expect(notImplemented).toContain("paimon-observer-0.9");
-
-    const notRetained = renderScan({
-      status: "notRetained",
-      policyVersion: "scan-account-v2",
-      phase: "queryScanAccount",
-      axis: "scanInstances",
-      attempted: 4_096,
-      limit: 1_024,
-      unit: "items",
-    });
-    expect(notRetained).toContain("not retained");
-    expect(notRetained).toContain("scan-account-v2");
-    expect(notRetained).toContain("queryScanAccount");
-    // The attempt is measured against the declared limit rather than composed
-    // into one "a / b" string, so the pair earns a magnitude mark.
-    expect(notRetained).toContain("structure-ledger__mark");
-
-    const available = renderScan({
-      status: "available",
-      accountSchemaVersion: 7,
-      policyVersion: "scan-account-v2",
-      paimonRunEvidenceLeaseReference: "paimon-run-evidence-lease-0",
-      claimDeadlineMillis: 30_000,
-    });
-    expect(available).toContain("account-chip--coverage is-settled");
-    // The coverage counts the readings the card renders. A schema version is a
-    // version, not a count of anything retained, and printing it as one would
-    // make the chip disagree with the ledger under it.
-    expect(available).toContain("complete · 3");
-    expect(available).not.toContain("complete · 7");
-    expect(available).toContain("7");
-  });
-
-  test("never paints a deliberate cut or an absent account as a failure", () => {
-    // Three of the four states are the system working as designed. Only a
-    // refusal or a failed read may warn, and none of these is one.
-    const declared: QueryScanAccountAvailability[] = [
-      { status: "noPaimonScan" },
-      {
-        status: "notImplemented",
-        reason: "samePassObserverUnavailable",
-        dependencyRevision: "x",
-      },
-      {
-        status: "notRetained",
-        policyVersion: "p",
-        phase: "queryScanAccount",
-        axis: "scanInstances",
-        attempted: 2,
-        limit: 1,
-        unit: "items",
-      },
-    ];
-    for (const availability of declared) {
-      const markup = renderScan(availability);
-      expect(markup).not.toContain("account-chip--coverage is-warning");
-      expect(markup).not.toContain("account-chip--coverage is-danger");
+  test("the same Run renders the same pages whichever plugin produced it", () => {
+    const fromParquet = parquetPluginRun(mockQueryRun);
+    const fromVerifier = parquetPluginRun(mockQueryRun, PARQUET_VERIFIER_PROVIDER_ID);
+    expect(fromParquet.providerId).not.toBe(fromVerifier.providerId);
+    expect(offeredRunPages(fromParquet)).toEqual(offeredRunPages(fromVerifier));
+    expect(pages(fromVerifier)).toEqual(pages(fromParquet));
+    // Nothing on the pages names or depends on the producer.
+    for (const page of pages(fromVerifier)) {
+      expect(page).not.toContain(PARQUET_VERIFIER_PROVIDER_ID);
     }
   });
 
-  test("states a reason with no body rather than an empty account", () => {
-    const markup = renderScan({ status: "noPaimonScan" });
+  test("the recorded Run's rows, batches and statement come from its frame", () => {
+    const run = recordedQueryRun;
+    const [summary, arrow, results, rail, grid] = pages(run);
+    expect(summary).toContain(`${run.totalRows} fully drained output rows`);
+    expect(arrow).toContain("run-arrow-page");
+    expect(results).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
+    expect(rail).toContain(`${run.coverage.retainedRows} captured of ${run.totalRows} rows`);
+    expect(grid).toContain(`aria-rowcount="${run.table.numRows + 1}"`);
+    expect(run.coverage.retainedRows).toBe(run.table.numRows);
+    // An unbounded capture states no bound it did not hit.
+    expect(rail).not.toContain("Row bound reached");
+    expect(rail).not.toContain("Payload bound reached");
+    expect(rail).not.toContain("cells shown to their first");
+  });
 
-    // Nothing was retained, so there is nothing to render: no body at all,
-    // rather than an empty one restating the absence the chip explained.
-    expect(markup).not.toContain("account-facts");
-    expect(markup).not.toContain("account-card__body");
+  test("the Result rail names each bound that held the capture back", () => {
+    const bounded: QueryRun = { ...mockQueryRun, totalRows: 9_000,
+      coverage: { ...mockQueryRun.coverage, totalRows: 9_000, rowLimited: true, byteLimited: true,
+        truncatedCells: 3, cellCharacterLimit: 4_096, rowLimit: 500,
+        payloadLimitBytes: 8 * 1024 * 1024 } };
+    const rail = markup(<RunResultContextRail sourceName="demo.parquet" query={bounded} />);
+    expect(rail).toContain("Row bound reached · 500 rows");
+    expect(rail).toContain("Payload bound reached · 8");
+    expect(rail).toContain("3 cells shown to their first 4,096 characters");
+    expect(rail).toContain(`${bounded.coverage.retainedRows} captured of 9,000 rows`);
   });
 });

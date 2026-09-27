@@ -26,6 +26,9 @@ if [[ ! -d node_modules ]]; then
   fi
 fi
 
-# The fixed Application Build Plan prepares the Worker package,
-# then runs the development host against the frontend development server.
-exec bun run prisena:dev -- "$@"
+# Build the Worker for PRISENA_BUILD_CONFIG (default build-configs/default.json)
+# before the Tauri CLI starts: `tauri dev` waits only about three minutes for
+# its development server, and a cold Worker compile can take longer. The
+# `beforeDevCommand` repeats this build, which Cargo then finds fresh.
+bun run scripts/build-worker.ts
+exec ./node_modules/.bin/tauri dev "$@"

@@ -229,7 +229,7 @@ accepts supervised worker groups and exact shared contract identity; one group
 may package one or more complete top-level formats.
 [ADR-0134](../decisions/0134-select-format-native-functions-with-complete-open-capture.md)
 accepts fine-grained native functions with complete Open capture and independent
-Generator, recorded in the [archived capability contract](../FORMAT_PLUGIN_CAPABILITIES.md).
+Generator, recorded in the [archived capability contract](FORMAT_PLUGIN_CAPABILITIES.md).
 [ADR-0135](../decisions/0135-register-format-native-presentation-in-one-frontend.md)
 keeps one frontend build and supplies the first executable registration seam:
 Parquet and Paimon project format-native routes and contextual actions from one
@@ -249,7 +249,7 @@ them. Its per-format migration/performance work never became the accepted
 target.
 
 [ADR-0137](../decisions/0137-build-selected-format-worker-cohorts.md) and the
-[archived selective build contract](../FORMAT_PLUGIN_BUILDS.md) defined the build boundary:
+[archived selective build contract](FORMAT_PLUGIN_BUILDS.md) defined the build boundary:
 explicit coarse Format Build Selection, one frontend plus selected Worker
 Groups, worktree-local cache/receipt isolation, selected-only helpers and
 artifacts, and paired numeric cold/edit gates. #270 now implements the strict
@@ -287,7 +287,7 @@ afterwards, and the cutover made that package the application's only
 provider.
 
 [ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
-and the [archived migration handoff](../FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
+and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically fixed the production
 sequence and rollback boundary. That sequence would have kept the static
 all-format application as a Compatibility Cohort while a separately built
 Selected Worker Cohort gained Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
@@ -1736,8 +1736,8 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 
 - [Domain glossary](../../CONTEXT.md)
 - [Architecture](../ARCHITECTURE.md)
-- [Paimon Table Target specification](../PAIMON_TABLE_TARGET.md)
-- [Frontend optimization map](../FRONTEND_OPTIMIZATION_MAP.md)
+- [Paimon Table Target specification](PAIMON_TABLE_TARGET.md)
+- [Frontend optimization map](FRONTEND_OPTIMIZATION_MAP.md)
 - [Retired design prototype evidence](../PROTOTYPE_GOVERNANCE.md)
 - [Architecture decision records](../../DESIGN_DECISION.md)
 - [Security Policy](../../SECURITY.md)

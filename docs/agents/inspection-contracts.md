@@ -19,25 +19,19 @@ Use these terms consistently in architecture work: **module**, **interface**,
 | Tool Dock Layout | `createWorkbenchLayout`, `transitionWorkbenchLayout`, and `projectWorkbenchLayout(state, viewport, availableViewIds)` under `src/workbenchLayout/`, fed by `projectActiveTabTools` in `src/components/workbench/activeTabTools.ts` | Own six fixed Tool Views' placement/order, region/View visibility and collapse/active state, Bottom Panel position/alignment, generic contextual filtering/effective-active projection, explicit empty-region projection, requested/effective dimensions, responsive suppression, transient maximize/occlusion, and reset defaults; never own active-Tab policy, Workspace, Editor subroutes, or evidence state |
 | Workbench Tab state | Discriminated File/Run/generation/opening Tab bindings and reducer state under `src/workbench/` | Let a File Tab own one mutable File-or-Query Route, including a physical Page and its direct Stored payload child, plus one replaceable route-local Preview slot; let a Run Tab own one immutable successful Run snapshot and mutable Run Route; let a generation Tab (ADR-0092) own one Session-less copy of a generation snapshot that follows the live job only while it runs |
 | Opening Tab state | Correlation-bound `opening` Tab and source Open transitions under `src/workbench/` (ADR-0116) | Own the pending source's Tab placement, progress projection, cancellability and failure surface without a Session; replace that exact moved/reordered slot on successful publication, release the placeholder on every terminal path, and remove canceled Tabs only after native drain. Carry name, path, remoteness and a replayable origin as request-time display hints, never derived from progress. Display requested local metadata bytes separately from received remote bytes; only the latter supports average download speed |
-| Inspection Session state | Workbench-owned bindings/private slots and plugin-owned state transitions; named legacy data/actions for development formats | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
+| Inspection Session state | Workbench-owned bindings/private slots and plugin-owned state transitions | Own one Revision, bounded metadata evidence, SQL draft, Latest Run pointer, and native lifetime until its final File/Run Tab closes |
 | Source adapter | `inspectorApi` in `src/api/index.ts`, with strict format decoders under `src/api/` | Normalize either Tauri command payloads or browser mock payloads |
 | Native Workspace Root registry | `crates/prisena-core/src/workspace_root.rs` | Own one authorized local-directory or prepared S3 Mount Root per native Window, bounded lazy enumeration, opaque references, generation invalidation of subsequent discovery, candidate activation guarded **at acceptance**, and discovery-only removal. ADR-0117 makes the wait between acceptance and capture unbounded, so an accepted request carries its own native source grant and is no longer re-checked against the Root's generation; refreshing or removing a Root affects later discovery, not a request already accepted |
 | Workbench host | The `Workbench`, `FormatWorkerRegistry` and `ProcessWorkbenchRuntime` in `crates/prisena-core/src/host.rs`, the single host composition since the Application Worker Cutover | Own Window-scoped opaque Host Session Handles, safe Worker Presentation Bindings, bounded Session Presentation Records, atomic decoded-result attachment, File/Run reference counts, epoch-loss state and background release. Worker adapters own native Session identities, arenas, providers, Retained Accounts and Open Budget enforcement; the host performs no structure or cross-Worker resource admission |
-| Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account and one closed Paimon/Iceberg/Delta/Hudi resource vector without learning format routes |
+| Native capture lifecycle | `CaptureRuntime` in `crates/prisena-capture` | Freeze Open Budget V2, bound namespaced reservations/source readers/blocking work, expose constant-size progress, make accepted cancellation wait for drain, transact optional sections without displacing required capture, and require independent fallible Current-arena plus whole-Session remeasurement before sealing the common account |
 | Native Parquet inspection | The `prisena-parquet` module interface, reached from the producing Worker's Parquet adapter after it resolves a Session and optional File Reference | Capture one immutable footer/Schema/Row Group/Column Chunk/physical-Page arena at Open, project structure without source I/O, qualify Page-row evidence, and keep Preview and bounded Page Detail as explicitly validated live reads |
-| Native Paimon table inspection | The `prisena-paimon` module interface, reached through the aggregate development Worker's matching Session adapter | Select one Snapshot and its exact referenced Schema; build one immutable Current Revision arena with occurrence/artifact/entry/data-identity layers, exact membership, typed layout/changelog/index/DV/provider evidence, and bounded retained values; let the Worker adapter compose admitted active Parquet, ORC, and Avro child arenas; mint namespace-specific identity, artifact, and File References; and keep format-native Preview/Introspect/query as live reads. Existing Manifest operations are thin projections over this arena |
-| Native Iceberg table inspection | The `prisena-iceberg` module interface, reached through the aggregate development Worker's matching Session adapter | Bind an explicit metadata authority to one exact v1/v2 Snapshot, retain and audit the metadata/Manifest/data/delete inventory, mint admitted Parquet/ORC/Avro member references, and construct the exact static DataFusion provider from caller-owned local or contained storage. Catalog lookup, refresh, v3, encryption, and Puffin DV stay typed terminal outcomes |
-| Native Delta table inspection | The `prisena-delta` module interface, reached through the aggregate development Worker's matching Session adapter | Reconcile one exact Bound Version from log/checkpoint/sidecar actions, retain protocol/metadata/action/data/CDF/DV evidence and member references, and expose only the exact `DeltaScanNext` provider over caller-owned mutation-denying storage. Catalog-managed authority and unsupported reader features fail closed |
-| Native Hudi table inspection | The `prisena-hudi` module interface, reached through the aggregate development Worker's matching Session adapter | Select one completed Timeline Instant, retain Timeline/File Group/File Slice/log/capability evidence, mint admitted active-base references, and construct the exact admitted COW/MOR provider over caller-owned mutation-denying storage. Unsupported table versions and unproved MDT/LSM/native-index paths remain explicit |
-| Offline generation | `prisena-generator`, composed by the selected plugin/development Worker adapters and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows and six build-selectable Rust writers; the Worker owns Window-scoped output authority, bounded Job scheduling, cancellation/drain and exclusive complete-batch publication; published targets enter normal Open through opaque results |
+| Offline generation | `prisena-generator`, composed by the selected plugin Worker adapter and reached through the generic `dispatch_format_generation` Job (ADR-0146) | Own TPC-H rows and the Parquet writer; the Worker owns Window-scoped output authority, bounded Job scheduling, cancellation/drain and exclusive complete-batch publication; published targets enter normal Open through opaque results |
 | Native command façade | The generic entries in the `tauri::generate_handler!` list in `src-tauri/src/host.rs` | Derive Window-local ownership from the invoking WebviewWindow, expose the generic Job/Session/generation, Workspace, discovery, Settings/Connection and Window lifecycle commands, and own native pickers/credential presentation; hold no per-format command, format writer, inspection, evidence, execution, or object-body S3 transport implementation |
 | Native Query orchestration | `dispatch_format_query` on the host plus the producing Worker's DataFusion seam in `crates/prisena-default-worker/src/query_engine.rs` | The host dispatches a Session-bound Query Job to its Inspection owner; the Worker owns read-only SQL policy, frozen engine settings, source preparation and the bounded Run envelope when public Query is selected |
 | Native Execution Run | `execute_datafusion_run` in `crates/prisena-query/src/lib.rs`, reached only from a selected Worker | Own planning, the exact executed physical Plan, complete drain, bounded Plan evidence, results, and Arrow summaries |
 | Presentation | Plugin-owned File/Run renderers and shared `src/components/` primitives | Default format evidence uses the Account Grid with typed identity, coverage and provenance; complete plugins own their private bounded pages and must not fabricate absent evidence |
-| Physical Introspect presentation | Parquet/ORC leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position or ORC storage-framing variant in Physical entries; keep Page/Stream Stored payload as a direct typed Editor child with no additional I/O. Avro Detail stays inline and CSV has no Introspect subject |
+| Physical Introspect presentation | Parquet leaf projections plus `activeTabTools` and `PhysicalEntriesToolView` | Admit matching Detail only from explicit Introspect; keep structural evidence inline; project the discriminated Parquet decoded-position variant in Physical entries; keep Page Stored payload as a direct typed Editor child with no additional I/O |
 | Plan presentation | `PlanPane`, `PlanInspectorProjectionContext`, and `SharedTabOutline` | Render supported Map/Profile/Raw views while retaining native Plan semantics; publish only transient selected-node IDs and resolve the single Plan Inspector against immutable Run evidence in Outline |
-| Paimon structure presentation | `PaimonStructureViews` and `PaimonCurrentRevisionViews` under `src/components/paimon/`, fed by strict `src/api/paimonDecode.ts` normalization | Render the Current Revision Evidence Spine and bounded layout/partition/bucket/changelog/index/DV/account routes plus Snapshot/Schema/Manifest/Data-file projections; keep the default-collapsed Outline's lazy retained-page lane independent from the Editor route page; reuse the Parquet Row Group/Column Chunk/Page View Modules for the only nested File Reference drill-in instead of reimplementing them |
-| Iceberg/Delta/Hudi structure presentation | `IcebergStructureViews`, `DeltaStructureViews`, and `HudiStructureViews` under their format directories, fed by separate strict decoders | Render each format's bound revision and native account pages through the Account Grid while preserving distinct Snapshot/Manifest, Log Action, and Timeline/File Slice vocabularies; reuse admitted physical child routes without introducing a universal table-structure DTO |
 | Theme and language | `src/theme/` and `src/i18n/` | Own semantic appearance and static UI copy |
 
 Keep interfaces small and put complexity behind them. The accepted remote
@@ -99,29 +93,13 @@ native command, PTY/Terminal, extension registry, or detached window.
   follows ADR-0140.
 - Every remote operation freezes schema/policy 2 Remote Read Budget values
   owned by `prisena-model`; request/attempt/time/range/transport/concurrency/
-  cache limits in runtime must come from that value. Remote Paimon optional
-  closure work is transactional, required final-freeze work owns a real ledger
-  and scheduler reserve, and retained accounting includes sorted positive and
-  negative records plus closure/object-set owner and the retained source/
-  Connection binding. Credentials and process cache are not Session retention.
+  cache limits in runtime must come from that value. Credentials and process
+  cache are not Session retention.
 - Every remote object read first binds a non-null Version ID or the explicitly
   weaker ETag-conditioned observation. Version reads carry `versionId`; the
   ETag tier carries `If-Match`; missing guards, ignored ranges/conditions,
   identity drift, redirects, full-object fallback, out-of-prefix keys, and
   writes fail closed under the frozen operation budget.
-- Remote Paimon may run only through the caller-injected, table-rooted,
-  revision-guarded, read-only Operator supplied by its Worker source adapter.
-  Open freezes every
-  admitted positive Object Revision and negative absence observation; later
-  Preview/Query operators may read only that closure with a fresh purpose
-  budget. Do not enable Paimon `storage-s3`, add a second signer, stage complete
-  objects, or treat the still-open provider/native/artifact gates as passed.
-- Remote Iceberg, Delta, and Hudi likewise receive only their caller-owned,
-  revision-aware read seam from their Worker source adapters; the leaf modules
-  receive no
-  `AccessLease`, credential, bucket, endpoint, catalog, signer, or arbitrary
-  object-key authority. Each Open freezes its complete admitted positive and
-  negative closure, and every mutation or unknown read fails closed.
 - Test-only S3 services and their clients, such as the digest-pinned Silo
   image whose integration lane was removed on 2026-09-26, must never become a
   normal/build dependency, Tauri resource, sidecar, application byte marker, or
@@ -173,70 +151,34 @@ native command, PTY/Terminal, extension registry, or detached window.
 - A successful Session contains a complete admitted Open-time Structure
   Snapshot: every supported reachable subject is retained as `available` or a
   terminal typed availability, never lazy/unloaded. Final Revision Witness
-  drift at a binding root rejects Open; a damaged Paimon artifact or active
-  child may instead retain an explicit unavailable/conflict outcome and disable
-  Query only according to ADR-0050.
-- The generic `pick_local_open_source` picker accepts recognized selected
-  standalone files, Paimon/Delta/Hudi table directories, and an explicit
-  Iceberg metadata JSON under its authorized table root. Explorer activation
-  can introduce only recognized entries under its opaque Root. Opening,
-  Reopen, close and optional Query use the generic source, Session and Worker
-  Job commands, never per-format Tauri commands. A private table child reader
-  does not grant a standalone Open target in an unselected build.
-- The table-format seam sits at the Session, not at a runtime registry or one
-  universal per-command
-  structure interface: the Session registry and its protocol — open, close,
-  Revision validation, refresh, bounded paging, the preview envelope, and
-  containment — is the one shared deep module, while format-native evidence
-  (Parquet metadata, Paimon/Iceberg Manifests, Delta Actions, Hudi Timeline and
-  File Slices) stays format-native behind it. Do not
-  introduce a universal structure-node command.
-- One Paimon Session owns exactly one immutable Current Revision arena.
-  Occurrence, shared Artifact, entry occurrence, native data identity, pure
-  identity reference, Paimon Artifact Reference, and File Reference are
-  separate namespaces. Paimon Current Revision and Account Page requests use
-  `project_retained_format_evidence` as bounded zero-I/O projections; the older
-  Manifest operations remain thin projections and must not rebuild or retain a
-  second semantic copy.
-- Paimon Active-file membership uses the exact pinned DELETE-set semantics and
-  preserves `active`, `inactive`, and intrinsic `conflict` independently from
-  provider agreement, containment, and child capability. Only an admitted
-  active physical child may receive a File Reference. Typed partition/bucket,
-  changelog, Index, DV, statistics, and bounded raw evidence remain provenance-
-  labelled and never imply logical rows, compaction lineage, or index use.
-- Every successful Query returns one `queryScanAccountAvailability`. At the
-  current dependency pin, a Parquet-target Run is `noPaimonScan`, while every
-  Paimon-bound Run is conservatively
-  `notImplemented/samePassObserverUnavailable`. Do not parse Plan text, replan,
-  or invent a same-pass Account. `available` and `notRetained` remain dormant
-  contract states until their accepted owners are implemented.
-- A Session carries one closed target kind: `parquetFile`, `orcFile`,
-  `avroFile`, `csvFile`, `paimonTable`, `icebergTable`, `deltaTable`, or
-  `hudiTable`.
+  drift at a binding root rejects Open.
+- The generic `pick_local_open_source` picker accepts recognized standalone
+  files under its authorized table root. Explorer activation can introduce
+  only recognized entries under its opaque Root. Opening, Reopen, close and
+  optional Query use the generic source, Session and Worker Job commands,
+  never per-format Tauri commands.
+- The plugin seam sits at the Session, not at a runtime registry or one
+  universal per-command structure interface: the Session registry and its
+  protocol — open, close, Revision validation, refresh, bounded paging, the
+  preview envelope, and containment — is the one shared deep module, while
+  format-native evidence (Parquet metadata today) stays format-native behind
+  it. Do not introduce a universal structure-node command; a future format's
+  plugin keeps its own evidence vocabulary rather than widening this one.
+- A Session carries one target kind, currently `parquetFile`, resolved from
+  the selected plugin's manifest rather than a hand-written enum
+  ([ADR-0155](../decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
   `FileOverview`, `FileRoute`, `InspectorData`, and `InspectorActions` are
   unions discriminated by that kind, not one shape widened with optional
   fields. The frontend switches on the discriminator and must never infer a
   target's kind from which fields happen to be present; `src/api/` normalizers
   reject an unknown target kind exactly as they reject an unknown entry kind.
 - A File Reference is an opaque, process-local reference to one physical file
-  inside a Session. For a standalone Parquet Session, an absent reference
-  means the Session's own file. For a table Session, a File Reference can be
-  minted only by that exact retained arena for an admitted physical member;
-  retained Row Group/Column Chunk/Page projections and live Preview/Page Detail
-  Job requests accept it as one optional parameter and reuse their Parquet
-  implementation for Parquet members, so containment on drill-in is structural rather than a rule to
-  remember. A reference that did not come from the validated walk must be
-  rejected, and that rejection must stay tested.
-- Level navigation nests rather than replaces: stepping from a Paimon table's
-  data file into its Row Groups, Column Chunks, or Pages keeps the Route
-  pointing at that table's data file (the Paimon route's `within` field
-  carries the nested Parquet route) instead of quietly becoming a claim about
-  a standalone file. A data file may also be opened as its own standalone
-  Parquet Target through a generic Worker Open Job only when standalone
-  Parquet is selected; it accepts only a walk-minted File Reference. The
-  standalone Target and the file reached inside the table are distinct
-  Inspection Targets with independent Sessions
-  and no asserted relationship.
+  inside a Session; for a standalone Parquet Session, an absent reference
+  means the Session's own file. A future format whose target nests member
+  files would mint its own File References from its own retained arena,
+  reusing the Parquet Row Group/Column Chunk/Page projections for a Parquet
+  member rather than duplicating them, so containment on drill-in stays
+  structural rather than a rule to remember.
 - A File Tab references one Session and owns one mutable File-or-Query Route
   plus one replaceable route-local Preview slot projected only through the
   Preview Tool View. A physical Page remains one Route through explicit
@@ -271,11 +213,10 @@ native command, PTY/Terminal, extension registry, or detached window.
   is ADR-0046's deliberate deviation from Code-OSS's Center-only top/bottom
   maximize behavior.
 - Tool availability is a pure active-Tab projection over six fixed identities:
-  a File Tab exposes Evidence and Preview; matching Parquet Page Detail or ORC
-  Stream Detail additionally exposes Physical entries after explicit
-  Introspect; and a Run Tab exposes only Run Result. Merely selecting a physical
-  Page or Stream changes no Tool
-  availability. Starting a
+  a File Tab exposes Evidence and Preview; matching Parquet Page Detail
+  additionally exposes Physical entries after explicit Introspect; and a Run
+  Tab exposes only Run Result. Merely selecting a physical Page changes no
+  Tool availability. Starting a
   Preview request activates Preview in its current region before that same slot
   advances through loading to a terminal state; dismissal clears only the File
   Tab's slot and never reveals Latest Run as a fallback. Run Result
@@ -283,12 +224,12 @@ native command, PTY/Terminal, extension registry, or detached window.
   default Parquet Results Route projects Run Result; another complete plugin
   owns its declared private Rows page and matching Result Tool presentation.
 - Physical entries is a contextual Tool View beside Preview, not a Preview mode,
-  and never occupies the File Tab's replaceable Preview slot. Page/Stream
-  selection neither loads Detail nor admits Physical entries. Only the explicit
-  Introspect command on the ordinary Page or Stream Route, an explicit Retry,
-  or ORC framing-page navigation starts the existing bounded request; mounting
-  or rendering the subject performs no I/O. Its content stays discriminated:
-  Parquet decoded positions never become ORC compression chunks/extents.
+  and never occupies the File Tab's replaceable Preview slot. Page selection
+  neither loads Detail nor admits Physical entries. Only the explicit
+  Introspect command on the ordinary Page Route, or an explicit Retry, starts
+  the existing bounded request; mounting or rendering the subject performs no
+  I/O. A future format's Physical entries variant stays discriminated from
+  Parquet's decoded positions rather than merged into one shape.
 - The Page exposes peer Preview data and Introspect actions. Preview data
   replaces/reveals only the logical Preview slot. Introspect keeps the Page
   Route, expands structural Page Detail inline, and reveals matching Physical
@@ -308,7 +249,7 @@ native command, PTY/Terminal, extension registry, or detached window.
 - Row Groups, Column Chunks, and physical Page inventories remain paged. The
   backend caps a requested metadata page at 500 items; the UI currently requests
   100. Open captures the complete admitted Page inventory and caps it at the
-  Open Budget's aggregate Parquet-subject or Paimon-child allowance (500,000 by
+  Open Budget's aggregate Parquet-subject allowance (500,000 by
   default); one decoded header remains capped at 64 KiB. Those defaults live in
   the versioned policy, not in route handlers; a committed policy change
   affects later Open Attempts, not an accepted attempt or published Session.
@@ -386,52 +327,23 @@ native command, PTY/Terminal, extension registry, or detached window.
   older Run Tabs.
 - SQL remains read-only. Preserve `SQLOptions` protections against DDL, DML,
   and non-query statements.
-- Query registers each table Session's exact bound provider read-only as the
-  fixed table `data`, exactly as a standalone file Session registers its
-  source.
-  Append-only, primary-key, deletion-vector, and schema-evolution tables are
-  queryable when Open captures a coherent provider-readable closure. A
-  containment rejection, incomplete Manifest closure, active-child failure,
-  identity conflict, or missing provider input disables the run control with
-  an explicit reason. The registered Paimon table
-  provider implements `insert_into`; the Worker read-only SQL policy and
-  mutation-denying source authority must both remain enforced. Treat any
-  future relaxation of `SQLOptions` as touching this guarantee.
+- Query registers the Session's exact bound provider read-only as the fixed
+  table `data`. A containment rejection, identity conflict, or missing
+  provider input disables the run control with an explicit reason. A future
+  format whose provider implements `insert_into` (for example a
+  primary-key/deletion-vector table format) must still enforce the Worker's
+  read-only SQL policy and mutation-denying source authority; treat any future
+  relaxation of `SQLOptions` as touching this guarantee.
 - Parquet Row Group, Column Chunk, and Page structure projection performs no
   stat, open, or read after publication. Preview, Page Detail, Query, refresh,
   and a separate-target Open remain Live Source Reads and reject a changed path
   stamp. Retained structure stays visible under its old Revision label; do not
   silently refresh, relabel, or claim a byte snapshot.
-- Paimon Overview, Snapshot, Schema, Manifest, entry, Retained Value, and nested
-  Parquet structure projection likewise perform no post-Open source check. Live
-  reads validate the relevant retained witnesses; whole-table Query validates
-  the complete provider-readable path inventory before and after execution and
-  discards a Run on detected drift. Snapshot expiration can therefore block
-  live reads without erasing retained structure. A newer committed snapshot
-  does **not** invalidate the Session. These are path-stamp observations, not a
-  descriptor-bound or content-identity guarantee.
 - A Parquet Target Revision is an identity derived from canonical path, size,
-  and modification time. Do not describe it as a content digest.
-- A Paimon Target Revision is table directory + branch + snapshot ID + schema
-  ID, carrying no directory timestamp; a committed snapshot is immutable, so
-  the snapshot ID is the commit identity. It is a composite identity, not a
-  hash — never call it a digest either.
-- An Iceberg Target Revision binds the explicitly selected metadata value and
-  its metadata SHA-256, table UUID, reference, exact Snapshot ID, sequence, and
-  schema ID. A Delta Target Revision binds the exact Log Version plus log
-  fingerprint and table ID. A Hudi Target Revision binds requested/completion
-  Instant, action, table/timeline versions, and its retained closure
-  fingerprint. Keep those identities format-native; never translate them into
-  Paimon's branch/Snapshot/Schema tuple or call the whole Revision a content
-  digest.
-- Opening a Paimon table validates every name its pinned snapshot's manifests
-  can cause to be read — manifest-list, manifest, and each entry's data,
-  changelog, deletion-vector, and index file name — against an allowlist
-  before the name is joined onto the directory the snapshot's own structure
-  predicts. This containment is temporal, not physical; never call it a
-  sandbox. A violation opens the table, lists the rejected paths verbatim, and
-  disables query for the whole table; excluding only the offending files and
-  querying the rest is forbidden because it would return quietly wrong rows.
+  and modification time. Do not describe it as a content digest. A future
+  format's Target Revision keeps its own format-native identity (a commit or
+  Snapshot ID, a log version, a completed Instant) rather than being
+  translated into Parquet's path/size/mtime shape or called a digest.
 - Column/Offset index and Bloom-filter contracts reserve distinct `Loaded`,
   `NotLoaded`, and `NotPresent` states. Column Index and Bloom Filter currently
   emit only `NotLoaded` or `NotPresent`. Offset Index may be `Loaded` when its

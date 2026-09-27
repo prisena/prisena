@@ -518,7 +518,8 @@ function InspectorWorkbenchLayout({
             ? workspaceRoot?.rootId ?? "no-root"
             : sessionPresentationResetKey(activeSession)}
           renderView={(view) => (
-            <FormatProviderScope provider={view === "workspaceExplorer" ? null : activeSession?.data.overview?.worker}>
+            <FormatProviderScope provider={view === "workspaceExplorer"
+              ? null : activeSession?.producer ?? activeSession?.data.overview?.worker}>
             {(() => {
             if (view === "workspaceExplorer") {
               return (
@@ -670,7 +671,7 @@ function InspectorWorkbenchLayout({
           : undefined}
       />
       <StatusBar
-        overview={activeSession?.data.overview ?? null}
+        overview={activeSession?.data.overview ?? activeSession?.data.document?.overview ?? null}
         openingTab={activeOpeningTab?.kind === "opening" ? activeOpeningTab : null}
         queryRunning={runningSessionIds.length > 0}
         generating={generating}
@@ -875,7 +876,7 @@ const WorkspacePane = memo(function WorkspacePane() {
             }}
           >
             <div className="workspace-entry-pane-drop-card">
-              <span aria-hidden="true"><WorkbenchIcon name="parquet" /></span>
+              <span aria-hidden="true"><WorkbenchIcon name="dataFile" /></span>
               <strong>{t("explorer.dropHere")}</strong>
               <small>{t("explorer.dropHereHelp")}</small>
             </div>

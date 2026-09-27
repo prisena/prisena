@@ -28,13 +28,10 @@ export function StatusBar({
   browserPreview: boolean;
 }) {
   const { t, formats } = useI18n();
-  // The shared exhaustive map rather than a local ladder. The ladder ended in
-  // `: "parquet"`, so a target kind it did not name was drawn as Parquet — the
-  // same silent fallback ADR-0099 removes from WorkbenchIcon and the Outline.
-  // The map is the surface that already knows about Iceberg, Delta and Hudi, so
-  // reading it here is also what keeps this one from needing a fourth edit the
-  // next time the union grows.
-  const formatIcon = overview ? targetKindIcon[overview.targetKind] : "parquet";
+  // The target's own manifest icon rather than a local ladder: a ladder that
+  // falls back to one format's emblem draws a target it does not name — the
+  // silent fallback ADR-0099 removes from WorkbenchIcon and the Outline.
+  const formatIcon = overview ? targetKindIcon(overview.targetKind) : "dataFile";
   return (
     <footer className="status-bar" aria-label={t("shell.statusBar")}>
       <div className="status-bar__group status-bar__group--left">
@@ -42,7 +39,7 @@ export function StatusBar({
           <span className="status-bar__item status-bar__source">
             {/* The same emblem the adjacent Session branch always draws. An
               * Open that knows its kind has no reason to be the one row here
-              * without one, and the shared map is already imported. */}
+              * without one. */}
             <span
               className={cx("status-bar__kind", `is-${openingKindIcon(openingTab)}`)}
               aria-hidden="true"
@@ -65,25 +62,9 @@ export function StatusBar({
               <span className="truncate">{overview.sourceName}</span>
             </span>
             <span className="status-bar__item status-bar__revision">
-              {overview.targetKind === "paimonTable"
-                ? `${t("shell.snapshotLabel")} ${
-                    overview.snapshotId ?? "—"
-                  } · ${t("shell.schemaLabel")} ${overview.schemaId}`
-                : overview.targetKind === "icebergTable"
-                  ? `${t("shell.snapshotLabel")} ${overview.boundSnapshot.snapshotId} · ${
-                    t("shell.schemaLabel")
-                  } ${overview.boundSnapshot.schemaId}`
-                : overview.targetKind === "deltaTable"
-                  ? `${t("shell.versionLabel")} ${overview.boundVersion.version} · ${
-                    t("shell.readerLabel")
-                  } ${overview.protocol.minReaderVersion}`
-                : overview.targetKind === "hudiTable"
-                  ? `${t("shell.instantLabel")} ${overview.boundInstant.requestedTime} · ${
-                    overview.tableContract.tableType
-                  }`
-                : `${formats.bytes(overview.fileSize)} · ${
-                    formats.sourceDateTime(overview.modifiedAt)
-                  }`}
+              {`${formats.bytes(overview.fileSize)} · ${
+                formats.sourceDateTime(overview.modifiedAt)
+              }`}
             </span>
           </>
         ) : (
@@ -123,5 +104,5 @@ export function StatusBar({
 
 /** An Opening Tab's format emblem, or the neutral data-file mark until it has one. */
 function openingKindIcon(tab: OpeningTabBinding) {
-  return tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile";
+  return tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile";
 }

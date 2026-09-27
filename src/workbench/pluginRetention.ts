@@ -1,7 +1,10 @@
-import type { RetainedRun } from "../types";
+import type { QueryRun } from "../types";
 import {
-  PluginPerformanceLog, pluginPerformanceLog, safePluginPerformanceId,
-  recordPluginPerformanceDuration, type PluginPerformanceStage
+  PluginPerformanceLog,
+  pluginPerformanceLog,
+  safePluginPerformanceId,
+  recordPluginPerformanceDuration,
+  type PluginPerformanceStage,
 } from "../api/pluginPerformance";
 import { sessionIsLive, type InspectorWorkspaceState } from "./workspaceState";
 
@@ -49,16 +52,15 @@ export function inspectPluginRetention(state: InspectorWorkspaceState, activeLea
     }
     return current;
   };
-  const addRun = (run: RetainedRun, role: "runTabs" | "latestReferences", owner?: string) => {
-    const plugin = "kind" in run && run.kind === "plugin" ? run : null;
-    const current = group(plugin?.providerId ?? owner);
+  const addRun = (run: QueryRun, role: "runTabs" | "latestReferences", owner?: string) => {
+    const current = group(run.providerId ?? owner);
     current.reading[role] += 1;
     current.runs.add(run);
-    const payload = plugin?.privateResult;
-    current.payloads.add(payload !== null && typeof payload === "object" ? payload : run);
+    // The retained Arrow rows are the Run's one heavy payload object.
+    current.payloads.add(run.table);
     if (!current.logical.has(run.runId)) {
       current.logical.add(run.runId);
-      const bytes = plugin?.encodedPayloadBytes;
+      const bytes = run.encodedPayloadBytes;
       if (bytes !== undefined && Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= 64 * 1024 * 1024) current.reading.encodedBytes += bytes;
       else current.reading.unknownEncodedRuns += 1;
     }

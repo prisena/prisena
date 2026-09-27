@@ -11,10 +11,9 @@ use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
-use datafusion::arrow::array::{Array, RecordBatchReader};
+use datafusion::arrow::array::RecordBatchReader;
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
-use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::parquet::arrow::ProjectionMask;
 use datafusion::parquet::arrow::arrow_reader::{
     ArrowReaderMetadata, ArrowReaderOptions, ParquetRecordBatchReaderBuilder,
@@ -34,7 +33,6 @@ use datafusion::parquet::thrift::TSerializable;
 use futures::future::BoxFuture;
 use futures::{FutureExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use thrift::protocol::TCompactInputProtocol;
 
 use prisena_model::{CommandResult, DataTypeFamily, ParquetOpenBudget, truncate_chars};
@@ -61,12 +59,15 @@ const RANDOM_ACCESS_PAGE_SCAN_BLOCK_BYTES: u64 = 1_024 * 1_024;
 const DEFAULT_PREVIEW_LIMIT: usize = 50;
 const MAX_PREVIEW_LIMIT: usize = 100;
 const MAX_PREVIEW_LEAF_COLUMNS: usize = 64;
-const MAX_PREVIEW_CELL_CHARS: usize = 4_096;
+/// Top-level string and binary Preview cells are truncated to this many
+/// characters (bytes for binary) by the composing Worker's result retention.
+pub const PREVIEW_CELL_CHARACTERS: usize = 4_096;
 const MAX_SCHEMA_FIELD_PATH_CHARS: usize = 4_096;
-const MAX_PREVIEW_RESPONSE_BYTES: usize = 2 * 1_024 * 1_024;
-const PREVIEW_RESPONSE_RESERVE_BYTES: usize = 64 * 1_024;
+/// The encoded inline Preview response budget (header plus Arrow IPC rows)
+/// the composing Worker retains rows under.
+pub const PREVIEW_RESPONSE_BYTES: usize = 2 * 1_024 * 1_024;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -332,6 +333,9 @@ pub enum RowRangeSource {
     rename_all_fields = "camelCase"
 )]
 pub enum ParquetDataPreview {
+    /// The rows one Preview window read, in scope order, as Arrow batches.
+    /// Positions hold one entry per read row; the composing Worker bounds
+    /// the retained rows and trims them together.
     Rows {
         evidence_origin: &'static str,
         semantics: PreviewSemantics,
@@ -339,13 +343,15 @@ pub enum ParquetDataPreview {
         limit: usize,
         total: u64,
         columns: Vec<PreviewColumn>,
-        rows: Vec<Vec<Value>>,
+        #[serde(skip)]
+        schema: SchemaRef,
+        #[serde(skip)]
+        batches: Vec<RecordBatch>,
         row_group_ordinals: Vec<usize>,
         page_ordinals: Vec<Option<usize>>,
         page_row_offsets: Vec<Option<u64>>,
         captured_leaf_columns: usize,
         total_leaf_columns: usize,
-        byte_limited: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         row_range_source: Option<RowRangeSource>,
         warnings: Vec<String>,
@@ -364,10 +370,6 @@ pub enum PreviewSemantics {
     LogicalRows,
     ColumnValues,
     PageRows,
-    /// The rows as one Paimon data file stores them, before merge, delete-marker
-    /// application, deletion-vector masking, or schema-evolution mapping, and
-    /// including Paimon system columns. Evidence about the file, not the table.
-    PhysicalFileRows,
 }
 
 #[derive(Debug, Serialize)]
@@ -1599,51 +1601,6 @@ fn bounded_bytes(value: &[u8]) -> (String, bool) {
     (display, retained < value.len())
 }
 
-/// Relabel a preview taken through a table format's File Reference.
-///
-/// Every row read through such a reference is a row of one data file, whatever
-/// sub-scope produced it. Leaving the whole-file and Row Group scopes labelled
-/// "logical rows" would invite the exact misreading the Physical File Rows label
-/// exists to prevent: that these are the table's logical rows. Column-value and
-/// Page scopes already name something unambiguously file-internal.
-fn relabel_as_physical_file_rows(preview: &mut ParquetDataPreview) {
-    if let ParquetDataPreview::Rows { semantics, .. } = preview
-        && matches!(semantics, PreviewSemantics::LogicalRows)
-    {
-        *semantics = PreviewSemantics::PhysicalFileRows;
-    }
-}
-
-/// Preview a Parquet sub-scope addressed through a table format's File Reference.
-///
-/// This performs the same bounded read as a standalone file, but labels every
-/// logical-row window as physical file rows so it cannot be mistaken for the
-/// table provider's merged result (ADR-0025).
-pub fn preview_referenced_parquet_data(
-    current: &ParquetSubject,
-    scope: ParquetPreviewScope,
-    offset: usize,
-    requested_limit: usize,
-) -> CommandResult<ParquetDataPreview> {
-    let mut preview = preview_parquet_data(current, scope, offset, requested_limit)?;
-    relabel_as_physical_file_rows(&mut preview);
-    Ok(preview)
-}
-
-pub async fn preview_referenced_parquet_data_from_random_access(
-    current: &ParquetSubject,
-    reader: Arc<dyn ParquetRandomAccess>,
-    scope: ParquetPreviewScope,
-    offset: usize,
-    requested_limit: usize,
-) -> CommandResult<ParquetDataPreview> {
-    let mut preview =
-        preview_parquet_data_from_random_access(current, reader, scope, offset, requested_limit)
-            .await?;
-    relabel_as_physical_file_rows(&mut preview);
-    Ok(preview)
-}
-
 pub fn preview_parquet_data(
     current: &ParquetSubject,
     scope: ParquetPreviewScope,
@@ -1698,22 +1655,13 @@ pub fn preview_parquet_data(
         .map_err(|error| format!("Could not build Parquet data preview reader: {error}"))?;
 
     let arrow_schema = reader.schema();
-    let columns = arrow_schema
-        .fields()
-        .iter()
-        .map(|field| PreviewColumn {
-            name: field.name().clone(),
-            data_type: field.data_type().to_string(),
-            type_family: DataTypeFamily::of_arrow(field.data_type()),
-        })
-        .collect::<Vec<_>>();
     let outcome = build_preview_response(
         current,
         plan,
         start,
         reader_limit,
         limit,
-        columns,
+        arrow_schema,
         &mut reader,
     );
     ensure_unchanged(current)?;
@@ -1782,22 +1730,13 @@ pub async fn preview_parquet_data_from_random_access(
         .try_collect::<Vec<_>>()
         .await
         .map_err(|error| format!("Could not read remote Parquet data preview: {error}"))?;
-    let columns = arrow_schema
-        .fields()
-        .iter()
-        .map(|field| PreviewColumn {
-            name: field.name().clone(),
-            data_type: field.data_type().to_string(),
-            type_family: DataTypeFamily::of_arrow(field.data_type()),
-        })
-        .collect::<Vec<_>>();
     build_preview_response(
         current,
         plan,
         start,
         reader_limit,
         limit,
-        columns,
+        arrow_schema,
         batches
             .into_iter()
             .map(Ok::<_, datafusion::parquet::errors::ParquetError>),
@@ -1858,105 +1797,34 @@ fn build_preview_response<I, Error>(
     start: u64,
     reader_limit: usize,
     limit: usize,
-    columns: Vec<PreviewColumn>,
+    schema: SchemaRef,
     batches: I,
 ) -> CommandResult<ParquetDataPreview>
 where
     I: IntoIterator<Item = Result<RecordBatch, Error>>,
     Error: std::fmt::Display,
 {
-    let Some(mut budget) = preview_metadata_budget(&columns)? else {
-        return Ok(ParquetDataPreview::Unavailable {
-            evidence_origin: "native",
-            code: "previewMetadataBudgetExceeded",
-            message: format!(
-                "The projected Arrow column metadata exceeds the {MAX_PREVIEW_RESPONSE_BYTES}-byte inline preview response budget. Select a narrower field or Column Chunk."
-            ),
-            warnings: plan.warnings,
-        });
-    };
-    let mut rows = Vec::with_capacity(reader_limit);
-    let mut row_group_ordinals = Vec::with_capacity(reader_limit);
-    let mut page_ordinals = Vec::with_capacity(reader_limit);
-    let mut page_row_offsets = Vec::with_capacity(reader_limit);
-    let planned_row_group_ordinals = preview_row_group_ordinals(
-        &current.metadata,
-        plan.source_row_group,
-        start,
-        reader_limit,
-    )?;
-    let planned_page_ordinals = preview_page_ordinals(&plan.page_ownership, start, reader_limit)?;
-    let planned_page_row_offsets =
-        preview_page_row_offsets(&plan.page_ownership, start, reader_limit)?;
-    let mut byte_limited = false;
-
-    'batches: for batch in batches {
-        let batch =
-            batch.map_err(|error| format!("Could not read Parquet data preview: {error}"))?;
-        for row_index in 0..batch.num_rows() {
-            let mut row = Vec::with_capacity(batch.num_columns());
-            for column in batch.columns() {
-                if column.is_null(row_index) {
-                    row.push(Value::Null);
-                } else {
-                    let value =
-                        array_value_to_string(column.as_ref(), row_index).map_err(|error| {
-                            format!("Could not format Parquet preview value: {error}")
-                        })?;
-                    let value = truncate_chars(value, MAX_PREVIEW_CELL_CHARS);
-                    row.push(Value::String(value));
-                }
-            }
-            let row_bytes = serde_json::to_vec(&row)
-                .map_err(|error| format!("Could not size Parquet preview row: {error}"))?
-                .len()
-                .saturating_add(1);
-            let row_group_ordinal =
-                *planned_row_group_ordinals.get(rows.len()).ok_or_else(|| {
-                    "Could not map a retained Parquet preview row to its Row Group".to_string()
-                })?;
-            let row_group_bytes = serde_json::to_vec(&row_group_ordinal)
-                .map_err(|error| format!("Could not size Parquet Row Group evidence: {error}"))?
-                .len()
-                .saturating_add(1);
-            let page_ordinal = planned_page_ordinals
-                .get(rows.len())
-                .copied()
-                .ok_or_else(|| {
-                    "Could not map a retained Parquet preview row to its Page evidence".to_string()
-                })?;
-            let page_bytes = serde_json::to_vec(&page_ordinal)
-                .map_err(|error| format!("Could not size Parquet Page evidence: {error}"))?
-                .len()
-                .saturating_add(1);
-            let page_row_offset = planned_page_row_offsets
-                .get(rows.len())
-                .copied()
-                .ok_or_else(|| {
-                    "Could not map a retained Parquet preview row to its Page-local offset"
-                        .to_string()
-                })?;
-            let page_row_offset_bytes = serde_json::to_vec(&page_row_offset)
-                .map_err(|error| {
-                    format!("Could not size Parquet Page-local row evidence: {error}")
-                })?
-                .len()
-                .saturating_add(1);
-            let retained_bytes = row_bytes
-                .saturating_add(row_group_bytes)
-                .saturating_add(page_bytes)
-                .saturating_add(page_row_offset_bytes);
-            if budget.saturating_add(retained_bytes) > MAX_PREVIEW_RESPONSE_BYTES {
-                byte_limited = true;
-                break 'batches;
-            }
-            budget = budget.saturating_add(retained_bytes);
-            rows.push(row);
-            row_group_ordinals.push(row_group_ordinal);
-            page_ordinals.push(page_ordinal);
-            page_row_offsets.push(page_row_offset);
-        }
+    let batches = batches
+        .into_iter()
+        .map(|batch| batch.map_err(|error| format!("Could not read Parquet data preview: {error}")))
+        .collect::<CommandResult<Vec<_>>>()?;
+    let read = batches.iter().map(RecordBatch::num_rows).sum::<usize>();
+    if read > reader_limit {
+        return Err("The Parquet preview reader returned more rows than its window".to_string());
     }
+    let columns = schema
+        .fields()
+        .iter()
+        .map(|field| PreviewColumn {
+            name: field.name().clone(),
+            data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
+        })
+        .collect::<Vec<_>>();
+    let row_group_ordinals =
+        preview_row_group_ordinals(&current.metadata, plan.source_row_group, start, read)?;
+    let page_ordinals = preview_page_ordinals(&plan.page_ownership, start, read)?;
+    let page_row_offsets = preview_page_row_offsets(&plan.page_ownership, start, read)?;
 
     Ok(ParquetDataPreview::Rows {
         evidence_origin: "native",
@@ -1965,13 +1833,13 @@ where
         limit,
         total: plan.scope_rows,
         columns,
-        rows,
+        schema,
+        batches,
         row_group_ordinals,
         page_ordinals,
         page_row_offsets,
         captured_leaf_columns: plan.captured_leaf_columns,
         total_leaf_columns: plan.total_leaf_columns,
-        byte_limited,
         row_range_source: plan.row_range_source,
         warnings: plan.warnings,
     })
@@ -2090,14 +1958,6 @@ fn preview_page_row_offsets(
                 .collect())
         }
     }
-}
-
-fn preview_metadata_budget(columns: &[PreviewColumn]) -> CommandResult<Option<usize>> {
-    let serialized_bytes = serde_json::to_vec(columns)
-        .map_err(|error| format!("Could not size Parquet preview column metadata: {error}"))?
-        .len();
-    let used = PREVIEW_RESPONSE_RESERVE_BYTES.saturating_add(serialized_bytes);
-    Ok((used <= MAX_PREVIEW_RESPONSE_BYTES).then_some(used))
 }
 
 enum PreviewPlanOutcome {
@@ -3314,6 +3174,41 @@ fn nonnegative_i32(value: i32) -> Option<u64> {
     u64::try_from(value).ok()
 }
 
+/// A Preview as JSON with its rows rendered as display text, for assertions
+/// that compare windows value by value.
+#[cfg(test)]
+pub(crate) fn preview_json(preview: &ParquetDataPreview) -> serde_json::Value {
+    use datafusion::arrow::array::Array;
+    use datafusion::arrow::util::display::array_value_to_string;
+
+    let mut json = serde_json::to_value(preview).expect("Preview metadata should serialize");
+    if let ParquetDataPreview::Rows { batches, .. } = preview {
+        let rows = batches
+            .iter()
+            .flat_map(|batch| {
+                (0..batch.num_rows()).map(move |row| {
+                    batch
+                        .columns()
+                        .iter()
+                        .map(|column| {
+                            if column.is_null(row) {
+                                serde_json::Value::Null
+                            } else {
+                                serde_json::Value::String(
+                                    array_value_to_string(column.as_ref(), row)
+                                        .expect("Preview value should render"),
+                                )
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        json["rows"] = serde_json::json!(rows);
+    }
+    json
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3597,23 +3492,6 @@ mod tests {
         let json = serde_json::to_value(column).expect("preview column should serialize");
         assert_eq!(json["type"], "Utf8");
         assert_eq!(json["typeFamily"], "text");
-    }
-
-    #[test]
-    fn oversized_arrow_column_metadata_cannot_enter_a_preview_response() {
-        let small = vec![PreviewColumn {
-            name: "value".to_string(),
-            data_type: "Utf8".to_string(),
-            type_family: DataTypeFamily::Text,
-        }];
-        assert!(preview_metadata_budget(&small).unwrap().is_some());
-
-        let oversized = vec![PreviewColumn {
-            name: "x".repeat(MAX_PREVIEW_RESPONSE_BYTES),
-            data_type: "Utf8".to_string(),
-            type_family: DataTypeFamily::Text,
-        }];
-        assert!(preview_metadata_budget(&oversized).unwrap().is_none());
     }
 
     #[test]

@@ -105,10 +105,10 @@ describe("generation Tab page", () => {
     expect(markup.indexOf("Writer configuration</span>")).toBeLessThan(markup.indexOf("Published outputs</span>"));
   });
   test("freezes the accepted writer settings with their full precision", () => {
-    const snapshot = generationJob("completed");
-    snapshot.formatOptions.parquet.bloomColumns = "keys";
-    snapshot.formatOptions.parquet.bloomFpp = 0.00010001;
-    snapshot.formatOptions.parquet.pageRows = 10_000;
+    const completed = generationJob("completed");
+    const snapshot = { ...completed, formatOptions: { ...completed.formatOptions, parquet: {
+      ...completed.formatOptions.parquet, bloomColumns: "keys", bloomFpp: 0.00010001, pageRows: 10_000,
+    } } };
     const markup = render(snapshot);
     expect(markup).toContain("0.00010001");
     expect(markup).toContain("TPC-H key columns");

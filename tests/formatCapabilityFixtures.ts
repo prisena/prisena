@@ -1,46 +1,49 @@
-import {
-  ALL_FORMAT_FUNCTION_IDS,
-  FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
-  MANAGED_FORMAT_CATALOG,
-  catalogFunctionIdsForFormat,
-  type ManagedFormatId,
-} from "../src/formats/frontend";
+import { PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 
 /** Mutable wire builders for directory tests; every field is a plain JSON value. */
 export type WireRecord = Record<string, unknown>;
 
-export const IDENTITY = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES[0]!;
 export const STREAM = "availability-test";
 export const ENTRY = "worker-entry-test";
 export const EPOCH = `${ENTRY}:1`;
-export const ALL_FORMAT_IDS = MANAGED_FORMAT_CATALOG.map((format) => format.formatId);
+/** The default Parquet plugin's generated manifest facts. */
+export const PARQUET_PROVIDER = PLUGIN_MANIFEST_PARQUET.providerId;
+export const PARQUET_FUNCTION_IDS: readonly string[] = PLUGIN_MANIFEST_PARQUET.functions;
 
+/** One ready Worker entry of the default Parquet plugin declaring all its Functions. */
 export function workerWire(overrides: WireRecord = {}): WireRecord {
   return {
     entryReference: ENTRY,
-    entryId: "default-format-worker",
-    displayName: "Prisena Default Format Worker",
+    entryId: "plugin-parquet",
+    pluginId: PLUGIN_MANIFEST_PARQUET.id,
+    displayName: PLUGIN_MANIFEST_PARQUET.id,
     stateRevision: "1",
-    launchPolicy: "lazy",
     status: "ready",
     recovery: "none",
     epochReference: EPOCH,
-    expectedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS],
-    verifiedPackageId: "prisena.default-worker.test",
-    verifiedWorkerGroupId: "prisena.plugin.parquet.v1",
-    verifiedFormatIds: [...ALL_FORMAT_IDS],
-    verifiedFunctionIds: [...ALL_FORMAT_FUNCTION_IDS],
+    expectedFunctionIds: [...PARQUET_FUNCTION_IDS],
+    verifiedWorkerGroupId: PARQUET_PROVIDER,
+    verifiedFormatIds: [PLUGIN_MANIFEST_PARQUET.formatId],
+    verifiedFunctionIds: [...PARQUET_FUNCTION_IDS],
     diagnostics: [],
     ...overrides,
   };
 }
 
-export function formatWorkerWire(formatId: ManagedFormatId, overrides: WireRecord = {}): WireRecord {
-  const ids = [...catalogFunctionIdsForFormat(formatId)];
+/** One ready Worker entry of a named plugin declaring exactly `functionIds`. */
+export function pluginWorkerWire(
+  pluginId: string,
+  providerId: string,
+  functionIds: readonly string[],
+  overrides: WireRecord = {},
+): WireRecord {
   return workerWire({
-    expectedFunctionIds: ids,
-    verifiedFormatIds: [formatId],
-    verifiedFunctionIds: ids,
+    entryId: `plugin-${pluginId}`,
+    pluginId,
+    displayName: pluginId,
+    expectedFunctionIds: [...functionIds],
+    verifiedWorkerGroupId: providerId,
+    verifiedFunctionIds: [...functionIds],
     ...overrides,
   });
 }
@@ -48,7 +51,7 @@ export function formatWorkerWire(formatId: ManagedFormatId, overrides: WireRecor
 export function implementationWire(overrides: WireRecord = {}): WireRecord {
   return {
     entryReference: ENTRY,
-    workerGroupId: "prisena.plugin.parquet.v1",
+    workerGroupId: PARQUET_PROVIDER,
     operationKey: "parquet.query.v1",
     functionId: "parquet.query",
     class: "engineExecution",
@@ -58,24 +61,17 @@ export function implementationWire(overrides: WireRecord = {}): WireRecord {
       protobufDescriptorSha256: "b".repeat(64),
       semanticRevisionsSha256: "c".repeat(64),
     },
-    requestSchemaSha256: "d".repeat(64),
-    responseSchemaSha256: "e".repeat(64),
     ...overrides,
   };
 }
 
 export function directoryWire(overrides: WireRecord = {}, workers: WireRecord[] = [workerWire()]): WireRecord {
   return {
-    schemaVersion: "prisena-format-capability-directory-v1",
+    schemaVersion: "prisena-format-capability-directory-v2",
     streamId: STREAM,
     revision: "1",
     root: {
       status: "ready",
-      startupContract: {
-        startupContractVersion: IDENTITY.startupContractVersion,
-        startupContractDigestSha256: IDENTITY.startupContractDigestSha256,
-      },
-      functionCatalogSha256: IDENTITY.functionCatalogSha256,
       diagnostics: [],
     },
     workers,
@@ -89,7 +85,7 @@ export function failedWorkerWire(recovery: "retryable" | "cleanupPending" | "rep
     status: "failed",
     recovery,
     stateRevision: "3",
-    diagnostics: [{ code: "workerProtocolFailure", subject: "default-format-worker" }],
+    diagnostics: [{ code: "workerProtocolFailure", subject: "parquet" }],
   });
   delete entry.epochReference;
   return entry;

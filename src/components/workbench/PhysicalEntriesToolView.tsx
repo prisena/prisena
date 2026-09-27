@@ -1,13 +1,8 @@
-import { BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_ICEBERG } from "../../buildSelection";
 import { useI18n } from "../../i18n";
-import { OrcPhysicalEntriesView } from "../orc/OrcPhysicalEntriesView";
 import { ParquetPageDecodedEntriesView } from "../parquet/ParquetDetailInspector";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
-import {
-  ActiveOrcStreamDetailContextRail,
-  ActivePageDetailContextRail,
-} from "./ActiveDataContextRail";
-import { projectActivePhysicalEntriesContext } from "./activeTabTools";
+import { ActivePageDetailContextRail } from "./ActiveDataContextRail";
+import { projectActivePageDetailContext } from "./activeTabTools";
 import { useFormatCapabilities } from "../../formats/frontend";
 import {
   FileDataToolFrame,
@@ -22,93 +17,39 @@ export function PhysicalEntriesToolView() {
   const { paneMap, activePaneId } = useWorkbenchLayout();
   const session = paneMap.get(activePaneId)?.activeSession ?? null;
   const formatCapabilities = useFormatCapabilities();
-  const context = projectActivePhysicalEntriesContext(session, formatCapabilities);
+  const context = projectActivePageDetailContext(session, formatCapabilities);
 
   if (!context || !session) return null;
   const state = context.detailState;
-  const isPage = context.kind === "pageDetail";
-  // The rail and the entries table page the same bounded Introspect window, so
-  // they advance it through one callback rather than two that could disagree.
-  const orcContext = context.kind === "orcStreamDetail" ? context : null;
-  const introspectStreamPage = (offset: number) => {
-    if (!orcContext) return;
-    if (
-      session.actions.targetKind !== "orcFile"
-      && session.actions.targetKind !== "paimonTable"
-      && session.actions.targetKind !== "icebergTable"
-    ) return;
-    void session.actions.introspectOrcStream(
-      orcContext.stripe,
-      orcContext.stream,
-      offset,
-    );
-  };
   return (
     <div
       className="data-tool-view is-physical-entries"
-      aria-label={t(isPage
-        ? "pages.detailDecodedAria"
-        : "orc.physicalEntriesAria")}
+      aria-label={t("pages.detailDecodedAria")}
     >
       <FileDataToolFrame view="physicalEntries" rail={(
-        isPage
-          ? (
-              <ActivePageDetailContextRail
-                context={context}
-                onDismiss={"dismissPageDetail" in session.actions
-                  ? session.actions.dismissPageDetail
-                  : () => {}}
-              />
-            )
-          : (BUILD_FORMAT_ORC || BUILD_FORMAT_PAIMON || BUILD_FORMAT_ICEBERG) && (
-              <ActiveOrcStreamDetailContextRail
-                context={context}
-                onPageChange={introspectStreamPage}
-                onDismiss={() => {
-                  if (
-                    session.actions.targetKind === "orcFile"
-                    || session.actions.targetKind === "paimonTable"
-                    || session.actions.targetKind === "icebergTable"
-                  ) session.actions.dismissOrcStreamDetail();
-                }}
-              />
-            )
+        <ActivePageDetailContextRail
+          context={context}
+          onDismiss={session.actions.dismissPageDetail}
+        />
       )}>
         <div className="data-tool-view__grid data-tool-view__grid--preview">
           {state.loading ? (
             <WorkbenchLoadingState
               className="is-physical-entries"
-              title={t(isPage
-                ? "introspect.loadingTitle"
-                : "orc.streamDetailLoadingTitle")}
-              message={t(isPage
-                ? "pages.detailLoading"
-                : "orc.streamDetailLoadingMessage")}
+              title={t("introspect.loadingTitle")}
+              message={t("pages.detailLoading")}
             />
           ) : state.error ? (
             <div className="preview-tool-surface__state is-error" role="alert">
-              <strong>{t(isPage
-                ? "pages.detailFailed"
-                : "orc.streamDetailFailed")}</strong>
+              <strong>{t("pages.detailFailed")}</strong>
               <span>{state.error}</span>
             </div>
           ) : state.data ? (
-            context.kind === "pageDetail"
-              ? (
-                  <ParquetPageDecodedEntriesView
-                    detail={context.detailState.data!}
-                    height="fill"
-                    showMetadataColumns={metadataColumnsVisible}
-                  />
-                )
-              : (BUILD_FORMAT_ORC || BUILD_FORMAT_PAIMON || BUILD_FORMAT_ICEBERG) && (
-                  <OrcPhysicalEntriesView
-                    detail={context.detailState.data!}
-                    height="fill"
-                    showMetadataColumns={metadataColumnsVisible}
-                    onPageChange={introspectStreamPage}
-                  />
-                )
+            <ParquetPageDecodedEntriesView
+              detail={state.data}
+              height="fill"
+              showMetadataColumns={metadataColumnsVisible}
+            />
           ) : null}
         </div>
       </FileDataToolFrame>

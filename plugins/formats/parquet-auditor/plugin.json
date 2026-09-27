@@ -1,4 +1,9 @@
 {
+  "schemaVersion": "prisena-format-plugin-source-v3",
+  "id": "parquet-auditor",
+  "formatId": "parquet",
+  "targetKind": "parquetFile",
+  "targetShape": "file",
   "capabilities": [
     "open",
     "metadataPreview",
@@ -6,19 +11,6 @@
     "query",
     "generate"
   ],
-  "formatId": "parquet",
-  "frontend": {
-    "entry": "src/formats/frontend/parquetAuditor.tsx",
-    "moduleExport": "parquetAuditorFrontendModule"
-  },
-  "frontendCapabilities": {
-    "entry": "src/formats/frontend/parquetAuditorCapabilities.tsx",
-    "moduleExport": "parquetAuditorCapabilities"
-  },
-  "frontendProfile": {
-    "profileId": "frontend.parquet.v2",
-    "sha256": "7adaa1c5e1fcdc7e8b7fc77d9e4048f609c83cd914cc4e3b1d7d8c533ae332e5"
-  },
   "functions": [
     "parquet.column-chunks",
     "parquet.generate",
@@ -32,26 +24,20 @@
     "parquet.row-groups",
     "parquet.schema"
   ],
-  "generator": {
-    "entry": "src/formats/generator/parquet.ts",
-    "moduleExport": "parquetGeneratorContribution"
-  },
-  "id": "parquet-auditor",
-  "native": {
-    "adapter": {
-      "entry": "crates/prisena-default-worker/src/parquet_auditor_adapter.rs",
-      "factory": "ParquetAuditorAdapter"
-    },
-    "generateFeature": "generate-parquet",
-    "inspectionFeature": "format-parquet",
-    "queryFeature": "query",
-    "workerGroupId": "prisena.plugin.parquet-auditor.v1"
+  "recognition": {
+    "extensions": [
+      ".parquet",
+      ".pq"
+    ],
+    "magic": {
+      "start": "PAR1",
+      "end": "PAR1"
+    }
   },
   "open": {
-    "apiMethod": "pickParquet",
+    "label": "app.parquetFile",
     "hint": "app.parquetExtensions",
     "icon": "parquet",
-    "label": "app.parquetFile",
     "order": 86,
     "picker": "file",
     "start": {
@@ -59,6 +45,22 @@
       "label": "workspace.openFile"
     }
   },
-  "schemaVersion": "prisena-format-plugin-source-v2",
-  "targetKind": "parquetFile"
+  "frontend": {
+    "entry": "src/formats/frontend/parquetAuditor.tsx",
+    "moduleExport": "parquetAuditorFrontendModule"
+  },
+  "frontendCapabilities": {
+    "entry": "src/formats/frontend/parquetAuditorCapabilities.tsx",
+    "moduleExport": "parquetAuditorCapabilities"
+  },
+  "generator": {
+    "entry": "src/formats/generator/parquet.ts",
+    "moduleExport": "parquetGeneratorContribution"
+  },
+  "native": {
+    "adapter": {
+      "entry": "crates/prisena-default-worker/src/parquet_auditor_adapter.rs",
+      "factory": "ParquetAuditorAdapter"
+    }
+  }
 }

@@ -1,0 +1,120 @@
+/**
+ * Build the one Format Worker binary for a build configuration (ADR-0155).
+ *
+ *   bun run scripts/build-worker.ts [--config <path>] [--release] [--sidecar]
+ *
+ * The configuration is `--config`, else `PRISENA_BUILD_CONFIG`, else
+ * `build-configs/default.json`. Every selected plugin maps to its
+ * `plugin-<id>` Cargo feature, `query: true` adds `query` when a selected
+ * plugin declares Query, and a nonempty `generate` adds `generate`; the
+ * plugins come from `plugins/formats/<id>/plugin.json`. Cargo decides freshness.
+ * `--sidecar` copies the binary to
+ * `src-tauri/binaries/prisena-default-worker-<target triple>` for the Tauri
+ * bundler. Nothing is hashed and no receipt is written.
+ */
+import { spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { parseBuildSelection, workerFeatures } from "./build-selection";
+import { loadManifests } from "./format-plugins";
+
+const WORKER = "prisena-default-worker";
+const repositoryRoot = resolve(import.meta.dir, "..");
+
+interface Options {
+  config: string | null;
+  release: boolean;
+  sidecar: boolean;
+}
+
+function fail(message: string): never {
+  console.error(`build-worker: ${message}`);
+  process.exit(1);
+}
+
+export function parseArguments(argv: readonly string[]): Options {
+  const options: Options = { config: null, release: false, sidecar: false };
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--release") options.release = true;
+    else if (argument === "--sidecar") options.sidecar = true;
+    else if (argument === "--config" && argv[index + 1] !== undefined && options.config === null) {
+      options.config = argv[index + 1]!;
+      index += 1;
+    } else {
+      throw new Error(`unknown or repeated argument ${argument ?? ""}; usage: build-worker.ts [--config <path>] [--release] [--sidecar]`);
+    }
+  }
+  return options;
+}
+
+function display(path: string): string {
+  return path.startsWith(`${repositoryRoot}/`) ? relative(repositoryRoot, path) : path;
+}
+
+function run(command: string, args: readonly string[], capture = false): string {
+  const result = spawnSync(command, args, {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
+  });
+  if (result.error) fail(`${command} could not start: ${result.error.message}`);
+  if (result.status !== 0) fail(`${command} ${args.join(" ")} failed with status ${result.status}`);
+  return capture ? result.stdout : "";
+}
+
+function hostTriple(): string {
+  const host = run("rustc", ["-vV"], true).split("\n").find((line) => line.startsWith("host: "));
+  if (host === undefined) fail("rustc -vV did not report a host triple");
+  return host.slice("host: ".length).trim();
+}
+
+function main(): void {
+  let options: Options;
+  try {
+    options = parseArguments(process.argv.slice(2));
+  } catch (error) {
+    fail((error as Error).message);
+  }
+  const configured = options.config ?? process.env.PRISENA_BUILD_CONFIG ?? "build-configs/default.json";
+  const configPath = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
+  let features: string[];
+  try {
+    const manifests = loadManifests(repositoryRoot);
+    const selection = parseBuildSelection(JSON.parse(readFileSync(configPath, "utf8")), manifests);
+    features = workerFeatures(selection, manifests);
+  } catch (error) {
+    fail(`${display(configPath)}: ${(error as Error).message}`);
+  }
+
+  // Tauri exports the triple it builds for; build the Worker for the same one.
+  const host = hostTriple();
+  const target = process.env.TAURI_ENV_TARGET_TRIPLE || host;
+  const profile = options.release ? "release" : "debug";
+  const cargoArgs = ["build", "--locked", "-p", WORKER, "--bin", WORKER, "--no-default-features",
+    "--features", features.join(",")];
+  if (options.release) cargoArgs.push("--release");
+  if (target !== host) cargoArgs.push("--target", target);
+  console.error(`build-worker: ${display(configPath)} -> ${profile} ${target} --features ${features.join(",")}`);
+  run("cargo", cargoArgs);
+
+  const metadata = JSON.parse(run("cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"], true)) as {
+    target_directory: string;
+  };
+  const binary = target === host
+    ? join(metadata.target_directory, profile, WORKER)
+    : join(metadata.target_directory, target, profile, WORKER);
+  if (!existsSync(binary)) fail(`cargo reported success but ${binary} is missing`);
+  if (options.sidecar) {
+    const binaries = join(repositoryRoot, "src-tauri/binaries");
+    mkdirSync(binaries, { recursive: true });
+    const sidecar = join(binaries, `${WORKER}-${target}`);
+    copyFileSync(binary, sidecar);
+    chmodSync(sidecar, 0o755);
+    console.error(`build-worker: sidecar ${display(sidecar)}`);
+  } else {
+    console.error(`build-worker: ${display(binary)}`);
+  }
+}
+
+if (import.meta.main) main();

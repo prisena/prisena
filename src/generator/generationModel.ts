@@ -1,22 +1,26 @@
 import type {
   GenerationDirectory, GenerationFormat, GenerationFormatOptions, GenerationPhase, GenerationRequest,
-  GenerationScaleFactor, GenerationSnapshot, GenerationTable, WorkspaceRoot,
+  GenerationScaleFactor, GenerationSnapshot, GenerationTable, TargetKind, WorkspaceRoot,
 } from "../types";
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "./formatOptions";
-import { BUILT_GENERATION_FORMATS } from "../buildSelection";
+import { BUNDLED_GENERATION_FORMATS } from "../formats/generator/registry";
+import { targetKindOfFormat } from "../formats/frontend/catalog";
 
 export const GENERATION_TABLES = ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"] as const satisfies readonly GenerationTable[];
-export const GENERATION_FORMATS = BUILT_GENERATION_FORMATS satisfies readonly GenerationFormat[];
+/** The formats with a selected Generator contribution; empty when Generate is not built. */
+export const GENERATION_FORMATS: readonly GenerationFormat[] = BUNDLED_GENERATION_FORMATS;
 export const GENERATION_SCALES = ["0.001", "0.01", "0.1", "1"] as const satisfies readonly GenerationScaleFactor[];
-export const GENERATION_TARGET_KINDS = {
-  parquet: "parquetFile", avro: "avroFile", csv: "csvFile",
-  paimon: "paimonTable", iceberg: "icebergTable", delta: "deltaTable",
-} as const;
+
+/** The target a Generate format's outputs open as: its plugin manifest's target kind. */
+export function generationTargetKind(format: GenerationFormat): TargetKind | undefined {
+  return targetKindOfFormat(format);
+}
 
 export interface GenerationDraft {
   scaleFactor: GenerationScaleFactor;
   tables: GenerationTable[];
-  format: GenerationFormat;
+  /** Null only in a build without a selected Generator contribution. */
+  format: GenerationFormat | null;
   destinationKind: "workspace" | "selected";
   selectedDirectory: GenerationDirectory | null;
   directoryName: string;
@@ -32,7 +36,7 @@ export function generationDirectoryName(scale: GenerationScaleFactor, now = new 
 
 export function createGenerationDraft(now?: Date): GenerationDraft {
   return {
-    scaleFactor: "0.01", tables: [...GENERATION_TABLES], format: GENERATION_FORMATS[0] ?? "parquet",
+    scaleFactor: "0.01", tables: [...GENERATION_TABLES], format: GENERATION_FORMATS[0] ?? null,
     destinationKind: "workspace", selectedDirectory: null,
     directoryName: generationDirectoryName("0.01", now),
     formatOptions: createDefaultGenerationFormatOptions(), optionNumberInputs: {},
@@ -44,15 +48,16 @@ export function isValidGenerationDirectoryName(name: string): boolean {
 }
 
 export function generationRequest(draft: GenerationDraft, root: WorkspaceRoot | null): GenerationRequest | null {
-  if (!GENERATION_FORMATS.includes(draft.format) || !isValidGenerationDirectoryName(draft.directoryName) || draft.tables.length === 0) return null;
-  const resolved = resolveGenerationFormatOptions(draft.formatOptions, draft.optionNumberInputs, [draft.format]);
+  const format = draft.format;
+  if (format === null || !GENERATION_FORMATS.includes(format) || !isValidGenerationDirectoryName(draft.directoryName) || draft.tables.length === 0) return null;
+  const resolved = resolveGenerationFormatOptions(draft.formatOptions, draft.optionNumberInputs, [format]);
   if (resolved.problems.length > 0) return null;
   const destination = draft.destinationKind === "workspace"
     ? root?.kind === "localDirectory" ? { kind: "workspace" as const, rootId: root.rootId } : null
     : draft.selectedDirectory ? { kind: "selected" as const, directoryId: draft.selectedDirectory.directoryId } : null;
   return destination ? {
     destination, directoryName: draft.directoryName, scaleFactor: draft.scaleFactor,
-    tables: [...draft.tables], formats: [draft.format],
+    tables: [...draft.tables], formats: [format],
     formatOptions: resolved.options,
   } : null;
 }

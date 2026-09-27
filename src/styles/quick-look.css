@@ -32,17 +32,6 @@
 }
 
 /*
- * A picture whose host arranges its own places (ADR-0087, Phase 13): the inset
- * and the rhythm belong to that host, because its own bands — Paimon's bound
- * Snapshot scope is a full-bleed strip with a rule under it — cannot be inset
- * by the picture and full-bleed in the card at the same time.
- */
-.quick-look.is-hosted {
-  gap: 0;
-  padding: 0;
-}
-
-/*
  * A card with no picture that still says what it holds (ADR-0087, Phase 13):
  * the target's own metadata lineage above the reason there is no crossing. It
  * keeps the picture's inset and needs nothing else — the ribbon is one band,
@@ -707,9 +696,8 @@
 /*
  * The row head, frozen at the inline start of the scroll box.
  *
- * It keeps a partition two hundred rows down addressable while the reader moves
- * sideways across the buckets, which is the one geometry ADR-0128 asked for and
- * the whole picture now has. Its track is one of two fixed widths — the rows
+ * It keeps a Row Group two hundred rows down addressable while the reader moves
+ * sideways across the columns. Its track is one of two fixed widths — the rows
  * are virtualized, so a content-sized track would resize as different rows are
  * drawn — and the corner cell above it is the control that moves between them.
  */
@@ -788,8 +776,7 @@
   overflow: hidden;
 }
 
-.quick-look-cell__lead,
-.quick-look-cell__rest {
+.quick-look-cell__lead {
   display: none;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -797,7 +784,7 @@
 }
 
 /* A compact track carries the leading reading whole — `80.3 KiB` fits a 66px
- * cell — and a wide one earns the step up and the second register with it. */
+ * cell — and a wide one earns the step up. */
 .quick-look-grid[data-density="compact"] .quick-look-cell__lead,
 .quick-look-grid[data-density="wide"] .quick-look-cell__lead {
   display: block;
@@ -807,13 +794,6 @@
 
 .quick-look-grid[data-density="wide"] .quick-look-cell__lead {
   font-size: var(--font-size-sm);
-}
-
-.quick-look-grid[data-density="wide"] .quick-look-cell__rest {
-  display: block;
-  font-size: var(--font-size-2xs);
-  line-height: 12px;
-  opacity: .8;
 }
 
 /*

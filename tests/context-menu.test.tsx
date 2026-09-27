@@ -64,6 +64,7 @@ function fileTab(tabId: string, sessionId = `session-${tabId}`): FileTab {
     duplicateOrdinal: 1,
     presentation: { state: "live" as const },
     resourceReport: "notReported" as const,
+    producer: null,
     hasError: false,
     closing: false,
   };

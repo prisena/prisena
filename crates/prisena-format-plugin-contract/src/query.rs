@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
@@ -20,19 +21,50 @@ const MAX_SETTING_KEY_BYTES: usize = 128;
 const MAX_DISPLAY_BYTES: usize = 160;
 const MAX_ENGINE_VERSION_BYTES: usize = 96;
 
-#[derive(
-    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
-pub enum InspectionTargetKindV1 {
-    ParquetFile,
-    OrcFile,
-    AvroFile,
-    CsvFile,
-    PaimonTable,
-    IcebergTable,
-    DeltaTable,
-    HudiTable,
+/// The Inspection target kind a plugin manifest declares (`targetKind`, for
+/// example `parquetFile`): a lower-camel identifier of at most 64 bytes. It is
+/// a declaration fact, not a closed enum, so a new plugin adds no variant. The
+/// target's file or directory shape is declared separately
+/// ([`crate::InspectionTargetShapeV1`]).
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct InspectionTargetKindV1(Cow<'static, str>);
+
+impl InspectionTargetKindV1 {
+    /// A kind named by source code, such as an adapter's own target. An
+    /// invalid literal fails compilation when used in a constant.
+    pub const fn from_static(value: &'static str) -> Self {
+        assert!(
+            crate::valid_format_identifier(value),
+            "an Inspection target kind is a lower-camel identifier"
+        );
+        Self(Cow::Borrowed(value))
+    }
+
+    /// A kind read from a description or payload.
+    pub fn new(value: impl Into<String>) -> Option<Self> {
+        let value = value.into();
+        crate::valid_format_identifier(&value).then_some(Self(Cow::Owned(value)))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for InspectionTargetKindV1 {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for InspectionTargetKindV1 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Self::new(value).ok_or_else(|| {
+            serde::de::Error::custom("an Inspection target kind is a lower-camel identifier")
+        })
+    }
 }
 
 #[derive(
@@ -461,7 +493,7 @@ pub fn validate_query_run_envelope_v1(
     function_id: &str,
     worker_group_id: &str,
     process_epoch: &str,
-    expected_target_kind: InspectionTargetKindV1,
+    expected_target_kind: &InspectionTargetKindV1,
 ) -> Result<(), QueryContractErrorV1> {
     let encoded = serde_json::to_vec(envelope).map_err(|_| {
         error(
@@ -479,7 +511,7 @@ pub fn validate_query_run_envelope_v1(
     }
     if envelope.schema_version != QUERY_RUN_ENVELOPE_SCHEMA_V1
         || !valid_id(&envelope.run_id)
-        || !valid_id(&envelope.function_id)
+        || !crate::valid_function_id(&envelope.function_id)
         || !valid_id(&envelope.worker.worker_group_id)
         || !valid_id(&envelope.worker.process_epoch)
         || !valid_id(&envelope.worker.operation_key)
@@ -500,7 +532,7 @@ pub fn validate_query_run_envelope_v1(
         || envelope.worker.operation_key != operation_key
         || envelope.worker.worker_group_id != worker_group_id
         || envelope.worker.process_epoch != process_epoch
-        || envelope.target.target_kind != expected_target_kind
+        || &envelope.target.target_kind != expected_target_kind
         || !declaration
             .accepted_target_kinds
             .contains(&envelope.target.target_kind)
@@ -659,6 +691,8 @@ fn error(code: QueryContractErrorCodeV1, subject: &'static str) -> QueryContract
 mod tests {
     use super::*;
 
+    const TARGET: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("parquetFile");
+
     fn profile(id: &str, byte: char) -> QueryProfileIdentityV1 {
         QueryProfileIdentityV1 {
             profile_id: id.into(),
@@ -668,7 +702,7 @@ mod tests {
 
     fn declaration() -> QueryImplementationDeclarationV1 {
         QueryImplementationDeclarationV1 {
-            accepted_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+            accepted_target_kinds: vec![TARGET],
             engine_id: "datafusion".into(),
             engine_display_name: "DataFusion".into(),
             execution_locus: QueryExecutionLocusV1::WorkerProcess,
@@ -703,7 +737,7 @@ mod tests {
                 operation_key: "parquet.query.default".into(),
             },
             target: QueryTargetBindingV1 {
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: TARGET,
                 private_binding_schema: profile("target.parquet.v1", '4'),
                 revision: "revision-1".into(),
             },
@@ -794,7 +828,7 @@ mod tests {
             "parquet.query",
             "worker-default",
             "epoch-1",
-            InspectionTargetKindV1::ParquetFile,
+            &TARGET,
         )
         .unwrap();
 
@@ -807,7 +841,7 @@ mod tests {
                 "parquet.query",
                 "worker-default",
                 "epoch-1",
-                InspectionTargetKindV1::ParquetFile,
+                &TARGET,
             )
             .unwrap_err()
             .code,

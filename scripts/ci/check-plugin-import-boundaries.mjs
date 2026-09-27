@@ -5,8 +5,7 @@
  * This is an implementation-interface check, not a source-authority or OS
  * security boundary. A complete plugin imports only its own frontend and
  * components, public contract modules and the listed shared presentation;
- * no plugin reads global Workspace state or raw native APIs. V1 development
- * formats keep their named legacy adapter outside this gate.
+ * no plugin reads global Workspace state or raw native APIs.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -21,19 +20,24 @@ const publicFrontendModules = new Set([
   'src/formats/frontend/pluginCapabilities.ts',
   'src/formats/frontend/catalog.ts',
   'src/formats/frontend/directory.ts',
+  'src/formats/frontend/directoryVocabulary.ts',
   'src/formats/frontend/registry.ts',
   'src/formats/frontend/store.ts',
-  'src/formats/frontend/bundled.generated.ts',
+  'src/formats/frontend/manifests.generated.ts',
   'src/formats/frontend/plugins.generated.ts',
+  // The generic Inspection Document path (ADR-0155 P5) is shared framework:
+  // any plugin may decode documents, reuse the renderer or add block kinds.
+  'src/formats/frontend/documentModel.ts',
+  'src/formats/frontend/documentPlugin.ts',
+  'src/formats/frontend/documentEvidenceContract.ts',
 ]);
-const legacyFormatPrivateSource = /^src\/formats\/frontend\/(?:avro|csv|delta|hudi|iceberg|orc|paimon)(?:[A-Z.]|$)/;
 const forbiddenWorkspaceModules = new Set([
   'src/workbench/workspaceState.ts',
   'src/workbench/workspaceReducer.ts',
   'src/workbench/useWorkspaceReducer.ts',
 ]);
 const sharedComponentDirectories = new Set([
-  'generator', 'plan', 'primitives', 'query', 'quicklook', 'run',
+  'document', 'generator', 'plan', 'primitives', 'query', 'quicklook', 'run',
   'sql-editor', 'table',
 ]);
 const sharedWorkbenchComponents = new Set([
@@ -120,18 +124,22 @@ function resolveLocalSource(root, importingFile, specifier) {
 function isPluginImplementation(path, pluginId) {
   return sourceExtensions.some(extension => path.endsWith(extension))
     && ((path.startsWith('src/formats/frontend/') && !publicFrontendModules.has(path))
-      || path.startsWith('src/components/parquet/')
       || path.startsWith('src/i18n/plugins/')
       || path.startsWith(`src/components/${pluginId}/`));
 }
 
-function v2Plugins(root) {
+/** Every declared plugin that contributes a frontend, in identity order. */
+function frontendPlugins(root) {
   const directory = join(root, 'plugins/formats');
-  return readdirSync(directory, { withFileTypes: true })
+  const manifests = readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isDirectory())
-    .map(entry => JSON.parse(readFileSync(join(directory, entry.name, 'plugin.json'), 'utf8')))
-    .filter(manifest => manifest.schemaVersion === 'prisena-format-plugin-source-v2')
-    .sort((a, b) => (a.id === 'parquet' ? -1 : b.id === 'parquet' ? 1 : a.id.localeCompare(b.id)));
+    .map(entry => JSON.parse(readFileSync(join(directory, entry.name, 'plugin.json'), 'utf8')));
+  if (manifests.length === 0) throw new Error('No plugin source manifests found');
+  const unknown = manifests.find(manifest => manifest.schemaVersion !== 'prisena-format-plugin-source-v3');
+  if (unknown) throw new Error(`${unknown.id} is not a prisena-format-plugin-source-v3 manifest`);
+  return manifests
+    .filter(manifest => manifest.frontend !== undefined && manifest.frontend !== null)
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Return stable source-level diagnostics; no plugin implementation is run. */
@@ -139,8 +147,8 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
   root = realpathSync(resolve(root));
   const issues = [];
   const owners = new Map();
-  const plugins = v2Plugins(root);
-  if (plugins.length === 0) throw new Error('No complete plugin source manifests found');
+  // A frontend-less plugin compiles no frontend source, so it has nothing to check.
+  const plugins = frontendPlugins(root);
 
   function inspect(file, pluginId, seen) {
     const sourcePath = repositoryPath(root, file);
@@ -175,10 +183,6 @@ export function inspectPluginImportBoundaries(root = defaultRoot) {
       }
       if (rawNativeApiModules.has(targetPath)) {
         issues.push(`${pluginId}: ${sourcePath} imports raw native API ${targetPath}`);
-        continue;
-      }
-      if (legacyFormatPrivateSource.test(targetPath)) {
-        issues.push(`${pluginId}: ${sourcePath} imports another format's private ${targetPath}`);
         continue;
       }
       const componentDirectory = targetPath.match(/^src\/components\/([^/]+)\//)?.[1];

@@ -73,7 +73,7 @@ describe("semantic mark registry", () => {
     // exists exactly when it is bound, and every binding has to resolve to a
     // mark with a `standard` rendition the adapter can draw.
     const names = Object.keys(WORKBENCH_ICON_BINDINGS);
-    expect(names.length).toBeGreaterThanOrEqual(84);
+    expect(names.length).toBeGreaterThanOrEqual(69);
     for (const name of names) {
       const mark = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name as keyof typeof WORKBENCH_ICON_BINDINGS]];
       expect(mark).toBeDefined();
@@ -81,7 +81,7 @@ describe("semantic mark registry", () => {
     }
     expect(WORKBENCH_ICON_BINDINGS.parquet).toBe("target.apache-parquet");
     expect(WORKBENCH_ICON_BINDINGS.rowGroup).toBe("structure.row-group");
-    expect(WORKBENCH_ICON_BINDINGS.streamBloomFilterUtf8).toBe("structure.stream-bloom-filter-utf8");
+    expect(WORKBENCH_ICON_BINDINGS.pageDictionary).toBe("structure.dictionary-page");
     expect(WORKBENCH_ICON_BINDINGS.close).toBe("workbench.close");
     // The Workbench namespace spends no colour: a companion takes the surface's.
     for (const mark of SEMANTIC_MARKS.filter((m) => m.namespace === "workbench")) {
@@ -110,15 +110,6 @@ describe("semantic mark registry", () => {
       inFormat.set(b.mark, b.nativeKind);
       perFormat.set(b.format, inFormat);
     }
-  });
-
-  test("sharing across formats is real, not an unexercised allowance", () => {
-    const formats = new Map<string, Set<string>>();
-    for (const b of STRUCTURE_MARK_BINDINGS) {
-      formats.set(b.mark, (formats.get(b.mark) ?? new Set()).add(b.format));
-    }
-    const shared = [...formats.values()].filter((f) => f.size > 1);
-    expect(shared.length).toBeGreaterThan(0);
   });
 
   test("each namespace owns colour the way its budget says", () => {

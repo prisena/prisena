@@ -19,7 +19,7 @@ import {
   type ContextMenuEntry,
 } from "../overlays/contextMenuModel";
 import type { WorkbenchActivity } from "./ActivityBar";
-import { BUILD_FORMAT_PARQUET, BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
+import { BUILD_GENERATOR, BUILD_QUERY } from "../../buildSelection";
 
 /**
  * What the Shell's context menus offer.
@@ -290,7 +290,7 @@ export interface ActivityBarContextMenuInput {
 const ACTIVITIES: ReadonlyArray<{ readonly id: WorkbenchActivity; readonly label: MessageKey }> = [
   { id: "explorer", label: "shell.explorerActivity" },
   { id: "connections", label: "shell.connectionsActivity" },
-  ...(BUILD_GENERATOR || BUILD_FORMAT_PARQUET ? [{ id: "generator" as const, label: "shell.generatorActivity" as const }] : []),
+  { id: "generator", label: "shell.generatorActivity" },
 ];
 
 /**

@@ -10,19 +10,13 @@ import {
   ParquetPhysicalValueProvenance,
   parquetRowRangeSourceLabel,
 } from "../parquet/ParquetDetailInspector";
-import {
-  OrcStreamKindBadge,
-  orcStreamKindLabel,
-  orcStreamSectionLabel,
-} from "../orc/OrcStreamKindBadge";
 import { StorageTypeTag } from "../primitives/StorageSemantics";
 import { DrillLink } from "../primitives/DrillLink";
 import { Tag } from "../primitives/Tag";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
-import type { ActivePreviewContext } from "./activeTabTools";
 import type {
-  ActiveOrcStreamDetailContext,
   ActivePageDetailContext,
+  ActivePreviewContext,
 } from "./activeTabTools";
 import { PreviewScopeTrail } from "./PreviewScopeTrail";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
@@ -53,8 +47,8 @@ export function ActivePreviewContextRail({
         offset: data.offset,
         limit: data.limit,
         total: data.total,
-        itemCount: data.rows.length,
-        nextOffset: data.offset + data.rows.length,
+        itemCount: data.table.numRows,
+        nextOffset: data.offset + data.table.numRows,
       })
     : null;
   const previewColumn = data?.kind === "rows" ? data.columns[0] : undefined;
@@ -67,10 +61,7 @@ export function ActivePreviewContextRail({
       value: {
         kind: "rendered",
         label: t("preview.scope"),
-        content: <PreviewScopeTrail
-          scope={context.preview.scope}
-          scopeDisplay={context.scopeDisplay}
-        />,
+        content: <PreviewScopeTrail scope={context.preview.scope} />,
       },
     },
     {
@@ -111,7 +102,7 @@ export function ActivePreviewContextRail({
             label: t("preview.columns"),
             value: {
               kind: "text" as const,
-              value: t(data.semantics === "paimonLogicalRows" ? "preview.logicalColumnCapture" : "preview.columnCapture", {
+              value: t("preview.columnCapture", {
                 captured: formats.number(data.capturedColumns),
                 total: formats.number(data.totalColumns),
               }),
@@ -161,6 +152,18 @@ export function ActivePreviewContextRail({
                 },
               }]
             : []),
+          ...(data.truncatedCells > 0
+            ? [{
+                label: t("results.cellBound"),
+                value: {
+                  kind: "text" as const,
+                  value: t("results.truncatedCells", {
+                    count: formats.number(data.truncatedCells),
+                    limit: formats.number(data.cellCharacterLimit),
+                  }),
+                },
+              }]
+            : []),
         ]
       : []),
     {
@@ -173,7 +176,7 @@ export function ActivePreviewContextRail({
       ariaLabel={t("preview.context")}
       icon="preview"
       title={t("preview.title")}
-      sourceName={context.fileName ?? context.sourceName}
+      sourceName={context.sourceName}
       facts={facts}
       dismiss={{ label: t("preview.close"), onDismiss }}
       navigation={data ? (
@@ -189,7 +192,7 @@ export function ActivePreviewContextRail({
               limit={data.limit}
               total={data.total}
               totalIsExact={data.totalIsExact}
-              itemCount={data.rows.length}
+              itemCount={data.table.numRows}
               previousOffset={inspectionPreviewPreviousOffset(context.preview)}
               nextOffset={inspectionPreviewNextOffset(context.preview)}
               nextUnavailableReason={data.totalIsExact === false && inspectionPreviewNextOffset(context.preview) === null
@@ -265,98 +268,6 @@ export function ActivePageDetailContextRail({
   );
 }
 
-export function ActiveOrcStreamDetailContextRail({
-  context,
-  onPageChange,
-  onDismiss,
-}: {
-  context: ActiveOrcStreamDetailContext;
-  onPageChange(offset: number): void;
-  onDismiss(): void;
-}) {
-  const { formats, t } = useI18n();
-  const detail = context.detailState.data;
-  const stream = detail?.stream ?? context.streamEvidence;
-  const entryCount = detail?.storageEntries.total ?? null;
-  const storagePage = detail?.storageEntries;
-  const storageWindow = storagePage ? pageWindow({
-    offset: storagePage.offset,
-    limit: storagePage.limit,
-    total: storagePage.total,
-    itemCount: storagePage.items.length,
-  }) : null;
-  return (
-    <ContextRail
-      ariaLabel={t("orc.physicalEntriesAria")}
-      icon="orc"
-      title={t("orc.physicalEntriesTitle")}
-      sourceName={context.sourceName}
-      dismiss={{ label: t("pages.closePhysicalEntries"), onDismiss }}
-      facts={[
-        {
-          label: t("preview.scope"),
-          value: {
-            kind: "text",
-            // Without retained Stream evidence the Column is genuinely unknown,
-            // so the scope states the two coordinates the Route does carry
-            // rather than spelling the third as a placeholder.
-            value: stream
-              ? t("orc.streamScope", {
-                  stripe: context.stripe,
-                  column: stream.columnId,
-                  stream: context.stream,
-                })
-              : t("orc.streamScopeWithoutColumn", {
-                  stripe: context.stripe,
-                  stream: context.stream,
-                }),
-          },
-        },
-        {
-          label: t("orc.kind"),
-          value: stream
-            ? {
-                kind: "rendered",
-                label: orcStreamKindLabel(stream.kind, t),
-                content: <OrcStreamKindBadge kind={stream.kind} />,
-              }
-            : { kind: "missing", label: t("inspector.notReported") },
-        },
-        {
-          label: t("orc.section"),
-          value: stream
-            ? { kind: "text", value: orcStreamSectionLabel(stream.section, t) }
-            : { kind: "missing", label: t("inspector.notReported") },
-        },
-        ...(entryCount === null ? [] : [{
-          label: t("orc.retainedEntries"),
-          value: { kind: "count" as const, value: entryCount },
-        }]),
-        {
-          label: t("evidence.revision"),
-          value: { kind: "code", value: context.sourceRevision },
-        },
-      ]}
-      badge={detail?.warnings.length
-        ? <Tag tone="warning">{t("orc.warningCount", { count: detail.warnings.length })}</Tag>
-        : undefined}
-      navigation={storagePage && storageWindow ? (
-        <div className="data-tool-view__context-navigation">
-          <Pager
-            offset={storagePage.offset}
-            limit={storagePage.limit}
-            total={storagePage.total}
-            itemCount={storagePage.items.length}
-            subject={t("orc.storageEntriesAria")}
-            compact
-            onPageChange={onPageChange}
-          />
-        </div>
-      ) : undefined}
-    />
-  );
-}
-
 function previewWindowLabel(
   preview: InspectionPreviewState,
   formatNumber: (value: number) => string,
@@ -374,7 +285,7 @@ function previewWindowLabel(
     offset: data.offset,
     limit: data.limit,
     total: data.total,
-    itemCount: data.rows.length,
+    itemCount: data.table.numRows,
   });
   const first = window.first;
   const last = window.last;
@@ -382,8 +293,6 @@ function previewWindowLabel(
     logicalRows: "preview.semanticsLogicalRows",
     columnValues: "preview.semanticsColumnValues",
     pageRows: "preview.semanticsPageRows",
-    physicalFileRows: "preview.semanticsPhysicalFileRows",
-    paimonLogicalRows: "preview.semanticsPaimonLogicalRows",
   };
   return t(window.isEmpty ? "preview.rangeEmpty" : data.totalIsExact === false ? "preview.rangeMore" : "preview.range", {
     first: formatNumber(first),

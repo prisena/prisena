@@ -85,13 +85,6 @@
 .workbench-tab > button:first-child { min-width: 0; height: 100%; flex: 1; display: flex; align-items: center; gap: 4px; padding: 0 28px 0 6px; color: inherit; background: transparent; text-align: left; touch-action: none; }
 .workbench-tab__icon { width: 17px; flex: 0 0 17px; color: var(--text-faint); font:  11px var(--font-mono); text-align: center; }
 .workbench-tab__icon .workbench-icon--parquet { color: var(--icon-parquet); }
-.workbench-tab__icon .workbench-icon--orc { color: var(--icon-orc); }
-.workbench-tab__icon .workbench-icon--avro { color: var(--icon-avro); }
-.workbench-tab__icon .workbench-icon--csv { color: var(--icon-csv); }
-.workbench-tab__icon .workbench-icon--paimon { color: var(--icon-paimon); }
-.workbench-tab__icon .workbench-icon--iceberg { color: var(--icon-iceberg); }
-.workbench-tab__icon .workbench-icon--hudi { color: var(--icon-hudi); }
-.workbench-tab__icon .workbench-icon--delta { color: var(--icon-delta); }
 .workbench-tab__icon .codicon-database { color: var(--generation-marker); }
 .workbench-tab__name { min-width: 0; flex: 1; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-tab__duplicate { flex: 0 0 auto; color: var(--accent-fg); font:  11px var(--font-mono); }
@@ -139,8 +132,6 @@
 .structural-breadcrumbs__item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .structural-breadcrumbs .is-tone-file { --breadcrumb-tone: var(--level-file); }
 .structural-breadcrumbs .is-tone-schema { --breadcrumb-tone: var(--level-schema); }
-.structural-breadcrumbs .is-tone-manifest { --breadcrumb-tone: var(--level-manifest); }
-.structural-breadcrumbs .is-tone-data-file { --breadcrumb-tone: var(--level-data-file); }
 .structural-breadcrumbs .is-tone-row-group { --breadcrumb-tone: var(--level-row-group); }
 .structural-breadcrumbs .is-tone-column-chunk { --breadcrumb-tone: var(--level-column-chunk); }
 .structural-breadcrumbs .is-tone-page { --breadcrumb-tone: var(--level-page); }
@@ -219,8 +210,6 @@
 .inspection-session-outline__node-icon.is-row-group { color: var(--level-row-group); }
 .inspection-session-outline__node-icon.is-column-chunk { color: var(--level-column-chunk); }
 .inspection-session-outline__node-icon.is-page { color: var(--level-page); }
-.inspection-session-outline__node-icon.is-manifest { color: var(--level-manifest); }
-.inspection-session-outline__node-icon.is-data-file { color: var(--level-data-file); }
 .inspection-session-outline__node-icon.is-query { color: var(--semantic-data); }
 .inspection-session-outline__node-icon.is-run { color: var(--run-marker); }
 .inspection-session-outline__node-icon.is-plan { color: var(--evidence-derived); }
@@ -261,9 +250,6 @@
  * are gone with ADR-0075. One .account-page shell replaces all of them, and a
  * collection measures against its own card rather than against a track the
  * route reserved for whichever single table it guessed wanted to fill. */
-.adaptive-data-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.adaptive-data-panel > .panel__body { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.adaptive-data-panel.is-collapsed { height: auto; align-self: start; grid-template-rows: auto; }
 .query-editor-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .query-editor-panel > .panel__body { min-height: 0; display: flex; flex-direction: column; }
 .query-editor-panel .sql-editor:not(.is-compact) { min-height: 176px; flex: 1 1 auto; }
@@ -290,11 +276,4 @@
 }
 @container plan-pane (max-width: 620px) {
   .plan-pane.is-fill .plan-structured-view { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
-}
-.delta-active-file-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
 }

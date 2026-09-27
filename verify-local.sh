@@ -33,6 +33,12 @@ echo "== Rust tests =="
 echo "== Rust Clippy =="
 (cd "$repository_dir" && cargo clippy --workspace --all-targets --locked -- -D warnings)
 
+echo "== Engine-free host graph =="
+(cd "$repository_dir" && bun run format-host:check)
+
+echo "== Worker binary for the default build configuration =="
+(cd "$repository_dir" && bun run scripts/build-worker.ts && ./target/debug/prisena-default-worker --describe >/dev/null)
+
 echo "== Disposable Parquet fixture verification =="
 (cd "$repository_dir" && cargo run -p prisena-parquet --locked --example generate_demo_parquet -- "$smoke_dir/prisena-demo.parquet")
 
@@ -41,4 +47,4 @@ echo "== Diff check =="
 
 echo
 echo "Automated local checks passed."
-echo "Manual GUI smoke remains required: bun run dev"
+echo "Manual GUI smoke remains required: bun run dev (bundle: bun run app:build)"

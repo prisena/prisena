@@ -201,9 +201,9 @@ describe("the window control's placement and grammar", () => {
   });
 
   test("names the collection in its steps, from one sentence with a hole", () => {
-    // Twenty-four keys spelled "Previous ORC Stripe page", "Next Avro Block
-    // page" and so on for what is one sentence, and every new collection added
-    // two more. The subject is the name the collection already carries.
+    // One key per collection and direction spelled out what is one sentence,
+    // and every new collection added two more. The subject is the name the
+    // collection already carries.
     const markup = render();
     expect(markup).toContain('aria-label="Previous window of Row Groups"');
     expect(markup).toContain('aria-label="Next window of Row Groups"');

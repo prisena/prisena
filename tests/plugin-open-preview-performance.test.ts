@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { pluginPerformanceLog } from "../src/api/pluginPerformance";
 import type { FormatOperationTransport } from "../src/api/formatOperation";
+import { tableFromArrays } from "apache-arrow";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
+import { filePreviewFrame, tabularFrame } from "./tabularFixtures";
 
 test("real native Open and Parquet Preview paths export correlated, data-free stages", async () => {
   const snapshots: Array<{ records: Array<Record<string, unknown>> }> = [];
@@ -18,14 +20,8 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
         return { privatePayload: parquetOpenResult() };
       }
       if (operationKey === "parquet.preview.v1") {
-        return { privatePayload: {
-          kind: "rows", evidenceOrigin: "native", semantics: "logicalRows",
-          offset: 0, limit: 2, total: 2,
-          columns: [{ name: "id", dataType: "Int64", typeFamily: "integer" }],
-          rows: [[1], [2]], rowGroupOrdinals: [0, 0], pageOrdinals: [null, null],
-          pageRowOffsets: [null, null], capturedLeafColumns: 1, totalLeafColumns: 1,
-          byteLimited: false, warnings: [],
-        } };
+        return { privatePayloadBytes: filePreviewFrame({ offset: 0, limit: 2, total: 2,
+          table: tableFromArrays({ id: BigInt64Array.from([1n, 2n]) }) }) };
       }
       throw new Error(`Unexpected operation ${operationKey}`);
     },
@@ -47,16 +43,21 @@ test("real native Open and Parquet Preview paths export correlated, data-free st
     const picked = await native.pickSource("open-perf-1", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
     const preview = await native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
-      undefined, "preview-ui-42");
+      "preview-ui-42");
     expect(preview.kind).toBe("rows");
     expect(snapshots).toHaveLength(2);
-    for (const [index, operation] of ["open", "dataPreview"].entries()) {
+    // Open's result is JSON; a Preview is one binary tabular frame whose
+    // header and Arrow rows are decoded together in the decode stage.
+    const stages = {
+      open: ["dispatch", "jobRead", "firstJobReading", "terminalObserved",
+        "resultBridge", "jsonDecode", "pluginDecode", "ack"],
+      dataPreview: ["dispatch", "jobRead", "firstJobReading", "terminalObserved",
+        "resultBridge", "pluginDecode", "ack"],
+    };
+    for (const [index, operation] of (["open", "dataPreview"] as const).entries()) {
       const records = snapshots[index]?.records ?? [];
       expect(new Set(records.map(record => record.operation))).toEqual(new Set([operation]));
-      expect(new Set(records.map(record => record.stage))).toEqual(new Set([
-        "dispatch", "jobRead", "firstJobReading", "terminalObserved",
-        "resultBridge", "jsonDecode", "pluginDecode", "ack",
-      ]));
+      expect(new Set(records.map(record => record.stage))).toEqual(new Set(stages[operation]));
       expect(new Set(records.map(record => record.jobId).filter(Boolean)).size).toBe(1);
     }
     expect(snapshots[0]?.records[0]?.attemptId).toBe("open-perf-1");
@@ -80,11 +81,11 @@ test("rejected private Preview data flushes failure stages without its secret te
     job({ operationKey }) {
       if (operationKey === "parquet.open.v1") return { privatePayload: parquetOpenResult() };
       if (operationKey === "parquet.preview.v1") {
-        return { privatePayload: {
+        return { privatePayloadBytes: tabularFrame({
           sql: "SELECT private_secret FROM data",
           sourcePath: "/private/secret.parquet",
           value: "private_secret",
-        } };
+        }, tableFromArrays({ private_secret: BigInt64Array.from([1n]) })) };
       }
       throw new Error(`Unexpected operation ${operationKey}`);
     },
@@ -106,7 +107,7 @@ test("rejected private Preview data flushes failure stages without its secret te
     const picked = await native.pickSource("open-perf-failure", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
     await expect(native.previewParquetData(picked.file.sessionId, { kind: "file" }, 0, 2,
-      undefined, "/private/secret"))
+      "/private/secret"))
       .rejects.toThrow();
     expect(uploads).toHaveLength(2);
     const preview = JSON.parse(uploads[1] ?? "null");

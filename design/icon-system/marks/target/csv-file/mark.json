@@ -1,0 +1,16 @@
+{
+  "id": "target.csv-file",
+  "namespace": "target",
+  "meaning": "A CSV (delimited text) file as an inspection target.",
+  "colorOwner": "target.csv-file",
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    },
+    "compact-12": {
+      "kind": "authored",
+      "source": "renditions/compact-12.svg"
+    }
+  }
+}

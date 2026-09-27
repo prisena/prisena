@@ -15,9 +15,9 @@ import type { OverviewDetailTone } from "./OverviewDetailCard";
 export type EvidenceValue =
   /**
    * `of` names the whole this reading is part of, and only the caller knows it:
-   * `deltaRecordCount` belongs to `totalRecordCount`, but `schemaId` belongs to
-   * nothing. Omitting it is how a caller says "this number is not a share",
-   * which is the common case.
+   * a Row Group's row count belongs to the file's row count, but a Parquet
+   * format version belongs to nothing. Omitting it is how a caller says "this
+   * number is not a share", which is the common case.
    */
   | { kind: "count"; value: number; of?: number }
   | { kind: "bytes"; value: number; of?: number }

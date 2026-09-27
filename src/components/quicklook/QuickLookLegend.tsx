@@ -18,12 +18,9 @@ import type { QuickLookAccount } from "../../types";
  * than a sample of it: the same lookup table the fills come from, drawn as a
  * gradient, so the legend and the picture cannot drift.
  *
- * One component because three pictures draw it — the shared matrix, Paimon's
- * bucket matrix and its LSM level margin — and a second implementation of it is
- * how one picture came to print the range as `Range` and another as `Span`
- * (Phase 13). The sentence it is a legend OF lives in the group's accessible
- * name and behind the card's ⓘ, never beside the ramp: what 1× means is
- * guidance, and Phase 11 moved guidance off the flow.
+ * The sentence it is a legend OF lives in the group's accessible name and
+ * behind the card's ⓘ, never beside the ramp: what 1× means is guidance, and
+ * Phase 11 moved guidance off the flow.
  */
 export function QuickLookLegend({
   account,

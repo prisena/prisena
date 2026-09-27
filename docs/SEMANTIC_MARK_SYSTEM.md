@@ -5,10 +5,14 @@ adds seven Data Type family colours, renders their compact glyphs at 16px, and
 admits three neutral field-cardinality companions. The current counts below
 include that owner-requested change.
 
-**Status: specification, recorded 2026-09-05.** The registry, compiler, drift
-check, specimen catalog and the four admitted namespaces are implemented and
-gate-green; every mark the application draws — 148 of them — comes from the
-registry, and the Shell's icon names are registry bindings (ADR-0105). The
+**Status: specification, recorded 2026-09-05; counts updated 2026-09-27.** The
+registry, compiler, drift check, specimen catalog and the four admitted
+namespaces are implemented and gate-green; every mark the application draws —
+102 of them, after [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+tombstoned 47 format-specific marks with the formats they served on
+2026-09-26 and its phase P5 admitted `target.csv-file` when CSV returned —
+comes from the registry, and the Shell's icon names are registry
+bindings (ADR-0105). The
 macOS Document Icon profile and the operational-state companions are decided
 in part and named in the handoff at the end. This document is the one buildable description of the system; the
 decisions it records are [ADR-0098](decisions/0098-own-semantic-marks-through-a-compiled-source-graph.md)
@@ -63,10 +67,23 @@ Color Owner is a new decision and needs an ADR.
 
 | Namespace | Marks | Renditions | Render Profiles | Colour Owner | Decided by |
 | --- | --- | --- | --- | --- | --- |
-| `target` | 8 | 16 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
-| `structure` | 55 (44 authored, 11 pinned Codicons) | 55 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
+| `target` | 2 | 4 | `compact-12`, `standard` | per mark | ADR-0099, ADR-0100, ADR-0101, ADR-0106 |
+| `structure` | 10 | 10 | `standard` | none | ADR-0099, ADR-0101, ADR-0103, ADR-0111 |
 | `storage` | 20 | 80 | `compact-12`, `compact-16`, `presentation-24`, `presentation-32` | Data Type per family; encoding/codec per sub-namespace (9 tokens) | ADR-0101, ADR-0104, ADR-0107 |
 | `workbench` | 70 (60 pinned Codicons, 10 authored, 5 variants) | 75 | `standard` | none | ADR-0032, ADR-0105, ADR-0107 |
+
+[ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+(2026-09-26) removed every format but Parquet. `target.apache-avro`,
+`target.apache-hudi`, `target.apache-iceberg`, `target.apache-orc`,
+`target.apache-paimon`, `target.csv`, `target.delta-lake` and 47 format-specific
+`structure.*` ids that only those formats' native kinds bound (manifest,
+Snapshot, Stripe, File Slice, deletion vector and the rest) moved to
+`tombstones.json` and are never reused. `bindings/target.json` binds
+`target.apache-parquet` and `target.csv-file`, the fresh id CSV earned when
+ADR-0155's phase P5 re-added it as a development format (`target.csv` stays
+tombstoned); `bindings/structure.json` binds only Parquet's nine native kinds.
+`tombstones.json` is the record of what a future decision could not silently
+reclaim.
 
 The rules the budget rests on:
 
@@ -74,15 +91,18 @@ The rules the budget rests on:
   pictorial mark whose subject is what the target's name means or what the
   format is — never a project's logo without written approval on file — in
   the colour derived from its brand seed, migrated one target at a time
-  (ADR-0106): Parquet draws a herringbone parquet tile, Paimon draws the LSM
-  tree its buckets keep their data files in — two level-0 files above two
-  wider compacted runs — and the six targets not yet migrated still draw
-  ADR-0100's two-letter mnemonic inside an outlined frame. At `compact-12`
-  the frame is dropped and a pictorial mark is a separate, reduced drawing —
-  the same tile on 3-unit cells for Parquet, the same three levels on a
-  12-unit box for Paimon. A
-  target's `mnemonic` field is present exactly while it still draws the
-  letters. The class a target belongs to is registry metadata, not drawn.
+  (ADR-0106). Parquet draws a herringbone parquet tile; CSV draws delimited
+  text, four records of three fields as filled bars whose delimiter gaps are
+  staggered from record to record (three records at `compact-12`), in the
+  Prisena-authored seed `#B35C32` the retired `target.csv` carried. A future
+  target without its own pictorial pass would draw ADR-0100's
+  two-letter mnemonic inside an outlined frame. At `compact-12` the frame is
+  dropped and a pictorial mark is a separate, reduced drawing — the same tile
+  on 3-unit cells for Parquet. A target's `mnemonic` field is present exactly
+  while it still draws the letters. The class a target belongs to is registry
+  metadata, not drawn. ADR-0155 (2026-09-26) tombstoned the other seven
+  targets' ids with their formats; a returning or new target earns a fresh id
+  and its own pictorial pass rather than reclaiming one.
 - **Structure is quiet.** A Structure Glyph is neutral line art with no Color
   Owner; format identity is already in the tab and the breadcrumb, so it is
   encoded in neither the glyph's colour (ADR-0099) nor its shape (ADR-0103).
@@ -92,18 +112,17 @@ The rules the budget rests on:
 - **Every Outline row that names a concept draws that concept.** A row falls
   back to the Target Icon only where it names the target itself (ADR-0111). A
   concept the registry already draws is reused and given a Shell name so it
-  can be asked for; a concept nothing draws is authored as line art. The five
-  authored under ADR-0111 are `bound-revision` (the Revision a Session is
-  pinned to), `current-state` and `metadata-lineage` (what the Revision holds
-  against how it came to hold it), `manifest-list` (an artifact that
-  enumerates manifests) and `file-membership` (a claim that a file is live).
-  A grouping row takes the glyph of what it groups.
-- **A concept gets one silhouette, whichever format owns it.** Iceberg's,
-  Paimon's and Hudi's Snapshots share `structure.history`; the manifest trio,
-  the file identity and the retained-values payload likewise. The rule that
-  replaces one-drawing-per-node is within-format uniqueness: no two node kinds
-  of one format may share a mark, because those stand side by side in one tree
-  (ADR-0103).
+  can be asked for; a concept nothing draws is authored as line art. A
+  grouping row takes the glyph of what it groups. ADR-0111 authored five marks
+  (`bound-revision`, `current-state`, `metadata-lineage`, `manifest-list`,
+  `file-membership`) for table-format Outline rows that ADR-0155 removed with
+  their formats on 2026-09-26; those ids are tombstoned rather than reused.
+- **A concept gets one silhouette, whichever format owns it.** With Parquet as
+  the only format there is no cross-format sharing to show today; the rule
+  that replaces one-drawing-per-node is within-format uniqueness: no two node
+  kinds of one format may share a mark, because those stand side by side in
+  one tree (ADR-0103). It governs Parquet's nine bound native kinds now and
+  applies again the moment a second format is admitted.
 - **Data Type families own seven colours.** Number, text, temporal, boolean,
   nested, binary and other use the Adapter's typed family and the registry's
   corresponding colour group. The exact source label stays beside a 16px glyph.
@@ -127,10 +146,11 @@ The rules the budget rests on:
   `storage.compression-codec.other` are authored marks with drawings. Nothing
   silently becomes Parquet, plain, binary or uncompressed.
 
-The six identities on the roster beyond the eight shipping targets — LanceDB,
-Vortex, Nimble, Velox, LevelDB, RocksDB — have mnemonics and seeds in the
-prototypes and no mark in the registry. A future target receives its Target
-mark when its Adapter exists, and its internal vocabulary only after its
+The six identities on the roster beyond Parquet, the one shipping target —
+LanceDB, Vortex, Nimble, Velox, LevelDB, RocksDB — have mnemonics and seeds in
+the prototypes and no mark in the registry, distinct from the seven tombstoned
+targets ADR-0155 removed with their formats. A future target receives its
+Target mark when its Adapter exists, and its internal vocabulary only after its
 domain model is admitted (#202).
 
 ## 3. Render Profiles
@@ -174,29 +194,25 @@ under `[data-theme="light"]`:
 | Token | Dark | Light |
 | --- | --- | --- |
 | `--mark-target-apache-parquet` | `#55ACEE` · 7.07:1 | `#1979b8` · 4.51:1 |
-| `--mark-target-apache-orc` | `#63D14E` · 8.93:1 | `#008700` · 4.51:1 |
-| `--mark-target-apache-avro` | `#417aff` · 4.53:1 | `#000094` · 14.12:1 |
-| `--mark-target-csv` | `#c26a40` · 4.51:1 | `#b25c32` · 4.51:1 |
-| `--mark-target-apache-paimon` | `#257dff` · 4.53:1 | `#0666FF` · 4.63:1 |
-| `--mark-target-apache-iceberg` | `#68C1EA` · 8.64:1 | `#177ca3` · 4.53:1 |
-| `--mark-target-apache-hudi` | `#5484c0` · 4.51:1 | `#06376D` · 11.36:1 |
-| `--mark-target-delta-lake` | `#00ADD4` · 6.58:1 | `#007da3` · 4.52:1 |
 | `--mark-storage-data-type` | `#4FA8A0` · 6.18:1 | `#208179` · 4.50:1 |
 | `--mark-storage-value-encoding` | `#9A7BD4` · 5.11:1 | `#8363ba` · 4.52:1 |
 | `--mark-storage-compression-codec` | `#B08268` · 5.18:1 | `#966a51` · 4.50:1 |
 
-The Shell's `--icon-parquet` … `--icon-delta` in `src/styles/tokens.css` are
-aliases of the target tokens and declare nothing of their own, so the registry
-is the single source of identity colour in the product.
+ADR-0155 (2026-09-26) removed the other seven targets' tokens
+(`--mark-target-apache-orc`, `-apache-avro`, `-csv`, `-apache-paimon`,
+`-apache-iceberg`, `-apache-hudi`, `-delta-lake`) with their formats; the
+compiler no longer emits them. The Shell's `--icon-parquet` in
+`src/styles/tokens.css` is an alias of the target token and declares nothing
+of its own, so the registry remains the single source of identity colour in
+the product.
 
 Proximity between derived colours is reported in `audit.json` and deliberately
-not enforced: five of the eight targets derive to a blue, and ADR-0100 and
-ADR-0106 make the letters, or the pictorial shape, carry identity precisely
-because hue does not. The closest pairs
-today are Avro against Paimon at 28 in dark and Iceberg against Parquet at 21
-in light. This closes the colour-topology question
-[#213](https://github.com/prisena/prisena/issues/213) asked: Structure Role no
-longer owns colour, so the ORC / Column Chunk collision it named cannot recur.
+not enforced — ADR-0100 and ADR-0106 make the letters, or the pictorial shape,
+carry identity precisely because hue does not — but with one target there is
+no other target colour to compare against today. This closed the
+colour-topology question [#213](https://github.com/prisena/prisena/issues/213)
+asked before the removal: Structure Role no longer owns colour, so the ORC /
+Column Chunk collision it named cannot recur even if a second target returns.
 
 ## 5. Bindings: how a fact becomes a mark
 
@@ -205,24 +221,27 @@ presentation; the mark module never regex-classifies arbitrary evidence
 strings (ADR-0098). Three binding files carry that classification:
 
 - **Target.** A typed target kind resolves through `bindings/target.json`;
-  `WorkbenchIcon` maps the eight format names to `target.*` ids.
-- **Structure.** `format` + `nativeKind` resolves to a role and a mark. 66
-  native kinds across eight formats (ORC 17, Paimon 12, Hudi 9, Iceberg 9,
-  Parquet 9, Delta 5, Avro 4, CSV 1) draw 50 marks. Five further Structure
-  Glyphs are named by the Outline rather than by an Adapter (ADR-0111), so no
-  native kind claims them. The eleven cross-format
-  roles are `schema-contract`, `revision`, `metadata-inventory`,
-  `data-artifact`, `physical-group`, `field-segment`, `encoded-unit`,
-  `stored-payload`, `pruning-structure`, `deletion-vector` and
-  `layout-coordinate`.
+  `WorkbenchIcon` maps Parquet's name to `target.apache-parquet` and
+  `csvFile` to `target.csv-file`, the name the CSV plugin's `open.icon`
+  declares. `bindings/target.json` bound eight format names before ADR-0155
+  (2026-09-26) tombstoned the other seven with their formats.
+- **Structure.** `format` + `nativeKind` resolves to a role and a mark. Nine
+  Parquet native kinds draw 10 marks (`bindings/structure.json`); a tenth,
+  `structure.data-file`, is named directly by the Outline rather than by an
+  Adapter (ADR-0111), so no native kind claims it. ADR-0155 tombstoned the 47
+  marks that only the other seven formats' native kinds bound. The eleven
+  cross-format roles remain declared for when a second format returns:
+  `schema-contract`, `revision`, `metadata-inventory`, `data-artifact`,
+  `physical-group`, `field-segment`, `encoded-unit`, `stored-payload`,
+  `pruning-structure`, `deletion-vector` and `layout-coordinate`.
 - **Storage.** An exact source token resolves per sub-namespace — the Parquet
-  `Encoding` enum and ORC `DIRECT` for Value Encoding; Parquet's
-  `CompressionCodec` and ORC's `CompressionKind`, including both `UNCOMPRESSED`
-  and `NONE`, for Compression Codec — and a token the vocabulary does not name
-  lands on that sub-namespace's `other`, with the tooltip saying so.
-  `src/components/primitives/storageMarkAdapter.ts` is that lookup. The
-  footer's mixed codec/encoding summary is placed by the same bindings: a
-  token Value Encoding names is an encoding, anything else reads as a codec.
+  `Encoding` enum for Value Encoding and its `CompressionCodec`, including
+  both `UNCOMPRESSED` and `NONE`, for Compression Codec — and a token the
+  vocabulary does not name lands on that sub-namespace's `other`, with the
+  tooltip saying so. `src/components/primitives/storageMarkAdapter.ts` is that
+  lookup. The footer's mixed codec/encoding summary is placed by the same
+  bindings: a token Value Encoding names is an encoding, anything else reads
+  as a codec.
 - **Data Type.** Its seven identities are the families themselves (`number`,
   `text`, `temporal`, `boolean`, `nested`, `binary`, `other`), because a type
   label is parameterised by nature — `FIXED_LEN_BYTE_ARRAY(5)`,
@@ -231,22 +250,17 @@ strings (ADR-0098). Three binding files carry that classification:
   own typed vocabulary into `prisena_model::DataTypeFamily` and serialises it
   beside the untouched label: Parquet's physical `Type` and `LogicalType` /
   `ConvertedType` as `physicalTypeFamily` and `logicalTypeFamily` on schema
-  fields, Column Chunks and Page Detail; ORC's proto type `Kind`, Avro's
-  writer-schema type keyword and logical type, and Paimon's `DataType` as
-  `typeFamily` on their schema nodes and fields; Arrow's `DataType` as
-  `typeFamily` on every preview and result column. The decoder accepts only
-  the seven identities and reads anything else as `other`; `StorageTypeTag`
-  resolves the family through the bindings and never reads the label.
+  fields, Column Chunks and Page Detail; Arrow's `DataType` as `typeFamily` on
+  every preview and result column. The decoder accepts only the seven
+  identities and reads anything else as `other`; `StorageTypeTag` resolves the
+  family through the bindings and never reads the label.
 
 - **Workbench.** A `WorkbenchIcon` name resolves through
   `bindings/workbench.json` to a Workbench, Target or Structure mark. The compiler emits the
   table `as const` and the adapter derives its name type from it, so a name
-  exists exactly when the registry binds it.
-
-  Preview's `partition` and `bucket` names resolve to the existing
-  `structure.partition` and `structure.package` marks. Their `drawnFor`
-  declarations already name Paimon's exact layout coordinates; the Preview
-  trail does not reuse the Target Icon for these structural subjects.
+  exists exactly when the registry binds it. ADR-0155 removed the Paimon-only
+  `partition` and `bucket` names with their format; `bindings/workbench.json`
+  binds 69 names today.
 
 `drawnFor` on a mark and the bindings state the same fact twice, and the
 compiler checks that they agree.
@@ -327,13 +341,14 @@ registry.
 
 - `src/components/primitives/WorkbenchIcon.tsx` holds no table. Its name type
   is derived from `WORKBENCH_ICON_BINDINGS`, and a name resolves to a mark
-  whose `standard` rendition it draws: an authored drawing for the eight
-  targets, Row Group, Column Chunk, data file, manifest, snapshot, the five
-  Parquet Page kinds and the nine ORC Stream kinds; a provider rendition — a
-  `<span>` carrying the pinned Codicon — for the 57 Shell names. Every call
-  site (124 today) still passes a name. A hand-edited catalog with no
-  `standard` rendition draws a bare document, deliberately without an
-  interior, so nothing unmapped can look like Parquet.
+  whose `standard` rendition it draws: an authored drawing for the one
+  target (Parquet), Row Group, Column Chunk, the schema field, the stored
+  payload and the five Parquet Page kinds; a provider rendition — a `<span>`
+  carrying the pinned Codicon — for the 57 Shell names. ADR-0155 tombstoned
+  the manifest/snapshot marks and the nine ORC Stream kinds that the other
+  seven formats' Outlines used. Every call site still passes a name. A
+  hand-edited catalog with no `standard` rendition draws a bare document,
+  deliberately without an interior, so nothing unmapped can look like Parquet.
 - `src/components/primitives/Glyphs.tsx` holds no geometry either. Its ten
   exports keep their props and their bare `<svg>` element, and read the
   `workbench.*` authored rendition — or the named variant the props select:
@@ -414,10 +429,13 @@ need them (handoff items 1 and 2).
 Decided, and not yet built. Each names its production migration without
 performing it, as #216 asks.
 
-1. **The macOS Document Icon profile.** Four document identities for five
-   extensions (Parquet for `.parquet`/`.pq`, ORC, Avro OCF, CSV), registered
-   `Viewer` + `Alternate`, with explicit `.icns` resources at Finder's sizes
-   (#206). The relation between the Document Icon and the fanned-glass App
+1. **The macOS Document Icon profile.** One document identity for Parquet's
+   two extensions (`.parquet`/`.pq`), registered `Viewer` + `Alternate`, with
+   explicit `.icns` resources at Finder's sizes (#206). ADR-0155 (2026-09-26)
+   removed the other three document identities (ORC, Avro OCF, CSV) with
+   their formats before this handoff item was built; the profile below
+   applies to Parquet only unless a later format returns. The relation
+   between the Document Icon and the fanned-glass App
    Icon is the half of #207 still open, #212 locks the association and Open
    lifecycle, #215 implements it, and #217's disposable-environment spike is
    the effective-behaviour gate. The registry gains a `document` profile set
@@ -453,36 +471,16 @@ performing it, as #216 asks.
    namespace, the three move with tombstones.
 7. **Roster identities** receive marks when an Adapter admits them, never
    before.
-7b. **The three other table-format Outlines** — Iceberg, Delta Lake and
-   Hudi — carry the same fallback Paimon's did before ADR-0111: their branch
-   of `inspectionOutlineRowVisual` names six of eleven Iceberg pages, five of
-   thirteen Delta pages and places Hudi by one substring test, so the rest
-   draw the Target Icon. A pass makes the branch total over that format's
-   Route union and reuses the five ADR-0111 marks where the concept matches —
-   a bound snapshot is a bound revision, a manifest list is a manifest list,
-   Delta's Add and Remove are membership claims — authoring a glyph only for
-   a concept none of the fifty-five already draws. Check the result by
-   expanding a real Outline in the Browser Mock and reading back the icon
-   class of every row, not by reading the mapping.
-8. **The six lettered targets** — ORC, Avro, CSV, Iceberg, Hudi, Delta
-   Lake — migrate to pictorial marks one per pass under ADR-0106. A
-   pass authors a `standard` and a `compact-12` rendition from the target's
-   own mark at the size they will be seen, removes the target's `mnemonic`,
-   adds a `geometryNote` and ADR-0106 to its `provenance.json`, updates the
-   namespace note in `registry.json`, and runs `marks:write`. Parquet's and
-   Paimon's passes are the template: choose a subject that is not the
-   project's logo (Parquet: the floor the word names; Paimon: the LSM tree
-   the format is built on), draw it on whole pixels where the
-   subject allows — axis-aligned planks with 2-unit gaps stay crisp on a 1x
-   raster, where the diagonal drawings that preceded them needed 1.6-unit
-   gaps — and choose against the alternatives on 1x and 2x rasters at 16px
-   and 14px, in tree rows beside the structure glyphs, a lettered target and
-   the Shell's own marks. A pixel zoom is not enough on its own: 1-unit gaps
-   were clear in the zoom and read as a solid square in the row. Paimon's
-   pass leaves two constraints for the passes that follow: the stepped,
-   widening silhouette is taken, so Delta Lake and Iceberg must not draw a
-   filled stepped triangle, and ORC's stripes, if that pass draws them, stay
-   equal in width.
+
+Two handoff items are now moot rather than pending: the Iceberg/Delta
+Lake/Hudi Outline fallback pass, and migrating the ORC/Avro/CSV/Iceberg/Hudi/
+Delta Lake lettered targets to pictorial marks one per pass. ADR-0155
+(2026-09-26) removed those six formats and their Outlines before either pass
+started; Parquet's own pictorial pass (ADR-0106) is complete, and a returning
+or new format earns its own Outline coverage and, if it starts lettered, its
+own pictorial pass under the same rule — draw a subject that is not the
+project's logo, on whole pixels where the subject allows, chosen against the
+alternatives at 16px and 14px on 1x and 2x rasters.
 
 ## Related
 

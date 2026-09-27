@@ -27,7 +27,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusCon
 }) {
   const { t, formats } = useI18n();
   const failed = tab.failure !== null;
-  const feedbackKey = !failed && tab.target.targetKind === "parquetFile"
+  const feedbackKey = !failed && tab.target.targetKind !== null
     ? `feedback:${tab.openRequestId}` : undefined;
   useLayoutEffect(() => feedbackKey
     ? pluginRenderPerformance.committed(feedbackKey) : undefined, [feedbackKey]);
@@ -140,7 +140,7 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry, StatusCon
         <AccountGridPage
           className="opening-page__account"
           identity={<AccountSubjectBar
-            icon={tab.target.targetKind ? targetKindIcon[tab.target.targetKind] : "dataFile"}
+            icon={tab.target.targetKind ? targetKindIcon(tab.target.targetKind) : "dataFile"}
             tone="file"
             // Once the source has a name, the band's eyebrow is free to say what
             // *kind* of thing it is, which is what every peer identity bar puts

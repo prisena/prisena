@@ -1,17 +1,17 @@
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 
 use prisena_format_plugin_contract::{
-    CoarseBuildGroup, MAX_BUILD_GROUPS_PER_PROVIDER, MAX_FORMATS_PER_PROVIDER, MAX_FUNCTIONS,
-    MAX_ID_BYTES, MAX_PRIVATE_ROLES_PER_PROVIDER, MAX_STARTUP_FRAME_BYTES, OperationCatalogV1,
-    PlatformIdentity, Sha256Digest, StartupContractIdentity, WorkerStartupHelloV1,
-    WorkerStartupRequestV1, WorkerStartupShutdownV1, WorkerStartupStoppedV1,
+    BUILD_ID, MAX_ID_BYTES, MAX_STARTUP_FRAME_BYTES, OperationCatalogV1, PlatformIdentity,
+    WORKER_PROTOCOL_VERSION, WorkerStartupHelloV2, WorkerStartupRequestV2, WorkerStartupShutdownV1,
+    WorkerStartupStoppedV1,
     grpc::{valid_sha256_hex, valid_wire_id},
     managed_operation_contract_identity_v1, managed_operation_protocol_policy_v1,
-    managed_startup_contract_identity_v1, validate_operation_catalog_v1,
+    validate_operation_catalog_v1,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -19,17 +19,14 @@ use crate::{FormatWorkerAdapter, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, Job
 
 const MIN_INHERITED_FD: i32 = 3;
 
+/// The one plugin a Worker process serves, selected by `--plugin <id>` among
+/// the plugins compiled into the binary (ADR-0155).
 #[derive(Clone)]
 pub struct NativeWorkerProcessConfig {
     pub platform: PlatformIdentity,
-    pub startup_contract: StartupContractIdentity,
-    pub function_catalog_sha256: Sha256Digest,
+    pub plugin_id: String,
+    /// The plugin's provider (Worker group) routing identity.
     pub worker_group_id: String,
-    pub format_ids: Vec<String>,
-    pub provided_function_ids: Vec<String>,
-    pub selected_function_ids: Vec<String>,
-    pub compiled_private_roles: Vec<String>,
-    pub build_groups: Vec<CoarseBuildGroup>,
     pub operation_catalog: OperationCatalogV1,
     pub job_policy: JobRuntimePolicy,
 }
@@ -63,15 +60,17 @@ impl std::fmt::Display for NativeWorkerProcessError {
 
 impl std::error::Error for NativeWorkerProcessError {}
 
-/// Serve one already-validated first-party Worker over the three inherited
-/// Unix streams supplied by the host supervisor.
+/// Serve one already-validated first-party plugin over the three inherited
+/// Unix streams supplied by the host supervisor. `descriptor_arguments` are
+/// the process arguments after `--plugin <id>`.
 pub fn run_native_worker_process(
     config: NativeWorkerProcessConfig,
     adapter: Arc<dyn FormatWorkerAdapter>,
+    descriptor_arguments: Vec<OsString>,
 ) -> Result<(), NativeWorkerProcessError> {
     validate_config(&config)?;
     validate_process_envelope()?;
-    let descriptors = parse_descriptors(std::env::args_os().skip(1).collect())?;
+    let descriptors = parse_descriptors(descriptor_arguments)?;
     let mut startup = unsafe { UnixStream::from_raw_fd(descriptors.startup) };
     let operation_control = unsafe { UnixStream::from_raw_fd(descriptors.operation_control) };
     let operation_data = unsafe { UnixStream::from_raw_fd(descriptors.operation_data) };
@@ -85,15 +84,25 @@ pub fn run_native_worker_process(
         descriptors.operation_data,
     ])?;
 
-    let request: WorkerStartupRequestV1 = read_json_frame(&mut startup)?;
-    validate_startup_request(&request, &config)?;
+    let request: WorkerStartupRequestV2 = read_json_frame(&mut startup)?;
+    if !valid_sha256_hex(&request.launch_nonce)
+        || !valid_wire_id(&request.process_epoch, MAX_ID_BYTES)
+    {
+        return Err(NativeWorkerProcessError::new("startupProtocol", "request"));
+    }
+    let hello = hello_for_request(&request, &config);
+    if validate_startup_request(&request, &config).is_err() {
+        // Report this binary's own build identity so the Host can refuse it
+        // with both identities named, then exit without serving.
+        write_json_frame(&mut startup, &hello)?;
+        return Err(NativeWorkerProcessError::new("startupMismatch", "request"));
+    }
     let runtime = GrpcWorkerRuntime::with_adapter(
         operation_control,
         operation_data,
         GrpcWorkerRuntimeConfig {
             operation_contract: config.operation_catalog.operation_contract.clone(),
             operation_catalog: config.operation_catalog,
-            artifact: request.artifact.clone(),
             worker_group_id: config.worker_group_id,
             launch_nonce: request.launch_nonce.clone(),
             process_epoch: request.process_epoch.clone(),
@@ -104,7 +113,7 @@ pub fn run_native_worker_process(
     )
     .map_err(|_| NativeWorkerProcessError::new("operationRuntime", "configuration"))?;
 
-    write_json_frame(&mut startup, &hello_from_request(&request))?;
+    write_json_frame(&mut startup, &hello)?;
     let operation_thread = std::thread::Builder::new()
         .name("prisena-format-worker-runtime".into())
         .spawn(move || runtime.run())
@@ -137,42 +146,10 @@ pub fn run_native_worker_process(
 }
 
 fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorkerProcessError> {
-    let formats = config.format_ids.iter().map(String::as_str);
-    let functions = config.provided_function_ids.iter().map(String::as_str);
-    let selected = config.selected_function_ids.iter().map(String::as_str);
-    let roles = config.compiled_private_roles.iter().map(String::as_str);
-    if config.startup_contract != managed_startup_contract_identity_v1(&config.platform)
-        || !valid_sha256_hex(&config.function_catalog_sha256.0)
+    if !valid_wire_id(&config.plugin_id, MAX_ID_BYTES)
         || !valid_wire_id(&config.worker_group_id, MAX_ID_BYTES)
-        || config.format_ids.is_empty()
-        || config.format_ids.len() > MAX_FORMATS_PER_PROVIDER
-        || !sorted_unique_ids(formats)
-        || config.provided_function_ids.is_empty()
-        || config.provided_function_ids.len() > MAX_FUNCTIONS
-        || !sorted_unique_ids(functions)
-        || config.selected_function_ids != config.provided_function_ids
-        || !sorted_unique_ids(selected)
-        || config.compiled_private_roles.is_empty()
-        || config.compiled_private_roles.len() > MAX_PRIVATE_ROLES_PER_PROVIDER
-        || !sorted_unique_ids(roles)
-        || config.build_groups.is_empty()
-        || config.build_groups.len() > MAX_BUILD_GROUPS_PER_PROVIDER
-        || config
-            .build_groups
-            .windows(2)
-            .any(|pair| pair[0] >= pair[1])
-        || config
-            .build_groups
-            .iter()
-            .any(|group| config.format_ids.binary_search(&group.format_id).is_err())
         || config.operation_catalog.operation_contract
             != managed_operation_contract_identity_v1(&config.platform)
-        || config.operation_catalog.operations.iter().any(|operation| {
-            config
-                .provided_function_ids
-                .binary_search(&operation.function_id)
-                .is_err()
-        })
         || validate_operation_catalog_v1(
             &config.operation_catalog,
             &config.operation_catalog.operation_contract,
@@ -188,15 +165,6 @@ fn validate_config(config: &NativeWorkerProcessConfig) -> Result<(), NativeWorke
     } else {
         Ok(())
     }
-}
-
-fn sorted_unique_ids<'a>(values: impl Iterator<Item = &'a str>) -> bool {
-    let values = values.collect::<Vec<_>>();
-    !values.is_empty()
-        && values
-            .iter()
-            .all(|value| valid_wire_id(value, MAX_ID_BYTES))
-        && values.windows(2).all(|pair| pair[0] < pair[1])
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -275,40 +243,34 @@ fn validate_process_envelope() -> Result<(), NativeWorkerProcessError> {
     Ok(())
 }
 
+/// The Host and this Worker must come from the same contract build, speak the
+/// same protocol and agree on the plugin this process was started for.
 fn validate_startup_request(
-    request: &WorkerStartupRequestV1,
+    request: &WorkerStartupRequestV2,
     config: &NativeWorkerProcessConfig,
 ) -> Result<(), NativeWorkerProcessError> {
-    let exact = request.startup_contract == config.startup_contract
-        && request.function_catalog_sha256 == config.function_catalog_sha256
-        && valid_sha256_hex(&request.artifact.manifest_sha256.0)
-        && valid_sha256_hex(&request.artifact.content_sha256.0)
-        && request.worker_group_id == config.worker_group_id
-        && request.format_ids == config.format_ids
-        && request.provided_functions == config.provided_function_ids
-        && request.selected_function_ids == config.selected_function_ids
-        && request.compiled_private_roles == config.compiled_private_roles
-        && request.build_groups == config.build_groups
+    if request.build_id == BUILD_ID
+        && request.protocol_version == WORKER_PROTOCOL_VERSION
+        && request.plugin_id == config.plugin_id
         && valid_sha256_hex(&request.launch_nonce)
-        && valid_wire_id(&request.process_epoch, MAX_ID_BYTES);
-    if exact {
+        && valid_wire_id(&request.process_epoch, MAX_ID_BYTES)
+    {
         Ok(())
     } else {
         Err(NativeWorkerProcessError::new("startupMismatch", "request"))
     }
 }
 
-fn hello_from_request(request: &WorkerStartupRequestV1) -> WorkerStartupHelloV1 {
-    WorkerStartupHelloV1 {
-        startup_contract: request.startup_contract.clone(),
-        function_catalog_sha256: request.function_catalog_sha256.clone(),
-        artifact: request.artifact.clone(),
-        worker_group_id: request.worker_group_id.clone(),
-        format_ids: request.format_ids.clone(),
-        provided_functions: request.provided_functions.clone(),
-        selected_function_ids: request.selected_function_ids.clone(),
-        compiled_private_roles: request.compiled_private_roles.clone(),
-        build_groups: request.build_groups.clone(),
+fn hello_for_request(
+    request: &WorkerStartupRequestV2,
+    config: &NativeWorkerProcessConfig,
+) -> WorkerStartupHelloV2 {
+    WorkerStartupHelloV2 {
+        build_id: BUILD_ID.into(),
+        protocol_version: WORKER_PROTOCOL_VERSION.into(),
+        plugin_id: config.plugin_id.clone(),
+        provider_id: config.worker_group_id.clone(),
+        operation_catalog: config.operation_catalog.clone(),
         launch_nonce: request.launch_nonce.clone(),
         process_epoch: request.process_epoch.clone(),
     }
@@ -444,10 +406,8 @@ fn write_json_frame(
 #[cfg(test)]
 mod tests {
     use prisena_format_plugin_contract::{
-        ArtifactIdentity, CoarseBuildGroupKind, OPERATION_CATALOG_SCHEMA_V1,
-        OperationAuthorityKindV1, OperationClassV1, OperationDeclarationV1, Sha256Digest,
-        managed_function_catalog_sha256, managed_operation_contract_identity_v1,
-        managed_startup_contract_identity_v1,
+        OPERATION_CATALOG_SCHEMA_V1, OperationAuthorityKindV1, OperationClassV1,
+        OperationDeclarationV1, managed_operation_contract_identity_v1,
     };
 
     use super::*;
@@ -464,36 +424,29 @@ mod tests {
         let operation_contract = managed_operation_contract_identity_v1(&platform);
         NativeWorkerProcessConfig {
             platform: platform.clone(),
-            startup_contract: managed_startup_contract_identity_v1(&platform),
-            function_catalog_sha256: managed_function_catalog_sha256(),
+            plugin_id: "parquet".into(),
             worker_group_id: "test.worker.v1".into(),
-            format_ids: vec!["parquet".into()],
-            provided_function_ids: vec!["parquet.open".into()],
-            selected_function_ids: vec!["parquet.open".into()],
-            compiled_private_roles: vec!["adapter.parquet.test.v1".into()],
-            build_groups: vec![CoarseBuildGroup {
-                format_id: "parquet".into(),
-                kind: CoarseBuildGroupKind::Inspect,
-            }],
             operation_catalog: OperationCatalogV1 {
                 schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
                 operation_contract,
                 inspection_target_kinds: vec![
-                    prisena_format_plugin_contract::InspectionTargetKindV1::ParquetFile,
+                    prisena_format_plugin_contract::InspectionTargetKindV1::from_static(
+                        "parquetFile",
+                    ),
                 ],
                 operations: vec![OperationDeclarationV1 {
                     operation_key: "test.open".into(),
                     function_id: "parquet.open".into(),
                     class: OperationClassV1::Open,
-                    request_schema_sha256: Sha256Digest("a".repeat(64)),
-                    response_schema_sha256: Sha256Digest("b".repeat(64)),
                     max_request_bytes: 1024,
                     max_response_bytes: 1024,
                     cancellable: true,
                     requires_execution_permit: false,
                     required_authority: vec![OperationAuthorityKindV1::LocalFileRead],
                     opened_target_kind: Some(
-                        prisena_format_plugin_contract::InspectionTargetKindV1::ParquetFile,
+                        prisena_format_plugin_contract::InspectionTargetKindV1::from_static(
+                            "parquetFile",
+                        ),
                     ),
                     query: None,
                 }],
@@ -502,56 +455,64 @@ mod tests {
         }
     }
 
-    fn startup_request(config: &NativeWorkerProcessConfig) -> WorkerStartupRequestV1 {
-        WorkerStartupRequestV1 {
-            startup_contract: config.startup_contract.clone(),
-            function_catalog_sha256: config.function_catalog_sha256.clone(),
-            artifact: ArtifactIdentity {
-                manifest_sha256: Sha256Digest("c".repeat(64)),
-                content_sha256: Sha256Digest("d".repeat(64)),
-            },
-            worker_group_id: config.worker_group_id.clone(),
-            format_ids: config.format_ids.clone(),
-            provided_functions: config.provided_function_ids.clone(),
-            selected_function_ids: config.selected_function_ids.clone(),
-            compiled_private_roles: config.compiled_private_roles.clone(),
-            build_groups: config.build_groups.clone(),
+    fn startup_request(config: &NativeWorkerProcessConfig) -> WorkerStartupRequestV2 {
+        WorkerStartupRequestV2 {
+            build_id: BUILD_ID.into(),
+            protocol_version: WORKER_PROTOCOL_VERSION.into(),
+            plugin_id: config.plugin_id.clone(),
             launch_nonce: "e".repeat(64),
             process_epoch: "epoch-1".into(),
         }
     }
 
     #[test]
-    fn compiled_process_configuration_and_request_are_exact() {
+    fn startup_request_requires_this_build_protocol_and_plugin() {
         let config = config();
         validate_config(&config).unwrap();
         let request = startup_request(&config);
         validate_startup_request(&request, &config).unwrap();
 
-        let mut missing_function = request;
-        missing_function.provided_functions.clear();
-        assert_eq!(
-            validate_startup_request(&missing_function, &config)
-                .unwrap_err()
-                .code(),
-            "startupMismatch"
-        );
+        let mutations: [fn(&mut WorkerStartupRequestV2); 4] = [
+            |request| request.build_id = "0000000000000000".into(),
+            |request| request.protocol_version = "retired".into(),
+            |request| request.plugin_id = "parquet-basic".into(),
+            |request| request.launch_nonce = "short".into(),
+        ];
+        for mutate in mutations {
+            let mut changed = request.clone();
+            mutate(&mut changed);
+            assert_eq!(
+                validate_startup_request(&changed, &config)
+                    .unwrap_err()
+                    .code(),
+                "startupMismatch"
+            );
+        }
     }
 
     #[test]
-    fn compiled_process_configuration_rejects_selection_and_unsorted_ids() {
-        let mut selected_subset = config();
-        selected_subset.selected_function_ids.clear();
-        assert!(validate_config(&selected_subset).is_err());
+    fn hello_reports_this_binary_even_for_a_mismatched_request() {
+        let config = config();
+        let mut request = startup_request(&config);
+        request.build_id = "ffffffffffffffff".into();
+        let hello = hello_for_request(&request, &config);
+        assert_eq!(hello.build_id, BUILD_ID);
+        assert_eq!(hello.protocol_version, WORKER_PROTOCOL_VERSION);
+        assert_eq!(hello.plugin_id, "parquet");
+        assert_eq!(hello.provider_id, "test.worker.v1");
+        assert_eq!(hello.operation_catalog, config.operation_catalog);
+        assert_eq!(hello.launch_nonce, request.launch_nonce);
+    }
 
-        let mut duplicate_format = config();
-        duplicate_format.format_ids.push("parquet".into());
-        assert!(validate_config(&duplicate_format).is_err());
+    #[test]
+    fn compiled_process_configuration_rejects_invalid_identity_and_catalog() {
+        let mut invalid_plugin = config();
+        invalid_plugin.plugin_id = "Parquet Plugin".into();
+        assert!(validate_config(&invalid_plugin).is_err());
 
-        let mut unknown_operation_function = config();
-        unknown_operation_function.operation_catalog.operations[0].function_id =
-            "parquet.query".into();
-        assert!(validate_config(&unknown_operation_function).is_err());
+        let mut invalid_catalog = config();
+        invalid_catalog.operation_catalog.operations[0].function_id = "open".into();
+        assert!(validate_config(&invalid_catalog).is_err());
     }
 
     #[test]

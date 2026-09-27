@@ -12,12 +12,10 @@ export function OpenPluginProgress(props: {
   const capabilities = useFormatCapabilities();
   const producer = props.tab.attempt?.snapshot?.plugin;
   if (!producer) return <OpenAttemptProgress {...props} />;
-  const module = capabilities.forProvider({ workerGroupId: producer.workerGroupId })
-    .frontendModule("parquetFile");
-  if (module.descriptor.pluginId !== producer.pluginId) {
+  const module = capabilities.providerModule(producer.workerGroupId);
+  if (module === null || module.descriptor.pluginId !== producer.pluginId
+    || (props.tab.target.targetKind !== null && module.descriptor.targetKind !== props.tab.target.targetKind)) {
     throw new Error("The Open producer does not match its compiled frontend");
   }
-  const StatusContent = module.pluginContributions?.open.renderLoading;
-  if (!StatusContent) throw new Error("The Open producer has no loading renderer");
-  return <OpenAttemptProgress {...props} StatusContent={StatusContent} />;
+  return <OpenAttemptProgress {...props} StatusContent={module.pluginContributions.open.renderLoading} />;
 }

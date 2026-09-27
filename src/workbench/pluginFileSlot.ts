@@ -1,20 +1,21 @@
 import type { FileOverview, InspectionPageDetailState, InspectionPreviewState, PluginParquetFileRoute } from "../types";
-import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
-import type { CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
+import { BUNDLED_PLUGINS } from "../formats/frontend/plugins.generated";
+import type { CompiledPlugin } from "../formats/frontend/pluginCapabilities";
 import type { InspectionSessionTabState } from "./workspaceState";
 
 type FileTab = Extract<InspectionSessionTabState, { kind: "file" }>;
 export type PluginFileSlot = NonNullable<FileTab["pluginFileState"]>;
 
+/** Only the Session's own producer admits a private File page, and only for its own target. */
 export function pluginFileRouteIsAdmitted(
   overview: FileOverview,
   route: PluginParquetFileRoute,
-  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+  plugins: readonly CompiledPlugin[] = BUNDLED_PLUGINS,
 ): boolean {
-  if (overview.targetKind !== "parquetFile"
-    || overview.worker?.workerGroupId !== route.providerId) return false;
+  if (overview.worker?.workerGroupId !== route.providerId) return false;
   const plugin = plugins.find(
-    ({ declaration }) => declaration.providerId === route.providerId,
+    ({ declaration }) => declaration.providerId === route.providerId
+      && declaration.targetKind === overview.targetKind,
   );
   return plugin?.frontend.acceptPrivateFileRoute?.(route.key) === true;
 }
@@ -22,11 +23,12 @@ export function pluginFileRouteIsAdmitted(
 /** Every complete plugin that declares File-Tab state owns it, whatever its capabilities. */
 export function createPluginFileSlot(
   overview: FileOverview,
-  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+  plugins: readonly CompiledPlugin[] = BUNDLED_PLUGINS,
 ): PluginFileSlot | null {
-  if (overview.targetKind !== "parquetFile" || !overview.worker) return null;
+  if (!overview.worker) return null;
   const plugin = plugins.find(
-    ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId,
+    ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId
+      && declaration.targetKind === overview.targetKind,
   );
   const contribution = plugin?.frontend.fileState;
   return contribution
@@ -37,7 +39,7 @@ export function createPluginFileSlot(
 function retainedFileState(tab: FileTab) {
   const slot = tab.pluginFileState;
   if (!slot) return null;
-  const plugin = BUNDLED_PARQUET_PLUGINS.find(
+  const plugin = BUNDLED_PLUGINS.find(
     ({ declaration }) => declaration.providerId === slot.providerId,
   );
   if (!plugin) throw new Error("Retained File state has no compiled producer");
@@ -138,11 +140,40 @@ export function transitionPluginPreview(
     ? tab : { ...tab, pluginFileState: { ...retained.slot, value: next } } };
 }
 
+/**
+ * One `file-evidence/*` event into the producer's own File slot. Null when
+ * the Tab's producer declares no such transition; the unchanged Tab when it
+ * declines the event.
+ */
+export function transitionPluginFileEvidence(
+  tab: FileTab,
+  action: unknown,
+  sessionClosing: boolean,
+): FileTab | null {
+  const retained = retainedFileState(tab);
+  const transition = retained?.contribution?.transitionFileEvidence;
+  if (!retained || !transition) return null;
+  const next = transition(retained.slot.value, tab.route, action, sessionClosing);
+  return next === undefined || next === retained.slot.value ? tab : {
+    ...tab,
+    pluginFileState: { ...retained.slot, value: next },
+  };
+}
+
 export function discardPendingFileReadings(tab: FileTab): FileTab {
   const detail = readFilePageDetail(tab);
   const preview = readFilePreview(tab);
-  return withFilePreview(
+  const settled = withFilePreview(
     withFilePageDetail(tab, detail?.loading ? null : detail),
     preview?.loading ? null : preview,
   );
+  // A producer's own in-flight File-Tab readings end with the Session too.
+  const retained = retainedFileState(settled);
+  const discard = retained?.contribution?.discardPending;
+  if (!retained || !discard) return settled;
+  const next = discard(retained.slot.value);
+  return next === retained.slot.value ? settled : {
+    ...settled,
+    pluginFileState: { ...retained.slot, value: next },
+  };
 }

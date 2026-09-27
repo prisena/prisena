@@ -3,8 +3,6 @@
 //! Decimal values never pass through floating point. The upstream generators
 //! retain a process-wide deterministic text pool; rows/batches do not grow with SF.
 #[cfg(feature = "parquet-writer")]
-use std::collections::HashMap;
-#[cfg(feature = "parquet-writer")]
 use std::sync::Arc;
 
 #[cfg(feature = "parquet-writer")]
@@ -13,8 +11,6 @@ use arrow_array::{
 };
 #[cfg(feature = "parquet-writer")]
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-#[cfg(feature = "parquet-writer")]
-use parquet::arrow::PARQUET_FIELD_ID_META_KEY;
 use serde::Serialize;
 use tpchgen::generators::*;
 
@@ -73,7 +69,9 @@ pub(crate) enum Value {
     Date(i32),
     Decimal(i128),
 }
-#[cfg_attr(not(feature = "all-writers"), allow(dead_code))]
+// Text rendering is the writer-independent oracle for the date and decimal
+// conversions checked below.
+#[cfg_attr(not(test), allow(dead_code))]
 impl Value {
     pub fn text(&self) -> String {
         match self {
@@ -196,22 +194,11 @@ pub(crate) fn primary_key(table: TpchTable) -> &'static [&'static str] {
 }
 
 #[cfg(feature = "parquet-writer")]
-pub(crate) fn schema(table: TpchTable, field_ids: bool) -> SchemaRef {
+pub(crate) fn schema(table: TpchTable) -> SchemaRef {
     Arc::new(Schema::new(
         columns(table)
             .iter()
-            .enumerate()
-            .map(|(index, c)| {
-                let field = Field::new(c.name, c.arrow_type(), false);
-                if field_ids {
-                    field.with_metadata(HashMap::from([(
-                        PARQUET_FIELD_ID_META_KEY.to_owned(),
-                        (index + 1).to_string(),
-                    )]))
-                } else {
-                    field
-                }
-            })
+            .map(|c| Field::new(c.name, c.arrow_type(), false))
             .collect::<Vec<_>>(),
     ))
 }
@@ -324,9 +311,9 @@ pub(crate) struct Batches {
 }
 #[cfg(feature = "parquet-writer")]
 impl Batches {
-    pub fn new(table: TpchTable, scale: ScaleFactor, field_ids: bool) -> Self {
+    pub fn new(table: TpchTable, scale: ScaleFactor) -> Self {
         Self {
-            schema: schema(table, field_ids),
+            schema: schema(table),
             rows: rows(table, scale),
         }
     }
@@ -409,10 +396,10 @@ mod tests {
             #[cfg(feature = "parquet-writer")]
             {
                 let mut seen = 0;
-                for batch in Batches::new(table, ScaleFactor::Tiny, false) {
+                for batch in Batches::new(table, ScaleFactor::Tiny) {
                     let batch = batch.unwrap();
                     assert!(batch.num_rows() <= BATCH_ROWS);
-                    assert_eq!(batch.schema(), schema(table, false));
+                    assert_eq!(batch.schema(), schema(table));
                     seen += batch.num_rows();
                 }
                 assert_eq!(seen, count, "{table:?}");

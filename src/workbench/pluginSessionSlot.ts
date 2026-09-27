@@ -1,7 +1,7 @@
 import type { ColumnChunkPage, FileOverview, InspectionRoute, ParquetLevels, ParquetPagePage, QuickLookState, RowGroup } from "../types";
-import { BUNDLED_PARQUET_PLUGINS } from "../formats/frontend/plugins.generated";
+import { BUNDLED_PLUGINS } from "../formats/frontend/plugins.generated";
 import type { FormatStructureTransitionContext } from "../formats/frontend/types";
-import type { CompiledParquetPlugin } from "../formats/frontend/pluginCapabilities";
+import type { CompiledPlugin } from "../formats/frontend/pluginCapabilities";
 import type { InspectionSessionMetadataState, InspectionSessionState } from "./workspaceState";
 import { sessionIsLive } from "./workspaceState";
 
@@ -13,7 +13,11 @@ type StructureProjection = Readonly<Pick<
 const structureProjections = new WeakMap<InspectionSessionState, StructureProjection>();
 const parquetProjections = new WeakMap<InspectionSessionMetadataState, Readonly<ParquetLevels>>();
 
-/** Give a complete Parquet plugin exactly its bounded structure, not the legacy table metadata. */
+/**
+ * Give a complete plugin exactly the bounded Parquet levels it projects, not
+ * the Session's subject key or Outline cache (Parquet page structure until the
+ * Inspection Document replaces it).
+ */
 export function projectParquetLevels(metadata: InspectionSessionMetadataState): Readonly<ParquetLevels> {
   const cached = parquetProjections.get(metadata);
   if (cached) return cached;
@@ -33,11 +37,12 @@ export function projectParquetLevels(metadata: InspectionSessionMetadataState): 
 /** Every complete plugin that declares Session state owns it, whatever its capabilities. */
 export function createPluginSessionSlot(
   overview: FileOverview,
-  plugins: readonly CompiledParquetPlugin[] = BUNDLED_PARQUET_PLUGINS,
+  plugins: readonly CompiledPlugin[] = BUNDLED_PLUGINS,
 ): PluginSessionSlot | null {
-  if (overview.targetKind !== "parquetFile" || !overview.worker) return null;
+  if (!overview.worker) return null;
   const plugin = plugins.find(
-    ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId,
+    ({ declaration }) => declaration.providerId === overview.worker?.workerGroupId
+      && declaration.targetKind === overview.targetKind,
   );
   const contribution = plugin?.frontend.sessionState;
   return contribution
@@ -48,7 +53,7 @@ export function createPluginSessionSlot(
 function retainedSessionState(session: InspectionSessionState) {
   const slot = session.pluginSessionState;
   if (!slot) return null;
-  const plugin = BUNDLED_PARQUET_PLUGINS.find(
+  const plugin = BUNDLED_PLUGINS.find(
     ({ declaration }) => declaration.providerId === slot.providerId,
   );
   if (!plugin) throw new Error("Retained Session state has no compiled producer");
@@ -64,7 +69,7 @@ export function readSessionQuickLook(
     : session.quickLook;
 }
 
-/** Project plugin-owned structure, or the retained development/mock adapter fields. */
+/** Project plugin-owned structure, or the shared fields of a Session without it. */
 export function readSessionStructure(session: InspectionSessionState): StructureProjection {
   const cached = structureProjections.get(session);
   if (cached) return cached;
@@ -115,7 +120,7 @@ export function transitionPluginStructure(
   if (!retained || !transition) return null;
   const outcome = transition(retained.slot.value, action, context);
   // A complete plugin owns its metadata namespace even when it declines one
-  // action; only sessions without this contribution use the legacy adapter.
+  // action; only Sessions without this contribution use the shared reducer.
   if (outcome === undefined) return { session };
   retained.contribution?.readStructuralPending?.(outcome.value);
   return {

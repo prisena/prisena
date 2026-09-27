@@ -1,48 +1,55 @@
 # Architecture
 
-This page describes the current architecture as of 2026-09-26. Prisena is a
+This page describes the current architecture as of 2026-09-27. Prisena is a
 macOS data engineering application under development. The
-[default build](../build-configs/default.json) selects the complete `parquet`
-plugin for inspection, read-only SQL and Parquet test-data generation. Other
-formats and additional Parquet implementations require explicit development
-configurations. [Product Map](PRODUCT_MAP.md) defines the supported workflow.
+[default build](../build-configs/default.json) selects the full `parquet`
+plugin for inspection, read-only SQL and Parquet test-data generation.
+[ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+replaced the earlier multi-format V1/V2 plugin split, receipts and per-plugin
+packages with one format-generic plugin path, a single Worker binary and
+build-identity admission; `docs/SIMPLIFICATION_PLAN.md` is the execution plan
+and status ledger (P0–P3 done, P4 in progress, P5–P8 pending). [Product
+Map](PRODUCT_MAP.md) defines the supported workflow.
 
-Earlier redirects, superseded static-kernel diagrams and accumulated per-ADR
-progress are preserved in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-20260926.md).
-That archive is historical evidence, not an alternative execution path.
+Earlier redirects, superseded static-kernel diagrams, the V1/V2 plugin split
+and the receipt/package admission system are preserved as historical evidence
+in the [pre-consolidation archive](research/architecture-pre-sdk-consolidation-20260926.md)
+and the archive branch `archive/v1-formats-20260926`. They are not an
+alternative execution path.
 
 ## Composition and ownership
 
 ```mermaid
 flowchart TB
-  Config["Build configuration + plugin source manifests"] --> Build["Application Build Plan + generated registration"]
-  Build --> UI["React Workbench + selected plugin frontends"]
-  Build --> Host["Tauri shell + engine-free native Host"]
-  Build --> Packages["Exact selected Worker packages"]
-  UI -->|"Window-owned commands and safe projections"| Host
-  Host -->|"Private control + bulk gRPC"| A["Parquet plugin A Worker"]
-  Host -->|"Private control + bulk gRPC"| B["Parquet plugin B Worker if selected"]
-  Host -->|"Development selection only"| Legacy["Aggregate development-format Worker"]
-  Packages -.-> A
-  Packages -.-> B
-  Packages -.-> Legacy
+  Manifests["plugins/formats/*/plugin.json"] --> Generator["scripts/format-plugins.ts"]
+  Config["build-configs/<name>.json"] --> Selection["Vite defines + Cargo features"]
+  Generator --> UI["React Workbench + selected plugin frontends"]
+  Selection --> UI
+  Generator --> WorkerBin["prisena-default-worker (one binary, every selected plugin)"]
+  Selection --> WorkerBin
+  UI -->|"Window-owned commands and safe projections"| Host["Tauri shell + engine-free native Host"]
+  Host -->|"--describe once, build-identity Hello per process"| WorkerBin
+  WorkerBin -->|"--plugin parquet"| A["parquet plugin Worker process"]
+  WorkerBin -.->|"development selection"| B["parquet-basic / -verifier / -auditor Worker process"]
   A --> Reads["Authorized source reads / read-only Query"]
   A --> Writes["Create-only generated output"]
 ```
 
-Each selected complete Parquet plugin is a statically compiled frontend/backend
-pair with its own package, native adapter source and lazily started,
-application-wide process. All owning Windows share the Host's Worker registry;
-a plugin's scheduling, retained native state and resource limits remain its own.
-There is no application-wide task scheduler or runtime plugin installation.
+Every selected plugin is compiled into the single `prisena-default-worker`
+binary behind its own `plugin-<id>` Cargo feature; the Host spawns one
+application-wide, lazily started process per plugin with `--plugin <id>`. All
+owning Windows share that plugin's process; a plugin's scheduling, retained
+native state and resource limits remain its own. There is no per-plugin
+package or artifact tree, no application-wide task scheduler, and no runtime
+plugin installation.
 
 | Component | Owns | Boundary |
 | --- | --- | --- |
 | Tauri shell (`src-tauri`) | Native Windows, pickers, secure credential sheets, Finder actions and application lifecycle | No format parser, Query engine, writer or format-specific command surface |
 | Native Workbench Host (`prisena-core`) | Window/Workspace registries, Connections, Settings, discovery and opaque Session/Job/output bindings | Engine-free; does not hold format arenas or decode private evidence into a universal structure model |
-| Format Plugin contract and host | Common messages, identities, package verification, process supervision, epochs, routing and failure fences | Exact selected package and producer binding; no in-process format fallback |
+| Format Plugin contract and host | Common messages, the build identity, process supervision, epochs, routing and failure fences | No per-plugin package or in-process format fallback |
 | Worker runtime | Bounded scheduling, authority checks, cancellation/drain, result transfer and Session release | Common lifecycle without format semantics |
-| Plugin native adapter | Format arena, source/revision checks, inspection, Query provider and selected writer behavior | Private implementation inside that plugin's Worker |
+| Plugin native adapter | Format arena, source/revision checks, inspection, Query provider and selected writer behavior | Private implementation inside that plugin's Worker process |
 | Workbench frontend | Tabs, layout, focus, Tools, request correlation and ownership of state slots | One owner Workspace reducer; Editor Windows project the same owner |
 | Plugin frontend | Private File/Session/Tab state, routes, decoders, views and immutable Run presentation | Uses Host-minted scoped contexts, not global Workspace state or raw native invocation |
 
@@ -54,104 +61,131 @@ See the [composition](FORMAT_PLUGIN_COMPOSITION.md),
 [startup](FORMAT_PLUGIN_STARTUP.md) and
 [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces for exact contracts.
 
-## Complete Parquet plugins and the authoring SDK
+## Parquet plugins and the authoring SDK
 
 | Plugin | Declared capabilities | Selection |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default product |
-| `parquet-basic` | Open | Non-shipping development implementation |
-| `parquet-verifier` | Open, Query, Generate | Non-shipping development implementation |
-| `parquet-auditor` | All five capabilities | Non-shipping development implementation |
+| `parquet-basic` | Open | Development only |
+| `parquet-verifier` | Open, Query, Generate | Development only |
+| `parquet-auditor` | All five capabilities | Development only |
 
-The three verification plugins have independent native adapters and private
-frontend models. They exercise different capability combinations; sharing
-plugin-neutral Worker glue does not make them aliases of the default plugin.
+Parquet is the only format. The path is format-generic: a new format is one
+`plugins/formats/<id>/plugin.json` declaration (schema
+`prisena-format-plugin-source-v3`, `id`/`formatId`/`targetKind`/`targetShape`/
+`capabilities`/`functions`/`recognition`/`open`/`native.adapter`), one Rust
+adapter, one `plugin-<id>` feature line and, optionally, a frontend module.
+Nothing else in the repository enumerates formats. CSV is the planned next
+format through this path (`docs/SIMPLIFICATION_PLAN.md`, phase P5); a
+disposable `csv-probe` plugin already proved the path with exactly one
+hand-written shared edit.
 
-`plugins/formats/<id>/plugin.json` is the identity, Function and capability
-authority. Generated registration supplies those facts to the selected frontend
-and native assembly. `defineCompleteFrontend<SessionState, FileState>` is the
-same-build authoring entry; `definePluginQuery<Result>` associates one private
-result type with its decoder, validator and renderers. Optional capabilities
-require no fake data, unused loaders or placeholder state. Missing capabilities
-remain visible and explained; per-route inapplicability performs no native call.
-
-Workbench owns the private state slots, scope validity and release. The internal
+`defineCompleteFrontend<SessionState, FileState>` is the same-build authoring
+entry; Query needs no frontend definition beyond SQL defaults, because Runs are
+shared (see Query below). Optional capabilities require no fake data,
+unused loaders or placeholder state. Missing capabilities remain visible and
+explained; per-route inapplicability performs no native call. Workbench owns
+the private state slots, scope validity and release. The internal
 `completePluginAdapter.ts` mounts definitions and erases heterogeneous types at
-one seam; it is not a second store or a runtime fallback. Plugin calls cannot
-choose an arbitrary Window, Session, producer or Worker epoch. Bounded runtime
-validation remains mandatory even when TypeScript accepts a contribution.
+one seam; it is not a second store or a runtime fallback.
 
-Three identities remain separate:
-
-- `frontend.parquet.v2` fingerprints the reachable public declaration closure
-  and explicit semantic revisions, without evaluating plugin JavaScript.
-- Each plugin's `wire-contract.json` defines its private request/result schemas
-  and semantic revisions, producing its own `.schema2` wire profiles.
-- Source, package and application receipts bind exact selections and artifact
-  bytes. Implementation edits can invalidate receipts without changing a public
-  interface or private wire schema.
-
-The [SDK guide](FORMAT_PLUGIN_SDK.md) owns authoring, regeneration and check
-instructions. There is no independently distributed plugin version-range promise,
-negotiation of mixed builds, hot replacement or arbitrary-format extension proof.
+The build identity (the plugin contract crate's deterministic `BUILD_ID`) is
+the only cross-process identity: it is exchanged with the protocol version,
+plugin id and operation catalog in `--describe` and every startup Hello. There
+is no declaration fingerprint, per-plugin wire-profile digest or build
+receipt; private payloads carry the `schemaVersion` strings their own producer
+writes and its decoder checks. See the [SDK guide](FORMAT_PLUGIN_SDK.md) for
+authoring, generation and check instructions.
 
 ## Build and crate boundaries
 
-`prisena-core` and the Tauri package have no Cargo features. The Application Build
-Plan selects complete Parquet packages, development formats, public Query and
-writers through strict repository-local build configuration. Native and ordinary
-browser builds use the same default selection. The build owns closed source
-manifests, worktree-local caches, generated imports/factories, package validation,
-atomic staging and phase-complete receipts. Use `bun run prisena:dev` or
-`bun run prisena:build`; see [Application Build Plan](APPLICATION_BUILD_PLAN.md).
+The Cargo workspace root is the repository root:
+`prisena-model` (shared pure contracts), `prisena-parquet` (Parquet
+evidence/readers), `prisena-query` (DataFusion execution), `prisena-generator`
+(TPC-H rows and the Parquet writer), `prisena-capture`/`prisena-csv` (inputs
+reserved for the planned CSV plugin), `prisena-format-plugin-contract`/`-host`/
+`-worker-runtime` (the plugin contract, native admission and Worker runtime),
+`prisena-credential-vault` (the SQLCipher vault), and `prisena-default-worker`
+(compiles every selected plugin into one binary). `src-tauri` is the Tauri
+package. `spikes/` stays outside the workspace.
 
-The engine-free Host dependency gate rejects format, engine, Worker-runtime and
-helper dependencies on both macOS targets. Worker packages compose the shell-free
-leaf crates: `prisena-model` for shared pure contracts, `prisena-capture` for
-bounded capture mechanics, eight format crates for native readers/evidence,
-`prisena-query` for DataFusion execution and `prisena-generator` for TPC-H rows
-and writers. Format leaves do not call one another except the accepted Paimon
-reuse of the Parquet footer loader. Internal DataFusion or table-child readers
-may remain selected even when their standalone public capability is absent.
+A build configuration is `build-configs/<name>.json`
+(`prisena-build-selection-v2`): the selected plugins plus whether Query and
+Generate are compiled. The default is `build-configs/default.json` (the full
+`parquet` plugin, Query and Generate on). Selection enters only through Vite
+defines and Worker Cargo features — `scripts/build-worker.ts` builds
+`cargo build -p prisena-default-worker --no-default-features --features
+<list>` — so the generated frontend outputs never churn with the selected
+build. `bun run dev` and `bun run app:build` run through the Tauri CLI; see
+[Building Prisena](BUILD.md) for the exact commands, the Worker binary's
+location beside the Host executable, and the build identity that replaces
+receipts.
 
-The root [Cargo manifest](../Cargo.toml) selects published DataFusion `54.1.0`;
-the root [lockfile](../Cargo.lock) fixes the resolved graph. Immutable Paimon,
-Iceberg and Delta revisions, the audited Hudi and Arrow Avro sources, and the
-credential-vault native pin are deliberate dependency policies. Preserve their
-associated ADR and validation gates rather than replacing them with a local
-checkout or floating revision. Frontend libraries supply presentation mechanics;
-Code-OSS remains a behavioral reference, not an imported Workbench owner.
+`bun run format-host:check` rejects format, engine, Worker-runtime and helper
+dependencies from the Host's own dependency graph on both macOS targets.
+`bun run default-worker:check` verifies the Worker's feature surface and each
+per-selection build. The root [Cargo manifest](../Cargo.toml) selects
+published DataFusion `54.1.0` (Parquet/Arrow `58.4.0`); the root
+[lockfile](../Cargo.lock) fixes the resolved graph. The credential-vault
+native pin ([ADR-0152](decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md))
+is a deliberate dependency policy with its own validation gate. Frontend
+libraries supply presentation mechanics; Code-OSS remains a behavioral
+reference, not an imported Workbench owner.
 
 ## Native transport, admission and recovery
 
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
-admission, state, cancellation, revocation, receipt, release, policy and shutdown.
-The bulk connection handles bounded input, results and retained projections.
-There is no TCP listener, socket-path discovery or runtime reconnect. Startup
-binds both lanes to the exact package, catalog, contract and new Worker epoch;
-losing either required connection fences that epoch and retires both.
+admission, state, cancellation, revocation, release, policy and shutdown. The
+bulk connection handles bounded input, results and retained projections. There
+is no TCP listener, socket-path discovery or runtime reconnect.
 
-The Host verifies inventory, manifests, platform, declared files, executable
-bytes and contract identities before launch. The live capability directory
-projects availability and source applicability separately. Recognition and UI
-capability queries do not start Workers. The first operation can start a selected
-Worker lazily; explicit Retry revalidates the same package and starts a fresh
-epoch after the old process group is reaped. It never replays Jobs or Sessions.
+At application start the Host runs `prisena-default-worker --describe` once
+and admits the result only against its own compiled `BUILD_ID` and protocol
+version; each spawned process repeats that check, plus the plugin id, a fresh
+nonce and epoch, and exactly the described operation catalog, in its startup
+Hello. A mismatch fences the affected Worker(s) with an actionable error
+instead of running mixed code; the Host logs one line naming the binary, the
+build and the admitted plugins. See [Building Prisena](BUILD.md) and [Format
+Worker startup](FORMAT_PLUGIN_STARTUP.md) for the exact sequence, Worker
+Availability states and Retry semantics.
+
+The live capability directory projects availability and source applicability
+separately. Recognition and UI capability queries do not start Workers. The
+first operation can start a selected Worker lazily; explicit Retry re-describes
+nothing (the replacement must produce the same Hello) and starts a fresh epoch
+after the old process group is reaped. It never replays Jobs or Sessions.
 
 Open, live Preview/Introspect, Query and Generate execute as Worker Jobs.
-Retained projections are synchronous, bounded reads of already-captured evidence
-with no source I/O. Accepted work freezes producer and policy snapshots; later
-settings changes affect their declared timing boundary and do not rewrite
-accepted work. Each plugin acknowledges admission revisions independently.
+Retained projections are synchronous, bounded reads of already-captured
+evidence with no source I/O. Accepted work freezes producer and policy
+snapshots; later settings changes affect their declared timing boundary and do
+not rewrite accepted work.
 
 A Session has at most one unfinished Query; an owning Window has at most one
 unfinished Generation Request. Eligible work can overlap across Sessions,
 Windows and plugins within each plugin's capacities. Cancellation installs a
-fence then retains execution capacity until drain completes. A blocking dependency
-can delay cooperative drain; exceeding the accepted drain policy can fail that
-Worker epoch. Resource Settings and fixed wire/parser bounds are distinct; see
-[Application Settings](APPLICATION_SETTINGS.md) and the native interface.
+fence then retains execution capacity until drain completes. Resource
+Settings and fixed wire/parser bounds are distinct; see [Application
+Settings](APPLICATION_SETTINGS.md) and the native interface.
+
+## Query
+
+Query executes as a Worker Job: read-only DataFusion SQL against the fixed
+table `data`, bound to the Session's exact source revision, with bounded
+results and one immutable producer-owned Run Tab per successful execution.
+Since phase P4 of `docs/SIMPLIFICATION_PLAN.md` (2026-09-27) Query is a runtime
+service: a plugin supplies a DataFusion `TableProvider` for its Session
+(`table_provider` on the adapter trait) and the Worker's shared executor owns
+the `SessionContext`, the read-only guard (one statement, no DDL/DML), the
+frozen settings, row and byte bounds, cancellation and result encoding. The
+result is one framed payload, a JSON header followed by an Arrow IPC stream,
+fetched through a raw-bytes Tauri command and decoded once by
+`src/api/tabularPayload.ts`; Data Preview rows use the same framing. The
+frontend renders every Run with one shared presentation (Summary, Plans,
+Results in the virtualized `ArrowGrid`, Arrow account). Plugins never see SQL
+and define no private Run type. Exact bounds and header fields are documented
+in `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`.
 
 ## Workspace, Session and Run lifetime
 
@@ -187,8 +221,7 @@ Latest Run and a Run Tab can reference the same result. Removing the final
 Workbench reference retires that ownership, and native Session release is
 logically once. The Host separately retains delivered-result snapshots until
 owner teardown, including after the last Session reference. Zero Workbench
-counters are not zero native result bytes. S06 adds no eviction or generic
-disposer; [retention measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision)
+counters are not zero native result bytes; [retention measurements](research/parquet-plugin-sdk-acceptance-20260926.md#retention-resource-observations-and-s06-decision)
 record the existing long-lived-owner cost without claiming constant memory.
 
 ## Evidence and source/output authority
@@ -201,13 +234,10 @@ prefix, not an arbitrary byte-range reader.
 
 Local Revision witnesses use canonical path, length and modification time, not
 a content hash or a byte snapshot. A same-size/same-mtime replacement can evade
-these checks. Table adapters retain their own Snapshot, Log Version or completed
-Instant vocabulary rather than a universal revision DTO. Evidence already
-retained remains attributable to its old Revision; live reads can fail on drift.
-Query fully drains execution while retaining bounded rows, batches and plan
-evidence. Counts, captured collections and unavailable/truncated evidence stay
-distinct. Plan projections and same-Run Phase Pair do not invent semantic
-comparisons, scan bindings or physical storage associations from raw plan text.
+these checks. Evidence already retained remains attributable to its old
+Revision; live reads can fail on drift. Query fully drains execution while
+retaining bounded rows, batches and plan evidence. Counts, captured collections
+and unavailable/truncated evidence stay distinct.
 
 Source paths enter through native pickers or authorized discovery. The frontend
 submits scoped references and structural intent, not replacement paths, object
@@ -235,42 +265,30 @@ credentials continue. The immutable native adapter pin and storage/recovery gate
 are specified in [Credential Vault](CREDENTIAL_VAULT.md).
 
 Settings persist non-secret Connections/Mounts, appearance, engine/Open/Worker
-policies and the whole-plugin default. Local settings schema V5 and portable
-schema V4 retain those values; they do not persist runtime Tabs, Sessions, Runs,
-Root references or Workspace layout. Secret material belongs only to the vault.
+policies and the whole-plugin default. They do not persist runtime Tabs,
+Sessions, Runs, Root references or Workspace layout. Secret material belongs
+only to the vault.
 
-The trust model remains one trusted local user. Package verification, scoped
-commands, read-only SQL and process separation do not sandbox native dependency
-code or revoke copied credentials. Local containment/revision checks remain
-path-based and do not eliminate filesystem TOCTOU races. Tauri CSP is currently
-disabled; signing, notarization and distribution trust are separate unfinished
-work. [Security Policy](../SECURITY.md) records threat-model and release gates.
-Bounded wire payloads and ownership accounts are not an aggregate RSS, disk-use,
-universal local scan-byte or whole-application memory ceiling.
+The trust model remains one trusted local user. The build identity, scoped
+commands, read-only SQL and process separation do not sandbox native
+dependency code or revoke copied credentials. Local containment/revision
+checks remain path-based and do not eliminate filesystem TOCTOU races. Tauri
+CSP is currently disabled; signing, notarization and distribution trust are
+separate unfinished work. [Security Policy](../SECURITY.md) records
+threat-model and release gates. Bounded wire payloads and ownership accounts
+are not an aggregate RSS, disk-use, universal local scan-byte or
+whole-application memory ceiling.
 
-## Development-format boundary and acceptance
+## What is not current
 
-ORC, Avro, CSV, Paimon, Iceberg, Delta and Hudi remain disabled by default. Their
-V1 source manifests generate selection and registration; selected formats own
-File rendering and navigation. Delta/Hudi also own retained reads and member
-plans; Paimon/Iceberg still use typed adapters over Host-owned hydration.
-Development formats retain an aggregate Worker, shared typed state/action and
-Generator-draft work, and named legacy adapters. Table-owned Parquet children
-and producer-less Browser Mock/test Sessions retain their own explicit legacy
-paths. They are not an alternative fallback for complete Parquet plugins.
-
-The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
-records S00–S05/S07, four exact application receipts, real-package conformance,
-20 selected frontend profiles, both-target Host graph checks, local WKWebView
-functional checks and focused latency/retention observations. The earlier
-[P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md)
-remains evidence for its own receipts. Neither report is a blanket pass for
-all current or future compositions.
-
-Signing/notarization, remote release, x86_64 native UI, the complete repeated
-theme/alignment matrix, unknown-format extension proof and release latency or
-footprint budgets remain unaccepted by the SDK work. Browser Mock proves
-presentation; the prepared-package conformance recorded there proved only its
-tested native process/RPC scenarios, and that lane was removed on 2026-09-26. Historical development-format acceptance does not expand the current
-supported product. [Domain glossary](../CONTEXT.md) and
-[decision records](../DESIGN_DECISION.md) define the vocabulary and policy history.
+Directory-backed datasets, an unknown-format extension proof beyond the
+`csv-probe` exercise, generated TypeScript types, Tauri Channel transport, and
+signing/notarization/remote-release acceptance are not implemented. See
+`docs/SIMPLIFICATION_PLAN.md` for phases P4 (shared Query) through P8
+(governance). The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
+and [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md)
+remain evidence for their own recorded builds, from before ADR-0155; behavior
+they covered is rechecked natively after each phase that changes bridge or
+backend behavior — acceptance now binds to a Git commit, not a receipt.
+[Domain glossary](../CONTEXT.md) and [decision records](decisions/) define the
+vocabulary and policy history.

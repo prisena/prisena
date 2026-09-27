@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { inspectorApi } from "../src/api";
 import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
-import { mockOverview, mockPaimonOverview } from "../src/mockData";
-import { completeNativeCapabilities, createFakeHost, parquetOpenResult, tableOpenResult } from "./nativeHostFake";
+import { mockOverview } from "../src/mockData";
+import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
 describe("Workspace discovery native facade", () => {
-  test.each(["paimon", "parquet"] as const)("opens a newly mounted %s entry without a separate Root synchronization", async (format) => {
+  test("opens a newly mounted Parquet entry without a separate Root synchronization", async () => {
+    const format = "parquet";
     const root = {
       kind: "objectStore",
       rootId: `root.mounted.${format}`,
@@ -21,15 +22,13 @@ describe("Workspace discovery native facade", () => {
     } as const;
     const entry = {
       entryId: `entry.mounted.${format}`,
-      structuralKind: format === "paimon" ? "directory" : "file",
-      name: format === "paimon" ? "orders" : "orders.parquet",
-      relativeDisplayPath: format === "paimon" ? "orders" : "orders.parquet",
+      structuralKind: "file",
+      name: "orders.parquet",
+      relativeDisplayPath: "orders.parquet",
     };
     const host = createFakeHost({
       job: () => ({
-        privatePayload: format === "paimon"
-          ? tableOpenResult("paimon", { ...mockPaimonOverview })
-          : parquetOpenResult(),
+        privatePayload: parquetOpenResult(),
         progress: [],
       }),
       command: (command) => {
@@ -65,7 +64,7 @@ describe("Workspace discovery native facade", () => {
         root.rootId, entry.entryId, "focusOrOpen", `open.mounted.${format}`,
       );
       if (activation.kind !== "opened") throw new Error("expected a new Session");
-      expect(activation.overview.targetKind).toBe(format === "paimon" ? "paimonTable" : "parquetFile");
+      expect(activation.overview.targetKind).toBe("parquetFile");
       expect(activation.overview.sourceAccess).toMatchObject({
         kind: "remote", connectionId: root.remote.connectionId,
         connectionRevision: root.remote.connectionRevision,
@@ -76,7 +75,7 @@ describe("Workspace discovery native facade", () => {
           operationKey: `${format}.open.v1`, openRequestId: `open.mounted.${format}`,
           workerGroupId: "prisena.plugin.parquet.v1",
           selection: {
-            kind: format === "paimon" ? "tableRoot" : "standaloneFile",
+            kind: "standaloneFile",
             rootId: root.rootId, entryId: entry.entryId,
           },
         },
@@ -100,7 +99,7 @@ describe("Workspace discovery native facade", () => {
 });
 
 describe("Workspace discovery browser adapter", () => {
-  test("accepts an explicit empty relative path only for a mounted-root Paimon target", async () => {
+  test("keeps an explicit empty relative path for a mounted root's own entry", async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", {
       configurable: true,
@@ -110,9 +109,9 @@ describe("Workspace discovery browser adapter", () => {
             rootId: "root.table",
             generation: 1,
             items: [{
-              entryId: "entry.table-root",
+              entryId: "entry.mounted-root",
               structuralKind: "directory",
-              recognition: { status: "candidate", targetKind: "paimon" },
+              recognition: { status: "notTarget" },
               name: "orders",
               relativeDisplayPath: "",
             }],
@@ -126,7 +125,7 @@ describe("Workspace discovery browser adapter", () => {
       const page = await inspectorApi.listWorkspaceEntries("root.table");
       expect(page.items[0]).toMatchObject({
         structuralKind: "directory",
-        recognition: { status: "candidate", targetKind: "paimon" },
+        recognition: { status: "notTarget" },
         relativeDisplayPath: "",
       });
     } finally {

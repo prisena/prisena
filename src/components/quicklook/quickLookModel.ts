@@ -12,7 +12,6 @@
  * passed in as strings, so the palette stays a theme decision and this module
  * stays a function of it.
  */
-import { quickLookKey } from "../../api/quickLookDecode";
 import type { Formatters } from "../../format";
 import type { MessageKey } from "../../i18n";
 import type {
@@ -51,7 +50,7 @@ export type QuickLookTranslate = (
  *
  * `deleteRecords` is deliberately not a metric. It is a reading a cell states
  * beside its load, not a load a whole picture can be normalised against: a
- * table whose only deletions sit in one bucket would draw every other cell as
+ * subject whose only deletions sit in one cell would draw every other cell as
  * the ramp's low end and say nothing at all.
  */
 export type QuickLookMetric = "bytes" | "records" | "leaves";
@@ -101,10 +100,9 @@ export const QUICK_LOOK_COLUMN_EXPANDED_CAP = 320;
  * The two tracks that are not cells: the row-head column and the row-margin
  * column, as the `minmax` bounds `quickLookColumnTracks` writes.
  *
- * Named rather than inlined because a second picture has to measure against
- * them: Paimon's matrix decides whether a column track is wide enough to carry
- * a second line of text, and it can only do that from the same two numbers the
- * template spends before the cells get any width at all (ADR-0128, Phase 12).
+ * Named rather than inlined because the density a column track can afford is
+ * measured against the same two numbers the template spends before the cells
+ * get any width at all (ADR-0087, Phase 13).
  */
 export const QUICK_LOOK_ROW_HEAD_TRACK = { min: 96, max: 168 } as const;
 export const QUICK_LOOK_MARGIN_TRACK = { min: 80, max: 150 } as const;
@@ -116,7 +114,7 @@ export const QUICK_LOOK_MARGIN_TRACK = { min: 80, max: 150 } as const;
  *
  * A virtualized picture cannot spend it that way — only the drawn rows have a
  * content width, so the track would resize as the reader scrolls — and passes
- * its own fixed width instead (ADR-0128, Phase 13). Since there is one grid and
+ * its own fixed width instead (ADR-0087, Phase 13). Since there is one grid and
  * it is virtualized, no picture spends it this way any more; the default stays
  * as the bound a caller without a window of its own would take, and the two
  * numbers are still what the column-total list's label track is cut to.
@@ -190,11 +188,10 @@ export const EMPTY_LOAD: QuickLookLoad = { bytes: 0, records: 0, deleteRecords: 
  * declares no count makes the total unknowable rather than smaller, for
  * records and for delete records alike.
  *
- * An ORC Stream declares no record count, so a Column of Streams has none
- * either; and a bucket where one file withheld its delete count has an
- * unknown number of deletes, not a smaller one — publishing the three files
- * that did count as the bucket's deletions would read as the whole. The sum
- * of nothing is a known zero, which is what a head with no cells weighs.
+ * A head where one leaf withheld its count has an unknown count, not a smaller
+ * one — publishing the leaves that did count as the head's total would read as
+ * the whole. The sum of nothing is a known zero, which is what a head with no
+ * cells weighs.
  */
 export function sumLoads(loads: Iterable<QuickLookLoad>): QuickLookLoad {
   let bytes = 0;
@@ -315,11 +312,11 @@ export function quickLookMountRequest(
  * (ADR-0087, Phase 13).
  *
  * A filter names a different SUBJECT and never a state of one, so this is the
- * one place the two are joined: the host asks for it, the Outline ring resolves
- * it, and the key it mints is what the Session's map and the Tab's remembered
- * expansion are held under. The text is trimmed here because the trim decides
- * identity — `east` and `east ` are one subject — and an empty filter is the
- * whole target rather than a subject that narrows nothing.
+ * one place the two are joined: the Outline ring resolves it, and the key it
+ * mints is what the Session's map and the Tab's remembered expansion are held
+ * under. The text is trimmed here because the trim decides identity — `east`
+ * and `east ` are one subject — and an empty filter is the whole target rather
+ * than a subject that narrows nothing.
  */
 export function quickLookFilteredSubject(
   subject: QuickLookSubject,
@@ -328,69 +325,6 @@ export function quickLookFilteredSubject(
   if (subject.kind !== "target") return subject;
   const trimmed = text?.trim() ?? "";
   return trimmed === "" ? { kind: "target" } : { kind: "target", rowFilter: trimmed };
-}
-
-/** Which of a target's subjects a host draws, and the keys it holds them under. */
-export interface QuickLookDrawnSubject {
-  subject: QuickLookSubject;
-  foldedKey: string;
-  allKey: string;
-  /**
-   * Whether the subject drawn is not the one the Tab is looking for — the one
-   * frame or two while a narrowed projection is in flight.
-   */
-  stale: boolean;
-}
-
-/**
- * Which subject the card is handed, so a keystroke never blanks the picture
- * (ADR-0087, Phase 13, V4).
- *
- * The subject the Tab is looking for the moment its folded account has settled
- * — landed or failed — and until then the last one that had, falling back to
- * the Route's own unfiltered subject, which is the one account a page is never
- * without. A host that simply drew the narrowed subject would draw a `pending`
- * card between every two keystrokes, and a reader cannot aim at a picture that
- * disappears while they type.
- *
- * Pure, and separate from the host, because this is the whole of the rule: the
- * debounce and the ref that remembers the last drawn subject are plumbing, and
- * what a reader ends up looking at is this function.
- */
-export function drawnQuickLookSubject({
-  route,
-  filter,
-  accounts,
-  previous = null,
-  fileReference,
-}: {
-  /** The Route's own subject: what the page is a page of. */
-  route: QuickLookSubject;
-  /** What the Tab is looking for, already debounced by the host. */
-  filter: string | undefined;
-  accounts: Readonly<Record<string, QuickLookState>>;
-  /** The subject drawn on the previous render, or none on the first. */
-  previous?: QuickLookSubject | null;
-  fileReference?: string;
-}): QuickLookDrawnSubject {
-  const held = (subject: QuickLookSubject): boolean => {
-    const state = accounts[quickLookKey({ subject, detail: "folded" }, fileReference)];
-    return state !== undefined && (state.data !== null || state.error !== null);
-  };
-  const wanted = quickLookFilteredSubject(route, filter);
-  const narrowed = wanted.kind === "target" && wanted.rowFilter !== undefined;
-  const subject = !narrowed || held(wanted)
-    ? wanted
-    : previous !== null && previous.kind === "target" && held(previous)
-      ? previous
-      : route;
-  return {
-    subject,
-    foldedKey: quickLookKey({ subject, detail: "folded" }, fileReference),
-    allKey: quickLookKey({ subject, detail: "all" }, fileReference),
-    stale: quickLookKey({ subject, detail: "folded" }, fileReference)
-      !== quickLookKey({ subject: wanted, detail: "folded" }, fileReference),
-  };
 }
 
 /** Cells by `row|column` index, so the grid is drawn by lookup rather than scan. */
@@ -457,8 +391,8 @@ export function quickLookMaxima(
  * What this load declares on the metric, or `null` where it declares nothing.
  *
  * The difference `loadValue` deliberately flattens to zero so a cell can be
- * drawn: an ORC Stream that has no record count and one that counted none are
- * the same number to a fill and two different facts to a share.
+ * drawn: a leaf that has no record count and one that counted none are the
+ * same number to a fill and two different facts to a share.
  */
 export function declaredValue(load: QuickLookLoad, metric: QuickLookMetric): number | null {
   return metric === "records" ? load.records : loadValue(load, metric);
@@ -571,7 +505,7 @@ export function headCrossings(head: QuickLookHead, acrossMembers: number): numbe
  */
 export function evenShare(account: QuickLookAccount, metric: QuickLookMetric): number | null {
   // A narrowed subject is read against the WHOLE one (the owner's decision of
-  // 2026-09-12): the account publishes the table's load and the crossings it
+  // 2026-09-12): the account publishes the target's load and the crossings it
   // is spread over, so a coordinate keeps its colour as the list beside it
   // shortens. Only a filtered account carries it, so every other picture is
   // read exactly as it always was.
@@ -607,7 +541,7 @@ export function expectedLoad(even: number | null, crossings: number): number | n
  * How many times its expected load a node actually carries — the number the tip
  * and the pinned strip state — or `null` when there is nothing to read against.
  *
- * A declared zero is `0×` and not nothing: an empty bucket in a layer with an
+ * A declared zero is `0×` and not nothing: an empty cell in a layer with an
  * even share is a reading, and the strongest one on the page.
  */
 export function shareRatio(value: number, expected: number | null): number | null {
@@ -629,9 +563,9 @@ export function shareRatio(value: number, expected: number | null): number | nul
  * number only for a cell that stands for one crossing.
  *
  * Zero load is not the ramp's low end. A cell with no bytes and a cell with a
- * quarter of its share are different readings, and painting both green is how
- * an empty bucket came to look like a healthy one — so a null here is drawn
- * as `--quick-look-empty` instead.
+ * quarter of its share are different readings, and painting both green would
+ * make an empty cell look like a healthy one — so a null here is drawn as
+ * `--quick-look-empty` instead.
  */
 export function sharePosition(
   value: number,
@@ -985,15 +919,6 @@ const AXIS_KEY: Record<QuickLookAxisKind, MessageKey> = {
   column: "quickLook.axis.column",
   page: "quickLook.axis.page",
   pagePosition: "quickLook.axis.pagePosition",
-  stripe: "quickLook.axis.stripe",
-  streamKind: "quickLook.axis.streamKind",
-  blockRange: "quickLook.axis.blockRange",
-  sizeBand: "quickLook.axis.sizeBand",
-  partition: "quickLook.axis.partition",
-  bucket: "quickLook.axis.bucket",
-  level: "quickLook.axis.level",
-  fileClass: "quickLook.axis.fileClass",
-  fileRole: "quickLook.axis.fileRole",
 };
 
 const AXIS_PLURAL_KEY: Record<QuickLookAxisKind, MessageKey> = {
@@ -1001,31 +926,14 @@ const AXIS_PLURAL_KEY: Record<QuickLookAxisKind, MessageKey> = {
   column: "quickLook.axisPlural.column",
   page: "quickLook.axisPlural.page",
   pagePosition: "quickLook.axisPlural.pagePosition",
-  stripe: "quickLook.axisPlural.stripe",
-  streamKind: "quickLook.axisPlural.streamKind",
-  blockRange: "quickLook.axisPlural.blockRange",
-  sizeBand: "quickLook.axisPlural.sizeBand",
-  partition: "quickLook.axisPlural.partition",
-  bucket: "quickLook.axisPlural.bucket",
-  level: "quickLook.axisPlural.level",
-  fileClass: "quickLook.axisPlural.fileClass",
-  fileRole: "quickLook.axisPlural.fileRole",
 };
 
 const LEAF_KEY: Record<QuickLookLeafKind, MessageKey> = {
-  dataFile: "quickLook.leaf.dataFile",
   page: "quickLook.leaf.page",
-  stream: "quickLook.leaf.stream",
-  block: "quickLook.leaf.block",
-  file: "quickLook.leaf.file",
 };
 
 const LEAF_PLURAL_KEY: Record<QuickLookLeafKind, MessageKey> = {
-  dataFile: "quickLook.leafPlural.dataFile",
   page: "quickLook.leafPlural.page",
-  stream: "quickLook.leafPlural.stream",
-  block: "quickLook.leafPlural.block",
-  file: "quickLook.leafPlural.file",
 };
 
 /**
@@ -1036,57 +944,28 @@ const LEAF_PLURAL_KEY: Record<QuickLookLeafKind, MessageKey> = {
  * module's.
  */
 const LEAF_TITLE_KEY: Record<QuickLookLeafKind, MessageKey> = {
-  dataFile: "quickLook.leafTitle.dataFile",
   page: "quickLook.leafTitle.page",
-  stream: "quickLook.leafTitle.stream",
-  block: "quickLook.leafTitle.block",
-  file: "quickLook.leafTitle.file",
 };
 
 const RECORD_KEY: Record<QuickLookRecordWord, MessageKey> = {
-  physicalRecords: "quickLook.record.physicalRecords",
   rows: "quickLook.record.rows",
   values: "quickLook.record.values",
-  objects: "quickLook.record.objects",
 };
 
 const RECORD_TITLE_KEY: Record<QuickLookRecordWord, MessageKey> = {
-  physicalRecords: "quickLook.recordTitle.physicalRecords",
   rows: "quickLook.recordTitle.rows",
   values: "quickLook.recordTitle.values",
-  objects: "quickLook.recordTitle.objects",
 };
 
 const FLAG_KEY: Record<QuickLookFlag, MessageKey> = {
-  deletionVector: "quickLook.flag.deletionVector",
-  deleteFile: "quickLook.flag.deleteFile",
-  pendingClean: "quickLook.flag.pendingClean",
   dictionary: "quickLook.flag.dictionary",
 };
 
 const RIBBON_HEAD_KEY: Record<QuickLookRibbonHead["kind"], MessageKey> = {
-  snapshot: "quickLook.ribbonHead.snapshot",
-  schema: "quickLook.ribbonHead.schema",
-  manifestList: "quickLook.ribbonHead.manifestList",
-  indexManifest: "quickLook.ribbonHead.indexManifest",
   footer: "quickLook.ribbonHead.footer",
   columnIndex: "quickLook.ribbonHead.columnIndex",
   offsetIndex: "quickLook.ribbonHead.offsetIndex",
   bloomFilters: "quickLook.ribbonHead.bloomFilters",
-  postscript: "quickLook.ribbonHead.postscript",
-  fileFooter: "quickLook.ribbonHead.fileFooter",
-  stripeStatistics: "quickLook.ribbonHead.stripeStatistics",
-  stripeFooters: "quickLook.ribbonHead.stripeFooters",
-  header: "quickLook.ribbonHead.header",
-  writerSchema: "quickLook.ribbonHead.writerSchema",
-  tableMetadata: "quickLook.ribbonHead.tableMetadata",
-  manifestGroup: "quickLook.ribbonHead.manifestGroup",
-  pointer: "quickLook.ribbonHead.pointer",
-  checkpointGroup: "quickLook.ribbonHead.checkpointGroup",
-  commitGroup: "quickLook.ribbonHead.commitGroup",
-  properties: "quickLook.ribbonHead.properties",
-  timeline: "quickLook.ribbonHead.timeline",
-  metadataTable: "quickLook.ribbonHead.metadataTable",
 };
 
 export function axisKey(kind: QuickLookAxisKind): MessageKey {
@@ -1189,11 +1068,8 @@ export function formatMetricCompact(
 }
 
 /**
- * Which node of the retained structure this picture was drawn for.
- *
- * Only the words the subject itself carries: a Paimon partition is addressed
- * by an opaque reference, so the picture says "partition" and lets the head
- * labels — which are the partition's own values — say which one.
+ * Which node of the retained structure this picture was drawn for, in the
+ * words the subject itself carries.
  */
 export function subjectLabel(
   subject: QuickLookSubject,
@@ -1225,17 +1101,6 @@ export function subjectLabel(
         rowGroup: formats.number(subject.rowGroup),
         column: formats.number(subject.column),
       });
-    case "orcStripe":
-      return t("quickLook.subject.orcStripe", { stripe: formats.number(subject.stripe) });
-    case "orcColumn":
-      return t("quickLook.subject.orcColumn", {
-        stripe: formats.number(subject.stripe),
-        column: formats.number(subject.column),
-      });
-    case "paimonPartition":
-      return t("quickLook.subject.paimonPartition");
-    case "paimonBucket":
-      return t("quickLook.subject.paimonBucket");
   }
 }
 
@@ -1249,8 +1114,8 @@ export interface QuickLookReadingLine {
  * formatters render.
  *
  * A null reading is omitted rather than printed as zero, which is the whole
- * reason the contract admits null: an ORC Stream that has no record count and
- * one that counted none are different facts.
+ * reason the contract admits null: a leaf that has no record count and one
+ * that counted none are different facts.
  */
 export function loadLines(
   load: QuickLookLoad,
@@ -1313,9 +1178,9 @@ export function shareLine(
  * Whether this account's cells declare the chosen metric at all.
  *
  * A layer that declares no reading keeps the null, and colouring a picture by
- * one of those draws every cell as empty. That is the honest result — an ORC
- * Stream states bytes and never a record count — but a matrix of nothing looks
- * like a matrix that failed to load, so the card says whose reading is missing.
+ * one of those draws every cell as empty. That is the honest result — such a
+ * layer states bytes and no record count — but a matrix of nothing looks like
+ * a matrix that failed to load, so the card says whose reading is missing.
  */
 export function declaresMetric(
   account: QuickLookAccount,
@@ -1382,7 +1247,7 @@ export function quickLookInfoParagraphs(
         }),
     // A narrowed subject is coloured on the whole one, which is the one thing
     // a reader cannot see from the picture: the cells in front of them are a
-    // part and the scale is the table's (the owner's decision of 2026-09-12).
+    // part and the scale is the target's (the owner's decision of 2026-09-12).
     // Right after what 1× is, because it is what 1× is a share OF.
     ...(account.scale === undefined
       ? []

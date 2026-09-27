@@ -5,6 +5,7 @@ import { defineCompleteFrontend } from "./completePlugin";
 import { reduceAuditorPreview, type AuditorPreviewAction } from "./parquetAuditorPreviewState";
 import type { FileTabRoute, InspectionPreviewState } from "../../types";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
+import { hasFullParquetEvidence } from "../../shared/openEvidence";
 import type { FileOverview, FileRoute, InspectionRoute, ParquetInspectorData } from "../../types";
 import {
   FormatFrontendError,
@@ -91,7 +92,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
   }),
   file: {
     view: {
-      kind: "parquet", render: input => <AuditorFilePage {...input} />
+      kind: "session", render: input => <AuditorFilePage {...input} />
     },
     projectRoute(route, capabilities) {
       auditorFileRoute(route);
@@ -143,8 +144,7 @@ export const parquetAuditorFrontendModule = /* @__PURE__ */ defineCompleteFronte
   },
   metadata: {
     projectData(input): ParquetInspectorData {
-      if (input.overview.targetKind !== "parquetFile"
-        || input.overview.openEvidence === "minimum") {
+      if (!hasFullParquetEvidence(input.overview)) {
         throw new FormatFrontendError("projectionTargetMismatch", "Auditor requires its validated metadata");
       }
       return {

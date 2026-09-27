@@ -1,10 +1,10 @@
 import { useLayoutEffect } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
-import { useI18n, type MessageKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import type {
   ArrowBatchSummary,
   InspectionRoute,
-  QueryResult,
+  QueryRun,
   RemoteReadSummary,
   RunRoutePage,
 } from "../../types";
@@ -14,8 +14,7 @@ import {
   AccountGridPage,
   AccountSubjectBar,
 } from "../primitives/AccountGridPage";
-import { AccountFacts } from "../primitives/StructureLedger";
-import type { AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
+import type { AccountClaim } from "../primitives/accountEvidence";
 import type { EvidenceRow } from "../primitives/structureEvidence";
 import { SqlHighlightedCode } from "../sql-editor/SqlEditor";
 import { AccountCollection } from "../table/AccountCollection";
@@ -27,10 +26,8 @@ import type { VirtualColumn } from "../table/VirtualTable";
  *
  * A Run is the one subject whose evidence is entirely *about a read that
  * already happened*, which makes it the clearest case for the grammar: the
- * statement is source text, the scan account is derived, the plan is observed,
- * and the remote read ledger is the boundary. The Query Scan Account's four
- * availability states also map onto coverage without translation — it is the
- * reason `notImplemented` is in the vocabulary at all.
+ * statement is source text, the plan is observed, and the remote read ledger
+ * is the boundary.
  */
 
 /**
@@ -47,7 +44,7 @@ function runClaims({
   onNavigate,
   canNavigate,
 }: {
-  query: QueryResult;
+  query: QueryRun;
   formats: ReturnType<typeof useI18n>["formats"];
   t: ReturnType<typeof useI18n>["t"];
   onNavigate?(route: InspectionRoute): void;
@@ -95,18 +92,6 @@ function runClaims({
         onActivate: () => onNavigate({ root: "run", page: "plans" }),
       } : undefined,
     },
-    {
-      id: "query-scan-account",
-      icon: "evidence",
-      tone: "snapshot",
-      label: t("nav.queryScanAccount"),
-      value: t(queryScanAccountStateKey(query)),
-      of: queryScanAccountSummary(query, t),
-      action: onNavigate && (canNavigate?.("query-scan-account") ?? true) ? {
-        label: t("run.openQueryScanAccount"),
-        onActivate: () => onNavigate({ root: "run", page: "query-scan-account" }),
-      } : undefined,
-    },
   ];
 }
 
@@ -115,7 +100,7 @@ export function RunSummaryPage({
   onNavigate,
   canNavigate,
 }: {
-  query: QueryResult | null;
+  query: QueryRun | null;
   onNavigate(route: InspectionRoute): void;
   canNavigate?(page: RunRoutePage): boolean;
 }) {
@@ -190,79 +175,6 @@ export function RunSummaryPage({
 }
 
 /**
- * The Query Scan Account.
- *
- * Its availability union predates the grammar and lands on it exactly: a Run
- * that scanned no Paimon table has no such account to give, a reader build
- * without the observer is a product cut, a refused capture is a declared
- * bound, and a captured one is complete. None of the first three is a failure,
- * so none of them warns.
- */
-export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
-  const { formats, t } = useI18n();
-
-  if (!query) {
-    return (
-      <AccountGridPage
-        className="run-scan-page"
-        identity={
-          <AccountSubjectBar
-            icon="evidence"
-            tone="snapshot"
-            kind={t("run.queryScanTitle")}
-            name={t("run.emptyTitle")}
-          />
-        }
-      >
-        <AccountCard
-          id="run-scan-no-run"
-          icon="evidence"
-          tone="snapshot"
-          wide
-          title={t("run.queryScanTitle")}
-          bodyKind="none"
-          coverage={{ kind: "notApplicable", reason: t("run.queryScanNoRun") }}
-        />
-      </AccountGridPage>
-    );
-  }
-
-  const availability = query.queryScanAccountAvailability;
-  const { coverage, rows } = scanAccountReading(availability, t, formats);
-
-  return (
-    <AccountGridPage
-      className="run-scan-page"
-      identity={
-        <AccountSubjectBar
-          icon="evidence"
-          tone="snapshot"
-          kind={t("run.queryScanTitle")}
-          name={query.runId}
-          address={queryScanAccountSummary(query, t)}
-        />
-      }
-      boundary={remoteReadBoundary(query.remoteReadSummary, t)}
-    >
-      <AccountCard
-        id="run-scan-account"
-        icon="evidence"
-        tone="snapshot"
-        wide
-        title={t("run.queryScanTitle")}
-        bodyKind="facts"
-        coverage={coverage}
-        provenance="accountDerived"
-      >
-        {rows.length > 0
-          ? <AccountFacts label={t("run.queryScanLedger", { runId: query.runId })} rows={rows} />
-          : undefined}
-      </AccountCard>
-    </AccountGridPage>
-  );
-}
-
-/**
  * The Run's rows are not this page's to hold.
  *
  * Preview and the Run Result Tool View are the only homes for logical data
@@ -271,7 +183,7 @@ export function QueryScanAccountPage({ query }: { query: QueryResult | null }) {
  * states the same thing as a coverage reason: the account is not applicable
  * here because its owner is elsewhere.
  */
-export function RunResultsPage({ query }: { query: QueryResult | null }) {
+export function RunResultsPage({ query }: { query: QueryRun | null }) {
   const { formats, t } = useI18n();
   return (
     <AccountGridPage
@@ -309,7 +221,7 @@ export function RunResultsPage({ query }: { query: QueryResult | null }) {
  * first N, and the card has to say so rather than letting the table's row count
  * pass for the whole.
  */
-export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
+export function ArrowAccountPage({ query }: { query: QueryRun | null }) {
   const { formats, t } = useI18n();
 
   if (!query) {
@@ -384,7 +296,7 @@ export function ArrowAccountPage({ query }: { query: QueryResult | null }) {
                   offset: 0,
                   limit: captured,
                   total: captured,
-                  items: query.batches,
+                  items: [...query.batches],
                 }}
                 columns={columns}
                 rowKey={(batch) => batch.id}
@@ -419,86 +331,6 @@ function arrowColumns(
 type Translate = ReturnType<typeof useI18n>["t"];
 type Formats = ReturnType<typeof useI18n>["formats"];
 
-function scanAccountReading(
-  availability: QueryResult["queryScanAccountAvailability"],
-  t: Translate,
-  formats: Formats,
-): { coverage: AccountCoverage; rows: EvidenceRow[] } {
-  switch (availability.status) {
-    case "noPaimonScan":
-      // Not a bound and not a failure: this Run touched nothing that keeps one.
-      return {
-        coverage: { kind: "notApplicable", reason: t("run.queryScanNoPaimon") },
-        rows: [],
-      };
-    case "notImplemented":
-      return {
-        coverage: {
-          kind: "notImplemented",
-          reason: t("run.queryScanObserverUnavailable"),
-        },
-        rows: [
-          {
-            term: t("run.queryScanDependencyRevision"),
-            rank: "lead",
-            value: { kind: "code", value: availability.dependencyRevision },
-          },
-        ],
-      };
-    case "notRetained": {
-      const capacityUnit = t(availability.unit === "bytes"
-        ? "run.queryScanUnitBytes"
-        : "run.queryScanUnitItems");
-      return {
-        coverage: { kind: "notRetained", reason: t("run.queryScanNotRetained") },
-        rows: [
-          {
-            term: t("run.queryScanPolicy"),
-            value: { kind: "code", value: availability.policyVersion },
-          },
-          { term: t("run.queryScanPhase"), value: { kind: "code", value: availability.phase } },
-          { term: t("run.queryScanAxis"), value: { kind: "code", value: availability.axis } },
-          {
-            // The refusal is about how the attempt stood against the declared
-            // limit, so the attempt carries `of` and the limit is its own row.
-            term: t("run.queryScanAttempted", { unit: capacityUnit }),
-            rank: "lead",
-            value: { kind: "count", value: availability.attempted, of: availability.limit },
-          },
-          {
-            term: t("run.queryScanLimit", { unit: capacityUnit }),
-            value: { kind: "count", value: availability.limit, of: availability.limit },
-          },
-        ],
-      };
-    }
-    case "available": {
-      // The schema version is a version, not a count of anything retained.
-      // It stays the row it already is, and the coverage counts the readings
-      // the card actually renders.
-      const rows: EvidenceRow[] = [
-        {
-          term: t("run.queryScanAccountSchema"),
-          value: { kind: "count", value: availability.accountSchemaVersion },
-        },
-        {
-          term: t("run.queryScanPolicy"),
-          rank: "lead",
-          value: { kind: "code", value: availability.policyVersion },
-        },
-        {
-          term: t("run.queryScanClaimWindow"),
-          value: {
-            kind: "text",
-            value: formats.duration(availability.claimDeadlineMillis),
-          },
-        },
-      ];
-      return { coverage: { kind: "complete", retained: rows.length }, rows };
-    }
-  }
-}
-
 /**
  * The Run's own read ledger, which is the one boundary account on these pages
  * that has a typed owner. A local Run performed no remote read, so it gets no
@@ -528,23 +360,4 @@ function remoteReadBoundary(summary: RemoteReadSummary | undefined, t: Translate
       warnings={summary.warnings}
     />
   );
-}
-
-export function queryScanAccountSummary(query: QueryResult, t: Translate): string {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return t("run.queryScanNoPaimonSummary");
-    case "notImplemented": return t("run.queryScanNotImplementedSummary");
-    case "notRetained": return t("run.queryScanNotRetainedSummary");
-    case "available": return t("run.queryScanAvailableSummary");
-  }
-}
-
-/** The Account's state in the few words a claim can hold. */
-export function queryScanAccountStateKey(query: QueryResult): MessageKey {
-  switch (query.queryScanAccountAvailability.status) {
-    case "noPaimonScan": return "run.queryScanNoPaimonBadge";
-    case "notImplemented": return "run.queryScanNotImplementedBadge";
-    case "notRetained": return "run.queryScanNotRetainedBadge";
-    case "available": return "run.queryScanAvailableBadge";
-  }
 }

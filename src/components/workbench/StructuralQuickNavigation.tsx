@@ -192,15 +192,3 @@ export function StructuralQuickNavigation({
     </Popover>
   );
 }
-
-/**
- * Quick navigation is a stable route picker, not a second retained-evidence
- * tree. Account occurrences and identities arrive only after an Outline/Editor
- * page is loaded, so admitting them made the picker change shape as the reader
- * moved. The complete lazy account tree remains available in Outline.
- */
-export function isStructuralQuickNavigationItem(
-  item: { id: string },
-): boolean {
-  return !item.id.startsWith("manifest-artifact-view:");
-}

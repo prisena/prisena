@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { makeMockParquetPreview, mockOverview } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer } from "../src/workbench/workspaceReducer";
 import { inspectionPreviewPreviousOffset } from "../src/workbench/previewScope";
 import { pageWindow } from "../src/shared/paging";
+import { recordedPreview } from "./tabularFixtures";
 type InspectorWorkspaceState = ReturnType<typeof createInspectorWorkspaceState>;
 
 function opened() {
@@ -19,7 +20,7 @@ function shortWindow(state: InspectorWorkspaceState, offset: number, outcome: "l
     scope, scopeKey: "file", offset, limit: 50 };
   state = inspectorWorkspaceReducer(state, { type: "preview/started", ...request });
   if (outcome === "failed") return inspectorWorkspaceReducer(state, { type: "preview/failed", ...request, error: "read failed" });
-  const data = makeMockParquetPreview(scope, offset, 2);
+  const data = recordedPreview(scope, offset, 2);
   if (data.kind !== "rows") throw new Error("rows");
   return inspectorWorkspaceReducer(state, {
     type: "preview/loaded", ...request, data: { ...data, limit: 50, byteLimited: true },

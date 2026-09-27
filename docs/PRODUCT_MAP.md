@@ -2,12 +2,17 @@
 
 Prisena is a macOS data engineering application under development. Its current
 supported workflow is local Parquet inspection, read-only SQL and Parquet
-test-data generation. This page describes the product as of 2026-09-26; the
-[Architecture](ARCHITECTURE.md) page describes its implementation boundaries.
+test-data generation. This page describes the product as of 2026-09-27; the
+[Architecture](ARCHITECTURE.md) page describes its implementation boundaries,
+and `docs/SIMPLIFICATION_PLAN.md` tracks the [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+phases that are still changing the plugin path, Query and governance.
 
 The earlier accumulated product map, historical acceptance criteria and
-superseded proposals are preserved in the [pre-consolidation archive](research/product-map-pre-sdk-consolidation-20260926.md).
-Dated evidence belongs to its recorded build and workflow, not every later build.
+superseded proposals — including every mention of ORC, Avro, CSV-as-a-format,
+Paimon, Iceberg, Delta Lake and Hudi, which ADR-0155 removed from the tree on
+2026-09-26 — are preserved in the [pre-consolidation archive](research/product-map-pre-sdk-consolidation-20260926.md)
+and on the Git branch `archive/v1-formats-20260926`. Dated evidence belongs to
+its recorded build and workflow, not every later build.
 
 ## Product focus
 
@@ -18,15 +23,22 @@ switching between command-line tools:
 2. What did the Query engine plan and execute for this SQL?
 3. What bounded result and Arrow evidence did that successful execution produce?
 
-The default application uses the complete `parquet` plugin. Its native and
-ordinary browser build selections agree. ORC, Avro OCF, CSV, Paimon, Iceberg,
-Delta Lake and Hudi remain under development and disabled by default.
-[ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md) records that
-scope; [build configurations](../build-configs) select development compositions.
+Parquet is the default product's only format. The default application uses
+the complete `parquet` plugin; `parquet-basic`, `parquet-verifier` and
+`parquet-auditor` are development-only capability subsets of the same format,
+selected only by explicit [build configurations](../build-configs). CSV is a
+development format selected by `build-configs/csv-development.json`: the first
+plugin presented through the generic Inspection Document path, with no
+frontend code of its own. It opens one local `.csv` or `.tsv` file under the
+`csv-standard-v1` contract with a detected delimiter and an inferred schema,
+shows Overview, Schema and Sample rows pages, reads a rows window only on
+request and runs read-only SQL. It offers no Generate, is not part of the
+default product and has no recorded native UI acceptance.
 
-Remote S3-compatible Connections and contained readers exist, but remote release
-and distribution remain separate unaccepted gates. The product assumes one
-trusted local user; it is not a multi-user service or a hostile-code sandbox.
+Remote S3-compatible Connections and a contained Parquet reader exist, but
+remote release and distribution remain separate unaccepted gates. The product
+assumes one trusted local user; it is not a multi-user service or a
+hostile-code sandbox.
 
 ## Current user journey
 
@@ -60,9 +72,10 @@ owner. Closing or refreshing the Root leaves open work intact.
 | Data Preview | One replaceable File-Tab-owned slot for the current structural scope | Bounded live rows; no Query Run, Plan or Latest-Run fallback |
 | Introspect | Explicit request for exact Page detail, shown inline; matching Physical entries appear beside Preview | Navigation alone performs no detail read; physical positions are not logical rows or inferred byte spans |
 | Stored payload | Typed Page child presents the already-retained bounded prefix | No additional I/O, complete-page viewer or arbitrary byte-range input |
-| Query | Read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision | One unfinished Query per Session; successful execution drains the output stream |
+| Query | Read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision | One unfinished Query per Session; successful execution drains the output stream. Result transport is moving to Arrow IPC (`docs/SIMPLIFICATION_PLAN.md`, phase P4) |
 | Run | Immutable producer-owned Summary, offered Plans, Results and Arrow views | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence |
 | Plans | Native artifacts with available Map/Profile/Raw and same-Run Phase Pair presentation | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison |
+| Inspection Document (development `csv`) | Outline and pages of typed blocks from the plugin's Open; deferred pages projected on navigation; `rows` windows read on an explicit action and paged | Pages are projections of the Open's retained evidence; only a rows window reads the source; the Browser Mock replays recorded Worker responses |
 
 A failed or canceled Query remains an attempt on its File Tab and leaves the
 previous Latest successful Run intact. Each successful execution creates its own
@@ -99,10 +112,11 @@ Workspace layout, open Tabs, Sessions and Runs remain process-local.
 
 ## Generation
 
-The default Data generator creates new Parquet TPC-H outputs. It offers selected
-tables, scale and Parquet writer controls, plus a native-authorized local
-parent and new child-folder name. A remote Workspace still requires a local
-output destination. Accepted work freezes its options, output intent and producer.
+The Data generator creates new Parquet TPC-H outputs — the only writer compiled
+into the default application. It offers selected tables, scale and Parquet
+writer controls, plus a native-authorized local parent and new child-folder
+name. A remote Workspace still requires a local output destination. Accepted
+work freezes its options, output intent and producer.
 
 Each owning Window may have one unfinished Generation Request; independent
 Windows/plugins can overlap subject to plugin resource capacities. The Generation
@@ -117,19 +131,18 @@ files are user-owned. Open uses an ordinary new File Session; Reveal/Open action
 belong to the Window's current received output binding, so a later batch can
 make an older Tab's actions unavailable without changing its retained evidence.
 
-Avro, CSV, Paimon, Iceberg and Delta writers are development selections. ORC and
-Hudi Generate and their C++/JVM helpers are retired. Generating files does not
-provide write SQL, mutate an opened table or create a multi-table Query Context.
-See [Data Generator](DATA_GENERATOR.md) for format controls and output semantics.
+Generating files does not provide write SQL, mutate an opened table or create a
+multi-table Query Context. See [Data Generator](DATA_GENERATOR.md) for the
+Parquet writer's controls and output semantics.
 
 ## Plugins, defaults and recovery
 
-| Complete Parquet plugin | Capabilities | Product role |
+| Parquet plugin | Capabilities | Product role |
 | --- | --- | --- |
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
-| `parquet-basic` | Open | Non-shipping minimum implementation |
-| `parquet-verifier` | Open, Query, Generate | Non-shipping independent Query/Generate verification |
-| `parquet-auditor` | All five capabilities | Non-shipping independent Metadata/Data Preview verification |
+| `parquet-basic` | Open | Development-only minimum implementation |
+| `parquet-verifier` | Open, Query, Generate | Development-only independent Query/Generate verification |
+| `parquet-auditor` | All five capabilities | Development-only independent Metadata/Data Preview verification |
 
 Settings stores one whole-plugin default for new independent Open/Generate.
 Changing it leaves accepted Jobs, existing Sessions, Reopen/Open Latest and Runs
@@ -137,16 +150,18 @@ with their original producer. A missing capability stays visible and explained;
 the application does not silently borrow another plugin's operation.
 
 Each selected Parquet plugin has its own application-wide backend process and
-resource limits. Worker Availability shows its current state and explicit Retry.
-A failed Worker makes its live File Sessions lost, while already-delivered Run
-evidence remains readable. Retry starts a fresh epoch; explicit Reopen is required
-to obtain a new File Session. Other plugins remain independently usable.
+resource limits, compiled into the single `prisena-default-worker` binary
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+Worker Availability shows its current state and explicit Retry. A failed
+Worker makes its live File Sessions lost, while already-delivered Run
+evidence remains readable. Retry starts a fresh epoch; explicit Reopen is
+required to obtain a new File Session. Other plugins remain independently
+usable.
 
 Plugins are repository-owned, statically compiled frontend/backend pairs using
-the [same-build SDK](FORMAT_PLUGIN_SDK.md). This is not a downloadable extension
-marketplace, frontend isolation boundary or independently versioned public SDK.
-The seven development formats retain their aggregate Worker and named legacy
-adapters; their broader migration is not complete.
+the [same-build SDK](FORMAT_PLUGIN_SDK.md). This is not a downloadable
+extension marketplace, frontend isolation boundary or independently versioned
+public SDK.
 
 ## Connections, credentials and settings
 
@@ -174,8 +189,13 @@ and Runs. See [Application Settings](APPLICATION_SETTINGS.md).
 
 The following are not current product capabilities or accepted guarantees:
 
-- Runtime plugin installation, arbitrary-format extension, hot replacement or
-  independent plugin version compatibility.
+- Runtime plugin installation, hot replacement or independent plugin version
+  compatibility. Presenting Parquet pages through Inspection Documents (phase
+  P5b), generated TypeScript types (P6), Tauri Channel transport (P7) and
+  governance consolidation (P8) are planned but not implemented; see
+  `docs/SIMPLIFICATION_PLAN.md`.
+- CSV beyond the `csv-standard-v1` subset: other encodings, a user-chosen
+  dialect or schema, remote CSV, and CSV test-data generation.
 - Directory-backed datasets assembled from loose files, catalogs, write SQL,
   DDL/DML or mutation of opened sources.
 - Independent multi-source Query Contexts and their Current Run lifecycle,
@@ -183,8 +203,6 @@ The following are not current product capabilities or accepted guarantees:
   These are accepted directions, not the current Session-local SQL model.
 - Saved Session/Run history, Workspace restoration, semantic cross-Run or
   cross-Session comparison, synchronized navigation, export or collaboration.
-- Paimon branch/tag choice, history/time travel, Revision Change, available
-  same-pass Query Scan Account and payload-level Physical Artifact Detail.
 - Complete Page binary inspection, deep Arrow buffer inspection and lossless
   paged access to arbitrarily large Plan artifacts.
 - OS sandboxing, race-free local filesystem containment, a whole-application
@@ -194,26 +212,26 @@ Cancellation and cross-Session/plugin concurrency are implemented. They remain
 bounded by per-plugin policy and cooperative dependency behavior; the default
 whole-Query execution timeout is absent. Closing all Workbench references can
 retire its Run objects while native delivered-result snapshots remain until owner
-teardown. S06 is deferred, so long-lived-owner native retention is an explicit
-limitation rather than a fixed-memory promise.
+teardown, so long-lived-owner native retention is an explicit limitation rather
+than a fixed-memory promise.
 
 ## Acceptance status
 
 The [2026-09-26 SDK report](research/parquet-plugin-sdk-acceptance-20260926.md)
-records four exact rebuilt application receipts, 2,066 frontend tests, 820 Rust
-passes with three ignored in the ordinary suite, real prepared-package
-conformance, all 20 selected bundle profiles and both-target engine-free Host
-gates. Its local WKWebView matrix exercises inspection, private plugin results,
-producer defaults, concurrent work, failure/retry, Editor Windows, generation
-readback and representative presentation states. Focused near-8-MiB Query latency
-and retention observations are measurements with stated limits, not a release SLA.
-The [P09 report](research/parquet-plugin-p09-native-acceptance-20260926.md) retains
-its own earlier receipts and results.
+and the [P09 report](research/parquet-plugin-p09-native-acceptance-20260926.md)
+remain evidence for their own exact recorded builds, from before ADR-0155:
+receipt-bound application artifacts, prepared-package conformance, frontend
+tests, Rust tests, all selected bundle profiles, both-target engine-free Host
+gates and a local WKWebView matrix exercising inspection, private plugin
+results, producer defaults, concurrent work, failure/retry, Editor Windows and
+generation readback. Neither report covers the receipt/package removal, the
+single Worker binary or the generalized `plugin.json` that ADR-0155 introduced
+on 2026-09-26/27; acceptance for those phases binds to a Git commit
+(`docs/LOCAL_ACCEPTANCE.md`), not a receipt.
 
-SDK acceptance does not cover signing/notarization, remote release, x86_64 native
-UI, the complete repeated theme/alignment matrix or unknown-format extension.
-Browser Mock is presentation evidence; a package/RPC pass is not a native UI pass.
-Earlier local/Silo development-format checks do not enable those formats in the
-default product. [Security Policy](../SECURITY.md), [domain glossary](../CONTEXT.md)
-and [decision records](../DESIGN_DECISION.md) retain the detailed constraints and
-accepted future decisions.
+Signing/notarization, remote release, x86_64 native UI, the complete repeated
+theme/alignment matrix and full native re-acceptance of P1–P3 remain open.
+Browser Mock is presentation evidence; a package/RPC pass is not a native UI
+pass. [Security Policy](../SECURITY.md), [domain glossary](../CONTEXT.md) and
+[decision records](decisions/) retain the detailed constraints and accepted
+future decisions.

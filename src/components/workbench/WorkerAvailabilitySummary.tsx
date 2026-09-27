@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import {
-  FORMAT_FUNCTION_CATALOG,
+  formatIdOfFunction,
   useFormatCapabilityRealm,
   useFormatCapabilityStore,
   type AdmittedWorkerEntry,
@@ -27,15 +27,11 @@ export interface WorkerAvailabilitySummaryProjection {
   readonly params?: Record<string, string | number>;
 }
 
-const REQUESTABLE = new Set<WorkerAvailabilityStatus>(["checking", "notStarted", "starting", "ready"]);
+const REQUESTABLE = new Set<WorkerAvailabilityStatus>(["notStarted", "starting", "ready"]);
 
+/** Every Function is `<formatId>.<name>`, so its owning format is its prefix. */
 function affectedFormats(worker: AdmittedWorkerEntry): number {
-  const formats = new Set<string>();
-  for (const id of worker.entry.expectedFunctionIds) {
-    const owner = FORMAT_FUNCTION_CATALOG.get(id as never)?.ownerFormatId;
-    if (owner !== undefined) formats.add(owner);
-  }
-  return formats.size;
+  return new Set(worker.entry.expectedFunctionIds.map(formatIdOfFunction)).size;
 }
 
 function workerIsFailed(worker: AdmittedWorkerEntry): boolean {
@@ -44,9 +40,9 @@ function workerIsFailed(worker: AdmittedWorkerEntry): boolean {
 
 /**
  * The one ambient sentence the Status Bar shows (ADR-0145): ready is quiet,
- * unstarted says on-demand, checking/starting shows activity without a
- * percentage, failure counts Workers and formats, and root/sync failure leads
- * with installation/protocol state.
+ * unstarted says on-demand, starting shows activity without a percentage,
+ * failure counts Workers and formats, and root/sync failure leads with
+ * installation/protocol state.
  */
 export function summarizeWorkerAvailability(
   realm: FormatCapabilityRealmState,
@@ -57,7 +53,7 @@ export function summarizeWorkerAvailability(
   if (realm.phase === "syncing" || admitted === null) {
     return { tone: "busy", key: "workerAvailability.summarySyncing" };
   }
-  if (admitted.rootRejection !== null || admitted.directory.root.status === "failed") {
+  if (admitted.directory.root.status === "failed") {
     return { tone: "failed", key: "workerAvailability.summaryRootFailed" };
   }
   if (admitted.directory.root.status === "stopping") {
@@ -83,9 +79,6 @@ export function summarizeWorkerAvailability(
   if (workers.some((worker) => worker.entry.status === "starting")) {
     return { tone: "busy", key: "workerAvailability.summaryStarting" };
   }
-  if (workers.some((worker) => worker.entry.status === "checking")) {
-    return { tone: "busy", key: "workerAvailability.summaryChecking" };
-  }
   const ready = workers.filter((worker) => worker.entry.status === "ready").length;
   if (ready === 0) return { tone: "muted", key: "workerAvailability.summaryNotStarted" };
   return ready === 1
@@ -96,13 +89,12 @@ export function summarizeWorkerAvailability(
 function statusTone(status: WorkerAvailabilityStatus, rejected: boolean): TagTone {
   if (rejected || status === "failed") return "warning";
   if (status === "ready") return "positive";
-  if (status === "checking" || status === "starting") return "accent";
+  if (status === "starting") return "accent";
   return "neutral";
 }
 
 function statusKey(status: WorkerAvailabilityStatus): MessageKey {
   switch (status) {
-    case "checking": return "workerAvailability.status.checking";
     case "notStarted": return "workerAvailability.status.notStarted";
     case "starting": return "workerAvailability.status.starting";
     case "ready": return "workerAvailability.status.ready";
@@ -262,13 +254,11 @@ export function WorkerAvailabilityPanel({
   const root = admitted?.directory.root ?? null;
   const rootNotice = realm.phase === "faulted"
     ? { title: t("workerAvailability.syncFaultTitle"), body: t("workerAvailability.syncFaultBody"), refresh: true }
-    : admitted?.rootRejection !== null && admitted !== null
-      ? { title: t("workerAvailability.rootFailedTitle"), body: t("workerAvailability.rootRejectedBody"), refresh: false }
-      : root?.status === "failed"
-        ? { title: t("workerAvailability.rootFailedTitle"), body: t("workerAvailability.rootFailedBody"), refresh: false }
-        : root?.status === "stopping"
-          ? { title: t("workerAvailability.summaryStopping"), body: t("workerAvailability.rootStoppingBody"), refresh: false }
-          : null;
+    : root?.status === "failed"
+      ? { title: t("workerAvailability.rootFailedTitle"), body: t("workerAvailability.rootFailedBody"), refresh: false }
+      : root?.status === "stopping"
+        ? { title: t("workerAvailability.summaryStopping"), body: t("workerAvailability.rootStoppingBody"), refresh: false }
+        : null;
 
   return (
     <div className="worker-availability__frame">
@@ -285,7 +275,7 @@ export function WorkerAvailabilityPanel({
       </div>
       <div className="worker-availability__body">
         {rootNotice !== null && (
-          <div className="worker-availability__notice" role="status" data-root-notice={realm.phase === "faulted" ? "syncFault" : (root?.status ?? "rejected")}>
+          <div className="worker-availability__notice" role="status" data-root-notice={realm.phase === "faulted" ? "syncFault" : root?.status}>
             <h3>{rootNotice.title}</h3>
             <p>{rootNotice.body}</p>
             {root !== null && root.diagnostics.length > 0 && (
@@ -376,7 +366,7 @@ function WorkerAvailabilityRow({
   const byFormat = useMemo(() => {
     const counts = new Map<string, number>();
     for (const id of entry.expectedFunctionIds) {
-      const owner = FORMAT_FUNCTION_CATALOG.get(id as never)?.ownerFormatId ?? "unknown";
+      const owner = formatIdOfFunction(id);
       counts.set(owner, (counts.get(owner) ?? 0) + 1);
     }
     return [...counts].sort(([left], [right]) => left.localeCompare(right));

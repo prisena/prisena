@@ -3,24 +3,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::{
-    CoarseBuildGroup, InspectionTargetKindV1, NamedSemanticRevision, PlatformIdentity,
-    QueryEvidenceBindingV1, QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
+    InspectionTargetKindV1, NamedSemanticRevision, PlatformIdentity, QueryEvidenceBindingV1,
+    QueryEvidenceDeclarationV1, QueryEvidenceKindV1, QueryExecutionLocusV1,
     QueryImplementationDeclarationV1, QueryProfileIdentityV1, QuerySettingDescriptorV1,
-    QuerySourceBindingKindV1, Sha256Digest, StartupContractIdentity, canonical_json_bytes,
-    digest_bytes,
+    QuerySourceBindingKindV1, Sha256Digest, canonical_json_bytes, digest_bytes,
     grpc::{
         BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS, BULK_ENCODED_MESSAGE_BYTES,
         CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES, FILE_DESCRIPTOR_SET,
         HTTP2_FLOW_CONTROL_WINDOW_BYTES, MAX_TRANSFER_CHUNKS, MAX_TRANSFER_OBJECT_BYTES,
-        valid_sha256_hex, valid_wire_id,
+        valid_wire_id,
     },
     named_revision,
 };
 
 pub const OPERATION_CATALOG_SCHEMA_V1: &str = "prisena-format-operation-catalog-v1";
 pub const OPERATION_CONTRACT_VERSION_V2: &str = "prisena-format-operation-contract-v2";
-/// Reserved artifact identity for the verified per-worker operation catalog.
-pub const OPERATION_CATALOG_ARTIFACT_ID_V1: &str = "worker.operation-catalog";
 
 pub const MAX_OPERATION_CATALOG_BYTES: u64 = 256 * 1024;
 pub const MAX_OPERATION_DECLARATIONS: usize = 512;
@@ -138,8 +135,6 @@ pub struct OperationDeclarationV1 {
     pub operation_key: String,
     pub function_id: String,
     pub class: OperationClassV1,
-    pub request_schema_sha256: Sha256Digest,
-    pub response_schema_sha256: Sha256Digest,
     pub max_request_bytes: u32,
     pub max_response_bytes: u32,
     pub cancellable: bool,
@@ -166,33 +161,12 @@ pub struct OperationCatalogV1 {
     pub operations: Vec<OperationDeclarationV1>,
 }
 
-pub const WORKER_PACKAGE_DECLARATION_SCHEMA_V1: &str = "prisena-worker-package-declaration-v1";
-pub const MAX_WORKER_PACKAGE_DECLARATION_BYTES: u64 = 1024 * 1024;
+/// The target kind of the non-shipping lifecycle fixture catalog.
+const LIFECYCLE_TARGET: InspectionTargetKindV1 = InspectionTargetKindV1::from_static("parquetFile");
 
-/// What one first-party Worker executable declares about itself for the
-/// Application Build Plan (ADR-0144). The build orchestrator asks the freshly
-/// built executable to print this declaration, renders the package manifest and
-/// fixed inventory from it, and then proves the staged bytes through real
-/// startup admission; the declaration itself is never runtime authority.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WorkerPackageDeclarationV1 {
-    pub schema_version: String,
-    pub platform: PlatformIdentity,
-    pub startup_contract: StartupContractIdentity,
-    pub function_catalog_sha256: Sha256Digest,
-    pub worker_group_id: String,
-    pub format_ids: Vec<String>,
-    pub provided_function_ids: Vec<String>,
-    pub compiled_private_roles: Vec<String>,
-    pub build_groups: Vec<CoarseBuildGroup>,
-    pub operation_catalog: OperationCatalogV1,
-}
-
-/// Catalog for the non-shipping lifecycle worker used before the first format
-/// cutover. Keeping this one description in the contract crate lets the
-/// build-staging, host, runtime and shell unit tests share one fixture without
-/// adding worker-runtime code to the application host graph.
+/// Catalog for the non-shipping lifecycle worker. Keeping this one description
+/// in the contract crate lets the host, runtime and shell unit tests share one
+/// fixture without adding worker-runtime code to the application host graph.
 #[doc(hidden)]
 pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
     let operation_contract = managed_operation_contract_identity_v1(platform);
@@ -210,19 +184,12 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
             }
             .into(),
             class,
-            request_schema_sha256: digest_bytes(
-                format!("prisena-lifecycle-test-request-v1:{operation_key}").as_bytes(),
-            ),
-            response_schema_sha256: digest_bytes(
-                format!("prisena-lifecycle-test-response-v1:{operation_key}").as_bytes(),
-            ),
             max_request_bytes: 1024 * 1024,
             max_response_bytes: 2 * 1024 * 1024,
             cancellable,
             requires_execution_permit,
             required_authority,
-            opened_target_kind: (class == OperationClassV1::Open)
-                .then_some(InspectionTargetKindV1::ParquetFile),
+            opened_target_kind: (class == OperationClassV1::Open).then_some(LIFECYCLE_TARGET),
             query: (class == OperationClassV1::EngineExecution)
                 .then(lifecycle_query_implementation_v1),
         }
@@ -230,7 +197,7 @@ pub fn lifecycle_test_operation_catalog_v1(platform: &PlatformIdentity) -> Opera
     OperationCatalogV1 {
         schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
         operation_contract,
-        inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+        inspection_target_kinds: vec![LIFECYCLE_TARGET],
         operations: vec![
             declaration(
                 "lifecycle.open",
@@ -287,7 +254,7 @@ fn lifecycle_query_implementation_v1() -> QueryImplementationDeclarationV1 {
         sha256: digest_bytes(format!("prisena-lifecycle:{profile_id}").as_bytes()),
     };
     QueryImplementationDeclarationV1 {
-        accepted_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+        accepted_target_kinds: vec![LIFECYCLE_TARGET],
         engine_id: "datafusion".into(),
         engine_display_name: "DataFusion".into(),
         execution_locus: QueryExecutionLocusV1::WorkerProcess,
@@ -312,43 +279,17 @@ fn lifecycle_query_implementation_v1() -> QueryImplementationDeclarationV1 {
 }
 
 /// A second non-shipping catalog lets Host unit tests route two independent
-/// providers without manufacturing duplicate Function ownership.
+/// providers of the same target, as independently selected plugins of one
+/// format do. Only its private operation keys differ.
 #[doc(hidden)]
 pub fn lifecycle_test_peer_operation_catalog_v1(platform: &PlatformIdentity) -> OperationCatalogV1 {
     let mut catalog = lifecycle_test_operation_catalog_v1(platform);
-    catalog.inspection_target_kinds = vec![InspectionTargetKindV1::PaimonTable];
     for operation in &mut catalog.operations {
         let suffix = operation
             .operation_key
             .strip_prefix("lifecycle.")
             .expect("the lifecycle fixture owns one key prefix");
         operation.operation_key = format!("lifecycle-peer.{suffix}");
-        operation.function_id = match operation.class {
-            OperationClassV1::EngineExecution => "paimon.query",
-            OperationClassV1::Generation => "paimon.generate",
-            _ => "paimon.recognize",
-        }
-        .into();
-        operation.request_schema_sha256 = digest_bytes(
-            format!(
-                "prisena-lifecycle-test-request-v1:{}",
-                operation.operation_key
-            )
-            .as_bytes(),
-        );
-        operation.response_schema_sha256 = digest_bytes(
-            format!(
-                "prisena-lifecycle-test-response-v1:{}",
-                operation.operation_key
-            )
-            .as_bytes(),
-        );
-        if operation.opened_target_kind.is_some() {
-            operation.opened_target_kind = Some(InspectionTargetKindV1::PaimonTable);
-        }
-        if let Some(query) = &mut operation.query {
-            query.accepted_target_kinds = vec![InspectionTargetKindV1::PaimonTable];
-        }
     }
     catalog
 }
@@ -417,9 +358,8 @@ pub fn validate_operation_catalog_v1(
             ));
         }
         if !valid_operation_id(&operation.operation_key, policy.max_operation_key_bytes)
-            || !valid_operation_id(&operation.function_id, policy.max_id_bytes)
-            || !valid_sha256(&operation.request_schema_sha256)
-            || !valid_sha256(&operation.response_schema_sha256)
+            || !crate::valid_function_id(&operation.function_id)
+            || operation.function_id.len() > policy.max_id_bytes
             || operation.max_request_bytes == 0
             || operation.max_response_bytes == 0
             || operation.max_request_bytes > policy.max_private_payload_bytes
@@ -431,7 +371,8 @@ pub fn validate_operation_catalog_v1(
             || (operation.class == OperationClassV1::Open) != operation.opened_target_kind.is_some()
             || operation
                 .opened_target_kind
-                .is_some_and(|target| !catalog.inspection_target_kinds.contains(&target))
+                .as_ref()
+                .is_some_and(|target| !catalog.inspection_target_kinds.contains(target))
             || (operation.requires_execution_permit
                 && !matches!(
                     operation.class,
@@ -466,7 +407,7 @@ pub fn validate_operation_catalog_v1(
             }
             if query.default_for_owned_session
                 && query.accepted_target_kinds.iter().any(|target| {
-                    !session_query_defaults.insert((operation.function_id.as_str(), *target))
+                    !session_query_defaults.insert((operation.function_id.as_str(), target))
                 })
             {
                 return Err(catalog_error(
@@ -521,10 +462,6 @@ fn valid_authority_closure(
 
 fn valid_operation_id(value: &str, maximum: usize) -> bool {
     valid_wire_id(value, maximum)
-}
-
-fn valid_sha256(value: &Sha256Digest) -> bool {
-    valid_sha256_hex(&value.0)
 }
 
 fn catalog_error(
@@ -592,7 +529,6 @@ fn operation_contract_artifacts_with_policy_v1(
         named_revision("constant-size-coalesced-progress", "v2"),
         named_revision("credential-readiness-available-unavailable", "v2"),
         named_revision("dual-inherited-unix-grpc-lanes", "v2"),
-        named_revision("format-private-schema-digest-routing", "v1"),
         named_revision("grpc-rpc-lifetime-independent-job", "v2"),
         named_revision("generation-create-one-child-output-authority", "v1"),
         named_revision("generation-worker-local-publication-claim", "v1"),
@@ -713,8 +649,6 @@ mod tests {
             operation_key: key.into(),
             function_id: "parquet.open".into(),
             class: OperationClassV1::Open,
-            request_schema_sha256: Sha256Digest("1".repeat(64)),
-            response_schema_sha256: Sha256Digest("2".repeat(64)),
             max_request_bytes: 1024,
             max_response_bytes: 2048,
             cancellable: true,
@@ -723,7 +657,7 @@ mod tests {
                 OperationAuthorityKindV1::RemoteRead,
                 OperationAuthorityKindV1::LocalFileRead,
             ],
-            opened_target_kind: Some(InspectionTargetKindV1::ParquetFile),
+            opened_target_kind: Some(LIFECYCLE_TARGET),
             query: None,
         }
     }
@@ -865,7 +799,6 @@ mod tests {
                 "session",
                 "operation_key",
                 "function_id",
-                "private_request_schema_sha256",
                 "inline_private_json",
                 "staged_input",
                 "policy",
@@ -910,7 +843,6 @@ mod tests {
             [
                 "job",
                 "result_id",
-                "private_result_schema_sha256",
                 "encoded_bytes",
                 "object_sha256",
                 "published_session",
@@ -936,19 +868,18 @@ mod tests {
         };
         assert!(maximal_chunk.encoded_len() <= BULK_ENCODED_MESSAGE_BYTES);
         let maximal_projection = crate::grpc::wire::ProjectionChunk {
-            private_result_schema_sha256: Some("f".repeat(64)),
             transfer: Some(maximal_chunk),
         };
         assert!(maximal_projection.encoded_len() <= BULK_ENCODED_MESSAGE_BYTES);
     }
 
     #[test]
-    fn catalog_digest_ignores_declaration_and_authority_order_but_covers_private_schema() {
+    fn catalog_digest_ignores_declaration_and_authority_order_but_covers_bounds() {
         let identity = managed_operation_contract_identity_v1(&platform());
         let mut first = OperationCatalogV1 {
             schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
             operation_contract: identity.clone(),
-            inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+            inspection_target_kinds: vec![LIFECYCLE_TARGET],
             operations: vec![declaration("parquet.beta"), declaration("parquet.alpha")],
         };
         let mut second = first.clone();
@@ -960,7 +891,7 @@ mod tests {
             operation_catalog_sha256(&first),
             operation_catalog_sha256(&second)
         );
-        first.operations[0].request_schema_sha256 = Sha256Digest("3".repeat(64));
+        first.operations[0].max_response_bytes += 1;
         assert_ne!(
             operation_catalog_sha256(&first),
             operation_catalog_sha256(&second)
@@ -974,7 +905,7 @@ mod tests {
         let valid = OperationCatalogV1 {
             schema_version: OPERATION_CATALOG_SCHEMA_V1.into(),
             operation_contract: identity.clone(),
-            inspection_target_kinds: vec![InspectionTargetKindV1::ParquetFile],
+            inspection_target_kinds: vec![LIFECYCLE_TARGET],
             operations: vec![declaration("parquet.open")],
         };
         validate_operation_catalog_v1(&valid, &identity, &policy).unwrap();
@@ -988,14 +919,17 @@ mod tests {
             OperationCatalogErrorCodeV1::DuplicateOperation
         );
 
-        let mut invalid_schema = valid.clone();
-        invalid_schema.operations[0].request_schema_sha256 = Sha256Digest("A".repeat(64));
+        let mut invalid_function = valid.clone();
+        invalid_function.operations[0].function_id = "open".into();
         assert_eq!(
-            validate_operation_catalog_v1(&invalid_schema, &identity, &policy)
+            validate_operation_catalog_v1(&invalid_function, &identity, &policy)
                 .unwrap_err()
                 .code,
             OperationCatalogErrorCodeV1::InvalidDeclaration
         );
+        let mut camel_format = valid.clone();
+        camel_format.operations[0].function_id = "csvProbe.open".into();
+        validate_operation_catalog_v1(&camel_format, &identity, &policy).unwrap();
 
         let mut oversized = valid.clone();
         oversized.operations[0].max_response_bytes = policy.max_private_payload_bytes + 1;

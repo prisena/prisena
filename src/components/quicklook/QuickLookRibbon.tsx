@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo } from "react";
 import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
@@ -13,14 +13,14 @@ import type { QuickLookRibbonHead, QuickLookRibbonMember } from "../../types";
 /**
  * The metadata lineage ribbon, above a target's own picture (ADR-0087).
  *
- * One chip per head — a snapshot, a schema, a manifest list, a footer, a
- * timeline — leading with its own reading and its bytes; its members as small
+ * One chip per head — a footer, a column index, an offset index, the bloom
+ * filters — leading with its own reading and its bytes; its members as small
  * chips that lead with theirs. Consecutive memberless heads marked `chain` are
- * joined by an arrow, which is what makes `snapshot → schema` read as lineage
- * rather than as a row of tags.
+ * joined by an arrow, which is what makes `footer → column index` read as
+ * lineage rather than as a row of tags.
  *
  * The bars are bytes *within one head* and never share the picture's scale.
- * Metadata is orders of magnitude under the data it describes, so a manifest
+ * Metadata is orders of magnitude under the data it describes, so a footer
  * measured against a Row Group would always be the ramp's first step — and a
  * structure that borrowed the load ramp would claim to be a load.
  */
@@ -85,52 +85,36 @@ export function QuickLookRibbon({
 }
 
 /**
- * One head as its chip and, after it, its members. Exported so a picture that
- * lays the same heads out as a tree (Paimon's lineage, ADR-0128) draws the very
- * same chips, keys and bars; `between` is what such a layout puts between the
- * head and its members, and the ribbon itself puts nothing there.
+ * One head as its chip and, after it, its members.
  *
- * Memoised, because the lineage sits beside a matrix and subscribes to the
- * IMMEDIATE pointer (ADR-0129): without this, every cell the pointer crossed
- * re-rendered every chip of every branch. The props that make that work are the
- * caller's to keep stable — a narrowed `hoverKey` (`withinHead`) and one
- * `between` element rather than a fresh one per render.
+ * Memoised on a narrowed `hoverKey` (`withinHead`), so a crossing re-renders
+ * only the chip it enters and the chip it leaves.
  */
-export const RibbonHeadChip = memo(function RibbonHeadChip({
+const RibbonHeadChip = memo(function RibbonHeadChip({
   head,
   hoverKey,
-  between,
-  destinations,
 }: {
   head: QuickLookRibbonHead;
   hoverKey: string | null;
-  between?: ReactNode;
-  /** Clickable keys; a custom label names a collection rather than a detail. */
-  destinations?: ReadonlyMap<string, string | null>;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonNodeKey(head);
-  // Bytes within this head, never across the ribbon: a Delta commit measured
-  // against a checkpoint would draw as nothing, and the reading being made here
-  // is which member of THIS head is the heavy one.
+  // Bytes within this head, never across the ribbon: the reading being made
+  // here is which member of THIS head is the heavy one.
   const widest = head.members.reduce((top, member) => Math.max(top, member.bytes), 0);
   return (
     <>
       <button
         type="button"
-        className={cx("quick-look-chip", hoverKey === key && "is-hover", destinations?.has(key) && "is-drill")}
+        className={cx("quick-look-chip", hoverKey === key && "is-hover")}
         data-node={key}
-        aria-label={destinations?.has(key)
-          ? destinations.get(key) ?? t("quickLook.drill", { label: head.label })
-          : undefined}
-        title={destinations?.get(key) ?? head.label}
+        title={head.label}
       >
         <span className="quick-look-chip__title">
           <WorkbenchIcon name={RIBBON_HEAD_ICON[head.kind]} />
-          {/* Verbatim evidence: a manifest's own file name, never translated.
-            * The kind is the translated word, and it is the chip's kind mark. */}
+          {/* Verbatim evidence as the source wrote it, never translated. The
+            * kind is the translated word, and it is the chip's kind mark. */}
           {head.label}
-          {destinations?.has(key) && <WorkbenchIcon name="navigate" />}
         </span>
         <span className="quick-look-chip__sub">
           {head.lead === null
@@ -141,7 +125,6 @@ export const RibbonHeadChip = memo(function RibbonHeadChip({
               })}
         </span>
       </button>
-      {head.members.length > 0 && between}
       {head.members.length > 0 && (
         <span className="quick-look-ribbon__members">
           {head.members.map((member) => (
@@ -154,7 +137,6 @@ export const RibbonHeadChip = memo(function RibbonHeadChip({
               // out of it, and a boolean is what lets the memo hold when the
               // crossing was one of its siblings.
               hovered={hoverKey === ribbonMemberNodeKey(head, member)}
-              opens={destinations?.has(ribbonMemberNodeKey(head, member))}
             />
           ))}
         </span>
@@ -168,13 +150,11 @@ const RibbonMemberChip = memo(function RibbonMemberChip({
   member,
   widest,
   hovered,
-  opens,
 }: {
   head: QuickLookRibbonHead;
   member: QuickLookRibbonMember;
   widest: number;
   hovered: boolean;
-  opens?: boolean;
 }) {
   const { t, formats } = useI18n();
   const key = ribbonMemberNodeKey(head, member);
@@ -187,10 +167,8 @@ const RibbonMemberChip = memo(function RibbonMemberChip({
         "is-compact",
         folded !== null && "is-range",
         hovered && "is-hover",
-        opens && "is-drill",
       )}
       data-node={key}
-      aria-label={opens ? t("quickLook.drill", { label: member.label }) : undefined}
       title={
         folded === null
           ? member.label
@@ -198,10 +176,8 @@ const RibbonMemberChip = memo(function RibbonMemberChip({
       }
     >
       <span className="quick-look-chip__title">
-        {/* The member's own lead reading — "29 entries", "v512",
-          * "deltacommit" — as the source wrote it. */}
+        {/* The member's own lead reading, as the source wrote it. */}
         {member.lead}
-        {opens && <WorkbenchIcon name="navigate" />}
         {folded !== null && (
           <span className="quick-look-chip__fold">
             {t("quickLook.ribbonFoldedCount", { count: formats.number(folded) })}
@@ -221,26 +197,8 @@ const RibbonMemberChip = memo(function RibbonMemberChip({
  * through the shared adapter, so no ribbon draws a glyph of its own.
  */
 const RIBBON_HEAD_ICON: Record<QuickLookRibbonHead["kind"], WorkbenchIconName> = {
-  snapshot: "snapshot",
-  schema: "schema",
-  manifestList: "manifest",
-  indexManifest: "range",
   footer: "evidence",
   columnIndex: "range",
   offsetIndex: "range",
   bloomFilters: "filter",
-  postscript: "evidence",
-  fileFooter: "evidence",
-  stripeStatistics: "manifest",
-  stripeFooters: "manifest",
-  header: "manifest",
-  writerSchema: "schema",
-  tableMetadata: "snapshot",
-  manifestGroup: "manifest",
-  pointer: "navigate",
-  checkpointGroup: "manifest",
-  commitGroup: "manifest",
-  properties: "settings",
-  timeline: "snapshot",
-  metadataTable: "dataFile",
 };

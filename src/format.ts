@@ -22,6 +22,8 @@ export function createFormatters(locale: string) {
 
   const decimal = (value: number, digits = 2) => fixed[Math.min(2, Math.max(0, digits))].format(value);
   const number = (value: number) => integer.format(value);
+  /** An exact integer reading, including 64-bit values that exceed a JS number. */
+  const wholeNumber = (value: number | bigint) => integer.format(value);
   const compactNumber = (value: number) => compact.format(value);
   const bytes = (value: number) => {
     if (!Number.isFinite(value) || value <= 0) return value === 0 ? "0 B" : "—";
@@ -50,6 +52,7 @@ export function createFormatters(locale: string) {
 
   return {
     number,
+    wholeNumber,
     compact: compactNumber,
     decimal,
     bytes,

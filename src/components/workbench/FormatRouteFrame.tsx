@@ -84,7 +84,6 @@ export function FormatRouteFrame({
 export function formatActionIsPresented(
   action: FormatNativeActionProjection | undefined,
 ): boolean {
-  if (action === undefined) return true;
-  if (action.kind === "function") return isRequestableCallability(action.callability);
-  return action.kind === "unresolved";
+  return action === undefined
+    || (action.kind === "function" && isRequestableCallability(action.callability));
 }

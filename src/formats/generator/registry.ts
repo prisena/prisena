@@ -1,9 +1,6 @@
 import type { GenerationFormat } from "../../types";
 import { BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS } from "./bundled.generated";
-import type {
-  AnyFormatGeneratorContribution,
-  FormatGeneratorContribution,
-} from "./types";
+import type { AnyFormatGeneratorContribution } from "./types";
 
 const contributions = new Map<GenerationFormat, AnyFormatGeneratorContribution>();
 for (const contribution of BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS) {
@@ -16,8 +13,11 @@ for (const contribution of BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS) {
   );
 }
 
-export function bundledFormatGeneratorContribution<Format extends GenerationFormat>(
-  format: Format,
-): FormatGeneratorContribution<Format> | undefined {
-  return contributions.get(format) as FormatGeneratorContribution<Format> | undefined;
+/** The selected Generate formats, in the generated registration's order. */
+export const BUNDLED_GENERATION_FORMATS: readonly GenerationFormat[] = Object.freeze([...contributions.keys()]);
+
+export function bundledFormatGeneratorContribution(
+  format: GenerationFormat,
+): AnyFormatGeneratorContribution | undefined {
+  return contributions.get(format);
 }

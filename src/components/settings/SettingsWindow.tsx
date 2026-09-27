@@ -351,7 +351,11 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
                               onCommit={commit}
                             />
                           ))}
-                          {domain.id === "pluginDefaults" ? <PluginCapabilityMatrix selected={view.pluginDefaults.parquet.value} /> : null}
+                          {domain.id === "pluginDefaults"
+                            ? Object.entries(view.pluginDefaults).map(([formatId, projection]) => (
+                              <PluginCapabilityMatrix key={formatId} formatId={formatId} selected={projection.value} />
+                            ))
+                            : null}
                         </>
                       )}
                     </section>

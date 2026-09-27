@@ -17,7 +17,7 @@
 .run-empty-state button { height: 29px; padding: 0 10px; color: var(--accent-fg); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: 11px; font-weight: 650; }
 /* A pass-through track. It was two rows — a control strip above the page — until
  * the controls moved into the shell's identity bar, which is the page's own
- * frame and was already carrying ORC's Introspect.
+ * frame and was already carrying the page's Introspect.
  *
  * It carries no height of its own, and that is the whole point. It used to say
  * `min-height: 100%; height: 100%`, which is a percentage height on a grid item
@@ -93,7 +93,7 @@
 .preview-scope-trail__segment { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
 .preview-scope-trail__segment > .workbench-icon { width: 12px; height: 12px; flex: 0 0 auto; font-size: 12px; }
 .preview-scope-trail__segment > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.preview-scope-trail__segment.is-file, .preview-scope-trail__segment.is-coordinate { color: var(--text-secondary); background: var(--surface-code); }
+.preview-scope-trail__segment.is-file { color: var(--text-secondary); background: var(--surface-code); }
 .preview-scope-trail__segment.is-schema { color: var(--type-text); background: color-mix(in srgb, var(--type-text) 7%, var(--surface-panel)); }
 .preview-scope-trail__segment.is-row-group { color: var(--level-row-group); background: color-mix(in srgb, var(--level-row-group) 7%, var(--surface-panel)); }
 .preview-scope-trail__segment.is-column-chunk { color: var(--level-column-chunk); background: color-mix(in srgb, var(--level-column-chunk) 7%, var(--surface-panel)); }
@@ -161,17 +161,12 @@
 .preview-structural-column-label { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .preview-structural-column-label > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--virtual-column-tone); font-size: 13px; }
 .preview-structural-column-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Two tracks: the body, then whatever trails it. The template used to declare a
- * third leading track for the bands notice, which only the physicalFileRows
- * semantics renders. Without that child, auto-placement dropped the body into
- * the leading `auto` track and the warnings into the flexible one — so the
- * table shrank to its rows, its `height: 100%` had no definite parent left to
- * resolve against, and the warnings stretched a tinted void beneath them. The
- * leading track now appears only when the bands do, which is also why the state
- * variants no longer need a marker class to say the track is absent. */
+/* Two tracks: the body, then whatever trails it. A third leading track with no
+ * child would let auto-placement drop the body into it and the warnings into
+ * the flexible one — so the table would shrink to its rows, its `height: 100%`
+ * would have no definite parent to resolve against, and the warnings would
+ * stretch a tinted void beneath them. */
 .data-inline-preview--tool { height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: var(--surface-workbench); }
-.data-inline-preview--tool:has(> .data-inline-preview__bands) { grid-template-rows: auto minmax(0, 1fr) auto; }
-.data-inline-preview__bands { min-width: 0; display: grid; }
 .data-inline-preview__data:focus-visible { outline: 1px solid var(--accent-border); outline-offset: -1px; }
 .data-inline-preview__data { min-width: 0; min-height: 0; overflow: hidden; }
 .data-inline-preview__data > .virtual-table { height: 100%; min-height: 0; }
@@ -318,10 +313,6 @@
   .kpi:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
 }
 
-@container workspace-pane (max-width: 680px) {
-  .overview-destination-directory { grid-template-columns: minmax(0, 1fr); }
-}
-
 /* Unnamed, so it answers to `.workspace-welcome` itself rather than the Pane
  * around it. Upstream's Getting Started `layout(size)`: `width-constrained`
  * at 400px stacks the two columns and drops the header; `height-constrained`
@@ -359,12 +350,8 @@
   .sql-editor--codemirror:has(.cm-content:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Forced colors paints none of the list's own selection fill, and the row no
      longer carries a bar to fall back on, so the selected row states itself
-     with the system pair — including the controls that sit inside a table row,
-     whose own colors are forced back to CanvasText. */
-  .workspace-explorer-entry.is-active-source,
-  .workspace-explorer-table.is-active-source { color: HighlightText; background: Highlight; }
-  .workspace-explorer-table.is-active-source .workspace-explorer-entry,
-  .workspace-explorer-table.is-active-source .workspace-explorer-table__disclosure { color: HighlightText; }
+     with the system pair. */
+  .workspace-explorer-entry.is-active-source { color: HighlightText; background: Highlight; }
   .inspection-session-outline__row[aria-current="location"] { color: HighlightText; background: Highlight; }
   .workbench-dock-region,
   .workspace-editor-host,

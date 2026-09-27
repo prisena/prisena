@@ -1,13 +1,18 @@
 use sha2::{Digest, Sha256};
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-// The descriptor is part of the Host/Worker contract identity. This is the
+// The descriptor is part of the Host/Worker operation contract. This is the
 // descriptor produced by the reference protoc 33.4 for format_worker.proto.
 const EXPECTED_DESCRIPTOR_SHA256: &str =
-    "6fd6e651737067718a71355a383756cfa1e83936c803abeb74e288c9f6b14092";
+    "590be18475dc1448121b29595d36c5933008db37be4869feed98c24c83ec8406";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=PROTOC");
+    emit_build_identity()?;
     let descriptor_path = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is missing")?)
         .join("prisena_format_worker_descriptor.bin");
     let protoc = env::var_os("PROTOC").unwrap_or_else(|| "protoc".into());
@@ -30,6 +35,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!(
             "protoc generated a different Worker descriptor set (SHA-256 {actual}); expected {EXPECTED_DESCRIPTOR_SHA256} from protoc 33.4"
         ).into());
+    }
+    Ok(())
+}
+
+/// Emit `PRISENA_BUILD_ID`: the first 16 hex digits of a SHA-256 over this
+/// crate's own `Cargo.toml`, `build.rs` and every regular non-hidden file below
+/// `src/` and `proto/`, in sorted path order. Host and Worker both link this
+/// crate, so binaries compiled from the same contract source carry the same
+/// identity, while a stale Worker binary left in the target directory does not
+/// (ADR-0155). The value depends only on file contents, never on time, paths
+/// outside the crate or the toolchain.
+fn emit_build_identity() -> Result<(), Box<dyn std::error::Error>> {
+    let root =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("CARGO_MANIFEST_DIR is missing")?);
+    let mut inputs = vec![PathBuf::from("Cargo.toml"), PathBuf::from("build.rs")];
+    for directory in ["src", "proto"] {
+        // A directory entry also reruns this script when a file is added.
+        println!("cargo:rerun-if-changed={directory}");
+        collect_files(&root, Path::new(directory), &mut inputs)?;
+    }
+    inputs.sort();
+    let mut digest = Sha256::new();
+    digest.update(b"prisena-build-identity-v1\0");
+    for relative in &inputs {
+        println!("cargo:rerun-if-changed={}", relative.display());
+        let name = relative
+            .to_str()
+            .ok_or("contract source path is not UTF-8")?
+            .replace('\\', "/");
+        let bytes = fs::read(root.join(relative))?;
+        digest.update((name.len() as u64).to_be_bytes());
+        digest.update(name.as_bytes());
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(&bytes);
+    }
+    let identity = format!("{:x}", digest.finalize());
+    println!("cargo:rustc-env=PRISENA_BUILD_ID={}", &identity[..16]);
+    Ok(())
+}
+
+fn collect_files(root: &Path, relative: &Path, output: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(relative))? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = relative.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            collect_files(root, &path, output)?;
+        } else if file_type.is_file() {
+            output.push(path);
+        }
     }
     Ok(())
 }

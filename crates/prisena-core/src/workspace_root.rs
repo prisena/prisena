@@ -151,7 +151,7 @@ enum RootSource {
         client: Arc<S3DiscoveryClient>,
         runtime: Arc<tokio::runtime::Runtime>,
         facts: RemoteRootFacts,
-        allowed_formats: BTreeSet<String>,
+        recognition: RemoteRecognition,
     },
 }
 
@@ -284,7 +284,7 @@ impl SelectedWorkspaceRegistry {
         display_name: String,
         display_path: String,
         client: Arc<S3DiscoveryClient>,
-        allowed_formats: BTreeSet<String>,
+        recognition: RemoteRecognition,
     ) -> Result<WorkspaceRootSummary, SelectedHostError> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -305,7 +305,7 @@ impl SelectedWorkspaceRegistry {
                 client,
                 runtime: Arc::new(runtime),
                 facts,
-                allowed_formats,
+                recognition,
             },
             summary: summary.clone(),
             generation: 1,
@@ -593,18 +593,9 @@ impl SelectedWorkspaceRegistry {
                 .expect("pending entry exists");
             let recognized = match &root.source {
                 RootSource::Local { recognizer, .. } => recognizer.recognize(&relative_path),
-                RootSource::Remote {
-                    client,
-                    runtime,
-                    allowed_formats,
-                    ..
-                } => recognize_remote_entry(
-                    client,
-                    runtime,
-                    &relative_path.to_string_lossy(),
-                    structural_kind,
-                    allowed_formats,
-                ),
+                RootSource::Remote { recognition, .. } => {
+                    recognition.recognize(&relative_path.to_string_lossy(), structural_kind)
+                }
             };
             let recognition = match recognized {
                 WorkspaceFormatRecognition::NotTarget => WorkspaceEntryRecognition::NotTarget,
@@ -787,100 +778,56 @@ fn remote_listing_error(error: RemoteDiscoveryError) -> SelectedHostError {
     SelectedHostError::new(code, "workspace-remote")
 }
 
-/// Recognition of one object-store entry without reading object bytes: a
-/// file is recognized by the extension its format declares, a directory by
-/// the marker object or log entry its format declares (ADR-0140).
-/// One marker probe of a remote directory: it answers whether the marker exists
-/// without reading any object bodies.
-type RemoteProbe<'a> = Box<dyn Fn() -> Result<bool, RemoteDiscoveryError> + 'a>;
+/// Recognition of object-store entries without reading object bytes: a file
+/// is recognized by an extension its format declares (ADR-0140), for every
+/// described plugin whose Open accepts remote sources.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RemoteRecognition {
+    /// Lowercase extensions, with their dot, by format.
+    extensions: BTreeMap<String, BTreeSet<String>>,
+}
 
-fn recognize_remote_entry(
-    client: &S3DiscoveryClient,
-    runtime: &tokio::runtime::Runtime,
-    relative_path: &str,
-    structural_kind: WorkspaceStructuralKind,
-    allowed_formats: &BTreeSet<String>,
-) -> WorkspaceFormatRecognition {
-    match structural_kind {
-        WorkspaceStructuralKind::File => {
-            let lower = relative_path.to_ascii_lowercase();
-            let format_id = if lower.ends_with(".parquet") {
-                "parquet"
-            } else if lower.ends_with(".orc") {
-                "orc"
-            } else if lower.ends_with(".avro") {
-                "avro"
-            } else if lower.ends_with(".csv") {
-                "csv"
-            } else if lower.ends_with(".json") {
-                "iceberg"
-            } else {
-                return WorkspaceFormatRecognition::NotTarget;
-            };
-            if allowed_formats.contains(format_id) {
-                WorkspaceFormatRecognition::Candidate {
-                    format_id: format_id.into(),
-                }
-            } else {
-                WorkspaceFormatRecognition::NotTarget
-            }
+impl RemoteRecognition {
+    pub fn new(extensions: BTreeMap<String, BTreeSet<String>>) -> Self {
+        Self {
+            extensions: extensions
+                .into_iter()
+                .map(|(format, extensions)| {
+                    (
+                        format,
+                        extensions
+                            .iter()
+                            .map(|extension| extension.to_ascii_lowercase())
+                            .collect(),
+                    )
+                })
+                .collect(),
         }
-        WorkspaceStructuralKind::Directory => {
-            let probes: [(&str, RemoteProbe<'_>); 3] =
-                [
-                    (
-                        "delta",
-                        Box::new(|| {
-                            runtime.block_on(client.prefix_has_object(
-                                &format!("{relative_path}/_delta_log"),
-                                |key| {
-                                    // prefix_has_object already strips the
-                                    // contained _delta_log/ listing prefix.
-                                    key.strip_suffix(".json").is_some_and(|stem| {
-                                        stem.len() == 20
-                                            && stem.bytes().all(|byte| byte.is_ascii_digit())
-                                    })
-                                },
-                            ))
-                        }),
-                    ),
-                    (
-                        "hudi",
-                        Box::new(|| {
-                            runtime.block_on(client.object_exists(&format!(
-                                "{relative_path}/.hoodie/hoodie.properties"
-                            )))
-                        }),
-                    ),
-                    (
-                        "paimon",
-                        Box::new(|| {
-                            runtime.block_on(
-                                client.object_exists(&format!("{relative_path}/schema/schema-0")),
-                            )
-                        }),
-                    ),
-                ];
-            for (format_id, probe) in probes {
-                if !allowed_formats.contains(format_id) {
-                    continue;
-                }
-                match probe() {
-                    Ok(true) => {
-                        return WorkspaceFormatRecognition::Candidate {
-                            format_id: format_id.into(),
-                        };
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        return WorkspaceFormatRecognition::Unavailable {
-                            code: "remoteProbeFailed".into(),
-                            retryable: error.retryable(),
-                        };
-                    }
-                }
-            }
-            WorkspaceFormatRecognition::NotTarget
+    }
+
+    fn recognize(
+        &self,
+        relative_path: &str,
+        structural_kind: WorkspaceStructuralKind,
+    ) -> WorkspaceFormatRecognition {
+        if structural_kind != WorkspaceStructuralKind::File {
+            return WorkspaceFormatRecognition::NotTarget;
+        }
+        let name = relative_path.to_ascii_lowercase();
+        let mut formats = self.extensions.iter().filter(|(_, extensions)| {
+            extensions
+                .iter()
+                .any(|extension| name.ends_with(extension.as_str()))
+        });
+        match (formats.next(), formats.next()) {
+            (Some((format_id, _)), None) => WorkspaceFormatRecognition::Candidate {
+                format_id: format_id.clone(),
+            },
+            (Some(_), Some(_)) => WorkspaceFormatRecognition::Unavailable {
+                code: "ambiguousFormatRecognition".into(),
+                retryable: false,
+            },
+            (None, _) => WorkspaceFormatRecognition::NotTarget,
         }
     }
 }
@@ -1040,134 +987,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remote_recognition_skips_unselected_formats_without_probing() {
-        let client = S3DiscoveryClient::for_test(
-            "http://127.0.0.1:1/".parse().unwrap(),
-            Some("warehouse"),
-            "tables/",
-        );
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let selected = BTreeSet::from(["parquet".to_owned()]);
+    fn remote_recognition_uses_declared_extensions_without_probing() {
+        let declared = |pairs: &[(&str, &[&str])]| {
+            RemoteRecognition::new(
+                pairs
+                    .iter()
+                    .map(|(format, extensions)| {
+                        (
+                            (*format).to_owned(),
+                            extensions.iter().map(|value| (*value).to_owned()).collect(),
+                        )
+                    })
+                    .collect(),
+            )
+        };
+        let parquet = declared(&[("parquet", &[".parquet", ".pq"])]);
+        for name in ["sample.parquet", "UPPER.PARQUET", "short.pq"] {
+            assert_eq!(
+                parquet.recognize(name, WorkspaceStructuralKind::File),
+                WorkspaceFormatRecognition::Candidate {
+                    format_id: "parquet".into()
+                },
+                "{name}"
+            );
+        }
         assert_eq!(
-            recognize_remote_entry(
-                &client,
-                &runtime,
-                "sample.orc",
-                WorkspaceStructuralKind::File,
-                &selected,
-            ),
+            RemoteRecognition::default().recognize("sample.parquet", WorkspaceStructuralKind::File),
             WorkspaceFormatRecognition::NotTarget
         );
         assert_eq!(
-            recognize_remote_entry(
-                &client,
-                &runtime,
-                "delta/table",
-                WorkspaceStructuralKind::Directory,
-                &selected,
-            ),
+            parquet.recognize("sample.json", WorkspaceStructuralKind::File),
             WorkspaceFormatRecognition::NotTarget
         );
-    }
-
-    #[test]
-    fn remote_delta_recognition_reads_version_names_relative_to_the_log_directory() {
-        use std::io::{Read, Write};
-        use std::net::TcpListener;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::{Duration, Instant};
-
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/", listener.local_addr().unwrap())
-            .parse()
-            .unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let finished = Arc::new(AtomicBool::new(false));
-        let server_finished = Arc::clone(&finished);
-        let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            let mut requests = Vec::new();
-            while requests.len() < 3
-                && !server_finished.load(Ordering::Acquire)
-                && Instant::now() < deadline
-            {
-                let (mut stream, _) = match listener.accept() {
-                    Ok(connection) => connection,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(2));
-                        continue;
-                    }
-                    Err(error) => panic!("Silo marker test listener failed: {error}"),
-                };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(1)))
-                    .unwrap();
-                let mut bytes = Vec::new();
-                let mut chunk = [0; 4096];
-                loop {
-                    let read = stream.read(&mut chunk).unwrap();
-                    bytes.extend_from_slice(&chunk[..read]);
-                    if read == 0 || bytes.windows(4).any(|window| window == b"\r\n\r\n") {
-                        break;
-                    }
-                }
-                requests.push(
-                    String::from_utf8_lossy(&bytes)
-                        .lines()
-                        .next()
-                        .unwrap()
-                        .to_owned(),
-                );
-                let body = if requests.len() == 1 {
-                    "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>tables/delta/table-with-dv-small/_delta_log/00000000000000000000.json</Key></Contents></ListBucketResult>"
-                } else {
-                    ""
-                };
-                let status = if requests.len() == 1 {
-                    "200 OK"
-                } else {
-                    "404 Not Found"
-                };
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                )
-                .unwrap();
-            }
-            requests
-        });
-        let client = S3DiscoveryClient::for_test(endpoint, Some("warehouse"), "tables/");
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let recognized = recognize_remote_entry(
-            &client,
-            &runtime,
-            "delta/table-with-dv-small",
-            WorkspaceStructuralKind::Directory,
-            &BTreeSet::from(["delta".to_owned()]),
-        );
-        finished.store(true, Ordering::Release);
-        let requests = server.join().unwrap();
         assert_eq!(
-            recognized,
-            WorkspaceFormatRecognition::Candidate {
-                format_id: "delta".into()
-            },
+            parquet.recognize("table", WorkspaceStructuralKind::Directory),
+            WorkspaceFormatRecognition::NotTarget
         );
-        assert_eq!(
-            requests.len(),
-            1,
-            "a valid Delta log needs only one marker probe"
-        );
-        assert!(
-            requests[0].contains("prefix=tables%2Fdelta%2Ftable-with-dv-small%2F_delta_log%2F")
-        );
+        let rivals = declared(&[("parquet", &[".bin"]), ("csvProbe", &[".BIN"])]);
+        assert!(matches!(
+            rivals.recognize("data.bin", WorkspaceStructuralKind::File),
+            WorkspaceFormatRecognition::Unavailable { .. }
+        ));
     }
 
     struct Recognizer;

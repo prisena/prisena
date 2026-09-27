@@ -22,10 +22,8 @@ import {
 /**
  * The grid's own arithmetic (ADR-0087, Phase 13).
  *
- * It was Paimon's (`paimonMatrixModel`, ADR-0128) until the review of
- * 2026-09-12 gave the shared picture the scroll box, the virtual window and the
- * roving keyboard the matrix had grown; the assertions are that phase's, moved
- * with the functions and renamed with them.
+ * The review of 2026-09-12 gave the shared picture its scroll box, virtual
+ * window and roving keyboard; the assertions are that phase's.
  */
 
 const SPAN = QUICK_LOOK_VISIBLE_ROWS + QUICK_LOOK_ROW_OVERSCAN * 2;

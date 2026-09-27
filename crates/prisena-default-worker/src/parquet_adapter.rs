@@ -2,25 +2,22 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[cfg(feature = "generate-parquet")]
-use prisena_format_plugin_contract::InspectionTargetKindV1;
+#[cfg(feature = "generate")]
+use prisena_format_plugin_contract::InspectionTargetShapeV1;
 use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
 use prisena_format_plugin_contract::{
-    OperationAuthorityKindV1, OperationClassV1, PlatformIdentity, QUERY_RUN_ENVELOPE_SCHEMA_V1,
-    QueryEngineBindingV1, QueryEngineVersionV1, QueryEvidenceAvailabilityV1,
-    QueryEvidenceOutcomeV1, QueryResultCoverageV1, QueryRunEnvelopeV1, QueryTargetBindingV1,
-    QueryWorkerBindingV1, validate_query_settings_v1,
+    OperationAuthorityKindV1, OperationClassV1, PlatformIdentity,
 };
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult, JobExecutionContext,
-    RetainedProjectionRequest,
+    AdapterCredential, AdapterFailure, AdapterJob, AdapterReadPolicy, AdapterResult,
+    AdapterSourceAuthority, JobExecutionContext, RetainedProjectionRequest,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use prisena_format_worker_runtime::{
     GenerationExecution, GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput,
     execute_generation_job,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
@@ -30,23 +27,24 @@ use prisena_parquet::{
     inspect_parquet_file_from_random_access, inspect_parquet_file_with_control,
     inspect_parquet_page_detail_from_random_access, preview_parquet_data_from_random_access,
 };
-use prisena_query::ExecutionRetentionLimits;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::DefaultFormatAdapter;
-use crate::catalog::{AdapterContribution, InspectionTargetKind, PrivateProfileKind};
+use crate::adapter::{DefaultFormatAdapter, QueryTable, QueryTableRequest};
+use crate::catalog::{AdapterContribution, PrivateProfileKind};
 use crate::parquet_plugin_support::{
-    WorkerCaptureControl, current_thread_runtime, decode, encode, encode_query_result, function,
-    parquet_frontend_profile, production_operation, profile, query_profile_identity,
-    query_revision, resolve_open_budget, source_access_failure,
+    PARQUET_FILE, WorkerCaptureControl, encode_preview_frame, parquet_operation,
+    resolve_open_budget,
 };
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 use crate::parquet_plugin_support::{WorkerGenerationObserver, generation_failure};
 use crate::parquet_source::{
     JobReadBudget, ReadPurpose, RemoteObjectBinding, RemoteRevision, WorkerParquetReader,
     guarded_table_provider, local_open_path,
 };
-use crate::query_engine::{DataFusionQueryOutput, DataFusionSettings, execute_query_async};
+use crate::plugin_support::{
+    current_thread_runtime, decode, encode, function, profile, query_revision,
+    source_access_failure,
+};
 use crate::session_admission::SessionAdmission;
 
 const MAX_PRIVATE_PAGE_LIMIT: usize = 500;
@@ -112,17 +110,35 @@ impl DefaultFormatAdapter for ParquetAdapter {
                 let request = decode::<PageIntrospectRequest>(&job.private_request, "page")?;
                 self.page_introspect(&mut job, request, context)
             }
-            "parquet.query.v1" => {
-                let request = decode::<QueryRequest>(&job.private_request, "query")?;
-                self.query(&mut job, request, context)
-            }
-            #[cfg(feature = "generate-parquet")]
+            #[cfg(feature = "generate")]
             "parquet.generate.v1" => {
                 let spec = decode::<GenerationSpec>(&job.private_request, "generation")?;
                 self.generate(job, spec, context)
             }
             _ => Err(AdapterFailure::new("unsupported", "operation")),
         }
+    }
+
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let session = self.session(session_id, Some(&request.window_id))?;
+        let reader = prepare_reader(
+            request.source,
+            request.credential,
+            &session,
+            request.context,
+            ReadPurpose::Query,
+        )?;
+        Ok(QueryTable {
+            provider: guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?,
+            source_revision: session.overview.source_revision.clone(),
+            revision_id: session.query_revision.clone(),
+            binding_profile_id: "target.parquet.session.v1",
+            guard: reader,
+        })
     }
 
     fn project_retained(
@@ -383,19 +399,29 @@ impl ParquetAdapter {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
-        let reader = prepare_reader(job, &session, context, ReadPurpose::LiveRead)?;
+        let reader = prepare_reader(
+            job.source.clone(),
+            job.credential.take(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
         let runtime = current_thread_runtime("preview")?;
         let preview = runtime
             .block_on(preview_parquet_data_from_random_access(
                 &session.subject,
                 reader.as_random_access(),
-                request.scope,
+                request.scope.clone(),
                 request.offset,
                 request.limit,
             ))
             .map_err(|_| reader.failure_or("previewFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
-        Ok(result(encode(&preview)?))
+        Ok(result(encode_preview_frame(
+            &request.scope,
+            preview,
+            job.result_policy.payload_bytes,
+        )?))
     }
 
     fn page_introspect(
@@ -405,7 +431,13 @@ impl ParquetAdapter {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let session = self.session_for_job(job)?;
-        let reader = prepare_reader(job, &session, context, ReadPurpose::LiveRead)?;
+        let reader = prepare_reader(
+            job.source.clone(),
+            job.credential.take(),
+            &session,
+            context,
+            ReadPurpose::LiveRead,
+        )?;
         let runtime = current_thread_runtime("page-introspect")?;
         let detail = runtime
             .block_on(inspect_parquet_page_detail_from_random_access(
@@ -420,140 +452,7 @@ impl ParquetAdapter {
         Ok(result(encode(&detail)?))
     }
 
-    fn query(
-        &self,
-        job: &mut AdapterJob,
-        request: QueryRequest,
-        context: JobExecutionContext,
-    ) -> Result<AdapterResult, AdapterFailure> {
-        context.check_cancelled()?;
-        let session = self.session_for_job(job)?;
-        let reader = prepare_reader(job, &session, context.clone(), ReadPurpose::Query)?;
-        let provider = guarded_table_provider(session.subject.clone(), Arc::clone(&reader))?;
-        let contribution = parquet_contribution();
-        let declaration = contribution
-            .operations
-            .iter()
-            .find(|operation| operation.operation.operation_key == job.operation_key)
-            .and_then(|operation| operation.operation.query.as_ref())
-            .ok_or_else(|| AdapterFailure::new("queryDeclarationMissing", "query"))?;
-        let engine_settings = job
-            .query_settings
-            .as_ref()
-            .ok_or_else(|| AdapterFailure::new("querySettingsMissing", "settings"))?;
-        validate_query_settings_v1(declaration, engine_settings)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-        let mut settings = DataFusionSettings::decode(engine_settings)
-            .map_err(|_| AdapterFailure::new("querySettingsInvalid", "settings"))?;
-        // A Cartesian join may otherwise emit one enormous intermediate batch,
-        // keeping the executor from observing this Job's cancellation token.
-        settings.enforce_batch_size_in_joins = true;
-        let retention = ExecutionRetentionLimits {
-            rows: usize::try_from(job.result_policy.rows).unwrap_or(usize::MAX),
-            batch_summaries: usize::try_from(job.result_policy.batch_summaries)
-                .unwrap_or(usize::MAX),
-            cell_characters: usize::try_from(job.result_policy.cell_characters)
-                .unwrap_or(usize::MAX),
-        };
-        context.report_progress("execute", 0, Some(2));
-        let runtime = current_thread_runtime("query")?;
-        let output = runtime.block_on(async {
-            tokio::select! {
-                biased;
-                _ = context.cancelled() => Err(AdapterFailure::canceled()),
-                output = async {
-                    let output = execute_query_async(
-                        provider, &request.sql, &job.job_id, settings, retention,
-                    ).await;
-                    if output.is_ok() {
-                        reader.validate_final().await?;
-                    }
-                    output.map_err(|_| reader.failure_or("queryExecutionFailed", "datafusion"))
-                } => output,
-            }
-        })?;
-        context.check_cancelled()?;
-        context.report_progress("validate", 1, Some(2));
-        let private_result = encode_query_result(
-            &QueryResult {
-                schema_version: "prisena-datafusion-query-result-v1",
-                run_id: &job.job_id,
-                sql: &request.sql,
-                target_revision: &session.overview.source_revision,
-                engine_version: datafusion::DATAFUSION_VERSION,
-                output: &output,
-            },
-            job.result_policy.payload_bytes,
-        )?;
-        let execution = &output.execution;
-        let total_rows = execution.total_rows;
-        let retained_rows = execution.rows.len() as u64;
-        let retained_cells = execution.rows.iter().map(|row| row.len() as u64).sum();
-        let retained_plan_artifacts = execution.retained_plan_artifacts() as u64;
-        let target_kind = job
-            .target_kind
-            .ok_or_else(|| AdapterFailure::new("missingQueryTarget", "query"))?;
-        let query_run = QueryRunEnvelopeV1 {
-            schema_version: QUERY_RUN_ENVELOPE_SCHEMA_V1.into(),
-            run_id: job.job_id.clone(),
-            function_id: job.function_id.clone(),
-            worker: QueryWorkerBindingV1 {
-                worker_group_id: job.worker_group_id.clone(),
-                process_epoch: job.process_epoch.clone(),
-                operation_key: job.operation_key.clone(),
-            },
-            target: QueryTargetBindingV1 {
-                target_kind,
-                private_binding_schema: query_profile_identity("target.parquet.session.v1"),
-                revision: session.query_revision.clone(),
-            },
-            engine: QueryEngineBindingV1 {
-                engine_id: declaration.engine_id.clone(),
-                version: QueryEngineVersionV1::Available {
-                    version: datafusion::DATAFUSION_VERSION.into(),
-                },
-                execution_locus: declaration.execution_locus,
-            },
-            job_policy_revision: job.policy_revision.clone(),
-            job_policy: job.job_policy,
-            admission_policy_revision: job.admission_policy_revision.clone(),
-            settings: engine_settings.clone(),
-            result_coverage: QueryResultCoverageV1 {
-                total_rows,
-                retained_rows,
-                total_batches: execution.total_batches as u64,
-                retained_batch_summaries: execution.batches.len() as u64,
-                total_cells: total_rows.saturating_mul(execution.columns.len() as u64),
-                retained_cells,
-                total_plan_artifacts: retained_plan_artifacts,
-                retained_plan_artifacts,
-                cell_character_limit: job.result_policy.cell_characters,
-                result_payload_bytes: private_result.len() as u64,
-                result_payload_limit_bytes: job.result_policy.payload_bytes,
-                complete_execution: true,
-            },
-            evidence: declaration
-                .evidence
-                .iter()
-                .map(|item| QueryEvidenceOutcomeV1 {
-                    kind: item.kind,
-                    profile: item.profile.clone(),
-                    execution_binding: item.execution_binding,
-                    availability: QueryEvidenceAvailabilityV1::Available,
-                    reason: None,
-                })
-                .collect(),
-        };
-        context.report_progress("complete", 2, Some(2));
-        Ok(AdapterResult {
-            private_result,
-            published_session_id: None,
-            query_run: Some(query_run),
-            generation_result: None,
-        })
-    }
-
-    #[cfg(feature = "generate-parquet")]
+    #[cfg(feature = "generate")]
     fn generate(
         &self,
         job: AdapterJob,
@@ -570,7 +469,8 @@ impl ParquetAdapter {
                     output_key: format!("{}-parquet", table.as_str()),
                     table: table.as_str().into(),
                     format: "parquet".into(),
-                    target_kind: InspectionTargetKindV1::ParquetFile,
+                    target_kind: PARQUET_FILE,
+                    target_shape: InspectionTargetShapeV1::File,
                     relative_output_path: format!("parquet/{}.parquet", table.as_str()),
                     relative_open_path: format!("parquet/{}.parquet", table.as_str()),
                 })
@@ -612,17 +512,15 @@ impl ParquetAdapter {
     }
 }
 
+/// Bind one Job's delegated source to a Session's retained Revision.
 fn prepare_reader(
-    job: &mut AdapterJob,
+    source: Option<AdapterSourceAuthority>,
+    credential: Option<AdapterCredential>,
     session: &ParquetSession,
     context: JobExecutionContext,
     purpose: ReadPurpose,
 ) -> Result<Arc<WorkerParquetReader>, AdapterFailure> {
-    let source = job
-        .source
-        .as_ref()
-        .cloned()
-        .ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
+    let source = source.ok_or_else(|| AdapterFailure::new("sourceUnavailable", "source"))?;
     if source.source_reference() != session.source_reference {
         return Err(AdapterFailure::new("sessionSourceMismatch", "source"));
     }
@@ -647,9 +545,7 @@ fn prepare_reader(
             relative_key,
             revision,
         } => {
-            let credential = job
-                .credential
-                .take()
+            let credential = credential
                 .ok_or_else(|| AdapterFailure::new("credentialUnavailable", "credential"))?;
             let binding = RemoteObjectBinding::bind(
                 &source,
@@ -670,12 +566,12 @@ fn prepare_reader(
     }
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 struct ParquetGenerationExecutor {
     spec: GenerationSpec,
 }
 
-#[cfg(feature = "generate-parquet")]
+#[cfg(feature = "generate")]
 impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExecutor {
     fn execute(
         &self,
@@ -729,7 +625,8 @@ impl prisena_format_worker_runtime::GenerationExecutor for ParquetGenerationExec
                 output_key,
                 table: target.table.as_str().into(),
                 format: target.format.as_str().into(),
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: PARQUET_FILE,
+                target_shape: InspectionTargetShapeV1::File,
                 row_count: target.row_count,
                 byte_count: target.byte_count,
                 relative_output_path: declared.relative_output_path.clone(),
@@ -775,23 +672,6 @@ struct PageIntrospectRequest {
     row_group: usize,
     column: usize,
     page: usize,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct QueryRequest {
-    sql: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct QueryResult<'a> {
-    schema_version: &'static str,
-    run_id: &'a str,
-    sql: &'a str,
-    target_revision: &'a str,
-    engine_version: &'static str,
-    output: &'a DataFusionQueryOutput,
 }
 
 #[derive(Deserialize)]
@@ -959,19 +839,6 @@ fn remote_budget_within(policy: &RemoteReadBudgetPolicy, maximum: &RemoteReadBud
                 &policy.operations.parquet_open,
                 &maximum.operations.parquet_open,
             ),
-            (
-                &policy.operations.paimon_open,
-                &maximum.operations.paimon_open,
-            ),
-            (
-                &policy.operations.iceberg_open,
-                &maximum.operations.iceberg_open,
-            ),
-            (
-                &policy.operations.delta_open,
-                &maximum.operations.delta_open,
-            ),
-            (&policy.operations.hudi_open, &maximum.operations.hudi_open),
             (&policy.operations.live_read, &maximum.operations.live_read),
             (&policy.operations.query, &maximum.operations.query),
             (
@@ -1035,21 +902,20 @@ fn encode_leaf<T: Serialize>(value: Result<T, String>) -> Result<Vec<u8>, Adapte
 }
 
 fn parquet_contribution() -> AdapterContribution {
-    let frontend = parquet_frontend_profile();
     let editor = profile("editor.datafusion.parquet.v1", PrivateProfileKind::Editor);
-    let mut profiles = vec![frontend.clone(), editor.clone()];
+    let mut profiles = vec![editor.clone()];
     let mut operation = |key: &str,
                          function_id: &str,
                          class: OperationClassV1,
                          requires: &[&str],
                          authorities: Vec<OperationAuthorityKindV1>| {
-        production_operation(
+        parquet_operation(
+            Some(&editor.profile_id),
             key,
             function_id,
             class,
             requires,
             authorities,
-            (class == OperationClassV1::EngineExecution).then(|| editor.profile_id.clone()),
             &mut profiles,
         )
     };
@@ -1132,7 +998,7 @@ fn parquet_contribution() -> AdapterContribution {
             &[],
             source_authorities(),
         ),
-        #[cfg(feature = "generate-parquet")]
+        #[cfg(feature = "generate")]
         operation(
             "parquet.generate.v1",
             "parquet.generate",
@@ -1141,51 +1007,26 @@ fn parquet_contribution() -> AdapterContribution {
             vec![OperationAuthorityKindV1::OutputTransaction],
         ),
     ];
-    crate::parquet_plugin_support::bind_parquet_wire_contract(
-        AdapterContribution {
-            adapter_id: "adapter.parquet.production.v1".into(),
-            format_id: "parquet".into(),
-            inspection_target_kinds: vec![InspectionTargetKind::ParquetFile],
-            functions: vec![
-                function("parquet.recognize", &[], &frontend.profile_id),
-                function("parquet.open", &["parquet.recognize"], &frontend.profile_id),
-                function("parquet.schema", &["parquet.open"], &frontend.profile_id),
-                function(
-                    "parquet.row-groups",
-                    &["parquet.open"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.column-chunks",
-                    &["parquet.row-groups"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.pages",
-                    &["parquet.column-chunks"],
-                    &frontend.profile_id,
-                ),
-                function(
-                    "parquet.quick-look",
-                    &["parquet.open"],
-                    &frontend.profile_id,
-                ),
-                function("parquet.preview", &["parquet.open"], &frontend.profile_id),
-                function(
-                    "parquet.page-introspect",
-                    &["parquet.pages"],
-                    &frontend.profile_id,
-                ),
-                #[cfg(feature = "query")]
-                function("parquet.query", &[], &frontend.profile_id),
-                #[cfg(feature = "generate-parquet")]
-                function("parquet.generate", &[], &frontend.profile_id),
-            ],
-            profiles,
-            operations,
-            production_ready: true,
-        },
-        "parquet",
-        include_str!("../../../plugins/formats/parquet/wire-contract.json"),
-    )
+    AdapterContribution {
+        adapter_id: "adapter.parquet.production.v1".into(),
+        format_id: "parquet".into(),
+        inspection_target_kinds: vec![PARQUET_FILE],
+        functions: vec![
+            function("parquet.recognize", &[]),
+            function("parquet.open", &["parquet.recognize"]),
+            function("parquet.schema", &["parquet.open"]),
+            function("parquet.row-groups", &["parquet.open"]),
+            function("parquet.column-chunks", &["parquet.row-groups"]),
+            function("parquet.pages", &["parquet.column-chunks"]),
+            function("parquet.quick-look", &["parquet.open"]),
+            function("parquet.preview", &["parquet.open"]),
+            function("parquet.page-introspect", &["parquet.pages"]),
+            #[cfg(feature = "query")]
+            function("parquet.query", &[]),
+            #[cfg(feature = "generate")]
+            function("parquet.generate", &[]),
+        ],
+        profiles,
+        operations,
+    }
 }

@@ -1,26 +1,97 @@
 use std::collections::{BTreeMap, btree_map::Entry};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use prisena_format_plugin_contract::PlatformIdentity;
+use datafusion::catalog::TableProvider;
 use prisena_format_plugin_contract::grpc_wire::{OwnerKind, OwnerReference};
+use prisena_format_plugin_contract::{OperationClassV1, OperationDeclarationV1, PlatformIdentity};
 use prisena_format_worker_runtime::{
-    AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, JobExecutionContext,
-    RetainedProjectionRequest,
+    AdapterCredential, AdapterFailure, AdapterJob, AdapterResult, AdapterSourceAuthority,
+    FormatWorkerAdapter, JobExecutionContext, RetainedProjectionRequest,
 };
 
 use crate::catalog::{
-    AdapterContribution, CatalogError, CatalogMode, CompiledFormatSet,
-    ValidatedDefaultWorkerCatalog, validate_adapter_catalog,
+    AdapterContribution, CatalogError, ValidatedDefaultWorkerCatalog, validate_adapter_catalog,
 };
+use crate::plugin::PluginManifest;
+
+/// What the runtime hands an adapter to bind one Query to its Session: the
+/// Job's owner Window, its delegated source authority and fresh credential,
+/// and the Job context that gates every source read.
+// Which fields a build reads depends on its compiled plugins: a local-only
+// plugin takes no credential, and an Open-only build binds no table at all.
+#[allow(dead_code)]
+pub(crate) struct QueryTableRequest {
+    pub window_id: String,
+    pub source: Option<AdapterSourceAuthority>,
+    pub credential: Option<AdapterCredential>,
+    pub context: JobExecutionContext,
+}
+
+pub(crate) type GuardFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<(), AdapterFailure>> + Send + 'a>>;
+
+/// The plugin's hold on the source reads of one Query.
+pub(crate) trait QueryTableGuard: Send + Sync {
+    /// Final format-native Revision validation after the plan fully drained.
+    fn validate_after_execution(&self) -> GuardFuture<'_>;
+
+    /// The source failure that explains an engine error, when the plugin
+    /// recorded one; otherwise the given failure.
+    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure;
+}
+
+/// A table whose rows come from retained memory and need no source guard.
+#[cfg_attr(not(feature = "lifecycle-test-adapter"), allow(dead_code))]
+pub(crate) struct UnguardedTable;
+
+impl QueryTableGuard for UnguardedTable {
+    fn validate_after_execution(&self) -> GuardFuture<'_> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn explain_failure(&self, code: &str, subject: &str) -> AdapterFailure {
+        AdapterFailure::new(code, subject)
+    }
+}
+
+/// One Session registered as the Query table `data`.
+pub(crate) struct QueryTable {
+    pub provider: Arc<dyn TableProvider>,
+    /// The Session Revision as the plugin published it; restated in the
+    /// result header so a Run names what it read.
+    pub source_revision: String,
+    /// The same Revision as a bounded wire identifier for the Run envelope.
+    pub revision_id: String,
+    /// Private binding profile of the Session target.
+    pub binding_profile_id: &'static str,
+    pub guard: Arc<dyn QueryTableGuard>,
+}
 
 pub trait DefaultFormatAdapter: Send + Sync + 'static {
     fn contribution(&self, platform: &PlatformIdentity) -> AdapterContribution;
 
+    /// Serve every declared operation except engine-backed ones, which the
+    /// shared Query executor runs from [`DefaultFormatAdapter::table_provider`].
     fn execute(
         &self,
         job: AdapterJob,
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure>;
+
+    /// Bind one retained Session as a DataFusion table for one Query Job.
+    /// The runtime owns the `SessionContext`, the read-only SQL guard, the
+    /// bounds, cancellation and the result encoding; the plugin supplies only
+    /// the table, its Revision and its source guard.
+    fn table_provider(
+        &self,
+        session_id: &str,
+        request: QueryTableRequest,
+    ) -> Result<QueryTable, AdapterFailure> {
+        let _ = (session_id, request);
+        Err(AdapterFailure::new("unsupported", "query"))
+    }
 
     fn project_retained(
         &self,
@@ -54,46 +125,52 @@ impl WorkerAssembly {
     }
 }
 
+/// Assemble the one adapter a process serves. A repository plugin's
+/// contribution is narrowed to what this binary compiles and checked against
+/// its manifest; only the non-shipping lifecycle adapter has none.
 pub fn assemble_worker(
     platform: &PlatformIdentity,
-    mode: CatalogMode,
-    compiled: &CompiledFormatSet,
-    adapters: Vec<Arc<dyn DefaultFormatAdapter>>,
+    adapter: Arc<dyn DefaultFormatAdapter>,
+    manifest: Option<&PluginManifest>,
 ) -> Result<WorkerAssembly, CatalogError> {
-    let contributions = adapters
-        .iter()
-        .map(|adapter| {
-            let mut contribution = adapter.contribution(platform);
-            if !compiled.has_lifecycle_test_adapter() {
-                compiled.retain_compiled_capabilities(&mut contribution);
-            }
-            contribution
-        })
-        .collect::<Vec<_>>();
-    let catalog = validate_adapter_catalog(platform, mode, compiled, &contributions)?;
-    let mut routes = BTreeMap::new();
-    for (adapter, contribution) in adapters.iter().zip(&contributions) {
-        for operation in &contribution.operations {
-            routes.insert(
-                operation.operation.operation_key.clone(),
-                Arc::clone(adapter),
-            );
-        }
+    let mut contribution = adapter.contribution(platform);
+    if let Some(manifest) = manifest {
+        contribution.retain_compiled(manifest);
     }
+    let catalog = validate_adapter_catalog(platform, &contribution, manifest)?;
+    let routes = contribution
+        .operations
+        .iter()
+        .map(|operation| {
+            (
+                operation.operation.operation_key.clone(),
+                OperationRoute {
+                    adapter: Arc::clone(&adapter),
+                    declaration: operation.operation.clone(),
+                },
+            )
+        })
+        .collect();
     Ok(WorkerAssembly {
         catalog,
         adapter: Arc::new(AdapterSet {
             routes,
-            adapters,
+            adapters: vec![adapter],
             sessions: Mutex::new(BTreeMap::new()),
         }),
     })
 }
 
 struct AdapterSet {
-    routes: BTreeMap<String, Arc<dyn DefaultFormatAdapter>>,
+    routes: BTreeMap<String, OperationRoute>,
     adapters: Vec<Arc<dyn DefaultFormatAdapter>>,
     sessions: Mutex<BTreeMap<String, SessionAdapterBinding>>,
+}
+
+/// The adapter that serves one declared operation, with its declaration.
+struct OperationRoute {
+    adapter: Arc<dyn DefaultFormatAdapter>,
+    declaration: OperationDeclarationV1,
 }
 
 struct SessionAdapterBinding {
@@ -110,7 +187,7 @@ impl AdapterSet {
         let operation_adapter = self
             .routes
             .get(operation_key)
-            .cloned()
+            .map(|route| Arc::clone(&route.adapter))
             .ok_or_else(|| AdapterFailure::new("unknownOperation", "operation"))?;
         let Some(session_id) = session_id else {
             return Ok(operation_adapter);
@@ -165,6 +242,19 @@ impl FormatWorkerAdapter for AdapterSet {
         context: JobExecutionContext,
     ) -> Result<AdapterResult, AdapterFailure> {
         let adapter = self.operation_adapter(&job.operation_key, job.session_id.as_deref())?;
+        let declaration = &self
+            .routes
+            .get(&job.operation_key)
+            .ok_or_else(|| AdapterFailure::new("unknownOperation", "operation"))?
+            .declaration;
+        if declaration.class == OperationClassV1::EngineExecution {
+            return crate::query_engine::execute_query_job(
+                adapter.as_ref(),
+                declaration,
+                job,
+                context,
+            );
+        }
         let owner = job.owner.clone();
         let result = adapter.execute(job, context)?;
         if let Some(session_id) = &result.published_session_id {
@@ -337,10 +427,25 @@ mod tests {
         let second = Arc::new(CountingAdapter::new());
         let first_dyn: Arc<dyn DefaultFormatAdapter> = first;
         let second_dyn: Arc<dyn DefaultFormatAdapter> = second;
+        let route = |adapter: &Arc<dyn DefaultFormatAdapter>, key: &str| OperationRoute {
+            adapter: Arc::clone(adapter),
+            declaration: OperationDeclarationV1 {
+                operation_key: key.into(),
+                function_id: "parquet.preview".into(),
+                class: OperationClassV1::LiveRead,
+                max_request_bytes: 1024,
+                max_response_bytes: 1024,
+                cancellable: true,
+                requires_execution_permit: false,
+                required_authority: Vec::new(),
+                opened_target_kind: None,
+                query: None,
+            },
+        };
         let adapters = AdapterSet {
             routes: BTreeMap::from([
-                ("first.query".into(), first_dyn.clone()),
-                ("second.query".into(), second_dyn),
+                ("first.query".into(), route(&first_dyn, "first.query")),
+                ("second.query".into(), route(&second_dyn, "second.query")),
             ]),
             adapters: vec![first_dyn.clone()],
             sessions: Mutex::new(BTreeMap::new()),

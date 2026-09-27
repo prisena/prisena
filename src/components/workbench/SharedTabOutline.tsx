@@ -15,8 +15,6 @@ import {
   resolvePlanInspectorEvidence,
 } from "../plan/PlanInspectorProjectionContext";
 import { cx } from "../../shared/classNames";
-import { isPluginRunSnapshot } from "../../workbench/pluginRunSlot";
-import { renderPluginRunOutlineDetail } from "../../formats/frontend/pluginRunPresentation";
 
 const SHARED_OUTLINE_ID = "shared-active-tab-outline";
 
@@ -53,19 +51,14 @@ export function SharedTabOutline({
   // passes as false, so a branch there would state a case nothing can reach.
   const openingTab = activePane?.tabs.find((tab) => tab.tabId === activePane.activeTabId && tab.kind === "opening");
   const planSelection = usePlanInspectorProjection(session?.tab.tabId ?? null);
-  const snapshot = session?.runSnapshot ?? null;
-  const privateRun = snapshot && isPluginRunSnapshot(snapshot) ? snapshot : null;
-  const pluginOutlineDetail = privateRun
-    && session?.route.root === "run" && session.route.page === "plugin"
-      ? renderPluginRunOutlineDetail(privateRun, session.route, planSelection)
-      : null;
+  // A Run Tab inspects its own immutable snapshot, never the Session's
+  // newer Latest Run.
+  const runSnapshot = session?.tab.kind === "run" ? session.runSnapshot ?? null : null;
   const planInspector = session
-    && !privateRun
-    && session.tab.kind === "run"
+    && runSnapshot
     && session.route.root === "run"
     && session.route.page === "plans"
-    && session.data.query !== null
-    ? resolvePlanInspectorEvidence(session.data.query, planSelection)
+    ? resolvePlanInspectorEvidence(runSnapshot, planSelection)
     : null;
   const visible = expanded && session !== null;
   const navigate = (route: InspectionRoute) => {
@@ -107,7 +100,7 @@ export function SharedTabOutline({
       )}
       <div
         id={SHARED_OUTLINE_ID}
-        className={planInspector || pluginOutlineDetail ? "has-plan-inspector" : undefined}
+        className={planInspector ? "has-plan-inspector" : undefined}
         hidden={!visible}
       >
         {session && (
@@ -125,11 +118,6 @@ export function SharedTabOutline({
               node={planInspector.node}
               tabIndex={0}
             />
-          </div>
-        )}
-        {pluginOutlineDetail && (
-          <div className="shared-tab-outline__plan-inspector">
-            {pluginOutlineDetail}
           </div>
         )}
       </div>

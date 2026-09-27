@@ -8,7 +8,7 @@ describe("Quick Access match range", () => {
   });
 
   test("reports no range when the query is absent from the text", () => {
-    expect(matchRange("Open Parquet File…", "orc")).toBeNull();
+    expect(matchRange("Open Parquet File…", "sql")).toBeNull();
   });
 
   test("folds case on both sides and keeps the first occurrence", () => {

@@ -1,10 +1,7 @@
 import { browserOpen, browserOpenSnapshots, cancelBrowserRequest, setBrowserQueryRunning } from "./browserOpenRequests";
-import {
-  BUILD_FORMAT_AVRO, BUILD_FORMAT_CSV, BUILD_FORMAT_DELTA, BUILD_FORMAT_HUDI,
-  BUILD_FORMAT_ICEBERG, BUILD_FORMAT_ORC, BUILD_FORMAT_PAIMON, BUILD_FORMAT_PARQUET,
-  BUILD_GENERATOR, isBuiltInspectionFormat,
-} from "../buildSelection";
-import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAIMON_PREVIEW_OFFSET } from "../shared/previewPolicy";
+import { BUILD_GENERATOR, isBuiltFormatId } from "../buildSelection";
+import { formatIdOfTargetKind } from "../formats/frontend/catalog";
+import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT } from "../shared/previewPolicy";
 /**
  * The command surface the frontend calls, and the module every consumer
  * imports as `api`.
@@ -16,136 +13,39 @@ import { DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, MAX_PAI
 import { evidenceWindowRows } from "../evidenceWindow";
 import { createGeneratorApi, type GeneratorApi } from "./generatorApi";
 import { boundNativeFormatCapabilities, createNativeInspectorApi } from "./nativeInspectorApi";
-import { browserMockRun } from "../formats/frontend/browserMock";
+import { browserMockPreview, browserMockQueryRun, loadBrowserMockPayloads } from "./browserMockPayloads";
+import {
+  browserMockDocumentOverview,
+  browserMockDocumentPage,
+  browserMockDocumentQueryRun,
+  browserMockDocumentRows,
+} from "./browserMockDocuments";
 import { startNativePluginPerformance } from "./pluginPerformanceNative";
 import { QueryCanceledError, type QueryCancelDisposition, type QueryOperationObserver } from "./queryOperation";
-import {
-  normalizeIcebergPage,
-  normalizeIcebergRetainedValueWindow,
-  normalizeIcebergRevisionRoot,
-  validateIcebergPageRequest,
-  validateIcebergRetainedValueRequest,
-} from "./icebergDecode";
-import { deltaPageKindFromParentReference, normalizeDeltaArenaRoot, normalizeDeltaPage, normalizeDeltaRetainedRawWindow, validateDeltaPageRequest, validateDeltaRetainedRawRequest } from "./deltaDecode";
-import { browserDeltaMemberIdentity, browserDeltaOwnsFileReference, mockDeltaOverview, mockDeltaPage, mockDeltaRetainedRawWire, mockDeltaRoot } from "./deltaBrowserFixtures";
-import { normalizeHudiArenaRoot, normalizeHudiPage, normalizeHudiRaw, validateHudiPageRequest, validateHudiRawRequest } from "./hudiDecode";
-import { browserHudiMemberIdentity, browserHudiOwnsFileReference, mockHudiDisabledOverview, mockHudiMorOverview, mockHudiOverview, mockHudiPage, mockHudiRaw, mockHudiRoot } from "./hudiBrowserFixtures";
-import {
-  browserIcebergMemberIdentity,
-  browserIcebergOwnsFileReference,
-  mockIcebergAvroFileRef,
-  mockIcebergOrcFileRef,
-  mockIcebergOverview,
-  mockQueryableIcebergOverview,
-  mockIcebergPage,
-  mockIcebergRetainedValue,
-  mockIcebergRoot,
-} from "./icebergBrowserFixtures";
 import {
   DEFAULT_PARQUET_PAGE_LIMIT,
   MAX_PARQUET_PAGE_LIMIT,
   RemoteSessionCommandError,
-  decodePageEnvelope,
   effectiveRequestLimit,
-  normalizeAvroBlock,
-  normalizeAvroBlockDetail,
-  normalizeAvroFileEvidence,
-  normalizeAvroHeader,
-  normalizeAvroSchemaNode,
   normalizeAwsBucketRegionResolutionResponse,
   normalizeBucketDiscoveryResponse,
-  normalizeColumnChunk,
   normalizeConnectionAvailability,
   normalizeConnectionMutationOutcome,
   normalizeConnectionRegistryRuntime,
   normalizeCredentialVault,
   normalizeCredentialVaultOutcome,
-  normalizeEntryAvailability,
-  normalizeFormatPreview,
-  normalizePaimonRowsPreview,
-  normalizeManifest,
-  normalizeManifestEntry,
   normalizeMountedRootCheckResponse,
-  normalizeOrcColumn,
-  normalizeOrcFileEvidence,
-  normalizeBoundedPage,
-  normalizeOrcSchemaNode,
-  normalizeOrcStream,
-  normalizeOrcStreamDetail,
-  normalizeOrcStripe,
-  normalizeOpenAttempt,
-  normalizeOverview,
-  normalizeParquetPageDetail,
-  normalizeParquetPagePage,
-  normalizeParquetPreview,
   normalizePortableSettingsExportResult,
-  normalizeQuery,
   normalizeRegistryReplacementResult,
   normalizeRemoteOperationError,
-  normalizeRowGroup,
-  normalizeWorkspaceActivation,
-  normalizeWorkspaceEntryPage,
-  normalizeWorkspaceEntryRecognitionBatch,
-  number,
   record,
   requiredNonNegativeInteger,
-  requiredText,
   requiredUnsignedInteger,
-  text,
   validateAwsBucketRegionResolutionRequest,
   validateBucketDiscoveryRequest,
   validateParquetPreviewScope,
 } from "./decode";
-import {
-  browserAbsentQuickLookAccount,
-  browserAvroQuickLookAccount,
-  browserCsvQuickLookAccount,
-  browserDeltaQuickLookAccount,
-  browserHudiQuickLookAccount,
-  browserIcebergQuickLookAccount,
-  browserOrcQuickLookAccount,
-  browserPaimonQuickLookAccount,
-  browserParquetQuickLookAccount,
-  mockDeltaQuickLookFixture,
-  mockHudiQuickLookFixture,
-  mockIcebergQuickLookFixture,
-} from "./quickLookBrowserFixtures";
-import { normalizeQuickLookAccount } from "./quickLookDecode";
-import {
-  normalizePaimonAccountPage,
-  normalizePaimonCurrentRevisionRoot,
-  normalizePaimonLocatedAccountPage,
-  normalizePaimonReference,
-  validatePaimonAccountItemLocationRequest,
-  validatePaimonAccountPageRequest,
-} from "./paimonDecode";
-import {
-  browserPaimonAccountPage,
-  browserPaimonCurrentRevisionRoot,
-  browserPaimonLocatedAccountItemPage,
-  browserPaimonOwnsFileReference,
-  browserPaimonRetainedText,
-} from "./paimonBrowserFixtures";
-import {
-  mockAvroBlockDetail,
-  mockAvroBlockPage,
-  mockAvroFileEvidence,
-  mockAvroHeader,
-  mockAvroOverview,
-  mockAvroSchemaPage,
-  mockAvroStructureFixture,
-  mockCsvOverview,
-  mockFormatPreview,
-  mockOrcColumnPage,
-  mockOrcOverview,
-  mockOrcSchemaPage,
-  mockOrcStreamDetail,
-  mockOrcStreamPage,
-  mockOrcFileEvidence,
-  mockOrcStripePage,
-  mockOrcStructureFixture,
-  mockPaimonOrcFileReference,
-} from "./formatBrowserFixtures";
+import { browserParquetQuickLookAccount } from "./quickLookBrowserFixtures";
 import {
   asCheckingWorkspaceEntry,
   validateMockPreviewScope,
@@ -155,8 +55,6 @@ import {
   getBrowserCredentialVault,
   manageBrowserCredentialVault,
   browserMountedWorkspaceRoots,
-  browserIcebergSession,
-  browserPaimonSession,
   browserParquetFixture,
   browserSession,
   browserSessions,
@@ -178,17 +76,10 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import {
   makeMockColumnChunks,
-  makeMockPaimonEntries,
   makeMockParquetPageDetail,
   makeMockParquetPages,
-  makeMockParquetPreview,
   mockDelay,
   mockOverview,
-  mockPaimonFileReferences,
-  mockPaimonManifests,
-  mockPaimonOverview,
-  mockPaimonParquetOverview,
-  mockQueryResult,
   mockRemoteWorkspaceEntries,
   mockWorkspaceEntriesByParent,
   mockWorkspaceOverviewByEntry,
@@ -196,52 +87,20 @@ import {
   mockWorkspaceRootEntries,
 } from "../mockData";
 import type {
-  AvroBlock,
-  AvroBlockDetail,
-  AvroFileEvidence,
-  AvroHeaderEvidence,
-  AvroSchemaNode,
   ColumnChunk,
+  DocumentOperationRef,
+  DocumentRowsWindow,
   FileOverview,
-  IcebergPage,
-  IcebergPageRequest,
-  IcebergQueryAvailability,
-  IcebergRetainedValueRequest,
-  IcebergRetainedValueWindow,
-  IcebergRevisionRoot,
-  DeltaArenaRoot,
-  DeltaPage,
-  DeltaPageRequest,
-  DeltaRetainedRawRequest,
-  DeltaRetainedRawWindow,
-  HudiArenaRoot,HudiAccountPage,HudiPageRequest,HudiRawRequest,HudiRawWindow,
-  HudiQueryAvailability,
-  DeltaCapabilityStatus,
   OpenAttemptSnapshot,
-  OrcColumn,
-  OrcFileEvidence,
-  BoundedPage,
-  OrcSchemaNode,
-  OrcStream,
-  OrcStripe,
-  PaimonManifestEntryPage,
-  PaimonManifestPage,
-  PaimonPreviewScope,
-  PaimonAccountItemLocationRequest,
-  PaimonAccountPage,
-  PaimonAccountPageRequest,
-  PaimonCurrentRevisionRoot,
-  PaimonRetainedValueWindow,
   InspectionDataPreview,
   ParquetPageDetail,
   ParquetPagePage,
   ParquetPreviewScope,
-  QueryResult,
-  RetainedRun,
+  QueryRun,
   QuickLookAccount,
   QuickLookRequest,
   RowGroup,
-  RunTargetBinding,
+  TargetKind,
   WorkspaceActivation,
   WorkspaceEntryPage,
   WorkspaceEntryRecognitionBatch,
@@ -274,9 +133,9 @@ import type {
   WorkspaceRootPickResult,
 } from "./types";
 
-export const isTauri = () => (
-  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__)
-);
+import { isTauri } from "./realm";
+
+export { isTauri } from "./realm";
 
 /** The one field of Tauri's internals this module reads, and nothing else. */
 interface NativeWindowInternals {
@@ -321,116 +180,6 @@ async function invokeRemoteSessionCommand<T>(
     if (envelope) throw new RemoteSessionCommandError(envelope);
     throw error;
   }
-}
-
-function requireBrowserFormatSubject(
-  sessionId: string,
-  targetKind: "orcFile" | "avroFile" | "csvFile",
-  fileReference?: string,
-) {
-  const { overview } = browserSession(sessionId);
-  if (overview.targetKind === targetKind && fileReference === undefined) return;
-  if (
-    overview.targetKind === "paimonTable"
-    && targetKind === "orcFile"
-    && fileReference === mockPaimonOrcFileReference
-  ) return;
-  if (
-    BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable"
-    && fileReference !== undefined
-    && browserIcebergOwnsFileReference(fileReference)
-    && (
-      (targetKind === "orcFile" && fileReference === mockIcebergOrcFileRef)
-      || (targetKind === "avroFile" && fileReference === mockIcebergAvroFileRef)
-    )
-  ) return;
-  throw new Error("Browser Mock format subject is not owned by this Session");
-}
-
-/**
- * The browser preview's nested ORC and Avro member subjects.
- *
- * They resolve to a Session that owns them, so they are not foreign — a member
- * file's picture is drawn under the table that admitted it — but no Route asks
- * for one: an ORC or Avro member is addressed through `physical`, and the
- * Iceberg adapter draws a picture only for a Parquet `within`. Naming them here
- * keeps that a stated cut rather than a throw a reader would have to interpret.
- */
-const browserNonParquetMembers: ReadonlySet<string> = new Set([
-  mockPaimonOrcFileReference,
-  ...(BUILD_FORMAT_ICEBERG ? [mockIcebergOrcFileRef, mockIcebergAvroFileRef] : []),
-]);
-
-type BrowserTableMemberAdapter = {
-  owns(fileReference: string): boolean;
-  identity(fileReference: string): { relativePath: string; format: string } | null;
-};
-
-const browserTableMemberAdapters: Partial<Record<"icebergTable" | "deltaTable" | "hudiTable", BrowserTableMemberAdapter>> = {
-  ...(BUILD_FORMAT_ICEBERG ? { icebergTable: {
-    owns: browserIcebergOwnsFileReference,
-    identity: browserIcebergMemberIdentity,
-  } } : {}),
-  ...(BUILD_FORMAT_DELTA ? { deltaTable: {
-    owns: browserDeltaOwnsFileReference,
-    identity: browserDeltaMemberIdentity,
-  } } : {}),
-  ...(BUILD_FORMAT_HUDI ? { hudiTable: {
-    owns: browserHudiOwnsFileReference,
-    identity: browserHudiMemberIdentity,
-  } } : {}),
-};
-
-function browserQuickLookAccount(
-  sessionId: string,
-  request: QuickLookRequest,
-  fileReference?: string,
-): QuickLookAccount {
-  const { overview } = browserSession(sessionId);
-  if (fileReference !== undefined && browserNonParquetMembers.has(fileReference)) {
-    return browserAbsentQuickLookAccount(
-      request,
-      "the Browser Mock draws a member file's picture only for Parquet members",
-    );
-  }
-  if (overview.targetKind === "parquetFile" || fileReference !== undefined) {
-    // Rejects a File Reference this Session never minted, which is what keeps
-    // a member picture inside the table that admitted the member.
-    return browserParquetQuickLookAccount(
-      browserParquetFixture(sessionId, fileReference),
-      request,
-    );
-  }
-  if (BUILD_FORMAT_PAIMON && overview.targetKind === "paimonTable") {
-    return browserPaimonQuickLookAccount(overview, request);
-  }
-  if (overview.targetKind === "orcFile") {
-    return browserOrcQuickLookAccount(mockOrcStructureFixture(), request);
-  }
-  if (overview.targetKind === "avroFile") {
-    return browserAvroQuickLookAccount(mockAvroStructureFixture(), request);
-  }
-  if (overview.targetKind === "csvFile") {
-    // The one absence here that is a property of the format rather than of the
-    // Browser Mock, and it stays true after every phase.
-    return browserCsvQuickLookAccount(request);
-  }
-  if (BUILD_FORMAT_ICEBERG && overview.targetKind === "icebergTable") {
-    return browserIcebergQuickLookAccount(
-      mockIcebergQuickLookFixture(overview),
-      request,
-    );
-  }
-  if (BUILD_FORMAT_DELTA && overview.targetKind === "deltaTable") {
-    return browserDeltaQuickLookAccount(mockDeltaQuickLookFixture(overview), request);
-  }
-  if (BUILD_FORMAT_HUDI && overview.targetKind === "hudiTable") {
-    return browserHudiQuickLookAccount(mockHudiQuickLookFixture(overview), request);
-  }
-  return browserAbsentQuickLookAccount(
-    request,
-    "the Browser Mock draws no picture for this target kind",
-  );
 }
 
 /**
@@ -1005,7 +754,7 @@ export const inspectorApi = {
       ];
       const published = browserWorkspacePublishedEntries.get(rootId) ?? new Set<string>();
       const items = templates.filter((entry) => published.has(entry.entryId)).map((entry) => (
-        entry.recognition.status === "candidate" && !isBuiltInspectionFormat(entry.recognition.targetKind)
+        entry.recognition.status === "candidate" && !isBuiltFormatId(entry.recognition.targetKind)
           ? { ...entry, recognition: { status: "notTarget" as const } }
           : entry
       ));
@@ -1032,7 +781,7 @@ export const inspectorApi = {
         ...mockRemoteWorkspaceEntries,
         ...Object.values(mockWorkspaceEntriesByParent).flat(),
       ].find((candidate) => candidate.entryId === entryId);
-      if (entry?.recognition.status !== "candidate" || !isBuiltInspectionFormat(entry.recognition.targetKind)) {
+      if (entry?.recognition.status !== "candidate" || !isBuiltFormatId(entry.recognition.targetKind)) {
         throw new Error("That format has no standalone Open in this application build");
       }
       if (mode === "focusOrOpen") {
@@ -1070,670 +819,74 @@ export const inspectorApi = {
     return native.removeWorkspaceRoot(rootId);
   },
 
-  async pickParquet(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_PARQUET) throw new Error("Parquet is not in this application build");
+  /**
+   * One native picker, recognition and Open for one target kind's format. The
+   * format comes from the selected plugin manifests; the native picker shows
+   * files or directories as that plugin's manifest declares.
+   */
+  async pickLocalOpenSource(
+    openRequestId: string,
+    targetKind: TargetKind,
+    picker: "file" | "directory",
+    presentingWindow?: string,
+  ): Promise<PickResult> {
+    const formatId = formatIdOfTargetKind(targetKind);
+    if (formatId === undefined) throw new Error(`${targetKind} is not in this application build`);
     if (!isTauri()) {
+      // The Browser Mock models one Parquet file, and replays the recorded
+      // Open of a target presented by the generic Inspection Document path.
+      if (mockOverview.targetKind !== targetKind) {
+        return browserOpen(openRequestId, async (): Promise<PickResult> => ({
+          canceled: false,
+          file: freshMockOverview(await browserMockDocumentOverview(targetKind), null),
+        }), 340, discardBrowserOpenResult);
+      }
       return mockPick(
         openRequestId,
         () => ({ canceled: false, file: freshMockOverview(mockOverview) }),
         340,
       );
     }
-    return native.pickSource(openRequestId, "file", ["parquet"], presentingWindow);
+    return native.pickSource(openRequestId, picker, [formatId], presentingWindow);
   },
 
-  async pickOrc(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_ORC) throw new Error("ORC is not in this application build");
+  /** One deferred page (or table continuation) a Session's Inspection Document names. */
+  async projectDocumentPage(sessionId: string, operation: DocumentOperationRef): Promise<unknown> {
     if (!isTauri()) {
-      return mockPick(
-        openRequestId,
-        () => ({ canceled: false, file: freshMockOverview(mockOrcOverview) }),
-        180,
+      return mockDelay(await browserMockDocumentPage(browserSession(sessionId).overview, operation), 160);
+    }
+    return native.projectDocumentPage(sessionId, operation);
+  },
+
+  /** One window of an Inspection Document `rows` block, read on an explicit action. */
+  async readDocumentRows(
+    sessionId: string,
+    operation: DocumentOperationRef,
+    offset: number,
+    limit: number,
+  ): Promise<DocumentRowsWindow> {
+    requiredNonNegativeInteger(offset, "requested rows window offset");
+    if (!isTauri()) {
+      return mockDelay(
+        await browserMockDocumentRows(browserSession(sessionId).overview, operation, offset, limit),
+        320,
       );
     }
-    return native.pickSource(openRequestId, "file", ["orc"], presentingWindow);
+    return native.readDocumentRows(sessionId, operation, offset, limit);
   },
 
-  async pickAvro(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_AVRO) throw new Error("Avro is not in this application build");
-    if (!isTauri()) {
-      return mockPick(
-        openRequestId,
-        () => ({ canceled: false, file: freshMockOverview(mockAvroOverview) }),
-        180,
-      );
-    }
-    return native.pickSource(openRequestId, "file", ["avro"], presentingWindow);
-  },
-
-  async pickCsv(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_CSV) throw new Error("CSV is not in this application build");
-    if (!isTauri()) {
-      return mockPick(
-        openRequestId,
-        () => ({ canceled: false, file: freshMockOverview(mockCsvOverview) }),
-        180,
-      );
-    }
-    return native.pickSource(openRequestId, "file", ["csv"], presentingWindow);
-  },
-
-  async getAvroHeader(sessionId: string, fileReference?: string): Promise<AvroHeaderEvidence> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockAvroHeader, 80);
-    }
-    return native.getAvroHeader(sessionId, fileReference);
-  },
-
-  async getAvroSchema(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroSchemaNode>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockAvroSchemaPage(offset, limit), 80);
-    }
-    return native.getAvroSchema(sessionId, offset, limit, fileReference);
-  },
-
-  /** The Avro half of `getOrcFileEvidence`, on the same terms. */
-  async getAvroFileEvidence(
-    sessionId: string,
-    fileReference?: string,
-  ): Promise<AvroFileEvidence> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockAvroFileEvidence(), 60);
-    }
-    return native.getAvroFileEvidence(sessionId, fileReference);
-  },
-
-  async getAvroBlocks(sessionId: string, offset = 0, limit = evidenceWindowRows(), fileReference?: string): Promise<BoundedPage<AvroBlock>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockAvroBlockPage(offset, limit), 80);
-    }
-    return native.getAvroBlocks(sessionId, offset, limit, fileReference);
-  },
-
-  async introspectAvroBlock(
-    sessionId: string,
-    blockOrdinal: number,
-    fileReference?: string,
-  ): Promise<AvroBlockDetail> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockAvroBlockDetail(blockOrdinal), 120);
-    }
-    return native.introspectAvroBlock(sessionId, blockOrdinal, fileReference);
-  },
-
-  async getOrcSchema(
-    sessionId: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-    fileReference?: string,
-  ): Promise<BoundedPage<OrcSchemaNode>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      return mockDelay(mockOrcSchemaPage(offset, limit), 80);
-    }
-    return native.getOrcSchema(sessionId, offset, limit, fileReference);
-  },
-
-  /**
-   * The decoder's own file-level reading, for a file that is not a Target.
-   *
-   * A standalone ORC session gets these fields with its Open Attempt, folded
-   * into the Target overview. A Paimon-owned child never did, so the level
-   * between a data file's Manifest evidence and its Stripe listing had no page
-   * to draw. The child is staged whole at table open, so this reads nothing.
-   */
-  async getOrcFileEvidence(
-    sessionId: string,
-    fileReference?: string,
-  ): Promise<OrcFileEvidence> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      return mockDelay(mockOrcFileEvidence(), 60);
-    }
-    return native.getOrcFileEvidence(sessionId, fileReference);
-  },
-
-  async getOrcStripes(
-    sessionId: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-    fileReference?: string,
-  ): Promise<BoundedPage<OrcStripe>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      return mockDelay(mockOrcStripePage(offset, limit), 80);
-    }
-    return native.getOrcStripes(sessionId, offset, limit, fileReference);
-  },
-
-  async getOrcStripeColumns(
-    sessionId: string,
-    stripeOrdinal: number,
-    offset = 0,
-    limit = evidenceWindowRows(),
-    fileReference?: string,
-  ): Promise<BoundedPage<OrcColumn>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
-      return mockDelay(mockOrcColumnPage(offset, limit), 80);
-    }
-    return native.getOrcStripeColumns(sessionId, stripeOrdinal, offset, limit, fileReference);
-  },
-
-  async getOrcStreams(
-    sessionId: string,
-    stripeOrdinal: number,
-    columnId: number | undefined,
-    offset = 0,
-    limit = evidenceWindowRows(),
-    fileReference?: string,
-  ): Promise<BoundedPage<OrcStream>> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
-      return mockDelay(mockOrcStreamPage(columnId, offset, limit), 80);
-    }
-    return native.getOrcStreams(sessionId, stripeOrdinal, columnId, offset, limit, fileReference);
-  },
-
-  async introspectOrcStream(
-    sessionId: string,
-    stripeOrdinal: number,
-    streamOrdinal: number,
-    fileReference?: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-  ) {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      if (stripeOrdinal !== 0) throw new Error("Browser Mock ORC Stripe is unknown");
-      return mockDelay(mockOrcStreamDetail(streamOrdinal, offset, limit), 120);
-    }
-    return native.introspectOrcStream(sessionId, stripeOrdinal, streamOrdinal, fileReference, offset, limit);
-  },
-
-  async previewOrcData(
-    sessionId: string,
-    offset = 0,
-    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
-    fileReference?: string,
-  ): Promise<InspectionDataPreview> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "orcFile", fileReference);
-      return mockDelay(mockFormatPreview("orcFile", offset, limit), 120);
-    }
-    return native.previewOrcData(sessionId, offset, limit, fileReference);
-  },
-
-  async previewAvroData(
-    sessionId: string,
-    offset = 0,
-    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
-    fileReference?: string,
-  ): Promise<InspectionDataPreview> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "avroFile", fileReference);
-      return mockDelay(mockFormatPreview("avroFile", offset, limit), 120);
-    }
-    return native.previewAvroData(sessionId, offset, limit, fileReference);
-  },
-
-  async previewCsvData(
-    sessionId: string,
-    offset = 0,
-    limit = DEFAULT_INSPECTION_PREVIEW_LIMIT,
-  ): Promise<InspectionDataPreview> {
-    if (!isTauri()) {
-      requireBrowserFormatSubject(sessionId, "csvFile");
-      return mockDelay(mockFormatPreview("csvFile", offset, limit), 120);
-    }
-    return native.previewCsvData(sessionId, offset, limit);
-  },
-
-  /**
-   * Explicit picker entry for a Paimon table directory. The browser preview
-   * opens an illustrative table instead, labelled the same way every other
-   * browser-mock payload is.
-   */
-  async pickPaimonTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    if (!isTauri()) {
-      return mockPick(
-        openRequestId,
-        () => ({ canceled: false, file: freshMockOverview(mockPaimonOverview, null) }),
-        340,
-      );
-    }
-    return native.pickSource(openRequestId, "directory", ["paimon"], presentingWindow);
-  },
-
-  async pickIcebergTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
-    if (!isTauri()) {
-      const alreadyHasIceberg = [...browserSessions.values()].some(({ overview }) => (
-        overview.targetKind === "icebergTable"
-      ));
-      return mockPick(openRequestId, () => ({
-        canceled: false,
-        file: freshMockOverview(
-          alreadyHasIceberg ? mockQueryableIcebergOverview() : mockIcebergOverview(),
-          null,
-        ),
-      }), 340);
-    }
-    return native.pickSource(openRequestId, "file", ["iceberg"], presentingWindow);
-  },
-
-  async pickDeltaTable(openRequestId: string, presentingWindow?: string): Promise<PickResult> {
-    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
-    if (!isTauri()) return mockPick(openRequestId, () => ({ canceled: false, file: freshMockOverview(mockDeltaOverview(), null) }), 340);
-    return native.pickSource(openRequestId, "directory", ["delta"], presentingWindow);
-  },
-
-  async getDeltaRevisionAccount(sessionId: string): Promise<DeltaArenaRoot> {
-    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
-    if (!isTauri()) {
-      const overview = browserSession(sessionId).overview;
-      if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta");
-      return mockDelay(mockDeltaRoot(), 90);
-    }
-    return native.getDeltaRevisionAccount(sessionId);
-  },
-
-  async getDeltaAccountPage(sessionId: string, request: DeltaPageRequest): Promise<DeltaPage> {
-    if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build");
-    validateDeltaPageRequest(request);
-    const kind = deltaPageKindFromParentReference(request.parentRef);
-    if (!kind) throw new Error("Delta page parent is not a known section reference");
-    if (!isTauri()) {
-      const overview = browserSession(sessionId).overview;
-      if (overview.targetKind !== "deltaTable" || overview.sections[kind] !== request.parentRef) throw new Error("Mock Delta page parent is not owned by this Session");
-      return mockDelay(mockDeltaPage(request, kind), 120);
-    }
-    return native.getDeltaAccountPage(sessionId, request);
-  },
-  async getDeltaRetainedRaw(sessionId: string, request: DeltaRetainedRawRequest): Promise<DeltaRetainedRawWindow> { if (!BUILD_FORMAT_DELTA) throw new Error("Delta is not in this application build"); validateDeltaRetainedRawRequest(request); if (!isTauri()) { const overview = browserSession(sessionId).overview; if (overview.targetKind !== "deltaTable") throw new Error("Mock Session is not Delta"); return mockDelay(normalizeDeltaRetainedRawWindow(mockDeltaRetainedRawWire(request), request), 120); } return native.getDeltaRetainedRaw(sessionId, request); },
-  async pickHudiTable(openRequestId:string,presentingWindow?:string):Promise<PickResult>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");if(!isTauri()){const count=[...browserSessions.values()].filter(({overview})=>overview.targetKind==="hudiTable").length,template=count===0?mockHudiOverview():count===1?mockHudiMorOverview():mockHudiDisabledOverview();return mockPick(openRequestId,() => ({canceled:false,file:freshMockOverview(template,null)}),340)} return native.pickSource(openRequestId, "directory", ["hudi"], presentingWindow); },
-  async getHudiRevisionAccount(sessionId:string):Promise<HudiArenaRoot>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRoot(),90)} return native.getHudiRevisionAccount(sessionId); },
-  async getHudiAccountPage(sessionId:string,request:HudiPageRequest):Promise<HudiAccountPage>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");validateHudiPageRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiPage(request),120)} return native.getHudiAccountPage(sessionId, request); },
-  async getHudiRetainedRaw(sessionId:string,request:HudiRawRequest):Promise<HudiRawWindow>{if(!BUILD_FORMAT_HUDI)throw Error("Hudi is not in this application build");validateHudiRawRequest(request);if(!isTauri()){const o=browserSession(sessionId).overview;if(o.targetKind!=="hudiTable")throw Error("Mock Session is not Hudi");return mockDelay(mockHudiRaw(request),120)} return native.getHudiRetainedRaw(sessionId, request); },
-  async getIcebergRevisionAccount(sessionId: string): Promise<IcebergRevisionRoot> {
-    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
-    if (!isTauri()) {
-      const overview = browserIcebergSession(sessionId);
-      return mockDelay(mockIcebergRoot(
-        overview.query,
-        overview.query.status === "available",
-      ), 90);
-    }
-    return native.getIcebergRevisionAccount(sessionId);
-  },
-
-  async getIcebergAccountPage(
-    sessionId: string,
-    request: IcebergPageRequest,
-  ): Promise<IcebergPage> {
-    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
-    validateIcebergPageRequest(request);
-    if (!isTauri()) {
-      const overview = browserIcebergSession(sessionId);
-      return mockDelay(mockIcebergPage(
-        request,
-        overview.query.status === "available",
-      ), 120);
-    }
-    return native.getIcebergAccountPage(sessionId, request);
-  },
-
-  async getIcebergRetainedValue(
-    sessionId: string,
-    request: IcebergRetainedValueRequest,
-  ): Promise<IcebergRetainedValueWindow> {
-    if (!BUILD_FORMAT_ICEBERG) throw new Error("Iceberg is not in this application build");
-    validateIcebergRetainedValueRequest(request);
-    if (!isTauri()) {
-      browserIcebergSession(sessionId);
-      return mockDelay(mockIcebergRetainedValue(request), 120);
-    }
-    return native.getIcebergRetainedValue(sessionId, request);
-  },
-
-  async getPaimonManifests(
-    sessionId: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-  ): Promise<PaimonManifestPage> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    requiredNonNegativeInteger(offset, "requested manifest window offset");
-    if (!isTauri()) {
-      browserPaimonSession(sessionId);
-      const start = Math.min(offset, mockPaimonManifests.length);
-      return mockDelay({
-        status: "available" as const,
-        offset: start,
-        limit,
-        total: mockPaimonManifests.length,
-        items: mockPaimonManifests.slice(start, start + limit),
-      }, 200);
-    }
-    return native.getPaimonManifests(sessionId, offset, limit);
-  },
-
-  /** Zero-source-I/O root projection of the Session's retained Paimon account. */
-  async getPaimonCurrentRevisionAccount(
-    sessionId: string,
-  ): Promise<PaimonCurrentRevisionRoot> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      return mockDelay(browserPaimonCurrentRevisionRoot(overview), 90);
-    }
-    return native.getPaimonCurrentRevisionAccount(sessionId);
-  },
-
-  /** One closed, bounded Current Revision collection projection. */
-  async getPaimonAccountPage(
-    sessionId: string,
-    request: PaimonAccountPageRequest,
-  ): Promise<PaimonAccountPage> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    validatePaimonAccountPageRequest(request);
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      return mockDelay(browserPaimonAccountPage(overview, request), 120);
-    }
-    return native.getPaimonAccountPage(sessionId, request);
-  },
-
-  /**
-   * The one closed, bounded Current Revision window that holds one reference.
-   *
-   * A caller holding a lineage member's exact reference has no ordinal to ask
-   * `getPaimonAccountPage` for. This answers with the very page that command
-   * would have answered at the aligned offset, so one request replaces walking
-   * the collection window by window.
-   */
-  async locatePaimonAccountItem(
-    sessionId: string,
-    request: PaimonAccountItemLocationRequest,
-  ): Promise<PaimonAccountPage> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    validatePaimonAccountItemLocationRequest(request);
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      return mockDelay(browserPaimonLocatedAccountItemPage(overview, request), 120);
-    }
-    return native.locatePaimonAccountItem(sessionId, request);
-  },
-
-  /**
-   * One bounded, zero-I/O Quick Look Account for one subject (ADR-0087).
-   *
-   * `fileReference` names a member file inside a table Target, exactly as it
-   * does for every other structure command: the picture for a Paimon data
-   * file's Row Groups is the Parquet projection, asked of the table's Session.
-   *
-   * The native command does not exist yet — its projection lands with each
-   * format's own phase — so nothing here guards against its absence beyond the
-   * decoder, which is the same seam every other command already trusts.
-   */
+  /** One bounded, zero-I/O Quick Look Account for one subject (ADR-0087). */
   async getQuickLookAccount(
     sessionId: string,
     request: QuickLookRequest,
-    fileReference?: string,
   ): Promise<QuickLookAccount> {
     if (!isTauri()) {
-      return mockDelay(browserQuickLookAccount(sessionId, request, fileReference), 120);
-    }
-    return native.getQuickLookAccount(sessionId, request, fileReference);
-  },
-
-  async getPaimonManifestEntries(
-    sessionId: string,
-    manifest: string,
-    offset = 0,
-    limit = evidenceWindowRows(),
-  ): Promise<PaimonManifestEntryPage> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    requiredNonNegativeInteger(offset, "requested manifest entry window offset");
-    if (!isTauri()) {
-      browserPaimonSession(sessionId);
-      const summary = mockPaimonManifests.find(
-        (item) => item.reference === manifest,
+      return mockDelay(
+        browserParquetQuickLookAccount(browserParquetFixture(sessionId), request),
+        120,
       );
-      if (!summary) throw new Error("Mock manifest is not part of the bound snapshot");
-      const items = makeMockPaimonEntries(manifest);
-      const start = Math.min(offset, items.length);
-      return mockDelay({
-        status: "available" as const,
-        manifest,
-        manifestFileName: summary.fileName,
-        offset: start,
-        limit,
-        total: items.length,
-        items: items.slice(start, start + limit),
-        entries: summary.entries,
-      }, 200);
     }
-    return native.getPaimonManifestEntries(sessionId, manifest, offset, limit);
-  },
-
-  async getPaimonRetainedValue(
-    sessionId: string,
-    retainedValueReference: string,
-    offset = 0,
-    limit = 0,
-  ): Promise<PaimonRetainedValueWindow> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    requiredNonNegativeInteger(offset, "requested retained-value offset");
-    requiredNonNegativeInteger(limit, "requested retained-value limit");
-    normalizePaimonReference(retainedValueReference, "retained-value");
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      const retainedText = browserPaimonRetainedText(
-        overview,
-        retainedValueReference,
-      );
-      if (retainedText) {
-        const bytes = new TextEncoder().encode(retainedText.value);
-        const start = Math.min(offset, bytes.length);
-        const effectiveLimit = limit === 0 ? 64 * 1024 : Math.min(limit, 64 * 1024);
-        const end = Math.min(bytes.length, start + effectiveLimit);
-        return mockDelay({
-          reference: retainedValueReference,
-          kind: retainedText.kind,
-          offset: start,
-          limit: effectiveLimit,
-          total: bytes.length,
-          bytesBase64: encodeBase64(bytes.slice(start, end)),
-        }, 120);
-      }
-      const known = mockPaimonManifests
-        .flatMap((manifest) => makeMockPaimonEntries(manifest.reference))
-        .some((entry) => entry.retainedValueReference === retainedValueReference);
-      if (!known) {
-        throw new Error(
-          "That Retained Value Reference was not produced by this Paimon Session",
-        );
-      }
-      return mockDelay({
-        reference: retainedValueReference,
-        kind: "manifestEntryJson",
-        offset: Math.min(offset, 13),
-        limit: limit === 0 ? 64 * 1024 : Math.min(limit, 64 * 1024),
-        total: 13,
-        bytesBase64: offset === 0 ? "eyJtb2NrIjp0cnVlfQ==" : "",
-      }, 120);
-    }
-    return native.getPaimonRetainedValue(sessionId, retainedValueReference, offset, limit);
-  },
-
-  /** Logical rows for the bound table or one retained partition/bucket. */
-  async previewPaimonRows(
-    sessionId: string, scope: PaimonPreviewScope, offset = 0, limit = 50,
-  ): Promise<InspectionDataPreview> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    requiredNonNegativeInteger(offset, "Paimon Preview offset");
-    if (offset > MAX_PAIMON_PREVIEW_OFFSET) throw new Error("Paimon Preview offset exceeds 500; use Query");
-    const effectiveLimit = effectiveRequestLimit(limit, DEFAULT_INSPECTION_PREVIEW_LIMIT, MAX_INSPECTION_PREVIEW_LIMIT, "Paimon Preview limit");
-    if (scope.kind === "partition") normalizePaimonReference(scope.partitionReference, "partition");
-    else if (scope.kind === "bucket") normalizePaimonReference(scope.bucketReference, "bucket-coordinate");
-    else if (scope.kind !== "table") throw new Error("Invalid Paimon Preview scope");
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      const partitions = browserPaimonAccountPage(overview, { kind: "partitions", parent: null, offset: 0, limit: 100 });
-      const buckets = browserPaimonAccountPage(overview, { kind: "bucketCoordinates", parent: null, offset: 0, limit: 100 });
-      if (partitions.kind !== "partitions" || buckets.kind !== "bucketCoordinates") throw new Error("Invalid mock layout");
-      const selectedBucket = scope.kind === "bucket"
-        ? buckets.items.find((item) => item.bucketCoordinateReference === scope.bucketReference) : undefined;
-      const selectedPartition = scope.kind === "partition"
-        ? partitions.items.find((item) => item.partitionReference === scope.partitionReference)
-        : selectedBucket && partitions.items.find((item) => item.partitionReference === selectedBucket.partitionReference);
-      if (scope.kind !== "table" && !selectedPartition) throw new Error("Paimon Preview reference belongs to another Session");
-      const sample = partitions.items.flatMap((partition, index) => {
-        if (partition.activeFiles === 0) return [];
-        if (selectedPartition && selectedPartition !== partition) return [];
-        return [
-          [index + 1, index * 2 + 1, "2025-01-01 09:00:00", 1, "12.50", "card"],
-          [index + 1, index * 2 + 2, "2025-01-01 10:00:00", 2, "18.00", "cash"],
-        ];
-      });
-      const start = Math.min(offset, sample.length);
-      return mockDelay({ kind: "rows", evidenceOrigin: "browserMock", semantics: "paimonLogicalRows",
-        offset: start, limit: effectiveLimit, total: sample.length, totalIsExact: true,
-        columns: overview.fields.map((field) => ({ name: field.name, type: field.dataType, typeFamily: field.typeFamily })),
-        rows: sample.slice(start, start + effectiveLimit), positions: { kind: "none" },
-        capturedColumns: overview.fields.length, totalColumns: overview.fields.length, byteLimited: false, warnings: [],
-      }, 120);
-    }
-    return native.previewPaimonRows(sessionId, scope, offset, limit);
-  },
-
-  /** Physical File Rows for one data file the validated walk authorized. */
-  async previewPaimonFileRows(
-    sessionId: string,
-    fileReference: string,
-    offset = 0,
-    limit = 50,
-  ): Promise<InspectionDataPreview> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    requiredNonNegativeInteger(offset, "requested preview offset");
-    const limitToSend = effectiveRequestLimit(
-      limit,
-      DEFAULT_INSPECTION_PREVIEW_LIMIT,
-      MAX_INSPECTION_PREVIEW_LIMIT,
-      "requested preview limit",
-    );
-    if (!isTauri()) {
-      const overview = browserPaimonSession(sessionId);
-      // Only a reference the mock walk minted resolves, so a forged one fails
-      // here exactly as it does natively.
-      if (
-        !mockPaimonFileReferences.has(fileReference)
-        && !browserPaimonOwnsFileReference(overview, fileReference)
-      ) {
-        throw new Error(
-          "That file reference was not produced by this session's validated walk",
-        );
-      }
-      const fixture = browserParquetFixture(sessionId, fileReference);
-      const preview = makeMockParquetPreview(
-        { kind: "file" },
-        offset,
-        limitToSend,
-        fixture.overview,
-        fixture,
-      );
-      if (preview.kind === "rows") preview.semantics = "physicalFileRows";
-      return mockDelay(preview, 360);
-    }
-    return native.previewPaimonFileRows(sessionId, fileReference, offset, limit);
-  },
-
-  /**
-   * Open one of a table's data files as its own standalone format-native Target. The
-   * two Targets are independent; nothing is asserted about their relationship.
-   */
-  async openPaimonDataFileAsTarget(
-    sessionId: string,
-    fileReference: string,
-    openRequestId: string,
-  ): Promise<FileOverview> {
-    if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-    if (!isTauri()) {
-      const memberFormat = fileReference === mockPaimonOrcFileReference ? "orc" : "parquet";
-      if (!isBuiltInspectionFormat(memberFormat)) {
-        throw new Error("That member format has no standalone Open in this application build");
-      }
-      return browserOpen(openRequestId, async () => {
-      const overview = browserPaimonSession(sessionId);
-      if (
-        !mockPaimonFileReferences.has(fileReference)
-        && !browserPaimonOwnsFileReference(overview, fileReference)
-      ) {
-        throw new Error(
-          "That file reference was not produced by this session's validated walk",
-        );
-      }
-      return mockDelay(freshMockOverview(
-        fileReference === mockPaimonOrcFileReference
-          ? mockOrcOverview
-          : mockPaimonParquetOverview,
-        null,
-      ), 340);
-
-      }, 0, discardBrowserOpenResult);
-    }
-    return native.openPaimonDataFileAsTarget(sessionId, fileReference, openRequestId);
-  },
-
-  async openTableMemberAsTarget(
-    sessionId: string,
-    fileReference: string,
-    openRequestId: string,
-  ): Promise<FileOverview> {
-    if (!isTauri()) {
-      return browserOpen(openRequestId, async () => {
-      const source = browserSession(sessionId).overview;
-      const adapter = source.targetKind === "icebergTable" || source.targetKind === "deltaTable" || source.targetKind === "hudiTable"
-        ? browserTableMemberAdapters[source.targetKind]
-        : undefined;
-      if (!adapter?.owns(fileReference)) throw new Error("That File Reference is not owned by this table Session");
-      const member = adapter.identity(fileReference);
-      if (member && !isBuiltInspectionFormat(member.format)) {
-        throw new Error("That member format has no standalone Open in this application build");
-      }
-      const template = member?.format === "orc"
-        ? mockOrcOverview
-        : member?.format === "avro"
-          ? mockAvroOverview
-          : mockPaimonParquetOverview;
-      const opened = freshMockOverview(template, null);
-      // The tab names the member the reader actually opened. Handing back the
-      // template's own identity made every Delta and Hudi member open as one
-      // unrelated Paimon data file.
-      return mockDelay(member
-        ? {
-            ...opened,
-            sourceName: member.relativePath.split("/").pop() ?? member.relativePath,
-            // Iceberg's own path is its metadata file, not the table root, so
-            // a member resolves against the table location the metadata names.
-            sourcePath: `${
-              BUILD_FORMAT_ICEBERG && source.targetKind === "icebergTable" ? source.tableLocation : source.sourcePath
-            }/${member.relativePath}`,
-            sourceRevision: fileReference,
-          }
-        : opened, 340);
-
-      }, 0, discardBrowserOpenResult);
-    }
-    return native.openTableMemberAsTarget(sessionId, fileReference, openRequestId);
+    return native.getQuickLookAccount(sessionId, request);
   },
 
   async openLatestRevision(
@@ -1746,6 +899,7 @@ export const inspectorApi = {
       return mockDelay(freshMockOverview(
         source?.overview ?? mockOverview,
         source?.entryId ?? null,
+        { keepProducer: true },
       ), 340);
 
       }, 0, discardBrowserOpenResult);
@@ -1793,10 +947,9 @@ export const inspectorApi = {
     sessionId: string,
     offset = 0,
     limit = evidenceWindowRows(),
-    fileReference?: string,
   ): Promise<Page<RowGroup>> {
     if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId, fileReference);
+      const fixture = browserParquetFixture(sessionId);
       const total = Math.min(
         fixture.overview.rowGroupCount,
         fixture.rowGroups.length,
@@ -1809,7 +962,7 @@ export const inspectorApi = {
         items: fixture.rowGroups.slice(offset, Math.min(total, offset + limit)),
       });
     }
-    return native.getRowGroups(sessionId, offset, limit, fileReference);
+    return native.getRowGroups(sessionId, offset, limit);
   },
 
   async getColumnChunks(
@@ -1817,10 +970,9 @@ export const inspectorApi = {
     rowGroup: number,
     offset = 0,
     limit = 256,
-    fileReference?: string,
   ): Promise<Page<ColumnChunk>> {
     if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId, fileReference);
+      const fixture = browserParquetFixture(sessionId);
       const leafColumnCount = fixture.overview.leafColumnCount;
       const allItems = makeMockColumnChunks(rowGroup, fixture);
       const items = leafColumnCount === undefined
@@ -1834,7 +986,7 @@ export const inspectorApi = {
         items: items.slice(offset, offset + limit),
       });
     }
-    return native.getColumnChunks(sessionId, rowGroup, offset, limit, fileReference);
+    return native.getColumnChunks(sessionId, rowGroup, offset, limit);
   },
 
   async getParquetPages(
@@ -1843,7 +995,6 @@ export const inspectorApi = {
     column: number,
     offset = 0,
     limit = evidenceWindowRows(),
-    fileReference?: string,
   ): Promise<ParquetPagePage> {
     requiredNonNegativeInteger(rowGroup, "requested Page rowGroup");
     requiredNonNegativeInteger(column, "requested Page column");
@@ -1855,7 +1006,7 @@ export const inspectorApi = {
       "requested Page window limit",
     );
     if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId, fileReference);
+      const fixture = browserParquetFixture(sessionId);
       const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
@@ -1876,7 +1027,7 @@ export const inspectorApi = {
         warnings: ["Browser preview uses illustrative Page headers."],
       });
     }
-    return native.getParquetPages(sessionId, rowGroup, column, offset, limit, fileReference);
+    return native.getParquetPages(sessionId, rowGroup, column, offset, limit);
   },
 
   async getParquetPageDetail(
@@ -1884,28 +1035,12 @@ export const inspectorApi = {
     rowGroup: number,
     column: number,
     page: number,
-    fileReference?: string,
   ): Promise<ParquetPageDetail> {
     requiredNonNegativeInteger(rowGroup, "requested Page Detail rowGroup");
     requiredNonNegativeInteger(column, "requested Page Detail column");
     requiredNonNegativeInteger(page, "requested Page Detail page");
     if (!isTauri()) {
-      const target = browserSession(sessionId).overview;
-      const validSubject = target.targetKind === "parquetFile"
-        ? fileReference === undefined
-        : BUILD_FORMAT_PAIMON && target.targetKind === "paimonTable"
-          ? fileReference !== undefined && (mockPaimonFileReferences.has(fileReference) || browserPaimonOwnsFileReference(target, fileReference))
-          : BUILD_FORMAT_ICEBERG && target.targetKind === "icebergTable"
-            ? fileReference !== undefined && browserIcebergOwnsFileReference(fileReference)
-            : BUILD_FORMAT_DELTA && target.targetKind === "deltaTable"
-              ? fileReference !== undefined && browserDeltaOwnsFileReference(fileReference)
-            : BUILD_FORMAT_HUDI && target.targetKind === "hudiTable"
-              ? fileReference !== undefined && browserHudiOwnsFileReference(fileReference)
-              : false;
-      if (!validSubject) {
-        throw new Error("Mock Page Detail received an invalid file reference");
-      }
-      const fixture = browserParquetFixture(sessionId, fileReference);
+      const fixture = browserParquetFixture(sessionId);
       const overview = fixture.overview;
       if (rowGroup >= overview.rowGroupCount) {
         throw new Error(`Mock row group ${rowGroup} does not exist`);
@@ -1922,7 +1057,7 @@ export const inspectorApi = {
         280,
       );
     }
-    return native.getParquetPageDetail(sessionId, rowGroup, column, page, fileReference);
+    return native.getParquetPageDetail(sessionId, rowGroup, column, page);
   },
 
   async previewParquetData(
@@ -1930,7 +1065,6 @@ export const inspectorApi = {
     scope: ParquetPreviewScope,
     offset = 0,
     limit = 50,
-    fileReference?: string,
     diagnosticAttemptId?: string,
   ): Promise<InspectionDataPreview> {
     validateParquetPreviewScope(scope);
@@ -1942,43 +1076,22 @@ export const inspectorApi = {
       "requested preview limit",
     );
     if (!isTauri()) {
-      const fixture = browserParquetFixture(sessionId, fileReference);
+      const fixture = browserParquetFixture(sessionId);
       const overview = fixture.overview;
       validateMockPreviewScope(overview, scope);
-      const normalizedScope = scope.kind === "schemaField"
-        ? { ...scope, fieldPath: scope.fieldPath.trim() }
-        : scope;
-      const preview = makeMockParquetPreview(
-        normalizedScope,
-        offset,
-        effectiveLimit,
-        overview,
-        fixture,
-      );
-      // A read through a File Reference is a read of one Paimon data file,
-      // whatever sub-scope produced it.
-      if (fileReference && preview.kind === "rows" && preview.semantics === "logicalRows") {
-        preview.semantics = "physicalFileRows";
-      }
-      return mockDelay(preview, 360);
+      const pageHasRows = scope.kind !== "page" || makeMockParquetPages(scope.rowGroup, scope.column, fixture)
+        .some((page) => page.ordinal === scope.page && page.previewAvailable && page.rowCount !== undefined);
+      const payloads = await loadBrowserMockPayloads();
+      return mockDelay(browserMockPreview(payloads, scope, offset, effectiveLimit, pageHasRows), 360);
     }
-    return native.previewParquetData(sessionId, scope, offset, limit,
-      fileReference, diagnosticAttemptId);
+    return native.previewParquetData(sessionId, scope, offset, limit, diagnosticAttemptId);
   },
 
   async runQuery(
     sessionId: string,
     sql: string,
-    icebergQuery?: IcebergQueryAvailability,
-    deltaQuery?: DeltaCapabilityStatus,
-    hudiQuery?: HudiQueryAvailability,
     observer?: QueryOperationObserver,
-  ): Promise<RetainedRun> {
-    if (icebergQuery?.status === "disabled") {
-      throw new Error(icebergQuery.reason);
-    }
-    if (deltaQuery !== undefined && deltaQuery !== "available") throw new Error(`Delta Query is ${deltaQuery}.`);
-    if (hudiQuery?.status === "disabled") throw Error(hudiQuery.reason);
+  ): Promise<QueryRun> {
     if (!isTauri()) {
       // Native arbitrates Query start against Open dispatch at one Window gate,
       // so the mock's queue has to know a Query holds this Window; otherwise its
@@ -2000,66 +1113,18 @@ export const inspectorApi = {
         setBrowserQueryRunning(false);
       }
     }
-    async function browserRunQuery(): Promise<RetainedRun> {
+    async function browserRunQuery(): Promise<QueryRun> {
       const overview = browserSession(sessionId).overview;
-      if (overview.targetKind === "icebergTable" && overview.query.status === "disabled") {
-        throw new Error(overview.query.reason);
+      const envelope = { runId: `mock-run-${nextBrowserRun()} · ${sessionId}`, sql, durationMs: 880 };
+      // A recorded Inspection Document's producer replays its own recorded
+      // Query; the Parquet fixtures replay the recorded Parquet Run.
+      if (overview.openEvidence === "document") {
+        return mockDelay(await browserMockDocumentQueryRun(overview, envelope), 880);
       }
-      let targetBinding: RunTargetBinding;
-      if (overview.targetKind === "paimonTable") {
-        const snapshotId = overview.snapshotId;
-        if (snapshotId === undefined) {
-          throw new Error("This Paimon table has no bound Snapshot to query");
-        }
-        targetBinding = {
-          targetKind: "paimonTable",
-          sourceName: overview.sourceName,
-          sourceRevision: overview.sourceRevision,
-          branch: overview.branch,
-          snapshotId,
-          schemaId: overview.schemaId,
-          sourceAccess: overview.sourceAccess,
-        };
-      } else if (overview.targetKind === "icebergTable") {
-        targetBinding = {
-          targetKind: "icebergTable",
-          sourceName: overview.sourceName,
-          sourceRevision: overview.sourceRevision,
-          metadataSha256: overview.boundSnapshot.metadataSha256,
-          reference: overview.boundSnapshot.reference,
-          snapshotId: overview.boundSnapshot.snapshotId,
-          sequenceNumber: overview.boundSnapshot.sequenceNumber,
-          schemaId: overview.boundSnapshot.schemaId,
-          sourceAccess: overview.sourceAccess,
-        };
-      } else if (overview.targetKind === "deltaTable") {
-        if (overview.capabilities.query !== "available") throw new Error(`Delta Query is ${overview.capabilities.query}.`);
-        targetBinding = { targetKind: "deltaTable", sourceName: overview.sourceName, sourceRevision: overview.sourceRevision, version: overview.boundVersion.version, logFingerprint: overview.boundVersion.logFingerprint, tableId: overview.boundVersion.tableId, sourceAccess: overview.sourceAccess };
-      } else if(overview.targetKind==="hudiTable"){
-        if(overview.query.status!=="available")throw Error(overview.query.reason);targetBinding={targetKind:"hudiTable",sourceName:overview.sourceName,sourceRevision:overview.sourceRevision,requestedTime:overview.boundInstant.requestedTime,completionTime:overview.boundInstant.completionTime,action:overview.boundInstant.action,tableType:overview.tableContract.tableType,tableVersion:overview.tableContract.tableVersion,timelineLayoutVersion:overview.tableContract.timelineLayoutVersion,closureSha256:overview.fingerprints.closureSha256,providerRevision:overview.query.providerRevision,sourceAccess:overview.sourceAccess};
-      } else {
-        targetBinding = {
-          targetKind: "parquetFile",
-          sourceName: overview.sourceName,
-          sourceRevision: overview.sourceRevision,
-          sourceAccess: overview.sourceAccess,
-        };
-      }
-      return mockDelay(browserMockRun(overview, {
-        ...mockQueryResult,
-        runId: `mock-run-${nextBrowserRun()} · ${sessionId}`,
-        sql,
-        targetBinding,
-        queryScanAccountAvailability: overview.targetKind === "paimonTable"
-          ? {
-              status: "notImplemented" as const,
-              reason: "samePassObserverUnavailable" as const,
-              dependencyRevision: "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8",
-            }
-          : { status: "noPaimonScan" as const },
-      }), 880);
+      const payloads = await loadBrowserMockPayloads();
+      return mockDelay(browserMockQueryRun(payloads, overview, envelope), 880);
     }
-    return native.runQuery(sessionId, sql, icebergQuery, deltaQuery, hudiQuery, observer);
+    return native.runQuery(sessionId, sql, observer);
   },
 
   async cancelQuery(sessionId: string, attemptId: string): Promise<QueryCancelDisposition> {
@@ -2071,17 +1136,11 @@ export const inspectorApi = {
   },
 };
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
 // The public surface. Consumers import `api`; how it is arranged inside is
 // this layer's business, not theirs.
 export type * from "./types";
 export { RemoteSessionCommandError } from "./decode";
-export { createOpenRequestId } from "./browserFixtures";
+export { browserMockSeededOverview, createOpenRequestId } from "./browserFixtures";
 export {
   acknowledgeFormatJobResult,
   cancelFormatJob,

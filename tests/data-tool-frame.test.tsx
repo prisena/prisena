@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { makeMockParquetPreview } from "../src/mockData";
 import { ActivePreviewContextRail } from "../src/components/workbench/ActiveDataContextRail";
 import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import * as dataToolFrameModule from "../src/components/workbench/DataToolFrame";
@@ -12,6 +11,7 @@ import {
   scheduleFileDataToolFocus,
   transitionFileDataToolPresentation,
 } from "../src/components/workbench/FileDataToolPresentation";
+import { recordedPreview } from "./tabularFixtures";
 
 const { DataToolFrame } = dataToolFrameModule;
 const dataToolFrameSource = await Bun.file(
@@ -90,14 +90,13 @@ describe("DataToolFrame", () => {
 
 describe("ActivePreviewContextRail", () => {
   test("owns a fixed header dismiss action and a separate Preview navigation row", () => {
-    const data = makeMockParquetPreview({ kind: "file" }, 0, 50);
+    const data = recordedPreview({ kind: "file" }, 0, 50);
     const context: ActivePreviewContext = {
       kind: "filePreview",
       sessionId: "session-preview",
       tabId: "tab-preview",
       sourceName: "events.parquet",
       sourceRevision: "rev-preview",
-      fileName: "events.parquet",
       preview: {
         requestId: "preview-1",
         navigationOffsets: [0],
@@ -177,8 +176,6 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 318,
-      physicalRowsNoticeDismissed: false,
-      logicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(initial, {
       type: "metadata.visibility.set",
@@ -197,15 +194,11 @@ describe("File data Tool presentation", () => {
       metadataVisible: false,
       metadataColumnsVisible: true,
       metadataWidth: 318,
-      physicalRowsNoticeDismissed: false,
-      logicalRowsNoticeDismissed: false,
     });
     expect(restored).toEqual({
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 356,
-      physicalRowsNoticeDismissed: false,
-      logicalRowsNoticeDismissed: false,
     });
   });
 
@@ -214,8 +207,6 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: true,
       metadataWidth: 318,
-      physicalRowsNoticeDismissed: false,
-      logicalRowsNoticeDismissed: false,
     } as const;
     const hidden = transitionFileDataToolPresentation(state, {
       type: "metadata-columns.visibility.set",
@@ -226,8 +217,6 @@ describe("File data Tool presentation", () => {
       metadataVisible: true,
       metadataColumnsVisible: false,
       metadataWidth: 318,
-      physicalRowsNoticeDismissed: false,
-      logicalRowsNoticeDismissed: false,
     });
   });
 

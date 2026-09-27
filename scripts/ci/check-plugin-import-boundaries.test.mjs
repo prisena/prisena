@@ -17,8 +17,14 @@ function fixture() {
   }
   function plugin(id, entry, capabilities) {
     write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
-      schemaVersion: 'prisena-format-plugin-source-v2', id,
+      schemaVersion: 'prisena-format-plugin-source-v3', id,
       frontend: { entry }, frontendCapabilities: { entry: capabilities },
+    }));
+  }
+  /** A plugin that compiles no frontend at all. */
+  function headlessPlugin(id) {
+    write(`plugins/formats/${id}/plugin.json`, JSON.stringify({
+      schemaVersion: 'prisena-format-plugin-source-v3', id,
     }));
   }
   write('src/formats/frontend/types.ts', 'export type Context = string;\n');
@@ -31,7 +37,7 @@ function fixture() {
   plugin('second', 'src/formats/frontend/second.ts', 'src/formats/frontend/secondCapabilities.ts');
   write('src/formats/frontend/second.ts', 'export const frontend = {};\n');
   write('src/formats/frontend/secondCapabilities.ts', 'export const capabilities = {};\n');
-  return { root, write, plugin, close: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, write, plugin, headlessPlugin, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test('finds type-only aliases, re-exports and literal dynamic imports', () => {
@@ -88,19 +94,6 @@ test('another plugin cannot take the default plugin private frontend', () => {
       'export { frontend } from "./parquet";\n');
     assert(inspectPluginImportBoundaries(f.root).some(issue =>
       issue.includes("second.ts imports parquet's private src/formats/frontend/parquet.ts")));
-  } finally {
-    f.close();
-  }
-});
-
-test('a complete plugin cannot import a legacy format implementation', () => {
-  const f = fixture();
-  try {
-    f.write('src/formats/frontend/avro.ts', 'export const frontend = {};\n');
-    f.write('src/formats/frontend/second.ts',
-      'export { frontend } from "./avro";\n');
-    assert(inspectPluginImportBoundaries(f.root).some(issue =>
-      issue.includes("second.ts imports another format's private src/formats/frontend/avro.ts")));
   } finally {
     f.close();
   }
@@ -189,5 +182,36 @@ test('a plugin owns its typed message catalog and cannot use it to import global
     // Resolve from the catalog's own directory, not from its caller.
     f.write('src/i18n/plugins/second.ts', 'export type { Existing } from "../../workbench/workspaceState";');
     assert(inspectPluginImportBoundaries(f.root).some(issue => issue.includes('global src/workbench/workspaceState.ts')));
+  } finally { f.close(); }
+});
+
+test('a plugin without a frontend has no frontend source to check', () => {
+  const f = fixture();
+  try {
+    f.headlessPlugin('csv-probe');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+  } finally { f.close(); }
+});
+
+test('a manifest from another schema generation is refused instead of skipped', () => {
+  const f = fixture();
+  try {
+    f.write('plugins/formats/stale/plugin.json', JSON.stringify({
+      schemaVersion: 'prisena-format-plugin-source-v2', id: 'stale',
+      frontend: { entry: 'src/formats/frontend/stale.ts' },
+    }));
+    assert.throws(() => inspectPluginImportBoundaries(f.root), /stale is not a prisena-format-plugin-source-v3 manifest/);
+  } finally { f.close(); }
+});
+
+test('component ownership follows the plugin identity with no format special case', () => {
+  const f = fixture();
+  try {
+    f.write('src/components/parquet/Shared.tsx', 'export const Shared = 1;\n');
+    f.write('src/formats/frontend/parquet.ts', 'export { Shared } from "../../components/parquet/Shared";\n');
+    assert.deepEqual(inspectPluginImportBoundaries(f.root), []);
+    f.write('src/formats/frontend/second.ts', 'export { Shared } from "../../components/parquet/Shared";\n');
+    assert(inspectPluginImportBoundaries(f.root).some(issue =>
+      issue.includes('second.ts imports unowned component src/components/parquet/Shared.tsx')));
   } finally { f.close(); }
 });

@@ -1,62 +1,37 @@
-import { defineTestParquetPlugin as defineParquetPlugin } from "./completePluginTestAdapter";
+import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { tableFromArrays } from "apache-arrow";
 import { I18nProvider } from "../src/i18n";
 import { mockOverview } from "../src/mockData";
-import { BUNDLED_PARQUET_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import {
-  admitOfferedRunPages,
-  validatePluginCapabilities
-} from "../src/formats/frontend/pluginCapabilities";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { pluginDeclaration, validatePluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { PLUGIN_MANIFEST_PARQUET_AUDITOR } from "../src/formats/frontend/manifests.generated";
 import { BUNDLED_FORMAT_FRONTEND_MODULES, validateFormatFrontendRegistry } from "../src/formats/frontend";
 import { parquetAuditorFrontendModule, PARQUET_AUDITOR_PROVIDER_ID } from "../src/formats/frontend/parquetAuditor";
-import { parquetAuditorCapabilities, PARQUET_AUDITOR_QUERY_SCHEMA } from "../src/formats/frontend/parquetAuditorCapabilities";
-import {
-  pluginRunEvidenceRows, renderPluginRunOutlineDetail,
-  renderPluginRunPage, renderPluginRunResult
-} from "../src/formats/frontend/pluginRunPresentation";
-import type { PluginRunSnapshot } from "../src/types";
+import { parquetAuditorCapabilities } from "../src/formats/frontend/parquetAuditorCapabilities";
+import { decodeQueryRunPayload, queryRunFromPayload } from "../src/api/tabularPayload";
+import { admitRunPublication, offeredRunPages } from "../src/workbench/runPages";
+import type { InspectionPreviewState, ParquetInspectorActions } from "../src/types";
+import { queryFrame, recordedPayloads, recordedPreview } from "./tabularFixtures";
 
-const full = BUNDLED_PARQUET_PLUGINS[0]!;
-const declaration = {
-  ...full.declaration, pluginId: "parquet-auditor",
-  providerId: PARQUET_AUDITOR_PROVIDER_ID, legacyDefault: false,
-  functionIds: full.declaration.functionIds,
-  capabilities: ["open", "metadataPreview", "dataPreview", "query", "generate"] as const,
-};
-const auditor = defineParquetPlugin(declaration, parquetAuditorFrontendModule,
+const full = BUNDLED_PLUGINS[0]!;
+const declaration = pluginDeclaration(PLUGIN_MANIFEST_PARQUET_AUDITOR, true, true);
+const auditor = defineTestPlugin(declaration, parquetAuditorFrontendModule,
   parquetAuditorCapabilities);
 const targetBinding = {
   targetKind: "parquetFile" as const,
   sourceName: "demo.parquet", sourceRevision: "rev-auditor",
   sourceAccess: { kind: "local" as const }
 };
-const context = {
-  runId: "run-auditor", workerJobId: "job-auditor", durationMs: 7,
-  sql: "SELECT 7 AS answer FROM data LIMIT 1", targetBinding
-};
-const response = {
-  schemaVersion: PARQUET_AUDITOR_QUERY_SCHEMA,
-  runId: context.workerJobId, sql: context.sql,
-  targetRevision: targetBinding.sourceRevision,
-  result: { fields: [{ label: "answer", type: "Int64" }], cells: [[7]], total: 1 },
-};
+const sql = "SELECT 7 AS answer FROM data LIMIT 1";
+const expectation = { runId: "job-auditor", sql, targetRevision: targetBinding.sourceRevision };
 const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider>{node}</I18nProvider>);
-
-function decodedRun(): PluginRunSnapshot {
-  const privateResult = auditor.contributions.query!.decode(response, context);
-  return {
-    kind: "plugin", providerId: PARQUET_AUDITOR_PROVIDER_ID,
-    runId: context.runId, status: "completed", durationMs: context.durationMs,
-    sql: context.sql, targetBinding, privateResult,
-    offeredRunPageKeys: admitOfferedRunPages(auditor.contributions.query!, privateResult)
-  };
-}
 
 describe("independent non-shipping Parquet auditor", () => {
   test("owns both Previews and validates all five declared capabilities", () => {
-    validatePluginCapabilities(declaration.capabilities, auditor.contributions);
+    validatePluginCapabilities(declaration.capabilities, auditor.contributions, "parquet");
     validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, auditor.frontend]);
     expect(auditor.contributions.metadataPreview).toBeDefined();
     expect(auditor.contributions.dataPreview).toBeDefined();
@@ -90,36 +65,40 @@ describe("independent non-shipping Parquet auditor", () => {
     expect(data.overview === result).toBe(true);
   });
 
-  test("its private Summary/Rows result cannot become Plans or Arrow", () => {
-    const run = decodedRun();
-    expect(run.offeredRunPageKeys).toEqual(["summary", "rows"]);
-    expect("planEvidence" in (run.privateResult as object)).toBe(false);
-    expect("batches" in (run.privateResult as object)).toBe(false);
-    const page = {
-      root: "run" as const, page: "plugin" as const,
-      providerId: run.providerId, key: "summary"
-    };
-    const summary = markup(renderPluginRunPage(run, page,
-      "tab-auditor", () => { }, [auditor]));
-    expect(summary).toContain("Verified query");
-    expect(summary).toContain("1 output rows");
-    expect(summary).toContain("retains no Plan or Arrow evidence");
-    const rows = markup(renderPluginRunPage(run, { ...page, key: "rows" },
-      "tab-auditor", () => { }, [auditor]));
-    expect(rows).toContain("Auditor result rows");
-    expect(rows).toContain("answer");
-    const tool = renderPluginRunResult(run, "demo.parquet", "tab-auditor", 0,
-      () => { }, [auditor]);
-    expect(markup(tool.rail)).toContain("1 of 1 rows captured");
-    expect(markup(tool.content)).toContain("Auditor result rows");
-    expect(pluginRunEvidenceRows(run, () => "Output rows", [auditor]))
-      .toEqual([{ term: "Output rows", value: { kind: "count", value: 1 } }]);
-    expect(renderPluginRunOutlineDetail(run, page, null, [auditor])).toBeNull();
-    expect(() => renderPluginRunPage(run, { ...page, key: "plans" },
-      "tab-auditor", () => { }, [auditor])).toThrow("outside its producing snapshot");
-    expect(() => auditor.contributions.query!.decode({
-      ...response,
-      targetRevision: "wrong"
-    }, context)).toThrow("accepted Run binding");
+  test("its Query Run decodes and is admitted like every plugin's Run", () => {
+    expect("query" in auditor.contributions).toBe(false);
+    const frame = queryFrame({ ...expectation,
+      table: tableFromArrays({ answer: BigInt64Array.from([7n]) }) });
+    const run = queryRunFromPayload(decodeQueryRunPayload(frame, expectation), {
+      runId: "run-auditor", durationMs: 7, sql, targetBinding,
+      providerId: PARQUET_AUDITOR_PROVIDER_ID,
+    });
+    const producer = { workerGroupId: PARQUET_AUDITOR_PROVIDER_ID,
+      entryReference: "auditor-entry", epochReference: "auditor-entry:1" };
+    expect(admitRunPublication(producer, run, "parquetFile", [auditor])).toBe(true);
+    expect(admitRunPublication(null, run, "parquetFile", [auditor])).toBe(false);
+    expect(offeredRunPages(run)).toEqual(["summary", "plans"]);
+    expect(run.table.getChildAt(0)?.get(0)).toBe(7n);
+  });
+
+  test("its own Preview frame renders the recorded Arrow window through the shared grid", () => {
+    const Preview = auditor.contributions.dataPreview!.render;
+    const data = recordedPreview({ kind: "file" }, 0, 3);
+    if (data.kind !== "rows") throw new Error("Recorded Preview has no rows");
+    const state: InspectionPreviewState = { requestId: "preview-auditor", scope: { kind: "file" },
+      scopeKey: "file", offset: 0, limit: 3, navigationOffsets: [0], data, loading: false, error: null };
+    const actions = {} as ParquetInspectorActions;
+    const html = markup(<Preview state={state} actions={actions} />);
+    expect(html).toContain('aria-label="Auditor Preview rows"');
+    expect(html).toContain(`>${data.table.schema.fields[0]!.name}<`);
+    expect(html.match(/role="row"/g)?.length).toBeGreaterThan(1);
+    const loading = markup(<Preview state={{ ...state, data: null, loading: true }} actions={actions} />);
+    expect(loading).toContain('role="status"');
+    // The recorded Worker frame for a Page that holds no data rows.
+    expect(recordedPayloads.pageUnavailable.kind).toBe("unavailable");
+    const unavailable = markup(<Preview state={{ ...state, data: recordedPayloads.pageUnavailable }}
+      actions={actions} />);
+    expect(unavailable).toContain("Preview unavailable");
+    expect(unavailable).not.toContain("Auditor Preview rows");
   });
 });

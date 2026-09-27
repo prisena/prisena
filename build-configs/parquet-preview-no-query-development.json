@@ -3,5 +3,6 @@
   "plugins": ["parquet"],
   "formats": [],
   "query": false,
-  "generate": []
+  "generate": [],
+  "testControls": true
 }

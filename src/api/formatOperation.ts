@@ -13,8 +13,10 @@ import { beginNativePluginFramePerformance } from "./pluginFramePerformance";
  * Every format-owned read travels one of three ways: a synchronous retained
  * projection, or a Job that is dispatched, polled, fetched and acknowledged.
  * Nothing here knows a format: private payloads are opaque JSON that the
- * caller encodes and decodes, and the host-minted identities (job ids, Session
- * Handles, source references) are strings the frontend never constructs.
+ * caller encodes and decodes, except tabular results (Query Runs and Preview
+ * windows), whose binary frame is fetched as raw bytes and decoded by
+ * `./tabularPayload`. The host-minted identities (job ids, Session Handles,
+ * source references) are strings the frontend never constructs.
  */
 
 /** The host bound on one private payload in either direction. */
@@ -88,6 +90,19 @@ export interface FormatJobResult {
   /** The Worker's private result, already parsed from its JSON text. */
   privatePayload: unknown;
   /** Exact UTF-8 bytes observed before JSON parsing; not a heap measurement. */
+  encodedPayloadBytes: number;
+  publishesSession: boolean;
+  queryRun?: Record<string, unknown>;
+  generationResult?: Record<string, unknown>;
+}
+
+/** One binary private result (a tabular frame) and its host envelope. */
+export interface FormatJobBinaryResult {
+  /** Host-verified worker-local identity; private evidence retains this original ID. */
+  workerJobId: string;
+  /** The exact private result bytes, received without JSON encoding. */
+  payload: Uint8Array;
+  /** Exact encoded size stated by the host envelope and matched by `payload`. */
   encodedPayloadBytes: number;
   publishesSession: boolean;
   queryRun?: Record<string, unknown>;
@@ -179,12 +194,6 @@ export class FormatJobFailure extends Error {
     super(
       state === "canceled"
         ? "The Worker Job was canceled"
-        : code === "paimonManifestEntryLimitExceeded"
-          ? "This Paimon table has more manifest records than this version can inspect at Open. Open a smaller table or an individual data file."
-        : code === "unsupportedIcebergVersion"
-          ? "Iceberg format version 3 is not supported. Select metadata from a version 1 or 2 table."
-        : code === "icebergLocalReferenceUnavailable"
-          ? "The metadata references files that are missing, outside the selected local table, or remote. Select a complete local Iceberg table, or open the table through its matching remote connection."
         : code === null
           ? "The Worker Job failed"
           : `The Worker Job failed: ${code}`,
@@ -418,6 +427,79 @@ export async function fetchFormatJobResult(
   });
 }
 
+function binaryBytes(value: unknown): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (ArrayBuffer.isView(value)) {
+    const view = value as ArrayBufferView;
+    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  }
+  if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+    return new Uint8Array(value as ArrayBuffer);
+  }
+  throw new Error("Job result payload is not binary");
+}
+
+/**
+ * Fetch one binary private result: its host envelope (which states the exact
+ * byte length instead of JSON text), then its raw bytes through
+ * `fetch_format_job_result_payload`, received as an `ArrayBuffer`.
+ */
+export async function fetchFormatJobBinaryResult(
+  jobId: string,
+  transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
+): Promise<FormatJobBinaryResult | null> {
+  id(jobId, "jobId");
+  const bridgeStartedAt = pluginPerformanceNow(performanceContext);
+  let raw: unknown;
+  let payload: unknown;
+  try {
+    raw = await hostCommand<unknown>(transport, "fetch_format_job_result", {
+      request: { jobId, binaryPayload: true },
+    });
+    if (raw !== null && raw !== undefined) {
+      payload = await hostCommand<unknown>(transport, "fetch_format_job_result_payload", {
+        request: { jobId },
+      });
+    }
+  } catch (error) {
+    observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
+      { jobId, calls: 2, outcome: "failed" });
+    throw error;
+  }
+  observePluginPerformance(performanceContext, "resultBridge", bridgeStartedAt,
+    { jobId, calls: raw === null || raw === undefined ? 1 : 2 });
+  if (raw === null || raw === undefined) return null;
+  const envelope = exactRecord(raw, "Job result", [
+    "workerJobId",
+    "privatePayloadBytes",
+    "publishesSession",
+    "queryRun",
+    "generationResult",
+  ], ["queryRun", "generationResult"]);
+  const encodedPayloadBytes = count(envelope.privatePayloadBytes, "privatePayloadBytes");
+  if (encodedPayloadBytes > MAX_PRIVATE_PAYLOAD_BYTES) {
+    throw new Error("Job result private payload exceeds its fixed bound");
+  }
+  if (typeof envelope.publishesSession !== "boolean") {
+    throw new Error("Job result session publication flag is invalid");
+  }
+  const bytes = binaryBytes(payload);
+  if (bytes.byteLength !== encodedPayloadBytes) {
+    throw new Error("Job result payload length disagrees with its envelope");
+  }
+  return Object.freeze({
+    workerJobId: id(envelope.workerJobId, "workerJobId"),
+    payload: bytes,
+    encodedPayloadBytes,
+    publishesSession: envelope.publishesSession,
+    ...(envelope.queryRun === undefined ? {} : { queryRun: plainRecord(envelope.queryRun, "Query Run envelope") }),
+    ...(envelope.generationResult === undefined
+      ? {}
+      : { generationResult: plainRecord(envelope.generationResult, "Generation result envelope") }),
+  });
+}
+
 export async function acknowledgeFormatJobResult(
   jobId: string,
   transport: FormatOperationTransport = invoke,
@@ -465,7 +547,7 @@ export async function projectRetainedFormatEvidence(
   }
 }
 
-/** Release this Window's file reference; `true` once the record is dropped. */
+/** Release this Window's Session Handle; `true` once the record is dropped. */
 export async function closeFormatSession(
   sessionHandle: string,
   transport: FormatOperationTransport = invoke,
@@ -605,11 +687,34 @@ export async function claimFormatJobResult<T>(
   performanceContext?: PluginPerformanceContext,
 ): Promise<ClaimedFormatJobResult<T>> {
   const result = await fetchFormatJobResult(jobId, transport, performanceContext);
+  return claimFetched(jobId, result, (value) => decode(value.privatePayload, value),
+    transport, performanceContext);
+}
+
+/** The binary counterpart of `claimFormatJobResult` for tabular frames. */
+export async function claimFormatJobBinaryResult<T>(
+  jobId: string,
+  decode: (payload: Uint8Array, result: FormatJobBinaryResult) => T,
+  transport: FormatOperationTransport = invoke,
+  performanceContext?: PluginPerformanceContext,
+): Promise<ClaimedFormatJobResult<T>> {
+  const result = await fetchFormatJobBinaryResult(jobId, transport, performanceContext);
+  return claimFetched(jobId, result, (value) => decode(value.payload, value),
+    transport, performanceContext);
+}
+
+async function claimFetched<R, T>(
+  jobId: string,
+  result: R | null,
+  decode: (result: R) => T,
+  transport: FormatOperationTransport,
+  performanceContext?: PluginPerformanceContext,
+): Promise<ClaimedFormatJobResult<T>> {
   if (result === null) throw new Error("The Worker Job result is no longer available");
   let value: T;
   const decodeStartedAt = pluginPerformanceNow(performanceContext);
   try {
-    value = decode(result.privatePayload, result);
+    value = decode(result);
     observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt, { jobId });
   } catch (error) {
     observePluginPerformance(performanceContext, "pluginDecode", decodeStartedAt,

@@ -74,7 +74,7 @@ group. Keep notSelected/notProvided/package failure distinct from source
 corruption, native unsupported semantics, source drift and budget-derived
 notRetained.
 
-[The capability contract](../FORMAT_PLUGIN_CAPABILITIES.md) owns the grouping,
+[The capability contract](../research/FORMAT_PLUGIN_CAPABILITIES.md) owns the grouping,
 dependency semantics, eight-format matrices and verification cases.
 
 ## Tradeoff and current limitations

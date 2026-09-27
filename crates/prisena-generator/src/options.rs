@@ -18,11 +18,6 @@ macro_rules! option_enum {
 option_enum!(ParquetCompression, Snappy, None => "none", Snappy => "snappy", Zstd => "zstd", Gzip => "gzip");
 option_enum!(StatisticsLevel, Page, None => "none", Chunk => "chunk", Page => "page");
 option_enum!(BloomColumns, None, None => "none", Keys => "keys", All => "all");
-option_enum!(AvroCodec, Null, Null => "null", Deflate => "deflate", Snappy => "snappy", Zstandard => "zstandard");
-option_enum!(CsvLineEnding, Crlf, Lf => "lf", Crlf => "crlf");
-option_enum!(CsvQuoteStyle, Necessary, Necessary => "necessary", Always => "always");
-option_enum!(PaimonCompression, Zstd, None => "none", Snappy => "snappy", Zstd => "zstd", Gzip => "gzip", Lz4 => "lz4");
-option_enum!(MetadataStats, Full, None => "none", Counts => "counts", Full => "full");
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -55,167 +50,15 @@ impl Default for ParquetOptions {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct AvroOptions {
-    #[serde(rename = "blockKiB")]
-    pub block_kib: u32,
-    pub codec: AvroCodec,
-}
-
-impl Default for AvroOptions {
-    fn default() -> Self {
-        Self {
-            block_kib: 16,
-            codec: AvroCodec::Null,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct CsvOptions {
-    pub line_ending: CsvLineEnding,
-    pub quote_style: CsvQuoteStyle,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct PaimonOptions {
-    #[serde(rename = "targetFileMiB")]
-    pub target_file_mib: u32,
-    #[serde(rename = "parquetBufferMiB")]
-    pub parquet_buffer_mib: u32,
-    pub bucket_count: i32,
-    pub compression: PaimonCompression,
-    pub metadata_stats: MetadataStats,
-}
-
-impl Default for PaimonOptions {
-    fn default() -> Self {
-        Self {
-            target_file_mib: 32,
-            parquet_buffer_mib: 16,
-            bucket_count: -1,
-            compression: PaimonCompression::Zstd,
-            metadata_stats: MetadataStats::Full,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct TableParquetOptions {
-    pub data_file_rows: u32,
-    pub parquet: ParquetOptions,
-}
-
-impl Default for TableParquetOptions {
-    fn default() -> Self {
-        Self {
-            data_file_rows: 65_536,
-            parquet: ParquetOptions::default(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct FormatOptions {
     pub parquet: ParquetOptions,
-    pub avro: AvroOptions,
-    pub csv: CsvOptions,
-    pub paimon: PaimonOptions,
-    pub iceberg: TableParquetOptions,
-    pub delta: TableParquetOptions,
 }
 
 impl FormatOptions {
-    pub(crate) fn validate_paimon(&self) -> Result<(), GenerationError> {
-        range(
-            "Paimon target file size (MiB)",
-            self.paimon.target_file_mib,
-            1,
-            256,
-        )?;
-        range(
-            "Paimon Parquet buffer (MiB)",
-            self.paimon.parquet_buffer_mib,
-            1,
-            128,
-        )?;
-        if self.paimon.bucket_count != -1 && !(1..=64).contains(&self.paimon.bucket_count) {
-            return Err(invalid(
-                "Paimon bucket count must be -1 for unaware append or between 1 and 64.",
-            ));
-        }
-        if self.paimon.bucket_count.max(1) as u64 * u64::from(self.paimon.parquet_buffer_mib) > 256
-        {
-            return Err(invalid(
-                "Reduce Paimon buckets or buffer size: their combined configured buffer must not exceed 256 MiB.",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_iceberg(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
-        validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
-        range(
-            "Iceberg data file rows",
-            self.iceberg.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        for &table in &spec.tables {
-            layout_guard(
-                "Iceberg",
-                table,
-                upper_rows(table, spec.scale_factor),
-                Some(self.iceberg.data_file_rows),
-                &self.iceberg.parquet,
-            )?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_delta(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
-        validate_parquet("Delta Parquet", &self.delta.parquet)?;
-        range(
-            "Delta data file rows",
-            self.delta.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        for &table in &spec.tables {
-            layout_guard(
-                "Delta",
-                table,
-                upper_rows(table, spec.scale_factor),
-                Some(self.delta.data_file_rows),
-                &self.delta.parquet,
-            )?;
-        }
-        Ok(())
-    }
-
     pub fn validate(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
         validate_parquet("Parquet", &self.parquet)?;
-        validate_parquet("Iceberg Parquet", &self.iceberg.parquet)?;
-        validate_parquet("Delta Parquet", &self.delta.parquet)?;
-        range(
-            "Iceberg data file rows",
-            self.iceberg.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        range(
-            "Delta data file rows",
-            self.delta.data_file_rows,
-            1,
-            1_048_576,
-        )?;
-        range("Avro block size (KiB)", self.avro.block_kib, 1, 1024)?;
-        self.validate_paimon()?;
         for &format in &spec.formats {
             for &table in &spec.tables {
                 let rows = upper_rows(table, spec.scale_factor);
@@ -223,37 +66,8 @@ impl FormatOptions {
                     OutputFormat::Parquet => {
                         layout_guard("Parquet", table, rows, None, &self.parquet)?
                     }
-                    OutputFormat::Iceberg => layout_guard(
-                        "Iceberg",
-                        table,
-                        rows,
-                        Some(self.iceberg.data_file_rows),
-                        &self.iceberg.parquet,
-                    )?,
-                    OutputFormat::Delta => layout_guard(
-                        "Delta",
-                        table,
-                        rows,
-                        Some(self.delta.data_file_rows),
-                        &self.delta.parquet,
-                    )?,
-                    _ => {}
                 }
             }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_parquet(&self, spec: &GenerationSpec) -> Result<(), GenerationError> {
-        validate_parquet("Parquet", &self.parquet)?;
-        for &table in &spec.tables {
-            layout_guard(
-                "Parquet",
-                table,
-                upper_rows(table, spec.scale_factor),
-                None,
-                &self.parquet,
-            )?;
         }
         Ok(())
     }

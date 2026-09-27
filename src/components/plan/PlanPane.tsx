@@ -18,7 +18,7 @@ import type { ViewportHeight } from "../table/VirtualTable";
 import type {
   PlanArtifact,
   PlanEvidenceDiagnostic,
-  QueryResult,
+  QueryRun,
 } from "../../types";
 import { MetricProfileView } from "./MetricProfileView";
 import { PlanMapView } from "./PlanMapView";
@@ -42,7 +42,7 @@ export function PlanPane({
   height = TABLE_HEIGHT.plan,
   tabId,
 }: {
-  query: QueryResult | null;
+  query: QueryRun | null;
   height?: ViewportHeight;
   tabId?: string;
 }) {
@@ -65,7 +65,7 @@ function PopulatedPlanPane({
   height,
   tabId,
 }: {
-  query: QueryResult;
+  query: QueryRun;
   height: ViewportHeight;
   tabId?: string;
 }) {

@@ -157,3 +157,5 @@
 .result-header { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.05; }
 .result-header small { color: var(--text-faint); font-size: var(--font-size-2xs); font-weight: 500; }
 .null-value { color: var(--text-muted); font-style: italic; }
+/* A cell rendered only up to its character bound; the ellipsis is the mark. */
+.arrow-cell.is-truncated { color: var(--text-muted); }

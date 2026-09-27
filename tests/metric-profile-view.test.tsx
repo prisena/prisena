@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { mockQueryResult } from "../src/mockData";
 import { MetricProfileView } from "../src/components/plan/MetricProfileView";
 import { operatorProjection } from "../src/components/plan/planModel";
+import { mockQueryRun } from "./tabularFixtures";
 
 describe("MetricProfileView accessibility contract", () => {
   test("renders a focusable labeled listbox with option semantics", () => {
@@ -37,7 +37,7 @@ describe("MetricProfileView accessibility contract", () => {
 });
 
 function executedProjection() {
-  const artifact = mockQueryResult.planEvidence.artifacts.find(
+  const artifact = mockQueryRun.planEvidence.artifacts.find(
     (candidate) => candidate.phase.nativeId === "physical.executed",
   );
   if (!artifact) throw new Error("mock executed Plan Artifact is required");

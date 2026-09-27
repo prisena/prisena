@@ -4,7 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    InspectionTargetKindV1, WorkerJobPolicyV1, grpc::valid_wire_id, validate_worker_job_policy_v1,
+    InspectionTargetKindV1, InspectionTargetShapeV1, WorkerJobPolicyV1, grpc::valid_wire_id,
+    validate_worker_job_policy_v1,
 };
 
 pub const GENERATION_RESULT_ENVELOPE_SCHEMA_V1: &str = "prisena-generation-result-envelope-v1";
@@ -40,6 +41,8 @@ pub struct GeneratedOutputV1 {
     pub table: String,
     pub format: String,
     pub target_kind: InspectionTargetKindV1,
+    /// Whether `relative_output_path` is one file or one directory tree.
+    pub target_shape: InspectionTargetShapeV1,
     pub row_count: u64,
     pub byte_count: u64,
     pub relative_output_path: String,
@@ -106,7 +109,7 @@ pub fn validate_generation_result_envelope_v1(
     }
     if envelope.schema_version != GENERATION_RESULT_ENVELOPE_SCHEMA_V1
         || !valid_id(&envelope.generation_id)
-        || !valid_id(&envelope.function_id)
+        || !crate::valid_function_id(&envelope.function_id)
         || !valid_id(&envelope.worker.worker_group_id)
         || !valid_id(&envelope.worker.process_epoch)
         || !valid_id(&envelope.worker.operation_key)
@@ -144,7 +147,7 @@ pub fn validate_generation_result_envelope_v1(
     for output in &envelope.outputs {
         if !valid_id(&output.output_key)
             || !valid_id(&output.table)
-            || !valid_id(&output.format)
+            || !crate::valid_format_identifier(&output.format)
             || !keys.insert(output.output_key.as_str())
             || !pairs.insert((output.table.as_str(), output.format.as_str()))
             || !valid_generation_relative_path_v1(&output.relative_output_path)
@@ -258,7 +261,8 @@ mod tests {
                 output_key: "region-parquet".into(),
                 table: "region".into(),
                 format: "parquet".into(),
-                target_kind: InspectionTargetKindV1::ParquetFile,
+                target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+                target_shape: InspectionTargetShapeV1::File,
                 row_count: 5,
                 byte_count: 12,
                 relative_output_path: "parquet/region.parquet".into(),
@@ -320,7 +324,8 @@ mod tests {
             output_key: "region-parquet-child".into(),
             table: "nation".into(),
             format: "parquet".into(),
-            target_kind: InspectionTargetKindV1::ParquetFile,
+            target_kind: InspectionTargetKindV1::from_static("parquetFile"),
+            target_shape: InspectionTargetShapeV1::File,
             row_count: 5,
             byte_count: 12,
             relative_output_path: "parquet/region.parquet/nested".into(),

@@ -1,4 +1,6 @@
 import { FormatFrontendProvider, createFixedFormatCapabilityStore, createFormatCapabilities } from "../src/formats/frontend";
+import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { defineTestPlugin } from "./completePluginTestAdapter";
 import { completeNativeCapabilities } from "./nativeHostFake";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,9 +24,13 @@ function render(state: GeneratorController) {
 
 describe("Generator Activity", () => {
   test("renders a disabled explanation while the default plugin selection is loading", () => {
+    // Two compiled plugins present the target, so new work waits for the default.
+    const full = BUNDLED_PLUGINS[0]!;
+    const second = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second",
+      providerId: "prisena.plugin.parquet-second.v1" }, full.frontend, full.contributions);
     const unresolved = createFormatCapabilities({
       phase: "syncing", admitted: null, fault: null, defaultPlugins: { parquet: null },
-    });
+    }, [full.frontend, second.frontend]);
     const markup = renderToStaticMarkup(
       <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(unresolved)}>
         <GeneratorSidebar controller={controller()} root={null} visible browserPreview />
@@ -56,12 +62,12 @@ describe("Generator Activity", () => {
   test("keeps every step's controls mounted and defaults to the fixed TPC-H choices", () => {
     const markup = render(controller());
     expect(markup).toContain('value="0.01" selected=""');
-    expect(markup.match(/type="radio"/g)).toHaveLength(6);
+    // Parquet is the one selected Generator format in this build.
+    expect(markup.match(/type="radio"/g)).toHaveLength(1);
     expect(markup.match(/<input(?=[^>]*name="generator-format")(?=[^>]*checked="")[^>]*>/g)).toHaveLength(1);
     expect(markup.match(/type="checkbox"/g)).toHaveLength(10);
     expect(markup).toContain('id="generator-format-options"');
     expect(markup).toContain("Parquet generation settings");
-    expect(markup).not.toContain("ORC generation settings");
     expect(markup).toContain("No local Workspace folder is open");
     expect(markup).toContain("8 tables → Parquet → 8 outputs");
     expect(markup).toContain("Generate 8 outputs");

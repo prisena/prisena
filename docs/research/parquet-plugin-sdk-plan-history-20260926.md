@@ -2,7 +2,7 @@
 
 Archived on 2026-09-26 during documentation cleanup. This preserves the
 pre-cleanup text, with relative links rebased; it is historical evidence, not
-current implementation instructions. Current entry: [PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md](../PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md).
+current implementation instructions. Current entry: [PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md](PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md).
 
 Original UTF-8 SHA-256: `0040b837e77437bbdaaa36c4e422a6124c748e68b47582e2f2e022ca3033bab7`.
 

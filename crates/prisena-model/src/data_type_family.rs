@@ -12,19 +12,19 @@
 //! column called `interval_notes` picked the temporal mark.
 //!
 //! Each crate maps its own typed vocabulary — Parquet's physical `Type` and
-//! `LogicalType`, ORC's proto type `Kind`, Avro's writer-schema type keyword,
-//! Paimon's `DataType`, Arrow's `DataType` for previews — to one of these seven
-//! and serialises it next to the exact label, which stays authoritative and is
+//! `LogicalType`, Arrow's `DataType` for previews — to one of these seven and
+//! serialises it next to the exact label, which stays authoritative and is
 //! never abbreviated. `Other` is a real family with a real drawing, not an
 //! absence: a type the vocabulary does not place lands there and says so.
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// One of the seven Data Type families of the Semantic Mark Registry.
 ///
 /// Serialises to the registry's source identity (`number`, `text`, …), which
 /// is what `storageMarkFor("data-type", family)` resolves on the other side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum DataTypeFamily {
     /// Integers, floats and decimals of any width or precision.

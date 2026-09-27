@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "identifier": "app.prisena.desktop",
   "build": {
+    "beforeDevCommand": "bun run scripts/build-worker.ts && bun run dev:browser",
+    "beforeBuildCommand": "bun run icon && bun run scripts/build-worker.ts --release --sidecar && bun run build",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
   },
@@ -32,7 +34,8 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["app"],
     "icon": ["icons/AppIcon.icns", "icons/AppIcon.png"],
     "macOS": {
       "minimumSystemVersion": "26.0",

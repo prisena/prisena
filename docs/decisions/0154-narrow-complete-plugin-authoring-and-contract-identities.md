@@ -1,7 +1,10 @@
 # ADR-0154: Narrow complete-plugin authoring and distinguish contract identities
 
+> [!WARNING]
+> **Superseded by [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the typed authoring SDK remains and is generalized beyond Parquet; the three contract identities (public declaration fingerprint, private wire profiles, exact receipts) are replaced by one build identity. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted for staged execution on 2026-09-26 after the owner's
-  instruction to begin the [SDK execution plan](../PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md).
+  instruction to begin the [SDK execution plan](../research/PARQUET_PLUGIN_SDK_EXECUTION_PLAN.md).
   S00–S05 and S07 subsequently completed locally on the same date; see the
   [exact-candidate acceptance report](../research/parquet-plugin-sdk-acceptance-20260926.md).
   S06 is deferred. This is not release/distribution acceptance.

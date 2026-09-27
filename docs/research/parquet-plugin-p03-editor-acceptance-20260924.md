@@ -42,4 +42,4 @@ In particular, the public legacy `FormatSessionIORuntime` types and remaining
 unmigrated frontend interactions are not declared complete by this focused
 Editor acceptance. Multi-owner, Worker-crash, release-profile and full
 light/dark/reduced-motion acceptance remain later gates in the
-[Parquet plan](../PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
+[Parquet plan](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).

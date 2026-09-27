@@ -57,9 +57,6 @@ export function ParquetDetailInspector({
   ui: InspectorUiState;
   actions: InspectorActions;
 }) {
-  // This detail rail only renders Parquet-target evidence; a Paimon target
-  // (not produced by any current runtime path) has no detail view here yet.
-  if (data.targetKind !== "parquetFile") return null;
   const selectedGroup = data.rowGroups.find(
     (group) => group.ordinal === ui.selectedRowGroup,
   );
@@ -1297,8 +1294,9 @@ function byteLayoutRows({
 /**
  * Every Parquet level's readings, declared once for both presentations.
  *
- * The Account Grid pages and the legacy detail surface report the same footer,
- * so each level's rows live here rather than being written twice. Splitting
+ * The Account Grid pages and the detail rail (`ParquetDetailInspector`) report
+ * the same footer, so each level's rows live here rather than being written
+ * twice. Splitting
  * them by scope — identity, statistics, layout — is not incidental: a card is
  * one declared scope, so these are the units a page groups.
  */

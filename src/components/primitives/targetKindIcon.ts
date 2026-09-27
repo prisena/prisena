@@ -1,25 +1,30 @@
+import { WORKBENCH_ICON_BINDINGS } from "../../generated/semanticMarks";
+import {
+  selectedManifestForFormat,
+  selectedManifestForTargetKind,
+} from "../../formats/frontend/catalog";
 import type { WorkbenchIconName } from "./WorkbenchIcon";
-import type { FileOverview } from "../../types";
+
+function isWorkbenchIconName(value: string): value is WorkbenchIconName {
+  return Object.hasOwn(WORKBENCH_ICON_BINDINGS, value);
+}
+
+function iconName(value: string | undefined): WorkbenchIconName {
+  return value !== undefined && isWorkbenchIconName(value) ? value : "dataFile";
+}
 
 /**
- * Which glyph stands for a target kind, decided once.
- *
- * The exhaustive map turns "forgot to" into a type error rather than a blank
- * square: a new format added to the union cannot reach the screen without
- * naming an icon.
- *
- * It is lifted out of `TargetHeader` because it was never only the header's:
- * the breadcrumb, the tab strip, and the inspection outline each kept a partial
- * copy, and the breadcrumb's fell through to Parquet — so an ORC file was drawn
- * with a Parquet emblem one row above its own identity band.
+ * Which glyph stands for a target kind: its plugin manifest's `open.icon`,
+ * decided once for every surface — the header, breadcrumb, Tab strip and
+ * Outline. A target no selected plugin names, or an icon the Semantic Mark
+ * Registry does not bind, draws the neutral data-file mark rather than
+ * another format's emblem.
  */
-export const targetKindIcon: Record<FileOverview["targetKind"], WorkbenchIconName> = {
-  parquetFile: "parquet",
-  orcFile: "orc",
-  avroFile: "avro",
-  csvFile: "csv",
-  paimonTable: "paimon",
-  icebergTable: "iceberg",
-  deltaTable: "delta",
-  hudiTable: "hudi",
-};
+export function targetKindIcon(targetKind: string): WorkbenchIconName {
+  return iconName(selectedManifestForTargetKind(targetKind)?.open.icon);
+}
+
+/** The same glyph, for surfaces that know a format rather than a target kind. */
+export function formatIcon(formatId: string): WorkbenchIconName {
+  return iconName(selectedManifestForFormat(formatId)?.open.icon);
+}

@@ -1,4 +1,9 @@
-import type { ManagedBuildFormatId } from "./buildSelection";
+import type { Table } from "apache-arrow";
+import type {
+  FormatId,
+  PluginManifest,
+  TargetKind,
+} from "./formats/frontend/manifests.generated";
 import type { GeneratorController } from "./generator/useGenerator";
 import type { NativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 
@@ -7,9 +12,6 @@ export type SectionKey =
   | "schema"
   | "row-groups"
   | "columns"
-  | "stripes"
-  | "snapshot"
-  | "manifests"
   | "query"
   | "plan"
   | "results"
@@ -28,9 +30,8 @@ export type InspectorErrorCategory =
  *
  * These seven are the source identities the Semantic Mark Registry binds under
  * `storage.data-type` (`design/icon-system/bindings/storage.json`), and they
- * arrive from the Adapter as a typed fact: the Parquet, ORC, Avro and Paimon
- * crates classify their own type enums, and every preview classifies its Arrow
- * type. Nothing on this side reads a label to decide; a family the payload does
+ * arrive from the Adapter as a typed fact: the Parquet crate classifies its own
+ * type enum, and every preview classifies its Arrow type. Nothing on this side reads a label to decide; a family the payload does
  * not state decodes as `other`, which is a real mark rather than a guess.
  */
 export type DataTypeFamily =
@@ -55,19 +56,12 @@ export interface SchemaField {
 }
 
 /**
- * Which kind of Inspection Target a Session resolved. Every payload that can
- * describe more than one kind carries it, and consumers switch on it. Never
- * infer a target's kind from which fields happen to be present.
+ * Which kind of Inspection Target a Session resolved: a plugin manifest's
+ * `targetKind` (`plugins/formats/<id>/plugin.json`). Every payload that can
+ * describe more than one kind carries it. Never infer a target's kind from
+ * which fields happen to be present, and never enumerate the kinds here.
  */
-export type TargetKind =
-  | "parquetFile"
-  | "orcFile"
-  | "avroFile"
-  | "csvFile"
-  | "paimonTable"
-  | "icebergTable"
-  | "deltaTable"
-  | "hudiTable";
+export type { TargetKind };
 
 export type RemoteGuardStrength = "versionQualified" | "etagConditioned";
 
@@ -88,10 +82,6 @@ export type SourceAccess =
 export type RemoteReadOperation =
   | "parquetOpen"
   | "fileOpen"
-  | "paimonOpen"
-  | "deltaOpen"
-  | "icebergOpen"
-  | "hudiOpen"
   | "liveRead"
   | "query"
   | "mountedRootCheck"
@@ -143,12 +133,10 @@ export type RemoteSessionOperation =
   | "open"
   | "preview"
   | "pageDetail"
-  | "query"
-  | "separateTarget";
+  | "query";
 
 export type RemoteAvailabilityEffect =
   | "none"
-  | "fileReferenceUnavailable"
   | "queryUnavailable"
   | "sessionLiveReadsUnavailable";
 
@@ -267,219 +255,10 @@ export interface ParquetMinimumOverview extends InspectionTargetIdentity {
 
 
 /**
- * What an ORC decoder read from one file, with no Target identity attached.
- *
- * A data file inside a Paimon table is not an Inspection Target — it has no
- * session, no revision, and no path of its own — but the decoder's reading of
- * it is the same reading either way. Splitting the two lets one set of cards
- * serve both, and stops a nested file having to borrow a Target's identity in
- * order to be shown at all.
- *
- * Byte size is deliberately absent. It is a stat of the file rather than
- * anything the postscript records, so it belongs to whoever holds the file —
- * the Target above, or the Revision's Manifest.
- */
-export interface OrcFileEvidence {
-  rowCount: number;
-  compression: string;
-  compressionBlockSize: number;
-  typeCount: number;
-  stripeCount: number;
-  streamCount: number;
-  rowIndexStreams: number;
-  bloomStreams: number;
-  statisticRecords: number;
-  rowIndexCoverageRecords: number;
-  bloomCoverageRecords: number;
-  normalizedRecords: number;
-  userMetadataEntries: number;
-  ownedStringBytes: number;
-  formatVersion: number[];
-}
-
-export interface OrcFileOverview extends InspectionTargetIdentity, OrcFileEvidence {
-  targetKind: "orcFile";
-}
-
-/** The Avro half of `OrcFileEvidence`, on the same terms. */
-export interface AvroFileEvidence {
-  headerBytes: number;
-  codec: string;
-  metadataEntryCount: number;
-  schemaNodeCount: number;
-  blockCount: number;
-  objectCount: number;
-  ownedStringBytes: number;
-}
-
-export interface AvroFileOverview extends InspectionTargetIdentity, AvroFileEvidence {
-  targetKind: "avroFile";
-}
-
-export interface AvroHeaderEvidence {
-  writerSchemaJson: string;
-}
-
-export interface AvroSchemaNode {
-  pointer: string;
-  kind: string;
-  typeFamily: DataTypeFamily;
-  name?: string;
-}
-
-export interface AvroBlock {
-  blockReference: string;
-  ordinal: number;
-  framingOffset: number;
-  payloadOffset: number;
-  storedBytes: number;
-  objectCount: number;
-  syncOffset: number;
-}
-
-export interface AvroBlockDetail {
-  block: AvroBlock;
-  storedSampleBase64: string;
-  sampledBytes: number;
-  sampleTruncated: boolean;
-  remoteReadSummary?: RemoteReadSummary;
-}
-
-export interface InspectionAvroBlockDetailState {
-  requestId: string;
-  subjectKey: string;
-  block: number;
-  data: AvroBlockDetail | null;
-  loading: boolean;
-  error: string | null;
-}
-
-export interface CsvReadContract {
-  contractId: "csv-standard-v1";
-  encoding: string;
-  delimiter: string;
-  quote: string;
-  escape: string;
-  header: string;
-  comments: string;
-  emptyField: string;
-  schema: string;
-}
-
-export interface CsvFileOverview extends InspectionTargetIdentity {
-  targetKind: "csvFile";
-  rowCount: number;
-  columnCount: number;
-  bom: "present" | "absent";
-  recordEnding: "CRLF" | "LF" | "none";
-  contract: CsvReadContract;
-  fields: string[];
-}
-
-export interface OrcSchemaNode {
-  columnId: number;
-  fieldName?: string;
-  kind: string;
-  typeFamily: DataTypeFamily;
-  children: number[];
-  maximumLength?: number;
-  precision?: number;
-  scale?: number;
-}
-
-export interface OrcStripe {
-  stripeReference: string;
-  ordinal: number;
-  offset: number;
-  indexBytes: number;
-  dataBytes: number;
-  footerBytes: number;
-  rows: number;
-  columnCount: number;
-  streamCount: number;
-}
-
-export interface OrcColumn {
-  columnReference: string;
-  stripeOrdinal: number;
-  columnId: number;
-  encoding: string;
-  dictionarySize?: number;
-  bloomEncoding?: number;
-}
-
-export interface OrcStream {
-  streamReference: string;
-  stripeOrdinal: number;
-  streamOrdinal: number;
-  columnId: number;
-  kind: string;
-  offset: number;
-  length: number;
-  section: "index" | "data";
-  retainedEntryCount?: number;
-}
-
-export interface OrcRowIndexEntry {
-  ordinal: number;
-  positions: number[];
-  valueCount?: number;
-  hasNull?: boolean;
-  bytesOnDisk?: number;
-}
-
-export interface OrcBloomEntry {
-  ordinal: number;
-  hashFunctions?: number;
-  bitsetWords: number;
-  utf8BitsetBytes: number;
-}
-
-export type OrcStorageEntryKind =
-  | "uncompressedExtent"
-  | "originalChunk"
-  | "compressedChunk";
-
-export interface OrcStorageEntry {
-  ordinal: number;
-  kind: OrcStorageEntryKind;
-  streamRelativeOffset: number;
-  fileOffset: number;
-  headerBytes: number;
-  payloadBytes: number;
-  storedBytes: number;
-  decodedBytes?: number;
-}
-
-export interface OrcStreamDetail {
-  stream: OrcStream;
-  storedSampleBase64: string;
-  sampledBytes: number;
-  sampleTruncated: boolean;
-  storageEntries: BoundedPage<OrcStorageEntry>;
-  rowIndexEntries: BoundedPage<OrcRowIndexEntry>;
-  bloomEntries: BoundedPage<OrcBloomEntry>;
-  warnings: string[];
-  remoteReadSummary?: RemoteReadSummary;
-}
-
-export interface InspectionOrcStreamDetailState {
-  requestId: string;
-  subjectKey: string;
-  stripe: number;
-  stream: number;
-  offset: number;
-  limit: number;
-  data: OrcStreamDetail | null;
-  loading: boolean;
-  error: string | null;
-}
-
-/**
  * A bounded window over a sequence: where it starts, how wide it is, how long
  * the sequence is, and the items actually in hand. Nothing about it is any one
- * format's — ORC, Avro, and Paimon all page the same way — so the name says
- * what the shape is rather than which reader happened to introduce it.
+ * format's, so the name says what the shape is rather than which reader
+ * happened to introduce it.
  */
 export interface BoundedPage<T> {
   offset: number;
@@ -488,1221 +267,22 @@ export interface BoundedPage<T> {
   items: T[];
 }
 
-export interface PaimonField {
-  id: number;
-  name: string;
-  dataType: string;
-  typeFamily: DataTypeFamily;
-  nullable: boolean;
-  description?: string;
-  primaryKey: boolean;
-  partitionKey: boolean;
-}
-
-export interface PaimonOption {
-  key: string;
-  value: string;
-}
-
-/** One path the validated walk refused to follow, shown verbatim as evidence. */
-export interface ContainmentRejection {
-  scope: string;
-  origin: string;
-  rejectedPath: string;
-  reason: string;
-}
-
-export interface ContainmentReport {
-  status: "clean" | "rejected" | "boundExceeded";
-  validatedEntries: number;
-  validatedBytes: number;
-  truncatedRejections: boolean;
-  rejections: ContainmentRejection[];
-}
-
 /**
- * Query availability is a property of the table, decided when it was opened.
- * It is never a failure of one query.
+ * A Session whose producer publishes its structure and metadata as an
+ * Inspection Document (ADR-0155 P5): the common identity plus the document
+ * the generic Workbench renderer presents. `openEvidence` discriminates it
+ * from the Parquet overviews, since its `targetKind` is any manifest's.
  */
-export type QueryAvailability =
-  | { status: "enabled" }
-  | { status: "disabled"; reason: string };
-
-export interface PaimonTableOverview extends InspectionTargetIdentity {
-  targetKind: "paimonTable";
-  branch: string;
-  snapshotId?: number;
-  schemaId: number;
-  snapshotVersion?: number;
-  commitKind?: string;
-  commitUser?: string;
-  commitIdentifier?: number;
-  totalRecordCount?: number;
-  deltaRecordCount?: number;
-  changelogRecordCount?: number;
-  manifestCount: number;
-  manifestEntryCount: number;
-  dataFileCount: number;
-  primaryKeys: string[];
-  partitionKeys: string[];
-  fields: PaimonField[];
-  options: PaimonOption[];
-  /** The snapshot file's own JSON text. Authoritative raw evidence. */
-  snapshotJson?: string;
-  /** The schema file's own JSON text. Authoritative raw evidence. */
-  schemaJson?: string;
-  containment: ContainmentReport;
-  query: QueryAvailability;
-}
-
-export interface IcebergTableOverview extends InspectionTargetIdentity {
-  targetKind: "icebergTable";
-  formatVersion: 1 | 2;
-  metadataLocation: string;
-  tableLocation: string;
-  boundSnapshot: IcebergBoundSnapshot;
-  manifestOccurrences: string;
-  manifestArtifacts: string;
-  manifestEntries: string;
-  fileIdentities: string;
-  activeDataFiles: string;
-  activeDeleteFiles: string;
-  query: IcebergQueryAvailability;
-}
-
-export type DeltaCapabilityStatus = "available" | "notPresent" | "unsupported";
-export type DeltaLogArtifactKind = "jsonCommit" | "checkpoint" | "logCompaction" | "lastCheckpoint" | "checksum" | "other";
-export type DeltaActionKind = "protocol" | "metadata" | "add" | "remove" | "addCdcFile"
-  | "transaction" | "commitInfo" | "domainMetadata" | "unknown";
-export type DeltaInventoryRole = "log" | "data" | "changeDataFeed" | "deletionVector";
-export interface DeltaBoundVersion { version: string; logFingerprint: string; tableId: string; tableName: string | null; createdTimeMs: string | null }
-export interface DeltaProtocolEvidence { minReaderVersion: string; minWriterVersion: string; readerFeatures: string[]; writerFeatures: string[]; raw: unknown }
-export interface DeltaKeyValue { key: string; value: string }
-export interface DeltaMetadataEvidence { description: string | null; partitionColumns: string[]; configuration: DeltaKeyValue[]; schema: unknown; raw: unknown }
-export interface DeltaCapabilities { query: DeltaCapabilityStatus; deletionVectors: DeltaCapabilityStatus; columnMapping: DeltaCapabilityStatus; changeDataFeed: DeltaCapabilityStatus; catalogManaged: DeltaCapabilityStatus }
-export interface DeltaActionCoverage { status: "jsonComplete" | "checkpointOccurrencesUnavailable" | "logCompactionOccurrencesUnavailable"; jsonVersions: string; checkpointArtifacts: string; reason: string | null }
-export interface DeltaArenaSections { logArtifacts: string; actionOccurrences: string; activeFiles: string; tombstones: string; providerInventory: string }
-export interface DeltaRetainedAudit { retainedBytes: string; logArtifacts: string; actionOccurrences: string; activeFiles: string; tombstones: string; deletionVectors: string; providerInventoryEntries: string; providerInventoryBytes: string; readOperations: string; distinctReadPaths: string; observedReadBytes: string; deniedMutations: string; deniedUnadmittedReads: string; deniedRevisionDrifts: string }
-export interface DeltaArenaRoot { boundVersion: DeltaBoundVersion; protocol: DeltaProtocolEvidence; metadata: DeltaMetadataEvidence; capabilities: DeltaCapabilities; actionCoverage: DeltaActionCoverage; sections: DeltaArenaSections; audit: DeltaRetainedAudit }
-export interface DeltaLogArtifact { reference: string; path: string; kind: DeltaLogArtifactKind; version: string | null; observedBytes: string; sha256: string; rawEncoding: string }
-export interface DeltaRetainedRawRequest { artifactRef: string; offset: number; length: number }
-export interface DeltaRetainedRawWindow { artifactReference: string; sourceEncoding: string; offset: string; length: string; totalBytes: string; dataBase64: string }
-export interface DeltaActionOccurrence { reference: string; version: string; ordinal: string; kind: DeltaActionKind; path: string | null; logicalFileReference: string | null; raw: unknown }
-export interface DeltaDeletionVectorEvidence { storageType: string; pathOrInlineDv: string; offset: string | null; sizeInBytes: string; cardinality: string; inventoryPath: string | null }
-export interface DeltaLogicalFile { fileReference: string; path: string; declaredBytes: string; modificationTimeMs: string; numRecords: string | null; partitionValues: unknown; statistics: unknown | null; deletionVector: DeltaDeletionVectorEvidence | null }
-export interface DeltaTombstone { reference: string; path: string; deletionTimestampMs: string | null; dataChange: boolean; declaredBytes: string | null }
-export type DeltaProviderRevision =
-  | { kind: "contentSha256"; sha256: string }
-  | { kind: "localFileStamp"; modifiedNanos: string }
-  | { kind: "objectMeta"; eTag: string | null; version: string | null; contentSha256: string | null };
-export interface DeltaProviderInventoryEntry { reference: string; path: string; role: DeltaInventoryRole; observedBytes: string; revision: DeltaProviderRevision }
-export type DeltaPageKind = "logArtifacts" | "actionOccurrences" | "activeFiles" | "tombstones" | "providerInventory";
-/**
- * One bounded window of a Delta arena section.
- *
- * `cursor` is arena-minted and checksum-guarded, so the frontend can only ever
- * replay one it was handed; `offset` is a plain index into a vector the arena
- * already retained, which is what lets a Pager step backwards. A request that
- * carries both is answered by the cursor.
- */
-export interface DeltaPageRequest {
-  parentRef: string;
-  cursor: string | null;
-  offset?: number;
-  limit: number;
-}
-export type DeltaPageItem = { kind: "logArtifact"; value: DeltaLogArtifact } | { kind: "actionOccurrence"; value: DeltaActionOccurrence } | { kind: "activeFile"; value: DeltaLogicalFile } | { kind: "tombstone"; value: DeltaTombstone } | { kind: "providerInventory"; value: DeltaProviderInventoryEntry };
-export interface DeltaPage {
-  kind: DeltaPageKind;
-  items: DeltaPageItem[];
-  /** Where the window landed, which is not the requested offset past the end. */
-  offset: string;
-  nextCursor: string | null;
-  totalItems: string;
-}
-export interface DeltaTableOverview extends InspectionTargetIdentity, DeltaArenaRoot { targetKind: "deltaTable" }
-
-export type HudiQueryAvailability =
-  | { status: "available"; providerRevision: string; workspaceDatafusion: string; tableType: string; readerVersion: string; exactInstant: boolean; morExecution: boolean }
-  | { status: "disabled"; code: string; reason: string };
-export type HudiPageKind =
-  | "timelineOccurrences" | "instantMetadata" | "partitions"
-  | "fileGroups" | "fileSlices" | "artifacts" | "logBlocks"
-  | "activeBaseFiles" | "rawValues";
-export interface HudiBoundInstant {
-  requestedTime: string;
-  completionTime: string | null;
-  action: string;
-  tableVersion: string;
-  timelineLayoutVersion: string;
-}
-export interface HudiFingerprints {
-  propertiesSha256: string;
-  timelineSha256: string;
-  logSha256: string;
-  closureSha256: string;
-}
-export interface HudiTableContract {
-  tableName: string;
-  databaseName: string | null;
-  tableType: string;
-  tableVersion: string;
-  timelineLayoutVersion: string;
-  baseFileFormat: string;
-  recordKeys: string[];
-  partitionFields: string[];
-  precombineField: string | null;
-  recordMergeMode: string | null;
-  keyGenerator: string | null;
-  createSchemaSha256: string | null;
-}
-export type HudiOperationEvidence = Record<string, string>;
-export interface HudiCapability {
-  family: string;
-  disposition: "supported" | "conditional" | "unsupported" | "notApplicable";
-  reason: string;
-}
-export interface HudiProviderInventoryEntry {
-  relativePath: string;
-  bytes: string;
-  revision: string;
-}
-export interface HudiProviderInventory {
-  closureSha256: string;
-  entries: HudiProviderInventoryEntry[];
-}
-export interface HudiResourceAccount {
-  numeric: Record<
-    | "retainedBytes" | "retainedStringBytes" | "collectionAllocationBytes"
-    | "rawValueBytes" | "witnessedSubjects" | "providerPaths"
-    | "opaqueHandles" | "timelineOccurrences" | "fileSlices"
-    | "logBlocks" | "activeBaseFiles",
-    number
-  >;
-  agrees: boolean;
-  values: Record<string, string>;
-  vectorSha256: string;
-}
-export interface HudiSectionSummary { kind: HudiPageKind; count: string }
-export interface HudiArenaRoot {
-  arenaId: string;
-  boundInstant: HudiBoundInstant;
-  fingerprints: HudiFingerprints;
-  tableContract: HudiTableContract;
-  operations: HudiOperationEvidence;
-  capabilities: HudiCapability[];
-  providerInventory: HudiProviderInventory;
-  resourceAccount: HudiResourceAccount;
-  metadataSourceReadBytes: string;
-  sections: HudiSectionSummary[];
-  query: HudiQueryAvailability;
-}
-export interface HudiTimelineOccurrence { nodeRef: string; relativePath: string; requestedTime: string; completionTime: string | null; action: string; state: "requested" | "inflight" | "completed"; source: "active" | "history"; bytes: string; sha256: string }
-export interface HudiInstantMetadata { occurrenceRef: string; operationType: string | null; totalRecordsWritten: string | null; totalRecordsDeleted: string | null; partitionWriteStatGroups: string; rawValueRef: string | null }
-export interface HudiPartition { nodeRef: string; path: string; fileGroupCount: string }
-export interface HudiFileGroup { nodeRef: string; partitionPath: string; fileId: string; activeSliceRef: string }
-export interface HudiFileSlice { nodeRef: string; partitionPath: string; fileId: string; creationInstant: string; baseArtifactRef: string | null; logArtifactRefs: string[] }
-export interface HudiArtifact { nodeRef: string; artifactKind: "baseFile" | "logFile"; relativePath: string; fileId: string; extension: string; bytes: string; revision: string }
-export interface HudiLogBlock { nodeRef: string; logArtifactRef: string; ordinal: string; fileFormatVersion: string; blockType: string; instantTime: string | null; targetInstantTime: string | null; compactedBlockTimes: string[]; blockIdentifier: string | null; isPartial: string | null; contentBytes: string; headerEntries: string; footerEntries: string }
-export interface HudiActiveBaseFile { fileRef: string; artifactRef: string; relativePath: string; bytes: string; format: string }
-export interface HudiRawValue { valueRef: string; label: string; utf8Prefix: string; retainedBytes: string; sourceBytes: string; truncated: boolean; sha256: string }
-export type HudiPageItem =
-  | ({ kind: "timelineOccurrence" } & HudiTimelineOccurrence)
-  | ({ kind: "instantMetadata" } & HudiInstantMetadata)
-  | ({ kind: "partition" } & HudiPartition)
-  | ({ kind: "fileGroup" } & HudiFileGroup)
-  | ({ kind: "fileSlice" } & HudiFileSlice)
-  | ({ kind: "artifact" } & HudiArtifact)
-  | ({ kind: "logBlock" } & HudiLogBlock)
-  | ({ kind: "activeBaseFile" } & HudiActiveBaseFile)
-  | ({ kind: "rawValue" } & HudiRawValue);
-export interface HudiPageRequest {
-  kind: HudiPageKind;
-  parentRef: null;
-  offset: number;
-  limit: number;
-}
-export interface HudiAccountPage {
-  kind: HudiPageKind;
-  parentRef: null;
-  offset: string;
-  nextOffset: string | null;
-  total: string;
-  items: HudiPageItem[];
-}
-export interface HudiRawRequest { valueRef: string; offset: number; length: number }
-export interface HudiRawWindow {
-  valueRef: string;
-  label: string;
-  offset: string;
-  returnedBytes: string;
-  retainedBytes: string;
-  sourceBytes: string;
-  nextOffset: string | null;
-  truncated: boolean;
-  utf8: string;
-  sha256: string;
-}
-export interface HudiTableOverview extends InspectionTargetIdentity, HudiArenaRoot {
-  targetKind: "hudiTable";
+export interface DocumentOverview extends InspectionTargetIdentity {
+  targetKind: TargetKind;
+  openEvidence: "document";
+  document: InspectionDocument;
 }
 
 export type FileOverview =
   | ParquetFileOverview
   | ParquetMinimumOverview
-  | OrcFileOverview
-  | AvroFileOverview
-  | CsvFileOverview
-  | PaimonTableOverview
-  | IcebergTableOverview
-  | DeltaTableOverview
-  | HudiTableOverview;
-
-export type PaimonManifestRole = "base" | "delta" | "changelog" | "index";
-
-/**
- * The Current Revision account walks manifest artifacts only, and an index
- * manifest is not one: it is reached off the snapshot rather than declared by a
- * manifest list, so it contributes no occurrence and no entry. The narrower
- * union is what makes `paimon.manifestRole.*` provably total over the roles
- * that can actually reach a label — widening these rows to
- * `PaimonManifestRole` would name a role the account can never carry.
- */
-export type PaimonAccountManifestRole = Exclude<PaimonManifestRole, "index">;
-
-export type PaimonEntryAvailability =
-  | { status: "decoded" }
-  | { status: "unavailable"; reason: string };
-
-/**
- * Manifest records are decoder output at the dependency's pinned version, not
- * the file's own text. There is no human-meaningful raw form for Avro records,
- * so calling this raw would misstate its provenance.
- */
-export interface PaimonManifest {
-  reference: string;
-  fileName: string;
-  role: PaimonManifestRole;
-  declaredFileSize?: number;
-  observedFileSize: number;
-  numAddedFiles?: number;
-  numDeletedFiles?: number;
-  schemaId?: number;
-  version?: number;
-  minBucket?: number;
-  maxBucket?: number;
-  minLevel?: number;
-  maxLevel?: number;
-  entryCount: number;
-  entries: PaimonEntryAvailability;
-}
-
-export interface PaimonManifestPage {
-  status: "available";
-  offset: number;
-  limit: number;
-  total: number;
-  items: PaimonManifest[];
-}
-
-export type PaimonDataFileFormat = "parquet" | "orc" | "avro" | "unknown";
-
-/**
- * Whether one entry's data file can be opened as a nested Parquet route. The
- * File Reference exists only when it can, and only the validated walk mints one.
- */
-export type PaimonDrillIn =
-  | { status: "available"; fileReference: string }
-  | { status: "unavailable"; fileReference: string; reason: string }
-  | { status: "notImplemented"; reason: string }
-  | { status: "rejected"; reason: string };
-
-export interface PaimonManifestEntry {
-  ordinal: number;
-  kind: string;
-  bucket: number;
-  totalBuckets: number;
-  level: number;
-  fileName: string;
-  fileFormat: PaimonDataFileFormat;
-  fileSize: number;
-  rowCount: number;
-  deleteRowCount?: number;
-  minSequenceNumber: number;
-  maxSequenceNumber: number;
-  schemaId: number;
-  creationTime?: string;
-  embeddedIndexBytes?: number;
-  externalPath?: string;
-  extraFiles?: string[];
-  firstRowId?: number;
-  valueStatsCols?: string[];
-  /** Raw `BinaryRow` bytes as hex. Not decoded partition values. */
-  partitionBinaryRow: string;
-  partitionBytes: number;
-  minKeyBytes?: number;
-  maxKeyBytes?: number;
-  retainedValueReference: string;
-  nativeEntryBytes: number;
-  nativeEntryPreviewHex: string;
-  nativeEntryPreviewTruncated: boolean;
-  drillIn: PaimonDrillIn;
-}
-
-export interface PaimonRetainedValueWindow {
-  reference: string;
-  kind: string;
-  offset: number;
-  limit: number;
-  total: number;
-  bytesBase64: string;
-}
-
-/**
- * Opaque references minted by one immutable Paimon arena. The brand is a
- * frontend compile-time aid only; `src/api/paimonDecode.ts` is the sole module
- * which may brand an unknown native string after validating its namespace.
- */
-export type PaimonOpaqueReference<Namespace extends string> = string & {
-  readonly __paimonReferenceNamespace: Namespace;
-};
-
-export type PaimonManifestOccurrenceReference = PaimonOpaqueReference<
-  "manifest-occurrence"
->;
-export type PaimonManifestArtifactReference = PaimonOpaqueReference<
-  "manifest-artifact"
->;
-export type PaimonManifestEntryReference = PaimonOpaqueReference<"manifest-entry">;
-export type PaimonDataFileIdentityReference = PaimonOpaqueReference<
-  "data-file-identity"
->;
-export type PaimonPartitionReference = PaimonOpaqueReference<"partition">;
-export type PaimonBucketCoordinateReference = PaimonOpaqueReference<
-  "bucket-coordinate"
->;
-export type PaimonIndexEntryReference = PaimonOpaqueReference<"index-entry">;
-export type PaimonDeletionVectorReference = PaimonOpaqueReference<"deletion-vector">;
-export type PaimonArtifactReference = PaimonOpaqueReference<"artifact">;
-export type PaimonRetainedValueReference = PaimonOpaqueReference<"retained-value">;
-
-export type PaimonEvidenceOrigin = "native" | "browserMock";
-export type PaimonProvenanceClass =
-  | "sourceArtifact"
-  | "decoderNative"
-  | "accountDerived"
-  | "providerDerived"
-  | "observedRead";
-
-export interface PaimonEvidenceProvenance {
-  class: PaimonProvenanceClass;
-  producer: string;
-  producerVersion: string;
-  supportingReferences: string[];
-}
-
-export interface PaimonCompleteCoverage {
-  status: "complete";
-  examined: number;
-  retained: number;
-  omitted: 0;
-  /** Run collections report a limit; complete Open collections may omit it. */
-  limit: number | null;
-}
-
-export interface PaimonNotRetainedCoverage {
-  status: "notRetained";
-  policyVersion: string | null;
-  phase: string | null;
-  axis: string | null;
-  attempted: number;
-  limit: number | null;
-  unit: string | null;
-}
-
-export interface PaimonUnavailableCoverage {
-  status: "unavailable";
-  code: string | null;
-  reason: string | null;
-}
-
-export interface PaimonConflictCoverage {
-  status: "conflict";
-  code: string | null;
-  reason: string | null;
-}
-
-export type PaimonAccountCoverage =
-  | PaimonCompleteCoverage
-  | PaimonNotRetainedCoverage
-  | PaimonUnavailableCoverage
-  | PaimonConflictCoverage;
-
-export type CapabilityBasis =
-  | "pinnedDependency"
-  | "prisenaOwnedPinnedFormat"
-  | "dependencyFeatureDisabled"
-  | "newerUpstreamVocabulary";
-
-export type CapabilityReason =
-  | "surfaceNotApplicable"
-  | "wholeTableQueryOnly"
-  | "productCut"
-  | "decoderAndFixtureMissing"
-  | "familyAdmissionGateNotPassed"
-  | "dependencyFeatureDisabled"
-  | "newerUpstreamVocabulary"
-  | "unclassifiedExtraFile";
-
-export type PhysicalArtifactFamily =
-  | "activeParquetData"
-  | "orcData"
-  | "avroData"
-  | "parquetChangelog"
-  | "orcChangelog"
-  | "avroChangelog"
-  | "indexManifestOccurrence"
-  | "deletionVector"
-  | "dynamicHash"
-  | "fileIndexContainer"
-  | "fileIndexFamilyPayload"
-  | "dedicatedBlob"
-  | "dedicatedVectorVortex"
-  | "unclassifiedExtraFile"
-  | "primaryKeyVector"
-  | "primaryKeyFullText"
-  | "sortedGlobalBtree"
-  | "sortedGlobalBitmap"
-  | "globalVectorLumina"
-  | "globalVectorIvf"
-  | "globalFullText"
-  | "globalMultivalue";
-
-export type PhysicalArtifactSurface =
-  | "semantic"
-  | "retainedStructure"
-  | "liveDetail"
-  | "physicalPreview"
-  | "artifactQuery";
-
-export interface PhysicalArtifactCapability {
-  family: PhysicalArtifactFamily;
-  surface: PhysicalArtifactSurface;
-  support: "implemented" | "notImplemented";
-  basis: CapabilityBasis;
-  reason: CapabilityReason | null;
-  dependencyRevision: string;
-}
-
-export type PaimonCurrentRevisionSectionStatus =
-  | {
-      status: "available";
-      total: number;
-      coverage: PaimonCompleteCoverage;
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "notRetained";
-      coverage: PaimonNotRetainedCoverage;
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "unavailable";
-      coverage: PaimonUnavailableCoverage;
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "conflict";
-      coverage: PaimonConflictCoverage;
-      provenance: PaimonEvidenceProvenance;
-    };
-
-export type PaimonCurrentRevisionSectionKey =
-  | "revisionRoots"
-  | "manifestLedger"
-  | "activeFiles"
-  | "layout"
-  | "changelog"
-  | "indexes"
-  | "deletionVectors"
-  | "providerInventory";
-
-export type PaimonProviderInventoryOutcome =
-  | {
-      status: "agrees";
-      manifestIdentities: number;
-      providerIdentities: number;
-      coverage: PaimonCompleteCoverage;
-    }
-  | {
-      status: "disagrees";
-      manifestIdentities: number;
-      providerIdentities: number;
-      manifestOnlyIdentities: number;
-      providerOnlyIdentities: number;
-      coverage: PaimonConflictCoverage;
-    }
-  | {
-      status: "unavailable";
-      reason: string;
-      coverage: PaimonUnavailableCoverage;
-    };
-
-export interface PaimonRetainedTextValue {
-  retainedValueReference: PaimonRetainedValueReference;
-  kind: "snapshotJson" | "schemaJson";
-  totalBytes: number;
-  previewUtf8: string;
-  previewTruncated: boolean;
-}
-
-export interface PaimonCurrentRevisionRoot {
-  accountSchemaVersion: 2;
-  policyVersion: string;
-  origin: PaimonEvidenceOrigin;
-  targetRevision: {
-    branch: string;
-    snapshotId: string | null;
-    schemaId: string;
-    sourceRevision: string;
-    snapshotValue: PaimonRetainedTextValue | null;
-    schemaValue: PaimonRetainedTextValue;
-  };
-  sections: Record<
-    PaimonCurrentRevisionSectionKey,
-    PaimonCurrentRevisionSectionStatus
-  >;
-  layoutPopulations: {
-    partitionIdentities: number | null;
-    bucketCoordinates: number | null;
-  };
-  providerInventory: PaimonProviderInventoryOutcome;
-  capabilities: PhysicalArtifactCapability[];
-  causalLimits: PaimonCausalLimit[];
-}
-
-export type PaimonCausalLimit =
-  | "currentMeansBoundRevision"
-  | "physicalRecordsAreNotLogicalRows"
-  | "indexPresenceIsNotIndexUse"
-  | "noExactCompactionLineage"
-  | "providerInventoryIsNotQueryExecution";
-
-export type PaimonAccountPageKind =
-  | "manifestOccurrences"
-  | "manifestArtifacts"
-  | "manifestEntries"
-  | "dataFileIdentities"
-  | "partitions"
-  | "bucketCoordinates"
-  | "changelogEntries"
-  | "indexEntries"
-  | "deletionVectors";
-
-export type PaimonAccountPageParent =
-  | null
-  | {
-      kind: "manifestArtifact";
-      manifestArtifactReference: PaimonManifestArtifactReference;
-    }
-  | {
-      kind: "partition";
-      partitionReference: PaimonPartitionReference;
-    }
-  | {
-      kind: "bucketCoordinate";
-      bucketCoordinateReference: PaimonBucketCoordinateReference;
-    }
-  | {
-      kind: "indexEntry";
-      indexEntryReference: PaimonIndexEntryReference;
-    };
-
-export interface PaimonAccountPageRequest {
-  kind: PaimonAccountPageKind;
-  parent: PaimonAccountPageParent;
-  offset: number;
-  limit: number;
-}
-
-/**
- * Which window of one retained collection holds one exact reference.
- *
- * A caller holding a lineage member's reference has no ordinal to ask for, and
- * the answer is the very `PaimonAccountPage` the matching
- * `PaimonAccountPageRequest` would have returned at the aligned offset.
- */
-export interface PaimonAccountItemLocationRequest {
-  kind: PaimonAccountPageKind;
-  parent: PaimonAccountPageParent;
-  reference: string;
-  limit: number;
-}
-
-/** An exact lineage member, reconciled against its retained declaring head. */
-export type PaimonMetadataNavigationTarget =
-  | {
-      kind: "manifestOccurrence";
-      reference: PaimonManifestOccurrenceReference;
-      headKey: string;
-    }
-  | {
-      kind: "indexEntry";
-      reference: PaimonIndexEntryReference;
-      headKey: string;
-    };
-
-/** One failed read of the Session's route-local Paimon Account page slot. */
-export interface PaimonAccountPageFailure {
-  request: PaimonAccountPageRequest;
-  message: string;
-}
-
-export interface PaimonAccountItemEvidence {
-  provenance: PaimonEvidenceProvenance;
-  retainedValueReference?: PaimonRetainedValueReference;
-  retainedValuePreview?: string;
-  retainedValueBytes?: number;
-  retainedValueTruncated?: boolean;
-}
-
-export interface PaimonManifestOccurrenceItem extends PaimonAccountItemEvidence {
-  manifestOccurrenceReference: PaimonManifestOccurrenceReference;
-  manifestArtifactReference: PaimonManifestArtifactReference;
-  role: PaimonAccountManifestRole;
-  declaringManifestList: string;
-  sourceOrdinal: number;
-  manifestFileName: string;
-  declaredFileSize: string | null;
-  observedFileSize: string;
-  entryCount: number;
-  addedFiles: number | null;
-  deletedFiles: number | null;
-}
-
-export interface PaimonManifestArtifactItem extends PaimonAccountItemEvidence {
-  manifestArtifactReference: PaimonManifestArtifactReference;
-  manifestFileName: string;
-  occurrenceCount: number;
-  entryCount: number;
-  observedBytes: string | null;
-}
-
-export type PaimonMembership = "active" | "inactive" | "conflict";
-
-export type PaimonStatisticsDisposition =
-  | {
-      status: "available";
-      writeSchemaId: string;
-      rawRetainedValueReference: PaimonRetainedValueReference;
-      typedFieldCount: number;
-      typedFields: PaimonTypedStatistic[];
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "absent";
-      writeSchemaId: string;
-      rawRetainedValueReference: PaimonRetainedValueReference;
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "unknown";
-      writeSchemaId: string;
-      rawRetainedValueReference: PaimonRetainedValueReference;
-      decodedFieldCount: number;
-      typedFields: PaimonTypedStatistic[];
-      reason: "typedBoundsIncomplete";
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "unavailable";
-      writeSchemaId: string;
-      rawRetainedValueReference: PaimonRetainedValueReference;
-      reason: "writeSchemaNotRetained";
-      provenance: PaimonEvidenceProvenance;
-    }
-  | {
-      status: "conflict";
-      reason: "conflictingIdentityMetadata";
-      provenance: PaimonEvidenceProvenance;
-    };
-
-export interface PaimonTypedStatistic {
-  fieldId: number;
-  fieldName: string;
-  fieldType: string;
-  minValue: string | null;
-  maxValue: string | null;
-  nullCount: string | null;
-}
-
-export interface PaimonManifestEntryItem extends PaimonAccountItemEvidence {
-  manifestEntryReference: PaimonManifestEntryReference;
-  manifestArtifactReference: PaimonManifestArtifactReference;
-  sourceOrdinal: number;
-  role: PaimonAccountManifestRole;
-  changeKind: "add" | "delete" | "unknown";
-  dataFileIdentityReference: PaimonDataFileIdentityReference | null;
-  membership: PaimonMembership | null;
-  fileName: string;
-  fileFormat: PaimonDataFileFormat;
-}
-
-export interface PaimonDataFileIdentityItem extends PaimonAccountItemEvidence {
-  dataFileIdentityReference: PaimonDataFileIdentityReference;
-  manifestEntryReferences: PaimonManifestEntryReference[];
-  manifestEntryKinds: Array<"add" | "delete" | "unknown">;
-  membership: PaimonMembership;
-  metadataStatus: "available" | "conflict";
-  fileName: string;
-  fileFormat: PaimonDataFileFormat;
-  fileReference: string | null;
-  partitionReference: PaimonPartitionReference | null;
-  bucketCoordinateReference: PaimonBucketCoordinateReference | null;
-  level: number;
-  fileBytes: string | null;
-  physicalRecords: string | null;
-  declaredDeleteRecords: string | null;
-  minSequenceNumber: string | null;
-  maxSequenceNumber: string | null;
-  writeSchemaId: string | null;
-  statistics: PaimonStatisticsDisposition;
-  providerReadability: "readable" | "notApplicable" | "unavailable";
-  membershipProvenance: PaimonEvidenceProvenance;
-  fileMetadataProvenance: PaimonEvidenceProvenance;
-  providerReadabilityProvenance: PaimonEvidenceProvenance;
-  structureProvenance: PaimonEvidenceProvenance;
-  structureAvailability:
-    | { status: "available" }
-    | { status: "unavailable"; reason: string }
-    | { status: "notImplemented"; basis: CapabilityBasis; reason: string }
-    | { status: "notApplicable"; reason: string }
-    | { status: "rejected"; reason: string };
-}
-
-export interface PaimonPartitionItem extends PaimonAccountItemEvidence {
-  partitionReference: PaimonPartitionReference;
-  rawBinaryRowHex: string;
-  typedValues:
-    | { status: "available"; values: PaimonTypedPartitionValue[] }
-    | { status: "unavailable"; reason: string };
-  activeFiles: number;
-  fileBytes: string;
-  physicalRecords: string;
-  rawProvenance: PaimonEvidenceProvenance;
-  typedProvenance: PaimonEvidenceProvenance;
-  aggregateProvenance: PaimonEvidenceProvenance;
-}
-
-export interface PaimonTypedPartitionValue {
-  fieldId: number;
-  fieldName: string;
-  fieldType: string;
-  value: string;
-  isNull: boolean;
-}
-
-export interface PaimonBucketCoordinateItem extends PaimonAccountItemEvidence {
-  bucketCoordinateReference: PaimonBucketCoordinateReference;
-  partitionReference: PaimonPartitionReference;
-  mode: "fixed" | "dynamic" | "unaware" | "postpone";
-  bucketId: number;
-  fileWrittenTotalBuckets: number;
-  activeFiles: number;
-  fileBytes: string;
-  physicalRecords: string;
-  deleteRecords: string;
-}
-
-export interface PaimonChangelogEntryItem extends PaimonAccountItemEvidence {
-  manifestEntryReference: PaimonManifestEntryReference;
-  manifestArtifactReference: PaimonManifestArtifactReference;
-  artifactReference: PaimonArtifactReference | null;
-  changeKind: "add" | "delete" | "unknown";
-  sourceOrdinal: number;
-  fileName: string;
-  fileFormat: PaimonDataFileFormat;
-  physicalRecords: string;
-}
-
-export interface PaimonIndexEntryItem extends PaimonAccountItemEvidence {
-  indexEntryReference: PaimonIndexEntryReference;
-  artifactReference: PaimonArtifactReference | null;
-  sourceOrdinal: number;
-  changeKind: "add" | "delete" | "unknown";
-  indexType: string;
-  providerVisible: boolean;
-  partitionReference: PaimonPartitionReference | null;
-  bucketId: number;
-  declarationCount: number;
-  globalIndexMetadata: {
-    rowRangeStart: string;
-    rowRangeEnd: string;
-    indexFieldId: number;
-    extraFieldIds: number[];
-    indexMetaBytes: number | null;
-    sourceMetaBytes: number | null;
-  } | null;
-  indexManifestArtifactReference: string;
-  indexManifestFileName: string;
-  indexManifestObservedBytes: string;
-  fileName: string;
-  fileBytes: string;
-  physicalRecords: string;
-  version: number;
-}
-
-export interface PaimonDeletionVectorItem extends PaimonAccountItemEvidence {
-  declarationReference: PaimonDeletionVectorReference;
-  indexEntryReference: PaimonIndexEntryReference;
-  artifactReference: PaimonArtifactReference | null;
-  dataFileIdentityReference: PaimonDataFileIdentityReference | null;
-  association: "exact" | "weakNameOnly" | "conflict";
-  rangeOrdinal: number;
-  declaredFileName: string;
-  offset: string;
-  length: string;
-  cardinality: string | null;
-}
-
-/**
- * The typed Structure View path through which one Data File Identity was
- * reached. It is presentation address, not evidence identity, source authority,
- * or visit history; one identity may have several valid Reveal Paths.
- */
-export type PaimonDataFileRevealPath =
-  | { kind: "dataFileMembership" }
-  | {
-      kind: "bucketCoordinate";
-      partitionReference: PaimonPartitionReference;
-      partitionLabel: string;
-      bucketCoordinateReference: PaimonBucketCoordinateReference;
-      bucketMode: PaimonBucketCoordinateItem["mode"];
-      bucketId: number;
-    }
-  | {
-      kind: "manifestEntry";
-      manifestRole: PaimonAccountManifestRole;
-      declaringManifestList: string;
-      manifestOccurrenceReference: PaimonManifestOccurrenceReference;
-      manifestFileName: string;
-      sourceOrdinal: number;
-      manifestArtifactReference: PaimonManifestArtifactReference;
-      manifestEntryReference: PaimonManifestEntryReference;
-      changeKind: PaimonManifestEntryItem["changeKind"];
-      entryFileName: string;
-    }
-  | {
-      kind: "deletionVector";
-      indexEntryReference: PaimonIndexEntryReference;
-      indexLabel: string;
-      declarationReference: PaimonDeletionVectorReference;
-      declaredFileName: string;
-    };
-
-export type PaimonDataFileRevealSource =
-  | { kind: "manifestEntry"; item: PaimonManifestEntryItem }
-  | { kind: "deletionVector"; item: PaimonDeletionVectorItem };
-
-export interface PaimonAccountPageItemsByKind {
-  manifestOccurrences: PaimonManifestOccurrenceItem;
-  manifestArtifacts: PaimonManifestArtifactItem;
-  manifestEntries: PaimonManifestEntryItem;
-  dataFileIdentities: PaimonDataFileIdentityItem;
-  partitions: PaimonPartitionItem;
-  bucketCoordinates: PaimonBucketCoordinateItem;
-  changelogEntries: PaimonChangelogEntryItem;
-  indexEntries: PaimonIndexEntryItem;
-  deletionVectors: PaimonDeletionVectorItem;
-}
-
-export type PaimonAccountPage = {
-  [Kind in PaimonAccountPageKind]: {
-    kind: Kind;
-    parent: PaimonAccountPageParent;
-    offset: number;
-    limit: number;
-    total: number;
-    status: "available" | "notRetained" | "unavailable" | "conflict";
-    coverage: PaimonAccountCoverage;
-    items: PaimonAccountPageItemsByKind[Kind][];
-    origin: PaimonEvidenceOrigin;
-    reason: string | null;
-  };
-}[PaimonAccountPageKind];
-
-export type IcebergQueryAvailability =
-  | {
-      status: "available";
-      providerRevision: "1203f2c43166fbc3c0b28114aaec8a927e2a706e";
-      workspaceDatafusion: "54.1.0";
-      exactSnapshot: true;
-      positionDeletes: true;
-      equalityDeletes: true;
-    }
-  | {
-      status: "disabled";
-      code: "icebergNonParquetQueryUnsupported";
-      reason: string;
-    };
-
-export interface IcebergBoundSnapshot {
-  metadataSha256: string;
-  tableUuid: string;
-  reference: "main";
-  snapshotId: string;
-  parentSnapshotId: string | null;
-  sequenceNumber: string;
-  timestampMs: string;
-  schemaId: number;
-  manifestListLocation: string;
-  operation: string;
-  summaryEntries: string;
-}
-
-export interface IcebergSchemaSummary {
-  schemaId: number;
-  fieldCount: string;
-  identifierFieldCount: string;
-}
-
-export type IcebergPageKind =
-  | "snapshotSummary"
-  | "schemaFields"
-  | "partitionSpecs"
-  | "sortOrders"
-  | "manifestOccurrences"
-  | "manifestArtifacts"
-  | "manifestEntries"
-  | "fileIdentities"
-  | "retainedValues";
-
-export interface IcebergSectionSummary {
-  kind: IcebergPageKind;
-  count: string;
-}
-
-export interface IcebergRevisionRoot {
-  boundSnapshot: IcebergBoundSnapshot;
-  selectedSchema: IcebergSchemaSummary;
-  partitionSpecCount: string;
-  sortOrderCount: string;
-  sections: IcebergSectionSummary[];
-  retainedValueCount: string;
-  query: IcebergQueryAvailability;
-}
-
-export interface IcebergPageRequest {
-  kind: IcebergPageKind;
-  parentRef: string | null;
-  offset: number;
-  limit: number;
-}
-
-export interface IcebergManifestPartitionSummary {
-  ordinal: string;
-  containsNull: boolean;
-  containsNan: boolean | null;
-  lowerBoundBase64: string | null;
-  upperBoundBase64: string | null;
-}
-
-export interface IcebergManifestOccurrence {
-  kind: "manifestOccurrence";
-  occurrenceRef: string;
-  ordinal: string;
-  manifestRef: string;
-  manifestLocation: string;
-  manifestLength: string;
-  partitionSpecId: number;
-  content: "data" | "deletes";
-  sequenceNumber: string;
-  minSequenceNumber: string;
-  addedSnapshotId: string;
-  addedFilesCount: string | null;
-  existingFilesCount: string | null;
-  deletedFilesCount: string | null;
-  addedRowsCount: string | null;
-  existingRowsCount: string | null;
-  deletedRowsCount: string | null;
-  partitions: IcebergManifestPartitionSummary[];
-}
-
-export interface IcebergSnapshotSummaryItem {
-  kind: "snapshotSummary";
-  key: string;
-  value: string;
-}
-
-export interface IcebergSchemaFieldItem {
-  kind: "schemaField";
-  fieldId: number;
-  name: string;
-  required: boolean;
-  fieldType: unknown;
-  doc: string | null;
-  identifier: boolean;
-}
-
-export interface IcebergPartitionField {
-  sourceId: number;
-  fieldId: number;
-  name: string;
-  transform: string;
-}
-
-export interface IcebergPartitionSpecItem {
-  kind: "partitionSpec";
-  specId: number;
-  isDefault: boolean;
-  fields: IcebergPartitionField[];
-}
-
-export interface IcebergSortField {
-  sourceId: number;
-  transform: string;
-  direction: string;
-  nullOrder: string;
-}
-
-export interface IcebergSortOrderItem {
-  kind: "sortOrder";
-  orderId: string;
-  isDefault: boolean;
-  fields: IcebergSortField[];
-}
-
-export interface IcebergManifestArtifactItem {
-  kind: "manifestArtifact";
-  manifestRef: string;
-  manifestLocation: string;
-  sha256: string;
-  byteLength: string;
-  schemaId: number;
-  partitionSpecId: number;
-  content: "data" | "deletes";
-  entryCount: string;
-  retainedValueRef: string;
-}
-
-export type IcebergTypedValue =
-  | { kind: "null" }
-  | { kind: "boolean"; value: boolean }
-  | { kind: "decimal"; value: string }
-  | { kind: "float"; value: string }
-  | { kind: "text"; value: string }
-  | { kind: "binaryBase64"; value: string }
-  | { kind: "aboveMax" }
-  | { kind: "belowMin" }
-  | { kind: "unsupported"; value: string };
-
-export interface IcebergPartitionValue {
-  fieldId: number;
-  name: string;
-  value: IcebergTypedValue;
-}
-
-export interface IcebergColumnCount {
-  fieldId: number;
-  count: string;
-}
-
-export interface IcebergColumnBound {
-  fieldId: number;
-  bytesBase64: string;
-}
-
-export interface IcebergMetricSummary {
-  columnSizes: IcebergColumnCount[];
-  valueCounts: IcebergColumnCount[];
-  nullValueCounts: IcebergColumnCount[];
-  nanValueCounts: IcebergColumnCount[];
-  lowerBounds: IcebergColumnBound[];
-  upperBounds: IcebergColumnBound[];
-  splitOffsets: string[];
-  equalityIds: number[];
-  sortOrderId: number | null;
-}
-
-export interface IcebergManifestEntryItem {
-  kind: "manifestEntry";
-  entryRef: string;
-  manifestRef: string;
-  ordinal: string;
-  status: "added" | "existing" | "deleted";
-  snapshotId: string | null;
-  sequenceNumber: string | null;
-  fileSequenceNumber: string | null;
-  fileIdentityRef: string;
-  content: "data" | "positionDeletes" | "equalityDeletes";
-  fileFormat: "parquet" | "orc" | "avro" | "puffin";
-  recordCount: string;
-  fileSizeInBytes: string;
-  partition: IcebergPartitionValue[];
-  metrics: IcebergMetricSummary;
-}
-
-export interface IcebergFileIdentityItem {
-  kind: "fileIdentity";
-  fileIdentityRef: string;
-  fileRef: string | null;
-  location: string;
-  content: "data" | "positionDeletes" | "equalityDeletes";
-  fileFormat: "parquet" | "orc" | "avro" | "puffin";
-  membership: "active" | "deletedOnly" | "conflict";
-  liveOccurrences: string;
-  deletedOccurrences: string;
-  recordCount: string;
-  fileSizeInBytes: string;
-  referencedDataFile: string | null;
-  contentOffset: string | null;
-  contentSizeInBytes: string | null;
-}
-
-export interface IcebergRetainedValueSummaryItem {
-  kind: "retainedValue";
-  valueRef: string;
-  label: string;
-  mediaType: string;
-  byteLength: string;
-  sha256: string;
-}
-
-export type IcebergPageItem =
-  | IcebergSnapshotSummaryItem
-  | IcebergSchemaFieldItem
-  | IcebergPartitionSpecItem
-  | IcebergSortOrderItem
-  | IcebergManifestOccurrence
-  | IcebergManifestArtifactItem
-  | IcebergManifestEntryItem
-  | IcebergFileIdentityItem
-  | IcebergRetainedValueSummaryItem;
-
-export interface IcebergPage {
-  kind: IcebergPageKind;
-  parentRef: string | null;
-  offset: string;
-  nextOffset: string | null;
-  total: string;
-  items: IcebergPageItem[];
-}
-
-export interface IcebergRetainedValueRequest {
-  valueRef: string;
-  offset: number;
-  length: number;
-}
-
-export interface IcebergRetainedValueWindow {
-  valueRef: string;
-  label: string;
-  mediaType: string;
-  offset: string;
-  nextOffset: string | null;
-  totalBytes: string;
-  bytesBase64: string;
-}
+  | DocumentOverview;
 
 export type OpenAttemptPhase =
   | "bindingRevision"
@@ -1712,31 +292,6 @@ export type OpenAttemptPhase =
   | "admission"
   | "publishing"
   | "canceling";
-
-export interface PaimonResourceVector {
-  currentRevisionRetainedBytes: number;
-  dataFileIdentityReferences: number;
-  partitionIdentities: number;
-  bucketCoordinates: number;
-  indexEntryOccurrences: number;
-  deletionVectorDeclarations: number;
-  artifactReferences: number;
-  historyRetainedBytes: number;
-  historyRawRootBytes: number;
-  historyBranches: number;
-  historySnapshots: number;
-  historySchemas: number;
-  historyTags: number;
-  historyGapIntervals: number;
-  historySelectorReferences: number;
-  remoteClosureRetainedBytes: number;
-  positiveObjectRevisions: number;
-  negativeObservations: number;
-  closureMembers: number;
-  physicalStructureRetainedBytes: number;
-  orcNormalizedRecords: number;
-  avroBlocks: number;
-}
 
 export interface OpenAttemptProgress {
   phase: OpenAttemptPhase;
@@ -1755,9 +310,6 @@ export interface OpenAttemptProgress {
   witnessedSubjects: number;
   providerPaths: number;
   opaqueHandles: number;
-  paimonRetained: PaimonResourceVector;
-  paimonReserved: PaimonResourceVector;
-  paimonPhysicalWorkingBytes: number;
   inFlightBlockingTasks: number;
   openSubjects: number;
   outstandingReservations: number;
@@ -1836,8 +388,7 @@ export type OpeningReplay =
       query?: "selectAll";
     }
   | { kind: "latestRevision"; sourceTabId: string; placement: "current" | "other-column" }
-  | { kind: "generatedTarget"; jobId: string; outputId: string }
-  | { kind: "tableMember"; sessionId: string; fileReference: string };
+  | { kind: "generatedTarget"; jobId: string; outputId: string };
 
 /**
  * The last phase count that said something, held against the request itself.
@@ -1877,17 +428,6 @@ export interface OpeningTarget {
    */
   remote: boolean;
   replay: OpeningReplay | null;
-}
-
-export interface PaimonManifestEntryPage {
-  status: "available";
-  manifest: string;
-  manifestFileName: string;
-  offset: number;
-  limit: number;
-  total: number;
-  items: PaimonManifestEntry[];
-  entries: PaimonEntryAvailability;
 }
 
 export interface RowGroup {
@@ -2094,25 +634,12 @@ export type ParquetPreviewScope =
       page: number;
     };
 
-export type PaimonPreviewScope =
-  | { kind: "table" }
-  | { kind: "partition"; partitionReference: PaimonPartitionReference }
-  | { kind: "bucket"; bucketReference: PaimonBucketCoordinateReference };
-
-export type InspectionPreviewScope = ParquetPreviewScope
-  | { kind: "paimon"; scope: PaimonPreviewScope };
+export type InspectionPreviewScope = ParquetPreviewScope;
 
 export type InspectionPreviewSemantics =
-  | "paimonLogicalRows"
   | "logicalRows"
   | "columnValues"
-  | "pageRows"
-  /**
-   * Rows read directly from one table data file, before its parent table's
-   * row-level changes or schema interpretation. Evidence about the file, not
-   * resolved table rows; Paimon files can also expose Paimon system columns.
-   */
-  | "physicalFileRows";
+  | "pageRows";
 
 interface InspectionRowsPreviewEnvelope {
   /** False when total is only a lower bound established by one lookahead row. */
@@ -2122,11 +649,17 @@ interface InspectionRowsPreviewEnvelope {
   offset: number;
   limit: number;
   total: number;
+  /** Engine labels and families of the retained columns, in schema order. */
   columns: ResultColumn[];
-  rows: Array<Array<string | number | boolean | null>>;
+  /** The retained window rows in scope order, exactly as the Worker encoded them. */
+  table: Table;
   capturedColumns: number;
   totalColumns: number;
+  /** Rows were dropped at the encoded response budget. */
   byteLimited: boolean;
+  /** Top-level string and binary cells were truncated to this many characters. */
+  cellCharacterLimit: number;
+  truncatedCells: number;
   warnings: string[];
   /** Replaced together with this Preview slot; never accumulated as history. */
   remoteReadSummary?: RemoteReadSummary;
@@ -2149,8 +682,7 @@ export interface ParquetPreviewPositions {
 export type InspectionPreviewPositions = { kind: "none" } | ParquetPreviewPositions;
 
 export type InspectionRowsPreview = InspectionRowsPreviewEnvelope & (
-  | { semantics: "paimonLogicalRows"; positions: { kind: "none" } }
-  | { semantics: "logicalRows" | "physicalFileRows"; positions: InspectionPreviewPositions }
+  | { semantics: "logicalRows"; positions: InspectionPreviewPositions }
   | { semantics: "columnValues" | "pageRows"; positions: ParquetPreviewPositions }
 );
 
@@ -2167,18 +699,10 @@ export type InspectionDataPreview =
   | InspectionRowsPreview
   | InspectionUnavailablePreview;
 
-/** Frozen presentation values, never a Partition or Bucket authority. */
-export interface PaimonPreviewScopeDisplay {
-  partitionLabel?: string;
-  bucketId?: number;
-}
-
 export interface InspectionPreviewState {
   requestId: string;
   scope: InspectionPreviewScope;
   scopeKey: string;
-  /** Display ancestry captured when this request starts; never evidence identity. */
-  scopeDisplay?: PaimonPreviewScopeDisplay;
   offset: number;
   limit: number;
   /** Bounded successful offsets for navigation; no previous result windows. */
@@ -2356,143 +880,211 @@ export interface PlanEvidence {
  * What a Run read. A Run Tab is decoupled from the Session that produced it, so
  * the Run names its own Target Revision rather than borrowing one (ADR-0027).
  */
-export type RunTargetBinding =
-  | {
-      targetKind: "parquetFile";
-      sourceName: string;
-      sourceRevision: string;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "orcFile";
-      sourceName: string;
-      sourceRevision: string;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "avroFile";
-      sourceName: string;
-      sourceRevision: string;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "csvFile";
-      sourceName: string;
-      sourceRevision: string;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "paimonTable";
-      sourceName: string;
-      sourceRevision: string;
-      branch: string;
-      snapshotId: number;
-      schemaId: number;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "icebergTable";
-      sourceName: string;
-      sourceRevision: string;
-      metadataSha256: string;
-      reference: string;
-      snapshotId: string;
-      sequenceNumber: string;
-      schemaId: number;
-      sourceAccess?: SourceAccess;
-    }
-  | {
-      targetKind: "deltaTable";
-      sourceName: string;
-      sourceRevision: string;
-      version: string;
-      logFingerprint: string;
-      tableId: string;
-      sourceAccess?: SourceAccess;
-    }
-  | {targetKind:"hudiTable";sourceName:string;sourceRevision:string;requestedTime:string;completionTime:string|null;action:string;tableType:string;tableVersion:string;timelineLayoutVersion:string;closureSha256:string;providerRevision:string;sourceAccess?:SourceAccess
-    };
-
-export type QueryScanAccountCapacityLimit =
-  | {
-      phase: "queryScanAccount";
-      axis: "requiredCoreBytes" | "accountBytes";
-      unit: "bytes";
-    }
-  | {
-      phase: "queryScanAccount";
-      axis: "scanInstances" | "optionalDecisionItems";
-      unit: "items";
-    }
-  | {
-      phase: "processAdmission";
-      axis: "processAccountBytes";
-      unit: "bytes";
-    }
-  | {
-      phase: "processAdmission";
-      axis: "processAccounts";
-      unit: "items";
-    };
-
-export type QueryScanAccountAvailability =
-  | { status: "noPaimonScan" }
-  | {
-      status: "notImplemented";
-      reason: "samePassObserverUnavailable";
-      dependencyRevision: string;
-    }
-  | {
-      status: "available";
-      accountSchemaVersion: number;
-      policyVersion: string;
-      paimonRunEvidenceLeaseReference: string;
-      claimDeadlineMillis: 30_000;
-    }
-  | ({
-      status: "notRetained";
-      policyVersion: string;
-      attempted: number;
-      limit: number;
-    } & QueryScanAccountCapacityLimit);
-
-export interface QueryResult {
-  runId: string;
-  status: "completed" | "failed" | "cancelled";
-  durationMs: number;
-  sql: string;
-  targetBinding: RunTargetBinding | null;
-  planEvidence: PlanEvidence;
-  columns: ResultColumn[];
-  rows: Array<Array<string | number | boolean | null>>;
-  totalRows: number;
-  totalBatches: number;
-  batches: ArrowBatchSummary[];
-  queryScanAccountAvailability: QueryScanAccountAvailability;
-  remoteReadSummary?: RemoteReadSummary;
+export interface RunTargetBinding {
+  targetKind: TargetKind;
+  sourceName: string;
+  sourceRevision: string;
+  sourceAccess?: SourceAccess;
 }
 
-/** Workbench-owned identity and lifecycle facts of one delivered Query Run. */
-export interface RunEnvelope {
+/** What bounded the retained rows of one Query Run, as its Worker reported. */
+export interface QueryRunCoverage {
+  totalRows: number;
+  retainedRows: number;
+  totalBatches: number;
+  retainedBatchSummaries: number;
+  rowLimit: number;
+  cellCharacterLimit: number;
+  truncatedCells: number;
+  payloadLimitBytes: number;
+  /** More rows were produced than the row bound retains. */
+  rowLimited: boolean;
+  /** Rows were dropped at the encoded payload bound. */
+  byteLimited: boolean;
+}
+
+/** One engine configuration entry the executing Worker observed. */
+export interface ObservedEngineOption {
+  key: string;
+  value: string | null;
+  description: string;
+}
+
+/**
+ * One immutable Query Run, the same for every plugin (ADR-0155): the
+ * Workbench's envelope facts, the engine evidence the Worker restated in the
+ * result header, and the retained rows as an Arrow table. A Run is renderable
+ * after its Worker or Session is gone and holds no live lease.
+ */
+export interface QueryRun {
   readonly runId: string;
   readonly status: "completed";
   readonly durationMs: number;
   readonly sql: string;
   readonly targetBinding: RunTargetBinding | null;
-}
-
-/** One complete plugin's validated private result, carried without host decoding. */
-export interface PluginRunSnapshot extends RunEnvelope {
-  readonly kind: "plugin";
-  readonly providerId: string;
-  readonly privateResult: unknown;
-  /** Original encoded private payload size, unavailable for unmeasured fixtures. */
+  /** The producing plugin; null for a producer-less Browser Mock or test Session. */
+  readonly providerId: string | null;
+  readonly engineVersion: string;
+  readonly planEvidence: PlanEvidence;
+  readonly columns: readonly ResultColumn[];
+  readonly batches: readonly ArrowBatchSummary[];
+  readonly totalRows: number;
+  readonly totalBatches: number;
+  readonly coverage: QueryRunCoverage;
+  readonly observedEngineOptions: readonly ObservedEngineOption[];
+  /** The retained rows; `table.numRows === coverage.retainedRows`. */
+  readonly table: Table;
+  /** Exact encoded result size; unknown for unmeasured fixtures. */
   readonly encodedPayloadBytes?: number;
-  readonly offeredRunPageKeys: readonly string[];
+  readonly remoteReadSummary?: RemoteReadSummary;
 }
 
-/** Development formats retain the V1 result until their explicit adapter migrates. */
-export type RetainedRun = QueryResult | PluginRunSnapshot;
+// ---------------------------------------------------------------------------
+// Inspection Document (ADR-0155 P5)
+//
+// The format-neutral account a plugin publishes of one Session: an outline
+// tree and pages of typed blocks, rendered by the one Document renderer. The
+// Rust definition in `prisena-model` (`document.rs`) is authoritative; these
+// types mirror it and `src/formats/frontend/documentModel.ts` decodes every
+// payload against the same bounds. Values are evidence: text, paths and
+// revisions are shown verbatim.
+// ---------------------------------------------------------------------------
+
+export type DocumentValue =
+  | { readonly kind: "text"; readonly value: string }
+  | { readonly kind: "number"; readonly value: number }
+  | { readonly kind: "bytes"; readonly value: number }
+  /** Milliseconds. */
+  | { readonly kind: "duration"; readonly value: number }
+  /** RFC 3339 as the source reported it. */
+  | { readonly kind: "timestamp"; readonly value: string }
+  | { readonly kind: "boolean"; readonly value: boolean }
+  | { readonly kind: "path"; readonly value: string }
+  | { readonly kind: "revision"; readonly value: string }
+  | { readonly kind: "absent"; readonly reason: string };
+
+export type DocumentValueKind = Exclude<DocumentValue["kind"], "absent">;
+
+/** A plugin Function the Workbench may call with the Session's handle. */
+export interface DocumentOperationRef {
+  readonly functionId: string;
+  readonly request: Readonly<Record<string, unknown>>;
+}
+
+export interface DocumentTableColumn {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: DocumentValueKind;
+}
+
+export interface DocumentTreeNode {
+  readonly label: string;
+  readonly value?: DocumentValue;
+  readonly children: readonly DocumentTreeNode[];
+}
+
+export type DocumentBadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+export type DocumentBlock =
+  | {
+      readonly type: "keyValues";
+      readonly title?: string;
+      readonly rows: readonly { readonly label: string; readonly value: DocumentValue }[];
+    }
+  | {
+      readonly type: "table";
+      readonly title?: string;
+      readonly columns: readonly DocumentTableColumn[];
+      readonly rows: readonly (readonly DocumentValue[])[];
+      /** The whole population when the rows are a prefix of it. */
+      readonly total?: number;
+      /** A retained projection returning this page again with more rows. */
+      readonly more?: DocumentOperationRef;
+    }
+  | { readonly type: "tree"; readonly title?: string; readonly root: DocumentTreeNode }
+  | { readonly type: "code"; readonly title?: string; readonly language: string; readonly text: string }
+  | {
+      readonly type: "badges";
+      readonly items: readonly { readonly label: string; readonly tone: DocumentBadgeTone }[];
+    }
+  | { readonly type: "warnings"; readonly items: readonly string[] }
+  | {
+      readonly type: "rows";
+      readonly title?: string;
+      /** A live read returning one `prisena-document-rows-v1` frame per window. */
+      readonly operation: DocumentOperationRef;
+      readonly columnsHint?: readonly DocumentTableColumn[];
+    }
+  /** Rendered only by a renderer a frontend module registered for `kind`. */
+  | { readonly type: "custom"; readonly kind: string; readonly payload: unknown };
+
+export interface DocumentPage {
+  readonly id: string;
+  readonly title: string;
+  /** The trail from the target to this page, ending with its own crumb. */
+  readonly breadcrumbs: readonly string[];
+  readonly blocks: readonly DocumentBlock[];
+  /** A deferred page's retained projection; its blocks arrive through it. */
+  readonly load?: DocumentOperationRef;
+}
+
+export interface DocumentOutlineNode {
+  readonly id: string;
+  readonly label: string;
+  readonly pageId?: string;
+  readonly count?: number;
+  readonly children: readonly DocumentOutlineNode[];
+}
+
+export interface InspectionDocument {
+  readonly schemaVersion: "prisena-inspection-document-v1";
+  readonly title: string;
+  readonly outline: readonly DocumentOutlineNode[];
+  /** The first page is the Session's landing page. */
+  readonly pages: readonly DocumentPage[];
+}
+
+/** One window of a `rows` block, decoded from its tabular frame. */
+export interface DocumentRowsWindow {
+  readonly evidenceOrigin: "native" | "browserMock";
+  readonly offset: number;
+  readonly limit: number;
+  /** The whole row population, when the plugin knows it exactly. */
+  readonly total: number | null;
+  readonly columns: readonly ResultColumn[];
+  readonly table: Table;
+  readonly capturedColumns: number;
+  readonly totalColumns: number;
+  readonly byteLimited: boolean;
+  readonly cellCharacterLimit: number;
+  readonly truncatedCells: number;
+  readonly warnings: readonly string[];
+}
+
+/** A deferred page as its Session projected it so far. */
+export type DocumentPageState =
+  | { readonly status: "loading"; readonly requestId: string }
+  | { readonly status: "loaded"; readonly page: DocumentPage }
+  | { readonly status: "failed"; readonly requestId: string; readonly error: string };
+
+/** One File Tab's window of one `rows` block. */
+export interface DocumentRowsState {
+  readonly requestId: string;
+  readonly offset: number;
+  readonly limit: number;
+  readonly loading: boolean;
+  readonly data: DocumentRowsWindow | null;
+  readonly error: string | null;
+}
+
+/** What the Document renderer and projections read for one File Tab. */
+export interface DocumentSessionView {
+  readonly overview: DocumentOverview;
+  /** Deferred pages projected so far, by page id; Session evidence. */
+  readonly pages: Readonly<Record<string, DocumentPageState>>;
+  /** This File Tab's `rows` windows, by `<pageId>/<blockIndex>`. */
+  readonly rows: Readonly<Record<string, DocumentRowsState>>;
+}
 
 // ---------------------------------------------------------------------------
 // Quick Look (ADR-0087)
@@ -2519,11 +1111,7 @@ export type QuickLookSubject =
    */
   | { kind: "target"; rowFilter?: string }
   | { kind: "parquetRowGroup"; rowGroup: number }
-  | { kind: "parquetColumnChunk"; rowGroup: number; column: number }
-  | { kind: "orcStripe"; stripe: number }
-  | { kind: "orcColumn"; stripe: number; column: number }
-  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference }
-  | { kind: "paimonBucket"; bucketCoordinateReference: PaimonBucketCoordinateReference };
+  | { kind: "parquetColumnChunk"; rowGroup: number; column: number };
 
 /**
  * How much of one subject's layer a picture draws.
@@ -2542,19 +1130,14 @@ export interface QuickLookRequest {
 }
 
 /** The format's own words, as keys the catalog renders. */
-export type QuickLookAxisKind =
-  | "rowGroup" | "column" | "page" | "pagePosition"
-  | "stripe" | "streamKind"
-  | "blockRange" | "sizeBand"
-  | "partition" | "bucket" | "level"
-  | "fileClass" | "fileRole";
+export type QuickLookAxisKind = "rowGroup" | "column" | "page" | "pagePosition";
 
-export type QuickLookLeafKind = "dataFile" | "page" | "stream" | "block" | "file";
-export type QuickLookRecordWord = "physicalRecords" | "rows" | "values" | "objects";
+export type QuickLookLeafKind = "page";
+export type QuickLookRecordWord = "rows" | "values";
 
 export interface QuickLookLoad {
   bytes: number;
-  /** Null when this layer declares no such reading (an ORC stream, a Paimon bucket's rows). */
+  /** Null when this layer declares no such reading. */
   records: number | null;
   deleteRecords: number | null;
   leaves: number;
@@ -2573,24 +1156,7 @@ export type QuickLookIdentity =
    * string the native mints `SchemaField.id` from. The ordinal is the axis
    * position the head was drawn at, so a reading can be told from an address.
    */
-  | { kind: "parquetColumn"; column: number; fieldId: string }
-  | { kind: "orcStripe"; stripe: number }
-  | { kind: "orcColumn"; stripe: number; column: number }
-  | { kind: "orcStream"; stripe: number; stream: number }
-  | { kind: "avroBlock"; block: number }
-  | { kind: "paimonPartition"; partitionReference: PaimonPartitionReference; label: string }
-  | {
-      kind: "paimonBucket";
-      partitionReference: PaimonPartitionReference;
-      bucketCoordinateReference: PaimonBucketCoordinateReference;
-      mode: PaimonBucketCoordinateItem["mode"];
-      bucketId: number;
-    }
-  | {
-      kind: "paimonDataFile";
-      dataFileIdentityReference: PaimonDataFileIdentityReference;
-      fileName: string;
-    };
+  | { kind: "parquetColumn"; column: number; fieldId: string };
 
 export interface QuickLookHead {
   key: string;
@@ -2607,7 +1173,7 @@ export interface QuickLookHead {
   folded: number | null;
 }
 
-export type QuickLookFlag = "deletionVector" | "deleteFile" | "pendingClean" | "dictionary";
+export type QuickLookFlag = "dictionary";
 
 export interface QuickLookCell {
   row: number;
@@ -2627,7 +1193,7 @@ export interface QuickLookCell {
 export interface QuickLookRibbonMember {
   key: string;
   label: string;
-  /** The member's own lead reading, verbatim ("29 entries", "v512", "deltacommit"). */
+  /** The member's own lead reading, verbatim. */
   lead: string;
   bytes: number;
   identity: QuickLookIdentity | null;
@@ -2636,14 +1202,7 @@ export interface QuickLookRibbonMember {
 
 export interface QuickLookRibbonHead {
   key: string;
-  kind:
-    | "snapshot" | "schema" | "manifestList" | "indexManifest"
-    | "footer" | "columnIndex" | "offsetIndex" | "bloomFilters"
-    | "postscript" | "fileFooter" | "stripeStatistics" | "stripeFooters"
-    | "header" | "writerSchema"
-    | "tableMetadata" | "manifestGroup"
-    | "pointer" | "checkpointGroup" | "commitGroup"
-    | "properties" | "timeline" | "metadataTable";
+  kind: "footer" | "columnIndex" | "offsetIndex" | "bloomFilters";
   label: string;
   lead: string | null;
   bytes: number;
@@ -2724,11 +1283,7 @@ export interface QuickLookState {
   error: string | null;
 }
 
-/**
- * The bounded Parquet level windows for one physical file. A Parquet Session
- * owns one of these; a Paimon Session owns one for the data file it has drilled
- * into, which is how the same level components serve both.
- */
+/** The bounded Parquet level windows for one physical file. */
 export interface ParquetLevels {
   rowGroups: RowGroup[];
   rowGroupOffset: number;
@@ -2742,11 +1297,17 @@ export interface ParquetLevels {
 }
 
 export interface ParquetInspectorData extends ParquetLevels {
-  targetKind: "parquetFile";
+  /** The Session's own target; the Parquet fields below are empty for any other. */
+  targetKind: TargetKind;
   overview: ParquetFileOverview | null;
   /**
+   * Present exactly for a Session presented by the generic Inspection
+   * Document path: its document, projected pages and this Tab's windows.
+   */
+  document?: DocumentSessionView;
+  /**
    * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
+   * `quickLookKey(request)` (ADR-0087). One bounded zero-I/O
    * projection per subject; the map lives with the Session so a route change
    * inside the Tab never re-asks for a picture the Session already holds.
    */
@@ -2756,324 +1317,10 @@ export interface ParquetInspectorData extends ParquetLevels {
   preview: InspectionPreviewState | null;
   /** One replaceable detail snapshot projected by the current physical Page Route. */
   pageDetail: InspectionPageDetailState | null;
-  query: QueryResult | null;
+  query: QueryRun | null;
 }
 
-export interface OrcInspectorData {
-  targetKind: "orcFile";
-  overview: OrcFileOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  schema: BoundedPage<OrcSchemaNode> | null;
-  stripes: BoundedPage<OrcStripe> | null;
-  columns: Record<number, BoundedPage<OrcColumn>>;
-  streams: Record<string, BoundedPage<OrcStream>>;
-  streamDetails: Record<string, OrcStreamDetail>;
-  streamDetail: InspectionOrcStreamDetailState | null;
-  preview: InspectionPreviewState | null;
-  pageDetail: null;
-  query: QueryResult | null;
-}
-
-export interface AvroInspectorData {
-  targetKind: "avroFile";
-  overview: AvroFileOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  header: AvroHeaderEvidence | null;
-  schema: BoundedPage<AvroSchemaNode> | null;
-  blocks: BoundedPage<AvroBlock> | null;
-  blockDetails: Record<number, AvroBlockDetail>;
-  blockDetail: InspectionAvroBlockDetailState | null;
-  preview: InspectionPreviewState | null;
-  pageDetail: null;
-  query: QueryResult | null;
-}
-
-export interface CsvInspectorData {
-  targetKind: "csvFile";
-  overview: CsvFileOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  preview: InspectionPreviewState | null;
-  pageDetail: null;
-  query: QueryResult | null;
-}
-
-/**
- * One Current Revision data-file address retained for the Tab Outline.
- *
- * The required identity and File Reference make this narrower than the
- * historical `data-file` Route: only an admitted physical child can own a
- * stable Outline structure branch.
- */
-export type PaimonOutlineDataFileRoute = Extract<
-  PaimonTableRoute,
-  { page: "data-file" }
-> & {
-  dataFileIdentityReference: PaimonDataFileIdentityReference;
-  fileReference: string;
-};
-
-/** A route-independent, bounded request for one Paimon child structure. */
-export type PaimonOutlineStructureRequest =
-  | {
-      kind: "parquetRowGroups";
-      dataFile: PaimonOutlineDataFileRoute;
-      offset: number;
-    }
-  | {
-      kind: "parquetColumnChunks";
-      dataFile: PaimonOutlineDataFileRoute;
-      rowGroup: number;
-      offset: number;
-    }
-  | {
-      kind: "parquetPages";
-      dataFile: PaimonOutlineDataFileRoute;
-      rowGroup: number;
-      column: number;
-      offset: number;
-    }
-  | {
-      kind: "orcSchema";
-      dataFile: PaimonOutlineDataFileRoute;
-      offset: number;
-    }
-  | {
-      kind: "orcStripes";
-      dataFile: PaimonOutlineDataFileRoute;
-      offset: number;
-    }
-  | {
-      kind: "orcColumns";
-      dataFile: PaimonOutlineDataFileRoute;
-      stripe: number;
-      offset: number;
-    }
-  | {
-      kind: "orcStreams";
-      dataFile: PaimonOutlineDataFileRoute;
-      stripe: number;
-      column: number;
-      offset: number;
-    }
-  | {
-      kind: "avroSchema";
-      dataFile: PaimonOutlineDataFileRoute;
-      offset: number;
-    }
-  | {
-      kind: "avroBlocks";
-      dataFile: PaimonOutlineDataFileRoute;
-      offset: number;
-    };
-
-export type PaimonOutlineDataFileStructure =
-  | {
-      kind: "parquetFile";
-      rowGroupPages: readonly BoundedPage<RowGroup>[];
-      columnChunkPages: readonly {
-        rowGroup: number;
-        page: ColumnChunkPage;
-      }[];
-      pagePages: readonly ParquetPagePage[];
-    }
-  | {
-      kind: "orcFile";
-      schemaPages: readonly BoundedPage<OrcSchemaNode>[];
-      stripePages: readonly BoundedPage<OrcStripe>[];
-      columnPages: readonly {
-        stripe: number;
-        page: BoundedPage<OrcColumn>;
-      }[];
-      streamPages: readonly {
-        stripe: number;
-        column: number;
-        page: BoundedPage<OrcStream>;
-      }[];
-    }
-  | {
-      kind: "avroFile";
-      schemaPages: readonly BoundedPage<AvroSchemaNode>[];
-      blockPages: readonly BoundedPage<AvroBlock>[];
-    };
-
-export interface PaimonOutlineDataFileProjection {
-  dataFile: PaimonOutlineDataFileRoute;
-  structure: PaimonOutlineDataFileStructure;
-}
-
-/**
- * Session-owned structure windows for the Tab Outline. They are independent
- * from the File Tab's mutable Editor Route and its route-local live evidence.
- */
-export interface PaimonOutlineStructureProjection {
-  files: readonly PaimonOutlineDataFileProjection[];
-  pending: readonly PaimonOutlineStructureRequest[];
-  errors: Readonly<Record<string, string>>;
-}
-
-export interface PaimonSessionProjection {
-  currentRevision: PaimonCurrentRevisionRoot | null;
-  currentRevisionRootPending: boolean;
-  currentRevisionRootError: string | null;
-  currentRevisionPage: PaimonAccountPage | null;
-  currentRevisionPagePending: {
-    requestId: string;
-    request: PaimonAccountPageRequest;
-  } | null;
-  currentRevisionPageError: PaimonAccountPageFailure | null;
-  outlineAccountPages: Record<string, PaimonAccountPage>;
-  outlineStructure: PaimonOutlineStructureProjection;
-  retainedText: Record<"snapshotJson" | "schemaJson", {
-    committed: string | null;
-    pending: boolean;
-    error: string | null;
-  }>;
-  currentRevisionRawValue: {
-    reference: string;
-    data: PaimonRetainedValueWindow | null;
-    pending: boolean;
-    error: string | null;
-  } | null;
-  /** Phase 2A remains terminal in the Phase 0/1 frontend cut. */
-  history: null;
-  /** Phase 3 remains terminal in the Phase 0/1 frontend cut. */
-  nonParquetPhysicalStructure: null;
-}
-
-export interface PaimonInspectorData {
-  targetKind: "paimonTable";
-  overview: PaimonTableOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  sessionProjection: PaimonSessionProjection;
-  manifests: PaimonManifestPage | null;
-  manifestEntries: Record<string, PaimonManifestEntryPage>;
-  /** The nested Parquet windows for the data file currently drilled into. */
-  nested: ParquetLevels | null;
-  /**
-   * One currently addressed Paimon-owned ORC subject's retained native arena.
-   *
-   * `overview` stays omitted because that type carries Target identity and a
-   * nested file is not a Target. What the decoder read about the file is not
-   * Target identity, and it arrives beside the arena as `fileEvidence`.
-   */
-  nestedOrc:
-    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
-        fileEvidence: OrcFileEvidence | null;
-      })
-    | null;
-  /** One currently addressed Paimon-owned Avro subject's retained native arena. */
-  nestedAvro:
-    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
-        fileEvidence: AvroFileEvidence | null;
-      })
-    | null;
-  preview: InspectionPreviewState | null;
-  pageDetail: InspectionPageDetailState | null;
-  query: QueryResult | null;
-}
-
-export interface IcebergInspectorData {
-  targetKind: "icebergTable";
-  overview: IcebergTableOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  revisionRoot: IcebergRevisionRoot | null;
-  revisionRootPending: boolean;
-  revisionRootError: string | null;
-  currentPage: IcebergPage | null;
-  currentPagePending: { requestId: string; request: IcebergPageRequest } | null;
-  currentPageError: string | null;
-  outlinePages: Readonly<Record<string, IcebergPage>>;
-  retainedValue: IcebergRetainedValueWindow | null;
-  retainedValuePending: boolean;
-  retainedValueError: string | null;
-  nested: ParquetLevels | null;
-  nestedOrc:
-    | (Omit<OrcInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
-        fileEvidence: OrcFileEvidence | null;
-      })
-    | null;
-  nestedAvro:
-    | (Omit<AvroInspectorData, "targetKind" | "overview" | "query" | "quickLook"> & {
-        fileEvidence: AvroFileEvidence | null;
-      })
-    | null;
-  preview: InspectionPreviewState | null;
-  pageDetail: InspectionPageDetailState | null;
-  query: QueryResult | null;
-}
-export interface DeltaInspectorData {
-  targetKind: "deltaTable";
-  overview: DeltaTableOverview | null;
-  /**
-   * Quick Look accounts this Session has projected, keyed by
-   * `quickLookKey(request, fileReference)` (ADR-0087). One bounded zero-I/O
-   * projection per subject; the map lives with the Session so a route change
-   * inside the Tab never re-asks for a picture the Session already holds.
-   */
-  quickLook: Record<string, QuickLookState>;
-
-  revisionRoot: DeltaArenaRoot | null;
-  revisionRootPending: boolean;
-  revisionRootError: string | null;
-  currentPage: DeltaPage | null;
-  currentPageRequest: DeltaPageRequest | null;
-  currentPagePending: { requestId: string; request: DeltaPageRequest } | null;
-  currentPageError: string | null;
-  outlinePages: Readonly<Record<string, DeltaPage>>;
-  retainedRaw?: DeltaRetainedRawWindow | null;
-  retainedRawPending?: boolean;
-  retainedRawError?: string | null;
-  nested: ParquetLevels | null;
-  preview: InspectionPreviewState | null;
-  pageDetail: InspectionPageDetailState | null;
-  query: QueryResult | null;
-}
-export interface HudiInspectorData { targetKind:"hudiTable";overview:HudiTableOverview|null;quickLook:Record<string,QuickLookState>;revisionRoot:HudiArenaRoot|null;revisionRootPending:boolean;revisionRootError:string|null;currentPage:HudiAccountPage|null;currentPageRequest:HudiPageRequest|null;currentPagePending:{requestId:string;request:HudiPageRequest}|null;currentPageError:string|null;outlinePages:Readonly<Record<string,HudiAccountPage>>;retainedRaw:HudiRawWindow|null;retainedRawPending:boolean;retainedRawError:string|null;nested:ParquetLevels|null;preview:InspectionPreviewState|null;pageDetail:InspectionPageDetailState|null;query:QueryResult|null}
-
-export type InspectorData =
-  | ParquetInspectorData
-  | OrcInspectorData
-  | AvroInspectorData
-  | CsvInspectorData
-  | PaimonInspectorData
-  | IcebergInspectorData
-  | DeltaInspectorData
-  | HudiInspectorData;
+export type InspectorData = ParquetInspectorData;
 
 /** What every target's inspector can do, whatever its kind. */
 export interface SharedInspectorActions {
@@ -3106,6 +1353,14 @@ export interface SharedInspectorActions {
    * text is the whole target again.
    */
   setQuickLookRowFilter(key: string, text: string): void;
+  /**
+   * Project one deferred Inspection Document page again, or, with a block
+   * index, the page its `table` block's `more` operation returns. Route
+   * changes load deferred pages on their own; this is a reader's Retry.
+   */
+  loadDocumentPage?(pageId: string, blockIndex?: number): Promise<void>;
+  /** Read one window of a Document `rows` block into this File Tab. */
+  loadDocumentRows?(pageId: string, blockIndex: number, offset: number): Promise<void>;
 }
 
 /** Navigation inside one physical Parquet file's levels. */
@@ -3137,171 +1392,12 @@ export interface ParquetLevelActions {
 
 export interface ParquetInspectorActions
   extends SharedInspectorActions, ParquetLevelActions {
-  targetKind: "parquetFile";
+  /** The target these actions are bound to: the Session's own. */
+  targetKind: TargetKind;
   pickFile(): Promise<void>;
 }
 
-export interface OrcLevelActions {
-  loadSchemaPage(offset: number): Promise<void>;
-  loadStripePage(offset: number): Promise<void>;
-  /**
-   * One Stripe's Column window, and one Column's Stream window, without moving.
-   *
-   * `selectStripe` and `selectOrcColumn` navigate. The Outline needs the same
-   * windows filled while the reader stays where they are — the address tree is
-   * the format's, and it expands wherever the file is being read from.
-   */
-  loadOrcColumnPage(stripe: number, offset: number): Promise<void>;
-  loadOrcStreamPage(stripe: number, column: number): Promise<void>;
-  selectStripe(stripe: OrcStripe): Promise<void>;
-  selectOrcColumn(column: OrcColumn): Promise<void>;
-  selectOrcStream(stream: OrcStream): void;
-  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
-  dismissOrcStreamDetail(): void;
-}
-
-export interface OrcInspectorActions extends SharedInspectorActions, OrcLevelActions {
-  targetKind: "orcFile";
-}
-
-export interface AvroLevelActions {
-  loadAvroSchemaPage(offset: number): Promise<void>;
-  loadAvroBlockPage(offset: number): Promise<void>;
-  selectAvroBlock(block: AvroBlock): void;
-  introspectAvroBlock(block: number): Promise<void>;
-}
-
-export interface AvroInspectorActions extends SharedInspectorActions, AvroLevelActions {
-  targetKind: "avroFile";
-}
-
-export interface CsvInspectorActions extends SharedInspectorActions {
-  targetKind: "csvFile";
-}
-
-export interface PaimonLevelActions {
-  loadCurrentRevisionRoot(): Promise<void>;
-  loadCurrentRevisionPage(
-    request: PaimonAccountPageRequest,
-    owner?: "route" | "outline",
-  ): Promise<void>;
-  loadOutlineStructure(request: PaimonOutlineStructureRequest): Promise<void>;
-  /** Resolves one exact retained lineage member only after explicit activation. */
-  revealMetadata(target: PaimonMetadataNavigationTarget): Promise<void>;
-  revealDataFileIdentity(
-    dataFileIdentityReference: PaimonDataFileIdentityReference,
-    revealPath: PaimonDataFileRevealPath,
-  ): Promise<void>;
-  loadCurrentRevisionRawValue(retainedValueReference: string): Promise<void>;
-  loadCurrentRevisionText(kind: "snapshotJson" | "schemaJson"): Promise<void>;
-  loadManifestPage(offset: number): Promise<void>;
-  selectManifest(manifest: string): Promise<void>;
-  loadManifestEntryPage(manifest: string, offset: number): Promise<void>;
-  selectDataFile(manifest: string, entry: PaimonManifestEntry): Promise<void>;
-  loadSchemaPage(offset: number): Promise<void>;
-  loadStripePage(offset: number): Promise<void>;
-  selectStripe(stripe: OrcStripe): Promise<void>;
-  selectOrcColumn(column: OrcColumn): Promise<void>;
-  selectOrcStream(stream: OrcStream): void;
-  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
-  dismissOrcStreamDetail(): void;
-  selectAvroBlock(block: AvroBlock): void;
-  loadAvroSchemaPage(offset: number): Promise<void>;
-  loadAvroBlockPage(offset: number): Promise<void>;
-  introspectAvroBlock(block: number): Promise<void>;
-  /** Open this data file as its own standalone Parquet Target in a new tab. */
-  openDataFileAsTarget(entry: PaimonManifestEntry): Promise<void>;
-  /** Open one Current Revision identity through its walk-minted reference. */
-  openDataFileReferenceAsTarget(fileReference: string): Promise<void>;
-}
-
-export interface PaimonInspectorActions
-  extends SharedInspectorActions, ParquetLevelActions, PaimonLevelActions {
-  targetKind: "paimonTable";
-}
-
-export interface IcebergLevelActions {
-  loadRevisionRoot(): Promise<void>;
-  loadRevisionPage(request: IcebergPageRequest, owner?: "route" | "outline"): Promise<void>;
-  loadRetainedValue(request: IcebergRetainedValueRequest): Promise<void>;
-  loadSchemaPage(offset: number): Promise<void>;
-  loadStripePage(offset: number): Promise<void>;
-  selectStripe(stripe: OrcStripe): Promise<void>;
-  selectOrcColumn(column: OrcColumn): Promise<void>;
-  selectOrcStream(stream: OrcStream): void;
-  introspectOrcStream(stripe: number, stream: number, offset?: number): Promise<void>;
-  dismissOrcStreamDetail(): void;
-  selectAvroBlock(block: AvroBlock): void;
-  loadAvroSchemaPage(offset: number): Promise<void>;
-  loadAvroBlockPage(offset: number): Promise<void>;
-  introspectAvroBlock(block: number): Promise<void>;
-  openMemberAsTarget(fileReference: string): Promise<void>;
-}
-
-export interface IcebergInspectorActions
-  extends SharedInspectorActions, ParquetLevelActions, IcebergLevelActions {
-  targetKind: "icebergTable";
-}
-export interface DeltaLevelActions {
-  loadRevisionRoot(): Promise<void>;
-  loadRevisionPage(request: DeltaPageRequest, owner?: "route" | "outline"): Promise<void>;
-  loadRetainedRaw(request: DeltaRetainedRawRequest): Promise<void>;
-  openMemberAsTarget(fileReference: string): Promise<void>;
-}
-export interface DeltaInspectorActions extends SharedInspectorActions, ParquetLevelActions, DeltaLevelActions {
-  targetKind: "deltaTable";
-}
-export interface HudiLevelActions {
-  loadRevisionRoot(): Promise<void>;
-  loadRevisionPage(request: HudiPageRequest, owner?: "route" | "outline"): Promise<void>;
-  loadRetainedRaw(request: HudiRawRequest): Promise<void>;
-  openMemberAsTarget(fileRef: string): Promise<void>;
-}
-export interface HudiInspectorActions extends SharedInspectorActions, ParquetLevelActions, HudiLevelActions {
-  targetKind: "hudiTable";
-}
-
-/**
- * Where one retained Current Revision reading leads.
- *
- * These arrive separately from `PaimonInspectorActions` because nothing here
- * reads a source: each is a destination, and which Route shape a reading earns
- * — plus which bounded page has to travel with it so the destination can
- * restore the collection the reference was read from — is knowledge the
- * navigation layer holds. The account views take the item a reader activated
- * and hand it straight back, so no view has to name a Route to offer a drill.
- */
-export interface PaimonAccountDrills {
-  openManifestOccurrence?(item: PaimonManifestOccurrenceItem): void;
-  /** Replaces the retained page in place; a shared artifact has no page. */
-  openManifestArtifact?(item: PaimonManifestArtifactItem): void;
-  openManifestEntry?(item: PaimonManifestEntryItem): void;
-  openDataFileIdentity?(item: PaimonDataFileIdentityItem): void;
-  openPartition?(item: PaimonPartitionItem): void;
-  openBucketCoordinate?(item: PaimonBucketCoordinateItem): void;
-  openChangelogEntry?(item: PaimonChangelogEntryItem): void;
-  openIndexEntry?(item: PaimonIndexEntryItem): void;
-  openDeletionVector?(item: PaimonDeletionVectorItem): void;
-  /**
-   * Resolves the identity a Manifest claim names without leaving the claim:
-   * the occurrence and the identity are separate evidence, and conflating them
-   * is what the Current Revision account exists to prevent.
-   */
-  revealDataFileIdentity?(
-    dataFileIdentityReference: PaimonDataFileIdentityReference,
-    source?: PaimonDataFileRevealSource,
-  ): void;
-}
-
-export type InspectorActions =
-  | ParquetInspectorActions
-  | OrcInspectorActions
-  | AvroInspectorActions
-  | CsvInspectorActions
-  | PaimonInspectorActions
-  | IcebergInspectorActions
-  | DeltaInspectorActions
-  | HudiInspectorActions;
+export type InspectorActions = ParquetInspectorActions;
 
 export interface InspectorUiState {
   activeSection: SectionKey;
@@ -3313,7 +1409,6 @@ export interface InspectorUiState {
     | "row-groups"
     | "columns"
     | "pages"
-    | "manifests"
     | "outline-pages"
     | "preview"
     | "query"
@@ -3358,43 +1453,23 @@ export interface WorkspaceRootRemoteFacts {
 /** Window-owned test-data generation. IDs authorize native operations; paths are display-only. */
 export type GenerationScaleFactor = "0.001" | "0.01" | "0.1" | "1";
 export type GenerationTable = "region" | "nation" | "supplier" | "customer" | "part" | "partsupp" | "orders" | "lineitem";
-export type GenerationFormat = "parquet" | "avro" | "csv" | "paimon" | "iceberg" | "delta";
+/** The formats whose plugin manifests declare a Generator contribution. */
+export type GenerationFormat = Extract<
+  PluginManifest,
+  { readonly generator: { readonly entry: string } }
+>["formatId"];
 export type GenerationPhase = "preparing" | "generating" | "finalizing" | "completed" | "canceling" | "canceled" | "failed";
 export type GenerationDestination =
   | { kind: "workspace"; rootId: string }
   | { kind: "selected"; directoryId: string };
 export interface GenerationDirectory { directoryId: string; displayPath: string }
-export type GenerationParquetCompression = "none" | "snappy" | "zstd" | "gzip";
-export type GenerationBloomColumns = "none" | "keys" | "all";
-export interface GenerationParquetOptions {
-  rowGroupRows: number;
-  pageKiB: number;
-  pageRows: number;
-  compression: GenerationParquetCompression;
-  dictionary: boolean;
-  statistics: "none" | "chunk" | "page";
-  offsetIndex: boolean;
-  bloomColumns: GenerationBloomColumns;
-  bloomFpp: number;
-}
-export interface GenerationAvroOptions { blockKiB: number; codec: "null" | "deflate" | "snappy" | "zstandard" }
-export interface GenerationCsvOptions { lineEnding: "lf" | "crlf"; quoteStyle: "necessary" | "always" }
-export interface GenerationPaimonOptions {
-  targetFileMiB: number;
-  parquetBufferMiB: number;
-  bucketCount: number;
-  compression: GenerationParquetCompression | "lz4";
-  metadataStats: "none" | "counts" | "full";
-}
-export interface GenerationTableParquetOptions { dataFileRows: number; parquet: GenerationParquetOptions }
-export interface GenerationFormatOptions {
-  parquet: GenerationParquetOptions;
-  avro: GenerationAvroOptions;
-  csv: GenerationCsvOptions;
-  paimon: GenerationPaimonOptions;
-  iceberg: GenerationTableParquetOptions;
-  delta: GenerationTableParquetOptions;
-}
+/** One format's writer options: the scalar fields its Generator contribution declares. */
+export type GenerationOptionValues = Record<string, string | number | boolean>;
+/**
+ * Writer options by Generate format. Each entry belongs to that format's
+ * selected Generator contribution, which alone knows its precise shape.
+ */
+export type GenerationFormatOptions = Partial<Record<GenerationFormat, GenerationOptionValues>>;
 export interface GenerationRequest {
   destination: GenerationDestination;
   directoryName: string;
@@ -3412,7 +1487,7 @@ export interface GeneratedOutput {
   rowCount: number;
   bytes: number;
   displayPath: string;
-  targetKind: FileOverview["targetKind"];
+  targetKind: TargetKind;
 }
 export interface GenerationSnapshot {
   jobId: string;
@@ -3445,7 +1520,8 @@ export interface WorkspaceRoot {
 }
 
 export type WorkspaceStructuralKind = "directory" | "file";
-export type WorkspaceCandidateKind = ManagedBuildFormatId;
+/** A recognized Workspace entry names the format a selected plugin recognized it as. */
+export type WorkspaceCandidateKind = FormatId;
 export type WorkspaceEntryRecognition =
   | { status: "checking" }
   | { status: "candidate"; targetKind: WorkspaceCandidateKind }
@@ -3501,7 +1577,7 @@ export interface WorkspaceEntryCollectionBinding {
 }
 
 export interface WorkspaceEntryBinding extends WorkspaceEntry {
-  /** Direct children for any directory, including a Paimon table's own. */
+  /** Direct children for any directory. */
   children: WorkspaceEntryCollectionBinding | null;
 }
 
@@ -3541,7 +1617,7 @@ export type ParquetFileRoute =
       parquetPage: number;
     };
 
-/** Only standalone Parquet Sessions admit a compiled plugin's private page. */
+/** Only standalone Parquet Sessions admit a compiled plugin's private File page. */
 export interface PluginParquetFileRoute {
   page: "plugin";
   providerId: string;
@@ -3550,207 +1626,25 @@ export interface PluginParquetFileRoute {
 export type StandaloneParquetFileRoute = ParquetFileRoute | PluginParquetFileRoute;
 
 /**
- * One Paimon Table Target's Overview, its revision-scoped metadata routes, and
- * the build-scoped capabilities peer. Partition and bucket are attributes of
- * an entry, not levels of the native snapshot-to-data-file route.
+ * One page of a Session's Inspection Document (ADR-0155 P5). The landing
+ * page is addressed as `overview`; every other page by its document id.
  */
-export type PaimonTableRoute =
-  | { page: "overview" }
-  | { page: "snapshot" }
-  | { page: "schema" }
-  | { page: "current-revision" }
-  | { page: "capabilities" }
-  | { page: "data-files" }
-  | { page: "manifests" }
-  | {
-      page: "manifest";
-      manifestOccurrenceReference?: PaimonManifestOccurrenceReference;
-      /** Display ancestry only; route identity is the opaque occurrence reference. */
-      manifest: string;
-      manifestRole?: PaimonAccountManifestRole;
-      declaringManifestList?: string;
-      sourceOrdinal?: number;
-      manifestArtifactReference?: PaimonManifestArtifactReference;
-      accountRequest?: PaimonAccountPageRequest;
-    }
-  | {
-      page: "manifest-entry";
-      manifestEntryReference: PaimonManifestEntryReference;
-      dataFileRevealPath?: Extract<PaimonDataFileRevealPath, { kind: "manifestEntry" }>;
-      accountRequest?: PaimonAccountPageRequest;
-    }
-  | {
-      page: "data-file";
-      dataFileIdentityReference?: PaimonDataFileIdentityReference;
-      /** Display label retained with the Route; never evidence identity. */
-      dataFileName?: string;
-      /** Historical Outline ancestry only; new Current Revision routes omit it. */
-      manifest?: string;
-      entry?: number;
-      /** Present only when the validated walk authorized reading this file. */
-      fileReference: string | null;
-      /** Drilling deeper nests the Parquet route rather than restating it. */
-      within: ParquetFileRoute | null;
-      /** ORC and Avro keep their format-native hierarchy beside Parquet. */
-      physical?:
-        | { kind: "orcFile"; page: OrcFileRoute }
-        | { kind: "avroFile"; page: AvroFileRoute }
-        | null;
-      /** Safe bounded lookup hint; never evidence identity or source authority. */
-      accountRequest?: PaimonAccountPageRequest;
-      /** Active Structure View ancestry; never source authority or evidence ownership. */
-      revealPath?: PaimonDataFileRevealPath;
-    }
-  | {
-      page: "layout";
-      partitionReference?: PaimonPartitionReference;
-      /** Display ancestry only; identity remains the opaque Partition Reference. */
-      partitionLabel?: string;
-      bucketReference?: PaimonBucketCoordinateReference;
-      /** Display ancestry only; Bucket identity remains its opaque Reference. */
-      bucketMode?: PaimonBucketCoordinateItem["mode"];
-      bucketId?: number;
-      accountRequest?: PaimonAccountPageRequest;
-    }
-  | {
-      page: "changelog";
-      manifestEntryReference?: PaimonManifestEntryReference;
-      accountRequest?: PaimonAccountPageRequest;
-    }
-  | {
-      page: "index";
-      indexEntryReference?: PaimonIndexEntryReference;
-      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
-      indexLabel?: string;
-      accountRequest?: PaimonAccountPageRequest;
-    }
-  | {
-      page: "deletion-vector";
-      declarationReference: PaimonDeletionVectorReference;
-      indexEntryReference: PaimonIndexEntryReference;
-      /** Display ancestry only; identity remains the opaque Index Entry Reference. */
-      indexLabel?: string;
-      /** Display ancestry only; declaration identity remains its opaque Reference. */
-      declaredFileName?: string;
-      accountRequest?: PaimonAccountPageRequest;
-    };
-
-export type IcebergTableRoute =
-  | { page: "overview" }
-  | { page: "bound-snapshot" }
-  | { page: "schema" }
-  | { page: "partition-specs" }
-  | { page: "sort-orders" }
-  | { page: "manifest-occurrences" }
-  | { page: "manifest-artifacts" }
-  | {
-      page: "manifest-occurrence";
-      occurrenceRef: string;
-      manifestRef: string;
-      accountRequest?: IcebergPageRequest;
-    }
-  | { page: "manifest"; manifestRef: string; accountRequest?: IcebergPageRequest }
-  | {
-      page: "manifest-entry";
-      entryRef: string;
-      manifestRef: string;
-      accountRequest?: IcebergPageRequest;
-    }
-  | { page: "file-identities" }
-  | {
-      page: "file-identity";
-      identityRef: string;
-      fileRef: string | null;
-      fileName?: string;
-      fileFormat?: IcebergFileIdentityItem["fileFormat"];
-      content?: IcebergFileIdentityItem["content"];
-      within: ParquetFileRoute | null;
-      physical:
-        | { kind: "orcFile"; page: OrcFileRoute }
-        | { kind: "avroFile"; page: AvroFileRoute }
-        | null;
-      accountRequest?: IcebergPageRequest;
-    }
-  | { page: "retained-value"; valueRef: string; accountRequest?: IcebergPageRequest };
-
-export type DeltaTableRoute =
-  | { page: "overview" }
-  | { page: "bound-version" }
-  | { page: "protocol" }
-  | { page: "metadata" }
-  | { page: "capabilities" }
-  | { page: "log-artifacts"; request?: DeltaPageRequest }
-  | { page: "log-artifact"; artifactRef: string; request: DeltaPageRequest }
-  | { page: "retained-raw"; artifactRef: string; request: DeltaPageRequest }
-  | { page: "action-occurrences"; request?: DeltaPageRequest }
-  | { page: "action-occurrence"; actionRef: string; request: DeltaPageRequest }
-  | { page: "cdf"; request?: DeltaPageRequest }
-  | { page: "cdf-file"; actionRef: string; fileReference: string; fileName?: string; within: ParquetFileRoute | null; request: DeltaPageRequest }
-  | { page: "active-files"; request?: DeltaPageRequest }
-  | { page: "active-file"; fileReference: string; fileName?: string; within: ParquetFileRoute | null; request: DeltaPageRequest }
-  | { page: "partition-values"; fileReference: string; request: DeltaPageRequest }
-  | { page: "statistics"; fileReference: string; request: DeltaPageRequest }
-  | { page: "deletion-vector"; fileReference: string; request: DeltaPageRequest }
-  | { page: "tombstones"; request?: DeltaPageRequest }
-  | { page: "tombstone"; tombstoneRef: string; request: DeltaPageRequest }
-  | { page: "provider-inventory"; request?: DeltaPageRequest };
-export type HudiTableRoute={page:"overview"}|{page:"bound-instant"}|{page:"table-contract"}|{page:"operations"}|{page:"capabilities"}|{page:"provider-inventory"}|{page:"resource-account"}|{page:"timeline";request?:HudiPageRequest}|{page:"instant-metadata";request?:HudiPageRequest}|{page:"partitions";request?:HudiPageRequest}|{page:"file-groups";request?:HudiPageRequest}|{page:"file-slices";request?:HudiPageRequest}|{page:"artifacts";request?:HudiPageRequest}|{page:"artifact";artifactRef:string;request:HudiPageRequest}|{page:"log-blocks";request?:HudiPageRequest}|{page:"active-base-files";request?:HudiPageRequest}|{page:"active-base-file";fileRef:string;fileName?:string;within:ParquetFileRoute|null;request:HudiPageRequest}|{page:"raw-values";request?:HudiPageRequest}|{page:"raw-value";valueRef:string;request:HudiPageRequest};
-
-
-export type FileRoute =
-  | { kind: "parquetFile"; page: StandaloneParquetFileRoute }
-  | { kind: "orcFile"; page: OrcFileRoute }
-  | { kind: "avroFile"; page: AvroFileRoute }
-  | { kind: "csvFile"; page: CsvFileRoute }
-  | { kind: "paimonTable"; page: PaimonTableRoute }
-  | { kind: "icebergTable"; page: IcebergTableRoute }
-  | { kind: "deltaTable"; page: DeltaTableRoute }
-  | { kind: "hudiTable"; page: HudiTableRoute };
+export interface DocumentPageRoute {
+  page: "document";
+  pageId: string;
+}
 
 /**
- * Which family of per-entry framing a Stream entries page accounts for.
- *
- * Storage framing stays on the Stream page itself as its one deepest account;
- * these two are the families that had to leave it, because a page states one
- * most-detailed account and states it last (ADR-0077).
+ * A target's File Route: the Parquet page structure its bespoke plugins
+ * present, a plugin's private page, or a page of an Inspection Document.
  */
-export type OrcStreamEntryFamily = "rowIndex" | "bloom";
-
-export type OrcFileRoute =
-  | { page: "overview" }
-  | { page: "schema" }
-  | { page: "stripes" }
-  | { page: "stripe"; stripe: number }
-  | { page: "stripe-streams"; stripe: number }
-  | { page: "column"; stripe: number; column: number }
-  | { page: "stream"; stripe: number; stream: number }
-  | { page: "stream-entries"; stripe: number; stream: number; family: OrcStreamEntryFamily }
-  | { page: "stream-stored-payload"; stripe: number; stream: number };
-
-export type AvroFileRoute =
-  | { page: "overview" }
-  | { page: "header" }
-  | { page: "schema" }
-  | { page: "blocks" }
-  | { page: "block"; block: number }
-  | { page: "block-stored-payload"; block: number };
-
-export type CsvFileRoute = { page: "overview" } | { page: "contract" };
+export type FileRoute = { kind: TargetKind; page: StandaloneParquetFileRoute | DocumentPageRoute };
 
 export type RunRoutePage =
   | "summary"
   | "plans"
-  | "query-scan-account"
   | "results"
   | "arrow";
-
-/** A complete plugin's own Run page; the host owns only producer-qualified addressing. */
-export interface PluginRunRoute {
-  root: "run";
-  page: "plugin";
-  providerId: string;
-  key: string;
-}
 
 export type InspectionRoute =
   | { root: "file"; file: FileRoute }
@@ -3758,14 +1652,13 @@ export type InspectionRoute =
    * What the Session is bound to, and how that binding was computed (ADR-0109).
    *
    * A root rather than a page under `file` because it is not a reading of the
-   * target's structure: the same page answers for all eight target kinds, and
+   * target's structure: the same page answers for every target kind, and
    * its subject is the Revision string itself — a Session-scoped fact the
    * identity bar already prints and nothing else explains.
    */
   | { root: "revision" }
   | { root: "query" }
-  | { root: "run"; page: RunRoutePage }
-  | PluginRunRoute;
+  | { root: "run"; page: RunRoutePage };
 
 export interface InspectionSessionReference {
   sessionId: string;
@@ -3814,6 +1707,8 @@ export type InspectionTabBinding = InspectionSessionReference & {
       tabId: string;
       kind: "file";
       route: FileTabRoute;
+      /** The Session's producer; only that plugin labels and presents this Tab. */
+      producer: WorkerPresentationBinding | null;
       /** Present only while this File Tab owns an executing query. */
       queryProgress?: QueryExecutionProgress;
     }
@@ -3832,7 +1727,7 @@ export type InspectionTabBinding = InspectionSessionReference & {
  *
  * It references no Inspection Session: the Tab holds its own copy of the
  * bounded generation snapshot, the way a Run Tab holds one immutable
- * `QueryResult`. The copy keeps following the live generation until it ends
+ * `QueryRun`. The copy keeps following the live generation until it ends
  * and is frozen from then on, so a later batch never rewrites an older Tab.
  */
 export interface GenerationTabBinding {
@@ -3887,9 +1782,9 @@ export interface InspectionSessionBinding {
   route: InspectionRoute;
   data: InspectorData;
   /** Run Tab-owned immutable content, separate from Session data projection. */
-  runSnapshot?: RetainedRun | null;
-  /** Per-Run page keys, not the plugin's larger declaration. */
-  runPages?: readonly string[] | null;
+  runSnapshot?: QueryRun | null;
+  /** The Run pages this Run's own evidence offers. */
+  runPages?: readonly RunRoutePage[] | null;
   /** Frozen producer, including minimum-Open plugins without a data overview. */
   producer?: WorkerPresentationBinding | null;
   /** Bounded Session evidence loaded lazily by the shared Outline. */
@@ -3906,7 +1801,7 @@ export interface InspectionSessionBinding {
     } | null;
   };
   /** Session-owned latest successful Run; distinct from a Run Tab's snapshot. */
-  latestRun: RetainedRun | null;
+  latestRun: QueryRun | null;
   ui: InspectorUiState;
   actions: InspectorActions;
 }
@@ -3948,16 +1843,9 @@ export interface SourceOpenPresentation {
 export interface InspectorWorkspaceActions {
   /** One drag transaction owner shared by this Workspace's presentation windows. */
   nativeTabDrag?: NativeWorkspaceTabDrag;
-  openFormat(formatId: ManagedBuildFormatId, options?: SourceOpenPresentation): Promise<void>;
-  openFile(options?: SourceOpenPresentation): Promise<void>;
-  openOrc(options?: SourceOpenPresentation): Promise<void>;
-  openAvro(options?: SourceOpenPresentation): Promise<void>;
-  openCsv(options?: SourceOpenPresentation): Promise<void>;
+  openFormat(formatId: FormatId, options?: SourceOpenPresentation): Promise<void>;
   /** The picker entry point; the Explorer's is `activateWorkspaceEntry`. */
-  openPaimonTable(options?: SourceOpenPresentation): Promise<void>;
-  openIcebergTable(options?: SourceOpenPresentation): Promise<void>;
-  openDeltaTable(options?: SourceOpenPresentation): Promise<void>;
-  openHudiTable(options?: SourceOpenPresentation):Promise<void>;
+  openFile(options?: SourceOpenPresentation): Promise<void>;
   openGeneratedTarget(jobId: string, outputId: string): Promise<void>;
   /**
    * Show one generation as a Tab in the active Pane. A Tab already showing

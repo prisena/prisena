@@ -1,140 +1,140 @@
 # Format Worker startup and availability
 
-The featureless Host validates a fixed build-selected inventory before a
-renderer exists, verifies its packages independently, and owns one application
-supervisor shared by all Windows. Each selected complete Parquet plugin has its
-own inventory entry, package and lazy Worker process. Concurrent first requests
-for that entry join one start attempt; Sessions across Windows share only their
-plugin's connection. Failure, explicit Retry and resource limits stay scoped to
-that provider and epoch. Other selected development formats use their aggregate
-Worker.
+The engine-free Host locates the one Worker binary, `prisena-default-worker`,
+beside its own executable, asks it once which plugins it compiles, and owns
+one application supervisor shared by all Windows
+([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
+Each described plugin has its own availability entry and its own lazy Worker
+process, started with `--plugin <id>`. Concurrent first requests for an entry
+join one start attempt; Sessions across Windows share only their plugin's
+connection. Failure, explicit Retry and resource limits stay scoped to that
+plugin and epoch.
 
-The default selects the full `parquet` plugin. Explicit development
+The default build selects the full `parquet` plugin. Explicit development
 configurations can also select the independent `parquet-basic`,
-`parquet-verifier` or `parquet-auditor` plugins. The
+`parquet-verifier` or `parquet-auditor` plugins; only selected plugins are
+compiled into the binary, so only they are described. The
 [composition](FORMAT_PLUGIN_COMPOSITION.md) and [SDK](FORMAT_PLUGIN_SDK.md)
 documents define their declared capabilities and generated registration.
 Frontend contributions share the Workbench; process isolation is native only.
+[Building Prisena](BUILD.md) describes selection, the binary locations and
+the build identity.
 
-Trusted selection is qualified by stable Worker group and fixed inventory entry.
-A `ValidatedOperationSelection` cannot be fabricated by a renderer or reused
-across supervisor inventories. Selecting an operation does not start its
-process. The accepted selection survives lazy startup, and starting another
-provider cannot capture its request. Unqualified lookup rejects multiple
-candidates even when only one is healthy. New independent work uses the
-whole-plugin default; Sessions and accepted Jobs retain their original producer.
-Non-Parquet development formats retain their single-owner admission rules.
+Trusted selection is qualified by plugin provider and fixed entry. A
+`ValidatedOperationSelection` cannot be fabricated by a renderer or reused
+across supervisors. Selecting an operation does not start its process. The
+accepted selection survives lazy startup, and starting another provider cannot
+capture its request. Unqualified lookup rejects multiple candidates even when
+only one is healthy. New independent work uses the whole-plugin default;
+Sessions and accepted Jobs retain their original producer.
 
 The capability directory, observable frontend store, Status Bar recovery and
-lost-Session presentation are implemented. Dated migration checkpoints and
-one-aggregate-Worker cutover receipts are preserved in the
+lost-Session presentation are implemented. Dated migration checkpoints are
+preserved in the
 [native/startup history](research/format-plugin-native-startup-history-20260926.md).
 
-Read this document for inventory admission, package verification, Worker
-Availability, lazy start/retry, recognition, frontend status publication and
-shutdown. Read [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) for
-Jobs/Sessions/authority and [Application Build Plan](APPLICATION_BUILD_PLAN.md)
-for staging/package assembly.
+Read this document for the startup description, the build-identity Hello,
+Worker Availability, lazy start/retry, recognition, frontend status
+publication and shutdown. Read [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+for Jobs/Sessions/authority.
 
-## Build-selected application inventory
+## Startup description
 
-The default inventory declares only Parquet inspection, Query and Generate
-under [ADR-0149](decisions/0149-focus-the-default-product-on-parquet.md).
-Other formats are under development and enter an inventory only through an
-explicit build configuration.
+At application start, before any renderer exists, the Host runs
+`prisena-default-worker --describe` once with an empty environment, `/` as its
+working directory, 1 MiB of bounded output and a 10-second deadline. The
+binary prints its build identity, the protocol version and, for every
+compiled plugin, its identity, format, provider, public Functions and exact
+operation catalog. Nothing is hashed or read from disk besides that answer.
 
-The Application Build Plan produces one platform-specific inventory with one
-package per selected complete Parquet plugin, plus an aggregate package when
-development formats are selected. Each entry declares its selected formats and
-Functions, launch policy, expected Worker Package identity and exact
-startup/operation/catalog/frontend profile identities. There is no
-directory scan, PATH lookup, renderer selection, runtime install/update or
-`embeddedMigration` entry.
+The Host admits the description only with its own build identity and
+`WORKER_PROTOCOL_VERSION`. It then validates each plugin independently:
 
-The host reads only its fixed development staging path or packaged Resources
-path. It never falls back from a packaged app to repository resources. macOS
-aarch64/x86_64 builds contain only their matching Worker artifacts; a
-universal app is outside the accepted contract.
+- the plugin identity is declared by a `plugins/formats/<id>/plugin.json`
+  compiled into the Host, with the same format and provider;
+- every Function is known, owned by that format and closed under its
+  prerequisites;
+- the operation catalog validates against the Host's compiled operation
+  contract, each operation belongs to a provided Function and its class
+  matches the Function's Query/Generate/Inspect group;
+- the aggregate implementation count stays within the fixed bound.
 
-The trusted inventory gives every Worker an entry identity independent from its
-manifest. Diagnostics can therefore name a rejected/missing package without
-trusting its bytes. Inventory root parse/global identity/bounds failure admits
-no Worker, but still mounts the ordinary Workbench with one installation-level
-availability outcome.
+| Outcome | Published state |
+| --- | --- |
+| admitted plugin | one `notStarted` entry with its verified provider, format, Functions and implementations |
+| refused plugin | its entry is `failed`/`repairRequired` with the refusal code; valid peers stay usable |
+| another build or protocol | every described plugin is `failed`/`repairRequired` with `workerIdentityMismatch` and subject `worker-<worker id>-host-<host id>` |
+| binary missing, failing or unreadable | no entry; the directory root is `failed` with `missingWorkerArtifact`, `workerLaunchFailed` or `workerProtocolFailure` |
 
-Each Worker entry also carries its expected package/group/format/Function,
-operation and root-relative artifact-path ownership plus aggregate artifact,
-implementation and recognition counts. The host validates that bounded graph,
-including exact and ASCII case-folded resource-path collisions, directly from
-the fixed inventory before rendering or launching. Complete manifest and
-artifact verification then runs independently per entry and must reproduce the
-same declaration exactly; the host does not read the operation-catalog artifact
-on the render path.
+The Host writes one `prisena format worker:` log line naming the binary path,
+its build and the admitted or refused plugins, or the exact remedy. Diagnostic
+subjects in the directory stay bounded identifiers and never contain paths. A
+root failure still mounts the ordinary Workbench with one installation-level
+availability outcome. A refused entry keeps only the Host's own declared
+provider for Settings; its described catalog is never trusted.
 
-## Independent package verification
+## Build-identity Hello
 
-Verify every inventory entry independently before launch:
+A first authorized request, or an explicit Retry, spawns
+`prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd
+199 --operation-data-fd 200 --connection-epoch <n>` with `posix_spawn`, its own
+process group, close-on-exec by default, an empty environment, `/` as working
+directory and `/dev/null` standard streams. Only the three inherited Unix
+streams cross the boundary.
 
-- expected manifest digest and strict schema;
-- target platform and startup/operation/catalog identities;
-- exact declared regular-file tree, normalized paths, roles, modes, sizes and
-  content digests;
-- unique Inspection ownership within a package, permitted explicit Parquet
-  provider overlap, semantic Functions, prerequisites, Worker-qualified
-  operations and private/frontend profile identities; and
-- complete resource/provenance/notice closure.
+On the startup stream the Host sends a strict, length-prefixed JSON request
+with its build identity, protocol version, plugin, a fresh 32-byte nonce and a
+process epoch. The Worker always answers with its own build identity, protocol
+version, plugin, provider, operation catalog and the echoed nonce and epoch; a
+Worker that disagrees answers and exits without serving. The Host requires:
 
-Unverified manifest names, Functions, recognizers, paths and errors never enter
-trusted output. Missing/malformed/mismatched package fails only that entry;
-ownership collisions fail every implicated entry; invalid prerequisite closure
-fails the entries whose declarations cannot be proved. Root/global failure has
-installation scope. Unrelated host functionality and independently admitted
-Workers remain usable.
+- equal build identity and protocol version, otherwise `workerIdentityMismatch`
+  naming both identities (`repairRequired`: rebuild the application);
+- the requested plugin and described provider, nonce and epoch, otherwise
+  `workerIdentityMismatch`;
+- exactly the operation catalog admitted at startup, otherwise
+  `workerIdentityMismatch` with a restart instruction, because the binary
+  changed after it was described.
 
-Package verification has its own 30-second absolute deadline per Worker. A
-timeout rejects late success and never launches from partial proof. Initial
-verification may retain a one-use launch ticket. Lazy/retry launch re-verifies
-the complete same package identity; it cannot adopt changed active staging or
-inventory bytes within the process.
+The five-second deadline covers spawn, Hello and both gRPC lane handshakes. A
+timeout is `workerHelloTimeout`, a spawn failure or missing binary is
+`workerLaunchFailed` (both `retryable`), and a malformed Hello, early exit or
+extra startup bytes is `workerProtocolFailure`. Every failure kills and reaps
+the process group. The lane bindings keep the contract, catalog digest, launch
+nonce, Worker epoch and lane identity; they no longer carry a package identity.
 
-Immediately before spawn, rebind/recheck the fixed executable path against the
-verified identity. The gRPC Hello then proves the expected Worker Package,
-catalog, contract, fresh nonce, epoch and both inherited lane identities. The
-five-second launch/Hello deadline begins at spawn. A mismatch, timeout or early
-exit fails this entry and triggers process-group cleanup.
-
-These checks narrow first-party package races but are not descriptor-bound
+These checks detect mixed Host/Worker builds. They are not descriptor-bound
 execution, an OS sandbox, code signing or Gatekeeper acceptance.
 
 ## Worker Availability state machine
 
-The application registry owns one record per inventory entry across every
+The application registry owns one record per described plugin across every
 Window. Worker Availability is independent from Function declaration,
 source-specific applicability and Job state.
 
 | Status | Meaning and next action |
 | --- | --- |
-| `checking` | Complete package verification is active. Waiting authorized requests join it. |
-| `notStarted` | A lazy package is verified with no process. Its first authorized action starts it. |
-| `starting` | One process is spawning/performing exact Hello. Waiting requests join it. |
+| `notStarted` | An admitted plugin with no process. Its first authorized action starts it. |
+| `starting` | One process is spawning/performing its Hello. Waiting requests join it. |
 | `ready` | The current epoch and both required gRPC lanes can accept declared work. |
-| `failed` | Validation, launch, protocol or the current epoch failed; dispatch is fenced. Recovery state says cleanup pending, retryable or repair/restart required. |
+| `failed` | Description, launch, protocol or the current epoch failed; dispatch is fenced. Recovery state says cleanup pending, retryable or repair/restart required. |
 | `stopping` | Application teardown has fenced new work and is draining/stopping this Worker. |
+
+The contract keeps `checking` for frontend compatibility, but the Host no
+longer enters it: there is no per-entry verification phase.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> checking: Verify fixed entry
-    checking --> notStarted: Verified lazy entry
-    checking --> starting: Verified eager or waiting request
-    checking --> failed: Verification failed
-    notStarted --> checking: First authorized request
-    starting --> ready: Exact two-lane Hello
+    [*] --> notStarted: Admitted from --describe
+    [*] --> failed: Refused or other build
+    notStarted --> starting: First authorized request
+    starting --> ready: Exact Hello and two lanes
     starting --> failed: Timeout, mismatch, exit
     ready --> failed: Process or required lane lost
-    failed --> checking: Explicit retry after eligible cleanup
+    failed --> starting: Explicit retry after eligible cleanup
     ready --> stopping: Application exit
     starting --> stopping: Application exit
-    checking --> stopping: Application exit
+    notStarted --> stopping: Application exit
     stopping --> [*]: Group terminated and child reaped
 ```
 
@@ -145,11 +145,10 @@ owner-correlated polling.
 
 ## Lazy start and request ownership
 
-The first authorized action for a checking/not-started/starting Worker may
-create its bounded host request and wait for the shared attempt. Rendering,
-hovering, the Status Bar, Settings and Explorer recognition never start a
-Worker. Waiting consumes host request/queue bounds but no Worker Job or
-execution deadline.
+The first authorized action for a not-started/starting Worker may create its
+bounded host request and wait for the shared attempt. Rendering, hovering, the
+Status Bar, Settings and Explorer recognition never start a Worker. Waiting
+consumes host request/queue bounds but no Worker Job or execution deadline.
 
 Every waiting request retains its Window owner, stable submission identity,
 frozen source/output authority and cancellation state. Window close or cancel
@@ -180,14 +179,15 @@ opens a Session for a closed owner or creates a second Tab.
 
 The Worker Availability panel offers Retry only for `failed/retryable`. It sends
 an opaque Entry Reference plus exact Entry State Revision; the native registry
-rechecks state, cleanup and fixed identity. Healthy, unstarted, checking,
-starting, stopping or repair-required entries expose no restart.
+rechecks state and cleanup. Healthy, unstarted, starting, stopping or
+repair-required entries expose no restart; a refused plugin is always
+repair-required.
 
-Before a replacement process, terminate the prior supervised process group and
-reap its direct child. Reverify the same inventory-selected manifest, package,
-catalog and contracts under a fresh 30-second attempt. Changed bytes or
-deterministic identity/ownership failure requires repair and application
-restart, not hot adoption.
+Before a replacement process, the prior supervised process group has been
+terminated and its direct child reaped. Retry does not re-describe the binary:
+the replacement must produce the same Hello, including the catalog admitted at
+startup. A binary rebuilt with another identity or catalog requires an
+application restart, not hot adoption.
 
 Every successful retry mints a fresh nonce and Worker Epoch. It restores only
 Function Callability. It never restores/rebinds old Sessions, replays Jobs,
@@ -196,29 +196,34 @@ messages remain invalid even if a private numeric ID repeats.
 
 ## Offline recognition
 
-The host compiles admitted extension, fixed start/end magic and directory-marker
-rules during package verification. It executes them within Workspace discovery
-bounds with no per-entry Worker RPC. A verified rule remains usable while its
-Worker is checking, not started, starting or failed.
+Recognition rules are compiled into the Host per format; Parquet uses the
+`.parquet`/`.pq` extension plus `PAR1` start and end magic, openable through
+local descriptors and the remote proxy. A plugin admitted from the description
+publishes its format's rules when it provides the format's recognition
+Function and owns its Inspection target. The Host executes them within
+Workspace discovery bounds with no per-entry Worker RPC, and a published rule
+remains usable while its Worker is not started, starting or failed. Moving the
+rules into `plugin.json` is deferred to the plugin-path generalization.
 
 A missing format-specific marker directory is a non-match for that recognizer,
-not a failure of the candidate directory. Every other admitted format is still
-checked, so a Paimon table does not need a Delta log and a Hudi table does not
-need a Paimon schema directory. Symlinks, I/O failures, changed candidates and
-enumeration limits still reject recognition.
+not a failure of the candidate directory. Every other recognizer is still
+checked. Symlinks, I/O failures, changed candidates and enumeration limits
+still reject recognition.
 
 Recognition names a candidate format and separate operation Callability. It is
-not Open, source validation or a Session promise. Rules from an unverified
-manifest or unresolved ownership conflict are absent. Activating an unstarted
-candidate can start the Worker; activating a failed one opens its availability
-explanation/retry rather than losing the recognized identity.
+not Open, source validation or a Session promise. A refused plugin publishes no
+rule. Activating an unstarted candidate can start the Worker; activating a
+failed one opens its availability explanation/retry rather than losing the
+recognized identity.
 
 ## Frontend availability publication
 
 The native application owns one bounded Format Capability Directory with a
-random process Availability Stream ID and monotonic Revision. It includes root
-outcome, trusted Worker entries/status/recovery, verified declarations and
-qualified Function/profile references within the fixed limits.
+random process Availability Stream ID and monotonic Revision. It includes the
+root outcome with the Host's compiled startup-contract and Function-catalog
+digests, the Worker entries with status/recovery/diagnostics, verified
+declarations and qualified Function/profile references within the fixed
+limits.
 
 Every committed transition emits one application-wide revision invalidation.
 Each main/Editor realm subscribes before reading the full authoritative
@@ -227,8 +232,8 @@ malformed events trigger bounded reread; synchronization failure makes Functions
 uncallable without falling back to the compiled bundle.
 
 The ordinary Workbench mounts while the directory is syncing. The Status Bar
-summarizes all entries and opens the shared non-modal detail/retry panel. Root or
-package failure cannot replace Connections/Settings/Workspace with a blocked
+summarizes all entries and opens the shared non-modal detail/retry panel. A root
+or entry failure cannot replace Connections/Settings/Workspace with a blocked
 screen. A corrupt compiled frontend registry remains a separate application
 build defect.
 
@@ -239,7 +244,7 @@ lost-Session/Reopen and accessibility behavior.
 
 Loss of either gRPC lane, the process or a mandatory protocol invariant fences
 the Worker epoch and all dependent Jobs/Session handles. Other Workers, the
-host and verified recognition remain. Delivered bounded Runs and a received
+host and published recognition remain. Delivered bounded Runs and a received
 Published Generation Binding remain host-owned; Worker-only evidence is
 unavailable. The frontend marks exact old-epoch Sessions lost and never derives
 new handles from the replacement Worker.
@@ -252,10 +257,10 @@ when received; already-published user output remains.
 
 ## Application shutdown
 
-Application exit atomically enters stopping, fences all new package/start/Job/
-retry work and cancels active Generate Jobs using their frozen cancel-drain
-budgets. Other Jobs follow their accepted release/cancellation contracts. Once
-work has drained or the Worker is failed, send Shutdown on the control lane.
+Application exit atomically enters stopping, fences all new start/Job/retry
+work and cancels active Generate Jobs using their frozen cancel-drain budgets.
+Other Jobs follow their accepted release/cancellation contracts. Once work has
+drained or the Worker is failed, send Shutdown on the control lane.
 
 The two-second graceful-shutdown deadline begins per Worker at that request.
 After it, terminate the supervised process group and reap the direct Worker
@@ -263,50 +268,26 @@ child. A forced exit can leave an
 unpublished generation staging directory; never claim otherwise or scan/delete
 it on restart.
 
-## Development and packaged resources
-
-`bun run prisena:prepare/dev/build/verify` implement the configuration-bound
-[Application Build Plan](APPLICATION_BUILD_PLAN.md). Preparation builds and
-admits the current-platform packages and their selected capabilities together
-in an atomic worktree-local active tree. Unbundled development reads only that
-fixed tree. Application build copies exactly the matching Worker/resource
-subtree into the `.app` and writes a phase-complete receipt. The former C++
-ORC and JVM Hudi helper trees are absent from staging and the bundle.
-
-`format-host:check` (`scripts/check-host-graph.sh`) proves that the
-featureless core/Tauri normal/build dependency graphs contain no Worker
-runtime, engine, format, Query, Generator or helper on both macOS targets. The
-lifecycle test Worker sidecar lane was removed on 2026-09-26; the default
-Worker's non-shipping lifecycle adapter is covered only by unit tests. The old
-`--select`, `--function`, `--all`, `--host-only`, `--compatibility-all`, cohort
-and migration modes no longer exist; the build plan rejects the retired flags
-by name.
-
-Current receipt-bound acceptance and the links to archived cutover evidence are
-in [Implementation and acceptance](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance).
-The [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
-records the four rebuilt local configurations. These checks do not add a release
-latency/footprint budget, x86_64 native UI or distribution acceptance.
-
 ## Regression gates
 
-- Root/global versus package/ownership/closure failure scope, including
-  untrusted manifest metadata and independently usable host/Worker entries.
-- Per-entry deadlines, partial Hello, both lanes, early/later loss and exact
-  process-group kill/reap with no replacement overlap.
-- Concurrent first-use requests across Windows, cancellation/close during every
-  startup phase and one dispatch per surviving submission.
-- Offline recognition from verified declarations and zero Worker calls from
-  rendering/discovery.
-- Retry eligibility/cleanup/stale clicks, same-package revalidation, fresh epoch
-  and rejection of old replies/Sessions/Jobs.
-- Full revisioned multi-realm directory/status UI, root installation failure and
-  host usability under real package/process faults.
-- Application exit during verification/startup/Job/retry, bounded
-  cancellation/shutdown and honest forced-cleanup limitation.
-- Exact development/application resource copy and both macOS architecture
-  build matrices. Browser Mock cannot close native startup/loss gates.
+Unit-tested today (host, Worker and contract crates):
 
-Prisena remains a local inspection application under development. This contract makes no claim of
-runtime third-party plugins, another-language SDK, signed/notarized distribution
-or remote release acceptance.
+- description admission: another build, missing/failing/unreadable binary,
+  undeclared plugin, unknown or unclosed Functions, invalid catalog and
+  duplicate identities, each scoped to the root or its own entry;
+- Hello refusal naming both build identities, plugin/provider/nonce/epoch and
+  catalog mismatch, a real framed exchange, and a running stale Worker refused
+  by the supervisor as `repairRequired`;
+- launch failure as `retryable`, stale-revision and repair-required Retry
+  refusal, fresh retry attempts, and shutdown fencing;
+- `--describe` round trip and argument selection in the Worker.
+
+Still native-only and to be rechecked after bridge or backend changes:
+concurrent first-use across Windows, cancellation during every startup phase,
+loss of either lane with exact process-group kill/reap, the full revisioned
+multi-realm directory/status UI and both macOS architecture builds. Browser
+Mock cannot close these gates.
+
+Prisena remains a local inspection application under development. This
+contract makes no claim of runtime third-party plugins, another-language SDK,
+signed/notarized distribution or remote release acceptance.

@@ -349,12 +349,6 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(workspaceExplorer).toContain("range.selectNodeContents(label)");
     expect(workspaceExplorer).not.toContain("label.scrollWidth");
     expect(workspaceExplorer).not.toMatch(/name\)\.length \* [\d.]+/);
-    // A table row spends the same 16px twistie box and 6px pad on its
-    // disclosure, so a table and a directory at one depth start at one x: the
-    // indent, then 16 + 6 to the icon, then 16 + 6 to the label.
-    expect(styles).toMatch(
-      /\.workspace-explorer-table \{[^}]*height: 100%[^}]*grid-template-columns: calc\(22px \+ var\(--explorer-indent, 0px\)\)[^}]*align-items: stretch[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure \{ width: 16px;[^}]*height: 100%[^}]*margin-left: var\(--explorer-indent, 0px\)[^}]*\}[\s\S]*\.workspace-explorer-table__disclosure > \.workbench-icon \{[^}]*font-size: 14px[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table \{[^}]*grid-template-columns: 16px minmax\(0, 1fr\); padding-left: 0[^}]*\}[\s\S]*\.workspace-explorer-entry\.is-table > \.workbench-icon \{[^}]*font-size: 16px/,
-    );
   });
 
   test("lets Explorer discovery contents fill the Tool surface", () => {
@@ -366,33 +360,6 @@ describe("VS Code-shaped Shell visual contract", () => {
       /\.workspace-explorer\.is-content-only \{[^}]*height: 100%;[^}]*grid-template-rows: minmax\(0, 1fr\)/,
     );
     expect(styles).not.toContain(".workspace-explorer__footer");
-  });
-
-  test("fills the complete active Paimon Explorer row", () => {
-    // The highlight belongs to the row's container, not to the activation
-    // button inside it, so it reaches the disclosure chevron too.
-    expect(workspaceExplorer).toContain(
-      'cx("workspace-explorer-table", isActive && "is-active-source")',
-    );
-    expect(workspaceExplorer).not.toContain(
-      'cx("workspace-explorer-entry", "is-table", isActive',
-    );
-    // One neutral fill, no bar: `listWidget.ts` paints a selected row that owns
-    // no focus with `list.inactiveSelectionBackground`, and nothing else.
-    expect(styles).toMatch(
-      /\.workspace-explorer-table\.is-active-source \{ color: var\(--list-selection-fg\); background: var\(--list-inactive-selection-bg\); box-shadow: none; \}/,
-    );
-    expect(styles).toMatch(
-      /\.workspace-explorer-table\.is-active-source:hover \{ background: var\(--list-inactive-selection-bg\); \}/,
-    );
-    // The container paints the row once; the controls inside it stay clear so
-    // the fill does not double where they overlap.
-    expect(styles).toMatch(
-      /\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry \{[^}]*background: transparent/,
-    );
-    expect(styles).toMatch(
-      /\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry:hover \{ background: transparent; \}/,
-    );
   });
 
   test("selects and hovers Explorer rows with the list's own fills", () => {
@@ -411,17 +378,11 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.workspace-explorer-entry \{[^}]*border-left: 0; border-radius: var\(--radius-control\)/,
     );
-    expect(styles).toMatch(
-      /\.workspace-explorer-table \{[^}]*border-radius: var\(--radius-control\)/,
-    );
     // Forced colors paints neither the fill nor a bar that is no longer there,
     // so the selected row has to state itself in the system pair or say
     // nothing at all about which row is open.
     expect(styles).toMatch(
-      /@media \(forced-colors: active\) \{[\s\S]*?\.workspace-explorer-entry\.is-active-source,\s*\.workspace-explorer-table\.is-active-source \{ color: HighlightText; background: Highlight; \}/,
-    );
-    expect(styles).toMatch(
-      /@media \(forced-colors: active\) \{[\s\S]*?\.workspace-explorer-table\.is-active-source \.workspace-explorer-entry,\s*\.workspace-explorer-table\.is-active-source \.workspace-explorer-table__disclosure \{ color: HighlightText; \}/,
+      /@media \(forced-colors: active\) \{[\s\S]*?\.workspace-explorer-entry\.is-active-source \{ color: HighlightText; background: Highlight; \}/,
     );
     // Accent left the Explorer's rows with ADR-0095 and its empty state with
     // ADR-0097, whose welcome actions carry the themes' own `button.*` colours.
@@ -1149,18 +1110,7 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(/\.[a-z-]+-overview-metric-strip/);
   });
 
-  test("keeps Paimon-specific styling confined to the selected picture", () => {
-    // Paimon was the last one. Its entry cards, capability grid and account
-    // ledger each re-cut a shared primitive; they now reach for the ledger, the
-    // virtual table and the notice band that every other format uses, so no
-    // format-specific ledger or shell rule is left to fall out of step.
-    // ADR-0128 admits only the owner-selected matrix and LSM diagram; their
-    // Account card, collection, file routes and Tool Views remain shared.
-    const paimonRules = [...styles.matchAll(/\.(paimon-[a-z-]+)\s*[,{:]/g)].map((match) => match[1]);
-    expect(paimonRules.filter((name) => !/^paimon-(picture|matrix|lsm)(-|$)/.test(name))).toEqual([]);
-    // What survived the deletion is vocabulary no format owns: an icon inside
-    // the shared low-weight action, and a payload shown exactly as retained
-    // because guessing its format is the thing being refused.
+  test("keeps the shared account action low-weight at rest", () => {
     // The untyped `.ghost-button` this replaced spent accent at rest on all
     // eleven of its call sites. Only a retry — the primary action on a card
     // whose reading failed — keeps it; a way back, a reveal and an open-in-Tab
@@ -1170,9 +1120,6 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).not.toMatch(/\.account-action \{[^}]*var\(--accent/);
     expect(styles).toMatch(/\.account-action\.is-primary \{[^}]*var\(--accent-soft\)/);
     expect(styles).toMatch(/\.account-action__icon \{[^}]*width: 13px/);
-    expect(styles).toMatch(
-      /\.retained-payload \{[^}]*white-space: pre-wrap; word-break: break-all/,
-    );
   });
 
   test("keeps complete SQL and honest Preview structure inside the shared data frame primitive", () => {
@@ -1182,15 +1129,12 @@ describe("VS Code-shaped Shell visual contract", () => {
     expect(styles).toMatch(
       /\.data-tool-view__grid--preview > \.data-inline-preview--tool \{[^}]*height: 100%/,
     );
-    // Two tracks by default, three only when the bands notice is actually
-    // rendered. Declaring the leading track unconditionally put the table in it
-    // and left the flexible track to the warnings, which is how a one-line
-    // caveat came to stretch a tinted void under a shrink-wrapped table.
+    // Two tracks: the body, then its warnings. A leading track with no child
+    // would put the table in it and leave the flexible track to the warnings,
+    // which is how a one-line caveat came to stretch a tinted void under a
+    // shrink-wrapped table.
     expect(styles).toMatch(
       /\.data-inline-preview--tool \{[^}]*display: grid[^}]*grid-template-rows: minmax\(0, 1fr\) auto/,
-    );
-    expect(styles).toMatch(
-      /\.data-inline-preview--tool:has\(> \.data-inline-preview__bands\) \{[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto/,
     );
     expect(styles).not.toContain(".data-inline-preview--tool.is-state");
     expect(styles).toMatch(

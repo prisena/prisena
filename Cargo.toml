@@ -3,20 +3,13 @@ members = [
     "crates/prisena-capture",
     "crates/prisena-core",
     "crates/prisena-credential-vault",
-    "crates/prisena-format-plugin-build",
     "crates/prisena-format-plugin-contract",
     "crates/prisena-format-plugin-host",
     "crates/prisena-format-worker-runtime",
     "crates/prisena-model",
-    "crates/prisena-orc",
-    "crates/prisena-avro",
     "crates/prisena-csv",
     "crates/prisena-default-worker",
     "crates/prisena-generator",
-    "crates/prisena-delta",
-    "crates/prisena-hudi",
-    "crates/prisena-iceberg",
-    "crates/prisena-paimon",
     "crates/prisena-parquet",
     "crates/prisena-query",
     "src-tauri",
@@ -24,53 +17,21 @@ members = [
 resolver = "2"
 # Keep any future throwaway route evaluation under spikes/ outside the
 # application's dependency graph.
-exclude = ["spikes", "third_party/hudi-rs", "third_party/arrow-avro"]
+exclude = ["spikes"]
 
 [profile.dev]
 # Keep source locations with less debug information in local builds. Restore
 # full variable/type information with CARGO_PROFILE_DEV_DEBUG=2 when needed.
 debug = 1
 
-[profile.dev.package.sha2]
-# Build receipts hash large worker/helper artifacts on every admission. Keep the
-# digest implementation fast even when the orchestrator itself uses dev mode.
-opt-level = 3
-
 [workspace.dependencies]
 # ADR-0003 keeps the engine on the published crates.io release. Define shared
 # engine-facing versions once so the concern crates cannot drift independently.
 datafusion = "54.1.0"
 object_store = { version = "=0.13.2", default-features = false, features = ["aws"] }
-opendal = { package = "opendal-core", version = "=0.58.1" }
-orc-rust = { git = "https://github.com/hhhizzz/orc-rust.git", rev = "72e0363b74e1cba85d0368163ff72827d0c0cf7b" }
-# ADR-0090 retains the exact checked 279ffecee source/58.4 cohort with only
-# audited Header/Block sync-fragment fixes. The registry Avro copy is separate.
-arrow-avro = { path = "third_party/arrow-avro", version = "=58.4.0" }
 arrow-array = "58.4.0"
 arrow-schema = "58.4.0"
 parquet = "58.4.0"
-# ADR-0084 temporarily pins the smallest exact official Iceberg revision that
-# exposes the static-Snapshot provider on DataFusion 54 while retaining Rust
-# 1.94. Both crates must remain on this one source identity until a compatible
-# published release passes ADR-0084's replacement matrix.
-iceberg = { git = "https://github.com/apache/iceberg-rust.git", rev = "1203f2c43166fbc3c0b28114aaec8a927e2a706e" }
-iceberg-datafusion = { git = "https://github.com/apache/iceberg-rust.git", rev = "1203f2c43166fbc3c0b28114aaec8a927e2a706e" }
-# ADR-0083 temporarily adopts one exact unreleased official delta-rs revision
-# that has completed Prisena's isolated DF54 correctness matrix. Its upstream
-# kernel dependency floated; the source patch below freezes the proven 0.22.2
-# cohort. This is not a published release policy and must pass ADR-0083's
-# replacement gates before any upgrade or removal of the patch.
-deltalake = { git = "https://github.com/delta-io/delta-rs.git", rev = "20bdf3c2c62416923fe327bd0e41976627f143ec", default-features = false, features = ["datafusion", "rustls"] }
-# ADR-0085 temporarily keeps the audited, reduced Hudi Rust pair in-tree. The
-# two crates are one source identity and always build without Lance/RocksDB
-# defaults on the workspace DF54/Arrow58/object_store0.13 cohort.
-hudi-core = { path = "third_party/hudi-rs/crates/core", default-features = false, features = ["datafusion"] }
-hudi-datafusion = { path = "third_party/hudi-rs/crates/datafusion", default-features = false }
-# Remote Paimon needs the caller-owned Operator and catalog-free table hooks
-# already merged on the community main line after 0.3. Keep both crates on one
-# immutable community revision until those hooks ship in a published release.
-paimon = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
-paimon-datafusion = { git = "https://github.com/apache/paimon-rust.git", rev = "403a2b2e9bfc4ea66cd7e633619f1460efd18bc8" }
 futures-util = "=0.3.33"
 hyper-util = { version = "=0.1.20", features = ["tokio"] }
 prost = "=0.14.4"
@@ -80,9 +41,6 @@ tokio-util = { version = "=0.7.19", features = ["rt"] }
 tonic = "=0.14.6"
 tonic-prost = "=0.14.6"
 tower = { version = "=0.5.3", features = ["util"] }
-
-[patch."https://github.com/buoyant-data/delta-kernel-rs"]
-buoyant_kernel = { version = "=0.22.2" }
 
 # Credential storage must never silently build against the older bundled or
 # ambient system SQLite. The maintained fork owns the exact reviewed adapter;

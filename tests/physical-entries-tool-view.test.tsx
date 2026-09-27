@@ -25,7 +25,7 @@ import {
   FileDataToolPresentationProvider,
 } from "../src/components/workbench/FileDataToolPresentation";
 import { PhysicalEntriesToolView } from "../src/components/workbench/PhysicalEntriesToolView";
-import { parquetRoute } from "../src/workbench/inspectionRoute";
+import { parquetRoute } from "../src/formats/frontend/parquetFileRoute";
 
 const inspectorActions: InspectorActions = {
   targetKind: "parquetFile",
@@ -52,13 +52,6 @@ const inspectorActions: InspectorActions = {
 const workspaceActions: InspectorWorkspaceActions = {
   async openFormat() {},
   async openFile() {},
-  async openOrc() {},
-  async openAvro() {},
-  async openCsv() {},
-  async openPaimonTable() {},
-  async openIcebergTable() {},
-  async openDeltaTable() {},
-  async openHudiTable(){},
   async openGeneratedTarget() {},
   openGenerationTab() {},
   async pickWorkspaceRoot() {},
@@ -187,6 +180,7 @@ function renderPhysicalEntries(
     duplicateOrdinal: 1,
     presentation: { state: "live" as const },
     resourceReport: "notReported" as const,
+    producer: null,
     hasError: false,
     closing: false,
     route,

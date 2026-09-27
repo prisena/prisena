@@ -28,7 +28,7 @@ export function ContextRail({
   badge,
 }: {
   ariaLabel: string;
-  icon: "preview" | "results" | "orc";
+  icon: "preview" | "results";
   title: string;
   sourceName: string;
   facts: readonly ContextRailFact[];

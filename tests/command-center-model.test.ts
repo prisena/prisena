@@ -7,11 +7,12 @@ import {
 import { nextStructuralNavigationIndex } from "../src/components/workbench/StructuralQuickNavigation";
 
 describe("bounded Command Center keyboard model", () => {
-  test("uses a plugin Run page label instead of treating it as Arrow", () => {
+  test("labels every shared Run page by its own page", () => {
     const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
-    expect(commandRouteLabel({ root: "run", page: "plugin",
-      providerId: "prisena.plugin.parquet.v1", key: "summary" }, t))
-      .toBe("workspace.outlineRunSummary");
+    expect(commandRouteLabel({ root: "run", page: "summary" }, t)).toBe("workspace.outlineRunSummary");
+    expect(commandRouteLabel({ root: "run", page: "plans" }, t)).toBe("nav.plans");
+    expect(commandRouteLabel({ root: "run", page: "results" }, t)).toBe("nav.results");
+    expect(commandRouteLabel({ root: "run", page: "arrow" }, t)).toBe("nav.arrow");
   });
 
   test("admits exactly the fixed macOS Quick Access shortcut", () => {

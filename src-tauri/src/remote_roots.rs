@@ -546,7 +546,7 @@ pub(crate) async fn open_mounted_root<R: Runtime>(
             display_name: mounted.display_name,
             display_path,
             client: Arc::new(client),
-            allowed_formats: format_plugins.remote_recognition_format_ids(),
+            recognition: format_plugins.remote_recognition(),
         },
     )
 }

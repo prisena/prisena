@@ -1,5 +1,8 @@
 # ADR-0090: Fix fragmented Avro sync markers and terminate failed readers
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the checked Arrow Avro base under `third_party/arrow-avro` and `prisena-avro` left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted and implemented 2026-09-03; source reconstruction, application-facing reader regressions and generated-output Open/Query gates pass
 - **Supersedes:** ADR-0068's direct Git dependency placement, retaining its exact base source and checked-reader policy
 - **Relates to:** ADR-0068, ADR-0091, ADR-0089

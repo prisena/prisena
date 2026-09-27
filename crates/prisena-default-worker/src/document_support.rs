@@ -1,0 +1,344 @@
+//! Worker support for plugins that publish an Inspection Document
+//! (ADR-0155 decision 5, P5).
+//!
+//! A document plugin needs no frontend code: its Open returns the common
+//! Session identity plus a [`InspectionDocumentV1`], a deferred page is a
+//! retained projection returning one [`Page`], and a `rows` block is a live
+//! read returning one tabular frame (`tabular_frame.rs`) whose header is a
+//! [`DocumentRowsHeaderV1`]. The helpers here validate every payload against
+//! the model's bounds before it leaves the Worker, decode the framework's
+//! window request, and trim a `rows` window to its Job's result allowance the
+//! way the Query executor trims a Run. Nothing here names a format.
+
+use datafusion::arrow::datatypes::SchemaRef;
+use datafusion::arrow::record_batch::RecordBatch;
+use prisena_format_worker_runtime::AdapterFailure;
+use prisena_model::DataTypeFamily;
+use prisena_model::document::{
+    DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOverviewV1, DocumentPageResultV1,
+    DocumentRowsColumn, DocumentRowsHeaderV1, DocumentRowsRequestV1, InspectionDocumentV1,
+    MAX_ROWS_COLUMNS, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, Page,
+};
+use prisena_query::{RowRetainer, TabularRetention};
+
+use crate::plugin_support::{decode, encode};
+use crate::tabular_frame::{body_allowance, encode_frame, encode_header};
+
+/// A `rows` window is bounded by the smaller of its Job's allowance and this.
+pub(crate) const MAX_ROWS_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
+/// Top-level string and binary cells of a `rows` window are cut to this.
+pub(crate) const ROWS_CELL_CHARACTERS: usize = 4_096;
+
+fn invalid(error: DocumentError) -> AdapterFailure {
+    AdapterFailure::new("invalidDocument", error.code)
+}
+
+/// Encode one validated Open result (`prisena-open-document-v1`).
+pub(crate) fn encode_open_document(
+    overview: DocumentOverviewV1,
+    document: InspectionDocumentV1,
+) -> Result<Vec<u8>, AdapterFailure> {
+    let result = OpenDocumentResultV1::new(overview, document);
+    result.validate().map_err(invalid)?;
+    encode(&result)
+}
+
+/// Encode one validated, whole page (`prisena-document-page-v1`) for the
+/// retained projection a deferred page's `load` names.
+pub(crate) fn encode_document_page(page: Page) -> Result<Vec<u8>, AdapterFailure> {
+    let result = DocumentPageResultV1::new(page);
+    result.validate().map_err(invalid)?;
+    encode(&result)
+}
+
+/// Every Function a document names must be one of its own format's.
+pub(crate) fn operation_of(format_id: &str, function: &str) -> OperationRef {
+    debug_assert!(
+        function
+            .strip_prefix(format_id)
+            .is_some_and(|rest| rest.starts_with('.'))
+    );
+    OperationRef::new(function)
+}
+
+/// Decode the framework's window request for a `rows` block and the block's
+/// own closed request object.
+pub(crate) fn decode_rows_request<T: for<'de> serde::Deserialize<'de>>(
+    bytes: &[u8],
+    subject: &str,
+) -> Result<(T, DocumentRowsRequestV1), AdapterFailure> {
+    let request = decode::<DocumentRowsRequestV1>(bytes, subject)?;
+    request.validate().map_err(invalid)?;
+    let own = serde_json::from_value(request.request.clone())
+        .map_err(|_| AdapterFailure::new("privateSchemaMismatch", subject))?;
+    Ok((own, request))
+}
+
+/// The facts of one `rows` window besides its rows.
+pub(crate) struct RowsWindow<'a> {
+    /// The first row of the window, already clamped to the population.
+    pub offset: u64,
+    pub limit: u64,
+    /// The whole population, when the plugin knows it exactly.
+    pub total: Option<u64>,
+    /// Columns the source has; `schema` may carry a prefix of them.
+    pub total_columns: u64,
+    pub warnings: &'a [String],
+}
+
+/// Frame one `rows` window: retain at most `limit` rows, cut long cells,
+/// trim trailing rows until header and rows fit the smaller of
+/// `payload_limit_bytes` and [`MAX_ROWS_RESPONSE_BYTES`], and restate the
+/// window in a `prisena-document-rows-v1` header.
+pub(crate) fn encode_rows_frame(
+    schema: SchemaRef,
+    batches: &[RecordBatch],
+    window: RowsWindow<'_>,
+    payload_limit_bytes: u64,
+) -> Result<Vec<u8>, AdapterFailure> {
+    let arrow = |_| AdapterFailure::new("privateResult", "arrow");
+    if schema.fields().len() > MAX_ROWS_COLUMNS
+        || window.warnings.len() > MAX_WARNINGS
+        || (schema.fields().len() as u64) > window.total_columns
+    {
+        return Err(AdapterFailure::new("resultTooLarge", "rows-columns"));
+    }
+    let maximum = payload_limit_bytes.min(MAX_ROWS_RESPONSE_BYTES);
+    let mut retainer = RowRetainer::new(
+        std::sync::Arc::clone(&schema),
+        TabularRetention {
+            rows: usize::try_from(window.limit).unwrap_or(usize::MAX),
+            cell_characters: ROWS_CELL_CHARACTERS,
+            bytes: maximum,
+        },
+    )
+    .map_err(arrow)?;
+    for batch in batches {
+        if !retainer.accepting() {
+            break;
+        }
+        retainer.offer(batch).map_err(arrow)?;
+    }
+    let mut retained = retainer.finish();
+    let columns = schema
+        .fields()
+        .iter()
+        .map(|field| DocumentRowsColumn {
+            name: field.name().clone(),
+            data_type: field.data_type().to_string(),
+            type_family: DataTypeFamily::of_arrow(field.data_type()),
+        })
+        .collect::<Vec<_>>();
+    let header = |retained: &prisena_query::RetainedRows| {
+        let header = DocumentRowsHeaderV1 {
+            schema_version: DOCUMENT_ROWS_SCHEMA_V1.into(),
+            offset: window.offset,
+            limit: window.limit,
+            total: window.total,
+            columns: columns.clone(),
+            captured_columns: columns.len() as u64,
+            total_columns: window.total_columns,
+            retained_rows: retained.rows,
+            byte_limited: retained.byte_limited,
+            cell_character_limit: ROWS_CELL_CHARACTERS as u64,
+            truncated_cells: retained.truncated_cells,
+            warnings: window.warnings.to_vec(),
+        };
+        header.validate().map_err(invalid)?;
+        encode_header(&header)
+    };
+    // The header only shrinks as rows are trimmed, so its first encoding
+    // bounds the final one.
+    let first = header(&retained)?;
+    let fits = match body_allowance(&first, maximum) {
+        Some(allowance) => retained.trim_to(allowance).map_err(arrow)?,
+        None => false,
+    };
+    if !fits {
+        return Err(AdapterFailure::new("resultTooLarge", "rows"));
+    }
+    let header = header(&retained)?;
+    encode_frame(&header, &retained.encode().map_err(arrow)?, maximum)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use datafusion::arrow::array::{Int64Array, StringArray};
+    use datafusion::arrow::datatypes::{DataType, Field, Schema};
+    use prisena_model::document::{Block, OutlineNode, Value};
+
+    use super::*;
+    use crate::tabular_frame::decode_frame;
+
+    fn page(id: &str) -> Page {
+        Page {
+            id: id.into(),
+            title: "Overview".into(),
+            breadcrumbs: Vec::new(),
+            blocks: vec![Block::Warnings {
+                items: vec!["checked".into()],
+            }],
+            load: None,
+        }
+    }
+
+    fn overview() -> DocumentOverviewV1 {
+        DocumentOverviewV1 {
+            session_id: "session-1".into(),
+            source_name: "a.csv".into(),
+            source_path: "/tmp/a.csv".into(),
+            source_revision: "rev·1".into(),
+            file_size: 3,
+            modified_at: "2026-09-27T00:00:00.000Z".into(),
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn open_and_page_payloads_are_validated_before_they_leave_the_worker() {
+        let document = InspectionDocumentV1::new(
+            "a.csv",
+            vec![OutlineNode {
+                id: "overview".into(),
+                label: "Overview".into(),
+                page_id: Some("overview".into()),
+                count: None,
+                children: Vec::new(),
+            }],
+            vec![page("overview")],
+        );
+        let bytes = encode_open_document(overview(), document.clone()).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(wire["schemaVersion"], "prisena-open-document-v1");
+        assert_eq!(wire["document"]["pages"][0]["id"], "overview");
+
+        let mut broken = document;
+        broken.outline[0].page_id = Some("missing".into());
+        assert_eq!(
+            encode_open_document(overview(), broken).unwrap_err(),
+            AdapterFailure::new("invalidDocument", "documentUnknownPage")
+        );
+
+        let page_bytes = encode_document_page(page("schema")).unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&page_bytes).unwrap();
+        assert_eq!(wire["schemaVersion"], "prisena-document-page-v1");
+        let mut deferred = page("schema");
+        deferred.blocks.clear();
+        deferred.load = Some(OperationRef::new("csv.schema"));
+        assert_eq!(
+            encode_document_page(deferred).unwrap_err().code,
+            "invalidDocument"
+        );
+        assert_eq!(
+            operation_of("csv", "csv.preview").function_id,
+            "csv.preview"
+        );
+        assert_eq!(Value::count(3), Value::number(3.0));
+    }
+
+    #[test]
+    fn a_rows_request_carries_the_block_request_and_a_bounded_window() {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Own {}
+        let (_, window) =
+            decode_rows_request::<Own>(br#"{"request":{},"offset":5,"limit":50}"#, "rows").unwrap();
+        assert_eq!((window.offset, window.limit), (5, 50));
+        for bad in [
+            br#"{"request":{},"offset":0,"limit":0}"#.as_slice(),
+            br#"{"request":{},"offset":0,"limit":101}"#,
+            br#"{"request":{"x":1},"offset":0,"limit":1}"#,
+            br#"{"request":{},"offset":0,"limit":1,"extra":1}"#,
+            br#"{"request":[],"offset":0,"limit":1}"#,
+        ] {
+            assert!(decode_rows_request::<Own>(bad, "rows").is_err());
+        }
+    }
+
+    fn batch(rows: i64) -> (SchemaRef, RecordBatch) {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int64, false),
+            Field::new("note", DataType::Utf8, true),
+        ]));
+        let batch = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(Int64Array::from((0..rows).collect::<Vec<_>>())),
+                Arc::new(StringArray::from(
+                    (0..rows)
+                        .map(|row| Some(format!("note-{row:0>60}")))
+                        .collect::<Vec<_>>(),
+                )),
+            ],
+        )
+        .unwrap();
+        (schema, batch)
+    }
+
+    #[test]
+    fn a_rows_frame_restates_its_window_and_fits_its_allowance() {
+        let (schema, rows) = batch(20);
+        let frame = encode_rows_frame(
+            Arc::clone(&schema),
+            std::slice::from_ref(&rows),
+            RowsWindow {
+                offset: 0,
+                limit: 10,
+                total: Some(20),
+                total_columns: 3,
+                warnings: &[],
+            },
+            u64::MAX,
+        )
+        .unwrap();
+        let (header, decoded_schema, batches) = decode_frame(&frame);
+        assert_eq!(header["schemaVersion"], DOCUMENT_ROWS_SCHEMA_V1);
+        assert_eq!(header["retainedRows"], 10);
+        assert_eq!(header["total"], 20);
+        assert_eq!(header["capturedColumns"], 2);
+        assert_eq!(header["totalColumns"], 3);
+        assert_eq!(header["columns"][0]["typeFamily"], "number");
+        assert_eq!(decoded_schema, schema);
+        assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 10);
+
+        let small = encode_rows_frame(
+            Arc::clone(&schema),
+            std::slice::from_ref(&rows),
+            RowsWindow {
+                offset: 0,
+                limit: 20,
+                total: None,
+                total_columns: 2,
+                warnings: &[],
+            },
+            1_500,
+        )
+        .unwrap();
+        assert!(small.len() <= 1_500);
+        let (header, _, batches) = decode_frame(&small);
+        assert_eq!(header["byteLimited"], true);
+        assert_eq!(header["total"], serde_json::Value::Null);
+        let kept = batches.iter().map(RecordBatch::num_rows).sum::<usize>() as u64;
+        assert_eq!(header["retainedRows"], kept);
+        assert!(kept < 20);
+
+        assert_eq!(
+            encode_rows_frame(
+                schema,
+                &[rows],
+                RowsWindow {
+                    offset: 0,
+                    limit: 1,
+                    total: Some(1),
+                    total_columns: 2,
+                    warnings: &[],
+                },
+                64,
+            )
+            .unwrap_err(),
+            AdapterFailure::new("resultTooLarge", "rows")
+        );
+    }
+}

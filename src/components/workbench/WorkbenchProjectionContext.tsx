@@ -136,7 +136,9 @@ export function WorkbenchPaneProjectionProvider({
   if (!value) return null;
   return (
     <WorkbenchPaneContext.Provider value={value}>
-      <FormatProviderScope provider={pane?.activeSession?.data.overview?.worker}>{children}</FormatProviderScope>
+      <FormatProviderScope provider={pane?.activeSession?.producer ?? pane?.activeSession?.data.overview?.worker}>
+        {children}
+      </FormatProviderScope>
     </WorkbenchPaneContext.Provider>
   );
 }

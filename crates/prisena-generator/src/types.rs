@@ -78,42 +78,20 @@ impl TpchTable {
 #[serde(rename_all = "lowercase")]
 pub enum OutputFormat {
     Parquet,
-    Avro,
-    Csv,
-    Paimon,
-    Iceberg,
-    Delta,
 }
 
 impl OutputFormat {
-    pub const ALL: [Self; 6] = [
-        Self::Parquet,
-        Self::Avro,
-        Self::Csv,
-        Self::Paimon,
-        Self::Iceberg,
-        Self::Delta,
-    ];
+    pub const ALL: [Self; 1] = [Self::Parquet];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Parquet => "parquet",
-            Self::Avro => "avro",
-            Self::Csv => "csv",
-            Self::Paimon => "paimon",
-            Self::Iceberg => "iceberg",
-            Self::Delta => "delta",
         }
     }
 
     pub fn target_kind(self) -> &'static str {
         match self {
             Self::Parquet => "parquetFile",
-            Self::Avro => "avroFile",
-            Self::Csv => "csvFile",
-            Self::Paimon => "paimonTable",
-            Self::Iceberg => "icebergTable",
-            Self::Delta => "deltaTable",
         }
     }
 }
@@ -134,8 +112,7 @@ impl GenerationSpec {
         self.format_options.validate(self)
     }
 
-    /// Validate the standalone Parquet writer request without importing the
-    /// validation policy of formats that are absent from its Worker closure.
+    /// Validate the standalone Parquet writer request.
     pub fn validate_parquet(&self) -> Result<(), GenerationError> {
         self.validate_selection()?;
         if self.formats.as_slice() != [OutputFormat::Parquet] {
@@ -144,78 +121,7 @@ impl GenerationSpec {
                 "The Parquet writer accepts only the Parquet output format.",
             ));
         }
-        self.format_options.validate_parquet(self)
-    }
-
-    /// Validate the standalone CSV writer request without importing option
-    /// policy or helper dependencies owned by absent formats.
-    pub fn validate_csv(&self) -> Result<(), GenerationError> {
-        self.validate_selection()?;
-        if self.formats.as_slice() != [OutputFormat::Csv] {
-            return Err(GenerationError::new(
-                "invalidRequest",
-                "The CSV writer accepts only the CSV output format.",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Validate the standalone Avro writer without importing option or helper
-    /// policy owned by formats absent from the Avro Worker closure.
-    pub fn validate_avro(&self) -> Result<(), GenerationError> {
-        self.validate_selection()?;
-        if self.formats.as_slice() != [OutputFormat::Avro] {
-            return Err(GenerationError::new(
-                "invalidRequest",
-                "The Avro writer accepts only the Avro output format.",
-            ));
-        }
-        if !(1..=1024).contains(&self.format_options.avro.block_kib) {
-            return Err(GenerationError::new(
-                "invalidOption",
-                "Avro block size (KiB) must be between 1 and 1024.",
-            ));
-        }
-        Ok(())
-    }
-
-    /// Validate the Paimon writer without importing option policy owned by
-    /// unrelated table formats.
-    pub fn validate_paimon(&self) -> Result<(), GenerationError> {
-        self.validate_selection()?;
-        if self.formats.as_slice() != [OutputFormat::Paimon] {
-            return Err(GenerationError::new(
-                "invalidRequest",
-                "The Paimon writer accepts only the Paimon output format.",
-            ));
-        }
-        self.format_options.validate_paimon()
-    }
-
-    /// Validate the Iceberg writer without importing unrelated table writers
-    /// or their runtime and option policy.
-    pub fn validate_iceberg(&self) -> Result<(), GenerationError> {
-        self.validate_selection()?;
-        if self.formats.as_slice() != [OutputFormat::Iceberg] {
-            return Err(GenerationError::new(
-                "invalidRequest",
-                "The Iceberg writer accepts only the Iceberg output format.",
-            ));
-        }
-        self.format_options.validate_iceberg(self)
-    }
-
-    /// Validate the Delta writer without importing unrelated table writers
-    /// or their runtime and option policy.
-    pub fn validate_delta(&self) -> Result<(), GenerationError> {
-        self.validate_selection()?;
-        if self.formats.as_slice() != [OutputFormat::Delta] {
-            return Err(GenerationError::new(
-                "invalidRequest",
-                "The Delta writer accepts only the Delta output format.",
-            ));
-        }
-        self.format_options.validate_delta(self)
+        self.format_options.validate(self)
     }
 
     fn validate_selection(&self) -> Result<(), GenerationError> {

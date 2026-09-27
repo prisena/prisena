@@ -1,12 +1,12 @@
-import type { GenerationParquetOptions } from "../../types";
 import type { FormatGeneratorContribution } from "./types";
 import {
   PARQUET_GENERATOR_FIELDS,
   createDefaultParquetGeneratorOptions,
   validateParquetGeneratorOptions,
+  type GenerationParquetOptions,
 } from "./parquetOptions";
 
-export const parquetGeneratorContribution: FormatGeneratorContribution<"parquet"> = /* @__PURE__ */ Object.freeze({
+export const parquetGeneratorContribution: FormatGeneratorContribution<"parquet", GenerationParquetOptions> = /* @__PURE__ */ Object.freeze({
   format: "parquet",
   label: "generator.formatParquet",
   note: "generator.options.parquetNote",

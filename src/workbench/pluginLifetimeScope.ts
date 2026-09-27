@@ -52,8 +52,7 @@ export class WorkbenchPluginLifetimes {
   acquireSession(sessionId: string): PluginSessionLease | null {
     const state = this.#readWorkspace();
     const session = state.sessions[sessionId];
-    if (!this.#active || this.#disposed || !session || !sessionIsLive(session)
-      || session.overview.targetKind !== "parquetFile") return null;
+    if (!this.#active || this.#disposed || !session || !sessionIsLive(session)) return null;
     const producer = session.worker ?? session.overview.worker ?? null;
     const bound = producer ? Object.freeze({ ...producer }) : null;
     const valid = () => this.#sessionCurrent(sessionId, bound);
@@ -65,8 +64,7 @@ export class WorkbenchPluginLifetimes {
     const tab = state.tabs[tabId];
     const session = state.sessions[sessionId];
     if (!this.#active || this.#disposed || !tab || !isSessionTab(tab) || tab.sessionId !== sessionId
-      || !session || !sessionIsLive(session)
-      || session.overview.targetKind !== "parquetFile") return null;
+      || !session || !sessionIsLive(session)) return null;
     const producer = session.worker ?? session.overview.worker ?? null;
     const bound = producer ? Object.freeze({ ...producer }) : null;
     const valid = () => {
@@ -110,7 +108,6 @@ export class WorkbenchPluginLifetimes {
     if (!this.#active || this.#disposed) return false;
     const session = this.#readWorkspace().sessions[sessionId];
     return Boolean(session && sessionIsLive(session)
-      && session.overview.targetKind === "parquetFile"
       && sameProducer(session.worker ?? session.overview.worker ?? null, producer));
   }
 

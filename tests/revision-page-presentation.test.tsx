@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RevisionAccountPage } from "../src/components/revision/RevisionAccountPage";
 import { I18nProvider } from "../src/i18n";
-import { mockOverview, mockPaimonOverview, mockRemoteOverview } from "../src/mockData";
-import { mockIcebergOverview } from "../src/api/icebergBrowserFixtures";
+import { mockOverview, mockRemoteOverview } from "../src/mockData";
 import type {
   FileOverview,
   InspectionSessionBinding,
@@ -40,6 +39,7 @@ function session(overview: FileOverview | null, targetKind = "parquetFile"): Ins
     duplicateOrdinal: 1,
     presentation: { state: "live" as const },
     resourceReport: "notReported" as const,
+    producer: null,
     hasError: false,
     closing: false,
     route: { root: "revision" },
@@ -132,30 +132,6 @@ describe("Revision page schemes", () => {
     expect(markup).toContain("HTTPS · system trust");
     expect(markup).toContain(remote.targetRevisionId);
     expect(markup).toContain("observed read");
-  });
-
-  test("names a Paimon Bound Revision's parts and declines a digest it has none of", () => {
-    const markup = render(mockPaimonOverview);
-    expect(markup).toContain("Bound Revision");
-    expect(markup).toContain("branch, Snapshot and Schema");
-    expect(markup).toContain(mockPaimonOverview.branch);
-    expect(markup).toContain(String(mockPaimonOverview.snapshotId));
-    // A part the scheme does not have is a missing reading, never a blank.
-    expect(markup).toContain("not applicable · this scheme names its parts directly");
-    expect(markup).toContain("source artifact");
-    // A table's identity wears the snapshot tone, not the file tone.
-    expect(markup).toContain("account-subject is-snapshot");
-  });
-
-  test("uses the format's own fingerprint as the digest where one exists", () => {
-    const iceberg = mockIcebergOverview();
-    const markup = render(iceberg);
-    expect(markup).toContain("Bound Revision");
-    expect(markup).toContain(
-      "metadata file, reference, Snapshot, sequence number and Schema",
-    );
-    expect(markup).toContain(iceberg.boundSnapshot.metadataSha256);
-    expect(markup).toContain(iceberg.boundSnapshot.snapshotId);
   });
 });
 

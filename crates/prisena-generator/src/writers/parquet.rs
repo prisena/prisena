@@ -8,8 +8,7 @@ use parquet::{
 };
 use std::{fs::File, path::Path};
 
-/// Resolve the accepted format's own Parquet controls. Iceberg and Delta never
-/// inherit the standalone Parquet draft, even when generated in the same job.
+/// Resolve the accepted writer's Parquet controls.
 pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
     let options = context.parquet_options();
     let compression = match options.compression {
@@ -63,7 +62,6 @@ pub(crate) fn properties(context: &Context<'_>) -> WriterProperties {
 pub(crate) fn open(
     context: &Context<'_>,
     path: &Path,
-    field_ids: bool,
 ) -> Result<ArrowWriter<File>, GenerationError> {
     let file = File::options()
         .write(true)
@@ -72,20 +70,16 @@ pub(crate) fn open(
         .map_err(error)?;
     ArrowWriter::try_new(
         file,
-        dataset::schema(context.table, field_ids),
+        dataset::schema(context.table),
         Some(properties(context)),
     )
     .map_err(error)
 }
 
-pub(crate) fn write(
-    context: &Context<'_>,
-    path: &Path,
-    field_ids: bool,
-) -> Result<u64, GenerationError> {
-    let mut writer = open(context, path, field_ids)?;
+pub(crate) fn write(context: &Context<'_>, path: &Path) -> Result<u64, GenerationError> {
+    let mut writer = open(context, path)?;
     let mut count = 0;
-    for batch in dataset::Batches::new(context.table, context.scale, field_ids) {
+    for batch in dataset::Batches::new(context.table, context.scale) {
         context.checkpoint()?;
         let batch = batch?;
         writer.write(&batch).map_err(error)?;

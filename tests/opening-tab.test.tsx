@@ -8,7 +8,7 @@ import {
 } from "../src/formats/frontend";
 
 const completeFormatFrontends = createCompleteFormatFrontendsForTest();
-import { mockOverview, makeMockPaimonResourceVector } from "../src/mockData";
+import { mockOverview } from "../src/mockData";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
 import { ParquetPreviewLoadingStatus } from "../src/components/parquet/ParquetPreviewLoadingStatus";
@@ -54,8 +54,7 @@ const snapshot: OpenAttemptSnapshot = {
     cancelRequested: false, deadlineExceeded: false, sealed: false, elapsedMillis: 2000,
     metadataSourceReadBytes: 8192, retainedBytes: 9000000, reservedRetainedBytes: 0,
     workingBytes: 5000000, accountedHighWaterBytes: 15000000, witnessedSubjects: 1,
-    providerPaths: 1, opaqueHandles: 0, paimonRetained: makeMockPaimonResourceVector(),
-    paimonReserved: makeMockPaimonResourceVector(), paimonPhysicalWorkingBytes: 0,
+    providerPaths: 1, opaqueHandles: 0,
     inFlightBlockingTasks: 0, openSubjects: 1, outstandingReservations: 0,
   },
 };
@@ -321,20 +320,6 @@ describe("source Open readings", () => {
     expect(html).toContain("—");
     expect(html).not.toContain("0 B");
     expect(html).not.toContain("0 ms");
-  });
-
-  test("a table member says what it is rather than waiting on a picker that is not open", () => {
-    const state = reduce(createInspectorWorkspaceState(), {
-      type: "workspace/open-started", openRequestId: "read-1",
-      target: {
-        sourceName: null, sourcePath: null, targetKind: null, remote: false,
-        replay: { kind: "tableMember", sessionId: "session-a", fileReference: "ref-1" },
-      },
-    });
-    const html = markup(binding(state));
-    expect(html).toContain("Table data file");
-    expect(html).not.toContain("Waiting for source access");
-    expect(html).toContain("Preparing to read");
   });
 
   test("a failed Open offers Retry only when its origin can be replayed", () => {

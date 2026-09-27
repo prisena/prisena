@@ -4,7 +4,7 @@ import { FormatFrontendError } from "./types";
 
 /**
  * The one full-screen failure the frontend keeps: its own compiled registry
- * disagrees with the generated catalog, so no route meaning can be trusted.
+ * disagrees with its plugin manifests, so no route meaning can be trusted.
  * Native package, Worker or directory failures never reach this surface; they
  * stay in the Status Bar while the rest of the host remains usable.
  */

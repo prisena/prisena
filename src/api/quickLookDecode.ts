@@ -1,4 +1,3 @@
-import { BUILD_FORMAT_PAIMON } from "../buildSelection";
 /**
  * The strict decoder for one Quick Look Account (ADR-0087).
  *
@@ -6,15 +5,11 @@ import { BUILD_FORMAT_PAIMON } from "../buildSelection";
  * decoder's job is not to be lenient: an unknown axis word, a load that is not
  * a number, a cell that names a row the account does not carry, or an axis
  * longer than the projection is allowed to publish are all evidence that the
- * payload and this contract have drifted apart. Every one of them throws, in
- * the style `paimonDecode.ts` established — a half-decoded account would draw a
- * picture that looks complete and is not, which is the one failure the Account
- * Grid's coverage vocabulary cannot state.
+ * payload and this contract have drifted apart. Every one of them throws — a
+ * half-decoded account would draw a picture that looks complete and is not,
+ * which is the one failure the Account Grid's coverage vocabulary cannot state.
  */
 import type {
-  PaimonBucketCoordinateReference,
-  PaimonDataFileIdentityReference,
-  PaimonPartitionReference,
   QuickLookAccount,
   QuickLookAxisKind,
   QuickLookCell,
@@ -33,7 +28,6 @@ import type {
   QuickLookScale,
   QuickLookSubject,
 } from "../types";
-import { normalizePaimonReference } from "./paimonDecode";
 
 /**
  * The bounds one zero-I/O projection may publish, mirrored in
@@ -93,49 +87,26 @@ const DETAILS = ["folded", "all"] as const satisfies readonly QuickLookDetail[];
 
 const AXIS_KINDS = [
   "rowGroup", "column", "page", "pagePosition",
-  "stripe", "streamKind",
-  "blockRange", "sizeBand",
-  "partition", "bucket", "level",
-  "fileClass", "fileRole",
 ] as const satisfies readonly QuickLookAxisKind[];
 
-const LEAF_KINDS = [
-  "dataFile", "page", "stream", "block", "file",
-] as const satisfies readonly QuickLookLeafKind[];
+const LEAF_KINDS = ["page"] as const satisfies readonly QuickLookLeafKind[];
 
-const RECORD_WORDS = [
-  "physicalRecords", "rows", "values", "objects",
-] as const satisfies readonly QuickLookRecordWord[];
+const RECORD_WORDS = ["rows", "values"] as const satisfies readonly QuickLookRecordWord[];
 
-const FLAGS = [
-  "deletionVector", "deleteFile", "pendingClean", "dictionary",
-] as const satisfies readonly QuickLookFlag[];
+const FLAGS = ["dictionary"] as const satisfies readonly QuickLookFlag[];
 
 const RIBBON_HEAD_KINDS = [
-  "snapshot", "schema", "manifestList", "indexManifest",
   "footer", "columnIndex", "offsetIndex", "bloomFilters",
-  "postscript", "fileFooter", "stripeStatistics", "stripeFooters",
-  "header", "writerSchema",
-  "tableMetadata", "manifestGroup",
-  "pointer", "checkpointGroup", "commitGroup",
-  "properties", "timeline", "metadataTable",
 ] as const satisfies readonly QuickLookRibbonHead["kind"][];
 
 const SUBJECT_KINDS = [
   "target",
   "parquetRowGroup",
   "parquetColumnChunk",
-  "orcStripe",
-  "orcColumn",
-  "paimonPartition",
-  "paimonBucket",
 ] as const satisfies readonly QuickLookSubject["kind"][];
 
 const IDENTITY_KINDS = [
   "parquetRowGroup", "parquetColumnChunk", "parquetPage", "parquetColumn",
-  "orcStripe", "orcColumn", "orcStream",
-  "avroBlock",
-  "paimonPartition", "paimonBucket", "paimonDataFile",
 ] as const satisfies readonly QuickLookIdentity["kind"][];
 
 const utf8 = new TextEncoder();
@@ -204,21 +175,6 @@ function enumValue<T extends string>(
   return value as T;
 }
 
-function partitionReference(value: unknown): PaimonPartitionReference {
-  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-  return normalizePaimonReference(value, "partition");
-}
-
-function bucketReference(value: unknown): PaimonBucketCoordinateReference {
-  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-  return normalizePaimonReference(value, "bucket-coordinate");
-}
-
-function dataFileReference(value: unknown): PaimonDataFileIdentityReference {
-  if (!BUILD_FORMAT_PAIMON) throw new Error("Paimon is not in this application build");
-  return normalizePaimonReference(value, "data-file-identity");
-}
-
 export function normalizeQuickLookSubject(value: unknown): QuickLookSubject {
   const raw = object(value, "subject");
   const kind = enumValue(raw.kind, SUBJECT_KINDS, "subject kind");
@@ -238,21 +194,6 @@ export function normalizeQuickLookSubject(value: unknown): QuickLookSubject {
         kind,
         rowGroup: unsignedInteger(raw.rowGroup, "subject Row Group"),
         column: unsignedInteger(raw.column, "subject column"),
-      };
-    case "orcStripe":
-      return { kind, stripe: unsignedInteger(raw.stripe, "subject stripe") };
-    case "orcColumn":
-      return {
-        kind,
-        stripe: unsignedInteger(raw.stripe, "subject stripe"),
-        column: unsignedInteger(raw.column, "subject column"),
-      };
-    case "paimonPartition":
-      return { kind, partitionReference: partitionReference(raw.partitionReference) };
-    case "paimonBucket":
-      return {
-        kind,
-        bucketCoordinateReference: bucketReference(raw.bucketCoordinateReference),
       };
   }
 }
@@ -319,50 +260,6 @@ function normalizeIdentity(value: unknown): QuickLookIdentity | null {
           raw.fieldId,
           QUICK_LOOK_LIMITS.labelBytes,
           "identity Schema field id",
-        ),
-      };
-    case "orcStripe":
-      return { kind, stripe: unsignedInteger(raw.stripe, "identity stripe") };
-    case "orcColumn":
-      return {
-        kind,
-        stripe: unsignedInteger(raw.stripe, "identity stripe"),
-        column: unsignedInteger(raw.column, "identity column"),
-      };
-    case "orcStream":
-      return {
-        kind,
-        stripe: unsignedInteger(raw.stripe, "identity stripe"),
-        stream: unsignedInteger(raw.stream, "identity stream"),
-      };
-    case "avroBlock":
-      return { kind, block: unsignedInteger(raw.block, "identity block") };
-    case "paimonPartition":
-      return {
-        kind,
-        partitionReference: partitionReference(raw.partitionReference),
-        label: evidenceText(raw.label, QUICK_LOOK_LIMITS.labelBytes, "identity label"),
-      };
-    case "paimonBucket":
-      return {
-        kind,
-        partitionReference: partitionReference(raw.partitionReference),
-        bucketCoordinateReference: bucketReference(raw.bucketCoordinateReference),
-        mode: enumValue(
-          raw.mode,
-          ["fixed", "dynamic", "unaware", "postpone"] as const,
-          "identity bucket mode",
-        ),
-        bucketId: unsignedInteger(raw.bucketId, "identity bucket id"),
-      };
-    case "paimonDataFile":
-      return {
-        kind,
-        dataFileIdentityReference: dataFileReference(raw.dataFileIdentityReference),
-        fileName: evidenceText(
-          raw.fileName,
-          QUICK_LOOK_LIMITS.labelBytes,
-          "identity file name",
         ),
       };
   }
@@ -687,21 +584,17 @@ export function normalizeQuickLookAccount(raw: unknown): QuickLookAccount {
  * and in the Tab's expanded set.
  *
  * Every variable-length part is length-prefixed rather than delimited, so two
- * different requests cannot collide by containing the separator: a File
- * Reference is an opaque string this module does not own the grammar of, and a
- * key that can collide is a picture drawn for the wrong subject.
+ * different requests cannot collide by containing the separator: a row filter
+ * is the reader's own text, and a key that can collide is a picture drawn for
+ * the wrong subject.
  *
  * The detail is part of the key because the two states of one subject are two
  * accounts: the Route asks for `folded`, the strip asks for `all`, and both
  * live in the Session at once so the reader can be handed the elided picture
  * back without a second projection.
  */
-export function quickLookKey(
-  request: QuickLookRequest,
-  fileReference?: string,
-): string {
-  const scope = fileReference === undefined ? "-" : sized(fileReference);
-  return `${scope}|${subjectKey(request.subject)}|${request.detail}`;
+export function quickLookKey(request: QuickLookRequest): string {
+  return `${subjectKey(request.subject)}|${request.detail}`;
 }
 
 function sized(value: string): string {
@@ -722,41 +615,5 @@ function subjectKey(subject: QuickLookSubject): string {
       return `parquetRowGroup:${subject.rowGroup}`;
     case "parquetColumnChunk":
       return `parquetColumnChunk:${subject.rowGroup}:${subject.column}`;
-    case "orcStripe":
-      return `orcStripe:${subject.stripe}`;
-    case "orcColumn":
-      return `orcColumn:${subject.stripe}:${subject.column}`;
-    case "paimonPartition":
-      return `paimonPartition:${sized(subject.partitionReference)}`;
-    case "paimonBucket":
-      return `paimonBucket:${sized(subject.bucketCoordinateReference)}`;
   }
-}
-
-/**
- * The account for a subject this realm can draw no picture of: every axis
- * empty, and the caption told why. Shared by the native data layer (member
- * files have no Worker-side Quick Look yet) and the Browser Mock's fixtures.
- */
-export function notApplicableQuickLookAccount(
-  request: QuickLookRequest,
-  reason: string,
-): QuickLookAccount {
-  return {
-    subject: request.subject,
-    detail: request.detail,
-    rowKind: "rowGroup",
-    columnKind: "column",
-    rowsNative: true,
-    columnsNative: true,
-    leafKind: "file",
-    recordWord: "rows",
-    rows: [],
-    columns: [],
-    cells: [],
-    ribbon: null,
-    coverage: { kind: "notApplicable", reason },
-    provenance: "accountDerived",
-    notes: [],
-  };
 }

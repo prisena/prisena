@@ -1,5 +1,8 @@
 # ADR-0085: Use an audited vendored Hudi Rust snapshot temporarily
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the audited vendored Hudi Rust snapshot under `third_party/hudi-rs` left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-08-30; dependency source prepared, product wiring not started
 - **Relates to:** ADR-0003, ADR-0039, ADR-0050 through ADR-0056, ADR-0071,
   ADR-0082, ADR-0083, and ADR-0084

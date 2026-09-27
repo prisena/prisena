@@ -47,15 +47,15 @@ describe("paged window envelope", () => {
 
     // Absent status is not the same as available; it must not decode to an
     // empty page, which would read as "this file has no column chunks".
-    expect(() => decodePageEnvelope({}, "Manifest page", requested, identity))
-      .toThrow("Manifest page did not return available retained structure");
+    expect(() => decodePageEnvelope({}, "Row Group page", requested, identity))
+      .toThrow("Row Group page did not return available retained structure");
   });
 
   test("passes each item and its index to the caller's decoder", () => {
     const seen: Array<[unknown, number]> = [];
     decodePageEnvelope(
       { status: "available", total: 2, items: ["a", "b"] },
-      "Manifest page",
+      "Row Group page",
       requested,
       (value, index) => {
         seen.push([value, index]);

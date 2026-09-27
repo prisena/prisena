@@ -10,7 +10,7 @@ import {
 } from "../overlays/contextMenuModel";
 import { activityBarContextMenuEntries } from "./workbenchContextMenus";
 import { cx } from "../../shared/classNames";
-import { BUILD_FORMAT_PARQUET, BUILD_GENERATOR } from "../../buildSelection";
+import { BUILD_GENERATOR } from "../../buildSelection";
 
 export type WorkbenchActivity = "explorer" | "connections" | "generator";
 
@@ -78,9 +78,9 @@ export function ActivityBar({
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    const activities = BUILD_GENERATOR || BUILD_FORMAT_PARQUET
-      ? (["explorer", "connections", "generator"] as const)
-      : (["explorer", "connections"] as const);
+    // The Generator Activity is always offered; without a selected Generate
+    // plugin it stays visible and explains the missing capability.
+    const activities = ["explorer", "connections", "generator"] as const;
     const next = event.key === "Home"
       ? 0
       : event.key === "End"
@@ -143,7 +143,7 @@ export function ActivityBar({
         >
           <WorkbenchIcon name="connections" />
         </button>
-        {(BUILD_GENERATOR || BUILD_FORMAT_PARQUET) && <button
+        <button
           id="activity-generator"
           type="button"
           role="tab"
@@ -158,7 +158,7 @@ export function ActivityBar({
           onKeyDown={(event) => handleKeyDown(event, 2)}
         >
           <WorkbenchIcon name="generator" />
-        </button>}
+        </button>
       </div>
       {/* Settings is an application-wide surface rather than an Activity, so it
           sits below the view rail and stays outside the tablist. */}

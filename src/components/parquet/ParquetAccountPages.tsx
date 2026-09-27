@@ -231,13 +231,11 @@ function absentPagePicture(
 }
 
 export function ParquetStructureView({
-  hostClaims,
   data,
   route,
   actions,
   ownerKey,
   subjectKey,
-  fileReference,
   quickLookExpanded = NO_QUICK_LOOK_EXPANDED,
   quickLookHover = null,
   quickLookAvailable = true,
@@ -256,14 +254,8 @@ export function ParquetStructureView({
   actions: ParquetStructureActions;
   /** Keeps two Tabs on the same Page from sharing a return-focus target. */
   ownerKey: string;
-  /** Keeps two data files at the same coordinates from sharing Page Detail. */
+  /** The Session-local subject that owns the Page Detail this page reads. */
   subjectKey: string;
-  /**
-   * The member file this Route addresses, when it addresses one. It is half of
-   * every Quick Look key, so a data file inside a table and a standalone file
-   * at the same coordinates keep separate pictures (ADR-0087).
-   */
-  fileReference?: string;
   /** The Tab's expanded picture subjects and its one hovered node. */
   quickLookExpanded?: readonly string[];
   quickLookHover?: string | null;
@@ -273,8 +265,7 @@ export function ParquetStructureView({
   canOpenRoute?(route: ParquetFileRoute): boolean;
   /**
    * Where a picture node goes. The identity is typed and route-free, so the
-   * host composes it with the Route it is already on — which is what lets the
-   * same picture drill inside a table member and in a standalone file.
+   * host composes it into the File Route of the Session it is already on.
    */
   onOpenQuickLookIdentity?(identity: QuickLookIdentity): void;
   /**
@@ -289,12 +280,6 @@ export function ParquetStructureView({
   onOpenRowGroups?(): void;
   onOpenSchemaField?(fieldId: string): void;
   onOpenStoredPayload?(): void;
-  /**
-   * The wholes a nested listing's rows are parts of, when the file itself
-   * declares none. A data file inside a Paimon table is not a Target and
-   * carries no overview, so whatever holds the file supplies the totals.
-   */
-  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
 
@@ -308,10 +293,10 @@ export function ParquetStructureView({
   const subject = quickLookAvailable ? parquetQuickLookSubject(route) : null;
   const foldedKey = subject === null
     ? null
-    : quickLookKey({ subject, detail: "folded" }, fileReference);
+    : quickLookKey({ subject, detail: "folded" });
   const allKey = subject === null
     ? null
-    : quickLookKey({ subject, detail: "all" }, fileReference);
+    : quickLookKey({ subject, detail: "all" });
   const expanded = foldedKey !== null && quickLookExpanded.includes(foldedKey);
   // The one Route the Session IO never saw is the Route a Session was already
   // open on when this workbench mounted, so an entry that is still absent once
@@ -344,10 +329,7 @@ export function ParquetStructureView({
           hoverKey={quickLookHover}
           onHover={actions.setQuickLookHover}
           onDrill={onOpenQuickLookIdentity}
-          canDrill={(identity) => {
-            const destination = parquetQuickLookRoute(identity);
-            return destination !== null && canOpenRoute(destination);
-          }}
+          canDrill={(identity) => canOpenRoute(parquetQuickLookRoute(identity))}
           identityLabel={(identity) => parquetIdentityLabel(identity, t, formats)}
         />
       );
@@ -396,7 +378,6 @@ export function ParquetStructureView({
   if (route.page === "row-groups") {
     return (
       <ParquetRowGroupsPage
-        hostClaims={hostClaims}
         page={rowGroupWindow(data)}
         overview={data.overview}
         declared={data.overview?.rowGroupCount}
@@ -902,7 +883,6 @@ function ParquetSchemaFieldPage({
 }
 
 function ParquetRowGroupsPage({
-  hostClaims,
   page,
   overview,
   declared,
@@ -926,8 +906,6 @@ function ParquetRowGroupsPage({
   onPageChange(offset: number): void | Promise<void>;
   scrollTop?: number;
   onScrollTopChange?(value: number): void;
-  /** Stands in for `overview` when the file is not a Target of its own. */
-  hostClaims?: readonly AccountClaim[];
 }) {
   const { formats, t } = useI18n();
   const measured = evidenceColumns(formats);
@@ -965,7 +943,7 @@ function ParquetRowGroupsPage({
           address={t("overview.footerMetadata")}
         />
       )}
-      claims={overview ? parquetFileClaims({ overview, formats, t }) : hostClaims}
+      claims={overview ? parquetFileClaims({ overview, formats, t }) : undefined}
     >
       <AccountCard
         id="parquet-row-groups"

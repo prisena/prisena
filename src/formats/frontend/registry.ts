@@ -1,34 +1,38 @@
-import { dispatchFormatOperation } from "../../api/formatOperation";
-import type { FileRoute } from "../../types";
-import { isBuiltInspectionFormat } from "../../buildSelection";
+import type { FileRoute, TargetKind } from "../../types";
+import { BUILD_GENERATE, BUILD_QUERY } from "../../buildSelection";
 import {
-  ALL_FORMAT_FUNCTION_IDS,
-  FORMAT_FUNCTION_CATALOG,
-  FORMAT_FUNCTION_REQUIRES,
-  FormatCatalogError,
-  MANAGED_FORMAT_TARGET_KINDS,
-  catalogFunctionIdsForFormat,
-  formatIdForTargetKind,
+  SELECTED_FORMAT_FUNCTION_IDS,
+  formatFunctionBuildGroup,
+  formatFunctionCapability,
+  formatFunctionId,
+  formatFunctionName,
+  formatIdOfFunction,
+  formatIdOfTargetKind,
   isKnownFormatFunctionId,
-  isManagedFormatTargetKind,
-  validateFormatCatalog,
+  missingFunctionPrerequisite,
+  ownerTargetKindOfFunction,
+  selectedManifestForPlugin,
+  targetKindOfFormat,
   type FormatFunctionId,
-  type ManagedFormatId,
-  type ManagedFormatTargetKind,
 } from "./catalog";
 import {
+  FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
+  SELECTED_ADMISSION_PLUGINS,
   admitFormatCapabilityDirectory,
   decodeFormatCapabilityDirectory,
-  FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
   type AdmittedCapabilityDirectory,
   type AdmittedWorkerEntry,
+  type DirectoryAdmissionPlugin,
   type FormatCapabilityDirectory,
   type WorkerAvailabilityStatus,
 } from "./directory";
-import { PLUGIN_CAPABILITY_NAMES, validatePluginCapabilities, type PluginCapabilityName } from "./pluginCapabilities";
-import type { LegacyFormatFrontendModule } from "./legacySessionIO";
-import { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
-import { PARQUET_CAPABILITY_FUNCTIONS } from "./plugins.generated";
+import {
+  PLUGIN_CAPABILITY_NAMES,
+  pluginDeclaration,
+  validatePluginCapabilities,
+  type PluginCapabilityName,
+} from "./pluginCapabilities";
+import { BUNDLED_PLUGINS } from "./plugins.generated";
 import {
   FormatFrontendError,
   freezeRouteProjection,
@@ -44,9 +48,18 @@ import {
   type ProjectedFormatFunction,
 } from "./types";
 
-export { BUNDLED_FORMAT_FRONTEND_MODULES } from "./bundled.generated";
+/** The selected plugins' compiled frontends, in `open.order`. */
+export const BUNDLED_FORMAT_FRONTEND_MODULES: readonly FormatFrontendModule[] = Object.freeze(
+  BUNDLED_PLUGINS.map((plugin) => plugin.frontend),
+);
 
-export type FormatFrontendModuleMap = ReadonlyMap<ManagedFormatTargetKind, readonly FormatFrontendModule[]>;
+export type FormatFrontendModuleMap = ReadonlyMap<TargetKind, readonly FormatFrontendModule[]>;
+
+/**
+ * Plugin defaults for new requests, keyed by format identity. A format with
+ * no entry has no configured default; `null` means Settings has not resolved.
+ */
+export type PluginDefaults = Readonly<Partial<Record<string, string | null>>>;
 
 function objectRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return typeof value === "object" && value !== null
@@ -60,27 +73,61 @@ function sameSet(left: readonly string[], right: readonly string[]): boolean {
   return seen.size === left.length && right.every((id) => seen.has(id));
 }
 
+const REQUIRED_PLUGIN_BEHAVIOR = [
+  "renderFile", "projectData", "projectPreview", "bindActions",
+  "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
+  "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
+  "projectBreadcrumbs",
+] as const;
+
+const OPTIONAL_PLUGIN_BEHAVIOR = [
+  "acceptPrivateFileRoute", "readScopedPreview", "projectQuickLook", "projectPageIntrospect",
+  "createScopedSessionIO", "defaultQuery", "queryCompletionFields", "projectQuickLookOutlineIds",
+] as const;
+
 /**
- * Cross-check the compiled modules against the generated catalog. Each V2
- * plugin owns its declared capability Functions; legacy modules still own a
- * complete format. A failure is a build defect, not a Worker state.
+ * The manifest capability rules for one compiled Function roster: Open needs
+ * Open and Recognize; Data Preview, Query and Generate need their own
+ * Function; every other Function is a metadata read owned by Metadata Preview,
+ * which then needs at least one.
+ */
+function followsCapabilityRules(
+  formatId: string,
+  capabilities: readonly PluginCapabilityName[],
+  functionIds: readonly string[],
+): boolean {
+  if (functionIds.some((id) => formatIdOfFunction(id) !== formatId)) return false;
+  const names = new Set(functionIds.map(formatFunctionName));
+  const required: Readonly<Record<PluginCapabilityName, readonly string[]>> = {
+    open: ["open", "recognize"],
+    metadataPreview: [],
+    dataPreview: ["preview"],
+    query: ["query"],
+    generate: ["generate"],
+  };
+  if (capabilities.some((capability) => required[capability].some((name) => !names.has(name)))) {
+    return false;
+  }
+  if (functionIds.some((id) => !capabilities.includes(formatFunctionCapability(id)))) {
+    return false;
+  }
+  return !capabilities.includes("metadataPreview")
+    || functionIds.some((id) => formatFunctionCapability(id) === "metadataPreview");
+}
+
+/**
+ * Cross-check compiled plugins against their manifests. Each plugin owns
+ * exactly its manifest Functions this build compiles; a plugin without a
+ * selected manifest (a test fixture) must still follow the manifest capability
+ * rules. A failure is a build defect, not a Worker state.
  */
 export function validateFormatFrontendRegistry(
   modules: readonly FormatFrontendModule[] = BUNDLED_FORMAT_FRONTEND_MODULES,
 ): FormatFrontendModuleMap {
-  try {
-    validateFormatCatalog();
-  } catch (error) {
-    if (error instanceof FormatCatalogError) {
-      throw new FormatFrontendError("invalidCatalog", error.message);
-    }
-    throw error;
-  }
   if (!Array.isArray(modules)) {
     throw new FormatFrontendError("invalidModule", "Frontend modules must be an array");
   }
-  const byTarget = new Map<ManagedFormatTargetKind, FormatFrontendModule[]>();
-  const owners = new Set<string>();
+  const byTarget = new Map<TargetKind, FormatFrontendModule[]>();
   const pluginIds = new Set<string>();
   const providerIds = new Set<string>();
   for (const rawModule of modules as readonly unknown[]) {
@@ -91,11 +138,10 @@ export function validateFormatFrontendRegistry(
     if (
       moduleValue === null
       || descriptorValue === null
-      || !isManagedFormatTargetKind(descriptorValue.targetKind)
+      || typeof descriptorValue.targetKind !== "string"
+      || typeof descriptorValue.formatId !== "string"
       || !Array.isArray(descriptorValue.functionIds)
       || typeof moduleValue.projectRoute !== "function"
-      || (moduleValue.acceptPrivateFileRoute !== undefined
-        && typeof moduleValue.acceptPrivateFileRoute !== "function")
       || (moduleValue.sessionState !== undefined && (
         sessionStateValue === null
         || typeof sessionStateValue.create !== "function"
@@ -157,115 +203,55 @@ export function validateFormatFrontendRegistry(
           && (typeof fileStateValue.transitionPreview !== "function"
             || fileStateValue.readPreview === undefined
             || fileStateValue.withPreview === undefined))
+        || (fileStateValue.transitionFileEvidence !== undefined
+          && typeof fileStateValue.transitionFileEvidence !== "function")
+        || (fileStateValue.discardPending !== undefined
+          && typeof fileStateValue.discardPending !== "function")
       ))
-      || (moduleValue.renderFile !== undefined && typeof moduleValue.renderFile !== "function")
-      || (moduleValue.projectData !== undefined && typeof moduleValue.projectData !== "function")
-      || (moduleValue.projectLegacyData !== undefined && typeof moduleValue.projectLegacyData !== "function")
-      || (moduleValue.projectPreview !== undefined && typeof moduleValue.projectPreview !== "function")
-      || (moduleValue.readPreview !== undefined && typeof moduleValue.readPreview !== "function")
-      || (moduleValue.readScopedPreview !== undefined && typeof moduleValue.readScopedPreview !== "function")
-      || (moduleValue.projectQuickLook !== undefined && typeof moduleValue.projectQuickLook !== "function")
-      || (moduleValue.projectPageIntrospect !== undefined
-        && typeof moduleValue.projectPageIntrospect !== "function")
-      || (moduleValue.projectStreamIntrospect !== undefined
-        && typeof moduleValue.projectStreamIntrospect !== "function")
-      || (moduleValue.projectBlockDetail !== undefined
-        && typeof moduleValue.projectBlockDetail !== "function")
-      || (moduleValue.createSessionIO !== undefined && typeof moduleValue.createSessionIO !== "function")
-      || (moduleValue.createScopedSessionIO !== undefined && typeof moduleValue.createScopedSessionIO !== "function")
-      || (moduleValue.bindActions !== undefined && typeof moduleValue.bindActions !== "function")
-      || (moduleValue.routeLabel !== undefined && typeof moduleValue.routeLabel !== "function")
-      || (moduleValue.defaultQuery !== undefined && typeof moduleValue.defaultQuery !== "function")
-      || (moduleValue.projectSectionRoute !== undefined
-        && typeof moduleValue.projectSectionRoute !== "function")
-      || (moduleValue.projectLegacySectionRoute !== undefined
-        && typeof moduleValue.projectLegacySectionRoute !== "function")
-      || (moduleValue.queryCompletionFields !== undefined
-        && typeof moduleValue.queryCompletionFields !== "function")
-      || (moduleValue.projectQuickLookOutlineIds !== undefined
-        && typeof moduleValue.projectQuickLookOutlineIds !== "function")
-      || (moduleValue.projectNavigation !== undefined
-        && typeof moduleValue.projectNavigation !== "function")
-      || (moduleValue.projectOutline !== undefined && typeof moduleValue.projectOutline !== "function")
-      || (moduleValue.outlineAncestorIds !== undefined
-        && typeof moduleValue.outlineAncestorIds !== "function")
-      || (moduleValue.outlineLoadIsAvailable !== undefined
-        && typeof moduleValue.outlineLoadIsAvailable !== "function")
-      || (moduleValue.outlineRouteAllowsExpansion !== undefined
-        && typeof moduleValue.outlineRouteAllowsExpansion !== "function")
-      || (moduleValue.projectBreadcrumbs !== undefined
-        && typeof moduleValue.projectBreadcrumbs !== "function")
+      || OPTIONAL_PLUGIN_BEHAVIOR.some(name => (
+        moduleValue[name] !== undefined && typeof moduleValue[name] !== "function"
+      ))
     ) {
       throw new FormatFrontendError("invalidModule", "Invalid format frontend module");
     }
-    const targetKind = descriptorValue.targetKind;
-    const pluginId = descriptorValue.pluginId;
-    const providerId = descriptorValue.providerId;
-    const complete = typeof pluginId === "string";
-    if (complete && (targetKind !== "parquetFile" || !/^[a-z][a-z0-9-]{0,63}$/.test(pluginId)
+    const module = rawModule as FormatFrontendModule;
+    const { descriptor } = module;
+    const { targetKind, formatId, pluginId, providerId } = descriptor;
+    if (typeof pluginId !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(pluginId)
       || typeof providerId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(providerId)
-      || pluginIds.has(pluginId) || providerIds.has(providerId))) {
+      || pluginIds.has(pluginId) || providerIds.has(providerId)) {
       throw new FormatFrontendError("invalidModule", "Invalid or duplicate compiled plugin identity");
     }
-    if (byTarget.has(targetKind) && (!complete
-      || byTarget.get(targetKind)!.some(module => !module.descriptor.pluginId))) {
-      throw new FormatFrontendError("duplicateTargetKind", `Duplicate frontend module for ${targetKind}`);
+    pluginIds.add(pluginId);
+    providerIds.add(providerId);
+    if (!Array.isArray(descriptorValue.capabilities)
+      || descriptorValue.capabilities.some(name => !PLUGIN_CAPABILITY_NAMES.includes(name))
+      || !moduleValue.pluginContributions) {
+      throw new FormatFrontendError("invalidModule", "Plugin capability implementation is missing");
     }
-    if (complete) {
-      pluginIds.add(pluginId);
-      providerIds.add(providerId as string);
-      if (!Array.isArray(descriptorValue.capabilities)
-        || descriptorValue.capabilities.some(name => !PLUGIN_CAPABILITY_NAMES.includes(name))
-        || !moduleValue.pluginContributions) {
-        throw new FormatFrontendError("invalidModule", "Plugin capability implementation is missing");
-      }
-      validatePluginCapabilities(descriptorValue.capabilities as PluginCapabilityName[],
-        moduleValue.pluginContributions as NonNullable<FormatFrontendModule["pluginContributions"]>);
-      const required = [
-        "renderFile", "projectData", "projectPreview", "bindActions",
-        "routeLabel", "projectSectionRoute", "projectNavigation", "projectOutline",
-        "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion",
-        "projectBreadcrumbs",
-      ] as const;
-      const groups = descriptorValue.capabilities as PluginCapabilityName[];
-      const missingDataRead = groups.includes("dataPreview")
-        && typeof moduleValue.readScopedPreview !== "function";
-      const missingQueryPolicy = groups.includes("query")
-        && (typeof moduleValue.defaultQuery !== "function"
-          || typeof moduleValue.queryCompletionFields !== "function");
-      if (moduleValue.createSessionIO !== undefined
-        || moduleValue.projectLegacyData !== undefined
-        || moduleValue.projectLegacySectionRoute !== undefined
-        || required.some(name => typeof moduleValue[name] !== "function")
-        || (moduleValue.authoringVersion === undefined && typeof moduleValue.createScopedSessionIO !== "function")
-        || (moduleValue.authoringVersion !== undefined && moduleValue.authoringVersion !== "prisena-complete-frontend-v1")
-        || (sessionStateValue?.readStructuralPending !== undefined && typeof moduleValue.createScopedSessionIO !== "function")
-        || missingDataRead || missingQueryPolicy) {
-        throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
-      }
-    }
-    const formatId = formatIdForTargetKind(targetKind);
-    if (descriptorValue.formatId !== formatId) {
+    const capabilities = descriptor.capabilities;
+    const builtTargetKind = targetKindOfFormat(formatId);
+    if (builtTargetKind !== undefined && builtTargetKind !== targetKind) {
       throw new FormatFrontendError(
         "frontendOwnerMismatch",
-        `${targetKind} module must present format ${formatId}`,
+        `${targetKind} module must present the ${formatId} target ${builtTargetKind}`,
       );
     }
     const functionIds: FormatFunctionId[] = [];
-    for (const candidate of descriptorValue.functionIds) {
+    for (const candidate of descriptorValue.functionIds as readonly unknown[]) {
       if (!isKnownFormatFunctionId(candidate)) {
         throw new FormatFrontendError(
           "unknownFunction",
           `Frontend module owns unknown function ${String(candidate)}`,
         );
       }
-      if (owners.has(`${complete ? pluginId : "legacy"}:${candidate}`) || functionIds.includes(candidate)) {
+      if (functionIds.includes(candidate)) {
         throw new FormatFrontendError(
           "duplicateFunctionOwner",
           `Function ${candidate} has more than one frontend owner`,
         );
       }
-      if (FORMAT_FUNCTION_CATALOG.get(candidate)?.ownerFormatId !== formatId) {
+      if (formatIdOfFunction(candidate) !== formatId) {
         throw new FormatFrontendError(
           "frontendOwnerMismatch",
           `Function ${candidate} belongs to another format, not ${formatId}`,
@@ -273,110 +259,160 @@ export function validateFormatFrontendRegistry(
       }
       functionIds.push(candidate);
     }
-    if ((!complete && !sameSet(functionIds, catalogFunctionIdsForFormat(formatId)))
-      || (complete && (!sameSet(functionIds,
-        (descriptorValue.capabilities as PluginCapabilityName[]).flatMap(name => PARQUET_CAPABILITY_FUNCTIONS[name]))
-        || functionIds.some(id =>
-        FORMAT_FUNCTION_REQUIRES[id].some(required => !functionIds.includes(required)))))) {
+    const manifest = selectedManifestForPlugin(pluginId);
+    if (manifest !== undefined && (manifest.providerId !== providerId
+      || manifest.formatId !== formatId || manifest.targetKind !== targetKind)) {
+      throw new FormatFrontendError(
+        "frontendOwnerMismatch",
+        `Plugin ${pluginId} disagrees with its manifest identity`,
+      );
+    }
+    const compiled = manifest === undefined
+      ? null : pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE);
+    if ((compiled !== null && (!sameSet(functionIds, compiled.functionIds)
+        || !sameSet(capabilities, compiled.capabilities)))
+      || !followsCapabilityRules(formatId, capabilities, functionIds)) {
       throw new FormatFrontendError(
         "incompleteModuleOwnership",
-        `${targetKind} module must declare exactly the catalog functions of ${formatId}`,
+        `${targetKind} module must declare exactly the manifest Functions of its capabilities`,
       );
     }
-    for (const id of functionIds) owners.add(`${complete ? pluginId : "legacy"}:${id}`);
-    const queryFunctionId = complete && !functionIds.includes(`${formatId}.query` as FormatFunctionId)
-      ? undefined : `${formatId}.query` as FormatFunctionId;
-    if (descriptorValue.queryFunctionId !== queryFunctionId) {
+    const queryFunctionId = capabilities.includes("query")
+      ? functionIds.find((id) => formatFunctionBuildGroup(id) === "query")
+      : undefined;
+    if (descriptor.queryFunctionId !== queryFunctionId) {
       throw new FormatFrontendError(
         "invalidModule",
-        `${targetKind} must declare ${queryFunctionId} as its Query function`,
+        `${targetKind} must declare ${String(queryFunctionId)} as its Query function`,
       );
     }
-    if (complete ? moduleValue.dispatchOperation !== undefined
-      : moduleValue.dispatchOperation !== dispatchFormatOperation) {
-      throw new FormatFrontendError(
-        "invalidModule",
-        `${targetKind} has an invalid format operation transport`,
-      );
+    // Identity and Function ownership are settled; now the implementation.
+    validatePluginCapabilities(capabilities, module.pluginContributions, formatId);
+    const missingDataRead = capabilities.includes("dataPreview")
+      && typeof moduleValue.readScopedPreview !== "function";
+    const missingQueryPolicy = capabilities.includes("query")
+      && (typeof moduleValue.defaultQuery !== "function"
+        || typeof moduleValue.queryCompletionFields !== "function");
+    if (REQUIRED_PLUGIN_BEHAVIOR.some(name => typeof moduleValue[name] !== "function")
+      || moduleValue.authoringVersion !== "prisena-complete-frontend-v1"
+      || (sessionStateValue?.readStructuralPending !== undefined
+        && typeof moduleValue.createScopedSessionIO !== "function")
+      || missingDataRead || missingQueryPolicy) {
+      throw new FormatFrontendError("invalidModule", "Complete plugin frontend behavior is missing");
     }
-    if (complete && moduleValue.createSessionIO !== undefined) {
-      throw new FormatFrontendError("invalidModule", `${targetKind} exposed legacy Workspace Session I/O`);
-    }
-    if (!complete && (moduleValue.projectData !== undefined
-      || moduleValue.projectSectionRoute !== undefined
-      || typeof moduleValue.projectLegacyData !== "function")) {
-      throw new FormatFrontendError("invalidModule", `${targetKind} has an invalid legacy projection`);
-    }
-    const projectRoute = moduleValue.projectRoute as FormatFrontendModule["projectRoute"];
-    const validated = Object.freeze({
+    const projectRoute = module.projectRoute;
+    const validated: FormatFrontendModule = Object.freeze({
       descriptor: Object.freeze({
         targetKind,
         formatId,
-        ...(complete ? { pluginId: pluginId as string, providerId: providerId as string, legacyDefault: descriptorValue.legacyDefault === true, capabilities: descriptorValue.capabilities as readonly PluginCapabilityName[] } : {}),
+        pluginId,
+        providerId,
+        capabilities: Object.freeze([...capabilities]),
         functionIds: Object.freeze([...functionIds]),
         queryFunctionId,
       }),
-      authoringVersion: moduleValue.authoringVersion as FormatFrontendModule["authoringVersion"],
-      pluginContributions: moduleValue.pluginContributions as FormatFrontendModule["pluginContributions"],
-      ...(complete ? {} : { dispatchOperation: dispatchFormatOperation }),
-      projectRoute: (route: FileRoute, capabilities: FormatCapabilities) => (
-        projectRoute(route, capabilities)
+      authoringVersion: "prisena-complete-frontend-v1",
+      pluginContributions: module.pluginContributions,
+      acceptPrivateFileRoute: module.acceptPrivateFileRoute,
+      sessionState: module.sessionState,
+      fileState: module.fileState,
+      projectRoute: (route: FileRoute, formatCapabilities: FormatCapabilities) => (
+        projectRoute(route, formatCapabilities)
       ),
-      renderFile: moduleValue.renderFile as FormatFrontendModule["renderFile"],
-      ...(complete
-        ? { projectData: moduleValue.projectData as FormatFrontendModule["projectData"] }
-        : { projectLegacyData: moduleValue.projectLegacyData as LegacyFormatFrontendModule["projectLegacyData"] }),
-      projectPreview: moduleValue.projectPreview as FormatFrontendModule["projectPreview"],
-      readPreview: moduleValue.readPreview as FormatFrontendModule["readPreview"],
-      readScopedPreview: moduleValue.readScopedPreview as FormatFrontendModule["readScopedPreview"],
-      projectQuickLook: moduleValue.projectQuickLook as FormatFrontendModule["projectQuickLook"],
-      projectPageIntrospect: moduleValue.projectPageIntrospect as FormatFrontendModule["projectPageIntrospect"],
-      projectStreamIntrospect: moduleValue.projectStreamIntrospect as FormatFrontendModule["projectStreamIntrospect"],
-      projectBlockDetail: moduleValue.projectBlockDetail as FormatFrontendModule["projectBlockDetail"],
-      ...(!complete ? { createSessionIO: moduleValue.createSessionIO as LegacyFormatFrontendModule["createSessionIO"] } : {}),
-      createScopedSessionIO: moduleValue.createScopedSessionIO as FormatFrontendModule["createScopedSessionIO"],
-      bindActions: moduleValue.bindActions as FormatFrontendModule["bindActions"],
-      routeLabel: moduleValue.routeLabel as FormatFrontendModule["routeLabel"],
-      defaultQuery: moduleValue.defaultQuery as FormatFrontendModule["defaultQuery"],
-      ...(complete
-        ? { projectSectionRoute: moduleValue.projectSectionRoute as FormatFrontendModule["projectSectionRoute"] }
-        : { projectLegacySectionRoute: moduleValue.projectLegacySectionRoute as LegacyFormatFrontendModule["projectLegacySectionRoute"] }),
-      queryCompletionFields: moduleValue.queryCompletionFields as FormatFrontendModule["queryCompletionFields"],
-      projectQuickLookOutlineIds: moduleValue.projectQuickLookOutlineIds as FormatFrontendModule["projectQuickLookOutlineIds"],
-      projectNavigation: moduleValue.projectNavigation as FormatFrontendModule["projectNavigation"],
-      projectOutline: moduleValue.projectOutline as FormatFrontendModule["projectOutline"],
-      outlineAncestorIds: moduleValue.outlineAncestorIds as FormatFrontendModule["outlineAncestorIds"],
-      outlineLoadIsAvailable: moduleValue.outlineLoadIsAvailable as FormatFrontendModule["outlineLoadIsAvailable"],
-      outlineRouteAllowsExpansion: moduleValue.outlineRouteAllowsExpansion as FormatFrontendModule["outlineRouteAllowsExpansion"],
-      projectBreadcrumbs: moduleValue.projectBreadcrumbs as FormatFrontendModule["projectBreadcrumbs"],
+      renderFile: module.renderFile,
+      projectData: module.projectData,
+      projectPreview: module.projectPreview,
+      readScopedPreview: module.readScopedPreview,
+      projectQuickLook: module.projectQuickLook,
+      projectPageIntrospect: module.projectPageIntrospect,
+      createScopedSessionIO: module.createScopedSessionIO,
+      bindActions: module.bindActions,
+      routeLabel: module.routeLabel,
+      defaultQuery: module.defaultQuery,
+      projectSectionRoute: module.projectSectionRoute,
+      queryCompletionFields: module.queryCompletionFields,
+      projectQuickLookOutlineIds: module.projectQuickLookOutlineIds,
+      projectNavigation: module.projectNavigation,
+      projectOutline: module.projectOutline,
+      outlineAncestorIds: module.outlineAncestorIds,
+      outlineLoadIsAvailable: module.outlineLoadIsAvailable,
+      outlineRouteAllowsExpansion: module.outlineRouteAllowsExpansion,
+      projectBreadcrumbs: module.projectBreadcrumbs,
     });
     byTarget.set(targetKind, [...(byTarget.get(targetKind) ?? []), validated]);
-  }
-  for (const targetKind of MANAGED_FORMAT_TARGET_KINDS.filter((kind) => (
-    isBuiltInspectionFormat(formatIdForTargetKind(kind))
-  ))) {
-    if (!byTarget.has(targetKind)) {
-      throw new FormatFrontendError(
-        "incompleteModuleOwnership",
-        `No frontend module presents ${targetKind}`,
-      );
-    }
   }
   return byTarget;
 }
 
 /**
+ * The plugins directory admission compares Worker entries with: every
+ * selected manifest, plus any compiled module without one (test fixtures).
+ */
+export function directoryAdmissionPlugins(
+  modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap,
+): readonly DirectoryAdmissionPlugin[] {
+  if (modules === undefined) return SELECTED_ADMISSION_PLUGINS;
+  const list = isModuleMap(modules) ? [...modules.values()].flat() : modules;
+  const known = new Set(SELECTED_ADMISSION_PLUGINS.map((plugin) => plugin.pluginId));
+  return Object.freeze([
+    ...SELECTED_ADMISSION_PLUGINS,
+    ...list.filter((module) => !known.has(module.descriptor.pluginId)).map(({ descriptor }) => Object.freeze({
+      pluginId: descriptor.pluginId,
+      providerId: descriptor.providerId,
+      formatId: descriptor.formatId,
+      functionIds: descriptor.functionIds,
+    })),
+  ]);
+}
+
+interface ModuleSelection {
+  readonly module: FormatFrontendModule | undefined;
+  /** Why no module was selected, for the presentation of an unselected default. */
+  readonly unselected: "pluginDefaultsUnresolved" | "pluginDefaultNotSelected" | null;
+}
+
+/**
+ * The presentation owner of one target, with no runtime discovery. A producer
+ * selects exactly its own compiled module. Without one, a single compiled
+ * module presents the target; several defer to the format's settings default.
+ */
+function selectFrontendModule(
+  modules: FormatFrontendModuleMap,
+  targetKind: TargetKind,
+  provider: FormatProviderSelection | null,
+  defaults: PluginDefaults | undefined,
+): ModuleSelection {
+  const candidates = modules.get(targetKind) ?? [];
+  if (provider !== null) {
+    const matched = candidates.filter((module) => module.descriptor.providerId === provider.workerGroupId);
+    return matched.length === 1
+      ? { module: matched[0], unselected: null }
+      : { module: undefined, unselected: "pluginDefaultNotSelected" };
+  }
+  if (candidates.length === 1) return { module: candidates[0], unselected: null };
+  const formatId = candidates[0]?.descriptor.formatId ?? formatIdOfTargetKind(targetKind);
+  const preferred = formatId === undefined ? undefined : defaults?.[formatId];
+  if (preferred === null) return { module: undefined, unselected: "pluginDefaultsUnresolved" };
+  const module = preferred === undefined
+    ? undefined : candidates.find((candidate) => candidate.descriptor.pluginId === preferred);
+  return module === undefined
+    ? { module: undefined, unselected: "pluginDefaultNotSelected" }
+    : { module, unselected: null };
+}
+
+/**
  * The selected presentation owner for one target; no runtime discovery occurs.
  * Pass the Session's producer whenever one exists: with several compiled
- * Parquet plugins only the producer may read its own Open evidence and routes.
- * `modules` replaces the bundled registry in tests.
+ * plugins for one target only the producer may read its own Open evidence and
+ * routes, and no plugin is chosen on its behalf. `modules` replaces the
+ * bundled registry in tests.
  */
 export function bundledFormatFrontendModule(
-  targetKind: ManagedFormatTargetKind,
+  targetKind: TargetKind,
   provider?: FormatProviderSelection,
   modules?: readonly FormatFrontendModule[],
 ): FormatFrontendModule {
-  const module = selectFrontendModule(moduleMap(modules), targetKind, provider);
+  const { module } = selectFrontendModule(moduleMap(modules), targetKind, provider ?? null, undefined);
   if (!module) {
     throw new FormatFrontendError(
       "incompleteModuleOwnership",
@@ -386,38 +422,30 @@ export function bundledFormatFrontendModule(
   return module;
 }
 
-function selectFrontendModule(
-  modules: FormatFrontendModuleMap,
-  targetKind: ManagedFormatTargetKind,
-  provider?: FormatProviderSelection | null,
-): FormatFrontendModule | undefined {
-  const candidates = modules.get(targetKind) ?? [];
-  const matched = provider
-    ? candidates.filter(module => !module.descriptor.providerId || module.descriptor.providerId === provider.workerGroupId)
-    : candidates.length === 1 ? candidates : candidates.filter(module => module.descriptor.legacyDefault);
-  return matched.length === 1 ? matched[0] : undefined;
-}
-
 let bundledModuleMap: FormatFrontendModuleMap | null = null;
 
+function isModuleMap(
+  modules: readonly FormatFrontendModule[] | FormatFrontendModuleMap,
+): modules is FormatFrontendModuleMap {
+  return modules instanceof Map;
+}
+
 function moduleMap(modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap): FormatFrontendModuleMap {
-  if (modules instanceof Map) return modules;
   if (modules === undefined) {
     bundledModuleMap ??= validateFormatFrontendRegistry();
     return bundledModuleMap;
   }
-  return validateFormatFrontendRegistry(modules as readonly FormatFrontendModule[]);
+  return isModuleMap(modules) ? modules : validateFormatFrontendRegistry(modules);
 }
 
 export interface FormatCapabilityInputs {
-  readonly defaultPlugins?: { readonly parquet: string | null };
+  readonly defaultPlugins?: PluginDefaults;
   readonly phase: FormatCapabilityPhase;
   readonly admitted: AdmittedCapabilityDirectory | null;
   readonly fault: { readonly code: string } | null;
 }
 
 const REQUESTABLE_STATUSES = new Set<WorkerAvailabilityStatus>([
-  "checking",
   "notStarted",
   "starting",
   "ready",
@@ -447,12 +475,6 @@ function deriveCallability(
   if (inputs.phase === "syncing" || admitted === null) {
     return { callability: Object.freeze({ state: "syncing" }), worker: null };
   }
-  if (admitted.rootRejection !== null) {
-    return {
-      callability: unavailable("rootRejected", null, admitted.rootRejection.code),
-      worker: null,
-    };
-  }
   const root = admitted.directory.root;
   if (root.status === "failed") {
     return {
@@ -467,7 +489,7 @@ function deriveCallability(
     (candidate.entry.expectedFunctionIds.includes(functionId)
       || candidate.entry.verifiedFunctionIds.includes(functionId))
     && (provider === null || (
-      candidate.entry.verifiedWorkerGroupId === provider.workerGroupId
+      candidate.providerId === provider.workerGroupId
       && (provider.entryReference === undefined || candidate.entry.entryReference === provider.entryReference)
     ))
   ));
@@ -525,8 +547,7 @@ function canonicalProjectedFunction(
   // A complete plugin may omit an optional capability while its shared File
   // renderer still asks whether that route is available. Keep the route as a
   // non-requestable address; it must never become a native Function call.
-  const optionalMissing = module.descriptor.pluginId !== undefined
-    && FORMAT_FUNCTION_CATALOG.get(projected.functionId)?.owner === module.descriptor.targetKind
+  const optionalMissing = formatIdOfFunction(projected.functionId) === module.descriptor.formatId
     && live.state === "unavailable"
     && live.reason === "notDeclared"
     && live.code === "pluginCapabilityNotProvided";
@@ -573,46 +594,51 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return facade;
   }
 
-  private selectedModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule | undefined {
-    if (this.#provider === null && targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined) {
-      return this.#modules.get(targetKind)?.find(module => module.descriptor.pluginId === this.#inputs.defaultPlugins?.parquet);
-    }
-    return selectFrontendModule(this.#modules, targetKind, this.#provider);
+  private selection(targetKind: TargetKind): ModuleSelection {
+    return selectFrontendModule(this.#modules, targetKind, this.#provider, this.#inputs.defaultPlugins);
   }
 
-  private selectedProvider(targetKind: ManagedFormatTargetKind, module: FormatFrontendModule | undefined): FormatProviderSelection | null {
+  /** New requests go to the selected module's own provider; a Session keeps its producer. */
+  private selectedProvider(module: FormatFrontendModule | undefined): FormatProviderSelection | null {
     if (this.#provider !== null) return this.#provider;
-    if (targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined && module?.descriptor.providerId) {
-      return { workerGroupId: module.descriptor.providerId };
-    }
-    return null;
+    return module ? { workerGroupId: module.descriptor.providerId } : null;
   }
 
-  frontendModule(targetKind: ManagedFormatTargetKind): FormatFrontendModule {
-    const module = this.selectedModule(targetKind);
+  frontendModule(targetKind: TargetKind): FormatFrontendModule {
+    const { module } = this.selection(targetKind);
     if (!module) throw new FormatFrontendError("incompleteModuleOwnership", `No compiled plugin presents ${targetKind} for this provider`);
     return module;
+  }
+
+  providerModule(workerGroupId: string): FormatFrontendModule | null {
+    for (const modules of this.#modules.values()) {
+      const module = modules.find((candidate) => candidate.descriptor.providerId === workerGroupId);
+      if (module) return module;
+    }
+    return null;
   }
 
   capability(functionId: FormatFunctionId): FormatCapabilityProjection {
     const cached = this.#cache.get(functionId);
     if (cached !== undefined) return cached;
-    const entry = FORMAT_FUNCTION_CATALOG.get(functionId);
-    if (entry === undefined) {
+    const owner = isKnownFormatFunctionId(functionId) ? ownerTargetKindOfFunction(functionId) : undefined;
+    if (owner === undefined) {
       throw new FormatFrontendError(
         "unknownFunction",
         `Unknown format function ${String(functionId)}`,
       );
     }
-    const module = this.selectedModule(entry.owner);
+    const { module, unselected } = this.selection(owner);
     const declared = module?.descriptor.functionIds.includes(functionId);
     const { callability, worker } = declared
-      ? deriveCallability(this.#inputs, functionId, this.selectedProvider(entry.owner, module))
-      : { callability: unavailable("notDeclared", null, module ? "pluginCapabilityNotProvided"
-          : this.#inputs.defaultPlugins?.parquet === null ? "pluginDefaultsUnresolved" : "pluginDefaultNotSelected"), worker: null };
+      ? deriveCallability(this.#inputs, functionId, this.selectedProvider(module))
+      : {
+          callability: unavailable("notDeclared", null, module ? "pluginCapabilityNotProvided" : unselected),
+          worker: null,
+        };
     const projection: FormatCapabilityProjection = Object.freeze({
       functionId,
-      owner: entry.owner,
+      owner,
       callability,
       implementation: worker?.implementations.get(functionId)?.[0] ?? null,
     });
@@ -631,20 +657,19 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return projection;
   }
 
+  /** A target kind some compiled module presents; routes are validated before use. */
+  private presentedTargetKind(value: unknown): TargetKind | undefined {
+    return [...this.#modules.keys()].find((targetKind) => targetKind === value);
+  }
+
   projectRoute(route: FileRoute): FormatFrontendRouteProjection {
-    const routeValue = objectRecord(route);
-    const targetKind = routeValue?.kind;
-    if (!isManagedFormatTargetKind(targetKind)) {
+    const requested = objectRecord(route)?.kind;
+    const targetKind = this.presentedTargetKind(requested);
+    const module = targetKind === undefined ? undefined : this.selection(targetKind).module;
+    if (module === undefined || targetKind === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
-        `No frontend module for ${String(targetKind)}`,
-      );
-    }
-    const module = this.selectedModule(targetKind);
-    if (module === undefined) {
-      throw new FormatFrontendError(
-        "unsupportedTargetKind",
-        `No frontend module for ${targetKind}`,
+        `No frontend module for ${String(requested)}`,
       );
     }
     const projection: unknown = module.projectRoute(route, this);
@@ -667,8 +692,8 @@ class LiveFormatCapabilities implements FormatCapabilities {
     );
   }
 
-  projectQuery(targetKind: ManagedFormatTargetKind) {
-    const module = this.selectedModule(targetKind);
+  projectQuery(targetKind: TargetKind) {
+    const { module } = this.selection(targetKind);
     if (module === undefined) {
       throw new FormatFrontendError(
         "unsupportedTargetKind",
@@ -678,17 +703,19 @@ class LiveFormatCapabilities implements FormatCapabilities {
     return projectFormatNativeAction(this, targetKind, "query", module.descriptor.queryFunctionId ?? null);
   }
 
-  projectGeneration(targetKind: ManagedFormatTargetKind) {
-    const module = this.selectedModule(targetKind);
+  projectGeneration(targetKind: TargetKind) {
+    const { module } = this.selection(targetKind);
     if (!module) {
-      if (targetKind === "parquetFile" && this.#inputs.defaultPlugins !== undefined) {
-        const candidate = [...FORMAT_FUNCTION_CATALOG.values()].find(entry =>
-          entry.owner === targetKind && entry.buildGroup === "generate");
-        return projectFormatNativeAction(this, targetKind, "generate", candidate?.functionId ?? null);
+      // An unresolved or unselected default still names the format's writer,
+      // so the Generator can explain why it is unavailable.
+      const formatId = formatIdOfTargetKind(targetKind);
+      const writer = formatId === undefined ? null : formatFunctionId(formatId, "generate");
+      if (writer === null) {
+        throw new FormatFrontendError("unsupportedTargetKind", `No frontend module for ${targetKind}`);
       }
-      throw new FormatFrontendError("unsupportedTargetKind", `No frontend module for ${targetKind}`);
+      return projectFormatNativeAction(this, targetKind, "generate", writer);
     }
-    const writers = module.descriptor.functionIds.filter(id => FORMAT_FUNCTION_CATALOG.get(id)?.buildGroup === "generate");
+    const writers = module.descriptor.functionIds.filter(id => formatFunctionBuildGroup(id) === "generate");
     if (writers.length > 1) throw new FormatFrontendError("invalidModule", `Multiple Generate Functions for ${targetKind}`);
     return projectFormatNativeAction(this, targetKind, "generate", writers[0] ?? null);
   }
@@ -706,16 +733,19 @@ export function createFormatCapabilities(
 export function createFormatCapabilitiesFromDirectory(
   wire: unknown,
   modules?: readonly FormatFrontendModule[] | FormatFrontendModuleMap,
-  expected = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES,
 ): FormatCapabilities {
-  const admitted = admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(wire), expected);
-  return createFormatCapabilities({ phase: "synced", admitted, fault: null }, modules);
+  const map = moduleMap(modules);
+  const admitted = admitFormatCapabilityDirectory(
+    decodeFormatCapabilityDirectory(wire),
+    directoryAdmissionPlugins(modules === undefined ? undefined : map),
+  );
+  return createFormatCapabilities({ phase: "synced", admitted, fault: null }, map);
 }
 
 export interface ReducedFormatFrontendSelection {
-  /** Functions one ready test Worker declares; omitted known IDs are undeclared. */
+  /** Functions the ready test Workers declare; omitted known IDs are undeclared. */
   readonly declared?: readonly string[];
-  /** Replacement modules by target kind; the bundled module fills every other format. */
+  /** Replacement modules by target kind; the bundled module fills every other target. */
   readonly modules?: readonly FormatFrontendModule[];
   readonly workerStatus?: WorkerAvailabilityStatus;
 }
@@ -723,7 +753,11 @@ export interface ReducedFormatFrontendSelection {
 export const TEST_WORKER_ENTRY_REFERENCE = "worker-entry-test";
 export const TEST_WORKER_EPOCH_REFERENCE = "worker-entry-test:1";
 
-/** One ready test Worker declaring exactly `declared`; intended for focused matrices. */
+/**
+ * One test Worker per compiled plugin, each declaring the part of `declared`
+ * its plugin owns; intended for focused matrices. The first plugin's Worker
+ * carries the fixed test references.
+ */
 export function createReducedFormatFrontendsForTest({
   declared = [],
   modules,
@@ -739,70 +773,60 @@ export function createReducedFormatFrontendsForTest({
     }
     ids.push(id);
   }
-  for (const id of ids) {
-    for (const required of FORMAT_FUNCTION_REQUIRES[id]) {
-      if (!ids.includes(required)) {
-        throw new FormatFrontendError(
-          "unknownFunctionDependency",
-          `Declared function ${id} requires undeclared ${required}`,
-        );
-      }
-    }
+  const missing = missingFunctionPrerequisite(ids);
+  if (missing !== null) {
+    throw new FormatFrontendError(
+      "unknownFunctionDependency",
+      `Declared functions require undeclared ${missing}`,
+    );
   }
-  const formatIds = [...new Set(ids.map((id) => FORMAT_FUNCTION_CATALOG.get(id)!.ownerFormatId))];
-  const identity = FORMAT_PLUGIN_EXPECTED_STARTUP_IDENTITIES[0];
-  if (identity === undefined) throw new FormatFrontendError("invalidCatalog", "No generated identity");
-  const verified = workerStatus === "ready" || workerStatus === "starting" || workerStatus === "stopping";
-  const wire = {
-    schemaVersion: "prisena-format-capability-directory-v1",
-    streamId: "availability-test",
-    revision: "1",
-    root: {
-      status: "ready",
-      startupContract: {
-        startupContractVersion: identity.startupContractVersion,
-        startupContractDigestSha256: identity.startupContractDigestSha256,
-      },
-      functionCatalogSha256: identity.functionCatalogSha256,
-      diagnostics: [],
-    },
-    workers: [{
-      entryReference: TEST_WORKER_ENTRY_REFERENCE,
-      entryId: "test-worker",
-      displayName: "Test Worker",
-      stateRevision: "1",
-      launchPolicy: "eager",
-      status: workerStatus,
-      recovery: workerStatus === "failed" ? "retryable" : "none",
-      ...(workerStatus === "ready" ? { epochReference: TEST_WORKER_EPOCH_REFERENCE } : {}),
-      expectedFunctionIds: ids,
-      ...(verified ? { verifiedPackageId: "test-package", verifiedWorkerGroupId: "test-group" } : {}),
-      verifiedFormatIds: verified ? formatIds : [],
-      verifiedFunctionIds: verified ? ids : [],
-      diagnostics: workerStatus === "failed"
-        ? [{ code: "workerLaunchFailed", subject: "test-worker" }]
-        : [],
-    }],
-    implementations: [],
-  };
   const merged = modules === undefined
-    ? undefined
+    ? BUNDLED_FORMAT_FRONTEND_MODULES
     : [
         ...modules,
         ...BUNDLED_FORMAT_FRONTEND_MODULES.filter((bundled) => (
           !modules.some((module) => module.descriptor.targetKind === bundled.descriptor.targetKind)
         )),
       ];
-  return createFormatCapabilitiesFromDirectory(wire, merged);
+  const map = moduleMap(modules === undefined ? undefined : merged);
+  const verified = workerStatus === "ready" || workerStatus === "starting" || workerStatus === "stopping";
+  const workers = [...map.values()].flat().map((module, index) => {
+    const own = ids.filter((id) => module.descriptor.functionIds.includes(id));
+    const entryReference = index === 0 ? TEST_WORKER_ENTRY_REFERENCE : `${TEST_WORKER_ENTRY_REFERENCE}-${index}`;
+    return {
+      entryReference,
+      entryId: `plugin-${module.descriptor.pluginId}`,
+      pluginId: module.descriptor.pluginId,
+      displayName: module.descriptor.pluginId,
+      stateRevision: "1",
+      status: workerStatus,
+      recovery: workerStatus === "failed" ? "retryable" : "none",
+      ...(workerStatus === "ready"
+        ? { epochReference: index === 0 ? TEST_WORKER_EPOCH_REFERENCE : `${entryReference}:1` }
+        : {}),
+      expectedFunctionIds: own,
+      ...(verified ? { verifiedWorkerGroupId: module.descriptor.providerId } : {}),
+      verifiedFormatIds: verified ? [module.descriptor.formatId] : [],
+      verifiedFunctionIds: verified ? own : [],
+      diagnostics: workerStatus === "failed"
+        ? [{ code: "workerLaunchFailed", subject: module.descriptor.pluginId }]
+        : [],
+    };
+  });
+  const wire = {
+    schemaVersion: FORMAT_CAPABILITY_DIRECTORY_SCHEMA_VERSION,
+    streamId: "availability-test",
+    revision: "1",
+    root: { status: "ready", diagnostics: [] },
+    workers,
+    implementations: [],
+  };
+  return createFormatCapabilitiesFromDirectory(wire, map);
 }
 
-/** Every catalog Function declared by one ready test Worker. */
+/** Every selected Function declared by ready test Workers. */
 export function createCompleteFormatFrontendsForTest(
   modules?: readonly FormatFrontendModule[],
 ): FormatCapabilities {
-  return createReducedFormatFrontendsForTest({ declared: ALL_FORMAT_FUNCTION_IDS, modules });
-}
-
-export function formatIdOf(functionId: FormatFunctionId): ManagedFormatId {
-  return FORMAT_FUNCTION_CATALOG.get(functionId)!.ownerFormatId;
+  return createReducedFormatFrontendsForTest({ declared: SELECTED_FORMAT_FUNCTION_IDS, modules });
 }

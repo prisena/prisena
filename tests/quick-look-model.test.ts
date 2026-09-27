@@ -14,7 +14,6 @@ import {
   columnNodeKey,
   declaredValue,
   declaresMetric,
-  drawnQuickLookSubject,
   expectedLoad,
   fillAt,
   headCrossings,
@@ -128,10 +127,10 @@ function account(overrides: Partial<QuickLookAccount> = {}): QuickLookAccount {
 
 describe("Quick Look totals", () => {
   test("keeps a reading null only when nothing declared one", () => {
-    // An ORC Stream states bytes and never a record count, so a Column of
-    // Streams has none either — but a bucket where one file declares deletions
-    // and three declare none has exactly those deletions, and folding that to
-    // null would hide the only reading in the row that mattered.
+    // A member that states bytes and never a record count leaves its group
+    // with none either — but a group where one member declares deletions and
+    // three declare none has exactly those deletions, and folding that to null
+    // would hide the only reading in the row that mattered.
     expect(sumLoads([load(10, null, 1), load(20, null, 2)]))
       .toEqual({ bytes: 30, records: null, deleteRecords: null, leaves: 3 });
     // One member that declared no count makes the total unknown, not seven.
@@ -832,68 +831,7 @@ describe("a narrowed Quick Look subject", () => {
     expect(quickLookFilteredSubject(target, "   ")).toEqual({ kind: "target" });
     expect(quickLookFilteredSubject(target, undefined)).toEqual({ kind: "target" });
     // Nothing beneath the target has rows of its own to narrow.
-    const partition: QuickLookAccount["subject"] = {
-      kind: "paimonPartition",
-      partitionReference: "p-0" as never,
-    };
-    expect(quickLookFilteredSubject(partition, "east")).toBe(partition);
-  });
-
-  test("keeps the last drawn picture while the next one is in flight", () => {
-    const state = (subject: QuickLookAccount["subject"], data: QuickLookAccount | null) => ({
-      requestId: "r",
-      request: { subject, detail: "folded" as const },
-      data,
-      loading: data === null,
-      error: null,
-    });
-    const route: QuickLookAccount["subject"] = { kind: "target" };
-    const east: QuickLookAccount["subject"] = { kind: "target", rowFilter: "east" };
-    const eastern: QuickLookAccount["subject"] = { kind: "target", rowFilter: "eastern" };
-    const held = {
-      [quickLookKey({ subject: route, detail: "folded" })]: state(route, account()),
-      [quickLookKey({ subject: east, detail: "folded" })]: state(east, narrowed()),
-      [quickLookKey({ subject: eastern, detail: "folded" })]: state(eastern, null),
-    };
-
-    // The subject the reader is looking for, once it has landed.
-    const landed = drawnQuickLookSubject({ route, filter: "east", accounts: held });
-    expect(landed.subject).toEqual(east);
-    expect(landed.foldedKey).toBe(quickLookKey({ subject: east, detail: "folded" }));
-    expect(landed.allKey).toBe(quickLookKey({ subject: east, detail: "all" }));
-    expect(landed.stale).toBe(false);
-
-    // While the next keystroke's projection is in flight, the last drawn
-    // picture stands: a reader cannot aim at a picture that blanks as they type.
-    const typing = drawnQuickLookSubject({
-      route,
-      filter: "eastern",
-      accounts: held,
-      previous: east,
-    });
-    expect(typing.subject).toEqual(east);
-    expect(typing.stale).toBe(true);
-
-    // With nothing drawn before, the Route's own account stands in — it is the
-    // one account a page is never without.
-    expect(drawnQuickLookSubject({ route, filter: "eastern", accounts: held }).subject)
-      .toEqual(route);
-
-    // A cleared filter is the Route's subject at once, however it landed: the
-    // whole target is what the Route asked for and what every page draws.
-    expect(drawnQuickLookSubject({ route, filter: "", accounts: {} }).subject).toEqual(route);
-    expect(drawnQuickLookSubject({ route, filter: "", accounts: {} }).stale).toBe(false);
-
-    // A narrowed subject whose projection FAILED is drawn, not skipped: the
-    // error is the reading, and the card states it.
-    const failed = {
-      [quickLookKey({ subject: eastern, detail: "folded" })]: {
-        ...state(eastern, null),
-        loading: false,
-        error: "the projection refused it",
-      },
-    };
-    expect(drawnQuickLookSubject({ route, filter: "eastern", accounts: failed }).subject)
-      .toEqual(eastern);
+    const rowGroup: QuickLookAccount["subject"] = { kind: "parquetRowGroup", rowGroup: 0 };
+    expect(quickLookFilteredSubject(rowGroup, "east")).toBe(rowGroup);
   });
 });

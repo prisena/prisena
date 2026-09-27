@@ -9,7 +9,7 @@ use std::{
 
 use futures_util::{Stream, StreamExt, stream};
 use prisena_format_plugin_contract::{
-    ArtifactIdentity, OperationCatalogV1, OperationContractIdentity, Sha256Digest,
+    OperationCatalogV1, OperationContractIdentity, Sha256Digest,
     grpc::{
         AGGREGATE_BULK_BUFFER_BYTES, BULK_CHUNK_PAYLOAD_BYTES, BULK_CONCURRENT_STREAMS,
         BULK_ENCODED_MESSAGE_BYTES, CONTROL_CONCURRENT_STREAMS, CONTROL_ENCODED_MESSAGE_BYTES,
@@ -53,7 +53,6 @@ const _: () = assert!(
 pub struct GrpcWorkerRuntimeConfig {
     pub operation_contract: OperationContractIdentity,
     pub operation_catalog: OperationCatalogV1,
-    pub artifact: ArtifactIdentity,
     pub worker_group_id: String,
     pub launch_nonce: String,
     pub process_epoch: String,
@@ -204,8 +203,6 @@ impl GrpcWorkerRuntime {
                 &managed_operation_protocol_policy_v1(),
             )
             .is_err()
-            || !valid_digest(&config.artifact.manifest_sha256)
-            || !valid_digest(&config.artifact.content_sha256)
             || !valid_sha256_hex(&config.launch_nonce)
             || !valid_wire_id(&config.process_epoch, 96)
             || config.connection_epoch == 0
@@ -392,10 +389,6 @@ impl SharedState {
             .contract
             .as_ref()
             .ok_or_else(|| Status::invalid_argument("contract identity is required"))?;
-        let artifact = binding
-            .artifact
-            .as_ref()
-            .ok_or_else(|| Status::invalid_argument("artifact identity is required"))?;
         let expected = &self.expected;
         if binding.lane != expected_lane as i32
             || !valid_wire_id(required(&contract.version, "contract version")?, 96)
@@ -416,12 +409,6 @@ impl SharedState {
             || !valid_sha256_hex(required(&binding.catalog_sha256, "catalog digest")?)
             || required(&binding.catalog_sha256, "catalog digest")?
                 != operation_catalog_sha256(&expected.operation_catalog).0
-            || !valid_sha256_hex(required(&artifact.manifest_sha256, "manifest digest")?)
-            || required(&artifact.manifest_sha256, "manifest digest")?
-                != expected.artifact.manifest_sha256.0
-            || !valid_sha256_hex(required(&artifact.content_sha256, "content digest")?)
-            || required(&artifact.content_sha256, "content digest")?
-                != expected.artifact.content_sha256.0
             || !valid_sha256_hex(required(&binding.launch_nonce, "launch nonce")?)
             || required(&binding.launch_nonce, "launch nonce")? != expected.launch_nonce
             || !valid_wire_id(required(&binding.worker_epoch, "worker epoch")?, 96)
@@ -918,13 +905,12 @@ impl BulkLane for BulkService {
         self.0.require_call(request.context.as_ref()).await?;
         let transfer_id = required(&request.transfer_id, "transfer id")?.to_owned();
         let jobs = Arc::clone(&self.0.jobs);
-        let (schema, bytes) = tokio::task::spawn_blocking(move || jobs.project_retained(request))
+        let bytes = tokio::task::spawn_blocking(move || jobs.project_retained(request))
             .await
             .map_err(|_| Status::internal("projection task failed"))??;
         let receiver = projection_stream(
             bytes,
             transfer_id,
-            schema,
             self.0.call_context(),
             self.0.shutdown.clone(),
         );
@@ -990,7 +976,6 @@ fn transfer_stream(
 fn projection_stream(
     bytes: Vec<u8>,
     transfer_id: String,
-    schema: String,
     context: CallContext,
     shutdown: CancellationToken,
 ) -> ReceiverStream<Result<ProjectionChunk, Status>> {
@@ -1010,7 +995,6 @@ fn projection_stream(
                 .saturating_add(BULK_CHUNK_PAYLOAD_BYTES)
                 .min(bytes.len());
             let chunk = ProjectionChunk {
-                private_result_schema_sha256: Some(schema.clone()),
                 transfer: Some(TransferChunk {
                     context: Some(context.clone()),
                     transfer_id: Some(transfer_id.clone()),
@@ -1038,16 +1022,8 @@ fn projection_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prisena_format_plugin_contract::grpc_wire::{
-        ArtifactIdentity as WireArtifactIdentity, ContractIdentity,
-    };
-    use prisena_format_plugin_contract::{
-        PlatformIdentity, Sha256Digest, lifecycle_test_operation_catalog_v1,
-    };
-
-    fn digest(byte: char) -> Sha256Digest {
-        Sha256Digest(byte.to_string().repeat(64))
-    }
+    use prisena_format_plugin_contract::grpc_wire::ContractIdentity;
+    use prisena_format_plugin_contract::{PlatformIdentity, lifecycle_test_operation_catalog_v1};
 
     fn config() -> GrpcWorkerRuntimeConfig {
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
@@ -1057,10 +1033,6 @@ mod tests {
         GrpcWorkerRuntimeConfig {
             operation_contract: catalog.operation_contract.clone(),
             operation_catalog: catalog,
-            artifact: ArtifactIdentity {
-                manifest_sha256: digest('e'),
-                content_sha256: digest('f'),
-            },
             worker_group_id: "test.worker".into(),
             launch_nonce: "1".repeat(64),
             process_epoch: "epoch".into(),
@@ -1096,10 +1068,6 @@ mod tests {
                 ),
             }),
             catalog_sha256: Some(operation_catalog_sha256(&config.operation_catalog).0),
-            artifact: Some(WireArtifactIdentity {
-                manifest_sha256: Some("e".repeat(64)),
-                content_sha256: Some("f".repeat(64)),
-            }),
             launch_nonce: Some("1".repeat(64)),
             worker_epoch: Some("epoch".into()),
             bootstrap_nonce: Some(bootstrap.into()),

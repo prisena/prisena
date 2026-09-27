@@ -1,10 +1,11 @@
-import type { GenerationFormat, GenerationFormatOptions } from "../types";
-import { createDefaultGenerationFormatOptions, GENERATION_OPTION_FIELDS, generationOptionProblems } from "../generator/formatOptions";
+import type { GenerationFormatOptions } from "../types";
+import { createDefaultGenerationFormatOptions, generationOptionProblems } from "../generator/formatOptions";
+import { BUNDLED_GENERATION_FORMATS } from "../formats/generator/registry";
 
 /** Prove the complete fixed shape before checking field and cross-field constraints. */
 export function decodeGenerationFormatOptions(value: unknown): GenerationFormatOptions {
   const decoded = decodeShape(value, createDefaultGenerationFormatOptions(), "formatOptions") as GenerationFormatOptions;
-  const invalid = generationOptionProblems(decoded, Object.keys(GENERATION_OPTION_FIELDS) as GenerationFormat[])[0];
+  const invalid = generationOptionProblems(decoded, BUNDLED_GENERATION_FORMATS)[0];
   if (invalid) throw new Error(`Invalid generator option: ${invalid.format}.${invalid.key}`);
   return decoded;
 }

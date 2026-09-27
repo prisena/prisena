@@ -1,13 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { isTauri, nativeWindowLabel } from "./api";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { browserMockSeededOverview, isTauri, nativeWindowLabel } from "./api";
 import { createNativeWorkspaceWindowPlatform } from "./api/workspaceWindowPlatform";
-import {
-  BUILD_FORMAT_PAIMON,
-  BUILD_FORMAT_PARQUET,
-  BUILD_QUERY,
-  type ManagedBuildFormatId,
-} from "./buildSelection";
-import { paimonDataFileRevealPathForRoute } from "./components/paimon/paimonInformationArchitecture";
+import { BUILD_QUERY } from "./buildSelection";
 import {
   preloadSqlEditor,
   releaseSqlEditorDocument,
@@ -16,39 +10,25 @@ import { InspectorWorkbench } from "./components/workbench/InspectorWorkbench";
 import { preloadDeferredPresentations } from "./components/workbench/deferredPresentations";
 import { createEditorWindowHost } from "./editorWindows";
 import {
-  browserMockRun,
-  browserMockWorkerPresentationBinding,
   useFormatCapabilities,
   useFormatCapabilityStore,
   type AdmittedCapabilityDirectory,
   type FormatCapabilities,
+  type FormatId,
 } from "./formats/frontend";
-import type { LegacyFormatFrontendModule } from "./formats/frontend/legacySessionIO";
 import { useGenerator } from "./generator/useGenerator";
 import { useI18n } from "./i18n";
-import { mockOverview, mockQueryResult } from "./mockData";
+import { browserMockQueryRun, loadedBrowserMockPayloads } from "./api/browserMockPayloads";
+import { mockOverview } from "./mockData";
 import { connectNativeFileMenu } from "./nativeFileMenu";
 import { errorMessage } from "./shared/errors";
 import type {
-  AvroBlock,
-  AvroFileRoute,
-  AvroLevelActions,
   ColumnChunk,
-  DeltaLevelActions,
   GenerationSnapshot,
-  HudiLevelActions,
-  IcebergLevelActions,
   InspectionRoute,
   InspectorActions,
   InspectorData,
   InspectorWorkspaceActions,
-  OrcColumn,
-  OrcFileRoute,
-  OrcLevelActions,
-  OrcStream,
-  OrcStripe,
-  PaimonLevelActions,
-  PaimonManifestEntry,
   ParquetFileRoute,
   ParquetPage,
   ParquetPreviewScope,
@@ -61,18 +41,7 @@ import { editorTabPlacement, projectEditorWindowState } from "./workbench/editor
 import {
   structureWindowRows
 } from "./workbench/inspectionPaging";
-import {
-  addressedFileReference,
-  addressedOrcStream,
-  addressedOrcSubjectKey,
-  avroRoute,
-  icebergRoute,
-  inspectionRouteKey,
-  orcRoute,
-  paimonRoute,
-  routeForPaimonDataFileIdentity,
-  routeToParquetLevel
-} from "./workbench/inspectionRoute";
+import { routeToParquetLevel } from "./workbench/inspectionRoute";
 import { createNativeWorkspaceTabDrag } from "./workbench/nativeWorkspaceTabDrag";
 import { cancelSessionQuery, executeSessionQuery } from "./workbench/queryExecution";
 import { useInspectionSessionIO } from "./workbench/useInspectionSessionIO";
@@ -92,13 +61,15 @@ import type {
 } from "./workbench/workspaceState";
 
 const browser = !isTauri();
-const browserParquet = browser && BUILD_FORMAT_PARQUET;
+const browserMockSeed = browser ? browserMockSeededOverview : null;
 
-// Browser Mock seeds one published Parquet Session. Its producing plugin owns
-// every structural window and loads it through its own scoped I/O.
+// Browser Mock seeds its one published Session (a Parquet file fixture) when a
+// selected plugin publishes that target with structural Open evidence. Its
+// producing plugin owns every structural window and loads it through its own
+// scoped I/O.
 const initialData: InspectorData = {
-  targetKind: "parquetFile",
-  overview: browserParquet ? { ...mockOverview, worker: browserMockWorkerPresentationBinding() ?? undefined } : null,
+  targetKind: mockOverview.targetKind,
+  overview: browserMockSeed,
   quickLook: {},
   rowGroups: [],
   rowGroupOffset: 0,
@@ -109,16 +80,27 @@ const initialData: InspectorData = {
   pages: {},
   preview: null,
   pageDetail: null,
-  query: browserParquet && BUILD_QUERY ? mockQueryResult : null,
+  query: null,
 };
-// Browser Mock seeds its illustrative Run as the Session's producer publishes it.
-const initialRun = initialData.overview && initialData.query
-  ? browserMockRun(initialData.overview, initialData.query)
-  : undefined;
+
+/**
+ * Browser Mock seeds its recorded Run as the Session's producer publishes it,
+ * when bootstrap has already loaded the recorded Worker payloads.
+ */
+function browserMockInitialRun() {
+  const payloads = loadedBrowserMockPayloads();
+  if (!BUILD_QUERY || !initialData.overview || !payloads) return undefined;
+  return browserMockQueryRun(payloads, initialData.overview, {
+    runId: "mock-run-seeded",
+    sql: payloads.query.header.sql,
+    durationMs: 1_842,
+  });
+}
 
 export function App() {
   const { t } = useI18n();
   const formatCapabilities = useFormatCapabilities();
+  const [initialRun] = useState(browserMockInitialRun);
   const { workspace, workspaceRef, dispatch, lifetimes } = useWorkspaceReducer(initialData, initialRun);
   // The Workspace owner alone applies epoch loss (ADR-0145): each valid
   // directory snapshot marks every Session whose exact Worker epoch ended.
@@ -166,8 +148,6 @@ export function App() {
     return () => { const drag = nativeTabDrag.current(); if (drag) nativeTabDrag.cancel(drag.token); stop(); };
   }, [editorWindows, nativeTabDrag]);
   const retainedSqlSessionIdsRef = useRef(new Set(Object.keys(workspace.sessions)));
-  const paimonRevealSequenceRef = useRef(0);
-  const paimonRevealByTabRef = useRef(new Map<string, string>());
   useEffect(() => {
     preloadSqlEditor();
     void preloadDeferredPresentations();
@@ -184,35 +164,12 @@ export function App() {
     loadColumnChunkPage,
     loadParquetPagePage,
     loadParquetPageDetail,
-    loadManifestPage,
-    loadManifestEntryPage,
-    loadPaimonCurrentRevisionRoot,
-    loadPaimonAccountPage,
-    findPaimonMetadataDestination,
-    findPaimonDataFileIdentityPage,
-    findPaimonDataFileIdentityByFileReference,
-    loadPaimonCurrentRevisionRawValue,
-    loadPaimonCurrentRevisionText,
-    loadPaimonOutlineStructure,
-    loadIcebergRevisionRoot,
-    loadIcebergPage,
-    loadIcebergRetainedValue,
-    loadDeltaRevisionRoot,
-    loadDeltaPage,
-    loadDeltaRetainedRaw,
-    loadHudiRevisionRoot,loadHudiPage,loadHudiRaw,
-    loadOrcSchemaPage,
-    loadOrcStripePage,
-    loadOrcColumnPage,
-    loadOrcStreamPage,
-    loadAvroSchemaPage,
-    loadAvroBlockPage,
     loadPreview,
     ensureRouteData,
     loadQuickLook,
     initializeSession,
-    introspectOrcStream,
-    introspectAvroBlock,
+    loadDocumentPage,
+    loadDocumentRows,
   } = useInspectionSessionIO({
     workspaceRef,
     dispatch,
@@ -228,15 +185,7 @@ export function App() {
     activateWorkspaceEntry,
     openFormat,
     openFile,
-    openOrc,
-    openAvro,
-    openCsv,
-    openPaimonTable,
-    openIcebergTable,
-    openDeltaTable,
-    openHudiTable,
     openGeneratedTarget,
-    openDataFileAsTarget,
     openLatestRevision,
     retryFailedOpen,
     reopenLostSession,
@@ -283,7 +232,6 @@ export function App() {
     if (!tab || (tab.kind !== "file" && tab.kind !== "run")) return;
     const sessionId = tab.sessionId;
     if (!getSessionState(snapshot, sessionId)) return;
-    paimonRevealByTabRef.current.delete(tabId);
     dispatch({ type: "tab/navigate", sourceTabId: tabId, route });
     void ensureRouteData(sessionId, route);
   }, [ensureRouteData]);
@@ -292,10 +240,12 @@ export function App() {
     tabId: string,
     page: ParquetFileRoute,
   ) => {
-    const current = sessionTabRoute(getTabState(workspaceRef.current, tabId));
-    if (!current) return;
-    navigate(tabId, routeToParquetLevel(current, page));
-  }, [navigate]);
+    const tab = getTabState(workspaceRef.current, tabId);
+    const session = tab && (tab.kind === "file" || tab.kind === "run")
+      ? getSessionState(workspaceRef.current, tab.sessionId) : undefined;
+    if (!session) return;
+    navigate(tabId, routeToParquetLevel(session.overview.targetKind, page));
+  }, [navigate, workspaceRef]);
 
   const selectRowGroup = useCallback(async (tabId: string, ordinal: number) => {
     navigateToLevel(tabId, { page: "row-group", rowGroup: ordinal });
@@ -352,33 +302,12 @@ export function App() {
     targetKind: TargetKind,
   ): InspectorActions => {
     const routeOf = () => sessionTabRoute(getTabState(workspaceRef.current, tabId));
-    // A Paimon Session reads its Parquet levels through the data file its Route
-    // addresses; a Parquet Session reads its own file, and passes no reference.
-    const reference = () => {
-      const route = routeOf();
-      return route ? addressedFileReference(route) : undefined;
-    };
-    const dismissCurrentOrcStreamDetail = () => {
-      const route = routeOf();
-      if (!route) return;
-      const stream = addressedOrcStream(route);
-      const subjectKey = addressedOrcSubjectKey(route);
-      if (!stream || !subjectKey) return;
-      dispatch({
-        type: "orc/stream-detail-dismissed",
-        sessionId,
-        tabId,
-        subjectKey,
-        stripe: stream.stripe,
-        stream: stream.stream,
-      });
-    };
     const shared = {
     selectSection(section: SectionKey) {
       selectSection(tabId, section);
     },
     loadRowGroupPage(offset: number) {
-      return loadRowGroupPage(sessionId, offset, reference());
+      return loadRowGroupPage(sessionId, offset);
     },
     selectRowGroup(ordinal: number) {
       return selectRowGroup(tabId, ordinal);
@@ -392,7 +321,6 @@ export function App() {
         sessionId,
         rowGroup,
         offset,
-        reference(),
         owner,
       );
     },
@@ -450,7 +378,7 @@ export function App() {
     // The picture's three intents (ADR-0087). The account is Session state and
     // the two readings are the Tab's, which is why only the first is I/O.
     loadQuickLook(request: QuickLookRequest) {
-      return loadQuickLook(sessionId, request, reference());
+      return loadQuickLook(sessionId, request);
     },
     expandQuickLook(key: string) {
       dispatch({ type: "quick-look/expand", tabId, key });
@@ -461,425 +389,14 @@ export function App() {
     setQuickLookRowFilter(key: string, text: string) {
       dispatch({ type: "quick-look/row-filter", tabId, key, text });
     },
-    };
-    const orcLevelActions: OrcLevelActions = {
-      loadSchemaPage(offset: number) {
-        return loadOrcSchemaPage(sessionId, offset);
-      },
-      loadStripePage(offset: number) {
-        return loadOrcStripePage(sessionId, offset);
-      },
-      loadOrcColumnPage(stripe: number, offset: number) {
-        return loadOrcColumnPage(sessionId, stripe, offset);
-      },
-      loadOrcStreamPage(stripe: number, column: number) {
-        return loadOrcStreamPage(sessionId, stripe, column);
-      },
-      selectStripe(stripe: OrcStripe) {
-        navigate(tabId, {
-          root: "file",
-          file: orcRoute({ page: "stripe", stripe: stripe.ordinal }),
-        });
-        return Promise.resolve();
-      },
-      selectOrcColumn(column: OrcColumn) {
-        navigate(tabId, {
-          root: "file",
-          file: orcRoute({
-            page: "column",
-            stripe: column.stripeOrdinal,
-            column: column.columnId,
-          }),
-        });
-        return Promise.resolve();
-      },
-      selectOrcStream(stream: OrcStream) {
-        navigate(tabId, {
-          root: "file",
-          file: orcRoute({
-            page: "stream",
-            stripe: stream.stripeOrdinal,
-            stream: stream.streamOrdinal,
-          }),
-        });
-      },
-      introspectOrcStream(stripe: number, stream: number, offset = 0) {
-        return introspectOrcStream(sessionId, tabId, stripe, stream, undefined, offset);
-      },
-      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
-    };
-    const avroLevelActions: AvroLevelActions = {
-      loadAvroSchemaPage(offset: number) {
-        return loadAvroSchemaPage(sessionId, offset);
-      },
-      loadAvroBlockPage(offset: number) {
-        return loadAvroBlockPage(sessionId, offset);
-      },
-      selectAvroBlock(block: AvroBlock) {
-        navigate(tabId, {
-          root: "file",
-          file: avroRoute({ page: "block", block: block.ordinal }),
-        });
-      },
-      introspectAvroBlock(block: number) {
-        return introspectAvroBlock(sessionId, tabId, block);
-      },
-    };
-    const navigateIcebergPhysical = (
-      physical:
-        | { kind: "orcFile"; page: OrcFileRoute }
-        | { kind: "avroFile"; page: AvroFileRoute },
-    ) => {
-      const route = routeOf();
-      if (
-        route?.root !== "file"
-        || route.file.kind !== "icebergTable"
-        || route.file.page.page !== "file-identity"
-      ) return;
-      navigate(tabId, {
-        root: "file",
-        file: icebergRoute({ ...route.file.page, within: null, physical }),
-      });
-    };
-    const icebergLevelActions: IcebergLevelActions = {
-      loadRevisionRoot: () => loadIcebergRevisionRoot(sessionId),
-      loadRevisionPage: (request, owner = "route") => (
-        loadIcebergPage(sessionId, request, owner)
-      ),
-      loadRetainedValue: (request) => loadIcebergRetainedValue(sessionId, request),
-      loadSchemaPage(offset) {
-        const fileReference = reference();
-        return fileReference
-          ? loadOrcSchemaPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      loadStripePage(offset) {
-        const fileReference = reference();
-        return fileReference
-          ? loadOrcStripePage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      selectStripe(stripe) {
-        navigateIcebergPhysical({
-          kind: "orcFile",
-          page: { page: "stripe", stripe: stripe.ordinal },
-        });
-        return Promise.resolve();
-      },
-      selectOrcColumn(column) {
-        navigateIcebergPhysical({
-          kind: "orcFile",
-          page: {
-            page: "column",
-            stripe: column.stripeOrdinal,
-            column: column.columnId,
-          },
-        });
-        return Promise.resolve();
-      },
-      selectOrcStream(stream) {
-        navigateIcebergPhysical({
-          kind: "orcFile",
-          page: {
-            page: "stream",
-            stripe: stream.stripeOrdinal,
-            stream: stream.streamOrdinal,
-          },
-        });
-      },
-      introspectOrcStream(stripe, stream, offset = 0) {
-        return introspectOrcStream(
-          sessionId,
-          tabId,
-          stripe,
-          stream,
-          reference(),
-          offset,
-        );
-      },
-      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
-      selectAvroBlock(block) {
-        navigateIcebergPhysical({
-          kind: "avroFile",
-          page: { page: "block", block: block.ordinal },
-        });
-      },
-      loadAvroSchemaPage(offset) {
-        const fileReference = reference();
-        return fileReference
-          ? loadAvroSchemaPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      loadAvroBlockPage(offset) {
-        const fileReference = reference();
-        return fileReference
-          ? loadAvroBlockPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      introspectAvroBlock(block) {
-        return introspectAvroBlock(sessionId, tabId, block, reference());
-      },
-      openMemberAsTarget(fileReference) {
-        return openDataFileAsTarget(sessionId, fileReference);
-      },
-    };
-
-    const navigatePaimonPhysical = (
-      physical:
-        | { kind: "orcFile"; page: OrcFileRoute }
-        | { kind: "avroFile"; page: AvroFileRoute },
-    ) => {
-      const route = routeOf();
-      if (
-        route?.root !== "file"
-        || route.file.kind !== "paimonTable"
-        || route.file.page.page !== "data-file"
-      ) return;
-      navigate(tabId, {
-        root: "file",
-        file: paimonRoute({ ...route.file.page, within: null, physical }),
-      });
-    };
-    const paimonLevelActions: PaimonLevelActions = {
-      loadCurrentRevisionRoot() {
-        return loadPaimonCurrentRevisionRoot(sessionId);
-      },
-      loadCurrentRevisionPage(request, owner = "route") {
-        return loadPaimonAccountPage(sessionId, request, owner);
-      },
-      loadOutlineStructure(request) {
-        return loadPaimonOutlineStructure(sessionId, request);
-      },
-      async revealMetadata(target) {
-        const sourceTab = getTabState(workspaceRef.current, tabId);
-        if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
-        const sourceRouteKey = inspectionRouteKey(sourceTab.route);
-        const requestId = `paimon-metadata-reveal-${++paimonRevealSequenceRef.current}`;
-        paimonRevealByTabRef.current.set(tabId, requestId);
-        const isCurrent = () => {
-          const tab = getTabState(workspaceRef.current, tabId);
-          const session = getSessionState(workspaceRef.current, sessionId);
-          return paimonRevealByTabRef.current.get(tabId) === requestId
-            && tab?.kind === "file" && tab.sessionId === sessionId
-            && inspectionRouteKey(tab.route) === sourceRouteKey
-            && session?.closeRequest === null;
-        };
-        try {
-          const route = await findPaimonMetadataDestination(sessionId, target, isCurrent);
-          if (!isCurrent()) return;
-          if (route) navigate(tabId, route);
-          else dispatch({
-            type: "workspace/set-error",
-            error: "The metadata member is not retained in this Current Revision lineage.",
-            category: "metadata",
-          });
-        } catch (error) {
-          if (isCurrent()) dispatch({
-            type: "workspace/set-error", error: errorMessage(error), category: "metadata",
-          });
-        } finally {
-          if (paimonRevealByTabRef.current.get(tabId) === requestId) {
-            paimonRevealByTabRef.current.delete(tabId);
-          }
-        }
-      },
-      async revealDataFileIdentity(dataFileIdentityReference, revealPath) {
-        const sourceTab = getTabState(workspaceRef.current, tabId);
-        if (sourceTab?.kind !== "file" || sourceTab.sessionId !== sessionId) return;
-        const sourceRouteKey = inspectionRouteKey(sourceTab.route);
-        paimonRevealSequenceRef.current += 1;
-        const requestId = `paimon-source-reveal-${paimonRevealSequenceRef.current}`;
-        paimonRevealByTabRef.current.set(tabId, requestId);
-        const isCurrent = () => {
-          const tab = getTabState(workspaceRef.current, tabId);
-          const session = getSessionState(workspaceRef.current, sessionId);
-          return paimonRevealByTabRef.current.get(tabId) === requestId
-            && tab?.kind === "file"
-            && tab.sessionId === sessionId
-            && inspectionRouteKey(tab.route) === sourceRouteKey
-            && session?.closeRequest === null;
-        };
-        try {
-          const found = await findPaimonDataFileIdentityPage(
-            sessionId,
-            dataFileIdentityReference,
-            isCurrent,
-          );
-          if (!found || !isCurrent()) {
-            if (isCurrent()) {
-              dispatch({
-                type: "workspace/set-error",
-                error: "The Current Revision data identity is not retained in the bounded account.",
-                category: "metadata",
-              });
-            }
-            return;
-          }
-          const route = routeForPaimonDataFileIdentity(
-            found.item,
-            found.request,
-            revealPath,
-          );
-          navigate(tabId, route);
-        } catch (error) {
-          if (isCurrent()) {
-            dispatch({
-              type: "workspace/set-error",
-              error: errorMessage(error),
-              category: "metadata",
-            });
-          }
-        } finally {
-          if (paimonRevealByTabRef.current.get(tabId) === requestId) {
-            paimonRevealByTabRef.current.delete(tabId);
-          }
-        }
-      },
-      loadCurrentRevisionText(kind) {
-        return loadPaimonCurrentRevisionText(sessionId, kind);
-      },
-      loadCurrentRevisionRawValue(retainedValueReference) {
-        return loadPaimonCurrentRevisionRawValue(sessionId, retainedValueReference);
-      },
-      loadManifestPage(offset: number) {
-        return loadManifestPage(sessionId, offset);
-      },
-      async selectManifest(manifest: string) {
-        navigate(tabId, {
-          root: "file",
-          file: paimonRoute({ page: "manifests" }),
-        });
-        await loadManifestEntryPage(sessionId, manifest, 0);
-      },
-      loadManifestEntryPage(manifest: string, offset: number) {
-        return loadManifestEntryPage(sessionId, manifest, offset);
-      },
-      async selectDataFile(manifest: string, entry: PaimonManifestEntry) {
-        if (!BUILD_FORMAT_PAIMON) return;
-        void manifest;
-        if (entry.drillIn.status !== "available") {
-          navigate(tabId, {
-            root: "file",
-            file: paimonRoute({ page: "current-revision" }),
-          });
-          return;
-        }
-        const revealPath = paimonDataFileRevealPathForRoute(routeOf() ?? {
-          root: "file",
-          file: paimonRoute({ page: "data-files" }),
-        });
-        try {
-          const found = await findPaimonDataFileIdentityByFileReference(
-            sessionId,
-            entry.drillIn.fileReference,
-          );
-          if (!found) {
-            dispatch({
-              type: "workspace/set-error",
-              error: "The Current Revision data identity is not retained in the bounded account.",
-              category: "metadata",
-            });
-            return;
-          }
-          navigate(tabId, routeForPaimonDataFileIdentity(
-            found.item,
-            found.request,
-            revealPath,
-          ));
-        } catch (error) {
-          dispatch({
-            type: "workspace/set-error",
-            error: errorMessage(error),
-            category: "metadata",
-          });
-        }
-      },
-      loadSchemaPage(offset: number) {
-        const fileReference = reference();
-        return fileReference
-          ? loadOrcSchemaPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      loadStripePage(offset: number) {
-        const fileReference = reference();
-        return fileReference
-          ? loadOrcStripePage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      selectStripe(stripe: OrcStripe) {
-        navigatePaimonPhysical({
-          kind: "orcFile",
-          page: { page: "stripe", stripe: stripe.ordinal },
-        });
-        return Promise.resolve();
-      },
-      selectOrcColumn(column: OrcColumn) {
-        navigatePaimonPhysical({
-          kind: "orcFile",
-          page: {
-            page: "column",
-            stripe: column.stripeOrdinal,
-            column: column.columnId,
-          },
-        });
-        return Promise.resolve();
-      },
-      selectOrcStream(stream: OrcStream) {
-        navigatePaimonPhysical({
-          kind: "orcFile",
-          page: {
-            page: "stream",
-            stripe: stream.stripeOrdinal,
-            stream: stream.streamOrdinal,
-          },
-        });
-      },
-      introspectOrcStream(stripe: number, stream: number, offset = 0) {
-        return introspectOrcStream(sessionId, tabId, stripe, stream, reference(), offset);
-      },
-      dismissOrcStreamDetail: dismissCurrentOrcStreamDetail,
-      selectAvroBlock(block: AvroBlock) {
-        navigatePaimonPhysical({
-          kind: "avroFile",
-          page: { page: "block", block: block.ordinal },
-        });
-      },
-      loadAvroSchemaPage(offset: number) {
-        const fileReference = reference();
-        return fileReference
-          ? loadAvroSchemaPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      loadAvroBlockPage(offset: number) {
-        const fileReference = reference();
-        return fileReference
-          ? loadAvroBlockPage(sessionId, offset, fileReference)
-          : Promise.resolve();
-      },
-      introspectAvroBlock(block: number) {
-        return introspectAvroBlock(sessionId, tabId, block, reference());
-      },
-      openDataFileAsTarget(entry: PaimonManifestEntry) {
-        return entry.drillIn.status === "available"
-          ? openDataFileAsTarget(sessionId, entry.drillIn.fileReference)
-          : Promise.resolve();
-      },
-      openDataFileReferenceAsTarget(fileReference: string) {
-        return openDataFileAsTarget(sessionId, fileReference);
-      },
-    };
-
-    const deltaLevelActions: DeltaLevelActions = {
-      loadRevisionRoot: () => loadDeltaRevisionRoot(sessionId),
-      loadRevisionPage: (request, owner = "route") => loadDeltaPage(sessionId, request, owner),
-      loadRetainedRaw: (request) => loadDeltaRetainedRaw(sessionId, request),
-      openMemberAsTarget: (reference) => openDataFileAsTarget(sessionId, reference),
-    };
-    const hudiLevelActions: HudiLevelActions = {
-      loadRevisionRoot: () => loadHudiRevisionRoot(sessionId),
-      loadRevisionPage: (request, owner = "route") => loadHudiPage(sessionId, request, owner),
-      loadRetainedRaw: (request) => loadHudiRaw(sessionId, request),
-      openMemberAsTarget: (reference) => openDataFileAsTarget(sessionId, reference),
+    // Inspection Document reads (ADR-0155 P5): a deferred page's Retry and
+    // one `rows` window, both scoped to this Session's producer.
+    loadDocumentPage(pageId: string, blockIndex?: number) {
+      return loadDocumentPage(sessionId, pageId, blockIndex);
+    },
+    loadDocumentRows(pageId: string, blockIndex: number, offset: number) {
+      return loadDocumentRows(sessionId, tabId, pageId, blockIndex, offset);
+    },
     };
     const owner = getSessionState(workspaceRef.current, sessionId);
     if (!owner) throw new Error("A File action cannot outlive its Session");
@@ -891,47 +408,19 @@ export function App() {
       targetKind,
       sharedActions: shared,
       parquetLevelActions: shared,
-      orcLevelActions,
-      avroLevelActions,
-      icebergLevelActions,
-      deltaLevelActions,
-      hudiLevelActions,
-      paimonLevelActions,
       openTarget: () => openFormat(formatModule.descriptor.formatId),
     });
     if (boundActions) return boundActions;
     throw new Error(`Selected frontend module has no action binding for ${targetKind}`);
   }, [
-    introspectAvroBlock,
-    introspectOrcStream,
     loadColumnChunkPage,
-    loadManifestEntryPage,
-    loadManifestPage,
-    loadPaimonAccountPage,
-    findPaimonDataFileIdentityPage,
-    findPaimonMetadataDestination,
-    findPaimonDataFileIdentityByFileReference,
-    loadPaimonCurrentRevisionRoot,
-    loadOrcSchemaPage,
-    loadOrcStripePage,
-    loadAvroSchemaPage,
-    loadAvroBlockPage,
-    loadPaimonCurrentRevisionText,
-    loadPaimonCurrentRevisionRawValue,
-    loadPaimonOutlineStructure,
-    loadIcebergRevisionRoot,
-    loadIcebergPage,
-    loadIcebergRetainedValue,
-    loadDeltaRevisionRoot,
-    loadDeltaPage,
-    loadDeltaRetainedRaw,
-    loadHudiRevisionRoot,loadHudiPage,loadHudiRaw,
+    loadDocumentPage,
+    loadDocumentRows,
     loadParquetPagePage,
     loadParquetPageDetail,
     loadPreview,
+    loadQuickLook,
     loadRowGroupPage,
-    navigate,
-    openDataFileAsTarget,
     openFormat,
     runQuery,
     selectColumn,
@@ -982,13 +471,6 @@ export function App() {
     moveTabAtNativePointer: browser ? undefined : editorWindows.moveAtPointer,
     openFormat,
     openFile,
-    openOrc,
-    openAvro,
-    openCsv,
-    openPaimonTable,
-    openIcebergTable,
-    openDeltaTable,
-    openHudiTable,
     openGeneratedTarget,
     openGenerationTab: showGenerationTab,
     pickWorkspaceRoot,
@@ -1043,13 +525,6 @@ export function App() {
     navigate,
     openFormat,
     openFile,
-    openOrc,
-    openAvro,
-    openCsv,
-    openPaimonTable,
-    openIcebergTable,
-    openDeltaTable,
-    openHudiTable,
     openGeneratedTarget,
     openLatestRevision,
     openMountedRoot,
@@ -1136,52 +611,24 @@ export function App() {
   );
 }
 
-/** The Opens that end in a native picker, and so have a sheet to present. */
-const PRESENTED_OPENS = [
-  "openFile", "openOrc", "openAvro", "openCsv",
-  "openPaimonTable", "openIcebergTable", "openDeltaTable", "openHudiTable",
-] as const;
-
 /**
- * Re-bind those Opens for one Editor Window, so each names that window when it
- * asks the shell for a picker (ADR-0121). The action still runs in the owner's
- * realm — only the sheet moves — and the label is read when the command runs,
- * not when this object is built, so it is whatever the window reported.
+ * Re-bind the Opens that end in a native picker for one Editor Window, so each
+ * names that window when it asks the shell for a picker (ADR-0121). The action
+ * still runs in the owner's realm — only the sheet moves — and the label is
+ * read when the command runs, not when this object is built, so it is whatever
+ * the window reported.
  */
 function presentingOnEditorWindow(
   actions: InspectorWorkspaceActions,
   nativeLabel: () => string | null,
-): Pick<InspectorWorkspaceActions, (typeof PRESENTED_OPENS)[number] | "openFormat"> {
-  const presented = {} as Record<
-    (typeof PRESENTED_OPENS)[number], () => Promise<void>
-  >;
-  for (const open of PRESENTED_OPENS) {
-    presented[open] = () => actions[open]({ presentingWindow: nativeLabel() ?? undefined });
-  }
+): Pick<InspectorWorkspaceActions, "openFile" | "openFormat"> {
   return {
-    ...presented,
-    openFormat: (formatId: ManagedBuildFormatId) => actions.openFormat(
+    openFile: () => actions.openFile({ presentingWindow: nativeLabel() ?? undefined }),
+    openFormat: (formatId: FormatId) => actions.openFormat(
       formatId,
       { presentingWindow: nativeLabel() ?? undefined },
     ),
   };
-}
-
-/** The Paimon destination a section names, staying inside the open table. */
-function paimonRouteForSection(section: SectionKey): InspectionRoute {
-  switch (section) {
-    case "snapshot":
-      return { root: "file", file: paimonRoute({ page: "snapshot" }) };
-    case "schema":
-      return { root: "file", file: paimonRoute({ page: "schema" }) };
-    case "manifests":
-    case "row-groups":
-    case "columns":
-    case "stripes":
-      return { root: "file", file: paimonRoute({ page: "manifests" }) };
-    default:
-      return { root: "file", file: paimonRoute({ page: "overview" }) };
-  }
 }
 
 function routeForSection(
@@ -1193,34 +640,10 @@ function routeForSection(
   if (section === "query") return { root: "query" };
   const scoped = session.overview.worker
     ? formatCapabilities.forProvider(session.overview.worker) : formatCapabilities;
-  const module = scoped.frontendModule(session.overview.targetKind);
-  const metadata = readSessionStructure(session).metadata;
-  const moduleRoute = module.descriptor.pluginId !== undefined
-    ? module.projectSectionRoute?.({
-        overview: session.overview,
-        firstRowGroupOrdinal: metadata.rowGroups[0]?.ordinal ?? null,
-      }, route, section)
-    : (module as LegacyFormatFrontendModule).projectLegacySectionRoute?.({
-        ...session, metadata,
-      }, route, section);
+  const moduleRoute = scoped.frontendModule(session.overview.targetKind).projectSectionRoute?.({
+    overview: session.overview,
+    firstRowGroupOrdinal: readSessionStructure(session).metadata.rowGroups[0]?.ordinal ?? null,
+  }, route, section);
   if (moduleRoute) return moduleRoute;
-  if (session.overview.targetKind === "avroFile") {
-    throw new Error("Selected Avro frontend has no Section navigation projection");
-  }
-  // A section is a destination inside the target that is open. Building a
-  // Parquet Route here for a Paimon Session would navigate it out of its own
-  // target, which is the failure this whole seam exists to prevent.
-  if (session.overview.targetKind === "paimonTable") {
-    return paimonRouteForSection(section);
-  }
-  if (session.overview.targetKind === "orcFile") {
-    if (section === "schema") {
-      return { root: "file", file: orcRoute({ page: "schema" }) };
-    }
-    if (section === "stripes" || section === "row-groups" || section === "columns") {
-      return { root: "file", file: orcRoute({ page: "stripes" }) };
-    }
-    return { root: "file", file: orcRoute({ page: "overview" }) };
-  }
   throw new Error(`Selected ${session.overview.targetKind} frontend has no Section navigation projection`);
 }

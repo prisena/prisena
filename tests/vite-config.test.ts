@@ -1,22 +1,22 @@
 import { realpathSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import viteConfig from "../vite.config";
-import { FORMAT_PLUGIN_SOURCE_CATALOG } from "../src-tauri/resources/format-plugins/formatPluginStartup.generated";
+import { PLUGIN_MANIFESTS } from "../src/formats/frontend/manifests.generated";
 
 describe("Vite development boundary", () => {
-  test("uses the Parquet product selection for ordinary frontend builds and previews", () => {
-    expect(viteConfig.define?.__PRISENA_FORMAT_PARQUET__).toBe("true");
-    expect(viteConfig.define?.__PRISENA_PLUGIN_SELECTED_PARQUET__).toBe("true");
+  test("uses the default product selection for ordinary frontend builds and previews", () => {
     expect(viteConfig.define?.__PRISENA_QUERY__).toBe("true");
-    expect(viteConfig.define?.__PRISENA_GENERATE_PARQUET__).toBe("true");
-    for (const { formatId } of FORMAT_PLUGIN_SOURCE_CATALOG.filter(({ formatId }) => formatId !== "parquet")) {
-      expect(viteConfig.define?.[`__PRISENA_FORMAT_${formatId.toUpperCase()}__`]).toBe("false");
-    }
-    for (const { formatId } of FORMAT_PLUGIN_SOURCE_CATALOG.filter(({ generateFeature, formatId }) => (
-      generateFeature !== null && formatId !== "parquet"
-    ))) {
-      expect(viteConfig.define?.[`__PRISENA_GENERATE_${formatId.toUpperCase()}__`]).toBe("false");
-    }
+    expect(viteConfig.define?.__PRISENA_GENERATE__).toBe("true");
+    // One selection constant per declared plugin, and only the default plugin selected.
+    const pluginDefines = PLUGIN_MANIFESTS.map((manifest) => (
+      `__PRISENA_PLUGIN_SELECTED_${manifest.id.toUpperCase().replaceAll("-", "_")}__`
+    ));
+    PLUGIN_MANIFESTS.forEach((manifest, index) => {
+      expect(viteConfig.define?.[pluginDefines[index]!]).toBe(String(manifest.id === "parquet"));
+    });
+    // Nothing else: the retired per-format and per-plugin Query/Generate constants are gone.
+    expect(Object.keys(viteConfig.define ?? {}).sort())
+      .toEqual(["__PRISENA_GENERATE__", "__PRISENA_QUERY__", ...pluginDefines].sort());
   });
 
   test("admits the exact shared dependency root used by a linked worktree", () => {

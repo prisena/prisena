@@ -1,5 +1,8 @@
 # ADR-0066: Admit ORC and Avro structure through fixed scale gates
 
+> [!WARNING]
+> **Retired by removal under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) on 2026-09-26:** the ORC and Avro development integrations and their scale gates left the source tree. The source is preserved on the Git branch `archive/v1-formats-20260926`. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted design on 2026-08-22; each family remains dormant and
   `notImplemented` for release claims until its complete gate passes;
   ADR-0071 separately permits bounded local-prototype exposure

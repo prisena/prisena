@@ -1,0 +1,26 @@
+{
+  "open": "open.json",
+  "pluginId": "csv",
+  "projections": [
+    {
+      "file": "page-schema.json",
+      "functionId": "csv.schema",
+      "request": {}
+    }
+  ],
+  "query": {
+    "file": "query-run.bin",
+    "sql": "SELECT * FROM data LIMIT 100"
+  },
+  "rows": [
+    {
+      "file": "rows-sample-0.bin",
+      "functionId": "csv.preview",
+      "limit": 50,
+      "offset": 0,
+      "request": {}
+    }
+  ],
+  "schemaVersion": "prisena-browser-mock-documents-v1",
+  "source": "test-data/csv-standard-v1.csv"
+}

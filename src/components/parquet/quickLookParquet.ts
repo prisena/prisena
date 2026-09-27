@@ -62,14 +62,12 @@ export function parquetQuickLookSubject(
 /**
  * The Parquet level one identity opens, as the page a Route builder takes.
  *
- * A level rather than a whole Route, so the caller composes it with the Route
- * it is already on: the same Row Group identity opens `parquetRoute` in a
- * standalone Session and a member's `within` page inside a Paimon, Iceberg,
- * Delta or Hudi table, and only the caller knows which of those it is.
+ * A level rather than a whole Route, so the caller composes it into the File
+ * Route of the Session it is already on.
  */
 export function parquetQuickLookRoute(
   identity: QuickLookIdentity,
-): ParquetFileRoute | null {
+): ParquetFileRoute {
   switch (identity.kind) {
     case "parquetRowGroup":
       return { page: "row-group", rowGroup: identity.rowGroup };
@@ -92,24 +90,13 @@ export function parquetQuickLookRoute(
     // ordinal plays no part in the address it opens.
     case "parquetColumn":
       return { page: "schema-field", fieldId: identity.fieldId };
-    default:
-      return null;
   }
 }
 
-/**
- * The Outline node one identity names, in the id grammar
- * `inspectionOutlineModel` mints for a standalone Parquet Session.
- *
- * A member file's Outline prefixes and qualifies the same coordinates
- * (`paimon-row-group:{identity}:5`), so an id built here rings a row only in a
- * Session whose target is the Parquet file itself. That is the scope this
- * phase claims; a member's Outline keeps its addresses and simply does not
- * light up.
- */
+/** The Outline node one identity names, in the id grammar the Outline mints. */
 export function parquetQuickLookOutlineId(
   identity: QuickLookIdentity,
-): string | null {
+): string {
   switch (identity.kind) {
     case "parquetRowGroup":
       return `row-group:${identity.rowGroup}`;
@@ -122,8 +109,6 @@ export function parquetQuickLookOutlineId(
     // whose page the head opens — the one row that is the column.
     case "parquetColumn":
       return `schema-field:${identity.fieldId}`;
-    default:
-      return null;
   }
 }
 
@@ -154,8 +139,6 @@ export function parquetIdentityLabel(
     // reader would recognise in the Schema.
     case "parquetColumn":
       return t("quickLook.identity.parquetColumn", { fieldId: identity.fieldId });
-    default:
-      return t("quickLook.open");
   }
 }
 
@@ -173,9 +156,7 @@ export function parquetQuickLookOutlineIds(
 ): ReadonlyMap<string, string> {
   const nodes = new Map<string, string>();
   const add = (key: string, identity: QuickLookIdentity | null) => {
-    if (identity === null) return;
-    const id = parquetQuickLookOutlineId(identity);
-    if (id !== null) nodes.set(key, id);
+    if (identity !== null) nodes.set(key, parquetQuickLookOutlineId(identity));
   };
   for (const row of account.rows) add(rowNodeKey(row), row.identity);
   for (const column of account.columns) add(columnNodeKey(column), column.identity);

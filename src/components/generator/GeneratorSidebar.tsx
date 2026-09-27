@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { GenerationSnapshot, WorkspaceRootBinding } from "../../types";
-import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationRequest, isValidGenerationDirectoryName, toggleGenerationSelection } from "../../generator/generationModel";
+import { GENERATION_FORMATS, GENERATION_SCALES, GENERATION_TABLES, generationRequest, generationTargetKind, isValidGenerationDirectoryName, toggleGenerationSelection } from "../../generator/generationModel";
 import type { GeneratorController } from "../../generator/useGenerator";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Spinner } from "../primitives/Spinner";
 import { GeneratorFormatOptions } from "./GeneratorFormatOptions";
 import { createDefaultGenerationFormatOptions, resolveGenerationFormatOptions, sameGenerationFormatOptions } from "../../generator/formatOptions";
-import { GENERATION_TARGET_KINDS } from "../../generator/generationModel";
 import { cx } from "../../shared/classNames";
 import { GENERATION_SCALE_LABELS, generationFormatLabelKey, generationPhaseLabelKey } from "./generationPresentation";
 import { useFormatCapabilities } from "../../formats/frontend";
@@ -34,11 +33,13 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
   const { t, formats } = useI18n();
   const { draft, snapshot, busy, active, failure, edit } = controller;
   const formatCapabilities = useFormatCapabilities();
-  const generation = formatCapabilities.projectGeneration(GENERATION_TARGET_KINDS[draft.format]);
-  const generationAvailable = generation.kind === "function" && generation.callability.state === "requestable";
-  const unavailableReason = generation.kind === "function" && !generationAvailable
+  const format = draft.format;
+  const targetKind = format === null ? undefined : generationTargetKind(format);
+  const generation = targetKind === undefined ? null : formatCapabilities.projectGeneration(targetKind);
+  const generationAvailable = generation?.kind === "function" && generation.callability.state === "requestable";
+  const unavailableReason = generation?.kind === "function" && !generationAvailable
     ? t(formatCallabilityMessageKey(generation.callability))
-    : generation.kind === "notProvided" ? t("plugins.capabilityMissing") : undefined;
+    : generation === null || generation.kind === "notProvided" ? t("plugins.capabilityMissing") : undefined;
   const failureRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const jobHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -63,16 +64,17 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
   const disabled = busy !== null || active;
   const localRoot = root?.kind === "localDirectory" && !root.removing ? root : null;
   const request = generationRequest(draft, localRoot);
-  const optionProblems = resolveGenerationFormatOptions(draft.formatOptions, draft.optionNumberInputs, [draft.format]).problems;
+  const optionProblems = resolveGenerationFormatOptions(draft.formatOptions, draft.optionNumberInputs, format === null ? [] : [format]).problems;
   const nameValid = isValidGenerationDirectoryName(draft.directoryName);
   const selectedPath = draft.destinationKind === "workspace" ? localRoot?.displayPath : draft.selectedDirectory?.displayPath;
   const outputCount = draft.tables.length;
-  const formatLabel = t(generationFormatLabelKey(draft.format));
+  const formatLabel = format === null ? t("plugins.capabilityMissing") : t(generationFormatLabelKey(format));
   // Whether the selected format's settings differ from its defaults; other
   // formats' retained drafts do not count, since this batch will not use them.
   const defaults = createDefaultGenerationFormatOptions();
-  const customized = !sameGenerationFormatOptions({ ...defaults, [draft.format]: draft.formatOptions[draft.format] }, defaults)
-    || Object.keys(draft.optionNumberInputs).some((key) => key.startsWith(`${draft.format}.`));
+  const customized = format !== null
+    && (!sameGenerationFormatOptions({ ...defaults, [format]: draft.formatOptions[format] }, defaults)
+      || Object.keys(draft.optionNumberInputs).some((key) => key.startsWith(`${format}.`)));
   const showForm = !snapshot || (!active && snapshot.phase !== "completed");
   const submit = (event: FormEvent) => { event.preventDefault(); if (generationAvailable) void controller.start(); };
   const stepState = (step: FlowStep): "ready" | "attention" => {
@@ -145,10 +147,10 @@ export function GeneratorSidebar({ controller, root, visible, browserPreview = f
                 <FlowStepSection step="format" ordinal={3} state={stepState("format")} summary={stepSummary("format")} open={openStep === "format"} onOpen={setOpenStep} onNext={() => setOpenStep(next("format"))}>
                   <fieldset className="generator-sidebar__format-picker">
                     <legend>{t("generator.format")}</legend>
-                    <div className="generator-sidebar__formats">{GENERATION_FORMATS.map((format) => (
-                      <label key={format} className={draft.format === format ? "is-selected" : undefined}>
-                        <input type="radio" name="generator-format" value={format} checked={draft.format === format} aria-controls="generator-format-options" onChange={() => edit((current) => ({ ...current, format }))} />
-                        <span>{t(generationFormatLabelKey(format))}</span>
+                    <div className="generator-sidebar__formats">{GENERATION_FORMATS.map((choice) => (
+                      <label key={choice} className={format === choice ? "is-selected" : undefined}>
+                        <input type="radio" name="generator-format" value={choice} checked={format === choice} aria-controls="generator-format-options" onChange={() => edit((current) => ({ ...current, format: choice }))} />
+                        <span>{t(generationFormatLabelKey(choice))}</span>
                       </label>
                     ))}</div>
                     <p className="generator-sidebar__hint">{t("generator.formatOptionsHint")}</p>

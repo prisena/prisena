@@ -216,7 +216,7 @@ Format implementations remained in the static kernel until the cutover moved
 them into the Default Format Worker.
 
 [ADR-0134](../decisions/0134-select-format-native-functions-with-complete-open-capture.md)
-adds the [format-native capability selection contract](../FORMAT_PLUGIN_CAPABILITIES.md):
+adds the [format-native capability selection contract](FORMAT_PLUGIN_CAPABILITIES.md):
 function-level native views and operations, complete required Open capture,
 independent Generator and deterministic capability closure. ADR-0135 maps that
 fine closure onto coarse native build groups and one complete frontend build.
@@ -245,7 +245,7 @@ and latest-intent guarded.
 build transition before that startup seam: an explicit Format Build
 Selection resolves into coarse format × inspect/query/generate Worker Groups,
 worktree-local host/worker cache cohorts, one exact Build Receipt and a
-selected-only staged inventory. The [archived build contract](../FORMAT_PLUGIN_BUILDS.md)
+selected-only staged inventory. The [archived build contract](FORMAT_PLUGIN_BUILDS.md)
 defines numeric cold/edit gates and the complete eight-format verification
 matrix. #270 implements strict planning, cache roles, closed source manifests,
 worktree-bound receipts, execution reports, selected ORC/Hudi helper staging,
@@ -308,7 +308,7 @@ lifecycle-worker proof. The production format adapters followed in the Default
 Format Worker.
 
 [ADR-0138](../decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
-and the [archived migration handoff](../FORMAT_PLUGIN_MIGRATION.md) historically ordered:
+and the [archived migration handoff](FORMAT_PLUGIN_MIGRATION.md) historically ordered:
 four shared foundations, then Parquet, CSV, Avro, ORC, Paimon, Iceberg, Delta
 and Hudi, followed by complete acceptance and Static Composition Retirement.
 ADR-0144 replaced that sequence with one Application Worker Cutover, which
