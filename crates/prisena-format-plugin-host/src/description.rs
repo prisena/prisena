@@ -653,7 +653,7 @@ pub(crate) mod tests {
         let tree = tempfile::tempdir().unwrap();
         let json = serde_json::to_string(&description(vec![
             plugin_description("parquet"),
-            plugin_description("parquet-basic"),
+            plugin_description("parquet-second"),
         ]))
         .unwrap();
         let executable = fake_worker(tree.path(), &json, 0);
@@ -663,7 +663,7 @@ pub(crate) mod tests {
             .iter()
             .map(PluginEntry::plugin_id)
             .collect::<Vec<_>>();
-        assert_eq!(ids, ["parquet", "parquet-basic"]);
+        assert_eq!(ids, ["parquet", "parquet-second"]);
         let PluginEntry::Described(plugin) = &entries(&described)[0] else {
             panic!("parquet was refused");
         };
@@ -760,12 +760,12 @@ pub(crate) mod tests {
 
     #[test]
     fn invalid_plugins_are_refused_without_hiding_valid_peers() {
-        let mut foreign_function = plugin_description("parquet-verifier");
+        let mut foreign_function = plugin_description("parquet-foreign");
         foreign_function.functions.push("csvProbe.open".into());
         foreign_function.functions.sort();
-        let mut incomplete = plugin_description("parquet-auditor");
+        let mut incomplete = plugin_description("parquet-incomplete");
         incomplete.functions.retain(|id| id != "parquet.open");
-        let mut drifted = plugin_description("parquet-basic");
+        let mut drifted = plugin_description("parquet-drifted");
         drifted.provider_id = "prisena.plugin.other.v1".into();
         let mut lifecycle = plugin_description("lifecycle-test");
         lifecycle.provider_id = "prisena.default-worker.v1".into();
@@ -785,15 +785,15 @@ pub(crate) mod tests {
         let codes = codes(&described);
         assert_eq!(codes["parquet"], None);
         assert_eq!(
-            codes["parquet-verifier"],
+            codes["parquet-foreign"],
             Some(StartupAdmissionDiagnosticCode::FunctionOwnerMismatch)
         );
         assert_eq!(
-            codes["parquet-auditor"],
+            codes["parquet-incomplete"],
             Some(StartupAdmissionDiagnosticCode::IncompleteFunctionClosure)
         );
         assert_eq!(
-            codes["parquet-basic"],
+            codes["parquet-drifted"],
             Some(StartupAdmissionDiagnosticCode::InvalidIdentifier)
         );
         assert_eq!(
@@ -819,9 +819,9 @@ pub(crate) mod tests {
             .operation_catalog
             .operation_contract
             .operation_contract_version = "prisena-format-operation-contract-v0".into();
-        let mut undeclared = plugin_description("parquet-basic");
+        let mut undeclared = plugin_description("parquet-narrowed");
         undeclared.functions = vec!["parquet.open".into(), "parquet.recognize".into()];
-        let mut other_target = plugin_description("parquet-verifier");
+        let mut other_target = plugin_description("parquet-retargeted");
         other_target.target_kind = InspectionTargetKindV1::from_static("csvProbeFile");
         let codes = codes(&admit(vec![wrong_contract, undeclared, other_target]));
         assert_eq!(
@@ -830,11 +830,11 @@ pub(crate) mod tests {
         );
         // An operation for a Function the plugin does not provide.
         assert_eq!(
-            codes["parquet-basic"],
+            codes["parquet-narrowed"],
             Some(StartupAdmissionDiagnosticCode::FunctionNotProvided)
         );
         assert_eq!(
-            codes["parquet-verifier"],
+            codes["parquet-retargeted"],
             Some(StartupAdmissionDiagnosticCode::WorkerProtocolFailure)
         );
     }

@@ -472,14 +472,14 @@ describe("format frontend registry", () => {
   });
 
   test("an Open-only Parquet plugin presents optional routes as unavailable", () => {
-    const basic = defineTestPlugin({
+    const openOnly = defineTestPlugin({
       ...fullPlugin.declaration,
-      pluginId: "parquet-basic-test",
-      providerId: "prisena.plugin.parquet-basic-test.v1",
+      pluginId: "parquet-open-only",
+      providerId: "prisena.plugin.parquet-open-only.v1",
       capabilities: ["open"],
       functionIds: ["parquet.recognize", "parquet.open"],
     }, fullPlugin.frontend, { open: fullPlugin.contributions.open });
-    const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [basic.frontend]);
+    const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [openOnly.frontend]);
     const schema = projectParquet(capabilities, { page: "schema" });
     expect(schema.required).toMatchObject({
       functionId: "parquet.schema",

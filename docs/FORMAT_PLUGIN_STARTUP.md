@@ -10,10 +10,9 @@ join one start attempt; Sessions across Windows share only their plugin's
 connection. Failure, explicit Retry and resource limits stay scoped to that
 plugin and epoch.
 
-The default build selects the full `parquet` plugin. Explicit development
-configurations can also select the independent `parquet-basic`,
-`parquet-verifier` or `parquet-auditor` plugins; only selected plugins are
-compiled into the binary, so only they are described. The
+The default build selects the full `parquet` plugin. An explicit development
+configuration can also select the `csv` document plugin; only selected
+plugins are compiled into the binary, so only they are described. The
 [composition](FORMAT_PLUGIN_COMPOSITION.md) and [SDK](FORMAT_PLUGIN_SDK.md)
 documents define their declared capabilities and generated registration.
 Frontend contributions share the Workbench; process isolation is native only.

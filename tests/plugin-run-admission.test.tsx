@@ -1,15 +1,8 @@
 import { defineTestPlugin } from "./completePluginTestAdapter";
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "../src/mockData";
-import { pluginDeclaration } from "../src/formats/frontend/pluginCapabilities";
-import { parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
-import { parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
+import type { CompiledPlugin } from "../src/formats/frontend/pluginCapabilities";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import {
-  parquetVerifierFrontendModule,
-  PARQUET_VERIFIER_PROVIDER_ID,
-} from "../src/formats/frontend/parquetVerifier";
-import { parquetVerifierCapabilities } from "../src/formats/frontend/parquetVerifierCapabilities";
 import { admitRunPublication, offeredRunPages } from "../src/workbench/runPages";
 import { inspectorApi } from "../src/api";
 import { browserMockSeededOverview, freshMockOverview } from "../src/api/browserFixtures";
@@ -20,9 +13,7 @@ import {
 } from "../src/formats/frontend/browserMock";
 import {
   PLUGIN_MANIFEST_PARQUET,
-  PLUGIN_MANIFEST_PARQUET_AUDITOR,
-  PLUGIN_MANIFEST_PARQUET_BASIC,
-  PLUGIN_MANIFEST_PARQUET_VERIFIER,
+  type PluginManifest,
 } from "../src/formats/frontend/manifests.generated";
 import {
   createInspectorWorkspaceState,
@@ -42,17 +33,16 @@ import {
   twoParquetPluginStore,
 } from "./pluginRunFixtures";
 import { mockQueryRun, recordedPayloads } from "./tabularFixtures";
+import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 
 const full = BUNDLED_PLUGINS[0]!;
-const verifier = defineTestPlugin({
-  ...full.declaration, pluginId: "parquet-verifier",
-  providerId: PARQUET_VERIFIER_PROVIDER_ID,
-  functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
-  capabilities: ["open", "query", "generate"],
-}, parquetVerifierFrontendModule, parquetVerifierCapabilities);
+// Synthetic second producers of the same target; no repository manifest
+// declares them. `counting` declares Query, the other two do not.
+const counting = sourceOnlyPlugin("parquet-count", { defaultQuery: "SELECT COUNT(*) AS total FROM data" });
+const COUNT_PROVIDER = counting.declaration.providerId;
 const openOnly = defineTestPlugin({
-  ...full.declaration, pluginId: "parquet-basic",
-  providerId: "prisena.plugin.parquet-basic.v1",
+  ...full.declaration, pluginId: "parquet-second",
+  providerId: "prisena.plugin.parquet-second.v1",
   functionIds: ["parquet.recognize", "parquet.open"], capabilities: ["open"],
 }, full.frontend, { open: full.contributions.open });
 const producer: WorkerPresentationBinding = Object.freeze({
@@ -91,9 +81,9 @@ function runTabs(state: InspectorWorkspaceState) {
 describe("every plugin's Run is the one shared Run", () => {
   test("offered pages follow the Run's own evidence, whichever plugin produced it", () => {
     const parquet = mockParquetPluginRun("run-parquet");
-    const verified = parquetPluginRun({ ...mockQueryRun, runId: "run-verifier" }, PARQUET_VERIFIER_PROVIDER_ID);
+    const counted = parquetPluginRun({ ...mockQueryRun, runId: "run-count" }, COUNT_PROVIDER);
     expect(offeredRunPages(parquet)).toEqual(["summary", "plans", "arrow"]);
-    expect(offeredRunPages(verified)).toEqual(offeredRunPages(parquet));
+    expect(offeredRunPages(counted)).toEqual(offeredRunPages(parquet));
     expect(offeredRunPages(parquet)).toBe(offeredRunPages(parquet));
     const bare = { ...parquet, runId: "run-bare",
       planEvidence: { ...parquet.planEvidence, artifacts: [] }, batches: [] };
@@ -152,8 +142,7 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     const started = running(opened());
     const publish = (query: QueryRun) => reduce(started, { type: "run/succeeded",
       sessionId: "session-a", tabId: "session-a", attemptId: "attempt-1", query });
-    const foreign = parquetPluginRun({ ...mockQueryRun, runId: "run-foreign" },
-      PARQUET_VERIFIER_PROVIDER_ID);
+    const foreign = parquetPluginRun({ ...mockQueryRun, runId: "run-foreign" }, COUNT_PROVIDER);
     expect(publish(foreign)).toBe(started);
     expect(publish({ ...mockQueryRun, runId: "run-producerless" })).toBe(started);
     expect(runTabs(started)).toHaveLength(0);
@@ -161,19 +150,19 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
   });
 
   test("a Query-less producer offers no Run while producer-less Sessions keep producer-less Runs", () => {
-    const basicProducer = { ...producer, workerGroupId: openOnly.declaration.providerId };
-    const plugins = [full, openOnly, verifier];
+    const openOnlyProducer = { ...producer, workerGroupId: openOnly.declaration.providerId };
+    const plugins = [full, openOnly, counting];
     const admit = (worker: WorkerPresentationBinding | null, run: QueryRun) => (
       admitRunPublication(worker, run, "parquetFile", plugins));
-    expect(admit(basicProducer, parquetPluginRun(mockQueryRun, openOnly.declaration.providerId))).toBe(false);
-    expect(admit(basicProducer, mockQueryRun)).toBe(false);
+    expect(admit(openOnlyProducer, parquetPluginRun(mockQueryRun, openOnly.declaration.providerId))).toBe(false);
+    expect(admit(openOnlyProducer, mockQueryRun)).toBe(false);
     expect(admit(null, mockQueryRun)).toBe(true);
     expect(admit(null, mockParquetPluginRun("run-no-producer"))).toBe(false);
     const developmentWorker = { ...producer, workerGroupId: "prisena.worker.development.v1" };
     expect(admit(developmentWorker, parquetPluginRun(mockQueryRun, developmentWorker.workerGroupId))).toBe(false);
     expect(admit(producer, mockParquetPluginRun("run-parquet"))).toBe(true);
-    const verifierProducer = { ...producer, workerGroupId: PARQUET_VERIFIER_PROVIDER_ID };
-    expect(admit(verifierProducer, parquetPluginRun(mockQueryRun, PARQUET_VERIFIER_PROVIDER_ID))).toBe(true);
+    const countProducer = { ...producer, workerGroupId: COUNT_PROVIDER };
+    expect(admit(countProducer, parquetPluginRun(mockQueryRun, COUNT_PROVIDER))).toBe(true);
   });
 
   test("a seeded Run obeys the same admission as a published one", () => {
@@ -195,9 +184,9 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
 
   test("a Query-less producer's Session projects no Query and no Run pages", async () => {
     const { store, openOnlyProvider } = await twoParquetPluginStore();
-    const basicProducer = { workerGroupId: openOnlyProvider,
+    const openOnlyProducer = { workerGroupId: openOnlyProvider,
       entryReference: "plugin-entry-1", epochReference: "plugin-entry-1:1" };
-    const scoped = store.getSnapshot().capabilities.forProvider(basicProducer);
+    const scoped = store.getSnapshot().capabilities.forProvider(openOnlyProducer);
     expect(scoped.projectQuery("parquetFile").kind).toBe("notProvided");
     expect(scoped.frontendModule("parquetFile").descriptor.capabilities).not.toContain("query");
     const fullProducer = { workerGroupId: PARQUET_PROVIDER_ID,
@@ -288,16 +277,19 @@ describe("Browser Mock publishes each Session as its producer's Open would", () 
     return { overview, parquet: createSeedData(mockOverview), quickLook: {}, preview: null, pageDetail: null, query: null };
   }
 
+  /** The manifest facts of a synthetic plugin no `plugins/formats` declaration provides. */
+  function syntheticManifest(plugin: CompiledPlugin): PluginManifest {
+    return { ...PLUGIN_MANIFEST_PARQUET, id: plugin.declaration.pluginId,
+      providerId: plugin.declaration.providerId, capabilities: plugin.declaration.capabilities,
+      functions: plugin.declaration.functionIds, frontend: null, frontendCapabilities: null,
+      generator: null } as unknown as PluginManifest;
+  }
+
   test("only a producer that declares metadata Preview keeps the fixture's structural Open evidence", () => {
     expect(browserMockOpenEvidence(mockOverview, PLUGIN_MANIFEST_PARQUET)).toBe(mockOverview);
-    expect(browserMockOpenEvidence(mockOverview, PLUGIN_MANIFEST_PARQUET_AUDITOR)).toBe(mockOverview);
     expect(() => full.frontend.projectData?.(projection(mockOverview))).not.toThrow();
-    const basic = defineTestPlugin(pluginDeclaration(PLUGIN_MANIFEST_PARQUET_BASIC, true, true),
-      parquetBasicFrontendModule, parquetBasicCapabilities);
-    for (const [manifest, plugin] of [
-      [PLUGIN_MANIFEST_PARQUET_BASIC, basic], [PLUGIN_MANIFEST_PARQUET_VERIFIER, verifier],
-    ] as const) {
-      const minimum = browserMockOpenEvidence({ ...mockOverview, worker: producer }, manifest);
+    for (const plugin of [sourceOnlyPlugin("parquet-source"), counting]) {
+      const minimum = browserMockOpenEvidence({ ...mockOverview, worker: producer }, syntheticManifest(plugin));
       // Exactly the source identity and Revision the SDK's default projection admits.
       expect(minimum).toEqual({
         targetKind: mockOverview.targetKind, openEvidence: "minimum",

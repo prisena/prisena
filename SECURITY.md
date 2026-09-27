@@ -2,10 +2,10 @@
 
 The current product is a macOS data engineering application supporting local
 Parquet inspection, read-only SQL and Parquet test-data generation. Parquet is
-the only format; the development-only `parquet-basic`, `parquet-verifier` and
-`parquet-auditor` plugins exercise other capability combinations of the same
-format. The controls and known risks below also cover remote-access
-development work; the narrow default product does not close their release gates.
+the only product format; the development-only `csv` plugin reads local CSV/TSV
+files through the generic Inspection Document path. The controls and known
+risks below also cover remote-access development work; the narrow default
+product does not close their release gates.
 [ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 records the 2026-09-26 removal of every other format and of the receipt/package
 admission system; see `docs/SIMPLIFICATION_PLAN.md` for what P4–P8 still change.

@@ -24,12 +24,7 @@ query = []
 query-test-controls = []
 generate = ["dep:prisena-generator"]
 plugin-csv = ["dep:prisena-csv", "dep:chrono", "dep:url"]
-plugin-parquet = ["format-parquet", "prisena-generator?/parquet-writer"]
-plugin-parquet-auditor = ["format-parquet", "prisena-generator?/parquet-writer"]
-plugin-parquet-basic = ["format-parquet"]
-plugin-parquet-verifier = ["format-parquet", "prisena-generator?/parquet-writer"]
-# Shared support of the Parquet plugins, compiled once for all of them.
-format-parquet = [
+plugin-parquet = [
     "dep:async-trait",
     "dep:bytes",
     "dep:chrono",
@@ -38,6 +33,7 @@ format-parquet = [
     "dep:prisena-parquet",
     "dep:reqwest",
     "dep:url",
+    "prisena-generator?/parquet-writer",
 ]
 
 [[bin]]

@@ -16,7 +16,7 @@ use prisena_format_worker_runtime::AdapterFailure;
 use serde::Serialize;
 
 pub(crate) const QUERY_RUN_RESULT_SCHEMA: &str = "prisena-query-run-result-v2";
-#[cfg_attr(not(feature = "format-parquet"), allow(dead_code))]
+#[cfg_attr(not(feature = "plugin-parquet"), allow(dead_code))]
 pub(crate) const PREVIEW_ROWS_SCHEMA: &str = "prisena-preview-rows-v2";
 
 /// Fixed ceiling of one frame header, independent of the Job allowance.

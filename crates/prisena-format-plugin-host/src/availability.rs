@@ -1168,7 +1168,7 @@ mod tests {
             Path::new("/fake/prisena-default-worker"),
             vec![
                 plugin_description("parquet"),
-                plugin_description("parquet-basic"),
+                plugin_description("parquet-second"),
             ],
             BUILD_ID,
         );

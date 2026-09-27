@@ -17,17 +17,15 @@ import {
   type PluginCapabilities,
   type PluginCapabilityName,
 } from "../src/formats/frontend/pluginCapabilities";
-import { PARQUET_BASIC_PRIVATE_KEY, PARQUET_BASIC_PROVIDER_ID, parquetBasicFrontendModule } from "../src/formats/frontend/parquetBasic";
-import { decodeParquetBasicOpenSummary, parquetBasicCapabilities } from "../src/formats/frontend/parquetBasicCapabilities";
-import {
-  PARQUET_VERIFIER_FILE_KEY,
-  PARQUET_VERIFIER_PROVIDER_ID,
-  parquetVerifierFrontendModule,
-} from "../src/formats/frontend/parquetVerifier";
-import { parquetVerifierCapabilities } from "../src/formats/frontend/parquetVerifierCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, implementationWire, pluginWorkerWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
-import { createFakeHost, functionClass, parquetBasicOpenResult, parquetOpenResult } from "./nativeHostFake";
+import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import {
+  SOURCE_PAGE_KEY,
+  decodeSourceOnlyOpen,
+  sourceOnlyOpenResult,
+  sourceOnlyPlugin,
+} from "./sourceOnlyPlugin";
 import type { FormatFilePresentationInput, FormatSessionDataProjectionInput } from "../src/formats/frontend/types";
 import type { InspectionRoute, ParquetFileRoute } from "../src/types";
 import { inspectionRouteKey, normalizeInspectionRoute, routeForLatestRevision } from "../src/workbench/inspectionRoute";
@@ -36,11 +34,13 @@ import { emptyMetadata } from "../src/workbench/workspaceReducer";
 import { mockOverview } from "../src/mockData";
 
 const full = BUNDLED_PLUGINS[0]!;
-const basicProvider = "prisena.parquet.basic";
+// A synthetic identity no `plugins/formats` declaration provides.
+const secondProvider = "prisena.plugin.parquet-second.v1";
 
+/** The full plugin's behavior re-mounted as an Open-only second plugin. */
 function openOnly() {
   return defineTestPlugin({ ...full.declaration,
-    pluginId: "parquet-basic", providerId: basicProvider,
+    pluginId: "parquet-second", providerId: secondProvider,
     capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
   }, full.frontend, { open: full.contributions.open });
 }
@@ -85,23 +85,19 @@ describe("complete plugin capability contracts", () => {
     }
   });
 
-  test("Open-only plugin publishes a minimal result without claiming absent metadata", async () => {
-    const basic = defineTestPlugin({ ...full.declaration,
-      pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
-      capabilities: ["open"],
-      functionIds: ["parquet.recognize", "parquet.open"],
-    }, parquetBasicFrontendModule, parquetBasicCapabilities);
+  test("a source-only plugin's Open publishes a minimal result without claiming absent metadata", async () => {
+    const source = sourceOnlyPlugin("parquet-source");
+    const provider = source.declaration.providerId;
     const functions = ["parquet.recognize", "parquet.open"] as const;
     const wire = directoryWire({ implementations: functions.map(functionId => implementationWire({
-      workerGroupId: PARQUET_BASIC_PROVIDER_ID, functionId,
+      workerGroupId: provider, functionId,
       operationKey: `${functionId}.v1`, class: functionClass(functionId),
-    })) }, [pluginWorkerWire("parquet-basic", PARQUET_BASIC_PROVIDER_ID, functions)]);
+    })) }, [pluginWorkerWire("parquet-source", provider, functions)]);
     const capabilities = createFormatCapabilitiesFromDirectory(wire,
-      [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
+      [...BUNDLED_FORMAT_FRONTEND_MODULES, source.frontend]);
     const host = createFakeHost({
-      workerBindings: { [PARQUET_BASIC_PROVIDER_ID]: {
-        workerGroupId: PARQUET_BASIC_PROVIDER_ID,
-        entryReference: ENTRY, epochReference: EPOCH,
+      workerBindings: { [provider]: {
+        workerGroupId: provider, entryReference: ENTRY, epochReference: EPOCH,
       } },
       command: (command) => {
         if (command === "pick_local_open_source") return {
@@ -109,144 +105,82 @@ describe("complete plugin capability contracts", () => {
         };
         throw new Error(`Unexpected command ${command}`);
       },
-      job: () => ({ privatePayload: parquetBasicOpenResult() }),
+      job: () => ({ privatePayload: sourceOnlyOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => capabilities,
       transport: host.transport, wait: async () => {} });
-    const opened = await api.pickSource("minimal-basic", "file", ["parquet"], undefined,
-      PARQUET_BASIC_PROVIDER_ID);
+    const opened = await api.pickSource("minimal-source", "file", ["parquet"], undefined, provider);
     expect(opened.file?.sourceName).toBe("orders.parquet");
     expect(opened.file?.sourceRevision).toBe("mtime·1");
-    expect(opened.file?.worker?.workerGroupId).toBe(PARQUET_BASIC_PROVIDER_ID);
+    expect(opened.file?.worker?.workerGroupId).toBe(provider);
     if (!opened.file) throw new Error("Minimal Open attached no Session");
     expect(opened.file.targetKind).toBe("parquetFile");
     if (opened.file.targetKind !== "parquetFile") throw new Error("Wrong Open target");
     expect(opened.file.openEvidence).toBe("minimum");
     expect("rowCount" in opened.file).toBe(false);
-    const minimalData = basic.frontend.projectData?.({
+    // The SDK's default projection presents a minimum Open without evidence.
+    const minimalData = source.frontend.projectData?.({
       overview: opened.file, parquet: emptyMetadata(), quickLook: {},
       preview: null, pageDetail: null, query: null,
     } satisfies FormatSessionDataProjectionInput);
     expect(minimalData?.targetKind).toBe("parquetFile");
     if (minimalData?.targetKind === "parquetFile") expect(minimalData.overview).toBeNull();
+    expect(() => source.frontend.projectData?.({ overview: mockOverview, parquet: emptyMetadata(),
+      quickLook: {}, preview: null, pageDetail: null, query: null }))
+      .toThrow("A metadata-bearing Open needs its own presentation projection");
     const input = { route: { kind: "parquetFile", page: { page: "overview" } },
       session: { tab: opened.file } } as unknown as FormatFilePresentationInput;
-    const html = renderToStaticMarkup(createElement("div", null, basic.frontend.renderFile?.(input)));
+    const html = renderToStaticMarkup(createElement("div", null, source.frontend.renderFile?.(input)));
     expect(html).toContain("orders.parquet");
     expect(html).toContain("mtime·1");
     expect(html).not.toContain("0 declared logical rows");
-    expect(() => decodeParquetBasicOpenSummary({ ...parquetOpenResult().overview,
-      targetKind: "parquetFile" })).toThrow("unsupported fields");
-    expect(() => decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
-      targetKind: "parquetFile", sourceRevision: undefined })).toThrow("sourceRevision");
-  });
-  test("the Open-only authoring interface has private state and no unavailable behavior", () => {
-    const module = parquetBasicFrontendModule;
-    expect(module.sessionState).not.toBe(full.frontend.sessionState);
-    expect(module.fileState).not.toBe(full.frontend.fileState);
-    expect(module.metadata).toBeUndefined();
-    expect(module.preview).toBeUndefined();
-    expect(module.query).toBeUndefined();
-    expect("projectData" in module).toBe(false);
-    expect("createScopedSessionIO" in module).toBe(false);
-    expect("bindActions" in module).toBe(false);
-    expect(module.sessionState!.create(mockOverview)).toEqual({
-      sourceRevision: mockOverview.sourceRevision, basicModel: "parquet-basic-session-v1",
-    });
-    expect(module.fileState!.create()).toEqual({ basicModel: "parquet-basic-file-v1" });
-    const schema = { kind: "parquetFile" as const, page: { page: "schema" as const } };
-    expect(() => module.file.projectRoute!(schema, createFormatCapabilitiesFromDirectory(
-      directoryWire({ implementations: [] }, []), [...BUNDLED_FORMAT_FRONTEND_MODULES])))
-      .toThrow("cannot own this File Route");
-    expect(module.file.acceptPrivateFileRoute!(PARQUET_BASIC_PRIVATE_KEY)).toBe(true);
-    expect(module.file.acceptPrivateFileRoute!("verification")).toBe(false);
   });
 
-  test("the verifier owns its private File route and refuses foreign pages", () => {
-    const verifier = defineTestPlugin({ ...full.declaration, pluginId: "parquet-verifier",
-      providerId: PARQUET_VERIFIER_PROVIDER_ID,
-      capabilities: ["open", "query", "generate"],
-      functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
-    }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
-    const overview = { ...mockOverview, worker: { workerGroupId: PARQUET_VERIFIER_PROVIDER_ID,
-      entryReference: "verifier-entry", epochReference: "verifier-entry:1" } };
-    const page = { page: "plugin" as const, providerId: PARQUET_VERIFIER_PROVIDER_ID,
-      key: PARQUET_VERIFIER_FILE_KEY };
-    const route = { root: "file" as const, file: { kind: "parquetFile" as const, page } };
-    expect(pluginFileRouteIsAdmitted(overview, page, [verifier])).toBe(true);
-    expect(pluginFileRouteIsAdmitted(overview, { ...page, key: PARQUET_BASIC_PRIVATE_KEY },
-      [verifier])).toBe(false);
-    expect(pluginFileRouteIsAdmitted(overview, { ...page, providerId: PARQUET_BASIC_PROVIDER_ID },
-      [verifier])).toBe(false);
-    expect(normalizeInspectionRoute(route, overview, null)).toEqual(route);
-    expect(routeForLatestRevision(route, overview)).toEqual({
-      root: "file", file: { kind: "parquetFile", page: { page: "overview" } },
-    });
-    const input = { route: route.file, session: { tab: {
-      sourceName: "verified.parquet", sourceRevision: "rev-verified",
-    } } } as FormatFilePresentationInput;
-    const html = renderToStaticMarkup(createElement("div", null, verifier.frontend.renderFile?.(input)));
-    expect(html).toContain("Open verification");
-    expect(html).toContain("verified.parquet");
-    expect(() => verifier.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
-      page: { ...page, key: "open-proof" } } } as FormatFilePresentationInput))
-      .toThrow("did not admit this private File Route");
-    expect(() => verifier.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
-      page: { page: "schema" } } } as FormatFilePresentationInput)).toThrow("no renderer");
-  });
-
-  test("the verifier's own contributions satisfy every declaration it can make", () => {
-    const own = parquetVerifierCapabilities;
-    for (const optional of [[], ["query"], ["generate"], ["query", "generate"]] as const) {
-      const names: PluginCapabilityName[] = ["open", ...optional];
-      // Query declares no frontend contribution.
-      const implementations: PluginCapabilities = { open: own.open,
-        ...(optional.includes("generate" as never) && own.generate ? { generate: own.generate } : {}) };
-      if (optional.includes("generate" as never) && !own.generate) continue;
-      validatePluginCapabilities(names, implementations, "parquet");
-    }
-    // It has no metadata or data Preview implementation to declare.
-    for (const preview of ["metadataPreview", "dataPreview"] as const) {
-      expect(own[preview as keyof typeof own]).toBeUndefined();
-      expect(() => validatePluginCapabilities(["open", preview], { open: own.open }, "parquet"))
-        .toThrow("no matching implementation");
-    }
-  });
-
-  test("an Open-only plugin owns an opaque File page without another Host page variant", () => {
-    const basic = defineTestPlugin({ ...full.declaration,
-      pluginId: "parquet-basic", providerId: PARQUET_BASIC_PROVIDER_ID,
-      capabilities: ["open"],
-      functionIds: ["parquet.recognize", "parquet.open"],
-    }, parquetBasicFrontendModule, parquetBasicCapabilities);
+  test("a plugin owns its private File page and every other page or producer is refused", () => {
+    const source = sourceOnlyPlugin("parquet-source");
+    const provider = source.declaration.providerId;
     expect(() => validateFormatFrontendRegistry([
       ...BUNDLED_FORMAT_FRONTEND_MODULES,
-      basic.frontend,
+      source.frontend,
     ])).not.toThrow();
+    expect(source.frontend.sessionState).not.toBe(full.frontend.sessionState);
+    expect(source.frontend.fileState).not.toBe(full.frontend.fileState);
     const overview = { ...mockOverview, worker: {
-      workerGroupId: PARQUET_BASIC_PROVIDER_ID,
-      entryReference: "basic-entry", epochReference: "basic-entry:1",
+      workerGroupId: provider, entryReference: "source-entry", epochReference: "source-entry:1",
     } };
-    const route = { root: "file" as const, file: { kind: "parquetFile" as const,
-      page: { page: "plugin" as const, providerId: PARQUET_BASIC_PROVIDER_ID,
-        key: PARQUET_BASIC_PRIVATE_KEY } } };
-    expect(pluginFileRouteIsAdmitted(overview, route.file.page, [basic])).toBe(true);
+    const page = { page: "plugin" as const, providerId: provider, key: SOURCE_PAGE_KEY };
+    const route = { root: "file" as const, file: { kind: "parquetFile" as const, page } };
+    const overviewRoute: InspectionRoute = { root: "file", file: { kind: "parquetFile", page: { page: "overview" } } };
+    expect(pluginFileRouteIsAdmitted(overview, page, [source])).toBe(true);
+    expect(pluginFileRouteIsAdmitted(overview, { ...page, key: "verification" }, [source])).toBe(false);
+    expect(pluginFileRouteIsAdmitted(overview, { ...page, providerId: "prisena.plugin.another.v1" },
+      [source])).toBe(false);
     expect(normalizeInspectionRoute(route, overview, null)).toEqual(route);
-    expect(inspectionRouteKey(route)).toContain("open-proof");
-    expect(routeForLatestRevision(route, overview)).toEqual({
-      root: "file", file: { kind: "parquetFile", page: { page: "overview" } },
-    });
-    const input = { route: route.file, session: { tab: {
-      sourceName: "basic.parquet", sourceRevision: "rev-basic",
-    } } } as FormatFilePresentationInput;
-    const html = renderToStaticMarkup(createElement("div", null, basic.frontend.renderFile?.(input)));
-    expect(html).toContain("basic.parquet");
-    expect(html).toContain("rev-basic");
-    expect(pluginFileRouteIsAdmitted(overview, { ...route.file.page, providerId: "another" }, [basic])).toBe(false);
+    expect(inspectionRouteKey(route)).toContain(SOURCE_PAGE_KEY);
+    expect(routeForLatestRevision(route, overview)).toEqual(overviewRoute);
     expect(normalizeInspectionRoute({ ...route, file: { ...route.file,
-      page: { ...route.file.page, key: "../escape" },
-    } }, overview, null)).toEqual({ root: "file", file: { kind: "parquetFile", page: { page: "overview" } } });
+      page: { ...page, key: "../escape" },
+    } }, overview, null)).toEqual(overviewRoute);
+    const input = { route: route.file, session: { tab: {
+      sourceName: "source.parquet", sourceRevision: "rev-source",
+    } } } as FormatFilePresentationInput;
+    const html = renderToStaticMarkup(createElement("div", null, source.frontend.renderFile?.(input)));
+    expect(html).toContain("source.parquet");
+    expect(html).toContain("rev-source");
+    expect(() => source.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
+      page: { ...page, key: "open-proof" } } } as FormatFilePresentationInput))
+      .toThrow("did not admit this private File Route");
+    expect(() => source.frontend.renderFile?.({ ...input, route: { kind: "parquetFile",
+      page: { page: "schema" } } } as FormatFilePresentationInput)).toThrow("no renderer");
+    // The SDK's route projection admits the overview and the plugin's own page only.
+    const capabilities = createFormatCapabilitiesFromDirectory(
+      directoryWire({ implementations: [] }, []), [...BUNDLED_FORMAT_FRONTEND_MODULES]);
+    expect(() => source.frontend.projectRoute({ kind: "parquetFile", page: { page: "schema" } },
+      capabilities)).toThrow("did not admit this route");
+    expect(source.frontend.projectRoute({ kind: "parquetFile", page }, capabilities).required.functionId)
+      .toBe("parquet.open");
   });
+
   test("the plugin selects its own Open and metadata File renderers", () => {
     const input = (page: ParquetFileRoute) => ({
       route: { kind: "parquetFile", page },
@@ -258,26 +192,26 @@ describe("complete plugin capability contracts", () => {
     });
     expect(distinct.frontend.renderFile?.(input({ page: "overview" }))).toBe("full-open");
     expect(distinct.frontend.renderFile?.(input({ page: "schema" }))).toBe("full-metadata");
-    const basic = openOnly();
-    const limited = defineTestPlugin(basic.declaration, basic.frontend, {
-      open: { ...basic.contributions.open, render: () => "basic-open" },
+    const second = openOnly();
+    const limited = defineTestPlugin(second.declaration, second.frontend, {
+      open: { ...second.contributions.open, render: () => "second-open" },
     });
-    expect(limited.frontend.renderFile?.(input({ page: "overview" }))).toBe("basic-open");
+    expect(limited.frontend.renderFile?.(input({ page: "overview" }))).toBe("second-open");
     expect(() => limited.frontend.renderFile?.(input({ page: "schema" }))).toThrow("no renderer");
   });
 
   test("full and Open-only plugins coexist without inventing optional capabilities", () => {
-    const basic = openOnly();
+    const second = openOnly();
     validatePluginCapabilities(full.declaration.capabilities, full.contributions, "parquet");
-    validatePluginCapabilities(basic.declaration.capabilities, basic.contributions, "parquet");
-    const registry = validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend]);
+    validatePluginCapabilities(second.declaration.capabilities, second.contributions, "parquet");
+    const registry = validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, second.frontend]);
     expect(registry.get("parquetFile")).toHaveLength(2);
-    expect(basic.frontend.descriptor.queryFunctionId).toBeUndefined();
-    expect("query" in basic.contributions).toBe(false);
-    expect(basic.contributions.generate).toBeUndefined();
+    expect(second.frontend.descriptor.queryFunctionId).toBeUndefined();
+    expect("query" in second.contributions).toBe(false);
+    expect(second.contributions.generate).toBeUndefined();
     expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, full.frontend])).toThrow();
     expect(() => validateFormatFrontendRegistry([{
-      ...basic.frontend, descriptor: { ...basic.frontend.descriptor, functionIds: full.declaration.functionIds },
+      ...second.frontend, descriptor: { ...second.frontend.descriptor, functionIds: full.declaration.functionIds },
     }])).toThrow("must declare exactly");
   });
 
@@ -309,9 +243,9 @@ describe("complete plugin capability contracts", () => {
   });
 
   test("a complete plugin must own state, actions, reads and navigation", () => {
-    const basic = openOnly();
+    const second = openOnly();
     for (const name of ["projectData", "createScopedSessionIO", "bindActions", "projectSectionRoute", "projectNavigation", "projectBreadcrumbs"] as const) {
-      const broken = { ...basic.frontend, [name]: undefined };
+      const broken = { ...second.frontend, [name]: undefined };
       expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, broken]))
         .toThrow("Complete plugin frontend behavior is missing");
     }
@@ -319,36 +253,36 @@ describe("complete plugin capability contracts", () => {
 
   test("registration never invokes contributions and undeclared operations issue zero transport calls", async () => {
     let renderCalls = 0;
-    const basic = openOnly();
-    const counted = defineTestPlugin(basic.declaration, basic.frontend, {
-      open: { ...basic.contributions.open, render: () => { renderCalls++; return null; } },
+    const second = openOnly();
+    const counted = defineTestPlugin(second.declaration, second.frontend, {
+      open: { ...second.contributions.open, render: () => { renderCalls++; return null; } },
     });
     const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, counted.frontend];
     const wireFor = (functions: readonly string[]) => directoryWire({ implementations: functions.map(functionId => implementationWire({
-      workerGroupId: basicProvider, functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
-    })) }, [pluginWorkerWire("parquet-basic", basicProvider, functions)]);
+      workerGroupId: secondProvider, functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
+    })) }, [pluginWorkerWire("parquet-second", secondProvider, functions)]);
     // An over-declared native fixture cannot manufacture missing frontend
     // capabilities: a Worker declaring Functions its plugin does not is
     // rejected at its own scope.
     const overDeclared = createFormatCapabilitiesFromDirectory(wireFor(full.declaration.functionIds), modules)
-      .forProvider({ workerGroupId: basicProvider });
+      .forProvider({ workerGroupId: secondProvider });
     expect(overDeclared.capability("parquet.open").callability).toMatchObject({
       state: "unavailable", reason: "workerRejected", code: "undeclaredFunction",
     });
-    const capabilities = createFormatCapabilitiesFromDirectory(wireFor(basic.declaration.functionIds), modules)
-      .forProvider({ workerGroupId: basicProvider });
+    const capabilities = createFormatCapabilitiesFromDirectory(wireFor(second.declaration.functionIds), modules)
+      .forProvider({ workerGroupId: secondProvider });
     expect(capabilities.projectQuery("parquetFile").kind).toBe("notProvided");
     expect(renderCalls).toBe(0);
     const host = createFakeHost({
-      workerBindings: { [basicProvider]: { workerGroupId: basicProvider, entryReference: ENTRY, epochReference: EPOCH } },
+      workerBindings: { [secondProvider]: { workerGroupId: secondProvider, entryReference: ENTRY, epochReference: EPOCH } },
       command: (command) => {
-        if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "basic.parquet" };
+        if (command === "pick_local_open_source") return { kind: "accepted", formatId: "parquet", displayName: "second.parquet" };
         throw new Error(`Unexpected command ${command}`);
       },
       job: () => ({ privatePayload: parquetOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, wait: async () => {} });
-    const result = await api.pickSource("open-basic", "file", ["parquet"], undefined, basicProvider);
+    const result = await api.pickSource("open-second", "file", ["parquet"], undefined, secondProvider);
     const sessionId = result.file!.sessionId;
     const commands = host.commands();
     await expect(api.runQuery(sessionId, "SELECT 1")).rejects.toThrow("unavailable");
@@ -360,20 +294,17 @@ describe("complete plugin capability contracts", () => {
 });
 
 describe("a Parquet Session is presented only by its producing plugin", () => {
-  const verifier = defineTestPlugin({ ...full.declaration, pluginId: "parquet-verifier",
-    providerId: PARQUET_VERIFIER_PROVIDER_ID,
-    capabilities: ["open", "query", "generate"],
-    functionIds: ["parquet.generate", "parquet.open", "parquet.query", "parquet.recognize"],
-  }, parquetVerifierFrontendModule, parquetVerifierCapabilities);
-  const basic = defineTestPlugin({ ...full.declaration, pluginId: "parquet-basic",
-    providerId: PARQUET_BASIC_PROVIDER_ID,
-    capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-  }, parquetBasicFrontendModule, parquetBasicCapabilities);
-  const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, verifier.frontend, basic.frontend];
+  // Two synthetic producers of the same target: one that also declares Query
+  // with its own first draft, and a source-only one without Query.
+  const counting = sourceOnlyPlugin("parquet-count", { defaultQuery: "SELECT COUNT(*) AS total FROM data" });
+  const source = sourceOnlyPlugin("parquet-source");
+  const COUNT_PROVIDER = counting.declaration.providerId;
+  const SOURCE_PROVIDER = source.declaration.providerId;
+  const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, counting.frontend, source.frontend];
   const binding = (workerGroupId: string) => ({ workerGroupId,
     entryReference: `${workerGroupId}-entry`, epochReference: `${workerGroupId}-entry:1` });
   const minimum = (workerGroupId: string) => ({
-    ...decodeParquetBasicOpenSummary({ ...parquetBasicOpenResult().overview,
+    ...decodeSourceOnlyOpen({ ...sourceOnlyOpenResult().overview,
       targetKind: "parquetFile", sourceAccess: { kind: "local" } }),
     worker: binding(workerGroupId),
   });
@@ -384,39 +315,37 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
     expect(() => bundledFormatFrontendModule("parquetFile", undefined, modules))
       .toThrow("No selected frontend module presents parquetFile");
     expect(() => bundledFormatFrontendModule("parquetFile", { workerGroupId: full.declaration.providerId }, modules)
-      .defaultQuery?.(minimum(PARQUET_VERIFIER_PROVIDER_ID))).toThrow("another target");
-    expect(defaultQueryForOverview(minimum(PARQUET_VERIFIER_PROVIDER_ID), modules))
+      .defaultQuery?.(minimum(COUNT_PROVIDER))).toThrow("another target");
+    expect(defaultQueryForOverview(minimum(COUNT_PROVIDER), modules))
       .toBe("SELECT COUNT(*) AS total FROM data");
-    expect(defaultQueryForOverview(minimum(PARQUET_BASIC_PROVIDER_ID), modules))
+    expect(defaultQueryForOverview(minimum(SOURCE_PROVIDER), modules))
       .toBe("SELECT\n  *\nFROM data");
     expect(defaultQueryForOverview({ ...mockOverview,
       worker: binding(full.declaration.providerId) }, modules)).toContain("FROM data");
   });
 
   test("Quick Access labels a private File page through the plugin that owns it", () => {
-    const route = (providerId: string, key: string): InspectionRoute => ({ root: "file",
-      file: { kind: "parquetFile", page: { page: "plugin", providerId, key } } });
+    const route = (providerId: string): InspectionRoute => ({ root: "file",
+      file: { kind: "parquetFile", page: { page: "plugin", providerId, key: SOURCE_PAGE_KEY } } });
     const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
-    expect(commandRouteLabel(route(PARQUET_VERIFIER_PROVIDER_ID, PARQUET_VERIFIER_FILE_KEY), t,
-      modules)).toBe("Open verification");
-    expect(commandRouteLabel(route(PARQUET_BASIC_PROVIDER_ID, PARQUET_BASIC_PRIVATE_KEY), t,
-      modules)).toBe("Open proof");
+    expect(commandRouteLabel(route(COUNT_PROVIDER), t, modules)).toBe("parquet-count source page");
+    expect(commandRouteLabel(route(SOURCE_PROVIDER), t, modules)).toBe("parquet-source source page");
   });
 
   test("every complete plugin that declares Session and File state owns them", () => {
-    const plugins = [full, verifier, basic];
-    const session = createPluginSessionSlot(minimum(PARQUET_VERIFIER_PROVIDER_ID), plugins);
-    expect(session).toEqual({ providerId: PARQUET_VERIFIER_PROVIDER_ID, value: {
-      sourceRevision: "mtime·1", verifierModel: "parquet-verifier-session-v1" } });
-    expect(createPluginFileSlot(minimum(PARQUET_VERIFIER_PROVIDER_ID), plugins)).toEqual({
-      providerId: PARQUET_VERIFIER_PROVIDER_ID, value: { verifierModel: "parquet-verifier-file-v1" } });
-    expect(createPluginSessionSlot(minimum(PARQUET_BASIC_PROVIDER_ID), plugins)?.value)
-      .toEqual({ sourceRevision: "mtime·1", basicModel: "parquet-basic-session-v1" });
-    expect(createPluginFileSlot(minimum(PARQUET_BASIC_PROVIDER_ID), plugins)?.value)
-      .toEqual({ basicModel: "parquet-basic-file-v1" });
+    const plugins = [full, counting, source];
+    const session = createPluginSessionSlot(minimum(COUNT_PROVIDER), plugins);
+    expect(session).toEqual({ providerId: COUNT_PROVIDER, value: {
+      sourceRevision: "mtime·1", model: "parquet-count-session" } });
+    expect(createPluginFileSlot(minimum(COUNT_PROVIDER), plugins)).toEqual({
+      providerId: COUNT_PROVIDER, value: { model: "parquet-count-file" } });
+    expect(createPluginSessionSlot(minimum(SOURCE_PROVIDER), plugins)?.value)
+      .toEqual({ sourceRevision: "mtime·1", model: "parquet-source-session" });
+    expect(createPluginFileSlot(minimum(SOURCE_PROVIDER), plugins)?.value)
+      .toEqual({ model: "parquet-source-file" });
     expect(createPluginSessionSlot({ ...mockOverview,
       worker: binding("prisena.worker.development.v1") }, plugins)).toBeNull();
-    const { worker: _none, ...withoutProducer } = minimum(PARQUET_BASIC_PROVIDER_ID);
+    const { worker: _none, ...withoutProducer } = minimum(SOURCE_PROVIDER);
     expect(createPluginFileSlot(withoutProducer, plugins)).toBeNull();
   });
 });

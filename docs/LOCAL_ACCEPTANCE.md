@@ -6,8 +6,8 @@ removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
 
 The default and only product is local macOS Parquet inspection, read-only SQL
-and Parquet test-data generation. `parquet-basic`, `parquet-verifier` and
-`parquet-auditor` require explicit development build selections. The current
+and Parquet test-data generation. The development `csv` plugin requires the
+explicit `build-configs/csv-development.json` selection. The current
 contracts are [plugin composition](FORMAT_PLUGIN_COMPOSITION.md),
 [frontend availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
 [native authority/lifetime](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
@@ -57,7 +57,11 @@ completed run. Use the real native app, not the Browser Mock.
 4. Open **Query** and run `SELECT COUNT(*) FROM data;` against the open file.
    Confirm success opens a new immutable Run Tab with Summary, Plans, Results
    and Arrow evidence, and that a failing statement leaves the prior Run
-   intact.
+   intact. For deterministic cancellation and failure, start with
+   `PRISENA_BUILD_CONFIG=build-configs/parquet-development.json bun run dev`:
+   a statement beginning with `/* prisena-test:hold */` holds until canceled
+   and one beginning with `/* prisena-test:fail */` fails
+   ([Building Prisena](BUILD.md#selection)).
 5. Choose **Data generator**, generate at least one TPC-H table as Parquet
    into a disposable folder, then open the published file and query it.
    Confirm cancellation and Window-close both drain the task without
@@ -100,8 +104,9 @@ removed code; they do not describe the current tree.
 - The complete repeated native layout matrix (every size/theme/alignment/
   title-drag/fullscreen combination); representative cases only.
 - Arbitrary-format extension beyond the disposable `csv-probe` proof recorded
-  in `docs/SIMPLIFICATION_PLAN.md`, and the CSV plugin itself (phase P5, not
-  implemented).
+  in `docs/SIMPLIFICATION_PLAN.md`, and native UI acceptance of the
+  development CSV plugin (implemented in phase P5a; Browser Mock evidence
+  only).
 - A release latency/memory budget or a constant-footprint guarantee.
 
 ## Evidence and scope rules

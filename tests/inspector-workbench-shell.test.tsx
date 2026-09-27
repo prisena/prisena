@@ -2274,7 +2274,7 @@ describe("a delivered Run stays readable through its own snapshot", () => {
   test("the new-request default cannot redirect an existing Run Tab or its Result Tool", async () => {
     const run = mockParquetPluginRun("run-before-default-change");
     const { store, openOnlyProvider } = await twoParquetPluginStore();
-    store.setDefaultPlugins({ parquet: "parquet-basic" });
+    store.setDefaultPlugins({ parquet: "parquet-second" });
     const capabilities = store.getSnapshot().capabilities;
     expect(capabilities.frontendModule("parquetFile").descriptor.providerId).toBe(openOnlyProvider);
     const plans = renderWorkbench([pane("pane-default",

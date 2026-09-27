@@ -124,7 +124,7 @@ describe("active Run context", () => {
       epochReference: "entry-a:1",
     };
     const nextSessionProducer = {
-      workerGroupId: "prisena.plugin.parquet-basic.v1",
+      workerGroupId: "prisena.plugin.parquet-second.v1",
       entryReference: "entry-b",
       epochReference: "entry-b:2",
     };

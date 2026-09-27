@@ -62,12 +62,12 @@ owner Window / React Workbench
 | Format leaves and `prisena-query` | Format-specific evidence and ready providers; no application registry, credential vault, default resolver or unbounded raw-client authority. |
 | Frontend | Safe projections, inline drafts, request correlation, progress/errors and navigation; no secret, reusable client, signed request or raw continuation token. |
 
-Each selected Parquet plugin has an independent application-wide Worker,
-compiled into the single `prisena-default-worker` binary. The three
-non-shipping verification plugins (`parquet-basic`, `parquet-verifier`,
-`parquet-auditor`) are local-file contributions; their existence does not
-establish remote support. Shared frontend rendering is not isolation, and the
-build identity or delegated source checks are not an OS sandbox.
+Each selected plugin has an independent application-wide Worker, compiled
+into the single `prisena-default-worker` binary. Only the `parquet` plugin's
+Open accepts remote sources; the development `csv` plugin is a local-file
+contribution, and its existence does not establish remote support. Shared
+frontend rendering is not isolation, and the build identity or delegated
+source checks are not an OS sandbox.
 
 ## Durable Connection and Mount records
 

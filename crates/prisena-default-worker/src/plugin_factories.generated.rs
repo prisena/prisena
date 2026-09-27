@@ -14,15 +14,6 @@ mod implementation_0;
 #[cfg(feature = "plugin-parquet")]
 #[path = "parquet_adapter.rs"]
 mod implementation_1;
-#[cfg(feature = "plugin-parquet-auditor")]
-#[path = "parquet_auditor_adapter.rs"]
-mod implementation_2;
-#[cfg(feature = "plugin-parquet-basic")]
-#[path = "parquet_basic_adapter.rs"]
-mod implementation_3;
-#[cfg(feature = "plugin-parquet-verifier")]
-#[path = "parquet_verifier_adapter.rs"]
-mod implementation_4;
 
 /// Every plugin compiled into this Worker binary, in identity order.
 pub(crate) const COMPILED: &[CompiledPlugin] = &[
@@ -75,76 +66,5 @@ pub(crate) const COMPILED: &[CompiledPlugin] = &[
             },
         },
         create: |admission| std::sync::Arc::new(implementation_1::ParquetAdapter::new(admission)),
-    },
-    #[cfg(feature = "plugin-parquet-auditor")]
-    CompiledPlugin {
-        manifest: PluginManifest {
-            id: "parquet-auditor",
-            format_id: "parquet",
-            target_kind: "parquetFile",
-            target_shape: InspectionTargetShapeV1::File,
-            functions: &[
-                "parquet.column-chunks",
-                "parquet.generate",
-                "parquet.open",
-                "parquet.page-introspect",
-                "parquet.pages",
-                "parquet.preview",
-                "parquet.query",
-                "parquet.quick-look",
-                "parquet.recognize",
-                "parquet.row-groups",
-                "parquet.schema",
-            ],
-            recognition: PluginRecognition {
-                extensions: &[".parquet", ".pq"],
-                magic_start_hex: Some("50415231"),
-                magic_end_hex: Some("50415231"),
-            },
-        },
-        create: |admission| {
-            std::sync::Arc::new(implementation_2::ParquetAuditorAdapter::new(admission))
-        },
-    },
-    #[cfg(feature = "plugin-parquet-basic")]
-    CompiledPlugin {
-        manifest: PluginManifest {
-            id: "parquet-basic",
-            format_id: "parquet",
-            target_kind: "parquetFile",
-            target_shape: InspectionTargetShapeV1::File,
-            functions: &["parquet.open", "parquet.recognize"],
-            recognition: PluginRecognition {
-                extensions: &[".parquet", ".pq"],
-                magic_start_hex: Some("50415231"),
-                magic_end_hex: Some("50415231"),
-            },
-        },
-        create: |admission| {
-            std::sync::Arc::new(implementation_3::ParquetBasicAdapter::new(admission))
-        },
-    },
-    #[cfg(feature = "plugin-parquet-verifier")]
-    CompiledPlugin {
-        manifest: PluginManifest {
-            id: "parquet-verifier",
-            format_id: "parquet",
-            target_kind: "parquetFile",
-            target_shape: InspectionTargetShapeV1::File,
-            functions: &[
-                "parquet.generate",
-                "parquet.open",
-                "parquet.query",
-                "parquet.recognize",
-            ],
-            recognition: PluginRecognition {
-                extensions: &[".parquet", ".pq"],
-                magic_start_hex: Some("50415231"),
-                magic_end_hex: Some("50415231"),
-            },
-        },
-        create: |admission| {
-            std::sync::Arc::new(implementation_4::ParquetVerifierAdapter::new(admission))
-        },
     },
 ];

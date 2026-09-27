@@ -5,27 +5,15 @@ import {
   BUILD_QUERY,
   PLUGIN_SELECTED_PARQUET,
   PLUGIN_SELECTED_CSV,
-  PLUGIN_SELECTED_PARQUET_VERIFIER,
-  PLUGIN_SELECTED_PARQUET_AUDITOR,
-  PLUGIN_SELECTED_PARQUET_BASIC,
 } from "../../buildSelection";
 import {
   PLUGIN_MANIFEST_PARQUET,
   PLUGIN_MANIFEST_CSV,
-  PLUGIN_MANIFEST_PARQUET_VERIFIER,
-  PLUGIN_MANIFEST_PARQUET_AUDITOR,
-  PLUGIN_MANIFEST_PARQUET_BASIC,
 } from "./manifests.generated";
 import { definePlugin, pluginDeclaration, type CompiledPlugin } from "./pluginCapabilities";
 import { defineDocumentPlugin } from "./documentPlugin";
 import { parquetFrontendModule as frontend0 } from "./parquet";
 import { parquetPluginCapabilities as capabilities0 } from "./parquetCapabilities";
-import { parquetVerifierFrontendModule as frontend2 } from "./parquetVerifier";
-import { parquetVerifierCapabilities as capabilities2 } from "./parquetVerifierCapabilities";
-import { parquetAuditorFrontendModule as frontend3 } from "./parquetAuditor";
-import { parquetAuditorCapabilities as capabilities3 } from "./parquetAuditorCapabilities";
-import { parquetBasicFrontendModule as frontend4 } from "./parquetBasic";
-import { parquetBasicCapabilities as capabilities4 } from "./parquetBasicCapabilities";
 
 /**
  * The build-selected plugins in `open.order`: each with its own frontend
@@ -39,20 +27,5 @@ export const BUNDLED_PLUGINS: readonly CompiledPlugin[] = Object.freeze([
   )] : []),
   ...(PLUGIN_SELECTED_CSV ? [defineDocumentPlugin(
     pluginDeclaration(PLUGIN_MANIFEST_CSV, BUILD_QUERY, BUILD_GENERATE),
-  )] : []),
-  ...(PLUGIN_SELECTED_PARQUET_VERIFIER ? [definePlugin(
-    pluginDeclaration(PLUGIN_MANIFEST_PARQUET_VERIFIER, BUILD_QUERY, BUILD_GENERATE),
-    frontend2,
-    { open: capabilities2.open, ...(BUILD_GENERATE ? { generate: capabilities2.generate } : {}) },
-  )] : []),
-  ...(PLUGIN_SELECTED_PARQUET_AUDITOR ? [definePlugin(
-    pluginDeclaration(PLUGIN_MANIFEST_PARQUET_AUDITOR, BUILD_QUERY, BUILD_GENERATE),
-    frontend3,
-    { open: capabilities3.open, metadataPreview: capabilities3.metadataPreview, dataPreview: capabilities3.dataPreview, ...(BUILD_GENERATE ? { generate: capabilities3.generate } : {}) },
-  )] : []),
-  ...(PLUGIN_SELECTED_PARQUET_BASIC ? [definePlugin(
-    pluginDeclaration(PLUGIN_MANIFEST_PARQUET_BASIC, BUILD_QUERY, BUILD_GENERATE),
-    frontend4,
-    { open: capabilities4.open },
   )] : []),
 ]);

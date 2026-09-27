@@ -31,14 +31,17 @@ export function mockParquetPluginRun(
   return parquetPluginRun({ ...mockQueryRun, ...overrides, runId });
 }
 
-/** Full Parquet plus a Query-less Open-only plugin, synced through the real store. */
+/**
+ * Full Parquet plus a Query-less Open-only plugin under the synthetic
+ * identity `parquet-second`, synced through the real store.
+ */
 export async function twoParquetPluginStore() {
   const full = BUNDLED_PLUGINS[0]!;
-  const basic = defineTestPlugin({ ...full.declaration, pluginId: "parquet-basic",
-    providerId: "prisena.plugin.parquet-basic.v1",
+  const second = defineTestPlugin({ ...full.declaration, pluginId: "parquet-second",
+    providerId: "prisena.plugin.parquet-second.v1",
     capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
   }, full.frontend, { open: full.contributions.open });
-  const plugins = [full, basic];
+  const plugins = [full, second];
   const wire = directoryWire({ implementations: plugins.flatMap((plugin, index) =>
     plugin.declaration.functionIds.map(functionId => implementationWire({
       functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
@@ -48,10 +51,10 @@ export async function twoParquetPluginStore() {
       entryReference: `plugin-entry-${index}`, epochReference: `plugin-entry-${index}:1`,
     })));
   const store = createFormatCapabilityStore({
-    modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, basic.frontend],
+    modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, second.frontend],
     read: async () => wire, listen: async () => () => {}, retry: async () => ({}),
   });
   await store.start();
   store.setDefaultPlugins({ parquet: "parquet" });
-  return { store, openOnlyProvider: basic.declaration.providerId };
+  return { store, openOnlyProvider: second.declaration.providerId };
 }

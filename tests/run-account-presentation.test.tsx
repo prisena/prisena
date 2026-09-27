@@ -4,12 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ArrowAccountPage, RunResultsPage, RunSummaryPage } from "../src/components/run/RunAccountPages";
 import { RunResultContextRail } from "../src/components/run/RunResultContextRail";
 import { ArrowGrid } from "../src/components/table/ArrowGrid";
-import { PARQUET_VERIFIER_PROVIDER_ID } from "../src/formats/frontend/parquetVerifier";
 import { I18nProvider } from "../src/i18n";
 import type { QueryRun, RunRoutePage } from "../src/types";
 import { offeredRunPages } from "../src/workbench/runPages";
 import { parquetPluginRun } from "./pluginRunFixtures";
 import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
+
+/** Another producer of the same target, under a synthetic identity. */
+const SECOND_PROVIDER_ID = "prisena.plugin.parquet-second.v1";
 
 function renderSummary(query: QueryRun | null, canNavigate?: (page: RunRoutePage) => boolean) {
   return renderToStaticMarkup(
@@ -78,13 +80,13 @@ describe("one Run presentation for every plugin", () => {
 
   test("the same Run renders the same pages whichever plugin produced it", () => {
     const fromParquet = parquetPluginRun(mockQueryRun);
-    const fromVerifier = parquetPluginRun(mockQueryRun, PARQUET_VERIFIER_PROVIDER_ID);
-    expect(fromParquet.providerId).not.toBe(fromVerifier.providerId);
-    expect(offeredRunPages(fromParquet)).toEqual(offeredRunPages(fromVerifier));
-    expect(pages(fromVerifier)).toEqual(pages(fromParquet));
+    const fromSecond = parquetPluginRun(mockQueryRun, SECOND_PROVIDER_ID);
+    expect(fromParquet.providerId).not.toBe(fromSecond.providerId);
+    expect(offeredRunPages(fromParquet)).toEqual(offeredRunPages(fromSecond));
+    expect(pages(fromSecond)).toEqual(pages(fromParquet));
     // Nothing on the pages names or depends on the producer.
-    for (const page of pages(fromVerifier)) {
-      expect(page).not.toContain(PARQUET_VERIFIER_PROVIDER_ID);
+    for (const page of pages(fromSecond)) {
+      expect(page).not.toContain(SECOND_PROVIDER_ID);
     }
   });
 

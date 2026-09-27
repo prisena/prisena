@@ -1,6 +1,6 @@
 # Prisena Data Engineering Workbench
 
-Prisena is a desktop data engineering application for examining data-storage structure and query evidence. Parquet is the only supported format; CSV is the planned next format, added through the generic plugin path ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)). This glossary names concepts across the current product, including its multi-Window, multi-Session Workspace.
+Prisena is a desktop data engineering application for examining data-storage structure and query evidence. Parquet is the only product format; CSV is a development-only format, added through the generic plugin path as an Inspection Document plugin ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)). This glossary names concepts across the current product, including its multi-Window, multi-Session Workspace.
 
 > **Scope note:** The default and only product is Parquet inspection, read-only
 > SQL, and Parquet test-data generation

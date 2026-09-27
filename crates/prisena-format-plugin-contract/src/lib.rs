@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn identity_grammars_admit_declared_camel_formats_only() {
-        for id in ["parquet", "parquet-basic", "csv-probe", "a1-b2"] {
+        for id in ["parquet", "parquet-second", "csv-probe", "a1-b2"] {
             assert!(valid_plugin_id(id), "{id}");
         }
         for id in [
@@ -481,7 +481,7 @@ mod tests {
             "Parquet",
             "-parquet",
             "parquet-",
-            "parquet--basic",
+            "parquet--second",
             "par_quet",
         ] {
             assert!(!valid_plugin_id(id), "{id}");

@@ -462,11 +462,13 @@ mod selected_tests {
 
     #[test]
     fn plugin_defaults_resolve_the_sole_plugin_or_the_validated_setting() {
+        // `parquet-second` and `parquet-undeclared` are synthetic identities
+        // that no `plugins/formats` declaration provides.
         let single = described_runtime(vec![plugin("parquet")]);
         assert_eq!(single.default_plugin("parquet", None).unwrap(), "parquet");
         assert_eq!(
             single
-                .default_plugin("parquet", Some("parquet-basic"))
+                .default_plugin("parquet", Some("parquet-second"))
                 .unwrap(),
             "parquet"
         );
@@ -475,7 +477,7 @@ mod selected_tests {
             .unwrap();
         assert_eq!(
             single
-                .validate_plugin_default("parquet", "parquet-basic")
+                .validate_plugin_default("parquet", "parquet-second")
                 .unwrap_err(),
             "formatPluginDefaultNotSelected"
         );
@@ -492,27 +494,32 @@ mod selected_tests {
             "formatPluginDefaultUnknown"
         );
 
-        let pair = described_runtime(vec![plugin("parquet"), plugin("parquet-basic")]);
+        let pair = described_runtime(vec![plugin("parquet"), plugin("parquet-second")]);
         assert_eq!(
-            pair.default_plugin("parquet", Some("parquet-basic"))
+            pair.default_plugin("parquet", Some("parquet-second"))
                 .unwrap(),
-            "parquet-basic"
+            "parquet-second"
         );
         assert_eq!(
             pair.default_plugin("parquet", None).unwrap_err(),
             "formatPluginDefaultUnresolved"
         );
         assert_eq!(
-            pair.default_plugin("parquet", Some("parquet-auditor"))
+            pair.default_plugin("parquet", Some("parquet-undeclared"))
+                .unwrap_err(),
+            "formatPluginDefaultNotSelected"
+        );
+        assert_eq!(
+            pair.select_plugin_function("parquet-undeclared", "parquet.query")
                 .unwrap_err(),
             "formatPluginDefaultNotSelected"
         );
         let selection = pair
-            .select_plugin_function("parquet-basic", "parquet.query")
+            .select_plugin_function("parquet-second", "parquet.query")
             .unwrap();
         assert_eq!(
             selection.worker_group_id(),
-            "prisena.plugin.parquet-basic.v1"
+            "prisena.plugin.parquet-second.v1"
         );
         assert_eq!(
             empty_runtime().default_plugin("parquet", None).unwrap_err(),

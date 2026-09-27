@@ -475,7 +475,7 @@ mod tests {
         let mutations: [fn(&mut WorkerStartupRequestV2); 4] = [
             |request| request.build_id = "0000000000000000".into(),
             |request| request.protocol_version = "retired".into(),
-            |request| request.plugin_id = "parquet-basic".into(),
+            |request| request.plugin_id = "parquet-second".into(),
             |request| request.launch_nonce = "short".into(),
         ];
         for mutate in mutations {

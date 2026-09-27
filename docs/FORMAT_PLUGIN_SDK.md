@@ -51,22 +51,27 @@ Some facts are derived rather than declared: the Worker provider identity is
 picked or generated source is accepted, so a directory target may still be
 picked through a file.
 
+For example, the `csv` declaration, a [document plugin](#document-plugins):
+
 ```json
 {
   "schemaVersion": "prisena-format-plugin-source-v3",
-  "id": "parquet-basic",
-  "formatId": "parquet",
-  "targetKind": "parquetFile",
+  "id": "csv",
+  "formatId": "csv",
+  "targetKind": "csvFile",
   "targetShape": "file",
-  "capabilities": ["open"],
-  "functions": ["parquet.open", "parquet.recognize"],
-  "recognition": { "extensions": [".parquet", ".pq"], "magic": { "start": "PAR1", "end": "PAR1" } },
-  "open": { "label": "app.parquetFile", "hint": "app.parquetExtensions", "icon": "parquet", "order": 90, "picker": "file" },
-  "frontend": { "entry": "src/formats/frontend/parquetBasic.ts", "moduleExport": "parquetBasicFrontendModule" },
-  "frontendCapabilities": { "entry": "src/formats/frontend/parquetBasicCapabilities.ts", "moduleExport": "parquetBasicCapabilities" },
-  "native": { "adapter": { "entry": "crates/prisena-default-worker/src/parquet_basic_adapter.rs", "factory": "ParquetBasicAdapter" } }
+  "capabilities": ["open", "metadataPreview", "dataPreview", "query"],
+  "functions": ["csv.open", "csv.preview", "csv.query", "csv.recognize", "csv.schema"],
+  "recognition": { "extensions": [".csv", ".tsv"] },
+  "open": { "label": "app.csvFile", "hint": "app.csvExtensions", "icon": "csvFile", "order": 20, "picker": "file" },
+  "native": { "adapter": { "entry": "crates/prisena-default-worker/src/csv_adapter.rs", "factory": "CsvAdapter" } }
 }
 ```
+
+`plugins/formats/parquet/plugin.json` shows the other shape: magic
+recognition (`PAR1` at both ends), an Open `start` action, all five
+capabilities, and the `frontend`, `frontendCapabilities` and `generator`
+entries of a plugin that presents bespoke pages.
 
 ## Generation
 
@@ -115,10 +120,10 @@ Parsing, evidence, private Open/metadata request and result DTOs and their
 Tabular results do not: Query Runs and data Preview windows are binary frames
 with shared headers (`tabular_frame.rs`, decoded by `src/api/tabularPayload.ts`). Shared leaf crates
 (`prisena-parquet`, `prisena-query`, `prisena-generator`) remain available. A
-plugin whose adapter is one module needs nothing more; support shared by
-several plugins of one format is declared once in the Worker's `lib.rs`
-behind a feature their `plugin-<id>` lines enable (the four Parquet plugins
-share `format-parquet`).
+plugin whose adapter is one module needs nothing more; further support modules
+are declared in the Worker's `lib.rs` behind the plugin's own `plugin-<id>`
+feature (the Parquet plugin's `parquet_plugin_support.rs`, `parquet_source.rs`
+and `remote_store.rs`).
 
 ### Query is a runtime service
 
@@ -282,11 +287,13 @@ export const myCapabilities = {
 
 The decoder and progress renderer are plugin-owned, not SDK functions; the
 decoder validates the bounded private Open response and produces the common
-Session, source and Revision summary. `parquetBasic.ts` and
-`parquetBasicCapabilities.ts` are an executable minimum-Open example;
-`parquet-verifier` declares Query (a table provider, presented by the shared
-Run pages) and adds Generate, and `parquet-auditor` also supplies Metadata and
-Data Preview.
+Session, source and Revision summary. `parquet.ts` and `parquetCapabilities.tsx`
+are the worked example of a frontend module with all five capabilities;
+`tests/sourceOnlyPlugin.ts` builds a minimum-Open plugin (a `source` view, a
+private File page and private state, with Query optional) from the same
+constructors under synthetic identities. A plugin that needs no bespoke pages
+omits the module entirely and becomes a [document plugin](#document-plugins),
+as `csv` does.
 
 The generated registration calls
 `definePlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend, contributions)`
@@ -407,9 +414,10 @@ references, native handles and OS physical footprint are distinct quantities.
 The declaration schema, the Worker adapter trait and the constructors and
 types in `completePlugin.ts` are the documented same-build surface.
 `completePluginAdapter.ts` is internal Workbench mounting; plugins cannot
-import it. `tests/completePluginTestAdapter.ts` is synthetic fixture support
-and never ships. Dynamic installation, third-party plugins, new Tool identities
-and a global scheduler are outside this guide.
+import it. `tests/completePluginTestAdapter.ts` and `tests/sourceOnlyPlugin.ts`
+are synthetic fixture support and never ship. Dynamic installation,
+third-party plugins, new Tool identities and a global scheduler are outside
+this guide.
 
 ## Diagnose authoring failures
 

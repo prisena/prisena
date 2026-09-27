@@ -331,7 +331,7 @@ function normalizeSchemaField(value: unknown, prefix = "field"): SchemaField {
 }
 
 /**
- * The Parquet plugins' Open-result decoder (Parquet page structure until
+ * The Parquet plugin's Open-result decoder (Parquet page structure until
  * ADR-0155 P5/P6 replace hand-written decoders).
  */
 export function normalizeOverview(value: unknown): FileOverview | null {

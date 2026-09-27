@@ -27,13 +27,11 @@ module the plugin's Open returns an Inspection Document that the Workbench
 presents itself ([document plugins](../docs/FORMAT_PLUGIN_SDK.md#document-plugins)).
 No other shared file enumerates plugins or formats.
 
-Four Parquet plugins and one CSV plugin are declared.
-`build-configs/default.json` selects the full `parquet` plugin.
-`parquet-basic` (Open only), `parquet-verifier` (Open, Query, Generate) and
-`parquet-auditor` (all five capabilities) are independent local-file
-development plugins selected only by development build configurations. `csv`
-(Open, a Schema page, sample rows and Query, with no frontend module) is the
-first document plugin; `build-configs/csv-development.json` selects it next to
-`parquet`. Adding a declaration does not put a plugin into an
-application; selection stays explicit in `build-configs/*.json`
+Two plugins are declared. `parquet` (all five capabilities, with its own
+frontend module) is the product: `build-configs/default.json` selects it, and
+`build-configs/parquet-development.json` selects it with the Query test
+controls. `csv` (Open, a Schema page, sample rows and Query, with no frontend
+module) is the first document plugin; `build-configs/csv-development.json`
+selects it next to `parquet`. Adding a declaration does not put a plugin into
+an application; selection stays explicit in `build-configs/*.json`
 ([Building Prisena](../docs/BUILD.md)).

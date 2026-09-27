@@ -7,11 +7,13 @@ generic [Inspection Document](FORMAT_PLUGIN_SDK.md#document-plugins) path.
 Each receives Host-minted Session/Tab contexts and owns private state and File
 routes inside Workbench-owned slots; every Run is presented by the shared Run
 pages. Several plugins of
-one format coexist; existing Sessions and Runs always use their frozen
+one format may coexist; existing Sessions and Runs always use their frozen
 producer.
 
-The default product selects the full Parquet plugin; basic, verifier, auditor
-and the `csv` document plugin are explicit development selections.
+The default product selects the full `parquet` plugin; the `csv` document
+plugin is an explicit development selection. They are the only declared
+plugins, so the multi-plugin rules below are unit-tested with synthetic
+declarations.
 [Composition](FORMAT_PLUGIN_COMPOSITION.md) defines ownership and the remaining
 scope.
 

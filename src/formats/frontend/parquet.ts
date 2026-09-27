@@ -70,7 +70,7 @@ export {
 
 type ParquetSectionSession = FormatSectionProjectionInput;
 
-/** The Functions the Parquet plugins' manifests declare. */
+/** The Functions the Parquet plugin's manifest declares. */
 export type ParquetFunctionId = Extract<FormatFunctionId, `parquet.${string}`>;
 
 export const PARQUET_FUNCTION_IDS = Object.freeze([

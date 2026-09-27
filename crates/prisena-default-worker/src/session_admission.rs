@@ -13,7 +13,7 @@ pub(crate) struct SessionAdmission {
 }
 
 impl SessionAdmission {
-    #[cfg(any(feature = "format-parquet", test))]
+    #[cfg(any(feature = "plugin-parquet", test))]
     pub(crate) fn retained_headroom(
         &self,
         policy: AdapterReadPolicy,
