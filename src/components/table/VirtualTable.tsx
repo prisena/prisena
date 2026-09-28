@@ -20,6 +20,7 @@ import {
   nextVirtualRowIndex,
   orderVirtualRows,
   type VirtualHierarchicalSort,
+  type VirtualRowKey,
   type VirtualSortDirection,
   type VirtualSortValue,
 } from "./virtualTableModel";
@@ -69,12 +70,38 @@ export interface VirtualColumn<T> {
 
 export type ViewportHeight = number | "fill";
 
+/** Where one row sits in a tree the table presents (`role="treegrid"`). */
+export interface VirtualTreeRow {
+  /** 1 for a root. */
+  readonly level: number;
+  /** Present for a group: whether its children are shown. */
+  readonly expanded?: boolean;
+}
+
 interface VirtualTableProps<T> {
   columns: VirtualColumn<T>[];
   rows: readonly T[];
   rowKey(item: T, index: number): string | number;
   /** Sort siblings while keeping each visible hierarchy subtree contiguous. */
   hierarchicalSort?: VirtualHierarchicalSort<T>;
+  /**
+   * Presents the rows as one tree (`role="treegrid"`): each row states its
+   * level and, for a group, whether it is expanded. Pairs with
+   * `hierarchicalSort` and `onSelect`, which make the rows keyboard rows.
+   */
+  treeRow?(item: T): VirtualTreeRow;
+  /**
+   * A key on the active row the table does not handle itself, such as Left
+   * and Right in a tree: return the key of the row to move to, `true` when
+   * the key was handled where it is, or `false` to leave it.
+   */
+  onRowKey?(item: T, key: string): VirtualRowKey | boolean;
+  /**
+   * Leading columns that stay in view while the table scrolls sideways, such
+   * as a wide catalog's name column. The rows keep their grid; the frozen
+   * cells are drawn over the cells that pass beneath them.
+   */
+  frozenColumns?: number;
   height?: ViewportHeight;
   rowHeight?: number;
   selectedKey?: string | number | null;
@@ -99,6 +126,9 @@ export function VirtualTable<T>({
   rows,
   rowKey,
   hierarchicalSort,
+  treeRow,
+  onRowKey,
+  frozenColumns = 0,
   height = TABLE_HEIGHT.virtual,
   rowHeight = 32,
   selectedKey,
@@ -134,6 +164,18 @@ export function VirtualTable<T>({
   }).height;
   const availableWidth = useObservedSize(horizontalRef).width;
   const scrollTop = internalScrollTop;
+  // Frozen cells follow the sideways scroll through one custom property, so
+  // scrolling re-renders nothing.
+  useEffect(() => {
+    const horizontal = horizontalRef.current;
+    const table = tableRef.current;
+    if (frozenColumns <= 0 || !horizontal || !table) return;
+    const follow = () => table.style.setProperty("--virtual-table-scroll-left", `${horizontal.scrollLeft}px`);
+    follow();
+    horizontal.addEventListener("scroll", follow, { passive: true });
+    return () => horizontal.removeEventListener("scroll", follow);
+  }, [frozenColumns]);
+  const frozen = (position: number) => position < frozenColumns;
   useEffect(() => {
     const nextContract = columns.map(columnContract);
     if (sameColumnContracts(columnContractRef.current, nextContract)) return;
@@ -314,9 +356,9 @@ export function VirtualTable<T>({
 
   return (
     <div
-      className={cx("virtual-table", fillsContainer && "is-fill")}
+      className={cx("virtual-table", fillsContainer && "is-fill", frozenColumns > 0 && "has-frozen-columns")}
       ref={tableRef}
-      role={onSelect ? "grid" : "table"}
+      role={treeRow ? "treegrid" : onSelect ? "grid" : "table"}
       aria-label={ariaLabel}
       aria-colcount={columns.length}
       aria-rowcount={rows.length + 1}
@@ -332,6 +374,15 @@ export function VirtualTable<T>({
           event.preventDefault();
           event.stopPropagation();
           if (activeEntry) onSelect(activeEntry.row);
+          return;
+        }
+        const outcome = activeEntry && onRowKey ? onRowKey(activeEntry.row, event.key) : false;
+        if (outcome !== false) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (outcome === true) return;
+          const target = orderedRows.findIndex(({ row, sourceIndex }) => rowKey(row, sourceIndex) === outcome);
+          if (target >= 0) activateRow(target);
           return;
         }
         const nextIndex = nextVirtualRowIndex(
@@ -352,7 +403,7 @@ export function VirtualTable<T>({
           style={{ minWidth: widths.total, width: widths.total }}
         >
           <div className="virtual-table__header" role="row" style={{ gridTemplateColumns: template }}>
-            {columns.map((column) => {
+            {columns.map((column, position) => {
               const isActiveSort = sort?.key === column.key && Boolean(column.sortValue);
               const sortDirection = isActiveSort ? sort.direction : undefined;
               const accessibleName = columnAccessibleName(column);
@@ -365,6 +416,7 @@ export function VirtualTable<T>({
                     "virtual-table__cell--header",
                     column.align === "end" && "is-number",
                     column.tone && `is-tone-${column.tone}`,
+                    frozen(position) && "is-frozen",
                   )}
                   data-column-tone={column.tone}
                   role="columnheader"
@@ -445,6 +497,7 @@ export function VirtualTable<T>({
                 {visible.map(({ row, sourceIndex }, relativeIndex) => {
                   const index = start + relativeIndex;
                   const key = rowKey(row, sourceIndex);
+                  const tree = treeRow?.(row);
                   return (
                     <div
                       id={`${tableId}-row-${index}`}
@@ -455,6 +508,8 @@ export function VirtualTable<T>({
                       )}
                       role="row"
                       aria-rowindex={index + 2}
+                      aria-level={tree?.level}
+                      aria-expanded={tree?.expanded}
                       aria-selected={selectedKey !== undefined && selectedKey !== null
                         ? selectedKey === key
                         : undefined}
@@ -471,12 +526,13 @@ export function VirtualTable<T>({
                         transform: `translateY(${index * rowHeight}px)`,
                       }}
                     >
-                      {columns.map((column) => (
+                      {columns.map((column, position) => (
                         <div
                           className={cx(
                             "virtual-table__cell",
                             column.align === "end" && "is-number",
                             column.tone && `is-tone-${column.tone}`,
+                            frozen(position) && "is-frozen",
                           )}
                           data-column-tone={column.tone}
                           role={onSelect ? "gridcell" : "cell"}

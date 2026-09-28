@@ -132,6 +132,19 @@ function previewBlockIndex(page: DocumentPage): number {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** The deferred page the row of a page's tree-table named `name` opens. */
+function treeTableLink(page: DocumentPage, name: string): { target: Extract<DocumentLinkTarget, { kind: "deferredPage" }>; label: string } {
+  for (const block of page.blocks) {
+    if (block.type !== "treeTable") continue;
+    const row = block.rows.find((candidate) => {
+      const first = candidate.cells[0];
+      return first?.kind === "text" && first.value === name;
+    });
+    if (row?.link?.kind === "deferredPage") return { target: row.link, label: name };
+  }
+  throw new Error(`${page.id} lists no row ${name} with a page`);
+}
+
 describe("frontend document walk: Open → Row Groups → Row Group → Column Chunk → Page → Page detail → rows", () => {
   test("every step reads exactly what it needs, and only the reader's actions read the source", async () => {
     const h = harness();
@@ -267,6 +280,69 @@ describe("frontend document walk: Open → Row Groups → Row Group → Column C
     expect(calls.filter(([, id]) => id === "parquet.row-groups")).toHaveLength(1);
     await h.io.loadDocumentPage(h.sessionId, "row-groups");
     expect(h.session().document.pages["row-groups"]?.status).toBe("loaded");
+  });
+});
+
+describe("frontend document walk: Schema → field → Column Chunk", () => {
+  test("the column catalog, a field page and its chunk are retained projections, each opened by its link", async () => {
+    const h = harness();
+    // The listed Schema page projects its catalog from retained evidence.
+    h.io.navigate(h.tabId, h.route("schema"));
+    await settle();
+    expect(calls).toEqual([["page", "parquet.schema", {}, "page"]]);
+    const schema = h.page("schema");
+    expect(schema.blocks.some((block) => block.type === "treeTable")).toBe(true);
+
+    // A row opens its field page: a deferred page, projected by path.
+    const field = treeTableLink(schema, "vendor_id");
+    h.io.openDocumentLink(h.sessionId, h.tabId, "schema", field.target, field.label);
+    await settle();
+    expect(calls.at(-1)).toEqual(["page", "parquet.schema", { fieldPath: "vendor_id" }, "page"]);
+    const fieldId = field.target.page.id;
+    expect(h.tab().route).toEqual(h.route(fieldId));
+    const leaf = h.page(fieldId);
+    const storage = leaf.blocks.find((block) => block.type === "table" && block.title === "Storage across Row Groups");
+    if (storage?.type !== "table") throw new Error("a leaf's field page lists its Column Chunks");
+    expect(storage.rows).toHaveLength(12);
+
+    // Its chunk in the first Row Group opens that Column Chunk page.
+    const chunk = linkTo(leaf, "column-chunk:");
+    h.io.openDocumentLink(h.sessionId, h.tabId, fieldId, chunk.target, chunk.label);
+    await settle();
+    expect(calls.at(-1)).toEqual(["page", "parquet.pages", { column: 0, limit: 100, offset: 0, rowGroup: 0 }, "page"]);
+    expect(h.tab().route).toEqual(h.route("column-chunk:0:0"));
+    expect(h.page("column-chunk:0:0").title).toBe("vendor_id");
+
+    // A group's page lists its Members; none of the walk read the source.
+    const group = treeTableLink(schema, "payment");
+    h.io.openDocumentLink(h.sessionId, h.tabId, "schema", group.target, group.label);
+    await settle();
+    expect(calls.at(-1)).toEqual(["page", "parquet.schema", { fieldPath: "payment" }, "page"]);
+    const members = h.page(group.target.page.id).blocks.find((block) => block.type === "treeTable");
+    expect(members?.type === "treeTable" ? members.rows.length : 0).toBe(2);
+    expect(calls.every(([kind, , , admits]) => kind === "page" && admits === "page")).toBe(true);
+  });
+
+  test("a tree-table's continuation projects its page again through the operation it names", async () => {
+    const h = harness();
+    h.io.navigate(h.tabId, h.route("schema"));
+    await settle();
+    const schema = h.page("schema");
+    const index = schema.blocks.findIndex((block) => block.type === "treeTable");
+    const block = schema.blocks[index];
+    if (block?.type !== "treeTable") throw new Error("the Schema page holds the Columns table");
+    // A producer that continues the tree names `more`; the demo's fits whole.
+    expect(block.more).toBeUndefined();
+    const more = { functionId: "parquet.schema", request: { fieldPath: "vendor_id" } };
+    const continued = { ...schema, blocks: schema.blocks.map((entry, position) => (position === index ? { ...block, more } : entry)) };
+    expect(h.dispatch({ type: "document/page-started", sessionId: h.sessionId, pageId: "schema", requestId: "continued" })).toBe(true);
+    expect(h.dispatch({ type: "document/page-loaded", sessionId: h.sessionId, pageId: "schema", requestId: "continued", page: continued })).toBe(true);
+    const before = calls.length;
+    await h.io.loadDocumentPage(h.sessionId, "schema", { blockIndex: index, direction: "more" });
+    expect(calls.slice(before)).toEqual([["page", "parquet.schema", { fieldPath: "vendor_id" }, "page"]]);
+    // A tree-table has no previous window to step back to.
+    await h.io.loadDocumentPage(h.sessionId, "schema", { blockIndex: index, direction: "previous" });
+    expect(calls).toHaveLength(before + 1);
   });
 });
 

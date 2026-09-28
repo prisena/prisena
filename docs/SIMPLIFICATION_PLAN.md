@@ -263,6 +263,25 @@ to `.scratch/p1-removed-untracked/` instead of being deleted.
   inventory a bespoke view's icons, tones and badges before replacing it with a
   generic model, and never tombstone marks a migration temporarily orphaned.
 
+- 2026-09-28, compressed lengths and P8 leftovers (PR #520): the Compressed
+  metric tile reads "of {uncompressed} uncompressed · {ratio}×" again and the
+  Column Chunks table has an Uncompressed column; `pluginDefaults` is a map
+  keyed by format id, so the Host names no format; dead production code and
+  the untested `ambiguousProvider` branch are closed; live reads while a
+  Query runs are disabled with an explanation instead of failing silently.
+  Left open: replaying a recorded Generate job in the Browser Mock needs a
+  decision about how the mock Generator should behave.
+- 2026-09-28, Schema page redesign: a `treeTable` Document block (hierarchy,
+  sort with contiguous subtrees, filter, keyboard, frozen first column) and a
+  `list` value; the Parquet Schema page is a column catalog stating, per
+  column, types with marks, repetition, field id, def/rep levels, ordinal,
+  codec (`mixed` when Row Groups disagree), encodings, compressed/uncompressed/
+  ratio, values, nulls (absent unless every chunk reports), Row Groups and
+  index coverage, all folded once per Session from the retained footer
+  metadata; field pages carry a Declaration card, a Storage summary and a
+  paged Storage-across-Row-Groups table linking to each Column Chunk; CSV's
+  Schema uses the same table.
+
 ## Out of scope
 
 Signing, notarization, remote release, x86_64 native acceptance, third-party

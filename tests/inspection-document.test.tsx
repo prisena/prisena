@@ -228,6 +228,7 @@ describe("Inspection Document decoding", () => {
       outlineDepth: constant("MAX_OUTLINE_DEPTH"),
       treeNodes: constant("MAX_TREE_NODES"),
       treeDepth: constant("MAX_TREE_DEPTH"),
+      listItems: constant("MAX_LIST_ITEMS"),
       badges: constant("MAX_BADGES"),
       warnings: constant("MAX_WARNINGS"),
       breadcrumbs: constant("MAX_BREADCRUMBS"),
@@ -282,11 +283,17 @@ describe("Inspection Document decoding", () => {
   test("decodes the recorded deferred page only as the page that was asked for", () => {
     const page = decodeDocumentPage(recordedSchemaPage, "schema");
     expect(page.load).toBeUndefined();
-    const table = page.blocks[0];
-    if (table?.type !== "table") throw new Error("Expected the schema table");
+    expect(page.blocks[0]).toMatchObject({ type: "keyValues", layout: "metrics" });
+    const table = page.blocks[1];
+    if (table?.type !== "treeTable") throw new Error("Expected the Columns tree-table");
     expect(table.columns.map((column) => column.kind)).toEqual(["text", "text", "boolean", "number", "text"]);
-    expect(table.rows.map((row) => row[0])).toEqual([
-      { kind: "text", value: "id" }, { kind: "text", value: "name" }, { kind: "text", value: "note" },
+    expect(table.expanded).toEqual({ kind: "all" });
+    expect(table.filterable).toBe(true);
+    // CSV columns are flat rows: every one a root, drawn with its cardinality.
+    expect(table.rows.map((row) => [row.cells[0], row.depth, row.parentId ?? null, row.icon])).toEqual([
+      [{ kind: "text", value: "id" }, 1, null, "fieldRequired"],
+      [{ kind: "text", value: "name" }, 1, null, "fieldOptional"],
+      [{ kind: "text", value: "note" }, 1, null, "fieldRequired"],
     ]);
     expect(() => decodeDocumentPage(recordedSchemaPage, "sample")).toThrow("is not the requested sample");
     expect(() => decodeDocumentPage({

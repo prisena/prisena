@@ -55,6 +55,8 @@ export type {
   DocumentRowsAnnotation,
   DocumentTableColumn,
   DocumentTreeNode,
+  DocumentTreeTableExpansion,
+  DocumentTreeTableRow,
   DocumentValue,
   DocumentValueKind,
   InspectionDocument,

@@ -144,6 +144,34 @@ describe("VirtualTable column interface", () => {
   });
 });
 
+describe("VirtualTable as a tree", () => {
+  const columns: VirtualColumn<Row>[] = [
+    { key: "name", label: "Name", width: 180, render: (row) => row.name },
+    { key: "id", label: "ID", width: 72, render: (row) => row.id },
+  ];
+
+  test("states each row's level and a group's disclosure on a treegrid", () => {
+    const markup = renderTable(columns, {
+      ariaLabel: "Fields",
+      onSelect: () => {},
+      treeRow: (row) => (row.id === 2 ? { level: 1, expanded: true } : { level: 2 }),
+    });
+    expect(markup).toContain('role="treegrid" aria-label="Fields"');
+    expect(markup).toContain('role="row" aria-rowindex="2" aria-level="1" aria-expanded="true"');
+    expect(markup).toMatch(/role="row" aria-rowindex="3" aria-level="2" style=/);
+    // A plain grid states neither.
+    expect(renderTable(columns, { onSelect: () => {} })).not.toContain("aria-level");
+  });
+
+  test("freezes its leading columns only when asked, header and cells alike", () => {
+    const frozen = renderTable(columns, { frozenColumns: 1 });
+    expect(frozen).toContain('class="virtual-table has-frozen-columns"');
+    expect(frozen.match(/class="virtual-table__cell[^"]*is-frozen"/g)).toHaveLength(3);
+    expect(frozen.match(/virtual-table__cell--header is-frozen/g)).toHaveLength(1);
+    expect(renderTable(columns)).not.toContain("is-frozen");
+  });
+});
+
 describe("VirtualTable's foot states only how to move the window", () => {
   const columns: VirtualColumn<Row>[] = [
     { key: "name", label: "Name", width: 180, sortValue: (row) => row.name, render: (row) => row.name },

@@ -80,6 +80,12 @@ export function documentEvidenceValue(
           <DocumentLink label={value.label} target={value.target} icon={value.icon} mark={value.mark} openLink={openLink} />
         ),
       };
+    case "list":
+      return {
+        kind: "rendered",
+        label: documentValueText(value, t, formats),
+        content: <DocumentValueView value={value} openLink={openLink} />,
+      };
     case "absent":
       return { kind: "missing", label: value.reason };
   }
@@ -100,6 +106,8 @@ export function documentValueText(value: DocumentValue, t: Translate, formats: F
       return t(value.value ? "document.valueTrue" : "document.valueFalse");
     case "link":
       return value.label;
+    case "list":
+      return value.items.map((item) => documentValueText(item, t, formats)).join(", ");
     case "absent":
       return value.reason;
     case "text":
@@ -144,6 +152,8 @@ export function documentValueSortKey(value: DocumentValue): string | number | bo
       return value.value;
     case "link":
       return value.label;
+    case "list":
+      return value.items.map((item) => String(documentValueSortKey(item) ?? "")).join(", ");
     case "absent":
       return null;
     case "text":
@@ -233,6 +243,17 @@ export function DocumentValueView({ value, openLink }: {
     return <DocumentLink label={value.label} target={value.target} icon={value.icon} mark={value.mark} openLink={openLink} />;
   }
   const text = documentValueText(value, t, formats);
+  if (value.kind === "list") {
+    // Each item is drawn as itself (a token after its own mark); the list's
+    // words, comma-joined, are its title.
+    return (
+      <span className="document-list" title={text}>
+        {value.items.map((item, index) => (
+          <DocumentValueView key={`${index}:${documentValueText(item, t, formats)}`} value={item} openLink={openLink} />
+        ))}
+      </span>
+    );
+  }
   if (value.kind === "absent") return <span className="document-cell is-absent" title={text}>{text}</span>;
   if (value.kind === "path" || value.kind === "revision") {
     return <code className="document-cell" title={text}>{text}</code>;

@@ -154,6 +154,20 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Parquet Schema page is a column catalog. A new `treeTable` Inspection
+  Document block (nested rows under typed columns, with disclosure, keyboard
+  `treegrid` navigation, a filter that keeps ancestors, subtree-preserving
+  sort and a frozen tree column) and a `list` value (scalar items, each drawn
+  with its own mark) carry one row per schema node: types, repetition, field
+  id, def/rep levels and column ordinal, then codec, encodings, compressed and
+  uncompressed bytes, ratio, values, nulls, Row Groups and index presence
+  across every Row Group, with groups rolling up their leaves and a Stored
+  tile above. Field pages add the field's storage tiles, declaration, storage
+  summary, and a leaf's Column Chunk in every Row Group or a group's Members.
+  The storage is folded once per Session from the retained footer
+  (`prisena_parquet::leaf_column_storage`); nothing new reads the source. The
+  CSV Schema page uses the same block, and document tables start their
+  columns as wide as what they hold.
 - Native development starts with `bun run dev` or `./run-dev.sh`; browser-only
   mock development uses `bun run dev:browser`. The local check runner is now
   `./verify-local.sh` and uses the Parquet leaf's current fixture example.

@@ -105,6 +105,8 @@ function linkValues(block: DocumentBlock): readonly DocumentValue[] {
       return block.rows.map((row) => row.value);
     case "table":
       return block.rows.flat();
+    case "treeTable":
+      return block.rows.flatMap((row) => row.cells);
     case "tree": {
       const values: DocumentValue[] = [];
       const walk = (node: typeof block.root) => {
@@ -121,9 +123,13 @@ function linkValues(block: DocumentBlock): readonly DocumentValue[] {
 
 /** Whether a page offers one `rows` link: the Preview Tool reads nothing a page does not name. */
 function pageNamesRowsLink(page: DocumentPage, operation: DocumentOperationRef): boolean {
-  return page.blocks.some((block) => linkValues(block).some((value) => (
-    value.kind === "link" && value.target.kind === "rows" && sameOperation(value.target.operation, operation)
-  )));
+  const names = (target: DocumentLinkTarget | undefined) => (
+    target?.kind === "rows" && sameOperation(target.operation, operation)
+  );
+  return page.blocks.some((block) => (
+    linkValues(block).some((value) => value.kind === "link" && names(value.target))
+    || (block.type === "treeTable" && block.rows.some((row) => names(row.link)))
+  ));
 }
 
 /** One outline node with the given id, among the document's and the lazily listed ones. */
@@ -210,7 +216,9 @@ export function createInspectionSessionIO({
       const block = target.page?.blocks[paging.blockIndex];
       operation = block?.type === "table"
         ? (paging.direction === "more" ? block.more : block.previous) ?? null
-        : null;
+        : block?.type === "treeTable" && paging.direction === "more"
+          ? block.more ?? null
+          : null;
     }
     if (operation === null || !requestable(scope, operation)) return;
     const live = documentOperationClass(scope.capabilities, operation.functionId) !== "retainedProjection";

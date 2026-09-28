@@ -291,7 +291,11 @@ source; navigation projects only those. Rows windows and a live page such as
 Parquet's Page detail remain bounded live reads, run only from the reader's
 explicit action; merely navigating to a Page does not load its physical detail.
 The Page detail's stored-payload hexdump re-presents an already-retained
-prefix, not an arbitrary byte-range reader.
+prefix, not an arbitrary byte-range reader. A Parquet Session folds every leaf
+column's storage across its Row Groups (bytes, values, nulls, codecs,
+encodings, index presence) from the retained footer the first time a Schema
+page is projected and keeps it for the Session; the fold is bounded by the
+leaf count and is not part of the Open's retained account.
 
 Local Revision witnesses use canonical path, length and modification time, not
 a content hash or a byte snapshot. A same-size/same-mtime replacement can evade

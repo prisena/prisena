@@ -5,10 +5,12 @@
 //! kernel composes this with its siblings.
 
 mod capture;
+mod column_storage;
 mod inspection;
 pub mod quick_look;
 
 pub use capture::ParquetCaptureControl;
+pub use column_storage::{LeafColumnStorage, LeafLevels, fold_leaf_columns, leaf_column_storage};
 
 pub use inspection::{
     PREVIEW_CELL_CHARACTERS, PREVIEW_RESPONSE_BYTES, PageDecodedEntries, PageDecodedEntry,

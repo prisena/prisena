@@ -29,7 +29,9 @@ import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
+import { documentColumnWidth } from "./documentColumns";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
+import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
 import { DocumentIconGlyph } from "./documentMarks";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
@@ -51,8 +53,10 @@ import {
  * A page is an Account Grid page: the landing page opens with the target's
  * identity bar, every other page with its own subject bar and crumbs, and
  * each block is one account card. Key-value blocks are the grid's facts, or
- * in the `metrics` layout the page's metric strip above the cards; tables and
- * trees are its collections; a link value opens the page it names or reads
+ * in the `metrics` layout the page's metric strip above the cards; tables,
+ * tree-tables and trees are its collections (a tree-table discloses, filters
+ * and sorts its nested rows, `DocumentTreeTable.tsx`); a link value opens the
+ * page it names or reads
  * its rows into the Preview Tool; a table that is a window of a longer
  * population steps through the plugin's own `more` and `previous`. A block a
  * Tool presents instead of the page leaves a pointer here, and a `custom`
@@ -382,6 +386,7 @@ function defaultBlockVisual(block: DocumentBlock, targetIcon: WorkbenchIconName)
       return { icon: "evidence", tone: "data" };
     case "tree":
     case "table":
+    case "treeTable":
       return { icon: "schema", tone: "schema" };
     case "rows":
       return { icon: targetIcon, tone: "data" };
@@ -393,6 +398,7 @@ export function documentBlockTitle(block: DocumentBlock, t: ReturnType<typeof us
   switch (block.type) {
     case "keyValues": return block.title ?? t("document.blockFacts");
     case "table": return block.title ?? t("document.blockTable");
+    case "treeTable": return block.title ?? t("document.blockTreeTable");
     case "tree": return block.title ?? t("document.blockTree");
     case "code": return block.title ?? t("document.blockCode");
     case "badges": return t("document.blockBadges");
@@ -420,6 +426,7 @@ export function documentBlockBodyKind(block: DocumentBlock): AccountBodyKind {
     case "tree":
       return "fields";
     case "table":
+    case "treeTable":
     case "rows":
       return "collection";
     case "code":
@@ -591,6 +598,10 @@ export function DocumentBlockBody({
     case "table":
       return <DocumentTableCard id={id} title={title} block={block} index={index} busy={busy} actions={actions}
         visual={{ icon, tone }} />;
+    case "treeTable":
+      // A re-projected block is a new tree: its disclosure and filter start afresh.
+      return <DocumentTreeTableCard key={treeTableRowsIdentity(block.rows)} id={id} title={title} block={block}
+        index={index} busy={busy} actions={actions} visual={{ icon, tone }} />;
     case "rows":
       return <DocumentRowsCard id={id} title={title} block={block} index={index} rows={rows}
         actions={actions} visual={{ icon, tone }} />;
@@ -671,7 +682,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   actions: DocumentPageActions;
   visual: DocumentVisual<OverviewDetailTone>;
 }) {
-  const { t } = useI18n();
+  const { t, formats } = useI18n();
   const offset = block.offset ?? 0;
   const shown = block.rows.length;
   const total = block.total ?? offset + shown;
@@ -683,7 +694,9 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   const columns = useMemo((): VirtualColumn<IndexedRow>[] => block.columns.map((column, position) => ({
     key: `${position}:${column.id}`,
     label: column.label,
-    width: position === 0 ? "200px" : "160px",
+    // As wide as what the column holds, so a wide window shows more of itself.
+    width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
+      position === 0 ? 320 : column.kind === "list" ? 360 : 280),
     minWidth: 72,
     maxWidth: 480,
     grow: position === block.columns.length - 1 ? 1 : undefined,
@@ -691,7 +704,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     sortValue: (row) => documentValueSortKey(row.cells[position]!),
     accessibilityLabel: column.label,
     render: (row) => <DocumentValueView value={row.cells[position]!} openLink={openLink} />,
-  })), [block.columns, openLink]);
+  })), [block.columns, block.rows, formats, openLink, t]);
   const windowed = offset > 0 || total > shown;
   const coverage: AccountCoverage = windowed
     ? { kind: "window", offset, limit: Math.max(shown, 1), total }

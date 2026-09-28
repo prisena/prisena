@@ -259,6 +259,36 @@ export type DocumentBlock = ({
     readonly type: "table";
 } | {
     /**
+     * @minItems 1
+     * @maxItems 64
+     */
+    readonly columns: [
+        DocumentTableColumn,
+        ...readonly (DocumentTableColumn)[]
+    ];
+    /**
+     * Which groups start expanded.
+     */
+    readonly expanded: DocumentTreeTableExpansion;
+    /**
+     * Whether the Workbench offers a filter over the rows' words.
+     */
+    readonly filterable: boolean;
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
+    readonly more?: DocumentOperationRef;
+    /**
+     * @maxItems 4096
+     */
+    readonly rows: readonly DocumentTreeTableRow[];
+    readonly title?: string;
+    readonly tool?: DocumentBlockTool;
+    readonly total?: number;
+    readonly type: "treeTable";
+} | {
+    /**
      * The card's Workbench icon; absent draws the block kind's default.
      */
     readonly icon?: string;
@@ -378,6 +408,20 @@ export type DocumentLinkTarget = ({
     readonly operation: DocumentOperationRef;
 });
 /**
+ * Which groups of a `treeTable` block start expanded; the reader changes it.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentTreeTableExpansion".
+ */
+export type DocumentTreeTableExpansion = ({
+    readonly kind: "all";
+} | {
+    readonly depth: number;
+    readonly kind: "depth";
+} | {
+    readonly kind: "none";
+});
+/**
  * One typed value. The frontend formats numbers, byte counts, durations and timestamps through its i18n formatters and shows text, paths and revisions exactly as written.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -424,6 +468,16 @@ export type DocumentValue = ({
     readonly mark?: string;
     readonly target: DocumentLinkTarget;
 } | {
+    /**
+     * @minItems 1
+     * @maxItems 16
+     */
+    readonly items: [
+        DocumentValue,
+        ...readonly (DocumentValue)[]
+    ];
+    readonly kind: "list";
+} | {
     readonly kind: "absent";
     readonly reason: string;
 });
@@ -433,7 +487,7 @@ export type DocumentValue = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentValueKind".
  */
-export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link");
+export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link" | "list");
 /**
  * Why an engine option is shown read-only rather than offered for editing.
  *
@@ -1584,6 +1638,40 @@ export interface DocumentTreeNode {
     readonly icon?: string;
     readonly label: string;
     readonly value?: DocumentValue;
+}
+/**
+ * One row of a `treeTable` block.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentTreeTableRow".
+ */
+export interface DocumentTreeTableRow {
+    /**
+     * One value per column, of the column's kind or `absent`.
+     *
+     * @maxItems 64
+     */
+    readonly cells: readonly DocumentValue[];
+    /**
+     * 1 for a root, else its parent's depth plus one.
+     */
+    readonly depth: number;
+    /**
+     * The row's Workbench icon, drawn before its first cell.
+     */
+    readonly icon?: string;
+    /**
+     * Unique within its block, route-safe like a page identifier.
+     */
+    readonly id: string;
+    /**
+     * Where the row leads: its first cell opens it, and so does the row.
+     */
+    readonly link?: DocumentLinkTarget;
+    /**
+     * The row this row nests under, listed before it; absent for a root.
+     */
+    readonly parentId?: string;
 }
 /**
  * The admitted drop point in logical desktop coordinates with a top-left origin, matching this Workspace's native geometry projection.

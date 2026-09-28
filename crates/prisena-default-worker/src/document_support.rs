@@ -252,6 +252,12 @@ pub(crate) mod drawn {
             self.icon(&page.icon);
         }
 
+        fn target(&mut self, target: &LinkTarget) {
+            if let LinkTarget::DeferredPage { page } = target {
+                self.descriptor(page);
+            }
+        }
+
         fn value(&mut self, value: &Value) {
             match value {
                 Value::Text { mark, .. } => self.marks.extend(mark.iter().cloned()),
@@ -260,10 +266,9 @@ pub(crate) mod drawn {
                 } => {
                     self.icon(icon);
                     self.marks.extend(mark.iter().cloned());
-                    if let LinkTarget::DeferredPage { page } = target {
-                        self.descriptor(page);
-                    }
+                    self.target(target);
                 }
+                Value::List { items } => items.iter().for_each(|item| self.value(item)),
                 _ => {}
             }
         }
@@ -289,6 +294,15 @@ pub(crate) mod drawn {
                         rows.iter().flatten().for_each(|value| self.value(value))
                     }
                     Block::Tree { root, .. } => self.tree(root),
+                    Block::TreeTable { rows, .. } => {
+                        for row in rows {
+                            self.icon(&row.icon);
+                            row.cells.iter().for_each(|value| self.value(value));
+                            if let Some(link) = &row.link {
+                                self.target(link);
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }

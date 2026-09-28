@@ -43,8 +43,14 @@
 //! the words stay the accessible name, and a name or id this build does not
 //! bind draws the kind's default rather than failing. A `keyValues` block may
 //! ask for the [`KeyValuesLayout::Metrics`] strip instead of facts.
+//!
+//! A `treeTable` block is a table whose rows nest: each [`TreeTableRow`]
+//! names its parent, rows are listed in tree order (a parent before its
+//! children) and the Workbench discloses, filters and sorts them without
+//! breaking a subtree apart. A [`Value::List`] holds a few scalar values in
+//! one cell, each drawn as itself (a token beside its own mark).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -112,9 +118,9 @@ pub const MAX_ROWS_CELL_CHARACTERS: u64 = 65_536;
 pub const MAX_DOCUMENT_PAGES: usize = 256;
 /// Blocks on one page.
 pub const MAX_PAGE_BLOCKS: usize = 64;
-/// Rows of one `table` block.
+/// Rows of one `table` or `treeTable` block.
 pub const MAX_TABLE_ROWS: usize = 4_096;
-/// Columns of one `table` block.
+/// Columns of one `table` or `treeTable` block.
 pub const MAX_TABLE_COLUMNS: usize = 64;
 /// Rows of one `keyValues` block.
 pub const MAX_KEY_VALUE_ROWS: usize = 256;
@@ -128,8 +134,11 @@ pub const MAX_OUTLINE_NODES: usize = 1_024;
 pub const MAX_OUTLINE_DEPTH: usize = 8;
 /// Nodes of one `tree` block, at every depth together.
 pub const MAX_TREE_NODES: usize = 4_096;
-/// Nesting depth of one `tree` block, the root being depth 1.
+/// Nesting depth of one `tree` block, the root being depth 1, and of one
+/// `treeTable` block, whose roots are depth 1.
 pub const MAX_TREE_DEPTH: usize = 32;
+/// Items of one `list` value.
+pub const MAX_LIST_ITEMS: usize = 16;
 /// Items of one `badges` block.
 pub const MAX_BADGES: usize = 32;
 /// Items of one `warnings` block, and warnings of one Open overview.
@@ -372,6 +381,38 @@ pub enum Block {
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
     },
+    /// A table whose rows nest: typed columns over rows listed in tree
+    /// order, each under the row its `parentId` names (listed before it) at
+    /// its parent's depth plus one, a root at depth 1. The Workbench
+    /// discloses the groups, starting from `expanded`; keeps each subtree
+    /// together under any sort; offers a filter over the rows' words when
+    /// `filterable`; and opens a row's `link` from the row. `total` counts
+    /// the whole tree when the rows do not cover it, and `more` names the
+    /// operation that returns this page again with the tree's next window.
+    #[serde(rename_all = "camelCase")]
+    TreeTable {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        title: Option<String>,
+        #[schemars(length(min = 1, max = "MAX_TABLE_COLUMNS"))]
+        columns: Vec<TableColumn>,
+        #[schemars(length(max = "MAX_TABLE_ROWS"))]
+        rows: Vec<TreeTableRow>,
+        /// Which groups start expanded.
+        expanded: TreeTableExpansion,
+        /// Whether the Workbench offers a filter over the rows' words.
+        filterable: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        more: Option<OperationRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
+    },
     /// A labelled hierarchy.
     #[serde(rename_all = "camelCase")]
     Tree {
@@ -545,6 +586,50 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
+/// One row of a `treeTable` block.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentTreeTableRow")]
+pub struct TreeTableRow {
+    /// Unique within its block, route-safe like a page identifier.
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
+    pub id: String,
+    /// The row this row nests under, listed before it; absent for a root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "DOCUMENT_ID_PATTERN", length(max = "MAX_ID_BYTES"))]
+    pub parent_id: Option<String>,
+    /// 1 for a root, else its parent's depth plus one.
+    #[schemars(range(min = 1, max = "MAX_TREE_DEPTH"))]
+    pub depth: u8,
+    /// One value per column, of the column's kind or `absent`.
+    #[schemars(length(max = "MAX_TABLE_COLUMNS"))]
+    pub cells: Vec<Value>,
+    /// Where the row leads: its first cell opens it, and so does the row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkTarget>,
+    /// The row's Workbench icon, drawn before its first cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
+}
+
+/// Which groups of a `treeTable` block start expanded; the reader changes it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentTreeTableExpansion")]
+pub enum TreeTableExpansion {
+    /// Every group: the whole tree is shown.
+    All {},
+    /// The groups at `depth` or above (a root is at depth 1), so the rows
+    /// down to `depth + 1` are shown.
+    Depth {
+        #[schemars(range(min = 1, max = "MAX_TREE_DEPTH"))]
+        depth: u8,
+    },
+    /// No group: only the roots are shown.
+    None {},
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "DocumentBadge")]
@@ -628,6 +713,13 @@ pub enum Value {
         #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
         mark: Option<String>,
     },
+    /// A few scalar values in one place, each drawn as itself: a text
+    /// beside its own mark, a number through the formatters. It holds no
+    /// list, link or absent value, and names at least one item.
+    List {
+        #[schemars(length(min = 1, max = "MAX_LIST_ITEMS"))]
+        items: Vec<Value>,
+    },
     /// No value, and why: the source did not report one, or it was not read.
     Absent {
         #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
@@ -666,6 +758,7 @@ pub enum ValueKind {
     Path,
     Revision,
     Link,
+    List,
 }
 
 impl Value {
@@ -770,6 +863,11 @@ impl Value {
         }
     }
 
+    /// Several scalar values drawn side by side, each as itself.
+    pub fn list(items: Vec<Value>) -> Self {
+        Self::List { items }
+    }
+
     pub fn absent(reason: impl Into<String>) -> Self {
         Self::Absent {
             reason: reason.into(),
@@ -788,6 +886,7 @@ impl Value {
             Self::Path { .. } => Some(ValueKind::Path),
             Self::Revision { .. } => Some(ValueKind::Revision),
             Self::Link { .. } => Some(ValueKind::Link),
+            Self::List { .. } => Some(ValueKind::List),
             Self::Absent { .. } => None,
         }
     }
@@ -892,6 +991,7 @@ impl Block {
             Self::KeyValues { tool, .. } => (tool, BlockTool::Evidence),
             Self::Rows { tool, .. } => (tool, BlockTool::Preview),
             Self::Table { tool, .. }
+            | Self::TreeTable { tool, .. }
             | Self::Tree { tool, .. }
             | Self::Code { tool, .. }
             | Self::Badges { tool, .. }
@@ -906,6 +1006,7 @@ impl Block {
         match self {
             Self::KeyValues { icon, .. }
             | Self::Table { icon, .. }
+            | Self::TreeTable { icon, .. }
             | Self::Tree { icon, .. }
             | Self::Code { icon, .. }
             | Self::Badges { icon, .. }
@@ -1335,6 +1436,18 @@ impl Value {
                 }
                 target.validate()
             }
+            Self::List { items } => {
+                if items.is_empty() {
+                    return Err(DocumentError::new("documentInvalidValue", subject));
+                }
+                limit(items.len(), MAX_LIST_ITEMS, "list items")?;
+                items.iter().try_for_each(|item| match item {
+                    Self::List { .. } | Self::Link { .. } | Self::Absent { .. } => {
+                        Err(DocumentError::new("documentInvalidValue", subject))
+                    }
+                    item => item.validate(subject),
+                })
+            }
             Self::Absent { reason } => label(reason, subject),
         }
     }
@@ -1404,6 +1517,66 @@ fn table_columns(columns: &[TableColumn], maximum: usize, subject: &str) -> Chec
         label(&column.label, "column label")?;
         if !ids.insert(column.id.as_str()) {
             return Err(DocumentError::new("documentDuplicateColumn", subject));
+        }
+    }
+    Ok(())
+}
+
+impl TreeTableExpansion {
+    pub fn validate(&self) -> Checked {
+        match self {
+            Self::Depth { depth } if *depth == 0 || usize::from(*depth) > MAX_TREE_DEPTH => Err(
+                DocumentError::new("documentInvalidValue", "tree-table expansion"),
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// One `treeTable` block's rows: within the row and depth bounds, each with
+/// a unique identifier, under a parent listed before it at its parent's
+/// depth plus one (a root at depth 1), one value per column of the column's
+/// kind, and a valid link and icon.
+fn tree_table_rows(rows: &[TreeTableRow], columns: &[TableColumn]) -> Checked {
+    limit(rows.len(), MAX_TABLE_ROWS, "tree-table rows")?;
+    let mut depths = BTreeMap::new();
+    for row in rows {
+        identifier(&row.id, "tree-table row id")?;
+        icon(row.icon.as_deref(), "tree-table row icon")?;
+        limit(usize::from(row.depth), MAX_TREE_DEPTH, "tree-table depth")?;
+        let expected = match row.parent_id.as_deref() {
+            None => 1,
+            Some(parent) => {
+                identifier(parent, "tree-table parent id")?;
+                let Some(depth) = depths.get(parent) else {
+                    return Err(DocumentError::new("documentTreeTableParent", &row.id));
+                };
+                u16::from(*depth) + 1
+            }
+        };
+        if u16::from(row.depth) != expected {
+            return Err(DocumentError::new("documentTreeTableDepth", &row.id));
+        }
+        if depths.insert(row.id.as_str(), row.depth).is_some() {
+            return Err(DocumentError::new("documentDuplicateRow", &row.id));
+        }
+        if row.cells.len() != columns.len() {
+            return Err(DocumentError::new(
+                "documentTableShape",
+                "tree-table row width",
+            ));
+        }
+        for (value, column) in row.cells.iter().zip(columns) {
+            value.validate("tree-table cell")?;
+            if value.kind().is_some_and(|kind| kind != column.kind) {
+                return Err(DocumentError::new(
+                    "documentTableShape",
+                    "tree-table cell kind",
+                ));
+            }
+        }
+        if let Some(link) = &row.link {
+            link.validate()?;
         }
     }
     Ok(())
@@ -1504,6 +1677,33 @@ impl Block {
                 more.as_ref().map_or(Ok(()), OperationRef::validate)?;
                 previous.as_ref().map_or(Ok(()), OperationRef::validate)
             }
+            Self::TreeTable {
+                title,
+                columns,
+                rows,
+                expanded,
+                total,
+                more,
+                ..
+            } => {
+                optional_title(title)?;
+                if columns.is_empty() {
+                    return Err(DocumentError::new(
+                        "documentTableShape",
+                        "tree-table columns",
+                    ));
+                }
+                table_columns(columns, MAX_TABLE_COLUMNS, "tree-table columns")?;
+                expanded.validate()?;
+                tree_table_rows(rows, columns)?;
+                if let Some(total) = total {
+                    exact_integer(*total, "tree-table total")?;
+                    if rows.len() as u64 > *total {
+                        return Err(DocumentError::new("documentTableShape", "tree-table total"));
+                    }
+                }
+                more.as_ref().map_or(Ok(()), OperationRef::validate)
+            }
             Self::Tree { title, root, .. } => {
                 optional_title(title)?;
                 tree(root, 1, &mut 0)
@@ -1562,12 +1762,13 @@ impl Block {
         }
     }
 
-    /// Every value this block holds: key-value values, table cells and tree
-    /// node values.
+    /// Every value this block holds: key-value values, table and tree-table
+    /// cells and tree node values.
     fn values(&self) -> Vec<&Value> {
         match self {
             Self::KeyValues { rows, .. } => rows.iter().map(|row| &row.value).collect(),
             Self::Table { rows, .. } => rows.iter().flatten().collect(),
+            Self::TreeTable { rows, .. } => rows.iter().flat_map(|row| &row.cells).collect(),
             Self::Tree { root, .. } => {
                 let mut values = Vec::new();
                 tree_values(root, &mut values);
@@ -1605,12 +1806,24 @@ impl Page {
         Ok(())
     }
 
-    /// The listed pages this page's links name.
+    /// The listed pages this page's links name, a tree-table row's own
+    /// link among them.
     fn linked_pages(&self) -> impl Iterator<Item = &str> {
+        let rows = self.blocks.iter().flat_map(|block| match block {
+            Block::TreeTable { rows, .. } => rows
+                .iter()
+                .filter_map(|row| match &row.link {
+                    Some(LinkTarget::Page { page_id }) => Some(page_id.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        });
         self.blocks
             .iter()
             .flat_map(Block::values)
             .filter_map(Value::linked_page)
+            .chain(rows)
     }
 }
 
@@ -2913,5 +3126,301 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(outline.contains("deferredPage") && outline.contains("more"));
+        // The tree-table, its rows and expansion, and the list value.
+        for name in [
+            "DocumentTreeTableRow",
+            "DocumentTreeTableExpansion",
+            "treeTable",
+            "parentId",
+            "filterable",
+        ] {
+            assert!(text.contains(name), "{name} is described");
+        }
+        assert!(text.contains(&format!("\"maxItems\":{MAX_LIST_ITEMS}")));
+    }
+
+    fn tree_columns() -> Vec<TableColumn> {
+        vec![
+            TableColumn {
+                id: "field".into(),
+                label: "Field".into(),
+                kind: ValueKind::Text,
+            },
+            TableColumn {
+                id: "compressed".into(),
+                label: "Compressed".into(),
+                kind: ValueKind::Bytes,
+            },
+            TableColumn {
+                id: "encodings".into(),
+                label: "Encodings".into(),
+                kind: ValueKind::List,
+            },
+        ]
+    }
+
+    fn tree_row(id: &str, parent: Option<&str>, depth: u8) -> TreeTableRow {
+        TreeTableRow {
+            id: id.into(),
+            parent_id: parent.map(Into::into),
+            depth,
+            cells: vec![
+                Value::text(id),
+                Value::bytes(128),
+                Value::list(vec![
+                    Value::marked("PLAIN", "storage.value-encoding.plain"),
+                    Value::marked("RLE", "storage.value-encoding.rle"),
+                ]),
+            ],
+            link: None,
+            icon: None,
+        }
+    }
+
+    fn tree_table(rows: Vec<TreeTableRow>) -> Block {
+        tree_table_of(tree_columns(), rows, TreeTableExpansion::All {}, None, None)
+    }
+
+    fn tree_table_of(
+        columns: Vec<TableColumn>,
+        rows: Vec<TreeTableRow>,
+        expanded: TreeTableExpansion,
+        total: Option<u64>,
+        more: Option<OperationRef>,
+    ) -> Block {
+        Block::TreeTable {
+            title: Some("Columns".into()),
+            columns,
+            rows,
+            expanded,
+            filterable: true,
+            total,
+            more,
+            tool: None,
+            icon: Some("schema".into()),
+        }
+    }
+
+    fn tree_code(block: Block) -> &'static str {
+        block.validate().unwrap_err().code
+    }
+
+    #[test]
+    fn a_tree_table_nests_rows_under_parents_listed_before_them() {
+        let rows = vec![
+            TreeTableRow {
+                icon: Some("fieldOptional".into()),
+                link: Some(LinkTarget::deferred(descriptor("schema-field:1"))),
+                ..tree_row("f0", None, 1)
+            },
+            tree_row("f1", Some("f0"), 2),
+            tree_row("f2", Some("f1"), 3),
+            tree_row("f3", Some("f0"), 2),
+            tree_row("f4", None, 1),
+        ];
+        let block = tree_table(rows.clone());
+        block.validate().unwrap();
+        assert_eq!(block.tool(), BlockTool::None);
+        assert_eq!(block.icon(), Some("schema"));
+        let wire = serde_json::to_value(&block).unwrap();
+        assert_eq!(wire["type"], "treeTable");
+        assert_eq!(wire["expanded"], serde_json::json!({ "kind": "all" }));
+        assert_eq!(wire["filterable"], true);
+        assert_eq!(wire["rows"][1]["parentId"], "f0");
+        assert_eq!(wire["rows"][1]["depth"], 2);
+        assert!(wire["rows"][0].get("parentId").is_none());
+        assert_eq!(wire["rows"][0]["icon"], "fieldOptional");
+        assert_eq!(wire["rows"][0]["link"]["kind"], "deferredPage");
+        assert_eq!(
+            wire["rows"][0]["cells"][2],
+            serde_json::json!({ "kind": "list", "items": [
+                { "kind": "text", "value": "PLAIN", "mark": "storage.value-encoding.plain" },
+                { "kind": "text", "value": "RLE", "mark": "storage.value-encoding.rle" },
+            ] })
+        );
+        assert!(wire.get("total").is_none() && wire.get("more").is_none());
+        assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), block);
+        let depth = serde_json::to_value(TreeTableExpansion::Depth { depth: 2 }).unwrap();
+        assert_eq!(depth, serde_json::json!({ "kind": "depth", "depth": 2 }));
+        assert_eq!(
+            serde_json::to_value(TreeTableExpansion::None {}).unwrap(),
+            serde_json::json!({ "kind": "none" })
+        );
+        for refused in [
+            serde_json::json!({ "kind": "some" }),
+            serde_json::json!({ "kind": "all", "extra": 1 }),
+            serde_json::json!({ "kind": "depth" }),
+        ] {
+            assert!(serde_json::from_value::<TreeTableExpansion>(refused).is_err());
+        }
+
+        // A parent is listed before its children, at one depth less.
+        let mut unknown = rows.clone();
+        unknown[1].parent_id = Some("missing".into());
+        assert_eq!(tree_code(tree_table(unknown)), "documentTreeTableParent");
+        let mut later = rows.clone();
+        later.swap(1, 2);
+        assert_eq!(tree_code(tree_table(later)), "documentTreeTableParent");
+        let mut own = rows.clone();
+        own[4].parent_id = Some("f4".into());
+        own[4].depth = 2;
+        assert_eq!(tree_code(tree_table(own)), "documentTreeTableParent");
+        let mut deep = rows.clone();
+        deep[2].depth = 4;
+        assert_eq!(tree_code(tree_table(deep)), "documentTreeTableDepth");
+        let mut root = rows.clone();
+        root[4].depth = 2;
+        assert_eq!(tree_code(tree_table(root)), "documentTreeTableDepth");
+        let mut zero = rows.clone();
+        zero[0].depth = 0;
+        assert_eq!(tree_code(tree_table(zero)), "documentTreeTableDepth");
+
+        // Identifiers are unique and route-safe.
+        let mut repeated = rows.clone();
+        repeated[3].id = "f1".into();
+        assert_eq!(tree_code(tree_table(repeated)), "documentDuplicateRow");
+        let mut spaced = rows.clone();
+        spaced[0].id = "has space".into();
+        assert_eq!(tree_code(tree_table(spaced)), "documentInvalidIdentifier");
+
+        // One value per column, of the column's kind or absent.
+        let mut narrow = rows.clone();
+        narrow[0].cells.pop();
+        assert_eq!(tree_code(tree_table(narrow)), "documentTableShape");
+        let mut mistyped = rows.clone();
+        mistyped[0].cells[1] = Value::text("128 B");
+        assert_eq!(tree_code(tree_table(mistyped)), "documentTableShape");
+        let mut absent = rows.clone();
+        absent[0].cells[1] = Value::absent("not reported");
+        tree_table(absent).validate().unwrap();
+
+        // A row's icon and link are held to their rules.
+        let mut badly_drawn = rows.clone();
+        badly_drawn[0].icon = Some("field optional".into());
+        assert_eq!(tree_code(tree_table(badly_drawn)), "documentInvalidIcon");
+        let mut badly_linked = rows.clone();
+        badly_linked[1].link = Some(LinkTarget::page("has space"));
+        assert_eq!(
+            tree_code(tree_table(badly_linked)),
+            "documentInvalidIdentifier"
+        );
+
+        // `total` counts at least the rows; `more` is a valid operation.
+        let windowed = |total: u64| {
+            tree_table_of(
+                tree_columns(),
+                rows.clone(),
+                TreeTableExpansion::All {},
+                Some(total),
+                Some(OperationRef::with_request(
+                    "parquet.schema",
+                    serde_json::json!({ "offset": 5 }),
+                )),
+            )
+        };
+        windowed(5).validate().unwrap();
+        windowed(9_000).validate().unwrap();
+        assert_eq!(tree_code(windowed(4)), "documentTableShape");
+        assert_eq!(
+            tree_code(windowed(MAX_EXACT_INTEGER + 1)),
+            "documentInvalidValue"
+        );
+        let no_columns = tree_table_of(
+            Vec::new(),
+            Vec::new(),
+            TreeTableExpansion::All {},
+            None,
+            None,
+        );
+        assert_eq!(tree_code(no_columns), "documentTableShape");
+
+        // A row's link to a listed page names a page the document lists.
+        let mut document = document();
+        let mut linked = tree_row("f0", None, 1);
+        linked.link = Some(LinkTarget::page("schema"));
+        document.pages[0]
+            .blocks
+            .push(tree_table(vec![linked.clone()]));
+        document.validate().unwrap();
+        linked.link = Some(LinkTarget::page("missing"));
+        document.pages[0].blocks.push(tree_table(vec![linked]));
+        assert_eq!(document.validate().unwrap_err().code, "documentUnknownPage");
+    }
+
+    #[test]
+    fn a_tree_table_is_bounded_by_the_table_rows_and_the_tree_depth() {
+        let roots = |count: usize| (0..count).map(|index| tree_row(&format!("f{index}"), None, 1));
+        tree_table(roots(MAX_TABLE_ROWS).collect())
+            .validate()
+            .unwrap();
+        assert_eq!(
+            tree_code(tree_table(roots(MAX_TABLE_ROWS + 1).collect())),
+            "documentLimitExceeded"
+        );
+        let chain = |depth: usize| {
+            (1..=depth)
+                .map(|level| {
+                    let parent = (level > 1).then(|| format!("f{}", level - 1));
+                    tree_row(&format!("f{level}"), parent.as_deref(), level as u8)
+                })
+                .collect::<Vec<_>>()
+        };
+        tree_table(chain(MAX_TREE_DEPTH)).validate().unwrap();
+        assert_eq!(
+            tree_code(tree_table(chain(MAX_TREE_DEPTH + 1))),
+            "documentLimitExceeded"
+        );
+        let expanded = |depth: u8| {
+            tree_table_of(
+                tree_columns(),
+                chain(2),
+                TreeTableExpansion::Depth { depth },
+                None,
+                None,
+            )
+        };
+        for depth in [0_u8, MAX_TREE_DEPTH as u8 + 1] {
+            assert_eq!(tree_code(expanded(depth)), "documentInvalidValue");
+        }
+        expanded(MAX_TREE_DEPTH as u8).validate().unwrap();
+    }
+
+    #[test]
+    fn a_list_value_holds_scalar_items_each_drawn_as_itself() {
+        let list = Value::list(vec![
+            Value::marked("PLAIN", "storage.value-encoding.plain"),
+            Value::count(3),
+            Value::bytes(12),
+        ]);
+        list.validate("cell").unwrap();
+        assert_eq!(list.kind(), Some(ValueKind::List));
+        assert_eq!(
+            serde_json::from_value::<Value>(serde_json::to_value(&list).unwrap()).unwrap(),
+            list
+        );
+        let code = |value: Value| value.validate("cell").unwrap_err().code;
+        assert_eq!(code(Value::list(Vec::new())), "documentInvalidValue");
+        assert_eq!(
+            code(Value::list(vec![Value::text("x"); MAX_LIST_ITEMS + 1])),
+            "documentLimitExceeded"
+        );
+        Value::list(vec![Value::text("x"); MAX_LIST_ITEMS])
+            .validate("cell")
+            .unwrap();
+        for nested in [
+            Value::list(vec![Value::text("x")]),
+            Value::link("Open", LinkTarget::page("overview")),
+            Value::absent("not reported"),
+        ] {
+            assert_eq!(code(Value::list(vec![nested])), "documentInvalidValue");
+        }
+        assert_eq!(
+            code(Value::list(vec![Value::marked("x", "Storage.X")])),
+            "documentInvalidMark"
+        );
+        assert_eq!(
+            code(Value::list(vec![Value::number(f64::NAN)])),
+            "documentInvalidValue"
+        );
     }
 }
