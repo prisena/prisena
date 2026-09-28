@@ -309,12 +309,13 @@ describe("VS Code-shaped Shell visual contract", () => {
     // The floor is pinned whole, because all three of its parts are load
     // bearing. 356px is the packing quantum, and a quantum is not a minimum the
     // layout drifts up from — auto-fill lays every track at the floor, so it is
-    // the width every card is BORN at, at every column break. It is derived by
-    // addition: a two-column `table-layout: fixed` ledger halves the table, and
-    // the halves owe 176px (the widest ledger term plus its insets) and 161px
+    // the width every card is BORN at, at every column break. It was derived by
+    // addition while the ledger halved itself (`table-layout: fixed`): the
+    // halves owed 176px (the widest ledger term plus its insets) and 161px
     // (the widest rendered value row, `ZSTD · RLE_DICTIONARY`, whose tags are
-    // wider than their text). Below 339px of card no division of the table
-    // satisfies both. 260px is the older, still-true promise that a pane a
+    // wider than their text). The ledger now lays itself out by its content
+    // and wraps what it cannot fit, and 356px stays the width at which both
+    // still share one row. 260px is the older, still-true promise that a pane a
     // split has already taken hundreds of pixels from keeps two columns. The
     // `calc(50% - ...)` is one track of a two-column grid, which is what
     // carries the floor between the two without a query. The `min(100%, ...)`

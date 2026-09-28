@@ -83,10 +83,15 @@ export function AccountCollection<T>({
   // Bounded by the window, not by the sequence: the rows are one page of a read
   // whose length the Evidence window setting fixes, so this cannot grow without
   // limit however large the total is.
+  //
+  // A window shorter than the grid cell's rows is drawn at its own length: a
+  // one-row listing in a six-row viewport was five rows of empty table under
+  // a header, the frame declaring more than the card holds.
+  const rows = Math.max(1, page?.items.length ?? 0);
   const resolvedHeight: ViewportHeight = height
     ?? (wholeWindow
-      ? Math.max(1, page?.items.length ?? 0) * ROW_HEIGHT
-      : ownsPage ? "fill" : GRID_CELL_ROWS * ROW_HEIGHT);
+      ? rows * ROW_HEIGHT
+      : ownsPage ? "fill" : Math.min(GRID_CELL_ROWS, rows) * ROW_HEIGHT);
 
   return (
     <div className="account-collection">

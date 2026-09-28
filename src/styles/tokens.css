@@ -624,7 +624,10 @@ code, .is-number, .plan-code, .sql-editor, .source-path { font-family: var(--fon
 .app-root, .inspector-workbench { width: 100%; height: 100%; }
 .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .muted { color: var(--text-muted); }
-.eyebrow { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; }
+/* Tracked capitals on every bar, whatever case a kind arrives in: the spacing
+ * is set for capitals, and "Row group" beside "SOURCE REVISION" read as two
+ * different labels. The words stay as written for assistive technology. */
+.eyebrow { color: var(--text-muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; }
 /* Upstream `.monaco-breadcrumbs` takes no selection: a strip of controls is
  * not prose, and a drag across it must not leave a highlight behind. The
  * marker is `src/shared/textSelection.ts`'s, which also stops the repeat click

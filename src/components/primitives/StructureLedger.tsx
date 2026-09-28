@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import { Tag } from "./Tag";
 import { WorkbenchIcon } from "./WorkbenchIcon";
@@ -158,11 +158,13 @@ function LedgerMark({
   formats: ReturnType<typeof useI18n>["formats"];
   t: ReturnType<typeof useI18n>["t"];
 }) {
-  const width = `${Math.max(1.5, magnitude.fraction * 100)}%`;
+  // The share, not a width: the sheet measures it against the value's own
+  // column, between the cell's insets, so a whole ends where its reading does.
+  const share = { "--ledger-share": String(Math.max(0.015, magnitude.fraction)) } as CSSProperties;
 
   if (magnitude.isBasis) {
     return (
-      <span className="structure-ledger__mark is-basis" style={{ width }} aria-hidden="true" />
+      <span className="structure-ledger__mark is-basis" style={share} aria-hidden="true" />
     );
   }
 
@@ -178,7 +180,7 @@ function LedgerMark({
       <span className="visually-hidden">
         {below ? t("ledger.shareBelow", { share: "0.1" }) : t("ledger.share", { share: rounded })}
       </span>
-      <span className="structure-ledger__mark" style={{ width }} aria-hidden="true" />
+      <span className="structure-ledger__mark" style={share} aria-hidden="true" />
     </>
   );
 }

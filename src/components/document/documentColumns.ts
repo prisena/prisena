@@ -24,6 +24,9 @@ function drawnCharacters(value: DocumentValue, t: ReturnType<typeof useI18n>["t"
   let characters = [...documentValueText(value, t, formats)].length;
   if (value.kind === "text" && boundMark(value.mark) !== null) characters += 4;
   if (value.kind === "link" && (value.icon !== undefined || value.mark !== undefined)) characters += 3;
+  // A way into another page ends in its drill chevron, which the cell must hold
+  // too, or "Row Group #10" is cut to "Row Group #10…" beside a column of "#9".
+  if (value.kind === "link" && value.target.kind !== "rows") characters += 2;
   if (value.kind === "list") characters += value.items.length * 4;
   // A band's mark and pill, and each sort key's direction and null-placement pills.
   if (value.kind === "compressionRatio") characters += 3;

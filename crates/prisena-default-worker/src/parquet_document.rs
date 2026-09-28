@@ -2762,10 +2762,10 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         )),
         icon::INTROSPECT,
     ));
-    // The subject bar names what kind of Page this is, as its eyebrow and
-    // after its mark.
+    // The subject bar's eyebrow says what the page is about, a physical Page
+    // (the descriptor's kind), and its tag which kind of Page, after its mark;
+    // the kind as the eyebrow too printed it twice on one bar.
     Page {
-        kind: Some(page_kind(page.kind).into()),
         tags: vec![page_kind_value(page.kind)],
         actions,
         ..described_page(
@@ -2861,12 +2861,14 @@ fn stored_payload(detail: &ParquetPageDetail) -> Block {
             .collect();
         (
             segments,
-            "Section boundaries appear only after codec decoding, below.".to_owned(),
+            "Section boundaries appear only after codec decoding: see the Codec-decoded Page payload layout."
+                .to_owned(),
         )
     } else {
         (
             payload_segments(detail, length),
-            "Colors map stored bytes to the codec-decoded payload sections below.".to_owned(),
+            "Colors map stored bytes to the sections of the Codec-decoded Page payload layout."
+                .to_owned(),
         )
     };
     let compressed = detail.header.compressed_bytes;
@@ -4354,8 +4356,10 @@ mod tests {
         for physical in &pages.items {
             let page = whole(physical_page_page(&chunk, physical));
             assert_eq!(page.id, physical_page_id(0, 0, physical.ordinal));
-            // The subject bar names the Page's kind after its Structure mark.
+            // The subject bar names the Page's kind after its Structure mark,
+            // under an eyebrow that says the page is a physical Page.
             assert_eq!(page.tags, [page_kind_value(physical.kind)]);
+            assert_eq!(page.kind.as_deref(), Some(kind::PHYSICAL_PAGE));
             let introspect = deferred_ids(&page);
             assert!(introspect.contains(&page_detail_id(0, 0, physical.ordinal)));
             let rows = page
@@ -4860,7 +4864,9 @@ mod tests {
         assert_eq!(segments[0].tone, ByteTone::Opaque);
         assert_eq!(
             note.as_deref(),
-            Some("Section boundaries appear only after codec decoding, below.")
+            Some(
+                "Section boundaries appear only after codec decoding: see the Codec-decoded Page payload layout."
+            )
         );
 
         // Nothing retained draws no range.

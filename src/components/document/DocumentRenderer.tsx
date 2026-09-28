@@ -169,16 +169,18 @@ export function DocumentRenderer({
   const pageVisual = cardVisual(resolved.icon, PAGE_VISUAL);
   // The facts the page states beside its title, such as a Page's kind after its mark.
   const tags = resolved.page?.tags ?? [];
+  const kind = resolved.kind ?? t("document.pageKind");
+  // The bar names the subject and nothing the crumbs above already say: their
+  // trail is the page's address, so the bar carries no second copy of it.
   const identity = landing
     ? <TargetHeader overview={overview} />
     : (
       <AccountSubjectBar
         icon={pageVisual.icon}
         tone={pageVisual.tone}
-        kind={resolved.kind ?? t("document.pageKind")}
+        {...(sameWords(kind, resolved.title) ? {} : { kind })}
         name={resolved.title}
-        address={resolved.breadcrumbs.map((crumb) => crumb.label).join(" / ") || undefined}
-        tags={tags.length === 0 ? undefined : (
+        badges={tags.length === 0 ? undefined : (
           <span className="document-page-tags">
             {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
           </span>
@@ -290,6 +292,15 @@ export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWa
 
 /** A page's own icon when it names none: a document page. */
 const PAGE_VISUAL: DocumentVisual<OverviewDetailTone> = { icon: "page", tone: "page" };
+
+/**
+ * Whether a page's kind would only repeat its title — a listing page called
+ * "Row Groups" of the kind "Row groups" — so its eyebrow says nothing new.
+ */
+function sameWords(kind: string, title: string): boolean {
+  const words = (text: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+  return words(kind) === words(title);
+}
 
 type KeyValuesBlock = Extract<DocumentBlock, { type: "keyValues" }>;
 

@@ -55,16 +55,34 @@
 .source-revision { flex: 0 0 auto; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; }
 .source-heading__status { align-self: flex-start; display: flex; align-items: flex-end; flex-direction: column; gap: 6px; color: var(--text-muted); font:  11px var(--font-mono); }
 .overview-panel { display: grid; gap: 18px; }
-.kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; background: var(--surface-panel); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
-.kpi { --kpi-tone: var(--text-muted); min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; border-right: 1px solid var(--border-subtle); }
-.kpi:nth-child(4n) { border-right: 0; }
-.kpi:nth-child(n + 5) { border-top: 1px solid var(--border-subtle); }
+/*
+ * A strip of tiles with no holes in it.
+ *
+ * Twelve tracks, so four, three, two or one tile can share a row evenly: a
+ * tile spans three, and a short last row shares out the whole width instead
+ * of leaving the empty cells a five-tile strip used to end in. Five tiles are
+ * three and two rather than four and a lone one. The separators are the
+ * strip's own ground showing through a 1px gap, so they follow whatever a
+ * tile spans; a border per tile had to know where every row ended.
+ *
+ * The spans are `.kpi:where(…)`, one class of weight each, so a narrower
+ * Pane's rules in layout-modes.css override them by order alone.
+ */
+.kpi-strip { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--border-subtle); border: 1px solid var(--card-border); border-radius: var(--radius-inner); }
+.kpi { --kpi-tone: var(--text-muted); grid-column: span 3; min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; padding: 10px 12px; background: var(--surface-panel); }
+.kpi:where(:nth-child(4n + 1):nth-last-child(2), :nth-child(4n + 2):last-child) { grid-column: span 6; }
+.kpi:where(:nth-child(4n + 1):nth-last-child(3), :nth-child(4n + 2):nth-last-child(2), :nth-child(4n + 3):last-child) { grid-column: span 4; }
+.kpi:where(:nth-child(4n + 1):nth-last-child(5), :nth-child(4n + 2):nth-last-child(4), :nth-child(4n + 3):nth-last-child(3)) { grid-column: span 4; }
+.kpi:where(:nth-child(4n + 4):nth-last-child(2), :nth-child(4n + 5):last-child) { grid-column: span 6; }
+.kpi:where(:only-child) { grid-column: 1 / -1; }
 
 /* A metric that is also its own way in. The control is an overlay rather than
- * the cell itself, so the cell stays a plain grid child and every separator
- * rule keyed on `.kpi-strip > .kpi` and `:nth-child` keeps matching. */
-.kpi.is-actionable { position: relative; }
-.overview-metric__open { position: absolute; inset: 0; display: grid; align-content: start; justify-items: end; padding: 9px 10px; color: var(--kpi-tone); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
+ * the cell itself, so the cell stays a plain grid child and every span rule
+ * keyed on `.kpi` and `:nth-child` keeps matching. Its chevron centres on the
+ * tile's reading, where every other drill mark in the Shell sits, not in the
+ * corner, and the tile keeps its words clear of it. */
+.kpi.is-actionable { position: relative; padding-inline-end: 30px; }
+.overview-metric__open { position: absolute; inset: 0; display: grid; align-content: center; justify-items: end; padding: 0 10px; color: var(--kpi-tone); background: transparent; border: 0; border-radius: 0; cursor: pointer; }
 .kpi.is-actionable:hover .overview-metric__open { background: var(--surface-hover); }
 .overview-metric__open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .overview-metric__chevron { display: grid; place-items: center; opacity: .5; }
@@ -84,7 +102,9 @@
 .kpi__icon > .workbench-icon { width: 16px; height: 16px; display: block; font-size: 16px; line-height: 16px; }
 .kpi__label { color: var(--text-muted); font-size: 11px; }
 .kpi strong { min-width: 0; grid-column: 2; overflow: hidden; color: var(--text-primary); font-size: 19px; font-weight: 620; font-variant-numeric: tabular-nums; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
-.kpi small { grid-column: 2; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A caption in the reading's own face: the detail is words about the number,
+ * not a literal of the source, so it is not set as code. */
+.kpi small { grid-column: 2; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .overview-metric__compression-detail { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
 .overview-metric__compression-detail > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-metric__compression-detail > .compression-ratio-indicator { flex: 0 0 auto; }
@@ -157,11 +177,15 @@
  * arithmetic is untouched. */
 .structure-ledger__term-icon { display: inline-flex; margin-right: 6px; color: var(--ledger-tone, var(--text-muted)); vertical-align: -3px; }
 .structure-ledger__term-icon > .workbench-icon { width: 14px; height: 14px; font-size: 14px; }
-.structure-ledger__value { position: relative; padding: 6px 8px 8px 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The value's insets are named because the magnitude mark below draws between
+ * them: a card or a Panel that moves the value's edge moves the mark with it. */
+.structure-ledger__value { --ledger-value-start: 10px; --ledger-value-end: 8px; position: relative; padding: 6px var(--ledger-value-end) 8px var(--ledger-value-start); color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An identifier wraps rather than truncates: a clipped file name or key is not
  * a shorter reading of the evidence, it is a different one. */
 .structure-ledger__value:has(code) { white-space: normal; }
-.structure-ledger__value code { word-break: break-all; }
+/* It breaks where its own seams are — after a path's slash, at a hyphen — and
+ * anywhere only when a run between seams is itself too long for the line. */
+.structure-ledger__value code { overflow-wrap: anywhere; }
 
 /*
  * A sort key in a ledger spends height rather than the column's name.
@@ -190,7 +214,7 @@
 .structure-ledger__value .sorting-direction-label__visual { overflow: visible; }
 
 /*
- * `overflow-wrap: break-word` and not `anywhere` or the `break-all` above,
+ * `overflow-wrap: break-word` and not the `anywhere` above (or `break-all`),
  * which this deliberately overrides. Those two shrink the name's min-content to
  * one character, which tells flex the whole key still fits on one line — so it
  * would never wrap the group, and the name would come back as a one-character
@@ -217,8 +241,10 @@
 .structure-ledger__row.is-rank-trace > .structure-ledger__value { color: var(--text-faint); font-size: 11px; }
 
 /* The mark borrows the right edge the values already align to, so lengths stay
- * comparable straight down the ledger while costing no width of their own. */
-.structure-ledger__mark { position: absolute; right: 8px; bottom: 3px; height: 2px; background: var(--semantic-data); border-radius: 1px; opacity: .75; }
+ * comparable straight down the ledger while costing no width of their own. It
+ * ends where the reading ends and measures its share against the value's own
+ * width, so a whole is exactly as long as the column it is the whole of. */
+.structure-ledger__mark { position: absolute; right: var(--ledger-value-end); bottom: 3px; width: calc((100% - var(--ledger-value-start) - var(--ledger-value-end)) * var(--ledger-share, 1)); height: 2px; background: var(--semantic-data); border-radius: 1px; opacity: .75; }
 /* The scale, not a reading — said in tone, not in stroke. The two marks are the
  * two halves of one proportion, so the eye can only compare them if they are the
  * same kind of object; a scale drawn thinner than the reading it measures is one

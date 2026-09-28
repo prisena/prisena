@@ -30,7 +30,8 @@ export function createFormatters(locale: string) {
     const units = ["B", "KiB", "MiB", "GiB", "TiB"];
     const unit = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
     const scaled = value / 1024 ** unit;
-    const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+    // A byte is whole: "4 B", never "4.00 B". Only a scaled unit has a fraction.
+    const digits = unit === 0 || scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
     return `${decimal(scaled, digits)} ${units[unit]}`;
   };
   const duration = (milliseconds: number) => {

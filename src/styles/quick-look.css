@@ -913,16 +913,27 @@
  */
 .quick-look-columns {
   display: grid;
-  gap: 1px;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) auto auto;
+  gap: 1px var(--space-2);
   margin-block-start: 2px;
   padding-block-start: 4px;
   border-block-start: 1px solid var(--border-subtle);
 }
 
+/*
+ * Every line takes its tracks from the list (`subgrid`), not from its own
+ * content. Sized line by line, an `auto` value column was as wide as that
+ * line's value, so the header's "Bytes", each column's value and the grand
+ * total each ended somewhere else — the total a whole ratio column to the
+ * right of the values it adds up. The first declaration is the per-line
+ * layout an engine without `subgrid` keeps.
+ */
 .quick-look-columns__line,
 .quick-look-columns__note {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -1289,9 +1300,13 @@
     display: none;
   }
 
+  .quick-look-columns {
+    grid-template-columns: minmax(72px, 120px) minmax(0, 1fr) auto auto;
+    column-gap: 6px;
+  }
+
   .quick-look-columns__line,
   .quick-look-columns__note {
-    grid-template-columns: minmax(72px, 120px) minmax(0, 1fr) auto auto;
     gap: 6px;
   }
 }

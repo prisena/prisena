@@ -214,6 +214,15 @@ describe("starting column widths", () => {
     // A tree's indentation takes room before its words.
     const names: DocumentValue[] = [{ kind: "text", value: "element" }];
     expect(documentColumnWidth("Field", names, t, formats, 360, () => 12)).toBeGreaterThan(documentColumnWidth("Field", names, t, formats, 360));
+    // A way into a page ends in its drill chevron, and the column holds it: a
+    // rows link, which opens no page, draws none.
+    const intoPage: DocumentValue[] = [{ kind: "link", label: "Row Group #10", icon: "rowGroup", target: { kind: "page", pageId: "row-group:10" } }];
+    const intoRows: DocumentValue[] = [{
+      kind: "link", label: "Row Group #10", icon: "rowGroup",
+      target: { kind: "rows", operation: { functionId: "parquet.preview", request: {} } },
+    }];
+    expect(documentColumnWidth("Row Group", intoPage, t, formats, 320))
+      .toBeGreaterThan(documentColumnWidth("Row Group", intoRows, t, formats, 320));
   });
 });
 

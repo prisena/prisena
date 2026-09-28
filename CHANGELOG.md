@@ -154,6 +154,33 @@ interfaces are still experimental.
 
 ### Changed
 
+- The Parquet pages had a design pass for alignment and finish. The subject
+  bar names the page and nothing the crumbs above already say: the crumb trail
+  it repeated beside its buttons is gone, so a bar's emblem, title, tags and
+  reads share one centre line; its eyebrow is tracked capitals on every bar
+  and is left out when it only repeats the title (Schema, Row Groups); and a
+  page's tags sit on the title's line. A physical Page reads
+  `PHYSICAL PAGE` over `Page #1` and its kind's mark (the adapter no longer
+  sets the Page kind as the page's `kind` too), and the stored payload's note
+  names the codec-decoded layout card instead of pointing "below" at a card
+  above it (Browser Mock recordings re-recorded). The metric strip ends every
+  row it starts — five tiles are three and two, a lone last tile takes its
+  row — with hairline gaps as separators, its drill chevron centred on the
+  tile and its captions in the reading's face. Fact cards lay themselves out
+  by their content and wrap a reading rather than elide it (a codec's level,
+  "reported by 12 of 12 Column Chunks", the Introspect link), every row is
+  the grid's 32px account row, a share bar ends where its value ends, an
+  identifier breaks at its own seams, and a card in a one-column grid drops
+  the four-row floor. A card that still draws a body, such as a rows block
+  the Preview Tool reads, keeps a card's header, and a state body starts on
+  the card's edge. Table headers read in one face, a listing a deeper account
+  follows is drawn at its own length up to six rows, a column holds its
+  links' drill chevron (`Row Group #10` is no longer cut), and the Preview's
+  annotation header fits its sort mark. The Quick Look's column margin shares
+  one set of tracks, so its header, each column's value and the subject's
+  total end on one edge. The current crumb keeps its name while its ancestors
+  give way. Byte counts under a kibibyte are whole (`4 B`, not `4.00 B`), and
+  a boundary account with one caveat says so in the singular.
 - The Parquet Schema page is a column catalog. A new `treeTable` Inspection
   Document block (nested rows under typed columns, with disclosure, keyboard
   `treegrid` navigation, a filter that keeps ancestors, subtree-preserving
