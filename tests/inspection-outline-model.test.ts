@@ -192,11 +192,32 @@ describe("the document Outline", () => {
   test("row marks follow what a row stands for, never its depth", () => {
     const current = session();
     const projected = rows(current, [outlineRowId("file")]);
-    const visual = (id: string) => inspectionOutlineRowVisual(current, projected.find((row) => row.id === id)!);
-    expect(visual(outlineRowId("file")).tone).toBe("file");
-    expect(visual(outlineRowId("schema"))).toEqual({ icon: "page", tone: "page" });
+    const row = (id: string) => projected.find((candidate) => candidate.id === id)!;
+    const visual = (id: string) => inspectionOutlineRowVisual(current, row(id));
+    // A document row draws the icon its node names, in that level's tone.
+    expect(visual(outlineRowId("file"))).toEqual({ icon: "parquet", tone: "file" });
+    expect(visual(outlineRowId("schema"))).toEqual({ icon: "schema", tone: "schema" });
+    expect(visual(outlineRowId("row-groups"))).toEqual({ icon: "rowGroup", tone: "row-group" });
     expect(visual("query")).toEqual({ icon: "query", tone: "query" });
     expect(visual("revision")).toEqual({ icon: "evidence", tone: "file" });
+    // A name this build does not bind falls back to the row kind's mark.
+    expect(inspectionOutlineRowVisual(current, { ...row(outlineRowId("schema")), icon: "notAnIcon" }))
+      .toEqual({ icon: "page", tone: "page" });
+    expect(inspectionOutlineRowVisual(current, { ...row(outlineRowId("file")), icon: "constructor" }).tone).toBe("file");
+  });
+
+  test("a node without its own icon draws the icon of the page it opens", () => {
+    // The recorded listing names each Row Group's icon on the node itself.
+    const recorded = rows(session({ document: { outline: { "row-groups": loaded(rowGroupsListing) } } }),
+      [outlineRowId("file"), outlineRowId("row-groups")]);
+    expect(recorded.find((row) => row.id === outlineRowId("row-group:0"))?.icon).toBe("rowGroup");
+    // Without it, the deferred page's descriptor names the icon.
+    const bare = { ...rowGroupsListing, nodes: rowGroupsListing.nodes.map(({ icon: _icon, ...node }) => node) };
+    const current = session({ document: { outline: { "row-groups": loaded(bare) } } });
+    const projected = rows(current, [outlineRowId("file"), outlineRowId("row-groups")]);
+    const first = projected.find((row) => row.id === outlineRowId("row-group:0"))!;
+    expect(first.icon).toBe(rowGroupsListing.nodes[0]!.deferredPage!.icon);
+    expect(inspectionOutlineRowVisual(current, first)).toEqual({ icon: "rowGroup", tone: "row-group" });
   });
 });
 

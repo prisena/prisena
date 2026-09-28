@@ -25,14 +25,27 @@
 //! children (the same projections with `outline: true`). Table windows page
 //! with `more`/`previous`, and every `rows` block reads through the live read
 //! `parquet.preview` with a `scope`.
+//!
+//! Every page speaks the Semantic Mark Registry's grammar the Parquet pages
+//! had before the Inspection Document (ADR-0075, ADR-0104, ADR-0107,
+//! ADR-0111): each level has its Workbench icon (the file `parquet`, Row
+//! Group `rowGroup`, Column Chunk `columnChunk`, Page `page`, Page detail
+//! `pageData`, schema `schema`) on its pages, crumbs, Outline rows, cards and
+//! the links that open it; the Overview and Row Groups pages open with the
+//! file's metric strip; a type label carries its Data Type family's mark, a
+//! codec or encoding token its storage mark, a Page kind its Structure mark
+//! and a repetition its cardinality companion. The Adapter classifies each
+//! from a typed fact or the leaf crate's closed token, never from free text.
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
-    Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow, LinkTarget,
-    MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, MAX_TREE_NODES,
-    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeNode, Value, ValueKind,
+    Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow, KeyValuesLayout,
+    LinkTarget, MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES, MAX_TEXT_BYTES,
+    MAX_TREE_NODES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeNode, Value,
+    ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
+use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
     ColumnChunk, ColumnChunkPage, PageDecodedEntries, PagePayloadSectionKind, ParquetOverview,
     ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage, ParquetStructureCounts,
@@ -49,6 +62,32 @@ pub(crate) const ROW_GROUPS: &str = "row-groups";
 
 /// The `custom` block kind of the Quick Look picture.
 pub(crate) const QUICK_LOOK_KIND: &str = "parquet.quick-look";
+
+/// The Workbench icons the document names, every one bound by
+/// `design/icon-system/bindings/workbench.json` (the tests hold them there).
+mod icon {
+    /// The file itself: the target's pictorial mark.
+    pub(super) const PARQUET: &str = "parquet";
+    pub(super) const DATA_FILE: &str = "dataFile";
+    pub(super) const SCHEMA: &str = "schema";
+    pub(super) const ROW_GROUP: &str = "rowGroup";
+    pub(super) const COLUMN_CHUNK: &str = "columnChunk";
+    pub(super) const PAGE: &str = "page";
+    pub(super) const PAGE_DATA: &str = "pageData";
+    pub(super) const RESULTS: &str = "results";
+    pub(super) const PREVIEW: &str = "preview";
+    pub(super) const EVIDENCE: &str = "evidence";
+    pub(super) const NAVIGATE: &str = "navigate";
+    pub(super) const INTROSPECT: &str = "introspect";
+    pub(super) const TAB_GROUP: &str = "tabGroup";
+    pub(super) const OUTLINE: &str = "outline";
+    pub(super) const FIELD_REQUIRED: &str = "fieldRequired";
+    pub(super) const FIELD_OPTIONAL: &str = "fieldOptional";
+    pub(super) const FIELD_REPEATED: &str = "fieldRepeated";
+}
+
+/// The Semantic Mark of the Page's stored payload.
+const STORED_PAYLOAD_MARK: &str = "structure.stored-payload";
 
 // ---------------------------------------------------------------------------
 // Bounded text
@@ -137,27 +176,40 @@ fn percent(fraction: f64) -> Value {
 }
 
 fn key(label: &str, value: Value) -> KeyValueRow {
-    KeyValueRow {
-        label: label.into(),
-        value,
-    }
+    KeyValueRow::new(label, value)
 }
 
-/// A `keyValues` block the Evidence Tool also states.
-fn facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
+/// A `keyValues` block the Evidence Tool also states, under its card icon.
+fn facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
     Block::KeyValues {
         title: Some(title.into()),
         rows,
         tool: None,
+        layout: None,
+        icon: Some(icon.into()),
     }
 }
 
 /// A `keyValues` block that stays on its page.
-fn page_facts(title: &str, rows: Vec<KeyValueRow>) -> Block {
+fn page_facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
     Block::KeyValues {
         title: Some(title.into()),
         rows,
         tool: Some(BlockTool::None),
+        layout: None,
+        icon: Some(icon.into()),
+    }
+}
+
+/// A strip of metric tiles above the page's cards: each row's icon, its
+/// value as the reading, its label and its detail.
+fn metrics(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
+    Block::KeyValues {
+        title: Some(title.into()),
+        rows,
+        tool: None,
+        layout: Some(KeyValuesLayout::Metrics),
+        icon: Some(icon.into()),
     }
 }
 
@@ -168,7 +220,11 @@ fn warnings(items: &[String]) -> Option<Block> {
         .take(prisena_model::document::MAX_WARNINGS)
         .map(|warning| text_of(warning))
         .collect::<Vec<_>>();
-    (!items.is_empty()).then_some(Block::Warnings { items, tool: None })
+    (!items.is_empty()).then_some(Block::Warnings {
+        items,
+        tool: None,
+        icon: None,
+    })
 }
 
 fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
@@ -191,6 +247,78 @@ fn page_kind(kind: ParquetPageKind) -> &'static str {
         ParquetPageKind::DataPageV2 => "Data Page V2",
         ParquetPageKind::Index => "Index Page",
         ParquetPageKind::Unknown => "Unknown Page",
+    }
+}
+
+/// The Structure mark of a Page kind: one drawing per kind, the two Data
+/// Page revisions told apart (ADR-0101, ADR-0103).
+fn page_kind_mark(kind: ParquetPageKind) -> &'static str {
+    match kind {
+        ParquetPageKind::Dictionary => "structure.dictionary-page",
+        ParquetPageKind::DataPageV1 => "structure.data-page-v1",
+        ParquetPageKind::DataPageV2 => "structure.data-page-v2",
+        ParquetPageKind::Index => "structure.page-index",
+        ParquetPageKind::Unknown => "structure.unknown-page",
+    }
+}
+
+/// A Page kind as its marked name.
+fn page_kind_value(kind: ParquetPageKind) -> Value {
+    Value::marked(page_kind(kind), page_kind_mark(kind))
+}
+
+/// The neutral cardinality companion of a field's repetition (ADR-0107):
+/// its Workbench icon and the same mark by id. The leaf crate names the
+/// Parquet `Repetition` exactly; any other token draws no companion.
+fn repetition_icon(repetition: &str) -> Option<&'static str> {
+    match repetition {
+        "REQUIRED" => Some(icon::FIELD_REQUIRED),
+        "OPTIONAL" => Some(icon::FIELD_OPTIONAL),
+        "REPEATED" => Some(icon::FIELD_REPEATED),
+        _ => None,
+    }
+}
+
+fn repetition_value(repetition: &str) -> Value {
+    let mark = match repetition {
+        "REQUIRED" => Some("workbench.field-required"),
+        "OPTIONAL" => Some("workbench.field-optional"),
+        "REPEATED" => Some("workbench.field-repeated"),
+        _ => None,
+    };
+    match mark {
+        Some(mark) => Value::marked(text_of(repetition), mark),
+        None => text(repetition),
+    }
+}
+
+/// A type label beside its Data Type family's mark, which the leaf crate
+/// classified from the typed Parquet or Arrow type (ADR-0107).
+fn type_value(label: &str, family: prisena_model::DataTypeFamily) -> Value {
+    Value::marked(text_of(label), family.mark_id())
+}
+
+/// A codec label beside its Compression Codec mark, classified by the
+/// codec's name (`ZSTD` of `ZSTD(ZstdLevel(1))`); the label stays whole.
+fn codec_value(label: &str) -> Value {
+    Value::marked(text_of(label), compression_codec_mark(codec_token(label)))
+}
+
+/// An encoding token beside its Value Encoding mark.
+fn encoding_value(token: &str) -> Value {
+    Value::marked(text_of(token), value_encoding_mark(token))
+}
+
+/// Rows of one labelled list of tokens, one row each so every token keeps
+/// its own mark: `Codec` for one, `Codec 1`, `Codec 2`, … for several.
+fn token_rows(label: &str, tokens: &[String], value: fn(&str) -> Value) -> Vec<KeyValueRow> {
+    match tokens {
+        [one] => vec![key(label, value(one))],
+        many => many
+            .iter()
+            .enumerate()
+            .map(|(index, token)| key(&format!("{label} {}", index + 1), value(token)))
+            .collect(),
     }
 }
 
@@ -274,6 +402,7 @@ pub(crate) fn row_group_descriptor(row_group: usize) -> PageDescriptor {
     PageDescriptor {
         id: row_group_page_id(row_group),
         title: row_group_title(row_group),
+        icon: Some(icon::ROW_GROUP.into()),
         breadcrumbs: row_group_crumbs(row_group),
         load: operation(
             "parquet.column-chunks",
@@ -290,6 +419,7 @@ pub(crate) fn column_chunk_descriptor(
     PageDescriptor {
         id: column_chunk_page_id(row_group, column),
         title: label_of(path),
+        icon: Some(icon::COLUMN_CHUNK.into()),
         breadcrumbs: column_chunk_crumbs(row_group, path),
         load: operation(
             "parquet.pages",
@@ -309,6 +439,7 @@ pub(crate) fn physical_page_descriptor(
     PageDescriptor {
         id: physical_page_id(row_group, column, page),
         title: page_title(page),
+        icon: Some(icon::PAGE.into()),
         breadcrumbs,
         load: operation(
             "parquet.pages",
@@ -329,6 +460,7 @@ pub(crate) fn page_detail_descriptor(
     PageDescriptor {
         id: page_detail_id(row_group, column, page),
         title: format!("{} detail", page_title(page)),
+        icon: Some(icon::PAGE_DATA.into()),
         breadcrumbs,
         load: operation(
             "parquet.page-introspect",
@@ -369,13 +501,41 @@ pub(crate) fn schema_field_descriptor(path: &[&str]) -> Option<PageDescriptor> {
     Some(PageDescriptor {
         id: schema_field_page_id(&joined),
         title: label_of(path.last().copied().unwrap_or("field")),
+        icon: Some(icon::SCHEMA.into()),
         breadcrumbs: schema_field_crumbs(path),
         load,
     })
 }
 
+/// A link to a page the document does not list, drawn with the icon of the
+/// page it opens.
 fn deferred(label: &str, page: PageDescriptor) -> Value {
-    Value::link(label_of(label), LinkTarget::deferred(page))
+    match page.icon.clone() {
+        Some(icon) => Value::icon_link(label_of(label), LinkTarget::deferred(page), icon),
+        None => Value::link(label_of(label), LinkTarget::deferred(page)),
+    }
+}
+
+/// The page itself as a page the Workbench opened through `descriptor`: the
+/// same id, title, icon and crumbs.
+fn described_page(descriptor: PageDescriptor, blocks: Vec<Block>) -> Page {
+    Page {
+        id: descriptor.id,
+        title: descriptor.title,
+        icon: descriptor.icon,
+        breadcrumbs: descriptor.breadcrumbs,
+        blocks,
+        load: None,
+    }
+}
+
+/// The link to a live read of rows, into the File Tab's Preview Tool.
+fn rows_link(scope: serde_json::Value) -> Value {
+    Value::icon_link(
+        "Preview rows",
+        LinkTarget::rows(preview_operation(scope)),
+        icon::PREVIEW,
+    )
 }
 
 fn preview_operation(scope: serde_json::Value) -> OperationRef {
@@ -389,6 +549,7 @@ fn preview_rows(title: &str, scope: serde_json::Value, hint: Option<Vec<TableCol
         operation: preview_operation(scope),
         columns_hint: hint,
         tool: None,
+        icon: Some(icon::PREVIEW.into()),
     }
 }
 
@@ -398,6 +559,7 @@ fn quick_look(subject: QuickLookSubject) -> Block {
         payload: serde_json::to_value(QuickLookSeedV1::new(subject))
             .expect("a Quick Look seed serializes"),
         tool: None,
+        icon: None,
     }
 }
 
@@ -508,11 +670,13 @@ pub(crate) fn open_document(
     let outline = vec![OutlineNode {
         id: "file".into(),
         label: "File".into(),
+        icon: Some(icon::PARQUET.into()),
         page_id: Some(OVERVIEW.into()),
         children: vec![
             OutlineNode {
                 id: SCHEMA.into(),
                 label: "Schema".into(),
+                icon: Some(icon::SCHEMA.into()),
                 page_id: Some(SCHEMA.into()),
                 count: Some(overview.schema.len() as u64),
                 more: (!overview.schema.is_empty()).then(|| {
@@ -526,6 +690,7 @@ pub(crate) fn open_document(
             OutlineNode {
                 id: ROW_GROUPS.into(),
                 label: "Row Groups".into(),
+                icon: Some(icon::ROW_GROUP.into()),
                 page_id: Some(ROW_GROUPS.into()),
                 count: Some(overview.row_group_count as u64),
                 more: (overview.row_group_count > 0).then(|| {
@@ -547,6 +712,7 @@ pub(crate) fn open_document(
             Page {
                 id: SCHEMA.into(),
                 title: "Schema".into(),
+                icon: Some(icon::SCHEMA.into()),
                 breadcrumbs: vec!["Schema".into()],
                 blocks: Vec::new(),
                 load: Some(operation("parquet.schema", json!({}))),
@@ -554,10 +720,51 @@ pub(crate) fn open_document(
             Page {
                 id: ROW_GROUPS.into(),
                 title: "Row Groups".into(),
+                icon: Some(icon::ROW_GROUP.into()),
                 breadcrumbs: vec!["Row Groups".into()],
                 blocks: Vec::new(),
                 load: Some(operation("parquet.row-groups", window(0, WINDOW_ROWS))),
             },
+        ],
+    )
+}
+
+/// The file's four headline readings, the metric strip the Overview and the
+/// Row Groups listing open with: rows, Row Groups, leaf columns and stored
+/// bytes, each with the icon and tone of what it counts (as before the
+/// Inspection Document). A page does not link to itself, so the Row Groups
+/// listing passes `link_row_groups: false`.
+fn file_metrics(overview: &ParquetOverview, link_row_groups: bool) -> Block {
+    let row_groups = if link_row_groups {
+        Value::link(
+            overview.row_group_count.to_string(),
+            LinkTarget::page(ROW_GROUPS),
+        )
+    } else {
+        count(overview.row_group_count)
+    };
+    metrics(
+        "File",
+        icon::PARQUET,
+        vec![
+            key("Rows", count(overview.row_count))
+                .with_icon(icon::RESULTS)
+                .with_detail("declared logical rows"),
+            key("Row Groups", row_groups)
+                .with_icon(icon::ROW_GROUP)
+                .with_detail("footer metadata"),
+            key(
+                "Leaf columns",
+                Value::link(
+                    overview.leaf_column_count.to_string(),
+                    LinkTarget::page(SCHEMA),
+                ),
+            )
+            .with_icon(icon::SCHEMA)
+            .with_detail("physical leaves"),
+            key("Compressed", Value::bytes(overview.compressed_bytes))
+                .with_icon(icon::PARQUET)
+                .with_detail("stored column data"),
         ],
     )
 }
@@ -568,14 +775,22 @@ fn overview_page(
     account: &OpenAccount<'_>,
 ) -> Page {
     let codecs = if overview.codec_summary.is_empty() {
-        Value::absent("reported by each Column Chunk")
+        vec![key("Codec", Value::absent("reported by each Column Chunk"))]
     } else {
-        text(&overview.codec_summary.join(", "))
+        token_rows("Codec", &overview.codec_summary, codec_value)
     };
+    let mut encoding_rows = codecs;
+    encoding_rows.extend([
+        key("Column index", presence(overview.has_column_index)),
+        key("Offset index", presence(overview.has_offset_index)),
+        key("Bloom filter", presence(overview.has_bloom_filter)),
+    ]);
     let mut blocks = vec![
+        file_metrics(overview, true),
         quick_look(QuickLookSubject::target()),
         facts(
             "Source",
+            icon::DATA_FILE,
             vec![
                 key("Name", text(&overview.source_name)),
                 key("Path", Value::path(text_of(&overview.source_path))),
@@ -593,29 +808,16 @@ fn overview_page(
         ),
         facts(
             "Format",
+            icon::PARQUET,
             vec![
                 key("Parquet version", text(&overview.parquet_version)),
                 key("Created by", text(&overview.created_by)),
                 key("Footer", Value::bytes(overview.footer_bytes)),
-                key("Rows", count(overview.row_count)),
-                key(
-                    "Row Groups",
-                    Value::link(
-                        format!("{} Row Groups", overview.row_group_count),
-                        LinkTarget::page(ROW_GROUPS),
-                    ),
-                ),
-                key(
-                    "Leaf columns",
-                    Value::link(
-                        format!("{} leaf columns", overview.leaf_column_count),
-                        LinkTarget::page(SCHEMA),
-                    ),
-                ),
             ],
         ),
         facts(
             "Storage",
+            icon::DATA_FILE,
             vec![
                 key("Compressed", Value::bytes(overview.compressed_bytes)),
                 key("Uncompressed", Value::bytes(overview.uncompressed_bytes)),
@@ -625,17 +827,10 @@ fn overview_page(
                 ),
             ],
         ),
-        facts(
-            "Encoding and indexes",
-            vec![
-                key("Codecs and encodings", codecs),
-                key("Column index", presence(overview.has_column_index)),
-                key("Offset index", presence(overview.has_offset_index)),
-                key("Bloom filter", presence(overview.has_bloom_filter)),
-            ],
-        ),
+        facts("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
         facts(
             "Open account",
+            icon::EVIDENCE,
             vec![
                 key("Row Groups retained", count(account.counts.row_groups)),
                 key(
@@ -675,6 +870,7 @@ fn overview_page(
     Page {
         id: OVERVIEW.into(),
         title: "Overview".into(),
+        icon: Some(icon::PARQUET.into()),
         breadcrumbs: Vec::new(),
         blocks,
         load: None,
@@ -696,15 +892,20 @@ fn field_types(field: &SchemaField) -> String {
     label
 }
 
-/// One schema node as a tree node, linking to its page, within the tree's
-/// node budget.
+/// One schema node as a tree node, within the tree's node budget: drawn with
+/// its repetition's cardinality companion, its types after its logical Data
+/// Type family's mark, linking to its page.
 fn schema_tree_node(field: &SchemaField, path: &mut Vec<String>, budget: &mut usize) -> TreeNode {
     *budget = budget.saturating_sub(1);
     path.push(field.name.clone());
     let segments = path.iter().map(String::as_str).collect::<Vec<_>>();
+    let types = field_types(field);
+    let mark = field.logical_type_family.mark_id();
     let value = match schema_field_descriptor(&segments) {
-        Some(descriptor) => deferred(&field_types(field), descriptor),
-        None => text(&field_types(field)),
+        Some(descriptor) => {
+            Value::marked_link(label_of(&types), LinkTarget::deferred(descriptor), mark)
+        }
+        None => Value::marked(text_of(&types), mark),
     };
     let mut children = Vec::new();
     for child in &field.children {
@@ -716,6 +917,7 @@ fn schema_tree_node(field: &SchemaField, path: &mut Vec<String>, budget: &mut us
     path.pop();
     TreeNode {
         label: label_of(&field.name),
+        icon: repetition_icon(&field.repetition).map(Into::into),
         value: Some(value),
         children,
     }
@@ -737,24 +939,34 @@ pub(crate) fn schema_page(overview: &ParquetOverview) -> Page {
     }
     let listed = MAX_TREE_NODES - 1 - budget;
     let mut blocks = vec![
-        facts(
+        metrics(
             "Declared schema",
+            icon::SCHEMA,
             vec![
-                key("Top-level fields", count(schema.len())),
-                key("Leaf fields", count(leaf_count(schema))),
-                key("Nested groups", count(group_count(schema))),
-                key("Maximum depth", count(max_depth(schema))),
-                key("Declared nodes", count(nodes)),
+                key("Top-level fields", count(schema.len()))
+                    .with_icon(icon::SCHEMA)
+                    .with_detail(format!("of {nodes} declared nodes")),
+                key("Leaf fields", count(leaf_count(schema)))
+                    .with_icon(icon::COLUMN_CHUNK)
+                    .with_detail("physical leaves"),
+                key("Nested groups", count(group_count(schema)))
+                    .with_icon(icon::TAB_GROUP)
+                    .with_detail("group fields"),
+                key("Maximum depth", count(max_depth(schema)))
+                    .with_icon(icon::OUTLINE)
+                    .with_detail("levels of nesting"),
             ],
         ),
         Block::Tree {
             title: Some("Parquet schema".into()),
             root: TreeNode {
                 label: label_of(&overview.source_name),
+                icon: Some(icon::SCHEMA.into()),
                 value: Some(Value::text("message")),
                 children,
             },
             tool: None,
+            icon: Some(icon::SCHEMA.into()),
         },
     ];
     if listed < nodes {
@@ -763,11 +975,13 @@ pub(crate) fn schema_page(overview: &ParquetOverview) -> Page {
                 "The tree lists the first {listed} of {nodes} schema nodes; the Outline lists every field."
             )],
             tool: None,
+            icon: None,
         });
     }
     Page {
         id: SCHEMA.into(),
         title: "Schema".into(),
+        icon: Some(icon::SCHEMA.into()),
         breadcrumbs: vec!["Schema".into()],
         blocks,
         load: None,
@@ -813,11 +1027,18 @@ pub(crate) fn schema_field_page(overview: &ParquetOverview, field_path: &str) ->
     let joined = segments.join(".");
     let mut blocks = vec![facts(
         "Schema field",
+        icon::SCHEMA,
         vec![
             key("Field path", Value::path(text_of(&joined))),
-            key("Arrow / logical type", text(&field.logical_type)),
-            key("Parquet physical", text(&field.physical_type)),
-            key("Repetition", text(&field.repetition)),
+            key(
+                "Arrow / logical type",
+                type_value(&field.logical_type, field.logical_type_family),
+            ),
+            key(
+                "Parquet physical",
+                type_value(&field.physical_type, field.physical_type_family),
+            ),
+            key("Repetition", repetition_value(&field.repetition)),
             key(
                 "Field ID",
                 field.field_id.map_or_else(
@@ -836,10 +1057,18 @@ pub(crate) fn schema_field_page(overview: &ParquetOverview, field_path: &str) ->
                 let mut child_path = segments.clone();
                 child_path.push(&child.name);
                 let name = match schema_field_descriptor(&child_path) {
-                    Some(descriptor) => deferred(&child.name, descriptor),
+                    Some(descriptor) => Value::icon_link(
+                        label_of(&child.name),
+                        LinkTarget::deferred(descriptor),
+                        repetition_icon(&child.repetition).unwrap_or(icon::SCHEMA),
+                    ),
                     None => text(&child.name),
                 };
-                vec![name, text(&child.logical_type), text(&child.repetition)]
+                vec![
+                    name,
+                    type_value(&child.logical_type, child.logical_type_family),
+                    repetition_value(&child.repetition),
+                ]
             })
             .collect::<Vec<_>>();
         blocks.push(Block::Table {
@@ -855,6 +1084,7 @@ pub(crate) fn schema_field_page(overview: &ParquetOverview, field_path: &str) ->
             more: None,
             previous: None,
             tool: None,
+            icon: Some(icon::SCHEMA.into()),
         });
     }
     if joined.chars().count() <= 4_096 {
@@ -864,13 +1094,7 @@ pub(crate) fn schema_field_page(overview: &ParquetOverview, field_path: &str) ->
             None,
         ));
     }
-    Some(Page {
-        id: descriptor.id,
-        title: descriptor.title,
-        breadcrumbs: descriptor.breadcrumbs,
-        blocks,
-        load: None,
-    })
+    Some(described_page(descriptor, blocks))
 }
 
 /// Lazily listed schema fields: one window of a group's children (the
@@ -916,6 +1140,7 @@ pub(crate) fn schema_outline(
                     |descriptor| descriptor.id.clone(),
                 ),
                 label: label_of(&field.name),
+                icon: Some(icon::SCHEMA.into()),
                 deferred_page: descriptor,
                 count: (!field.children.is_empty()).then_some(field.children.len() as u64),
                 more,
@@ -1001,22 +1226,11 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
     Page {
         id: ROW_GROUPS.into(),
         title: "Row Groups".into(),
+        icon: Some(icon::ROW_GROUP.into()),
         breadcrumbs: vec!["Row Groups".into()],
         blocks: vec![
-            facts(
-                "File",
-                vec![
-                    key("Rows", count(overview.row_count)),
-                    key("Row Groups", count(overview.row_group_count)),
-                    key("Leaf columns", count(overview.leaf_column_count)),
-                    key("Compressed", Value::bytes(overview.compressed_bytes)),
-                    key("Uncompressed", Value::bytes(overview.uncompressed_bytes)),
-                    key(
-                        "Compression ratio (×)",
-                        ratio(overview.uncompressed_bytes, overview.compressed_bytes),
-                    ),
-                ],
-            ),
+            // The file's totals are this listing's denominators.
+            file_metrics(overview, false),
             Block::Table {
                 title: Some("Row Groups".into()),
                 columns: vec![
@@ -1036,6 +1250,7 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                 more,
                 previous,
                 tool: None,
+                icon: Some(icon::ROW_GROUP.into()),
             },
         ],
         load: None,
@@ -1050,6 +1265,7 @@ pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Optio
         .map(|group| OutlineNode {
             id: row_group_page_id(group.ordinal),
             label: row_group_title(group.ordinal),
+            icon: Some(icon::ROW_GROUP.into()),
             deferred_page: Some(row_group_descriptor(group.ordinal)),
             count: Some(group.columns as u64),
             more: (group.columns > 0).then(|| {
@@ -1079,6 +1295,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
     vec![
         facts(
             "Structure",
+            icon::ROW_GROUP,
             vec![
                 key("Rows", count(group.rows)),
                 key("Columns", count(group.columns)),
@@ -1093,6 +1310,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
         ),
         facts(
             "Physical layout",
+            icon::DATA_FILE,
             vec![
                 key("Compressed", Value::bytes(group.compressed_bytes)),
                 key("Uncompressed", Value::bytes(group.uncompressed_bytes)),
@@ -1106,6 +1324,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
         ),
         facts(
             "Auxiliary structures",
+            icon::SCHEMA,
             vec![
                 key("Page index coverage (%)", percent(group.index_coverage)),
                 key("Bloom filter coverage (%)", percent(group.bloom_coverage)),
@@ -1138,10 +1357,10 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
                     &chunk.path,
                     column_chunk_descriptor(ordinal, chunk.ordinal, &chunk.path),
                 ),
-                text(&chunk.physical_type),
-                text(&chunk.logical_type),
+                type_value(&chunk.physical_type, chunk.physical_type_family),
+                type_value(&chunk.logical_type, chunk.logical_type_family),
                 count(chunk.values),
-                text(&chunk.codec),
+                codec_value(&chunk.codec),
                 Value::bytes(chunk.compressed_bytes),
                 ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
                 statistic(&chunk.min),
@@ -1185,20 +1404,14 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
         more,
         previous,
         tool: None,
+        icon: Some(icon::COLUMN_CHUNK.into()),
     });
     blocks.push(preview_rows(
         "Logical rows of this Row Group",
         json!({ "kind": "rowGroup", "rowGroup": ordinal }),
         None,
     ));
-    let descriptor = row_group_descriptor(ordinal);
-    Page {
-        id: descriptor.id,
-        title: descriptor.title,
-        breadcrumbs: descriptor.breadcrumbs,
-        blocks,
-        load: None,
-    }
+    described_page(row_group_descriptor(ordinal), blocks)
 }
 
 /// Lazily listed Column Chunks of one Row Group, each listing its Pages.
@@ -1212,6 +1425,7 @@ pub(crate) fn column_chunk_outline(
         .map(|chunk| OutlineNode {
             id: column_chunk_page_id(row_group, chunk.ordinal),
             label: label_of(&format!("#{} {}", chunk.ordinal, chunk.path)),
+            icon: Some(icon::COLUMN_CHUNK.into()),
             deferred_page: Some(column_chunk_descriptor(row_group, chunk.ordinal, &chunk.path)),
             more: Some(operation(
                 "parquet.pages",
@@ -1235,25 +1449,28 @@ pub(crate) fn column_chunk_outline(
 // ---------------------------------------------------------------------------
 
 fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
-    vec![
-        facts(
-            "Identity and encoding",
-            vec![
-                key("Physical type", text(&chunk.physical_type)),
-                key("Logical type", text(&chunk.logical_type)),
-                key("Codec", text(&chunk.codec)),
-                key(
-                    "Encodings",
-                    if chunk.encodings.is_empty() {
-                        Value::absent("not reported")
-                    } else {
-                        text(&chunk.encodings.join(", "))
-                    },
-                ),
-            ],
+    let mut identity = vec![
+        key(
+            "Physical type",
+            type_value(&chunk.physical_type, chunk.physical_type_family),
         ),
+        key(
+            "Logical type",
+            type_value(&chunk.logical_type, chunk.logical_type_family),
+        ),
+        key("Codec", codec_value(&chunk.codec)),
+    ];
+    if chunk.encodings.is_empty() {
+        identity.push(key("Encodings", Value::absent("not reported")));
+    } else {
+        // One row per encoding, so each keeps its own mark.
+        identity.extend(token_rows("Encoding", &chunk.encodings, encoding_value));
+    }
+    vec![
+        facts("Identity and encoding", icon::COLUMN_CHUNK, identity),
         facts(
             "Statistics and indexes",
+            icon::RESULTS,
             vec![
                 key("Values", count(chunk.values)),
                 key("Nulls", optional_count(chunk.null_count, "not reported")),
@@ -1266,6 +1483,7 @@ fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
         ),
         facts(
             "Physical layout",
+            icon::DATA_FILE,
             vec![
                 key("Compressed", Value::bytes(chunk.compressed_bytes)),
                 key("Uncompressed", Value::bytes(chunk.uncompressed_bytes)),
@@ -1290,7 +1508,7 @@ fn location(row_group: usize, column: Option<(usize, &str)>) -> Block {
             deferred(path, column_chunk_descriptor(row_group, column, path)),
         ));
     }
-    page_facts("Location", rows)
+    page_facts("Location", icon::NAVIGATE, rows)
 }
 
 fn logical_range(page: &ParquetPage) -> Value {
@@ -1315,11 +1533,11 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
                     &page_title(page.ordinal),
                     physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
                 ),
-                Value::text(page_kind(page.kind)),
+                page_kind_value(page.kind),
                 optional_count(page.data_page_ordinal, "not a Data Page"),
                 page.encoding
                     .as_deref()
-                    .map_or_else(|| Value::absent("not reported"), text),
+                    .map_or_else(|| Value::absent("not reported"), encoding_value),
                 logical_range(page),
                 optional_count(page.num_values, "not reported"),
                 Value::bytes(page.compressed_bytes),
@@ -1327,15 +1545,12 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
                 Value::bytes(page.header_bytes),
                 Value::bytes(page.offset),
                 if page.preview_available {
-                    Value::link(
-                        "Preview rows",
-                        LinkTarget::rows(preview_operation(json!({
-                            "kind": "page",
-                            "rowGroup": row_group,
-                            "column": column_ordinal,
-                            "page": page.ordinal,
-                        }))),
-                    )
+                    rows_link(json!({
+                        "kind": "page",
+                        "rowGroup": row_group,
+                        "column": column_ordinal,
+                        "page": page.ordinal,
+                    }))
                 } else {
                     Value::absent(label_of(
                         page.preview_unavailable_reason
@@ -1384,20 +1599,17 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         more,
         previous,
         tool: None,
+        icon: Some(icon::PAGE.into()),
     });
     blocks.push(preview_rows(
         "Values of this Column Chunk",
         json!({ "kind": "columnChunk", "rowGroup": row_group, "column": column_ordinal }),
         None,
     ));
-    let descriptor = column_chunk_descriptor(row_group, column_ordinal, path);
-    Page {
-        id: descriptor.id,
-        title: descriptor.title,
-        breadcrumbs: descriptor.breadcrumbs,
+    described_page(
+        column_chunk_descriptor(row_group, column_ordinal, path),
         blocks,
-        load: None,
-    }
+    )
 }
 
 /// Lazily listed physical Pages of one Column Chunk.
@@ -1412,6 +1624,7 @@ pub(crate) fn page_outline(
         .map(|page| OutlineNode {
             id: physical_page_id(row_group, column_ordinal, page.ordinal),
             label: format!("{} · {}", page_title(page.ordinal), page_kind(page.kind)),
+            icon: Some(icon::PAGE.into()),
             deferred_page: Some(physical_page_descriptor(
                 row_group,
                 column_ordinal,
@@ -1445,6 +1658,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         location(row_group, Some((column_ordinal, path))),
         facts(
             "Page identity",
+            icon::PAGE,
             vec![
                 key("Column path", Value::path(text_of(path))),
                 key("Physical ordinal", count(page.ordinal)),
@@ -1452,17 +1666,18 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                     "Data Page ordinal",
                     optional_count(page.data_page_ordinal, "not applicable"),
                 ),
-                key("Page kind", Value::text(page_kind(page.kind))),
+                key("Page kind", page_kind_value(page.kind)),
                 key(
                     "Encoding",
                     page.encoding
                         .as_deref()
-                        .map_or_else(|| Value::absent("not reported"), text),
+                        .map_or_else(|| Value::absent("not reported"), encoding_value),
                 ),
             ],
         ),
         facts(
             "Physical layout",
+            icon::DATA_FILE,
             vec![
                 key("Header bytes", Value::bytes(page.header_bytes)),
                 key("Compressed size", Value::bytes(page.compressed_bytes)),
@@ -1476,6 +1691,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         ),
         facts(
             "Row evidence",
+            icon::RESULTS,
             vec![
                 key("Values", optional_count(page.num_values, "not reported")),
                 key("Rows", optional_count(page.num_rows, "not reported")),
@@ -1489,6 +1705,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         ),
         facts(
             "Inline data preview",
+            icon::PREVIEW,
             vec![
                 key(
                     "Preview",
@@ -1508,6 +1725,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
         ),
         page_facts(
             "Page detail",
+            icon::INTROSPECT,
             vec![
                 key(
                     "Introspect",
@@ -1532,14 +1750,10 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             None,
         ));
     }
-    let descriptor = physical_page_descriptor(row_group, column_ordinal, path, page.ordinal);
-    Page {
-        id: descriptor.id,
-        title: descriptor.title,
-        breadcrumbs: descriptor.breadcrumbs,
+    described_page(
+        physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
         blocks,
-        load: None,
-    }
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1615,7 +1829,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     let storage = &detail.storage;
     let path = detail.column_path.as_str();
     let mut header_rows = vec![
-        key("Page kind", Value::text(page_kind(header.kind))),
+        key("Page kind", page_kind_value(header.kind)),
         key("File offset", Value::bytes(header.file_offset)),
         key("Header bytes", Value::bytes(header.header_bytes)),
         key("Compressed size", Value::bytes(header.compressed_bytes)),
@@ -1623,7 +1837,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     ];
     let encoding = |label: &str, value: &Option<String>, rows: &mut Vec<KeyValueRow>| {
         if let Some(value) = value {
-            rows.push(key(label, text(value)));
+            rows.push(key(label, encoding_value(value)));
         }
     };
     encoding("Value encoding", &header.value_encoding, &mut header_rows);
@@ -1658,7 +1872,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     let not_reported = |value: &Option<String>| {
         value
             .as_deref()
-            .map_or_else(|| Value::absent("not reported"), text)
+            .map_or_else(|| Value::absent("not reported"), encoding_value)
     };
     let mut provenance = Vec::new();
     if detail.max_repetition_level > 0 {
@@ -1681,7 +1895,10 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         "Page value stream",
         not_reported(&header.value_encoding),
     ));
-    provenance.push(key("Decoded value", text(&detail.physical_type)));
+    provenance.push(key(
+        "Decoded value",
+        type_value(&detail.physical_type, detail.physical_type_family),
+    ));
     provenance.push(key(
         "Order",
         Value::text("Defined entries consume the next value from this Page's single encoded value stream, in physical order."),
@@ -1691,9 +1908,13 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         location(row_group, Some((column_ordinal, path))),
         facts(
             "Page identity and levels",
+            icon::PAGE,
             vec![
                 key("Column path", Value::path(text_of(path))),
-                key("Physical type", text(&detail.physical_type)),
+                key(
+                    "Physical type",
+                    type_value(&detail.physical_type, detail.physical_type_family),
+                ),
                 key("Physical ordinal", count(ordinal)),
                 key(
                     "Maximum repetition level",
@@ -1705,11 +1926,12 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 ),
             ],
         ),
-        facts("Page header", header_rows),
+        facts("Page header", icon::PAGE_DATA, header_rows),
         facts(
             "Stored payload",
+            icon::DATA_FILE,
             vec![
-                key("Codec", text(&storage.codec)),
+                key("Codec", codec_value(&storage.codec)),
                 key("Compression applied", yes_no(storage.compression_applied)),
                 key(
                     "Compression ratio (×)",
@@ -1721,11 +1943,14 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 key("Sampled bytes", count(storage.sampled_bytes)),
                 key(
                     "Payload sample",
-                    Value::text(if storage.sample_truncated {
-                        "Bounded prefix only"
-                    } else {
-                        "Complete retained sample"
-                    }),
+                    Value::marked(
+                        if storage.sample_truncated {
+                            "Bounded prefix only"
+                        } else {
+                            "Complete retained sample"
+                        },
+                        STORED_PAYLOAD_MARK,
+                    ),
                 ),
             ],
         ),
@@ -1743,8 +1968,9 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             language: "hexdump".into(),
             text: hex_dump(&storage.on_disk_prefix_hex),
             tool: None,
+            icon: Some(icon::PAGE_DATA.into()),
         },
-        facts("Physical value provenance", provenance),
+        facts("Physical value provenance", icon::EVIDENCE, provenance),
     ];
     let sections = detail
         .layout
@@ -1756,7 +1982,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 section
                     .encoding
                     .as_deref()
-                    .map_or_else(|| Value::absent("not applicable"), text),
+                    .map_or_else(|| Value::absent("not applicable"), encoding_value),
                 Value::bytes(section.decompressed_offset),
                 Value::bytes(section.byte_length),
                 if section.encoded_prefix_hex.is_empty() {
@@ -1782,6 +2008,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         more: None,
         previous: None,
         tool: None,
+        icon: Some(icon::PAGE.into()),
     });
     match &detail.decoded_entries {
         PageDecodedEntries::Available {
@@ -1849,6 +2076,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             blocks.push(Block::Warnings {
                 items: notes,
                 tool: Some(BlockTool::Physical),
+                icon: Some(icon::EVIDENCE.into()),
             });
             blocks.push(Block::Table {
                 title: Some("Decoded physical entries".into()),
@@ -1859,6 +2087,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 more: None,
                 previous: None,
                 tool: Some(BlockTool::Physical),
+                icon: Some(icon::PAGE_DATA.into()),
             });
         }
         PageDecodedEntries::Unavailable { code, message } => {
@@ -1870,18 +2099,16 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                     key("Code", Value::text(*code)),
                 ],
                 tool: Some(BlockTool::Physical),
+                layout: None,
+                icon: Some(icon::PAGE_DATA.into()),
             });
         }
     }
     blocks.extend(warnings(&detail.warnings));
-    let descriptor = page_detail_descriptor(row_group, column_ordinal, path, ordinal);
-    Page {
-        id: descriptor.id,
-        title: descriptor.title,
-        breadcrumbs: descriptor.breadcrumbs,
+    described_page(
+        page_detail_descriptor(row_group, column_ordinal, path, ordinal),
         blocks,
-        load: None,
-    }
+    )
 }
 
 #[cfg(test)]
@@ -1924,7 +2151,7 @@ mod tests {
 
     fn links(page: &Page) -> Vec<(String, LinkTarget)> {
         fn visit(value: &Value, found: &mut Vec<(String, LinkTarget)>) {
-            if let Value::Link { label, target } = value {
+            if let Value::Link { label, target, .. } = value {
                 found.push((label.clone(), target.clone()));
             }
         }
@@ -1983,8 +2210,11 @@ mod tests {
         );
         let landing = &document.pages[0];
         assert!(
-            matches!(&landing.blocks[0], Block::Custom { kind, payload, .. }
-            if kind == QUICK_LOOK_KIND && payload["subject"] == json!({ "kind": "target" }))
+            landing
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Custom { kind, payload, .. }
+            if kind == QUICK_LOOK_KIND && payload["subject"] == json!({ "kind": "target" })))
         );
         let Some(Block::Rows {
             operation,
@@ -2002,7 +2232,7 @@ mod tests {
         assert_eq!(hint.len(), schema.fields().len());
         let landing_links = links(landing);
         assert!(landing_links.contains(&(
-            format!("{} Row Groups", overview.row_group_count),
+            overview.row_group_count.to_string(),
             LinkTarget::page(ROW_GROUPS),
         )));
         // The Outline lists Row Groups and schema fields lazily.
@@ -2209,6 +2439,226 @@ mod tests {
         assert_eq!(language, "hexdump");
         assert!(text.starts_with("00000000  "));
         assert!(text.lines().count() <= 4, "at most 64 sampled bytes");
+    }
+
+    /// Every page speaks the grammar the Parquet pages had before the
+    /// Inspection Document, in names and ids the registry binds.
+    #[test]
+    fn every_page_draws_the_registry_grammar_the_parquet_pages_had() {
+        use crate::document_support::drawn::Glyphs;
+        let (subject, overview) = demo();
+        let schema = parquet_arrow_schema(&subject).unwrap();
+        let document = open_document(&overview, &schema, &account(&subject));
+        let mut glyphs = Glyphs::default();
+        glyphs.outline(&document.outline);
+        document.pages.iter().for_each(|page| glyphs.page(page));
+
+        // The Overview opens with the file's four metrics, each with the icon
+        // of what it counts, and its cards carry their own icons.
+        let landing = &document.pages[0];
+        assert_eq!(landing.icon.as_deref(), Some(icon::PARQUET));
+        let Block::KeyValues {
+            rows,
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        } = &landing.blocks[0]
+        else {
+            panic!("the Overview opens with its metric strip");
+        };
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.label.as_str(), row.icon.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("Rows", Some("results")),
+                ("Row Groups", Some("rowGroup")),
+                ("Leaf columns", Some("schema")),
+                ("Compressed", Some("parquet")),
+            ]
+        );
+        assert!(rows.iter().all(|row| row.detail.is_some()));
+        let cards = landing
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::KeyValues {
+                    title,
+                    layout: None,
+                    ..
+                } => Some((title.as_deref().unwrap_or(""), block.icon().unwrap_or(""))),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cards,
+            [
+                ("Source", "dataFile"),
+                ("Format", "parquet"),
+                ("Storage", "dataFile"),
+                ("Encoding and indexes", "columnChunk"),
+                ("Open account", "evidence"),
+            ]
+        );
+        assert_eq!(landing.blocks.last().unwrap().icon(), Some(icon::PREVIEW));
+        let wire = serde_json::to_string(landing).unwrap();
+        assert!(wire.contains(r#""mark":"storage.compression-codec.lz-entropy""#));
+        let outline = &document.outline[0];
+        assert_eq!(outline.icon.as_deref(), Some(icon::PARQUET));
+        assert_eq!(
+            outline
+                .children
+                .iter()
+                .map(|node| node.icon.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("schema"), Some("rowGroup")]
+        );
+
+        // Schema: repetition companions on the tree, type-family marks on
+        // the types, and the field pages say the same.
+        let schema = whole(schema_page(&overview));
+        assert_eq!(schema.icon.as_deref(), Some(icon::SCHEMA));
+        let Block::Tree { root, .. } = &schema.blocks[1] else {
+            panic!("the Schema page holds the schema tree");
+        };
+        for (node, field) in root.children.iter().zip(&overview.schema) {
+            assert_eq!(node.icon.as_deref(), repetition_icon(&field.repetition));
+            let Some(Value::Link { mark, .. }) = &node.value else {
+                panic!("a field links to its page");
+            };
+            assert_eq!(mark.as_deref(), Some(field.logical_type_family.mark_id()));
+        }
+        glyphs.page(&schema);
+        let field = whole(schema_field_page(&overview, "pickup_location.borough").unwrap());
+        assert_eq!(field.icon.as_deref(), Some(icon::SCHEMA));
+        glyphs.page(&field);
+        glyphs.page(&whole(
+            schema_field_page(&overview, "pickup_location").unwrap(),
+        ));
+        let (fields, _) = schema_outline(&overview, None, 0, 100).unwrap();
+        assert!(
+            fields
+                .iter()
+                .all(|node| node.icon.as_deref() == Some(icon::SCHEMA))
+        );
+        glyphs.outline(&fields);
+
+        // Row Groups → Row Group → Column Chunk → Page → Page detail.
+        let groups = get_row_groups(&subject, 0, 100).unwrap();
+        let listing = whole(row_groups_page(&overview, &groups));
+        assert_eq!(listing.icon.as_deref(), Some(icon::ROW_GROUP));
+        assert!(matches!(
+            &listing.blocks[0],
+            Block::KeyValues {
+                layout: Some(KeyValuesLayout::Metrics),
+                ..
+            }
+        ));
+        assert_eq!(listing.blocks[1].icon(), Some(icon::ROW_GROUP));
+        assert!(links(&listing).iter().all(|(_, target)| match target {
+            LinkTarget::DeferredPage { page } => page.icon.as_deref() == Some(icon::ROW_GROUP),
+            _ => true,
+        }));
+        glyphs.page(&listing);
+        let (group_nodes, _) = row_group_outline(&groups);
+        assert!(
+            group_nodes
+                .iter()
+                .all(|node| node.icon.as_deref() == Some(icon::ROW_GROUP))
+        );
+        glyphs.outline(&group_nodes);
+
+        let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
+        let group = whole(row_group_page(&groups.items[0], &chunks));
+        assert_eq!(group.icon.as_deref(), Some(icon::ROW_GROUP));
+        let Some(Block::Table { rows, .. }) = group
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::COLUMN_CHUNK))
+        else {
+            panic!("the Row Group page lists its Column Chunks");
+        };
+        let chunk = &chunks.items[0];
+        assert_eq!(
+            rows[0][2],
+            type_value(&chunk.physical_type, chunk.physical_type_family)
+        );
+        assert_eq!(rows[0][5], codec_value(&chunk.codec));
+        glyphs.page(&group);
+        let (chunk_nodes, _) = column_chunk_outline(&chunks);
+        assert!(
+            chunk_nodes
+                .iter()
+                .all(|node| node.icon.as_deref() == Some(icon::COLUMN_CHUNK))
+        );
+        glyphs.outline(&chunk_nodes);
+
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let column_chunk = whole(column_chunk_page(chunk, &pages));
+        assert_eq!(column_chunk.icon.as_deref(), Some(icon::COLUMN_CHUNK));
+        let Some(Block::Table { rows, .. }) = column_chunk
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::PAGE))
+        else {
+            panic!("the Column Chunk page lists its physical Pages");
+        };
+        for (row, page) in rows.iter().zip(&pages.items) {
+            assert_eq!(row[1], page_kind_value(page.kind));
+            if let Some(encoding) = &page.encoding {
+                assert_eq!(row[3], encoding_value(encoding));
+            }
+        }
+        glyphs.page(&column_chunk);
+        let (page_nodes, _) = page_outline(chunk, &pages);
+        assert!(
+            page_nodes
+                .iter()
+                .all(|node| node.icon.as_deref() == Some(icon::PAGE))
+        );
+        glyphs.outline(&page_nodes);
+        for physical in &pages.items {
+            let page = whole(physical_page_page(chunk, physical));
+            assert_eq!(page.icon.as_deref(), Some(icon::PAGE));
+            glyphs.page(&page);
+        }
+        let data = pages
+            .items
+            .iter()
+            .find(|page| page.preview_available)
+            .unwrap();
+        let detail = whole(page_detail_page(
+            &inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap(),
+        ));
+        assert_eq!(detail.icon.as_deref(), Some(icon::PAGE_DATA));
+        assert!(
+            serde_json::to_string(&detail)
+                .unwrap()
+                .contains(&format!(r#""mark":"{STORED_PAYLOAD_MARK}""#))
+        );
+        glyphs.page(&detail);
+
+        // Every level's icon, every storage, Page-kind and cardinality mark
+        // the pages name is bound by the registry.
+        assert!(glyphs.assert_resolved() > 100);
+        for mark in [
+            "storage.data-type.number",
+            "storage.compression-codec.lz-entropy",
+            "workbench.field-required",
+        ] {
+            assert!(glyphs.marks.iter().any(|named| named == mark), "{mark}");
+        }
+        assert!(
+            glyphs
+                .marks
+                .iter()
+                .any(|mark| mark.starts_with("structure."))
+        );
+        assert!(
+            glyphs
+                .marks
+                .iter()
+                .any(|mark| mark.starts_with("storage.value-encoding."))
+        );
     }
 
     #[test]

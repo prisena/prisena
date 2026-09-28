@@ -113,7 +113,14 @@ export function AccountFacts({
             key={row.term}
             className={cx("structure-ledger__row", `is-rank-${row.rank ?? "support"}`)}
           >
-            <th scope="row" className="structure-ledger__term">{row.term}</th>
+            <th scope="row" className="structure-ledger__term" title={row.description}>
+              {row.icon && (
+                <span className="structure-ledger__term-icon" aria-hidden="true">
+                  <WorkbenchIcon name={row.icon} />
+                </span>
+              )}
+              {row.term}
+            </th>
             <LedgerValueCell value={row.value} />
           </tr>
         ))}

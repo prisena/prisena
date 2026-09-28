@@ -170,3 +170,74 @@
 
 /* The Quick Look renderer's wrapper takes the row its wide picture spans. */
 .quick-look-block { display: grid; grid-column: 1 / -1; }
+
+/*
+ * The glyphs a document draws beside its words (ADR-0098: the Adapter
+ * classified the fact, the registry owns the drawing and its colour). A glyph
+ * is aria-hidden orientation; the words keep the accessible name. A Workbench
+ * icon takes the colour of the words it leads, a classified mark the colour
+ * its namespace gives it: a Storage mark its registry group's generated token
+ * (`src/generated/semanticMarks.css`), a Page kind the Page level's tone, a
+ * cardinality companion the muted neutral (ADR-0099, ADR-0104, ADR-0107).
+ */
+.document-glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--document-mark-color, currentColor);
+  vertical-align: -3px;
+}
+.document-glyph > svg,
+.document-glyph > svg.workbench-icon { width: 14px; height: 14px; }
+.document-glyph > .workbench-icon.codicon { font-size: 14px; line-height: 14px; }
+
+:is(.document-marked, .document-glyph)[data-mark-namespace="storage"] { --document-mark-color: var(--type-other); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.number"] { --document-mark-color: var(--mark-storage-data-type-number); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.text"] { --document-mark-color: var(--mark-storage-data-type-text); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.temporal"] { --document-mark-color: var(--mark-storage-data-type-temporal); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.boolean"] { --document-mark-color: var(--mark-storage-data-type-boolean); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.nested"] { --document-mark-color: var(--mark-storage-data-type-nested); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.binary"] { --document-mark-color: var(--mark-storage-data-type-binary); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.data-type.other"] { --document-mark-color: var(--mark-storage-data-type-other); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.value-encoding"] { --document-mark-color: var(--mark-storage-value-encoding); }
+:is(.document-marked, .document-glyph)[data-color-owner="storage.compression-codec"] { --document-mark-color: var(--mark-storage-compression-codec); }
+/* A Page kind, as the Page-kind badge drew it: one tone per kind. */
+:is(.document-marked, .document-glyph)[data-mark-namespace="structure"] { --document-mark-color: var(--level-page); }
+:is(.document-marked, .document-glyph)[data-mark="structure.dictionary-page"] { --document-mark-color: var(--type-nested); }
+:is(.document-marked, .document-glyph)[data-mark="structure.page-index"] { --document-mark-color: var(--semantic-metadata); }
+:is(.document-marked, .document-glyph)[data-mark="structure.unknown-page"] { --document-mark-color: var(--text-muted); }
+:is(.document-marked, .document-glyph)[data-mark-namespace="workbench"] { --document-mark-color: var(--text-muted); }
+
+/* Words after their mark. A Storage mark's words are a tag in the mark's own
+ * colour, the exact source label in the monospace face, never abbreviated. */
+.document-marked,
+.document-cell.document-marked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.document-marked > .document-marked__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-marked > .document-glyph { vertical-align: 0; }
+.document-marked.is-tag {
+  padding: 1px 6px 1px 4px;
+  color: var(--document-mark-color);
+  background: color-mix(in srgb, var(--document-mark-color) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--document-mark-color) 28%, transparent);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.document-marked:not(.is-tag) > .document-marked__text { color: var(--text-secondary); }
+
+.document-link > .document-glyph { margin-right: 4px; }
+.document-tree__label > .document-glyph { margin-right: 5px; color: var(--text-muted); }
+.document-tree__value > .document-marked.is-tag,
+.document-tree__value > .document-link { vertical-align: middle; }

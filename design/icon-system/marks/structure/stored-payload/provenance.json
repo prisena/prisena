@@ -1,0 +1,13 @@
+{
+  "formats": [
+    "parquet"
+  ],
+  "roles": [
+    "stored-payload"
+  ],
+  "decisions": [
+    "ADR-0099",
+    "ADR-0103"
+  ],
+  "note": "Drawn for one format's node kind. It was shared across formats under ADR-0103 until the other integrations were removed (ADR-0155)."
+}

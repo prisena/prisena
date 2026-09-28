@@ -27,6 +27,7 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
+import { outlineVisual } from "../document/documentIcons";
 import type { InspectionNavigationLabels } from "./inspectionNavigationModel";
 import {
   inspectionOutlineAncestorIds,
@@ -48,6 +49,9 @@ export interface InspectionSessionOutlineProps {
 type InspectionOutlineTone =
   | "file"
   | "page"
+  | "schema"
+  | "row-group"
+  | "column-chunk"
   | "query"
   | "run"
   | "plan"
@@ -64,12 +68,19 @@ const EMPTY_OUTLINE_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Adapts Outline rows to the pinned Codicon grammar. Colors name semantic
- * kinds — never nesting depth — matching VS Code's Outline model.
+ * kinds — never nesting depth — matching VS Code's Outline model. A document
+ * row draws the icon its document names, in its level's tone (ADR-0111: every
+ * Outline row that names a concept draws that concept); an unbound name falls
+ * back to the row kind's mark.
  */
 export function inspectionOutlineRowVisual(
   session: InspectionSessionBinding,
   row: InspectionOutlineRow,
 ): InspectionOutlineVisual {
+  if (row.kind === "target" || row.kind === "page") {
+    const named = outlineVisual(row.icon);
+    if (named) return named;
+  }
   switch (row.kind) {
     case "status": return { icon: "range", tone: "range" };
     case "query": return { icon: "query", tone: "query" };

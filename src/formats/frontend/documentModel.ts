@@ -39,9 +39,12 @@ import type {
  * it (shapes, closed objects, enumerations, collection bounds, identifier and
  * text patterns), then by the rules a schema cannot state, checked here as
  * `InspectionDocumentV1::validate` checks them: UTF-8 byte bounds, whole-tree
- * node and depth bounds, table shape, Tool admission and references to listed
- * pages. A payload the Worker would have refused is refused here too, before
- * the Workbench keeps it. Nothing here renders or reads a Session.
+ * node and depth bounds, table shape, Tool admission, a link naming an icon
+ * and a mark at once, and references to listed pages. A payload the Worker
+ * would have refused is refused here too, before the Workbench keeps it.
+ * Icon names and mark ids are held to their patterns only: whether this build
+ * binds one is the renderer's question, and an unbound one draws the kind's
+ * default. Nothing here renders or reads a Session.
  */
 
 export const INSPECTION_DOCUMENT_SCHEMA = "prisena-inspection-document-v1";
@@ -65,6 +68,8 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   breadcrumbs: 8,
   columnsHint: 4_096,
   idBytes: 128,
+  iconNameBytes: 64,
+  markIdBytes: 128,
   labelBytes: 256,
   textBytes: 4_096,
   timestampBytes: 64,
@@ -132,8 +137,15 @@ class DocumentRules {
     for (const crumb of crumbs) bytes(crumb, DOCUMENT_BOUNDS.labelBytes, "breadcrumb");
   }
 
+  /** A drawn slot's Workbench icon name or Semantic Mark ID, when named. */
+  glyph(icon: string | undefined, mark: string | undefined, subject: string): void {
+    if (icon !== undefined) bytes(icon, DOCUMENT_BOUNDS.iconNameBytes, `${subject} icon`);
+    if (mark !== undefined) bytes(mark, DOCUMENT_BOUNDS.markIdBytes, `${subject} mark`);
+  }
+
   descriptor(page: DocumentPageDescriptor): void {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page descriptor title");
+    this.glyph(page.icon, undefined, "page descriptor");
     this.crumbs(page.breadcrumbs);
     this.operation(page.load, "page descriptor load");
   }
@@ -154,6 +166,9 @@ class DocumentRules {
   value(value: DocumentValue, subject: string): void {
     switch (value.kind) {
       case "text":
+        this.glyph(undefined, value.mark, subject);
+        bytes(value.value, DOCUMENT_BOUNDS.textBytes, subject);
+        return;
       case "path":
       case "revision":
         bytes(value.value, DOCUMENT_BOUNDS.textBytes, subject);
@@ -163,6 +178,8 @@ class DocumentRules {
         return;
       case "link":
         bytes(value.label, DOCUMENT_BOUNDS.labelBytes, `${subject} label`);
+        this.glyph(value.icon, value.mark, subject);
+        if (value.icon !== undefined && value.mark !== undefined) fail(`${subject} link names both an icon and a mark`);
         this.link(value.target);
         return;
       case "absent":
@@ -187,6 +204,7 @@ class DocumentRules {
       if (nodes > DOCUMENT_BOUNDS.treeNodes) fail("tree exceeds its node bound");
       if (depth > DOCUMENT_BOUNDS.treeDepth) fail("tree exceeds its depth bound");
       bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "tree label");
+      this.glyph(node.icon, undefined, "tree node");
       if (node.value !== undefined) this.value(node.value, "tree value");
       for (const child of node.children ?? []) walk(child, depth + 1);
     };
@@ -195,6 +213,7 @@ class DocumentRules {
 
   block(block: DocumentBlock): void {
     if ("title" in block && block.title !== undefined) bytes(block.title, DOCUMENT_BOUNDS.labelBytes, "block title");
+    this.glyph(block.icon, undefined, "block");
     const tool = documentBlockTool(block);
     const admitted = block.type === "rows" ? tool === "preview" || tool === "none" : tool !== "preview";
     if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
@@ -202,6 +221,8 @@ class DocumentRules {
       case "keyValues":
         for (const row of block.rows) {
           bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
+          if (row.detail !== undefined) bytes(row.detail, DOCUMENT_BOUNDS.labelBytes, "key-value detail");
+          this.glyph(row.icon, undefined, "key-value row");
           this.value(row.value, "key-value value");
         }
         return;
@@ -246,6 +267,7 @@ class DocumentRules {
 
   page(page: DocumentPage): void {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page title");
+    this.glyph(page.icon, undefined, "page");
     this.crumbs(page.breadcrumbs);
     if (page.load !== undefined) {
       this.operation(page.load, "page load");
@@ -268,6 +290,7 @@ class DocumentRules {
       if (ids.has(node.id)) fail(`outline repeats ${node.id}`);
       ids.add(node.id);
       bytes(node.label, DOCUMENT_BOUNDS.labelBytes, "outline label");
+      this.glyph(node.icon, undefined, "outline node");
       if (node.pageId !== undefined && node.deferredPage !== undefined) fail(`outline node ${node.id} opens two pages`);
       if (node.pageId !== undefined && (pages === null || !pages.has(node.pageId))) {
         fail(`outline names the unknown page ${node.pageId}`);
@@ -391,6 +414,11 @@ export interface ResolvedDocumentPage {
   readonly id: string;
   readonly title: string;
   readonly breadcrumbs: readonly string[];
+  /**
+   * The Workbench icon the page names: its projection's, else its listing's
+   * or descriptor's; null when none names one. The renderer resolves it.
+   */
+  readonly icon: string | null;
   /** The operation that projects it; absent for a page the document lists whole. */
   readonly load: DocumentOperationRef | null;
   /** The page to draw: the listed page, or its projection once loaded. */
@@ -411,5 +439,6 @@ export function resolveDocumentPage(view: DocumentSessionView, pageId: string): 
   const page = projected ?? (listed && listed.load === undefined ? listed : null);
   const title = page?.title ?? listed?.title ?? descriptor!.title;
   const breadcrumbs = page?.breadcrumbs ?? listed?.breadcrumbs ?? descriptor!.breadcrumbs;
-  return { id: pageId, title, breadcrumbs, load, page, state, deferred: listed === undefined };
+  const icon = page?.icon ?? listed?.icon ?? descriptor?.icon ?? null;
+  return { id: pageId, title, breadcrumbs, icon, load, page, state, deferred: listed === undefined };
 }

@@ -1,0 +1,15 @@
+{
+  "id": "structure.row-group",
+  "namespace": "structure",
+  "meaning": "65,536 rows",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.RowGroup"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

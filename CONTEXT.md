@@ -567,7 +567,7 @@ The single shared Tool View projection of the active Pane's active Tab hierarchy
 _Avoid_: Session Outline, Explorer Outline, Open Tabs, lifecycle surface
 
 **Inspection Document**:
-The format-neutral presentation a Format Plugin publishes for one Inspection Session: an outline and pages of typed blocks (key-values, tables, trees, code, badges, warnings, rows windows and custom blocks), links, Deferred Pages and lazily listed outline nodes, each bounded and validated before it leaves the Worker. The Workbench draws every plugin's document with one renderer and keeps one typed Document state; no shared Workbench code names a plugin's page or evidence type.
+The format-neutral presentation a Format Plugin publishes for one Inspection Session: an outline and pages of typed blocks (key-values, as facts or a metric strip, tables, trees, code, badges, warnings, rows windows and custom blocks), links, Deferred Pages and lazily listed outline nodes, each bounded and validated before it leaves the Worker. Its pages, blocks, rows, tree and outline nodes and links may name the Workbench icon they are drawn with, and a text value or link the Semantic Mark ID the plugin classified it into. The Workbench draws every plugin's document with one renderer and keeps one typed Document state; no shared Workbench code names a plugin's page or evidence type.
 _Avoid_: Inspection Session, universal structure DTO, private File page
 
 **Deferred Page**:

@@ -3,7 +3,7 @@
   "additionalProperties": false,
   "definitions": {
     "DataTypeFamily": {
-      "description": "One of the seven Data Type families a Format Adapter classifies a type into.\n\nSerialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label.",
+      "description": "One of the seven Data Type families a Format Adapter classifies a type into.\n\nSerialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label. The name is the registry's source identity for the family's mark.",
       "oneOf": [
         {
           "description": "Integers, floats and decimals of any width or precision.",

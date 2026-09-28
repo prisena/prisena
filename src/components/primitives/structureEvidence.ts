@@ -58,6 +58,10 @@ export interface EvidenceRow {
   term: string;
   value: EvidenceValue;
   rank?: EvidenceRank;
+  /** A mark drawn beside the term; the term stays its accessible name. */
+  icon?: WorkbenchIconName;
+  /** A short description of the term, offered as its tooltip. */
+  description?: string;
 }
 
 export interface EvidenceGroup {

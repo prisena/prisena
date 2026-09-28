@@ -31,12 +31,26 @@
       "type": "string"
     },
     "DocumentBlock": {
-      "description": "One typed block of a page, tagged by `type` (a `custom` block's own `kind` names its registered renderer). Every block may name the Tool that presents it; see [`Block::tool`] for the defaults.",
+      "description": "One typed block of a page, tagged by `type` (a `custom` block's own `kind` names its registered renderer). Every block may name the Tool that presents it (see [`Block::tool`] for the defaults) and the Workbench icon of its card (see [`Block::icon`]).",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "A labelled list of typed values (the Account Grid's facts).",
+          "description": "A labelled list of typed values: the Account Grid's facts, or, in the [`KeyValuesLayout::Metrics`] layout, a strip of metric tiles.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
+            "layout": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentKeyValuesLayout"
+                }
+              ],
+              "description": "How the rows are presented; absent is `facts`."
+            },
             "rows": {
               "items": {
                 "$ref": "#/definitions/DocumentKeyValueRow"
@@ -76,6 +90,12 @@
               "maxItems": 64,
               "minItems": 1,
               "type": "array"
+            },
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
             },
             "more": {
               "$ref": "#/definitions/DocumentOperationRef"
@@ -132,6 +152,12 @@
           "additionalProperties": false,
           "description": "A labelled hierarchy.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "root": {
               "$ref": "#/definitions/DocumentTreeNode"
             },
@@ -160,6 +186,12 @@
           "additionalProperties": false,
           "description": "Source text shown verbatim in a monospace face, never reformatted.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "language": {
               "pattern": "^[a-z][a-z0-9+-]{0,31}$",
               "type": "string"
@@ -195,6 +227,12 @@
           "additionalProperties": false,
           "description": "Short labelled facts with a tone.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "items": {
               "items": {
                 "$ref": "#/definitions/DocumentBadge"
@@ -222,6 +260,12 @@
           "additionalProperties": false,
           "description": "Caveats the reader must see.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "items": {
               "items": {
                 "maxLength": 4096,
@@ -259,6 +303,12 @@
               "maxItems": 4096,
               "type": "array"
             },
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "operation": {
               "$ref": "#/definitions/DocumentOperationRef"
             },
@@ -287,6 +337,12 @@
           "additionalProperties": false,
           "description": "An escape hatch rendered only by a renderer the plugin's frontend registered for `kind`; any other Workbench shows it as an explained placeholder.",
           "properties": {
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "kind": {
               "pattern": "^[a-z][A-Za-z0-9.-]{0,63}$",
               "type": "string"
@@ -326,6 +382,18 @@
     "DocumentKeyValueRow": {
       "additionalProperties": false,
       "properties": {
+        "detail": {
+          "description": "A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "icon": {
+          "description": "The row's Workbench icon, drawn beside its label (and as a metric tile's icon); absent draws none, or the block's icon on a tile.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
         "label": {
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
@@ -340,6 +408,25 @@
         "value"
       ],
       "type": "object"
+    },
+    "DocumentKeyValuesLayout": {
+      "description": "How a `keyValues` block presents its rows.",
+      "oneOf": [
+        {
+          "description": "The Account Grid's labelled facts, one row per term: the default.",
+          "enum": [
+            "facts"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A strip of metric tiles above the page's cards, one per row: the row's icon, its value as the reading, its label and its `detail`. A link value is the tile's way in, and its label is the reading.",
+          "enum": [
+            "metrics"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "DocumentLinkTarget": {
       "description": "Where a [`Value::Link`] leads.",
@@ -451,6 +538,12 @@
           "maxItems": 8,
           "type": "array"
         },
+        "icon": {
+          "description": "The page's Workbench icon: its subject bar, its crumb and, unless its outline node names another, its Outline row.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
         "id": {
           "maxLength": 128,
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
@@ -491,6 +584,12 @@
           },
           "maxItems": 8,
           "type": "array"
+        },
+        "icon": {
+          "description": "The page's Workbench icon before it is projected, as its crumb and subject bar draw it; the projected page states its own.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
         },
         "id": {
           "description": "The page's identifier; the projected page carries the same one.",
@@ -552,6 +651,12 @@
           "maxItems": 4096,
           "type": "array"
         },
+        "icon": {
+          "description": "The node's Workbench icon, drawn before its label.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
         "label": {
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
@@ -576,6 +681,12 @@
               "enum": [
                 "text"
               ],
+              "type": "string"
+            },
+            "mark": {
+              "description": "The Semantic Mark ID the Adapter classified this text into, such as the Data Type family of a type label or the Value Encoding of an encoding token; its glyph is drawn before the untouched text.",
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+(-[a-z0-9]+)*)+$",
               "type": "string"
             },
             "value": {
@@ -744,6 +855,12 @@
           "additionalProperties": false,
           "description": "A way on from this value: another page, a page the document does not list, or a rows window. Following one is a reader action; a link to a page performs no source read unless its descriptor's `load` is a live read, and a rows link reads only when activated.",
           "properties": {
+            "icon": {
+              "description": "A Workbench icon drawn before the label, such as the kind of page the link opens. A link names `icon` or `mark`, never both.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
             "kind": {
               "enum": [
                 "link"
@@ -753,6 +870,12 @@
             "label": {
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "mark": {
+              "description": "A Semantic Mark ID drawn before the label, as on a text value.",
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+(-[a-z0-9]+)*)+$",
               "type": "string"
             },
             "target": {

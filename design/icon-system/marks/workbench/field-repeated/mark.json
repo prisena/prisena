@@ -1,0 +1,13 @@
+{
+  "id": "workbench.field-repeated",
+  "namespace": "workbench",
+  "meaning": "Zero or more field occurrences per parent (REPEATED).",
+  "colorOwner": null,
+  "renditions": {
+    "standard": {
+      "kind": "provider",
+      "provider": "codicon",
+      "name": "layers"
+    }
+  }
+}

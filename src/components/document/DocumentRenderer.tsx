@@ -13,22 +13,30 @@ import type {
   DocumentValue,
 } from "../../types";
 import { documentRowsKey, sameOperation } from "../../workbench/documentState";
+import type { Formatters } from "../../format";
 import { AccountCard } from "../primitives/AccountCard";
 import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
+import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
+import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { Spinner } from "../primitives/Spinner";
 import { TargetHeader } from "../primitives/TargetHeader";
-import type { AccountBodyKind, AccountCoverage } from "../primitives/accountEvidence";
+import type { AccountBodyKind, AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
+import type { WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
+import { DocumentIconGlyph } from "./documentMarks";
+import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
   DocumentValueView,
   documentEvidenceValue,
+  documentLinkDestination,
   documentValueSortKey,
+  documentValueText,
   type DocumentLinkOpener,
 } from "./documentValues";
 
@@ -37,13 +45,18 @@ import {
  *
  * A page is an Account Grid page: the landing page opens with the target's
  * identity bar, every other page with its own subject bar and crumbs, and
- * each block is one account card. Key-value blocks are the grid's facts,
- * tables and trees its collections; a link value opens the page it names or
- * reads its rows into the Preview Tool; a table that is a window of a longer
+ * each block is one account card. Key-value blocks are the grid's facts, or
+ * in the `metrics` layout the page's metric strip above the cards; tables and
+ * trees are its collections; a link value opens the page it names or reads
+ * its rows into the Preview Tool; a table that is a window of a longer
  * population steps through the plugin's own `more` and `previous`. A block a
  * Tool presents instead of the page leaves a pointer here, and a `custom`
  * block draws only through the renderer its producer declares. Loading,
  * failure, absence and "not read yet" always say which they are.
+ *
+ * Every card, tile, crumb and subject bar draws the icon its document names,
+ * with the tone of the level that icon stands for; a name this build does not
+ * bind falls back to the kind's own icon (`documentIcons.ts`).
  */
 export interface DocumentPageActions {
   /** Project the page (its Retry, or the explicit read of a page that reads the source). */
@@ -100,14 +113,15 @@ export function DocumentRenderer({
   /** What projecting this page costs, by the producer's directory; null when it states none. */
   readCost: DocumentOperationClass | null;
 }) {
-  const { t } = useI18n();
+  const { t, formats } = useI18n();
   const overview = view.overview;
+  const pageVisual = cardVisual(resolved.icon, PAGE_VISUAL);
   const identity = landing
     ? <TargetHeader overview={overview} />
     : (
       <AccountSubjectBar
-        icon="page"
-        tone="page"
+        icon={pageVisual.icon}
+        tone={pageVisual.tone}
         kind={t("document.pageKind")}
         name={resolved.title}
         address={resolved.breadcrumbs.join(" / ") || undefined}
@@ -118,8 +132,14 @@ export function DocumentRenderer({
   // The grid's own children, so it orders every block card by its depth and
   // sees how many accounts the page holds; a wrapper would hide both.
   const accounts: ReactNode[] = [];
+  // The page's metric strips, drawn as the grid's claims band.
+  const claims: AccountClaim[] = [];
+  const pageTitle = (pageId: string) => overview.document.pages.find((candidate) => candidate.id === pageId)?.title;
   if (page === null) {
-    accounts.push(<UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions} />);
+    accounts.push(
+      <UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions}
+        pageIcon={pageVisual.icon} />,
+    );
   } else {
     if (state?.status === "failed") {
       // The blocks below are the window this page last delivered.
@@ -135,45 +155,103 @@ export function DocumentRenderer({
     }
     if (page.blocks.length === 0) {
       accounts.push(
-        <AccountCard key="empty" id="document-empty" icon="page" tone="page" title={page.title}
+        <AccountCard key="empty" id="document-empty" icon={pageVisual.icon} tone={pageVisual.tone} title={page.title}
           bodyKind="none" coverage={{ kind: "notApplicable", reason: t("document.pageEmpty") }} />,
       );
     }
-    page.blocks.forEach((block, index) => accounts.push(
-      <DocumentBlockCard
-        key={`${page.id}/${index}`}
-        id={`document-${page.id}-${index}`}
-        pageId={page.id}
-        index={index}
-        block={block}
-        rows={view.rows[documentRowsKey(page.id, index)] ?? null}
-        preview={view.preview}
-        busy={state?.status === "loading"}
-        actions={actions}
-        renderers={renderers}
-        blockKey={`${sessionKey}/${page.id}/${index}`}
-        targetIcon={targetKindIcon(overview.targetKind)}
-      />,
-    ));
+    page.blocks.forEach((block, index) => {
+      if (documentBlockIsStrip(block)) {
+        claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle));
+        return;
+      }
+      accounts.push(
+        <DocumentBlockCard
+          key={`${page.id}/${index}`}
+          id={`document-${page.id}-${index}`}
+          pageId={page.id}
+          index={index}
+          block={block}
+          rows={view.rows[documentRowsKey(page.id, index)] ?? null}
+          preview={view.preview}
+          busy={state?.status === "loading"}
+          actions={actions}
+          renderers={renderers}
+          blockKey={`${sessionKey}/${page.id}/${index}`}
+          targetIcon={targetKindIcon(overview.targetKind)}
+        />,
+      );
+    });
   }
   return (
-    <AccountGridPage className="document-page" identity={identity}>
+    <AccountGridPage className="document-page" identity={identity} claims={claims}>
       {accounts}
     </AccountGridPage>
   );
 }
 
+/** A page's own icon when it names none: a document page. */
+const PAGE_VISUAL: DocumentVisual<OverviewDetailTone> = { icon: "page", tone: "page" };
+
+type KeyValuesBlock = Extract<DocumentBlock, { type: "keyValues" }>;
+
+/**
+ * Whether the page draws this block as its metric strip, above the cards: a
+ * `keyValues` block in the `metrics` layout that the Physical entries Tool
+ * does not present instead.
+ */
+export function documentBlockIsStrip(block: DocumentBlock): block is KeyValuesBlock {
+  return block.type === "keyValues" && block.layout === "metrics" && documentBlockTool(block) !== "physical";
+}
+
+/**
+ * One metric strip's tiles: each row's icon (else the block's) in the tone of
+ * the level it names, its value read through the i18n formatters, its label
+ * and its detail. A link value is the tile's way in, named by where it leads.
+ */
+export function documentMetricClaims(
+  key: string,
+  block: KeyValuesBlock,
+  t: ReturnType<typeof useI18n>["t"],
+  formats: Formatters,
+  openLink?: DocumentLinkOpener,
+  pageTitle?: (pageId: string) => string | undefined,
+): AccountClaim[] {
+  const fallback = metricFallback(block.icon);
+  return block.rows.map((row, position): AccountClaim => {
+    const visual = metricVisual(row.icon, fallback);
+    const value = row.value;
+    return {
+      id: `${key}/${position}`,
+      icon: visual.icon,
+      tone: visual.tone,
+      label: row.label,
+      value: documentValueText(value, t, formats),
+      ...(row.detail === undefined ? {} : { of: row.detail }),
+      ...(value.kind === "link" && openLink
+        ? {
+            action: {
+              label: documentLinkDestination(value.target, value.label, t, pageTitle),
+              onActivate: () => openLink(value.target, value.label),
+            },
+          }
+        : {}),
+    };
+  });
+}
+
 /** A page with nothing projected yet: loading, failed, or waiting to be asked. */
-function UnprojectedPageCard({ resolved, readCost, actions }: {
+function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
   resolved: ResolvedDocumentPage;
   readCost: DocumentOperationClass | null;
   actions: DocumentPageActions;
+  /** The icon the page names, drawn on the card that stands in for it. */
+  pageIcon: WorkbenchIconName;
 }) {
   const { t } = useI18n();
   const state = resolved.state;
   if (state?.status === "loading") {
     return (
-      <AccountCard id="document-unprojected" icon="page" tone="page" title={resolved.title}
+      <AccountCard id="document-unprojected" icon={pageIcon} tone="page" title={resolved.title}
         bodyKind="facts" coverage={{ kind: "pending" }} wide>
         <div className="document-state" role="status" aria-busy="true">
           <Spinner /> <span>{t(readCost === "retainedProjection" ? "document.pageLoading" : "document.pageReading")}</span>
@@ -199,7 +277,7 @@ function UnprojectedPageCard({ resolved, readCost, actions }: {
   const live = readCost !== "retainedProjection";
   const refused = resolved.load !== null && refuses(actions, resolved.load);
   return (
-    <AccountCard id="document-unprojected" icon="page" tone="page" title={resolved.title}
+    <AccountCard id="document-unprojected" icon={pageIcon} tone="page" title={resolved.title}
       bodyKind="facts" wide
       coverage={refused
         ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
@@ -216,6 +294,36 @@ function UnprojectedPageCard({ resolved, readCost, actions }: {
       </div>
     </AccountCard>
   );
+}
+
+/**
+ * A block's card icon and tone: the icon its document names, in the tone of
+ * the level it stands for, else its kind's own (the icons this renderer drew
+ * before documents named any).
+ */
+export function documentBlockVisual(
+  block: DocumentBlock,
+  targetIcon: WorkbenchIconName,
+): DocumentVisual<OverviewDetailTone> {
+  return cardVisual(block.icon, defaultBlockVisual(block, targetIcon));
+}
+
+function defaultBlockVisual(block: DocumentBlock, targetIcon: WorkbenchIconName): DocumentVisual<OverviewDetailTone> {
+  switch (block.type) {
+    case "keyValues":
+    case "badges":
+      return { icon: "evidence", tone: "file" };
+    case "warnings":
+      return { icon: "error", tone: "file" };
+    case "code":
+    case "custom":
+      return { icon: "evidence", tone: "data" };
+    case "tree":
+    case "table":
+      return { icon: "schema", tone: "schema" };
+    case "rows":
+      return { icon: targetIcon, tone: "data" };
+  }
 }
 
 /** What a block is called: its own title, else the words for its kind. */
@@ -294,12 +402,13 @@ export function DocumentBlockCard({
     return (
       <PreviewPointerCard id={id} title={title} block={block} shown={shown}
         onRead={actions.readPreview && offers(actions, block.operation) ? () => actions.readPreview?.(index) : undefined}
-        refused={refuses(actions, block.operation)} targetIcon={targetIcon} />
+        refused={refuses(actions, block.operation)} visual={documentBlockVisual(block, targetIcon)} />
     );
   }
   if (tool === "physical") {
+    const pointer = cardVisual(block.icon, { icon: "preview", tone: "data" });
     return (
-      <AccountCard id={id} icon="preview" tone="data" title={title} bodyKind="none"
+      <AccountCard id={id} icon={pointer.icon} tone={pointer.tone} title={title} bodyKind="none"
         coverage={{ kind: "notApplicable", reason: t("document.inPhysicalTool") }} />
     );
   }
@@ -343,23 +452,44 @@ export function DocumentBlockBody({
   targetIcon: ReturnType<typeof targetKindIcon>;
 }) {
   const { t, formats } = useI18n();
+  const { icon, tone } = documentBlockVisual(block, targetIcon);
   switch (block.type) {
     case "keyValues":
+      // A strip a Tool presents is still a strip: its tiles inside the card.
+      if (block.layout === "metrics") {
+        return (
+          <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
+            coverage={{ kind: "complete", retained: block.rows.length }} provenance="decoderNative">
+            <OverviewMetricStrip
+              metrics={documentMetricClaims(`${pageId}/${index}`, block, t, formats, actions.openLink).map((claim) => ({
+                id: claim.id,
+                icon: claim.icon,
+                tone: claim.tone,
+                label: claim.label,
+                value: claim.value,
+                detail: claim.of ?? "",
+                action: claim.action,
+              }))}
+            />
+          </AccountCard>
+        );
+      }
       return (
-        <AccountCard id={id} icon="evidence" tone="file" title={title} bodyKind="facts"
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
           coverage={{ kind: "complete", retained: block.rows.length }} provenance="decoderNative">
           <AccountFacts
             label={title}
             rows={block.rows.map((row) => ({
               term: row.label,
               value: documentEvidenceValue(row.value, t, formats, actions.openLink),
+              ...documentRowGlyph(row),
             }))}
           />
         </AccountCard>
       );
     case "badges":
       return (
-        <AccountCard id={id} icon="evidence" tone="file" title={title} bodyKind="facts"
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
           coverage={{ kind: "complete", retained: block.items.length }} provenance="decoderNative">
           <ul className="document-badges" aria-label={title}>
             {block.items.map((item, badge) => (
@@ -370,7 +500,7 @@ export function DocumentBlockBody({
       );
     case "warnings":
       return (
-        <AccountCard id={id} icon="error" tone="file" title={title} bodyKind="facts"
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
           coverage={{ kind: "complete", retained: block.items.length }} provenance="decoderNative">
           <ul className="document-warnings" role="list" aria-label={title}>
             {block.items.map((warning, item) => <li key={item}>{warning}</li>)}
@@ -379,7 +509,7 @@ export function DocumentBlockBody({
       );
     case "code":
       return (
-        <AccountCard id={id} icon="evidence" tone="data" title={title} bodyKind="raw"
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="raw"
           coverage={{ kind: "complete", retained: 1 }} provenance="decoderNative">
           <pre className="document-code" data-language={block.language} tabIndex={0} aria-label={title}>
             <code>{block.text}</code>
@@ -388,7 +518,7 @@ export function DocumentBlockBody({
       );
     case "tree":
       return (
-        <AccountCard id={id} icon="schema" tone="schema" title={title} bodyKind="fields"
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="fields"
           coverage={{ kind: "complete", retained: countTree(block.root) }} provenance="decoderNative">
           <ul className="document-tree" role="tree" aria-label={title}>
             <DocumentTreeItem node={block.root} depth={1} openLink={actions.openLink} />
@@ -396,15 +526,16 @@ export function DocumentBlockBody({
         </AccountCard>
       );
     case "table":
-      return <DocumentTableCard id={id} title={title} block={block} index={index} busy={busy} actions={actions} />;
+      return <DocumentTableCard id={id} title={title} block={block} index={index} busy={busy} actions={actions}
+        visual={{ icon, tone }} />;
     case "rows":
       return <DocumentRowsCard id={id} title={title} block={block} index={index} rows={rows}
-        actions={actions} targetIcon={targetIcon} />;
+        actions={actions} visual={{ icon, tone }} />;
     case "custom": {
       const render = renderers[block.kind];
       if (!render) {
         return (
-          <AccountCard id={id} icon="evidence" tone="data" title={title} bodyKind="none"
+          <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="none"
             coverage={{ kind: "notImplemented", reason: t("document.customUnknown", { kind: block.kind }) }} />
         );
       }
@@ -425,6 +556,15 @@ export function DocumentBlockBody({
   }
 }
 
+/** A key-value row's icon beside its term and its detail as the term's description. */
+function documentRowGlyph(row: KeyValuesBlock["rows"][number]): { icon?: WorkbenchIconName; description?: string } {
+  const icon = boundIcon(row.icon);
+  return {
+    ...(icon === null ? {} : { icon }),
+    ...(row.detail === undefined ? {} : { description: row.detail }),
+  };
+}
+
 function countTree(node: DocumentTreeNode): number {
   return 1 + (node.children ?? []).reduce((sum, child) => sum + countTree(child), 0);
 }
@@ -439,7 +579,7 @@ function DocumentTreeItem({ node, depth, openLink }: {
   return (
     <li role="treeitem" aria-level={depth} aria-expanded={children.length > 0 ? true : undefined}
       aria-selected={false} className="document-tree__item">
-      <span className="document-tree__label">{node.label}</span>
+      <span className="document-tree__label"><DocumentIconGlyph name={node.icon} />{node.label}</span>
       {value && <span className="document-tree__value"><DocumentValueView value={value} openLink={openLink} /></span>}
       {children.length > 0 && (
         <ul role="group">
@@ -455,13 +595,14 @@ function DocumentTreeItem({ node, depth, openLink }: {
 type TableBlock = Extract<DocumentBlock, { type: "table" }>;
 type IndexedRow = { readonly index: number; readonly cells: readonly DocumentValue[] };
 
-function DocumentTableCard({ id, title, block, index, busy, actions }: {
+function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   id: string;
   title: string;
   block: TableBlock;
   index: number;
   busy: boolean;
   actions: DocumentPageActions;
+  visual: DocumentVisual<OverviewDetailTone>;
 }) {
   const { t } = useI18n();
   const offset = block.offset ?? 0;
@@ -509,7 +650,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions }: {
     )
     : undefined;
   return (
-    <AccountCard id={id} icon="schema" tone="schema" title={title} bodyKind="collection"
+    <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="collection"
       coverage={coverage} provenance="decoderNative" actions={pager} wide>
       {shown > 0 ? (
         <div aria-busy={busy || undefined}>
@@ -550,7 +691,7 @@ function RowsHint({ block }: { block: RowsBlock }): ReactNode {
 }
 
 /** Where a `preview` rows block went: the Preview Tool reads it on request. */
-function PreviewPointerCard({ id, title, block, shown, onRead, refused, targetIcon }: {
+function PreviewPointerCard({ id, title, block, shown, onRead, refused, visual }: {
   id: string;
   title: string;
   block: RowsBlock;
@@ -558,11 +699,11 @@ function PreviewPointerCard({ id, title, block, shown, onRead, refused, targetIc
   onRead?: () => void;
   /** The producer cannot serve this read now. */
   refused: boolean;
-  targetIcon: ReturnType<typeof targetKindIcon>;
+  visual: DocumentVisual<OverviewDetailTone>;
 }) {
   const { t } = useI18n();
   return (
-    <AccountCard id={id} icon={targetIcon} tone="data" title={title} bodyKind="none"
+    <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="none"
       coverage={refused
         ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
         : { kind: "onDemand", reason: t(shown ? "document.inPreviewToolShown" : "document.inPreviewTool") }}>
@@ -579,14 +720,14 @@ function PreviewPointerCard({ id, title, block, shown, onRead, refused, targetIc
   );
 }
 
-function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }: {
+function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
   id: string;
   title: string;
   block: RowsBlock;
   index: number;
   rows: DocumentRowsState | null;
   actions: DocumentPageActions;
-  targetIcon: ReturnType<typeof targetKindIcon>;
+  visual: DocumentVisual<OverviewDetailTone>;
 }) {
   const { t } = useI18n();
   const data = rows?.data ?? null;
@@ -654,7 +795,7 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, targetIcon }
     );
   }
   return (
-    <AccountCard id={id} icon={targetIcon} tone="data" title={title} bodyKind="collection"
+    <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="collection"
       coverage={coverage} provenance="observedRead" wide>
       {body}
     </AccountCard>

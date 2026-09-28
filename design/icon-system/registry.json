@@ -51,13 +51,41 @@
         "presentation-32"
       ],
       "colorOwner": "per-namespace",
-      "colours": {},
+      "colours": {
+        "storage.value-encoding": {
+          "seed": "#9A7BD4"
+        },
+        "storage.compression-codec": {
+          "seed": "#B08268"
+        },
+        "storage.data-type.number": {
+          "seed": "#4FA8A0"
+        },
+        "storage.data-type.text": {
+          "seed": "#97AB63"
+        },
+        "storage.data-type.temporal": {
+          "seed": "#739DCA"
+        },
+        "storage.data-type.boolean": {
+          "seed": "#C981B2"
+        },
+        "storage.data-type.nested": {
+          "seed": "#A38CCD"
+        },
+        "storage.data-type.binary": {
+          "seed": "#C49A50"
+        },
+        "storage.data-type.other": {
+          "seed": "#9CA2AB"
+        }
+      },
       "decisions": [
         "ADR-0101",
         "ADR-0104",
         "ADR-0107"
       ],
-      "note": "ADR-0104, amended by the owner on 2026-09-06: seven typed Data Type families own separate colours; Value Encoding and Compression Codec retain one colour each. Exact source labels accompany every mark. ADR-0155's phase P8 (2026-09-28) tombstoned all 20 marks with their 32 bindings and removed the nine colour groups they claimed, because no product surface drew them after P5b-2. The namespace stays admitted with its profiles and colour rule; a returning mark re-declares its colour group here, from the seeds in ADR-0104 and this file's history."
+      "note": "ADR-0104, amended by the owner on 2026-09-06: seven typed Data Type families own separate colours; Value Encoding and Compression Codec retain one colour each. Exact source labels accompany every mark."
     },
     "workbench": {
       "admitted": true,

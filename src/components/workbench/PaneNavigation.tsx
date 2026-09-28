@@ -53,6 +53,7 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
+import { crumbVisual, type DocumentCrumbTone } from "../document/documentIcons";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
 import {
   useWorkbenchActions,
@@ -769,7 +770,10 @@ export interface BreadcrumbItem {
     | "page"
     | "query"
     | "revision"
-    | "run";
+    | "run"
+    | DocumentCrumbTone;
+  /** The crumb's own icon: a document page's; otherwise its tone's. */
+  icon?: WorkbenchIconName;
   route?: InspectionRoute;
 }
 
@@ -803,7 +807,7 @@ function Breadcrumbs({
           const content = (
             <>
               <span className="structural-breadcrumbs__item-icon">
-                <WorkbenchIcon name={breadcrumbIcon(item.tone, session)} />
+                <WorkbenchIcon name={item.icon ?? breadcrumbIcon(item.tone, session)} />
               </span>
               <span
                 className="structural-breadcrumbs__item-label"
@@ -883,6 +887,11 @@ function breadcrumbIcon(
     case "file":
       return targetKindIcon(session.tab.targetKind);
     case "page":
+    case "data":
+    case "data-file":
+    case "schema":
+    case "row-group":
+    case "column-chunk":
       return "page";
     case "query":
       return "query";
@@ -946,7 +955,8 @@ function breadcrumbItems(
   if (route.root === "run") return items;
 
   // A document page states its own trail. Each crumb leads to the page the
-  // Session knows under exactly that trail, when it knows one.
+  // Session knows under exactly that trail, when it knows one, and draws that
+  // page's icon in its level's tone.
   const view = session.document;
   const pageId = documentPageIdOfRoute(route.file, view.overview, view.descriptors);
   const page = pageId === null ? null : resolveDocumentPage(view, pageId);
@@ -964,10 +974,12 @@ function breadcrumbItems(
       : known.find((candidate) => (
         candidate.trail.length === trail.length && candidate.trail.every((crumb, at) => crumb === trail[at])
       ))?.id;
+    const visual = crumbVisual(target === undefined ? null : resolveDocumentPage(view, target)?.icon);
     return {
       key: `crumb:${index}:${label}`,
       label,
-      tone: "page",
+      tone: visual.tone,
+      icon: visual.icon,
       ...(target === undefined
         ? {}
         : { route: { root: "file", file: documentFileRoute(session.tab.targetKind, target, landing) } }),

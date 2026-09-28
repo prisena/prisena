@@ -23,7 +23,8 @@ import { projectActiveTabTools } from "./activeTabTools";
 import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindLabelKey } from "../../formats/frontend/targetPresentation";
 import { documentEvidenceValue } from "../document/documentValues";
-import { documentBlockTitle } from "../document/DocumentRenderer";
+import { documentBlockTitle, documentBlockVisual } from "../document/DocumentRenderer";
+import { boundIcon } from "../document/documentIcons";
 import type { DocumentBlock } from "../../types";
 import type { Formatters } from "../../format";
 import { commandRouteLabel } from "./CommandCenter";
@@ -209,11 +210,12 @@ export function ActiveEvidenceView() {
           * card; the absence is read for us either way. */}
         {pageEvidence?.blocks.map(({ index, block }) => {
           const rows = evidenceBlockRows(block, t, formats);
+          const visual = documentBlockVisual(block, icon);
           return (
             <EvidenceGroup
               key={`${pageEvidence.pageId}/${index}`}
-              icon="evidence"
-              tone="file"
+              icon={visual.icon}
+              tone={visual.tone}
               title={documentBlockTitle(block, t)}
               coverage={rows
                 ? { kind: "complete", retained: rows.length }
@@ -325,7 +327,14 @@ function evidenceBlockRows(
 ): EvidenceRow[] | null {
   switch (block.type) {
     case "keyValues":
-      return block.rows.map((row) => ({ term: row.label, value: documentEvidenceValue(row.value, t, formats) }));
+      return block.rows.map((row) => {
+        const icon = boundIcon(row.icon);
+        return {
+          term: row.label,
+          value: documentEvidenceValue(row.value, t, formats),
+          ...(icon === null ? {} : { icon }),
+        };
+      });
     case "badges":
       return [{ term: t("document.blockBadges"), value: { kind: "chips", values: block.items.map((item) => item.label) } }];
     case "warnings":

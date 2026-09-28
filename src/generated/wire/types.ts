@@ -204,7 +204,7 @@ export type CredentialVaultStateKind = ("uninitialized" | "locked" | "unlocked" 
 /**
  * One of the seven Data Type families a Format Adapter classifies a type into.
  *
- * Serialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label.
+ * Serialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label. The name is the registry's source identity for the family's mark.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DataTypeFamily".
@@ -212,12 +212,20 @@ export type CredentialVaultStateKind = ("uninitialized" | "locked" | "unlocked" 
 export type DataTypeFamily = ("number" | "text" | "temporal" | "boolean" | "nested" | "binary" | "other");
 export type DocumentBadgeTone = ("neutral" | "info" | "success" | "warning" | "danger");
 /**
- * One typed block of a page, tagged by `type` (a `custom` block's own `kind` names its registered renderer). Every block may name the Tool that presents it; see [`Block::tool`] for the defaults.
+ * One typed block of a page, tagged by `type` (a `custom` block's own `kind` names its registered renderer). Every block may name the Tool that presents it (see [`Block::tool`] for the defaults) and the Workbench icon of its card (see [`Block::icon`]).
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentBlock".
  */
 export type DocumentBlock = ({
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
+    /**
+     * How the rows are presented; absent is `facts`.
+     */
+    readonly layout?: DocumentKeyValuesLayout;
     /**
      * @maxItems 256
      */
@@ -234,6 +242,10 @@ export type DocumentBlock = ({
         DocumentTableColumn,
         ...readonly (DocumentTableColumn)[]
     ];
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     readonly more?: DocumentOperationRef;
     readonly offset?: number;
     readonly previous?: DocumentOperationRef;
@@ -246,11 +258,19 @@ export type DocumentBlock = ({
     readonly total?: number;
     readonly type: "table";
 } | {
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     readonly root: DocumentTreeNode;
     readonly title?: string;
     readonly tool?: DocumentBlockTool;
     readonly type: "tree";
 } | {
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     readonly language: string;
     readonly text: string;
     readonly title?: string;
@@ -258,12 +278,20 @@ export type DocumentBlock = ({
     readonly type: "code";
 } | {
     /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
+    /**
      * @maxItems 32
      */
     readonly items: readonly DocumentBadge[];
     readonly tool?: DocumentBlockTool;
     readonly type: "badges";
 } | {
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     /**
      * @maxItems 64
      */
@@ -277,11 +305,19 @@ export type DocumentBlock = ({
      * @maxItems 4096
      */
     readonly columnsHint?: readonly DocumentTableColumn[];
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     readonly operation: DocumentOperationRef;
     readonly title?: string;
     readonly tool?: DocumentBlockTool;
     readonly type: "rows";
 } | {
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
     readonly kind: string;
     /**
      * Its encoding is bounded by [`MAX_CUSTOM_PAYLOAD_BYTES`].
@@ -299,6 +335,13 @@ export type DocumentBlock = ({
  * via the `definition` "DocumentBlockTool".
  */
 export type DocumentBlockTool = ("evidence" | "preview" | "physical" | "none");
+/**
+ * How a `keyValues` block presents its rows.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentKeyValuesLayout".
+ */
+export type DocumentKeyValuesLayout = ("facts" | "metrics");
 /**
  * Where a [`Value::Link`] leads.
  *
@@ -323,6 +366,10 @@ export type DocumentLinkTarget = ({
  */
 export type DocumentValue = ({
     readonly kind: "text";
+    /**
+     * The Semantic Mark ID the Adapter classified this text into, such as the Data Type family of a type label or the Value Encoding of an encoding token; its glyph is drawn before the untouched text.
+     */
+    readonly mark?: string;
     readonly value: string;
 } | {
     readonly kind: "number";
@@ -346,8 +393,16 @@ export type DocumentValue = ({
     readonly kind: "revision";
     readonly value: string;
 } | {
+    /**
+     * A Workbench icon drawn before the label, such as the kind of page the link opens. A link names `icon` or `mark`, never both.
+     */
+    readonly icon?: string;
     readonly kind: "link";
     readonly label: string;
+    /**
+     * A Semantic Mark ID drawn before the label, as on a text value.
+     */
+    readonly mark?: string;
     readonly target: DocumentLinkTarget;
 } | {
     readonly kind: "absent";
@@ -1213,6 +1268,14 @@ export interface DocumentBadge {
     readonly tone: DocumentBadgeTone;
 }
 export interface DocumentKeyValueRow {
+    /**
+     * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description.
+     */
+    readonly detail?: string;
+    /**
+     * The row's Workbench icon, drawn beside its label (and as a metric tile's icon); absent draws none, or the block's icon on a tile.
+     */
+    readonly icon?: string;
     readonly label: string;
     readonly value: DocumentValue;
 }
@@ -1253,6 +1316,10 @@ export interface DocumentOutlineNode {
      * A page the document does not list, opened as a deferred page. A node names `pageId` or `deferredPage`, never both.
      */
     readonly deferredPage?: DocumentPageDescriptor;
+    /**
+     * The row's Workbench icon; absent draws the icon of the page it opens, else the Outline's default.
+     */
+    readonly icon?: string;
     readonly id: string;
     readonly label: string;
     /**
@@ -1316,6 +1383,10 @@ export interface DocumentPage {
      * @maxItems 8
      */
     readonly breadcrumbs: readonly string[];
+    /**
+     * The page's Workbench icon: its subject bar, its crumb and, unless its outline node names another, its Outline row.
+     */
+    readonly icon?: string;
     readonly id: string;
     /**
      * A deferred page: its blocks are empty here and the Workbench projects them through this retained projection, which returns this page whole as a [`DocumentPageResultV1`].
@@ -1336,6 +1407,10 @@ export interface DocumentPageDescriptor {
      * @maxItems 8
      */
     readonly breadcrumbs: readonly string[];
+    /**
+     * The page's Workbench icon before it is projected, as its crumb and subject bar draw it; the projected page states its own.
+     */
+    readonly icon?: string;
     /**
      * The page's identifier; the projected page carries the same one.
      */
@@ -1472,6 +1547,10 @@ export interface DocumentTreeNode {
      * @maxItems 4096
      */
     readonly children?: readonly DocumentTreeNode[];
+    /**
+     * The node's Workbench icon, drawn before its label.
+     */
+    readonly icon?: string;
     readonly label: string;
     readonly value?: DocumentValue;
 }

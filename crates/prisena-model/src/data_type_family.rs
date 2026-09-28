@@ -9,10 +9,11 @@
 //! never regex-classifies arbitrary evidence strings." Until this existed the
 //! frontend matched `/TIMESTAMP|DATE|TIME|INTERVAL/` against whatever label was
 //! on screen, so a column called `interval_notes` picked the temporal mark.
-//! The families were also the source identities of the Semantic Mark
-//! Registry's `storage.data-type` marks until ADR-0155's phase P8 (2026-09-28)
-//! removed those marks with the surfaces that drew them; the family itself
-//! stays wire evidence.
+//! The families are also the source identities of the Semantic Mark
+//! Registry's `storage.data-type` marks — `design/icon-system/bindings/storage.json`
+//! binds exactly these seven — so an Adapter that states a family can name
+//! the mark it draws ([`DataTypeFamily::mark_id`]) beside the exact label, as
+//! the Inspection Document's marked text values do.
 //!
 //! Each crate maps its own typed vocabulary — Parquet's physical `Type` and
 //! `LogicalType`, Arrow's `DataType` for previews and results — to one of
@@ -27,7 +28,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Serialises to the family's lowercase name (`number`, `text`, …) beside the
 /// untouched type label, so a consumer reads the family and never parses the
-/// label.
+/// label. The name is the registry's source identity for the family's mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum DataTypeFamily {
@@ -58,6 +59,21 @@ impl DataTypeFamily {
         DataTypeFamily::Temporal,
         DataTypeFamily::Text,
     ];
+
+    /// The Semantic Mark ID the registry draws this family with
+    /// (`storage.data-type.<family>`), which a Format Adapter publishes
+    /// beside the exact type label.
+    pub fn mark_id(self) -> &'static str {
+        match self {
+            DataTypeFamily::Number => "storage.data-type.number",
+            DataTypeFamily::Text => "storage.data-type.text",
+            DataTypeFamily::Temporal => "storage.data-type.temporal",
+            DataTypeFamily::Boolean => "storage.data-type.boolean",
+            DataTypeFamily::Nested => "storage.data-type.nested",
+            DataTypeFamily::Binary => "storage.data-type.binary",
+            DataTypeFamily::Other => "storage.data-type.other",
+        }
+    }
 
     /// The name this family serialises to.
     pub fn as_str(self) -> &'static str {
@@ -134,6 +150,39 @@ mod tests {
             let json = serde_json::to_string(&family).expect("serialise");
             assert_eq!(json, format!("\"{}\"", family.as_str()));
         }
+    }
+
+    /// The seven identities the registry binds are exactly these seven, each
+    /// to the mark `mark_id` names, so a family added or rebound on one side
+    /// without the other is caught here rather than as a mark that silently
+    /// resolves to `other` at runtime.
+    #[test]
+    fn matches_the_registry_bindings() {
+        let bindings = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../design/icon-system/bindings/storage.json"
+        ))
+        .expect("the storage bindings are tracked beside this crate");
+        let bindings: serde_json::Value = serde_json::from_str(&bindings).expect("valid JSON");
+        let mut bound: Vec<(&str, &str)> = bindings["bindings"]
+            .as_array()
+            .expect("bindings array")
+            .iter()
+            .filter(|binding| binding["namespace"] == "data-type")
+            .map(|binding| {
+                (
+                    binding["sourceIdentity"].as_str().expect("identity"),
+                    binding["mark"].as_str().expect("mark"),
+                )
+            })
+            .collect();
+        bound.sort_unstable();
+        let mut families: Vec<(&str, &str)> = DataTypeFamily::ALL
+            .iter()
+            .map(|family| (family.as_str(), family.mark_id()))
+            .collect();
+        families.sort_unstable();
+        assert_eq!(bound, families);
     }
 
     #[cfg(feature = "arrow")]

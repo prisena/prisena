@@ -6,10 +6,12 @@ import {
 import { cx } from "../../shared/classNames";
 
 export type OverviewMetricTone =
+  | "column"
   | "data"
   | "data-file"
   | "file"
   | "manifest"
+  | "page"
   | "row-group"
   | "schema"
   | "snapshot";

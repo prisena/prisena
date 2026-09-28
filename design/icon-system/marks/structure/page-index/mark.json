@@ -1,0 +1,15 @@
+{
+  "id": "structure.page-index",
+  "namespace": "structure",
+  "meaning": "Physical INDEX_PAGE; distinct from Column/Offset Index evidence",
+  "colorOwner": null,
+  "drawnFor": [
+    "parquet.Page.index"
+  ],
+  "renditions": {
+    "standard": {
+      "kind": "authored",
+      "source": "renditions/standard.svg"
+    }
+  }
+}

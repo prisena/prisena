@@ -3,6 +3,8 @@ import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
 import type { DocumentLinkTarget, DocumentValue } from "../../types";
 import type { EvidenceValue } from "../primitives/structureEvidence";
+import { DocumentLinkGlyph, MarkedWords } from "./documentMarks";
+import { boundMark } from "./documentIcons";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -14,6 +16,8 @@ export type DocumentLinkOpener = (target: DocumentLinkTarget, label: string) => 
  * counts, durations and timestamps go through the i18n formatters; text,
  * paths and revisions are evidence and stay exactly as the plugin wrote them;
  * a link is its label, followed through `openLink` when the Session can read.
+ * Text the Adapter classified into a mark, and a link that names an icon or a
+ * mark, draw the glyph before the words, which stay the accessible name.
  */
 export function documentEvidenceValue(
   value: DocumentValue,
@@ -23,7 +27,9 @@ export function documentEvidenceValue(
 ): EvidenceValue {
   switch (value.kind) {
     case "text":
-      return { kind: "text", value: value.value };
+      return boundMark(value.mark) === null
+        ? { kind: "text", value: value.value }
+        : { kind: "rendered", label: value.value, content: <MarkedWords text={value.value} mark={value.mark} /> };
     case "number":
       return { kind: "count", value: value.value };
     case "bytes":
@@ -41,7 +47,9 @@ export function documentEvidenceValue(
       return {
         kind: "rendered",
         label: value.label,
-        content: <DocumentLink label={value.label} target={value.target} openLink={openLink} />,
+        content: (
+          <DocumentLink label={value.label} target={value.target} icon={value.icon} mark={value.mark} openLink={openLink} />
+        ),
       };
     case "absent":
       return { kind: "missing", label: value.reason };
@@ -93,20 +101,41 @@ export function documentValueSortKey(value: DocumentValue): string | number | bo
 }
 
 /**
+ * Where a link leads, in words: the page it opens, or the rows it reads.
+ * `pageTitle` names a listed page, which a link addresses only by its id.
+ */
+export function documentLinkDestination(
+  target: DocumentLinkTarget,
+  label: string,
+  t: Translate,
+  pageTitle?: (pageId: string) => string | undefined,
+): string {
+  switch (target.kind) {
+    case "rows":
+      return t("document.linkRows", { label });
+    case "page":
+      return t("document.linkPage", { label: pageTitle?.(target.pageId) ?? label });
+    case "deferredPage":
+      return t("document.linkPage", { label: target.page.title });
+  }
+}
+
+/**
  * A link value. It names where it leads in its accessible name; while the
  * Session cannot read, it stays as its label rather than a control that
- * would do nothing.
+ * would do nothing. Its icon or mark is drawn before the label.
  */
-export function DocumentLink({ label, target, openLink }: {
+export function DocumentLink({ label, target, icon, mark, openLink }: {
   label: string;
   target: DocumentLinkTarget;
+  icon?: string;
+  mark?: string;
   openLink?: DocumentLinkOpener;
 }) {
   const { t } = useI18n();
-  if (!openLink) return <span className="document-link is-inert">{label}</span>;
-  const destination = target.kind === "rows"
-    ? t("document.linkRows", { label })
-    : t("document.linkPage", { label: target.kind === "page" ? label : target.page.title });
+  const glyph = <DocumentLinkGlyph icon={icon} mark={mark} />;
+  if (!openLink) return <span className="document-link is-inert">{glyph}{label}</span>;
+  const destination = documentLinkDestination(target, label, t);
   return (
     <button
       type="button"
@@ -115,6 +144,7 @@ export function DocumentLink({ label, target, openLink }: {
       title={destination}
       onClick={() => openLink(target, label)}
     >
+      {glyph}
       {label}
     </button>
   );
@@ -126,11 +156,14 @@ export function DocumentValueView({ value, openLink }: {
   openLink?: DocumentLinkOpener;
 }): ReactNode {
   const { t, formats } = useI18n();
-  if (value.kind === "link") return <DocumentLink label={value.label} target={value.target} openLink={openLink} />;
+  if (value.kind === "link") {
+    return <DocumentLink label={value.label} target={value.target} icon={value.icon} mark={value.mark} openLink={openLink} />;
+  }
   const text = documentValueText(value, t, formats);
   if (value.kind === "absent") return <span className="document-cell is-absent" title={text}>{text}</span>;
   if (value.kind === "path" || value.kind === "revision") {
     return <code className="document-cell" title={text}>{text}</code>;
   }
+  if (value.kind === "text") return <MarkedWords text={text} mark={value.mark} className="document-cell is-text" />;
   return <span className={`document-cell is-${value.kind}`} title={text}>{text}</span>;
 }

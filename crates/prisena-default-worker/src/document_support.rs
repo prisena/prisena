@@ -199,6 +199,128 @@ pub(crate) fn encode_rows_frame(
     encode_frame(&header, &retained.encode().map_err(arrow)?, maximum)
 }
 
+/// What an adapter's tests check a document's drawing against: every icon it
+/// names is a name `design/icon-system/bindings/workbench.json` binds, and
+/// every mark id it names is a mark of the registry (`design/icon-system/marks`).
+#[cfg(test)]
+pub(crate) mod drawn {
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    use prisena_model::document::{
+        Block, LinkTarget, OutlineNode, Page, PageDescriptor, TreeNode, Value,
+    };
+
+    fn registry() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../design/icon-system")
+    }
+
+    /// Every Workbench icon name the registry binds.
+    pub(crate) fn bound_icons() -> BTreeSet<String> {
+        let text = std::fs::read_to_string(registry().join("bindings/workbench.json"))
+            .expect("the Workbench bindings are tracked");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        value["bindings"]
+            .as_object()
+            .expect("a name table")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// Whether the registry holds a mark with this id: its path is the id's
+    /// segments under `marks/`.
+    pub(crate) fn mark_exists(id: &str) -> bool {
+        let mut path = registry().join("marks");
+        path.extend(id.split('.'));
+        path.join("mark.json").is_file()
+    }
+
+    /// The icon names and mark ids one set of document pieces names.
+    #[derive(Default)]
+    pub(crate) struct Glyphs {
+        pub icons: Vec<String>,
+        pub marks: Vec<String>,
+    }
+
+    impl Glyphs {
+        fn icon(&mut self, icon: &Option<String>) {
+            self.icons.extend(icon.iter().cloned());
+        }
+
+        fn descriptor(&mut self, page: &PageDescriptor) {
+            self.icon(&page.icon);
+        }
+
+        fn value(&mut self, value: &Value) {
+            match value {
+                Value::Text { mark, .. } => self.marks.extend(mark.iter().cloned()),
+                Value::Link {
+                    target, icon, mark, ..
+                } => {
+                    self.icon(icon);
+                    self.marks.extend(mark.iter().cloned());
+                    if let LinkTarget::DeferredPage { page } = target {
+                        self.descriptor(page);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn tree(&mut self, node: &TreeNode) {
+            self.icon(&node.icon);
+            if let Some(value) = &node.value {
+                self.value(value);
+            }
+            node.children.iter().for_each(|child| self.tree(child));
+        }
+
+        pub(crate) fn page(&mut self, page: &Page) {
+            self.icon(&page.icon);
+            for block in &page.blocks {
+                self.icons.extend(block.icon().map(str::to_owned));
+                match block {
+                    Block::KeyValues { rows, .. } => rows.iter().for_each(|row| {
+                        self.icon(&row.icon);
+                        self.value(&row.value);
+                    }),
+                    Block::Table { rows, .. } => {
+                        rows.iter().flatten().for_each(|value| self.value(value))
+                    }
+                    Block::Tree { root, .. } => self.tree(root),
+                    _ => {}
+                }
+            }
+        }
+
+        pub(crate) fn outline(&mut self, nodes: &[OutlineNode]) {
+            for node in nodes {
+                self.icon(&node.icon);
+                if let Some(page) = &node.deferred_page {
+                    self.descriptor(page);
+                }
+                self.outline(&node.children);
+            }
+        }
+
+        /// Every name and id resolves; returns how many were checked.
+        pub(crate) fn assert_resolved(&self) -> usize {
+            let icons = bound_icons();
+            for icon in &self.icons {
+                assert!(
+                    icons.contains(icon),
+                    "`{icon}` is not a bound Workbench icon"
+                );
+            }
+            for mark in &self.marks {
+                assert!(mark_exists(mark), "`{mark}` is not a registry mark");
+            }
+            self.icons.len() + self.marks.len()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -214,10 +336,12 @@ mod tests {
         Page {
             id: id.into(),
             title: "Overview".into(),
+            icon: None,
             breadcrumbs: Vec::new(),
             blocks: vec![Block::Warnings {
                 items: vec!["checked".into()],
                 tool: None,
+                icon: None,
             }],
             load: None,
         }

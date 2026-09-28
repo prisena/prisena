@@ -1,5 +1,5 @@
 {
-  "graph": "b36026ab82ef9566",
+  "graph": "3e42c447f293b9cb",
   "schemaVersion": 1,
   "namespaces": {
     "target": {
@@ -17,8 +17,8 @@
       "profiles": [
         "standard"
       ],
-      "marks": 2,
-      "renditions": 2,
+      "marks": 10,
+      "renditions": 10,
       "variants": 0
     },
     "storage": {
@@ -29,8 +29,8 @@
         "presentation-24",
         "presentation-32"
       ],
-      "marks": 0,
-      "renditions": 0,
+      "marks": 20,
+      "renditions": 80,
       "variants": 0
     },
     "workbench": {
@@ -38,29 +38,185 @@
       "profiles": [
         "standard"
       ],
-      "marks": 65,
-      "renditions": 65,
+      "marks": 70,
+      "renditions": 70,
       "variants": 5
     }
   },
-  "sharedMarks": {},
+  "sharedMarks": {
+    "structure.column-chunk": [
+      "parquet"
+    ],
+    "structure.stored-payload": [
+      "parquet"
+    ],
+    "structure.data-page-v1": [
+      "parquet"
+    ],
+    "structure.data-page-v2": [
+      "parquet"
+    ],
+    "structure.dictionary-page": [
+      "parquet"
+    ],
+    "structure.page-index": [
+      "parquet"
+    ],
+    "structure.unknown-page": [
+      "parquet"
+    ],
+    "structure.row-group": [
+      "parquet"
+    ],
+    "structure.symbol-field": [
+      "parquet"
+    ]
+  },
   "colourProximity": {
     "dark": [
       {
-        "a": "target.apache-parquet",
-        "b": "target.csv-file",
-        "distance": 215.7
+        "a": "storage.data-type.nested",
+        "b": "storage.value-encoding",
+        "distance": 20.5
+      },
+      {
+        "a": "storage.compression-codec",
+        "b": "storage.data-type.binary",
+        "distance": 39.4
+      },
+      {
+        "a": "storage.data-type.nested",
+        "b": "storage.data-type.other",
+        "distance": 41.1
       }
     ],
     "light": [
       {
-        "a": "target.apache-parquet",
+        "a": "storage.data-type.nested",
+        "b": "storage.value-encoding",
+        "distance": 20
+      },
+      {
+        "a": "storage.data-type.binary",
         "b": "target.csv-file",
-        "distance": 205.4
+        "distance": 39.2
+      },
+      {
+        "a": "storage.compression-codec",
+        "b": "target.csv-file",
+        "distance": 44.1
       }
     ]
   },
   "colours": [
+    {
+      "id": "storage.compression-codec",
+      "token": "--mark-storage-compression-codec",
+      "dark": {
+        "value": "#B08268",
+        "ratio": 5.18
+      },
+      "light": {
+        "value": "#966a51",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type.binary",
+      "token": "--mark-storage-data-type-binary",
+      "dark": {
+        "value": "#C49A50",
+        "ratio": 6.71
+      },
+      "light": {
+        "value": "#956c1d",
+        "ratio": 4.54
+      }
+    },
+    {
+      "id": "storage.data-type.boolean",
+      "token": "--mark-storage-data-type-boolean",
+      "dark": {
+        "value": "#C981B2",
+        "ratio": 6.03
+      },
+      "light": {
+        "value": "#a15d8c",
+        "ratio": 4.52
+      }
+    },
+    {
+      "id": "storage.data-type.nested",
+      "token": "--mark-storage-data-type-nested",
+      "dark": {
+        "value": "#A38CCD",
+        "ratio": 5.97
+      },
+      "light": {
+        "value": "#7f68a7",
+        "ratio": 4.54
+      }
+    },
+    {
+      "id": "storage.data-type.number",
+      "token": "--mark-storage-data-type-number",
+      "dark": {
+        "value": "#4FA8A0",
+        "ratio": 6.18
+      },
+      "light": {
+        "value": "#208179",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type.other",
+      "token": "--mark-storage-data-type-other",
+      "dark": {
+        "value": "#9CA2AB",
+        "ratio": 6.78
+      },
+      "light": {
+        "value": "#6f747d",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "storage.data-type.temporal",
+      "token": "--mark-storage-data-type-temporal",
+      "dark": {
+        "value": "#739DCA",
+        "ratio": 6.15
+      },
+      "light": {
+        "value": "#4e77a1",
+        "ratio": 4.5
+      }
+    },
+    {
+      "id": "storage.data-type.text",
+      "token": "--mark-storage-data-type-text",
+      "dark": {
+        "value": "#97AB63",
+        "ratio": 6.91
+      },
+      "light": {
+        "value": "#687b33",
+        "ratio": 4.51
+      }
+    },
+    {
+      "id": "storage.value-encoding",
+      "token": "--mark-storage-value-encoding",
+      "dark": {
+        "value": "#9A7BD4",
+        "ratio": 5.11
+      },
+      "light": {
+        "value": "#8363ba",
+        "ratio": 4.52
+      }
+    },
     {
       "id": "target.apache-parquet",
       "token": "--mark-target-apache-parquet",

@@ -313,14 +313,19 @@ describe("Inspector Workbench shell", () => {
     // With a route to name, the trigger's tooltip still carries the keybinding.
     expect(openingTag(markup, "aria-keyshortcuts", "Meta+P"))
       .toContain(`title="Search ${mockOverview.sourceName} (⌘P) — Overview"`);
-    // The landing page is the document's own: the Quick Look picture its
-    // custom block draws, then one account card per block, each declaring
-    // its own coverage. Counted over the Editor rather than the Shell: the
-    // Evidence Tool docked below is an Account Grid page too (ADR-0108).
+    // The landing page is the document's own: its metric strip above the
+    // grid, the Quick Look picture its custom block draws, then one account
+    // card per other block, each declaring its own coverage. Counted over the
+    // Editor rather than the Shell: the Evidence Tool docked below is an
+    // Account Grid page too (ADR-0108).
     const editor = editorOf(markup);
     const blocks = mockOverview.document.pages[0]!.blocks;
-    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length);
-    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length);
+    const strips = blocks.filter((block) => block.type === "keyValues" && block.layout === "metrics");
+    expect(strips).toHaveLength(1);
+    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length - strips.length);
+    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length - strips.length);
+    expect(editor).toContain('class="account-page__claims"');
+    expect(editor.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(editor).toContain('aria-label="Quick look"');
     expect(editor).toContain('aria-label="Logical rows of the file"');
   });
@@ -647,7 +652,10 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain("Row Groups");
     expect(breadcrumbs).toContain("Row Group #0");
     expect(breadcrumbs).toContain("is-tone-file");
-    expect(breadcrumbs).toContain("is-tone-page");
+    // Each crumb draws the icon its page names, in that level's tone.
+    expect(breadcrumbs).toContain("is-tone-row-group");
+    expect(breadcrumbs).toContain("workbench-icon--rowGroup");
+    expect(breadcrumbs).not.toContain("is-tone-page");
     expect(breadcrumbs).toMatch(/aria-current="page"[\s\S]*?Row Group #0/);
     // A crumb too long for its share of the strip still names itself.
     expect(breadcrumbs).toContain('title="Row Group #0"');

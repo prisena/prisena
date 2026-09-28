@@ -710,8 +710,12 @@ mod parquet_documents {
     fn parquet_quick_look_accounts_project_from_the_retained_session() {
         let hosted = HostedPlugin::start("parquet");
         let (session, open) = open(&hosted);
-        let Some(Block::Custom { payload, .. }) = open.document.pages[0].blocks.first() else {
-            panic!("the landing page opens with the Quick Look block");
+        let Some(Block::Custom { payload, .. }) = open.document.pages[0]
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Custom { .. }))
+        else {
+            panic!("the landing page holds the Quick Look block");
         };
         let account = hosted.project(
             "parquet.quick-look.v1",
@@ -1263,17 +1267,17 @@ mod csv_documents {
             [
                 (
                     Value::text("id"),
-                    Value::text("Int64"),
+                    Value::marked("Int64", "storage.data-type.number"),
                     Value::boolean(false)
                 ),
                 (
                     Value::text("name"),
-                    Value::text("Utf8"),
+                    Value::marked("Utf8", "storage.data-type.text"),
                     Value::boolean(true)
                 ),
                 (
                     Value::text("note"),
-                    Value::text("Utf8"),
+                    Value::marked("Utf8", "storage.data-type.text"),
                     Value::boolean(false)
                 ),
             ]

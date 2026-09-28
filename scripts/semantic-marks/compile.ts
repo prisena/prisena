@@ -16,10 +16,12 @@
  * local `WorkbenchIcon` seam in force and says the generated interface "does not
  * authorize a repository-wide caller migration". The generated module is read
  * behind that seam — `WorkbenchIcon` for every bound name, `Glyphs.tsx` for
- * the hand-drawn Workbench marks, each by a fixed id — and by nothing that asks
- * for a mark by anything other than a name or a fixed id. (A storage adapter
- * looked up Value Encoding and Compression Codec tokens until ADR-0155's
- * phase P8 removed it with the storage marks.)
+ * the hand-drawn Workbench marks, each by a fixed id, `storageMarkAdapter` for
+ * Data Type, Value Encoding and Compression Codec — and by the Inspection
+ * Document renderer, which draws the Semantic Mark IDs a Format Adapter
+ * classified its typed facts into before presentation. Nothing asks for a mark
+ * by anything other than a name, a fixed id, a typed source token or an id an
+ * Adapter classified.
  *
  *   bun run scripts/semantic-marks/compile.ts check
  *   bun run scripts/semantic-marks/compile.ts write
@@ -365,9 +367,9 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
     }
   }
   // A Structure mark states the native kinds it draws the same way. This held
-  // only for storage until ADR-0155's phase P8 removed every storage mark and
-  // Parquet's native-kind rows, which would have left a Column Chunk mark
-  // still claiming `parquet.ColumnChunk` with nothing to contradict it.
+  // only for storage until ADR-0155's phase P8 briefly removed Parquet's
+  // native-kind rows (restored the same day), which showed that a Column Chunk
+  // mark could keep claiming `parquet.ColumnChunk` with nothing to contradict it.
   for (const { mark, dir } of marks) {
     if (mark.namespace !== "structure" || !mark.drawnFor) continue;
     for (const identity of mark.drawnFor) {

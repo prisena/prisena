@@ -250,6 +250,19 @@ to `.scratch/p1-removed-untracked/` instead of being deleted.
   current rules; acceptance binds to commits; shell-DOM tests shrink toward
   contract tests.
 
+## Follow-up fixes after the phases
+
+- 2026-09-28, icons: the Document migration (P5b-2) carried no icon
+  information and P8 tombstoned the marks it orphaned, so pages showed numbers
+  without glyphs. Fixed by adding `icon`, `mark`, `detail` and
+  `layout: metrics` slots to the Document model (Rust, regenerated wire types),
+  restoring the 33 marks with identical meaning (the never-reuse rule is not
+  weakened; this reverses a removal), and giving the Parquet and CSV Documents
+  the pre-migration icon grammar (metric strip, card icons, repetition and
+  type-family marks, page-kind marks, outline and breadcrumb icons). Lesson:
+  inventory a bespoke view's icons, tones and badges before replacing it with a
+  generic model, and never tombstone marks a migration temporarily orphaned.
+
 ## Out of scope
 
 Signing, notarization, remote release, x86_64 native acceptance, third-party
