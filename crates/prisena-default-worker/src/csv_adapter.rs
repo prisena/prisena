@@ -48,8 +48,8 @@ use prisena_format_worker_runtime::{
 };
 use prisena_model::document::{
     Badge, BadgeTone, Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, OutlineNode, Page, TableColumn, Value,
-    ValueKind,
+    KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode, Page,
+    TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
 use prisena_model::{
     CsvOpenBudget, DataTypeFamily, FileStamp, OpenBudgetPolicy, file_stamp, source_revision,
@@ -277,7 +277,12 @@ mod icon {
     pub(super) const RESULTS: &str = "results";
     pub(super) const COLUMNS: &str = "columns";
     pub(super) const FIELD_OPTIONAL: &str = "fieldOptional";
+    pub(super) const FIELD_REQUIRED: &str = "fieldRequired";
 }
+
+/// The encoded bytes the Columns table's rows may take, so the Schema page
+/// stays well inside a retained projection's 2 MiB response.
+const COLUMNS_BUDGET_BYTES: usize = 1_536 * 1024;
 
 fn key(label: &str, value: Value) -> KeyValueRow {
     KeyValueRow::new(label, value)
@@ -460,54 +465,131 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
     )
 }
 
-/// The Schema page `csv.schema` projects from the retained Session.
+/// Header text as a document text value: cut at a character boundary to the
+/// text bound, marking a cut with an ellipsis.
+fn text_value(value: &str) -> Value {
+    if value.len() <= MAX_TEXT_BYTES {
+        return Value::text(value);
+    }
+    let mut end = MAX_TEXT_BYTES - '…'.len_utf8();
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    Value::text(format!("{}…", &value[..end]))
+}
+
+/// The Schema page `csv.schema` projects from the retained Session: the
+/// inferred schema's shape as a metric strip, then the Columns table, one
+/// flat row per column with its inferred type, whether it held an empty
+/// field (its row drawn with the optional or required companion), how many
+/// and its first value. The rows stop at the table's row and byte bounds.
 fn schema_page(session: &CsvSession) -> Page {
-    let total = session.columns.len() as u64;
-    let rows = session
+    let total = session.columns.len();
+    let typed = session
         .columns
         .iter()
-        .take(MAX_TABLE_ROWS)
-        .map(|column| {
-            vec![
-                Value::text(&column.name),
+        .filter(|column| column.data_type != DataType::Utf8)
+        .count();
+    let nullable = session
+        .columns
+        .iter()
+        .filter(|column| column.nullable)
+        .count();
+    let mut rows = Vec::new();
+    let mut bytes = 0_usize;
+    for (index, column) in session.columns.iter().take(MAX_TABLE_ROWS).enumerate() {
+        let row = TreeTableRow {
+            id: format!("c{index}"),
+            parent_id: None,
+            depth: 1,
+            cells: vec![
+                text_value(&column.name),
                 type_value(&column.data_type),
                 Value::boolean(column.nullable),
                 Value::count(column.empty_values),
                 match &column.sample {
-                    Some(sample) if column.sample_truncated => Value::text(format!("{sample}…")),
-                    Some(sample) => Value::text(sample),
+                    Some(sample) if column.sample_truncated => text_value(&format!("{sample}…")),
+                    Some(sample) => text_value(sample),
                     None => Value::absent("no non-empty value"),
                 },
-            ]
-        })
-        .collect::<Vec<_>>();
+            ],
+            link: None,
+            icon: Some(
+                if column.nullable {
+                    icon::FIELD_OPTIONAL
+                } else {
+                    icon::FIELD_REQUIRED
+                }
+                .into(),
+            ),
+        };
+        let size = serde_json::to_vec(&row).map_or(usize::MAX, |encoded| encoded.len() + 1);
+        if bytes.saturating_add(size) > COLUMNS_BUDGET_BYTES {
+            break;
+        }
+        bytes += size;
+        rows.push(row);
+    }
     let column = |id: &str, label: &str, kind| TableColumn {
         id: id.into(),
         label: label.into(),
         kind,
     };
-    Page {
-        id: "schema".into(),
-        title: "Schema".into(),
-        icon: Some(icon::SCHEMA.into()),
-        breadcrumbs: vec!["Schema".into()],
-        blocks: vec![Block::Table {
+    let listed = rows.len();
+    let mut blocks = vec![
+        Block::KeyValues {
+            title: Some("Inferred schema".into()),
+            rows: vec![
+                key("Columns", Value::count(total as u64))
+                    .with_icon(icon::COLUMNS)
+                    .with_detail("header fields"),
+                key("Typed columns", Value::count(typed as u64))
+                    .with_icon(icon::SCHEMA)
+                    .with_detail("inferred beyond text"),
+                key("Nullable columns", Value::count(nullable as u64))
+                    .with_icon(icon::FIELD_OPTIONAL)
+                    .with_detail("hold an empty field"),
+                key("Rows scanned", Value::count(session.rows))
+                    .with_icon(icon::RESULTS)
+                    .with_detail("every validated record"),
+            ],
+            tool: None,
+            layout: Some(KeyValuesLayout::Metrics),
+            icon: Some(icon::SCHEMA.into()),
+        },
+        Block::TreeTable {
             title: Some("Columns".into()),
             columns: vec![
-                column("name", "Name", ValueKind::Text),
+                column("name", "Column", ValueKind::Text),
                 column("type", "Inferred type", ValueKind::Text),
                 column("nullable", "Nullable", ValueKind::Boolean),
                 column("empty", "Empty fields", ValueKind::Number),
                 column("sample", "Sample value", ValueKind::Text),
             ],
-            offset: None,
-            total: (total > rows.len() as u64).then_some(total),
+            total: (listed < total).then_some(total as u64),
             rows,
+            expanded: TreeTableExpansion::All {},
+            filterable: true,
             more: None,
-            previous: None,
             tool: None,
             icon: Some(icon::SCHEMA.into()),
-        }],
+        },
+    ];
+    if listed < total {
+        blocks.push(Block::Warnings {
+            items: vec![format!(
+                "The Columns table lists the first {listed} of {total} columns; Query reads every column."
+            )],
+            tool: None,
+            icon: None,
+        });
+    }
+    Page {
+        id: "schema".into(),
+        title: "Schema".into(),
+        icon: Some(icon::SCHEMA.into()),
+        breadcrumbs: vec!["Schema".into()],
+        blocks,
         load: None,
     }
 }
@@ -1170,20 +1252,62 @@ mod tests {
         assert!(wire.contains("csv-standard-v1") && wire.contains("comma (detected)"));
     }
 
+    fn columns_table(page: &Page) -> (&[TreeTableRow], Option<u64>) {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::TreeTable { rows, total, .. } => Some((rows.as_slice(), *total)),
+                _ => None,
+            })
+            .expect("the schema page holds the Columns table")
+    }
+
     #[test]
     fn the_schema_page_lists_inferred_columns_within_the_table_bound() {
         let page = schema_page(&people());
         crate::document_support::encode_document_page(page.clone()).unwrap();
-        let Block::Table { rows, total, .. } = &page.blocks[0] else {
-            panic!("the schema page is one table");
+        let Block::KeyValues {
+            rows: tiles,
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        } = &page.blocks[0]
+        else {
+            panic!("the schema page opens with its metric strip");
         };
         assert_eq!(
-            rows[0][1],
+            tiles
+                .iter()
+                .map(|row| (row.label.as_str(), row.value.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("Columns", Value::count(2)),
+                ("Typed columns", Value::count(1)),
+                ("Nullable columns", Value::count(1)),
+                ("Rows scanned", Value::count(2)),
+            ]
+        );
+        let (rows, total) = columns_table(&page);
+        // Flat rows: every column a root, drawn with its cardinality.
+        assert!(
+            rows.iter()
+                .all(|row| row.depth == 1 && row.parent_id.is_none())
+        );
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.icon.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("fieldRequired"), Some("fieldOptional")]
+        );
+        assert_eq!(
+            rows[0].cells[1],
             Value::marked("Int64", "storage.data-type.number")
         );
-        assert_eq!(rows[1][1], Value::marked("Utf8", "storage.data-type.text"));
-        assert_eq!(rows[1][2], Value::boolean(true));
-        assert_eq!(*total, None);
+        assert_eq!(
+            rows[1].cells[1],
+            Value::marked("Utf8", "storage.data-type.text")
+        );
+        assert_eq!(rows[1].cells[2], Value::boolean(true));
+        assert_eq!(total, None);
 
         let wide = session(
             (0..MAX_TABLE_ROWS + 3)
@@ -1191,13 +1315,40 @@ mod tests {
                 .collect(),
         );
         let page = schema_page(&wide);
-        let Block::Table { rows, total, .. } = &page.blocks[0] else {
-            panic!("the schema page is one table");
-        };
+        crate::document_support::encode_document_page(page.clone()).unwrap();
+        let (rows, total) = columns_table(&page);
         assert_eq!(rows.len(), MAX_TABLE_ROWS);
-        assert_eq!(*total, Some(MAX_TABLE_ROWS as u64 + 3));
-        assert_eq!(rows[0][4], Value::absent("no non-empty value"));
+        assert_eq!(total, Some(MAX_TABLE_ROWS as u64 + 3));
+        assert_eq!(rows[0].cells[4], Value::absent("no non-empty value"));
+        assert!(
+            matches!(page.blocks.last(), Some(Block::Warnings { items, .. })
+            if items[0].starts_with(&format!("The Columns table lists the first {MAX_TABLE_ROWS} of")))
+        );
         assert_eq!(wide.window_schema().1.len(), MAX_ROWS_COLUMNS);
+
+        // Long header names meet the byte budget first, and are cut to the
+        // text bound.
+        let long = session(
+            (0..1_000)
+                .map(|index| {
+                    column(
+                        &format!("{index}{}", "n".repeat(8_000)),
+                        DataType::Utf8,
+                        false,
+                        None,
+                    )
+                })
+                .collect(),
+        );
+        let page = schema_page(&long);
+        let encoded = crate::document_support::encode_document_page(page.clone()).unwrap();
+        assert!(encoded.len() <= 2 * 1024 * 1024);
+        let (rows, total) = columns_table(&page);
+        assert!(rows.len() < 1_000);
+        assert_eq!(total, Some(1_000));
+        assert!(
+            matches!(&rows[0].cells[0], Value::Text { value, .. } if value.len() <= MAX_TEXT_BYTES && value.ends_with('…'))
+        );
     }
 
     #[test]

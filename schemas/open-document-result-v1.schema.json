@@ -150,6 +150,72 @@
         },
         {
           "additionalProperties": false,
+          "description": "A table whose rows nest: typed columns over rows listed in tree order, each under the row its `parentId` names (listed before it) at its parent's depth plus one, a root at depth 1. The Workbench discloses the groups, starting from `expanded`; keeps each subtree together under any sort; offers a filter over the rows' words when `filterable`; and opens a row's `link` from the row. `total` counts the whole tree when the rows do not cover it, and `more` names the operation that returns this page again with the tree's next window.",
+          "properties": {
+            "columns": {
+              "items": {
+                "$ref": "#/definitions/DocumentTableColumn"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            "expanded": {
+              "$ref": "#/definitions/DocumentTreeTableExpansion",
+              "description": "Which groups start expanded."
+            },
+            "filterable": {
+              "description": "Whether the Workbench offers a filter over the rows' words.",
+              "type": "boolean"
+            },
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
+            "more": {
+              "$ref": "#/definitions/DocumentOperationRef"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/definitions/DocumentTreeTableRow"
+              },
+              "maxItems": 4096,
+              "type": "array"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "total": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "treeTable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "columns",
+            "expanded",
+            "filterable",
+            "rows",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A labelled hierarchy.",
           "properties": {
             "icon": {
@@ -892,6 +958,119 @@
       ],
       "type": "object"
     },
+    "DocumentTreeTableExpansion": {
+      "description": "Which groups of a `treeTable` block start expanded; the reader changes it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every group: the whole tree is shown.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The groups at `depth` or above (a root is at depth 1), so the rows down to `depth + 1` are shown.",
+          "properties": {
+            "depth": {
+              "format": "uint8",
+              "maximum": 32,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "depth"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "depth",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No group: only the roots are shown.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "none"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DocumentTreeTableRow": {
+      "additionalProperties": false,
+      "description": "One row of a `treeTable` block.",
+      "properties": {
+        "cells": {
+          "description": "One value per column, of the column's kind or `absent`.",
+          "items": {
+            "$ref": "#/definitions/DocumentValue"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "depth": {
+          "description": "1 for a root, else its parent's depth plus one.",
+          "format": "uint8",
+          "maximum": 32,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "icon": {
+          "description": "The row's Workbench icon, drawn before its first cell.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique within its block, route-safe like a page identifier.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "link": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentLinkTarget"
+            }
+          ],
+          "description": "Where the row leads: its first cell opens it, and so does the row."
+        },
+        "parentId": {
+          "description": "The row this row nests under, listed before it; absent for a root.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cells",
+        "depth",
+        "id"
+      ],
+      "type": "object"
+    },
     "DocumentValue": {
       "description": "One typed value. The frontend formats numbers, byte counts, durations and timestamps through its i18n formatters and shows text, paths and revisions exactly as written.",
       "oneOf": [
@@ -1112,6 +1291,31 @@
         },
         {
           "additionalProperties": false,
+          "description": "A few scalar values in one place, each drawn as itself: a text beside its own mark, a number through the formatters. It holds no list, link or absent value, and names at least one item.",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/definitions/DocumentValue"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "list"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "items",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "No value, and why: the source did not report one, or it was not read.",
           "properties": {
             "kind": {
@@ -1145,7 +1349,8 @@
         "boolean",
         "path",
         "revision",
-        "link"
+        "link",
+        "list"
       ],
       "type": "string"
     },

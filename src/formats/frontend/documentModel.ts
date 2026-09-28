@@ -24,6 +24,7 @@ import type {
   DocumentSessionView,
   DocumentTableColumn,
   DocumentTreeNode,
+  DocumentTreeTableRow,
   DocumentValue,
   FileRoute,
   InspectionDocument,
@@ -40,9 +41,10 @@ import type {
  * it (shapes, closed objects, enumerations, collection bounds, identifier and
  * text patterns), then by the rules a schema cannot state, checked here as
  * `InspectionDocumentV1::validate` checks them: UTF-8 byte bounds, whole-tree
- * node and depth bounds, table shape, Tool admission, a link naming an icon
- * and a mark at once, a row naming both a detail and detail parts, and
- * references to listed pages. A payload the Worker
+ * node and depth bounds, table shape, a tree-table's row identity, parent
+ * order and depth, a list holding only scalar items, Tool admission, a link
+ * naming an icon and a mark at once, a row naming both a detail and detail
+ * parts, and references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -66,6 +68,7 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   outlineDepth: 8,
   treeNodes: 4_096,
   treeDepth: 32,
+  listItems: 16,
   badges: 32,
   warnings: 64,
   breadcrumbs: 8,
@@ -185,6 +188,14 @@ class DocumentRules {
         if (value.icon !== undefined && value.mark !== undefined) fail(`${subject} link names both an icon and a mark`);
         this.link(value.target);
         return;
+      case "list":
+        for (const item of value.items) {
+          if (item.kind === "list" || item.kind === "link" || item.kind === "absent") {
+            fail(`${subject} list holds a ${item.kind} value`);
+          }
+          this.value(item, `${subject} item`);
+        }
+        return;
       case "absent":
         bytes(value.reason, DOCUMENT_BOUNDS.labelBytes, `${subject} reason`);
     }
@@ -209,6 +220,37 @@ class DocumentRules {
       bytes(column.label, DOCUMENT_BOUNDS.labelBytes, "column label");
       if (seen.has(column.id)) fail(`${subject} repeats the column ${column.id}`);
       seen.add(column.id);
+    }
+  }
+
+  /**
+   * A tree-table's rows, as `tree_table_rows` checks them: unique
+   * identifiers, each under a parent listed before it at the parent's depth
+   * plus one (a root at depth 1), one value per column of the column's kind,
+   * and a valid icon and link.
+   */
+  treeTableRows(rows: readonly DocumentTreeTableRow[], columns: readonly DocumentTableColumn[]): void {
+    const depths = new Map<string, number>();
+    for (const row of rows) {
+      this.glyph(row.icon, undefined, "tree-table row");
+      if (row.depth > DOCUMENT_BOUNDS.treeDepth) fail("tree-table exceeds its depth bound");
+      let expected = 1;
+      if (row.parentId !== undefined) {
+        const parent = depths.get(row.parentId);
+        if (parent === undefined) fail(`tree-table row ${row.id} names a parent not listed before it`);
+        expected = parent + 1;
+      }
+      if (row.depth !== expected) fail(`tree-table row ${row.id} is not at its parent's depth plus one`);
+      if (depths.has(row.id)) fail(`tree-table repeats the row ${row.id}`);
+      depths.set(row.id, row.depth);
+      if (row.cells.length !== columns.length) fail(`tree-table row ${row.id} does not match its columns`);
+      row.cells.forEach((cell, column) => {
+        this.value(cell, "tree-table cell");
+        if (cell.kind !== "absent" && cell.kind !== columns[column]!.kind) {
+          fail(`tree-table cell kind ${cell.kind} does not match its column`);
+        }
+      });
+      if (row.link !== undefined) this.link(row.link);
     }
   }
 
@@ -260,6 +302,16 @@ class DocumentRules {
         if (block.previous !== undefined) this.operation(block.previous, "table previous");
         return;
       }
+      case "treeTable":
+        this.columns(block.columns, "tree-table columns");
+        if (block.expanded.kind === "depth"
+          && (block.expanded.depth < 1 || block.expanded.depth > DOCUMENT_BOUNDS.treeDepth)) {
+          fail("tree-table expansion depth is out of its bound");
+        }
+        this.treeTableRows(block.rows, block.columns);
+        if (block.total !== undefined && block.rows.length > block.total) fail("tree-table total is smaller than its rows");
+        if (block.more !== undefined) this.operation(block.more, "tree-table more");
+        return;
       case "tree":
         this.tree(block.root);
         return;

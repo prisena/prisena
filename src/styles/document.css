@@ -248,3 +248,109 @@
 .document-tree__label > .document-glyph { margin-right: 5px; color: var(--text-muted); }
 .document-tree__value > .document-marked.is-tag,
 .document-tree__value > .document-link { vertical-align: middle; }
+
+/*
+ * A tree-table (`DocumentTreeTable.tsx`): a toolbar of its filter and
+ * disclosure controls over the one virtualised table, whose first column
+ * carries the tree. Its rows scroll in the card's own viewport, so the column
+ * header stays where the reader left it.
+ */
+.document-tree-table { gap: 0; }
+.document-tree-table__toolbar {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--card-inset, 9px);
+  background: var(--surface-panel);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.document-tree-table__filter {
+  min-width: 160px;
+  max-width: 360px;
+  height: 26px;
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  background: var(--surface-code);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.document-tree-table__filter:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.document-tree-table__filter > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; margin-left: 7px; font-size: 13px; }
+.document-tree-table__filter input {
+  min-width: 64px;
+  height: 24px;
+  flex: 1;
+  padding: 0 6px;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 11px;
+}
+.document-tree-table__filter input::placeholder { color: var(--text-faint); }
+.document-tree-table__count { min-width: 24px; padding: 0 7px; color: var(--text-faint); font: 11px var(--font-mono); text-align: right; }
+.document-tree-table__controls {
+  height: 26px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  padding: 1px;
+  background: var(--surface-code);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+.document-tree-table__controls button {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 7px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.document-tree-table__controls button + button { border-left: 1px solid var(--border-subtle); border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.document-tree-table__controls button:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
+.document-tree-table__controls button:disabled { color: var(--text-faint); cursor: default; }
+.document-tree-table__controls button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.document-tree-table__controls svg { width: 13px; height: 13px; }
+.document-tree-table__more { margin-left: auto; }
+
+.document-tree-table__field { min-width: 0; width: 100%; display: flex; align-items: center; gap: 4px; }
+.document-tree-table__field > .document-link,
+.document-tree-table__field > .document-marked,
+.document-tree-table__field > .document-cell { min-width: 0; }
+.document-tree-table__field > .document-link > .document-glyph { margin-right: 5px; }
+.document-tree-table__disclosure {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.document-tree-table__disclosure:hover { color: var(--text-primary); background: var(--surface-hover-neutral); }
+.document-tree-table__disclosure > svg { width: 12px; height: 12px; }
+.document-tree-table__disclosure.is-leaf { cursor: default; }
+.document-tree-table__field > .document-glyph { color: var(--text-muted); }
+
+/* A list value: each item drawn as itself, side by side. */
+.document-list { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 4px; overflow: hidden; }
+.document-list > * { flex: 0 0 auto; }
+
+/* A schema node's name after its group or leaf mark, in the Schema level's tone. */
+:is(.document-marked, .document-glyph)[data-mark="structure.symbol-field"],
+:is(.document-marked, .document-glyph)[data-mark="workbench.schema"] { --document-mark-color: var(--level-schema); }

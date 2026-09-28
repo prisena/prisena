@@ -13,7 +13,7 @@
 //! | --- | --- | --- |
 //! | Overview (landing) | `overview` | the Open result |
 //! | Schema | `schema` | `parquet.schema {}` |
-//! | Schema field | `schema-field:<fnv64 of the path>` | `parquet.schema {fieldPath}` |
+//! | Schema field | `schema-field:<fnv64 of the path>` | `parquet.schema {fieldPath[, offset, limit]}` |
 //! | Row Groups | `row-groups` | `parquet.row-groups {offset, limit}` |
 //! | Row Group | `row-group:<k>` | `parquet.column-chunks {rowGroup, offset, limit}` |
 //! | Column Chunk | `column-chunk:<k>:<c>` | `parquet.pages {rowGroup, column, offset, limit}` |
@@ -36,20 +36,30 @@
 //! codec or encoding token its storage mark, a Page kind its Structure mark
 //! and a repetition its cardinality companion. The Adapter classifies each
 //! from a typed fact or the leaf crate's closed token, never from free text.
+//!
+//! The Schema page is the file's column catalog: a `treeTable` with one row
+//! per schema node stating its declaration (types, repetition, field id,
+//! levels, column ordinal) and what its leaves store across every Row Group
+//! (codec, encodings, bytes, ratio, values, nulls, Row Groups, index
+//! presence), a group rolling up its leaves. The storage comes from the
+//! per-leaf accounts `prisena_parquet::leaf_column_storage` folds from the
+//! retained footer once per Session; a field page adds the leaf's Column
+//! Chunk in every Row Group, or a group's Members.
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
     Block, BlockTool, DetailPart, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES,
-    MAX_TEXT_BYTES, MAX_TREE_NODES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn,
-    TreeNode, Value, ValueKind,
+    KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
+    MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_TABLE_ROWS, MAX_TEXT_BYTES, MAX_TREE_DEPTH,
+    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow,
+    Value, ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
-    ColumnChunk, ColumnChunkPage, PageDecodedEntries, PagePayloadSectionKind, ParquetOverview,
-    ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage, ParquetStructureCounts,
-    RowGroup, RowGroupPage, RowRangeSource, SchemaField,
+    ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PagePayloadSectionKind,
+    ParquetOverview, ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage,
+    ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource, SchemaField,
 };
 use serde_json::json;
 
@@ -661,13 +671,6 @@ fn leaf_count(fields: &[SchemaField]) -> usize {
         .sum()
 }
 
-fn node_count(fields: &[SchemaField]) -> usize {
-    fields
-        .iter()
-        .map(|field| 1 + node_count(&field.children))
-        .sum()
-}
-
 fn group_count(fields: &[SchemaField]) -> usize {
     fields
         .iter()
@@ -908,63 +911,446 @@ fn overview_page(
 // Schema
 // ---------------------------------------------------------------------------
 
-fn field_types(field: &SchemaField) -> String {
-    let mut label = format!(
-        "{} · {} · {}",
-        field.logical_type, field.physical_type, field.repetition
-    );
-    if let Some(id) = field.field_id {
-        label.push_str(&format!(" · id {id}"));
-    }
-    label
+/// The Semantic Mark a schema node's name is drawn after: a group is a
+/// structure of fields (the Schema's own mark), a leaf is a stored column
+/// (`structure.symbol-field`, Parquet's schema leaf).
+const GROUP_MARK: &str = "workbench.schema";
+const LEAF_MARK: &str = "structure.symbol-field";
+
+/// The encoded bytes the rows of one Columns or Members table may take, so
+/// its page stays well inside a retained projection's 2 MiB response.
+const TREE_TABLE_BUDGET_BYTES: usize = 1_536 * 1024;
+
+/// One schema node in tree order, the order the Columns table lists it in.
+struct SchemaNode<'a> {
+    field: &'a SchemaField,
+    /// The node's position in tree order, which names its row.
+    index: usize,
+    parent: Option<usize>,
+    /// 1 for a top-level field.
+    depth: usize,
+    /// The names from the top-level field down to this one.
+    segments: Vec<&'a str>,
+    /// The leaf column ordinals at or below this node.
+    leaves: std::ops::Range<usize>,
+    /// Nodes below this one; they follow it in tree order.
+    descendants: usize,
 }
 
-/// One schema node as a tree node, within the tree's node budget: drawn with
-/// its repetition's cardinality companion, its types after its logical Data
-/// Type family's mark, linking to its page.
-fn schema_tree_node(field: &SchemaField, path: &mut Vec<String>, budget: &mut usize) -> TreeNode {
-    *budget = budget.saturating_sub(1);
-    path.push(field.name.clone());
-    let segments = path.iter().map(String::as_str).collect::<Vec<_>>();
-    let types = field_types(field);
-    let mark = field.logical_type_family.mark_id();
-    let value = match schema_field_descriptor(&segments) {
-        Some(descriptor) => {
-            Value::marked_link(label_of(&types), LinkTarget::deferred(descriptor), mark)
+impl SchemaNode<'_> {
+    fn is_group(&self) -> bool {
+        !self.field.children.is_empty()
+    }
+}
+
+/// Every schema node in tree order, each leaf numbered by its column
+/// ordinal: the schema's leaves in tree order are the footer's columns.
+fn schema_nodes(schema: &[SchemaField]) -> Vec<SchemaNode<'_>> {
+    fn walk<'a>(
+        fields: &'a [SchemaField],
+        parent: Option<usize>,
+        depth: usize,
+        trail: &mut Vec<&'a str>,
+        leaf: &mut usize,
+        nodes: &mut Vec<SchemaNode<'a>>,
+    ) {
+        for field in fields {
+            let index = nodes.len();
+            let first = *leaf;
+            trail.push(&field.name);
+            nodes.push(SchemaNode {
+                field,
+                index,
+                parent,
+                depth,
+                segments: trail.clone(),
+                leaves: first..first,
+                descendants: 0,
+            });
+            if field.children.is_empty() {
+                *leaf += 1;
+            } else {
+                walk(&field.children, Some(index), depth + 1, trail, leaf, nodes);
+            }
+            let listed = nodes.len();
+            let node = &mut nodes[index];
+            node.leaves = first..*leaf;
+            node.descendants = listed - index - 1;
+            trail.pop();
         }
-        None => Value::marked(text_of(&types), mark),
+    }
+    let mut nodes = Vec::new();
+    walk(schema, None, 1, &mut Vec::new(), &mut 0, &mut nodes);
+    nodes
+}
+
+fn schema_row_id(index: usize) -> String {
+    format!("f{index}")
+}
+
+/// What a run of leaf columns stores together: one leaf's account, or a
+/// group's leaves rolled up.
+struct Stored {
+    leaves: usize,
+    chunks: usize,
+    /// The Row Groups the leaves are stored in (each Row Group holds one
+    /// Column Chunk of every leaf).
+    row_groups: usize,
+    compressed: u64,
+    uncompressed: u64,
+    values: u64,
+    /// The leaves' nulls summed, only when every Column Chunk reports them.
+    nulls: Option<u64>,
+    null_count_chunks: usize,
+    min_max_chunks: usize,
+    codecs: Vec<String>,
+    encodings: Vec<String>,
+    column_index_chunks: usize,
+    offset_index_chunks: usize,
+    bloom_filter_chunks: usize,
+}
+
+fn union_into(target: &mut Vec<String>, tokens: &[String]) {
+    for token in tokens {
+        if !target.contains(token) {
+            target.push(token.clone());
+        }
+    }
+}
+
+/// Roll up the leaves at `leaves`, or `None` when the accounts do not
+/// cover them (a schema with no matching footer columns states no storage).
+fn stored(storage: &[LeafColumnStorage], leaves: &std::ops::Range<usize>) -> Option<Stored> {
+    let leaves = storage
+        .get(leaves.clone())
+        .filter(|slice| !slice.is_empty())?;
+    let mut total = Stored {
+        leaves: 0,
+        chunks: 0,
+        row_groups: 0,
+        compressed: 0,
+        uncompressed: 0,
+        values: 0,
+        nulls: Some(0),
+        null_count_chunks: 0,
+        min_max_chunks: 0,
+        codecs: Vec::new(),
+        encodings: Vec::new(),
+        column_index_chunks: 0,
+        offset_index_chunks: 0,
+        bloom_filter_chunks: 0,
     };
-    let mut children = Vec::new();
-    for child in &field.children {
-        if *budget == 0 {
-            break;
-        }
-        children.push(schema_tree_node(child, path, budget));
+    for leaf in leaves {
+        total.leaves += 1;
+        total.chunks += leaf.chunks;
+        total.row_groups = total.row_groups.max(leaf.chunks);
+        total.compressed = total.compressed.saturating_add(leaf.compressed_bytes);
+        total.uncompressed = total.uncompressed.saturating_add(leaf.uncompressed_bytes);
+        total.values = total.values.saturating_add(leaf.values);
+        total.nulls = total
+            .nulls
+            .zip(leaf.null_count)
+            .map(|(sum, nulls)| sum.saturating_add(nulls));
+        total.null_count_chunks += leaf.null_count_chunks;
+        total.min_max_chunks += leaf.min_max_chunks;
+        union_into(&mut total.codecs, &leaf.codecs);
+        union_into(&mut total.encodings, &leaf.encodings);
+        total.column_index_chunks += leaf.column_index_chunks;
+        total.offset_index_chunks += leaf.offset_index_chunks;
+        total.bloom_filter_chunks += leaf.bloom_filter_chunks;
     }
-    path.pop();
-    TreeNode {
-        label: label_of(&field.name),
-        icon: repetition_icon(&field.repetition).map(Into::into),
-        value: Some(value),
-        children,
+    Some(total)
+}
+
+/// A count as a number cell, absent past the exact range a number column
+/// can carry.
+fn exact(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::count(value)
+    } else {
+        Value::absent("beyond the exact range")
     }
 }
 
-/// The Schema page `parquet.schema {}` projects: summary facts and the schema
-/// tree, each node linking to its field page.
-pub(crate) fn schema_page(overview: &ParquetOverview) -> Page {
-    let schema = &overview.schema;
-    let nodes = node_count(schema);
-    let mut budget = MAX_TREE_NODES - 1;
-    let mut path = Vec::new();
-    let mut children = Vec::new();
-    for field in schema {
-        if budget == 0 {
+/// A byte count as a bytes cell, absent past the exact range.
+fn exact_bytes(value: u64) -> Value {
+    if value <= MAX_EXACT_INTEGER {
+        Value::bytes(value)
+    } else {
+        Value::absent("beyond the exact range")
+    }
+}
+
+/// One codec, or `mixed` when the Row Groups (or a group's leaves) disagree.
+fn codec_cell(codecs: &[String]) -> Value {
+    match codecs {
+        [] => Value::absent("no Column Chunk"),
+        [one] => codec_value(one),
+        _ => Value::text("mixed"),
+    }
+}
+
+/// Every encoding, each beside its own Value Encoding mark.
+fn encodings_cell(encodings: &[String]) -> Value {
+    if encodings.is_empty() {
+        Value::absent("not reported")
+    } else {
+        Value::list(
+            encodings
+                .iter()
+                .take(MAX_LIST_ITEMS)
+                .map(|token| encoding_value(token))
+                .collect(),
+        )
+    }
+}
+
+/// How many Column Chunks declare an auxiliary structure: all, none, or
+/// some of them.
+fn declared_in(declared: usize, chunks: usize) -> Value {
+    if chunks == 0 {
+        Value::absent("no Column Chunk")
+    } else if declared == chunks {
+        Value::text("All")
+    } else if declared == 0 {
+        Value::text("None")
+    } else {
+        Value::text(format!("Some ({declared} of {chunks})"))
+    }
+}
+
+fn nulls_cell(stored: &Stored) -> Value {
+    stored.nulls.map_or_else(
+        || Value::absent("not reported by every Column Chunk"),
+        exact,
+    )
+}
+
+/// The storage cells of a node, in the Columns table's order from Codec on.
+fn stored_cells(stored: Option<&Stored>) -> Vec<Value> {
+    let Some(stored) = stored else {
+        return std::iter::repeat_with(|| Value::absent("not stated"))
+            .take(11)
+            .collect();
+    };
+    vec![
+        codec_cell(&stored.codecs),
+        encodings_cell(&stored.encodings),
+        exact_bytes(stored.compressed),
+        exact_bytes(stored.uncompressed),
+        ratio(stored.uncompressed, stored.compressed),
+        exact(stored.values),
+        nulls_cell(stored),
+        count(stored.row_groups),
+        declared_in(stored.column_index_chunks, stored.chunks),
+        declared_in(stored.offset_index_chunks, stored.chunks),
+        declared_in(stored.bloom_filter_chunks, stored.chunks),
+    ]
+}
+
+/// The Columns table's columns, which a group's Members table shares: what
+/// a node declares, then what its leaves store across every Row Group.
+fn schema_columns() -> Vec<TableColumn> {
+    vec![
+        column("field", "Field", ValueKind::Text),
+        column("logical", "Logical type", ValueKind::Text),
+        column("physical", "Physical type", ValueKind::Text),
+        column("repetition", "Repetition", ValueKind::Text),
+        column("fieldId", "Field id", ValueKind::Number),
+        column("levels", "Levels (def / rep)", ValueKind::Text),
+        column("column", "Column", ValueKind::Text),
+        column("codec", "Codec", ValueKind::Text),
+        column("encodings", "Encodings", ValueKind::List),
+        column("compressed", "Compressed", ValueKind::Bytes),
+        column("uncompressed", "Uncompressed", ValueKind::Bytes),
+        column("ratio", "Ratio (×)", ValueKind::Number),
+        column("values", "Values", ValueKind::Number),
+        column("nulls", "Nulls", ValueKind::Number),
+        column("rowGroups", "Row Groups", ValueKind::Number),
+        column("columnIndex", "Column index", ValueKind::Text),
+        column("offsetIndex", "Offset index", ValueKind::Text),
+        column("bloomFilter", "Bloom filter", ValueKind::Text),
+    ]
+}
+
+/// The leaf column ordinal of a leaf (`#3`), or a group's run (`#3–#5`).
+fn column_ordinals(leaves: &std::ops::Range<usize>) -> Value {
+    match leaves.len() {
+        0 => Value::absent("no leaf column"),
+        1 => Value::text(format!("#{}", leaves.start)),
+        _ => Value::text(format!("#{}–#{}", leaves.start, leaves.end - 1)),
+    }
+}
+
+/// A leaf's maximum definition and repetition levels, as its column
+/// descriptor states them.
+fn levels_cell(node: &SchemaNode<'_>, storage: &[LeafColumnStorage]) -> Value {
+    if node.is_group() {
+        return Value::absent("group");
+    }
+    storage.get(node.leaves.start).map_or_else(
+        || Value::absent("not stated"),
+        |leaf| {
+            Value::text(format!(
+                "{} / {}",
+                leaf.levels.max_definition_level, leaf.levels.max_repetition_level
+            ))
+        },
+    )
+}
+
+fn field_id_value(field: &SchemaField) -> Value {
+    field
+        .field_id
+        .map_or_else(|| Value::absent("not declared"), Value::number)
+}
+
+/// One node's row: its name after its group or leaf mark, its declaration,
+/// its storage, its repetition's companion and a link to its page.
+fn schema_row(
+    node: &SchemaNode<'_>,
+    parent_id: Option<String>,
+    depth: u8,
+    storage: &[LeafColumnStorage],
+) -> TreeTableRow {
+    let field = node.field;
+    let mut cells = vec![
+        Value::marked(
+            text_of(&field.name),
+            if node.is_group() {
+                GROUP_MARK
+            } else {
+                LEAF_MARK
+            },
+        ),
+        type_value(&field.logical_type, field.logical_type_family),
+        type_value(&field.physical_type, field.physical_type_family),
+        repetition_value(&field.repetition),
+        field_id_value(field),
+        levels_cell(node, storage),
+        column_ordinals(&node.leaves),
+    ];
+    cells.extend(stored_cells(stored(storage, &node.leaves).as_ref()));
+    TreeTableRow {
+        id: schema_row_id(node.index),
+        parent_id,
+        depth,
+        cells,
+        link: schema_field_descriptor(&node.segments).map(LinkTarget::deferred),
+        icon: repetition_icon(&field.repetition).map(Into::into),
+    }
+}
+
+/// The rows of `nodes` (a whole schema, or one group's subtree, in tree
+/// order) re-rooted below `root_depth`, within the row, depth and byte
+/// bounds: a node too deep is left out with its subtree, and the rows stop
+/// at the first that would pass the byte budget. Returns the rows.
+fn schema_rows(
+    nodes: &[SchemaNode<'_>],
+    root_depth: usize,
+    storage: &[LeafColumnStorage],
+) -> Vec<TreeTableRow> {
+    let mut rows = Vec::new();
+    let mut bytes = 0_usize;
+    for node in nodes {
+        if rows.len() >= MAX_TABLE_ROWS {
             break;
         }
-        children.push(schema_tree_node(field, &mut path, &mut budget));
+        let depth = node.depth - root_depth;
+        if depth > MAX_TREE_DEPTH {
+            continue;
+        }
+        let parent_id = node.parent.filter(|_| depth > 1).map(schema_row_id);
+        let row = schema_row(node, parent_id, depth as u8, storage);
+        let size = serde_json::to_vec(&row).map_or(usize::MAX, |encoded| encoded.len() + 1);
+        if bytes.saturating_add(size) > TREE_TABLE_BUDGET_BYTES {
+            break;
+        }
+        bytes += size;
+        rows.push(row);
     }
-    let listed = MAX_TREE_NODES - 1 - budget;
+    rows
+}
+
+/// A Columns or Members table: every row expanded, filterable, and counting
+/// the whole population when the rows do not cover it.
+fn schema_tree_table(title: &str, rows: Vec<TreeTableRow>, population: usize) -> Block {
+    Block::TreeTable {
+        title: Some(title.into()),
+        columns: schema_columns(),
+        total: (rows.len() < population).then_some(population as u64),
+        rows,
+        expanded: TreeTableExpansion::All {},
+        filterable: true,
+        more: None,
+        tool: None,
+        icon: Some(icon::SCHEMA.into()),
+    }
+}
+
+/// What the statistics of `leaves` leave unstated, as warnings.
+fn statistics_warnings(leaves: &[LeafColumnStorage]) -> Vec<String> {
+    let total = leaves.len();
+    let without_nulls = leaves
+        .iter()
+        .filter(|leaf| leaf.null_count.is_none())
+        .count();
+    let without_bounds = leaves
+        .iter()
+        .filter(|leaf| leaf.min_max_chunks < leaf.chunks)
+        .count();
+    let mut warnings = Vec::new();
+    if without_nulls > 0 {
+        warnings.push(format!(
+            "{without_nulls} of {total} leaf columns have Column Chunks whose statistics report no null count, so their Nulls read as absent."
+        ));
+    }
+    if without_bounds > 0 {
+        warnings.push(format!(
+            "{without_bounds} of {total} leaf columns have Column Chunks whose statistics report no minimum and maximum."
+        ));
+    }
+    warnings
+}
+
+/// The accounts that describe `schema`'s leaves: all of them, or none when
+/// the footer's columns do not match the schema's leaves one for one.
+fn matched_storage<'a>(
+    schema: &[SchemaField],
+    storage: &'a [LeafColumnStorage],
+) -> (&'a [LeafColumnStorage], Option<String>) {
+    let leaves = leaf_count(schema);
+    if storage.len() == leaves {
+        (storage, None)
+    } else {
+        (
+            &[],
+            Some(format!(
+                "The schema declares {leaves} leaf fields but the footer describes {} columns, so no field states its storage.",
+                storage.len()
+            )),
+        )
+    }
+}
+
+/// The Schema page `parquet.schema {}` projects: the schema's shape and
+/// stored bytes as a metric strip, then the Columns table, one row per
+/// schema node with its declaration and what its leaves store across every
+/// Row Group (a group rolls up its leaves), each row opening its field page.
+/// `storage` holds the Session's per-leaf accounts
+/// (`prisena_parquet::leaf_column_storage`); nothing here reads the source.
+pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStorage]) -> Page {
+    let schema = &overview.schema;
+    let nodes = schema_nodes(schema);
+    let (storage, mismatch) = matched_storage(schema, storage);
+    let whole = stored(storage, &(0..storage.len()));
+    let stored_tile = match &whole {
+        Some(whole) => key("Stored", exact_bytes(whole.compressed))
+            .with_detail_parts(compressed_detail(whole.uncompressed, whole.compressed)),
+        None => key("Stored", Value::absent("not stated")).with_detail("no leaf column stored"),
+    };
+    let rows = schema_rows(&nodes, 0, storage);
+    let listed = rows.len();
     let mut blocks = vec![
         metrics(
             "Declared schema",
@@ -972,8 +1358,8 @@ pub(crate) fn schema_page(overview: &ParquetOverview) -> Page {
             vec![
                 key("Top-level fields", count(schema.len()))
                     .with_icon(icon::SCHEMA)
-                    .with_detail(format!("of {nodes} declared nodes")),
-                key("Leaf fields", count(leaf_count(schema)))
+                    .with_detail(format!("of {} declared nodes", nodes.len())),
+                key("Leaf columns", count(leaf_count(schema)))
                     .with_icon(icon::COLUMN_CHUNK)
                     .with_detail("physical leaves"),
                 key("Nested groups", count(group_count(schema)))
@@ -982,25 +1368,23 @@ pub(crate) fn schema_page(overview: &ParquetOverview) -> Page {
                 key("Maximum depth", count(max_depth(schema)))
                     .with_icon(icon::OUTLINE)
                     .with_detail("levels of nesting"),
+                stored_tile.with_icon(icon::DATA_FILE),
             ],
         ),
-        Block::Tree {
-            title: Some("Parquet schema".into()),
-            root: TreeNode {
-                label: label_of(&overview.source_name),
-                icon: Some(icon::SCHEMA.into()),
-                value: Some(Value::text("message")),
-                children,
-            },
-            tool: None,
-            icon: Some(icon::SCHEMA.into()),
-        },
+        schema_tree_table("Columns", rows, nodes.len()),
     ];
-    if listed < nodes {
+    let mut notes = Vec::new();
+    if listed < nodes.len() {
+        notes.push(format!(
+            "The Columns table lists the first {listed} of {} schema nodes; the Outline lists every field.",
+            nodes.len()
+        ));
+    }
+    notes.extend(mismatch);
+    notes.extend(statistics_warnings(storage));
+    if !notes.is_empty() {
         blocks.push(Block::Warnings {
-            items: vec![format!(
-                "The tree lists the first {listed} of {nodes} schema nodes; the Outline lists every field."
-            )],
+            items: notes,
             tool: None,
             icon: None,
         });
@@ -1047,71 +1431,332 @@ fn find_field<'a>(
     walk(schema, path, &mut trail).map(|field| (trail, field))
 }
 
-/// The Schema field page `parquet.schema {fieldPath}` projects.
-pub(crate) fn schema_field_page(overview: &ParquetOverview, field_path: &str) -> Option<Page> {
-    let (segments, field) = find_field(&overview.schema, field_path)?;
-    let descriptor = schema_field_descriptor(&segments)?;
-    let joined = segments.join(".");
-    let mut blocks = vec![facts(
-        "Schema field",
+/// One window of a leaf column's Column Chunks, one per Row Group in file
+/// order, and how many Row Groups the file holds.
+pub(crate) struct LeafChunkWindow {
+    pub offset: usize,
+    pub limit: usize,
+    pub total: usize,
+    pub items: Vec<ColumnChunk>,
+}
+
+/// An operation, when its request fits the request bound.
+fn bounded_operation(operation: Option<OperationRef>) -> Option<OperationRef> {
+    operation.filter(|operation| {
+        serde_json::to_vec(&operation.request).is_ok_and(|bytes| bytes.len() <= MAX_REQUEST_BYTES)
+    })
+}
+
+/// A field's four storage readings: what its leaves store, the values they
+/// hold, how many are null and across how many Row Groups.
+fn field_metrics(node: &SchemaNode<'_>, stored: Option<&Stored>) -> Block {
+    let Some(stored) = stored else {
+        return metrics(
+            "Field storage",
+            icon::SCHEMA,
+            vec![
+                key("Compressed", Value::absent("not stated"))
+                    .with_icon(icon::DATA_FILE)
+                    .with_detail("no leaf column stored"),
+            ],
+        );
+    };
+    let nulls = match stored.nulls {
+        Some(nulls) if stored.values > 0 => key("Nulls", exact(nulls)).with_detail_parts(vec![
+            DetailPart::number((nulls as f64 / stored.values as f64 * 1_000.0).round() / 10.0),
+            DetailPart::text("% of values"),
+        ]),
+        Some(nulls) => key("Nulls", exact(nulls)).with_detail("no values stored"),
+        None => key("Nulls", Value::absent("not reported")).with_detail(format!(
+            "{} of {} Column Chunks report a null count",
+            stored.null_count_chunks, stored.chunks
+        )),
+    };
+    let (values, row_groups) = if node.is_group() {
+        (
+            format!("across {} leaf columns, nulls included", stored.leaves),
+            format!("{} Column Chunks", stored.chunks),
+        )
+    } else {
+        (
+            "stored values, nulls included".to_owned(),
+            "one Column Chunk each".to_owned(),
+        )
+    };
+    metrics(
+        "Field storage",
         icon::SCHEMA,
         vec![
-            key("Field path", Value::path(text_of(&joined))),
-            key(
-                "Arrow / logical type",
-                type_value(&field.logical_type, field.logical_type_family),
-            ),
-            key(
-                "Parquet physical",
-                type_value(&field.physical_type, field.physical_type_family),
-            ),
-            key("Repetition", repetition_value(&field.repetition)),
-            key(
-                "Field ID",
-                field.field_id.map_or_else(
-                    || Value::absent("not reported"),
-                    |id| Value::text(id.to_string()),
-                ),
-            ),
+            key("Compressed", exact_bytes(stored.compressed))
+                .with_icon(icon::DATA_FILE)
+                .with_detail_parts(compressed_detail(stored.uncompressed, stored.compressed)),
+            key("Values", exact(stored.values))
+                .with_icon(icon::RESULTS)
+                .with_detail(values),
+            nulls.with_icon(icon::FIELD_OPTIONAL),
+            key("Row Groups", count(stored.row_groups))
+                .with_icon(icon::ROW_GROUP)
+                .with_detail(row_groups),
         ],
-    )];
-    if !field.children.is_empty() {
-        let rows = field
-            .children
-            .iter()
-            .take(prisena_model::document::MAX_TABLE_ROWS)
-            .map(|child| {
-                let mut child_path = segments.clone();
-                child_path.push(&child.name);
-                let name = match schema_field_descriptor(&child_path) {
-                    Some(descriptor) => Value::icon_link(
-                        label_of(&child.name),
-                        LinkTarget::deferred(descriptor),
-                        repetition_icon(&child.repetition).unwrap_or(icon::SCHEMA),
-                    ),
-                    None => text(&child.name),
-                };
-                vec![
-                    name,
-                    type_value(&child.logical_type, child.logical_type_family),
-                    repetition_value(&child.repetition),
-                ]
-            })
-            .collect::<Vec<_>>();
-        blocks.push(Block::Table {
-            title: Some("Child fields".into()),
-            columns: vec![
-                column("name", "Field", ValueKind::Link),
-                column("logical", "Arrow / logical type", ValueKind::Text),
-                column("repetition", "Repetition", ValueKind::Text),
-            ],
-            offset: None,
-            total: (field.children.len() > rows.len()).then_some(field.children.len() as u64),
-            rows,
-            more: None,
-            previous: None,
+    )
+}
+
+/// What the footer declares of one field: its identity, types, repetition,
+/// levels or leaves, and the group it belongs to.
+fn declaration_rows(
+    node: &SchemaNode<'_>,
+    path: &str,
+    storage: &[LeafColumnStorage],
+) -> Vec<KeyValueRow> {
+    let field = node.field;
+    let mut rows = vec![
+        key("Name", text(&field.name)),
+        key("Path", Value::path(text_of(path))),
+        key(
+            "Logical type",
+            type_value(&field.logical_type, field.logical_type_family),
+        ),
+        key(
+            "Physical type",
+            type_value(&field.physical_type, field.physical_type_family),
+        ),
+        key("Repetition", repetition_value(&field.repetition)),
+        key("Field id", field_id_value(field)),
+    ];
+    if node.is_group() {
+        rows.extend([
+            key("Children", count(field.children.len())),
+            key("Leaf columns", count(node.leaves.len())),
+            key("Column ordinals", column_ordinals(&node.leaves)),
+        ]);
+    } else {
+        let level = |read: fn(&LeafColumnStorage) -> i16| {
+            storage.get(node.leaves.start).map_or_else(
+                || Value::absent("not stated"),
+                |leaf| count(read(leaf).max(0) as u64),
+            )
+        };
+        rows.extend([
+            key(
+                "Maximum definition level",
+                level(|leaf| leaf.levels.max_definition_level),
+            ),
+            key(
+                "Maximum repetition level",
+                level(|leaf| leaf.levels.max_repetition_level),
+            ),
+            key("Column ordinal", column_ordinals(&node.leaves)),
+        ]);
+    }
+    let parent = match node.segments.split_last() {
+        Some((_, parents)) if !parents.is_empty() => match schema_field_descriptor(parents) {
+            Some(descriptor) => deferred(parents[parents.len() - 1], descriptor),
+            None => text(parents[parents.len() - 1]),
+        },
+        _ => Value::icon_link("Schema", LinkTarget::page(SCHEMA), icon::SCHEMA),
+    };
+    rows.push(key("Parent", parent));
+    rows
+}
+
+/// How a field's leaves are stored: codecs, encodings, auxiliary structures
+/// and how much of it the statistics report.
+fn storage_summary_rows(node: &SchemaNode<'_>, stored: Option<&Stored>) -> Vec<KeyValueRow> {
+    let Some(stored) = stored else {
+        return vec![key("Storage", Value::absent("not stated"))];
+    };
+    let mut rows = Vec::new();
+    if node.is_group() {
+        rows.push(key("Leaf columns", count(stored.leaves)));
+    }
+    rows.push(key("Column Chunks", count(stored.chunks)));
+    if stored.codecs.is_empty() {
+        rows.push(key("Codec", Value::absent("no Column Chunk")));
+    } else {
+        rows.extend(token_rows("Codec", &stored.codecs, codec_value));
+    }
+    if stored.encodings.is_empty() {
+        rows.push(key("Encodings", Value::absent("not reported")));
+    } else {
+        rows.extend(token_rows("Encoding", &stored.encodings, encoding_value));
+    }
+    let reported = |chunks: usize| {
+        Value::text(format!(
+            "reported by {chunks} of {} Column Chunks",
+            stored.chunks
+        ))
+    };
+    rows.extend([
+        key(
+            "Column index",
+            declared_in(stored.column_index_chunks, stored.chunks),
+        ),
+        key(
+            "Offset index",
+            declared_in(stored.offset_index_chunks, stored.chunks),
+        ),
+        key(
+            "Bloom filter",
+            declared_in(stored.bloom_filter_chunks, stored.chunks),
+        ),
+        key("Null counts", reported(stored.null_count_chunks)),
+        key("Minimum and maximum", reported(stored.min_max_chunks)),
+    ]);
+    rows
+}
+
+/// A leaf's Column Chunks across one window of Row Groups: what each
+/// stores, how, its statistics and indexes, and the way to its Row Group
+/// and Column Chunk pages.
+fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Block {
+    let rows = window
+        .items
+        .iter()
+        .map(|chunk| {
+            vec![
+                deferred(
+                    &row_group_title(chunk.row_group),
+                    row_group_descriptor(chunk.row_group),
+                ),
+                exact_bytes(chunk.compressed_bytes),
+                exact_bytes(chunk.uncompressed_bytes),
+                ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
+                exact(chunk.values),
+                chunk
+                    .null_count
+                    .map_or_else(|| Value::absent("not reported"), exact),
+                codec_value(&chunk.codec),
+                encodings_cell(&chunk.encodings),
+                statistic(&chunk.min),
+                statistic(&chunk.max),
+                availability(chunk.column_index),
+                availability(chunk.offset_index),
+                availability(chunk.bloom_filter),
+                // The row names its Row Group; the cell is the way in.
+                deferred(
+                    "Open chunk",
+                    column_chunk_descriptor(chunk.row_group, leaf, &chunk.path),
+                ),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let (more, previous) = paging(
+        "parquet.schema",
+        json!({ "fieldPath": field_path }),
+        window.offset,
+        rows.len(),
+        window.limit.max(1),
+        window.total,
+    );
+    Block::Table {
+        title: Some("Storage across Row Groups".into()),
+        columns: vec![
+            column("rowGroup", "Row Group", ValueKind::Link),
+            column("compressed", "Compressed", ValueKind::Bytes),
+            column("uncompressed", "Uncompressed", ValueKind::Bytes),
+            column("ratio", "Ratio (×)", ValueKind::Number),
+            column("values", "Values", ValueKind::Number),
+            column("nulls", "Nulls", ValueKind::Number),
+            column("codec", "Codec", ValueKind::Text),
+            column("encodings", "Encodings", ValueKind::List),
+            column("min", "Minimum", ValueKind::Text),
+            column("max", "Maximum", ValueKind::Text),
+            column("columnIndex", "Column index", ValueKind::Text),
+            column("offsetIndex", "Offset index", ValueKind::Text),
+            column("bloomFilter", "Bloom filter", ValueKind::Text),
+            column("chunk", "Column Chunk", ValueKind::Link),
+        ],
+        offset: Some(window.offset as u64),
+        total: Some(window.total as u64),
+        rows,
+        more: bounded_operation(more),
+        previous: bounded_operation(previous),
+        tool: None,
+        icon: Some(icon::ROW_GROUP.into()),
+    }
+}
+
+/// What a leaf's statistics leave unstated, as warnings of its field page.
+fn leaf_statistics_warnings(leaf: &LeafColumnStorage) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if leaf.null_count.is_none() {
+        warnings.push(format!(
+            "{} of {} Column Chunks report no null count, so this column's Nulls read as absent.",
+            leaf.chunks - leaf.null_count_chunks,
+            leaf.chunks
+        ));
+    }
+    if leaf.min_max_chunks < leaf.chunks {
+        warnings.push(format!(
+            "{} of {} Column Chunks report no minimum and maximum.",
+            leaf.chunks - leaf.min_max_chunks,
+            leaf.chunks
+        ));
+    }
+    warnings
+}
+
+/// The Schema field page `parquet.schema {fieldPath}` projects, with one
+/// window of a leaf's Row Groups (`offset`, `limit` page it): the field's
+/// storage as a metric strip, its declaration, a storage summary, and for a
+/// leaf its Column Chunk in every Row Group of the window, for a group its
+/// Members (the subtree, as the Schema page lists it); then its rows.
+/// `chunks` returns the window of a leaf's Column Chunks by its column
+/// ordinal, from the retained arena; nothing here reads the source.
+pub(crate) fn schema_field_page(
+    overview: &ParquetOverview,
+    storage: &[LeafColumnStorage],
+    field_path: &str,
+    chunks: impl FnOnce(usize) -> Option<LeafChunkWindow>,
+) -> Option<Page> {
+    let (segments, field) = find_field(&overview.schema, field_path)?;
+    let descriptor = schema_field_descriptor(&segments)?;
+    let nodes = schema_nodes(&overview.schema);
+    let node = nodes.iter().find(|node| std::ptr::eq(node.field, field))?;
+    let (storage, mismatch) = matched_storage(&overview.schema, storage);
+    let rolled = stored(storage, &node.leaves);
+    let joined = segments.join(".");
+    let mut blocks = vec![
+        field_metrics(node, rolled.as_ref()),
+        facts(
+            "Declaration",
+            icon::SCHEMA,
+            declaration_rows(node, &joined, storage),
+        ),
+        facts(
+            "Storage summary",
+            icon::COLUMN_CHUNK,
+            storage_summary_rows(node, rolled.as_ref()),
+        ),
+    ];
+    let mut notes = Vec::new();
+    if node.is_group() {
+        let members = &nodes[node.index + 1..=node.index + node.descendants];
+        let rows = schema_rows(members, node.depth, storage);
+        if rows.len() < members.len() {
+            notes.push(format!(
+                "The Members table lists the first {} of {} fields below this group; the Outline lists every field.",
+                rows.len(),
+                members.len()
+            ));
+        }
+        blocks.push(schema_tree_table("Members", rows, members.len()));
+        notes.extend(statistics_warnings(
+            storage.get(node.leaves.clone()).unwrap_or_default(),
+        ));
+    } else {
+        let window = chunks(node.leaves.start)?;
+        blocks.push(storage_table(&joined, node.leaves.start, &window));
+        if let Some(leaf) = storage.get(node.leaves.start) {
+            notes.extend(leaf_statistics_warnings(leaf));
+        }
+    }
+    notes.extend(mismatch);
+    if !notes.is_empty() {
+        blocks.push(Block::Warnings {
+            items: notes,
             tool: None,
-            icon: Some(icon::SCHEMA.into()),
+            icon: None,
         });
     }
     if joined.chars().count() <= 4_096 {
@@ -2145,10 +2790,11 @@ mod tests {
     use std::path::PathBuf;
 
     use prisena_model::OpenBudgetPolicy;
-    use prisena_model::document::{DocumentOutlineResultV1, DocumentPageResultV1, MAX_TREE_NODES};
+    use prisena_model::document::{DocumentOutlineResultV1, DocumentPageResultV1, TreeNode};
     use prisena_parquet::{
         ParquetSubject, get_column_chunks, get_parquet_pages, get_row_groups,
-        inspect_parquet_file_with_policy, inspect_parquet_page_detail, parquet_arrow_schema,
+        inspect_parquet_file_with_policy, inspect_parquet_page_detail, leaf_column_storage,
+        parquet_arrow_schema,
     };
 
     use super::*;
@@ -2201,6 +2847,16 @@ mod tests {
                     .flatten()
                     .for_each(|value| visit(value, &mut found)),
                 Block::Tree { root, .. } => tree(root, &mut found),
+                Block::TreeTable { rows, .. } => {
+                    for row in rows {
+                        row.cells.iter().for_each(|value| visit(value, &mut found));
+                        if let (Some(link), Some(Value::Text { value, .. })) =
+                            (&row.link, row.cells.first())
+                        {
+                            found.push((value.clone(), link.clone()));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -2281,40 +2937,339 @@ mod tests {
         assert!(wire.contains("Parquet version") && wire.contains("Open account"));
     }
 
+    /// The page's one tree-table: its columns and rows.
+    fn tree_table_of(page: &Page) -> (&[TableColumn], &[TreeTableRow], Option<u64>) {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::TreeTable {
+                    columns,
+                    rows,
+                    total,
+                    ..
+                } => Some((columns.as_slice(), rows.as_slice(), *total)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{} holds a tree-table", page.id))
+    }
+
+    /// One row's cell under the column `id`.
+    fn cell<'a>(columns: &[TableColumn], row: &'a TreeTableRow, id: &str) -> &'a Value {
+        let position = columns
+            .iter()
+            .position(|column| column.id == id)
+            .unwrap_or_else(|| panic!("no column {id}"));
+        &row.cells[position]
+    }
+
+    /// The page's metric strip, as (label, value, detail parts) rows.
+    fn strip(page: &Page) -> &[KeyValueRow] {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues {
+                    rows,
+                    layout: Some(KeyValuesLayout::Metrics),
+                    ..
+                } => Some(rows.as_slice()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{} opens with a metric strip", page.id))
+    }
+
+    fn fact<'a>(page: &'a Page, title: &str, label: &str) -> &'a Value {
+        page.blocks
+            .iter()
+            .find_map(|block| match block {
+                Block::KeyValues {
+                    title: Some(named),
+                    rows,
+                    layout: None,
+                    ..
+                } if named == title => rows.iter().find(|row| row.label == label),
+                _ => None,
+            })
+            .map(|row| &row.value)
+            .unwrap_or_else(|| panic!("{} states {title} / {label}", page.id))
+    }
+
+    fn warnings_of(page: &Page) -> Vec<&str> {
+        page.blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Warnings { items, .. } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// The retained Column Chunks of one leaf, one window of Row Groups, as
+    /// the adapter reads them for a field page.
+    fn chunk_window(
+        subject: &ParquetSubject,
+        total: usize,
+        offset: usize,
+        limit: usize,
+    ) -> impl FnOnce(usize) -> Option<LeafChunkWindow> + '_ {
+        move |column| {
+            let start = offset.min(total);
+            let end = (start + limit).min(total);
+            Some(LeafChunkWindow {
+                offset: start,
+                limit,
+                total,
+                items: (start..end)
+                    .map(|row_group| {
+                        get_column_chunks(subject, row_group, column, 1)
+                            .unwrap()
+                            .items
+                            .remove(0)
+                    })
+                    .collect(),
+            })
+        }
+    }
+
+    fn field_page(subject: &ParquetSubject, overview: &ParquetOverview, path: &str) -> Page {
+        let storage = leaf_column_storage(subject);
+        whole(
+            schema_field_page(
+                overview,
+                &storage,
+                path,
+                chunk_window(subject, overview.row_group_count, 0, WINDOW_ROWS),
+            )
+            .unwrap_or_else(|| panic!("{path} has a field page")),
+        )
+    }
+
+    /// Every Column Chunk of one leaf column, across all Row Groups.
+    fn chunks_of(
+        subject: &ParquetSubject,
+        overview: &ParquetOverview,
+        column: usize,
+    ) -> Vec<ColumnChunk> {
+        (0..overview.row_group_count)
+            .map(|row_group| {
+                get_column_chunks(subject, row_group, column, 1)
+                    .unwrap()
+                    .items
+                    .remove(0)
+            })
+            .collect()
+    }
+
     #[test]
-    fn schema_pages_link_every_field_to_its_own_page() {
-        let (_, overview) = demo();
-        let schema = whole(schema_page(&overview));
-        let Block::Tree { root, .. } = &schema.blocks[1] else {
-            panic!("the Schema page holds the schema tree");
+    fn the_schema_page_is_a_column_catalog_of_every_schema_node() {
+        let (subject, overview) = demo();
+        let storage = leaf_column_storage(&subject);
+        let page = whole(schema_page(&overview, &storage));
+        let nodes = schema_nodes(&overview.schema);
+
+        // The strip: the schema's shape, then what its leaves store.
+        let tiles = strip(&page);
+        assert_eq!(
+            tiles
+                .iter()
+                .map(|row| row.label.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Top-level fields",
+                "Leaf columns",
+                "Nested groups",
+                "Maximum depth",
+                "Stored"
+            ]
+        );
+        let compressed = storage
+            .iter()
+            .map(|leaf| leaf.compressed_bytes)
+            .sum::<u64>();
+        let uncompressed = storage
+            .iter()
+            .map(|leaf| leaf.uncompressed_bytes)
+            .sum::<u64>();
+        assert_eq!(tiles[1].value, Value::count(15));
+        assert_eq!(tiles[4].value, Value::bytes(compressed));
+        assert_eq!(
+            tiles[4].detail_parts,
+            compressed_detail(uncompressed, compressed)
+        );
+        assert_eq!(tiles[4].icon.as_deref(), Some(icon::DATA_FILE));
+
+        // One row per schema node, in tree order, with the catalog's columns.
+        let (columns, rows, total) = tree_table_of(&page);
+        assert_eq!(
+            columns
+                .iter()
+                .map(|column| column.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "field",
+                "logical",
+                "physical",
+                "repetition",
+                "fieldId",
+                "levels",
+                "column",
+                "codec",
+                "encodings",
+                "compressed",
+                "uncompressed",
+                "ratio",
+                "values",
+                "nulls",
+                "rowGroups",
+                "columnIndex",
+                "offsetIndex",
+                "bloomFilter",
+            ]
+        );
+        assert_eq!(rows.len(), nodes.len());
+        assert_eq!(rows.len(), 19);
+        assert_eq!(total, None);
+        let Some(Block::TreeTable {
+            expanded,
+            filterable,
+            ..
+        }) = page
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::TreeTable { .. }))
+        else {
+            unreachable!()
         };
-        assert_eq!(root.children.len(), overview.schema.len());
-        let ids = deferred_ids(&schema);
-        assert_eq!(ids.len(), node_count(&overview.schema));
+        assert_eq!((*expanded, *filterable), (TreeTableExpansion::All {}, true));
+
+        for (row, node) in rows.iter().zip(&nodes) {
+            assert_eq!(row.id, schema_row_id(node.index));
+            assert_eq!(usize::from(row.depth), node.depth);
+            assert_eq!(row.parent_id, node.parent.map(schema_row_id));
+            assert_eq!(row.icon.as_deref(), repetition_icon(&node.field.repetition));
+            let Some(LinkTarget::DeferredPage { page: field }) = &row.link else {
+                panic!("{} opens its field page", node.field.name);
+            };
+            assert_eq!(field.id, schema_field_page_id(&node.segments.join(".")));
+            assert_eq!(
+                cell(columns, row, "field"),
+                &Value::marked(
+                    node.field.name.clone(),
+                    if node.is_group() {
+                        GROUP_MARK
+                    } else {
+                        LEAF_MARK
+                    }
+                )
+            );
+            if node.is_group() {
+                // A group rolls up its leaves.
+                let leaves = &storage[node.leaves.clone()];
+                assert_eq!(
+                    cell(columns, row, "compressed"),
+                    &Value::bytes(leaves.iter().map(|leaf| leaf.compressed_bytes).sum())
+                );
+                assert_eq!(
+                    cell(columns, row, "values"),
+                    &Value::count(leaves.iter().map(|leaf| leaf.values).sum())
+                );
+                assert_eq!(
+                    cell(columns, row, "rowGroups"),
+                    &Value::count(overview.row_group_count as u64)
+                );
+                assert_eq!(cell(columns, row, "levels"), &Value::absent("group"));
+                continue;
+            }
+            // A leaf states the sums of its Column Chunks across the Row Groups.
+            let chunks = chunks_of(&subject, &overview, node.leaves.start);
+            let sum = |read: fn(&ColumnChunk) -> u64| chunks.iter().map(read).sum::<u64>();
+            assert_eq!(
+                cell(columns, row, "compressed"),
+                &Value::bytes(sum(|chunk| chunk.compressed_bytes))
+            );
+            assert_eq!(
+                cell(columns, row, "uncompressed"),
+                &Value::bytes(sum(|chunk| chunk.uncompressed_bytes))
+            );
+            assert_eq!(
+                cell(columns, row, "values"),
+                &Value::count(sum(|chunk| chunk.values))
+            );
+            assert_eq!(
+                cell(columns, row, "nulls"),
+                &Value::count(sum(|chunk| chunk.null_count.unwrap()))
+            );
+            assert_eq!(
+                cell(columns, row, "rowGroups"),
+                &Value::count(overview.row_group_count as u64)
+            );
+            assert_eq!(
+                cell(columns, row, "column"),
+                &Value::text(format!("#{}", node.leaves.start))
+            );
+            assert_eq!(
+                cell(columns, row, "codec"),
+                &codec_value("ZSTD(ZstdLevel(1))")
+            );
+            let Value::List { items } = cell(columns, row, "encodings") else {
+                panic!("a leaf lists its encodings");
+            };
+            assert!(items.iter().all(|item| matches!(item, Value::Text { mark: Some(mark), .. } if mark.starts_with("storage.value-encoding."))));
+        }
+        let row = |path: &str| {
+            let node = nodes
+                .iter()
+                .find(|node| node.segments.join(".") == path)
+                .unwrap();
+            &rows[node.index]
+        };
+        assert_eq!(
+            cell(columns, row("pickup_location.borough"), "levels"),
+            &Value::text("1 / 0")
+        );
+        assert_eq!(
+            cell(columns, row("vendor_id"), "levels"),
+            &Value::text("0 / 0")
+        );
+        assert_eq!(
+            cell(columns, row("route_segments.list.element"), "levels"),
+            &Value::text("3 / 1")
+        );
+        assert_eq!(
+            cell(columns, row("pickup_location"), "column"),
+            &Value::text("#9–#10")
+        );
+        assert_eq!(
+            cell(columns, row("vendor_id"), "fieldId"),
+            &Value::number(1)
+        );
+        assert_eq!(
+            cell(columns, row("vendor_id"), "bloomFilter"),
+            &Value::text("All")
+        );
+        assert_eq!(
+            cell(columns, row("vendor_id"), "offsetIndex"),
+            &Value::text("All")
+        );
+        assert_eq!(
+            cell(columns, row("route_segments"), "physical"),
+            &Value::marked("GROUP", "storage.data-type.nested")
+        );
+
+        // Every row opens its field page, and the Outline still lists them.
         let location = find_field(&overview.schema, "pickup_location.borough").unwrap();
         assert_eq!(location.0, ["pickup_location", "borough"]);
-        let leaf = whole(schema_field_page(&overview, "pickup_location.borough").unwrap());
-        assert_eq!(leaf.id, schema_field_page_id("pickup_location.borough"));
-        assert!(ids.contains(&leaf.id));
-        assert_eq!(leaf.breadcrumbs, ["Schema", "pickup_location", "borough"]);
-        assert!(
-            matches!(leaf.blocks.last(), Some(Block::Rows { operation, .. })
-            if operation.request["scope"] == json!({ "kind": "schemaField", "fieldPath": "pickup_location.borough" }))
-        );
-        let group = whole(schema_field_page(&overview, "pickup_location").unwrap());
-        assert!(deferred_ids(&group).contains(&leaf.id));
-        assert!(schema_field_page(&overview, "no.such.field").is_none());
-
         let (fields, more) = schema_outline(&overview, None, 0, 2).unwrap();
         DocumentOutlineResultV1::new(fields.clone(), more.clone())
             .validate()
             .unwrap();
-        assert_eq!(fields.len(), 2.min(overview.schema.len()));
-        assert_eq!(more.is_some(), overview.schema.len() > 2);
+        assert_eq!(fields.len(), 2);
+        assert!(more.is_some());
         let (children, _) = schema_outline(&overview, Some("pickup_location"), 0, 100).unwrap();
         assert!(children.iter().any(
             |node| node.deferred_page.as_ref().map(|page| page.id.as_str())
-                == Some(leaf.id.as_str())
+                == Some(schema_field_page_id("pickup_location.borough").as_str())
         ));
         assert!(schema_outline(&overview, Some("missing"), 0, 1).is_none());
 
@@ -2326,7 +3281,498 @@ mod tests {
         assert_eq!(crumbs.len(), MAX_BREADCRUMBS);
         assert_eq!(crumbs[..3], ["Schema".to_owned(), "a".into(), "…".into()]);
         assert_eq!(crumbs.last().unwrap(), "j");
-        assert!(MAX_TREE_NODES > node_count(&overview.schema));
+    }
+
+    #[test]
+    fn missing_statistics_read_as_absent_and_disagreeing_codecs_as_mixed() {
+        let (subject, overview) = demo();
+        let mut storage = leaf_column_storage(&subject);
+        // vendor_id's chunks stop reporting nulls and bounds; trip_distance's
+        // Row Groups disagree on the codec; payment.type loses its nulls.
+        let chunks = storage[0].chunks;
+        storage[0].null_count = None;
+        storage[0].null_count_chunks = chunks - 1;
+        storage[0].min_max_chunks = chunks - 2;
+        storage[4].codecs = vec!["SNAPPY".into(), "ZSTD(ZstdLevel(1))".into()];
+        storage[7].null_count = None;
+        let page = whole(schema_page(&overview, &storage));
+        let (columns, rows, _) = tree_table_of(&page);
+        let nodes = schema_nodes(&overview.schema);
+        let row = |path: &str| {
+            &rows[nodes
+                .iter()
+                .position(|node| node.segments.join(".") == path)
+                .unwrap()]
+        };
+        assert_eq!(
+            cell(columns, row("vendor_id"), "nulls"),
+            &Value::absent("not reported by every Column Chunk")
+        );
+        assert_eq!(
+            cell(columns, row("trip_distance"), "codec"),
+            &Value::text("mixed")
+        );
+        // A group whose leaf does not report its nulls states none.
+        assert_eq!(
+            cell(columns, row("payment"), "nulls"),
+            &Value::absent("not reported by every Column Chunk")
+        );
+        assert_ne!(
+            cell(columns, row("payment.tip_amount"), "nulls").kind(),
+            None
+        );
+        let warnings = warnings_of(&page);
+        assert!(warnings.contains(
+            &"2 of 15 leaf columns have Column Chunks whose statistics report no null count, so their Nulls read as absent."
+        ));
+        assert!(warnings.iter().any(|warning| warning.starts_with(
+            "1 of 15 leaf columns have Column Chunks whose statistics report no minimum"
+        )));
+
+        // The field page says the same, and states the mix row by row.
+        let leaf = whole(
+            schema_field_page(
+                &overview,
+                &storage,
+                "vendor_id",
+                chunk_window(&subject, overview.row_group_count, 0, WINDOW_ROWS),
+            )
+            .unwrap(),
+        );
+        let nulls = strip(&leaf)
+            .iter()
+            .find(|row| row.label == "Nulls")
+            .unwrap();
+        assert_eq!(nulls.value, Value::absent("not reported"));
+        assert_eq!(
+            nulls.detail.as_deref(),
+            Some(
+                format!(
+                    "{} of {chunks} Column Chunks report a null count",
+                    chunks - 1
+                )
+                .as_str()
+            )
+        );
+        assert!(warnings_of(&leaf).contains(
+            &format!("1 of {chunks} Column Chunks report no null count, so this column's Nulls read as absent.").as_str()
+        ));
+        let mixed = whole(
+            schema_field_page(
+                &overview,
+                &storage,
+                "trip_distance",
+                chunk_window(&subject, overview.row_group_count, 0, WINDOW_ROWS),
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            fact(&mixed, "Storage summary", "Codec 1"),
+            &codec_value("SNAPPY")
+        );
+        assert_eq!(
+            fact(&mixed, "Storage summary", "Codec 2"),
+            &codec_value("ZSTD(ZstdLevel(1))")
+        );
+    }
+
+    #[test]
+    fn a_file_written_without_statistics_states_no_nulls() {
+        use datafusion::arrow::array::{Int64Array, RecordBatch};
+        use datafusion::arrow::datatypes::{DataType, Field, Schema};
+        use datafusion::parquet::arrow::ArrowWriter;
+        use datafusion::parquet::file::properties::{EnabledStatistics, WriterProperties};
+        let directory = std::env::temp_dir().join(format!(
+            "prisena-schema-statistics-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("no-statistics.parquet");
+        let schema = std::sync::Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, true)]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![std::sync::Arc::new(Int64Array::from(vec![
+                Some(1),
+                None,
+                Some(3),
+            ]))],
+        )
+        .unwrap();
+        let properties = WriterProperties::builder()
+            .set_statistics_enabled(EnabledStatistics::None)
+            .set_max_row_group_row_count(Some(2))
+            .build();
+        let mut writer = ArrowWriter::try_new(
+            std::fs::File::create(&path).unwrap(),
+            schema,
+            Some(properties),
+        )
+        .unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+        let (subject, overview) =
+            inspect_parquet_file_with_policy(&path, 0, &OpenBudgetPolicy::default().parquet)
+                .unwrap();
+        let storage = leaf_column_storage(&subject);
+        assert_eq!(storage[0].null_count, None);
+        let page = whole(schema_page(&overview, &storage));
+        let (columns, rows, _) = tree_table_of(&page);
+        assert_eq!(
+            cell(columns, &rows[0], "nulls"),
+            &Value::absent("not reported by every Column Chunk")
+        );
+        assert_eq!(cell(columns, &rows[0], "rowGroups"), &Value::count(2));
+        assert!(warnings_of(&page).iter().any(|warning| warning.starts_with(
+            "1 of 1 leaf columns have Column Chunks whose statistics report no null count"
+        )));
+        let field = whole(
+            schema_field_page(
+                &overview,
+                &storage,
+                "n",
+                chunk_window(&subject, overview.row_group_count, 0, WINDOW_ROWS),
+            )
+            .unwrap(),
+        );
+        let Some(Block::Table { rows, .. }) = field
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("a leaf's field page lists its Column Chunks");
+        };
+        assert!(
+            rows.iter()
+                .all(|row| row[5] == Value::absent("not reported"))
+        );
+        assert!(
+            rows.iter()
+                .all(|row| row[8] == Value::absent("not reported"))
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_leaf_field_page_states_its_column_chunk_in_every_row_group() {
+        let (subject, overview) = demo();
+        let storage = leaf_column_storage(&subject);
+        let path = "pickup_location.borough";
+        let page = field_page(&subject, &overview, path);
+        assert_eq!(page.id, schema_field_page_id(path));
+        assert_eq!(page.breadcrumbs, ["Schema", "pickup_location", "borough"]);
+        let borough = &storage[10];
+        assert_eq!(borough.path, path);
+        let tiles = strip(&page);
+        assert_eq!(
+            tiles
+                .iter()
+                .map(|row| row.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Compressed", "Values", "Nulls", "Row Groups"]
+        );
+        assert_eq!(tiles[0].value, Value::bytes(borough.compressed_bytes));
+        assert_eq!(
+            tiles[0].detail_parts,
+            compressed_detail(borough.uncompressed_bytes, borough.compressed_bytes)
+        );
+        assert_eq!(tiles[1].value, Value::count(borough.values));
+        assert_eq!(tiles[2].value, Value::count(borough.null_count.unwrap()));
+        assert!(
+            matches!(tiles[2].detail_parts.as_slice(), [DetailPart::Number { .. }, DetailPart::Text { value }] if value == "% of values")
+        );
+        assert_eq!(tiles[3].value, Value::count(12));
+        assert_eq!(fact(&page, "Declaration", "Path"), &Value::path(path));
+        assert_eq!(
+            fact(&page, "Declaration", "Maximum definition level"),
+            &Value::count(1)
+        );
+        assert_eq!(
+            fact(&page, "Declaration", "Maximum repetition level"),
+            &Value::count(0)
+        );
+        assert_eq!(
+            fact(&page, "Declaration", "Column ordinal"),
+            &Value::text("#10")
+        );
+        assert_eq!(fact(&page, "Declaration", "Field id"), &Value::number(92));
+        let Value::Link {
+            target: LinkTarget::DeferredPage { page: parent },
+            ..
+        } = fact(&page, "Declaration", "Parent")
+        else {
+            panic!("a nested field links its parent group");
+        };
+        assert_eq!(parent.id, schema_field_page_id("pickup_location"));
+        assert_eq!(
+            fact(&page, "Storage summary", "Column Chunks"),
+            &Value::count(12)
+        );
+        assert_eq!(
+            fact(&page, "Storage summary", "Codec"),
+            &codec_value("ZSTD(ZstdLevel(1))")
+        );
+
+        // One row per Row Group, each linking its Row Group and its chunk.
+        let Some(Block::Table {
+            columns,
+            rows,
+            offset,
+            total,
+            more,
+            previous,
+            ..
+        }) = page
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("a leaf's field page lists its Column Chunks");
+        };
+        assert_eq!(
+            columns
+                .iter()
+                .map(|column| column.id.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "rowGroup",
+                "compressed",
+                "uncompressed",
+                "ratio",
+                "values",
+                "nulls",
+                "codec",
+                "encodings",
+                "min",
+                "max",
+                "columnIndex",
+                "offsetIndex",
+                "bloomFilter",
+                "chunk",
+            ]
+        );
+        assert_eq!((rows.len(), *offset, *total), (12, Some(0), Some(12)));
+        assert!(more.is_none() && previous.is_none());
+        let chunks = chunks_of(&subject, &overview, 10);
+        for (row_group, (row, chunk)) in rows.iter().zip(&chunks).enumerate() {
+            let Value::Link {
+                target: LinkTarget::DeferredPage { page: group },
+                icon,
+                ..
+            } = &row[0]
+            else {
+                panic!("the Row Group cell opens its Row Group");
+            };
+            assert_eq!(group.id, row_group_page_id(row_group));
+            assert_eq!(icon.as_deref(), Some(icon::ROW_GROUP));
+            let Value::Link {
+                target: LinkTarget::DeferredPage { page: target },
+                icon,
+                ..
+            } = &row[13]
+            else {
+                panic!("the last cell opens the Column Chunk");
+            };
+            assert_eq!(target, &column_chunk_descriptor(row_group, 10, path));
+            assert_eq!(icon.as_deref(), Some(icon::COLUMN_CHUNK));
+            assert_eq!(row[1], Value::bytes(chunk.compressed_bytes));
+            assert_eq!(row[4], Value::count(chunk.values));
+            assert_eq!(row[6], codec_value(&chunk.codec));
+            assert_eq!(row[8], statistic(&chunk.min));
+        }
+        assert!(
+            matches!(page.blocks.last(), Some(Block::Rows { operation, .. })
+            if operation.request["scope"] == json!({ "kind": "schemaField", "fieldPath": path }))
+        );
+
+        // The Row Groups page through windows of the field page itself.
+        let window = |offset| {
+            whole(
+                schema_field_page(
+                    &overview,
+                    &storage,
+                    path,
+                    chunk_window(&subject, overview.row_group_count, offset, 5),
+                )
+                .unwrap(),
+            )
+        };
+        let table = |page: &Page| {
+            page.blocks
+                .iter()
+                .find_map(|block| match block {
+                    Block::Table {
+                        rows,
+                        more,
+                        previous,
+                        ..
+                    } => Some((rows.len(), more.clone(), previous.clone())),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (shown, more, previous) = table(&window(0));
+        assert_eq!(shown, 5);
+        assert_eq!(
+            more.unwrap(),
+            OperationRef::with_request(
+                "parquet.schema",
+                json!({ "fieldPath": path, "offset": 5, "limit": 5 })
+            )
+        );
+        assert!(previous.is_none());
+        let (shown, _, previous) = table(&window(10));
+        assert_eq!(shown, 2);
+        assert_eq!(
+            previous.unwrap().request,
+            json!({ "fieldPath": path, "offset": 5, "limit": 5 })
+        );
+        assert!(schema_field_page(&overview, &storage, "no.such.field", |_| None).is_none());
+    }
+
+    #[test]
+    fn a_group_field_page_lists_its_members_and_rolls_them_up() {
+        let (subject, overview) = demo();
+        let storage = leaf_column_storage(&subject);
+        let page = field_page(&subject, &overview, "pickup_location");
+        let (columns, rows, total) = tree_table_of(&page);
+        assert_eq!(columns, schema_columns().as_slice());
+        assert_eq!(total, None);
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.parent_id.as_deref(), row.depth))
+                .collect::<Vec<_>>(),
+            [(None, 1), (None, 1)]
+        );
+        assert_eq!(
+            cell(columns, &rows[1], "field"),
+            &Value::marked("borough", LEAF_MARK)
+        );
+        let Some(LinkTarget::DeferredPage { page: borough }) = &rows[1].link else {
+            panic!("a member opens its field page");
+        };
+        assert_eq!(borough.id, schema_field_page_id("pickup_location.borough"));
+        let leaves = &storage[9..11];
+        let compressed = leaves.iter().map(|leaf| leaf.compressed_bytes).sum::<u64>();
+        let tiles = strip(&page);
+        assert_eq!(tiles[0].value, Value::bytes(compressed));
+        assert_eq!(tiles[3].detail.as_deref(), Some("24 Column Chunks"));
+        assert_eq!(fact(&page, "Declaration", "Children"), &Value::count(2));
+        assert_eq!(
+            fact(&page, "Declaration", "Column ordinals"),
+            &Value::text("#9–#10")
+        );
+        assert_eq!(
+            fact(&page, "Declaration", "Parent"),
+            &Value::icon_link("Schema", LinkTarget::page(SCHEMA), icon::SCHEMA)
+        );
+        assert_eq!(
+            fact(&page, "Storage summary", "Leaf columns"),
+            &Value::count(2)
+        );
+        assert!(
+            !page
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Table { .. }))
+        );
+
+        // A list nests its repeated group under it, re-rooted at the page.
+        let list = field_page(&subject, &overview, "route_segments");
+        let (_, rows, _) = tree_table_of(&list);
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].parent_id.as_deref(), rows[0].depth), (None, 1));
+        assert_eq!(
+            (rows[1].parent_id.as_deref(), rows[1].depth),
+            (Some(rows[0].id.as_str()), 2)
+        );
+    }
+
+    #[test]
+    fn the_columns_table_stops_at_its_row_depth_and_byte_bounds() {
+        let (_, overview) = demo();
+        let leaf = |name: String| SchemaField {
+            children: Vec::new(),
+            name,
+            ..overview.schema[0].clone()
+        };
+        let accounts = |count: usize| {
+            let leaves = (0..count)
+                .map(|index| {
+                    (
+                        format!("c{index}"),
+                        prisena_parquet::LeafLevels {
+                            max_definition_level: 0,
+                            max_repetition_level: 0,
+                        },
+                    )
+                })
+                .collect::<Vec<_>>();
+            prisena_parquet::fold_leaf_columns(&leaves, &[])
+        };
+        // Wide: more nodes than a table holds.
+        let wide = ParquetOverview {
+            schema: (0..MAX_TABLE_ROWS + 10)
+                .map(|index| leaf(format!("c{index}")))
+                .collect(),
+            ..overview.clone()
+        };
+        let page = whole(schema_page(&wide, &accounts(MAX_TABLE_ROWS + 10)));
+        let (_, rows, total) = tree_table_of(&page);
+        assert!(rows.len() <= MAX_TABLE_ROWS);
+        assert_eq!(total, Some((MAX_TABLE_ROWS + 10) as u64));
+        assert!(warnings_of(&page)[0].starts_with(&format!(
+            "The Columns table lists the first {} of {}",
+            rows.len(),
+            MAX_TABLE_ROWS + 10
+        )));
+        let encoded = serde_json::to_vec(&DocumentPageResultV1::new(page.clone())).unwrap();
+        assert!(encoded.len() <= 2 * 1024 * 1024);
+        // Long names meet the byte budget first.
+        let long = ParquetOverview {
+            schema: (0..2_000)
+                .map(|index| leaf(format!("{index}{}", "n".repeat(3_000))))
+                .collect(),
+            ..overview.clone()
+        };
+        let page = whole(schema_page(&long, &accounts(2_000)));
+        let (_, rows, total) = tree_table_of(&page);
+        assert!(rows.len() < 2_000);
+        assert_eq!(total, Some(2_000));
+        assert!(
+            serde_json::to_vec(&DocumentPageResultV1::new(page))
+                .unwrap()
+                .len()
+                <= 2 * 1024 * 1024
+        );
+        // Deep: a node past the tree depth is left out with its subtree.
+        let deep = (0..MAX_TREE_DEPTH + 3)
+            .rev()
+            .fold(leaf("leaf".into()), |child, level| SchemaField {
+                name: format!("g{level}"),
+                children: vec![child],
+                ..overview.schema[8].clone()
+            });
+        let deep = ParquetOverview {
+            schema: vec![deep],
+            ..overview.clone()
+        };
+        let page = whole(schema_page(&deep, &accounts(1)));
+        let (_, rows, total) = tree_table_of(&page);
+        assert_eq!(rows.len(), MAX_TREE_DEPTH);
+        assert_eq!(total, Some((MAX_TREE_DEPTH + 4) as u64));
+        // A footer that does not describe the schema's leaves states no storage.
+        let page = whole(schema_page(&overview, &accounts(3)));
+        let (columns, rows, _) = tree_table_of(&page);
+        assert_eq!(
+            cell(columns, &rows[0], "compressed"),
+            &Value::absent("not stated")
+        );
+        assert!(
+            warnings_of(&page)
+                .iter()
+                .any(|warning| warning.contains("footer describes 3 columns"))
+        );
     }
 
     #[test]
@@ -2563,27 +4009,28 @@ mod tests {
             [Some("schema"), Some("rowGroup")]
         );
 
-        // Schema: repetition companions on the tree, type-family marks on
-        // the types, and the field pages say the same.
-        let schema = whole(schema_page(&overview));
+        // Schema: repetition companions on the rows, the group or leaf mark
+        // on each name, type-family marks on the types, codec and encoding
+        // marks on the storage, and the field pages say the same.
+        let storage = leaf_column_storage(&subject);
+        let schema = whole(schema_page(&overview, &storage));
         assert_eq!(schema.icon.as_deref(), Some(icon::SCHEMA));
-        let Block::Tree { root, .. } = &schema.blocks[1] else {
-            panic!("the Schema page holds the schema tree");
-        };
-        for (node, field) in root.children.iter().zip(&overview.schema) {
-            assert_eq!(node.icon.as_deref(), repetition_icon(&field.repetition));
-            let Some(Value::Link { mark, .. }) = &node.value else {
-                panic!("a field links to its page");
+        let (columns, rows, _) = tree_table_of(&schema);
+        for (row, node) in rows.iter().zip(schema_nodes(&overview.schema)) {
+            assert_eq!(row.icon.as_deref(), repetition_icon(&node.field.repetition));
+            let Value::Text { mark, .. } = cell(columns, row, "logical") else {
+                panic!("a type is marked text");
             };
-            assert_eq!(mark.as_deref(), Some(field.logical_type_family.mark_id()));
+            assert_eq!(
+                mark.as_deref(),
+                Some(node.field.logical_type_family.mark_id())
+            );
         }
         glyphs.page(&schema);
-        let field = whole(schema_field_page(&overview, "pickup_location.borough").unwrap());
+        let field = field_page(&subject, &overview, "pickup_location.borough");
         assert_eq!(field.icon.as_deref(), Some(icon::SCHEMA));
         glyphs.page(&field);
-        glyphs.page(&whole(
-            schema_field_page(&overview, "pickup_location").unwrap(),
-        ));
+        glyphs.page(&field_page(&subject, &overview, "pickup_location"));
         let (fields, _) = schema_outline(&overview, None, 0, 100).unwrap();
         assert!(
             fields
@@ -2699,6 +4146,8 @@ mod tests {
             "storage.data-type.number",
             "storage.compression-codec.lz-entropy",
             "workbench.field-required",
+            GROUP_MARK,
+            LEAF_MARK,
         ] {
             assert!(glyphs.marks.iter().any(|named| named == mark), "{mark}");
         }

@@ -448,9 +448,10 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
     expect(markup).toContain("Execution Run");
-    // The left column's Schema page is account cards, its tree one of them.
-    expect(labelled(markup, "Parquet schema")).toStartWith("<article");
-    expect(markup).toContain('role="tree" aria-label="Parquet schema"');
+    // The left column's Schema page is account cards, its Columns
+    // tree-table one of them.
+    expect(labelled(markup, "Columns")).toStartWith("<article");
+    expect(markup).toContain('role="treegrid" aria-label="Columns"');
     expect(markup).not.toContain(">Compare<");
   });
 

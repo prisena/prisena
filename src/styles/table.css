@@ -148,3 +148,22 @@
 .null-value { color: var(--text-muted); font-style: italic; }
 /* A cell rendered only up to its character bound; the ellipsis is the mark. */
 .arrow-cell.is-truncated { color: var(--text-muted); }
+/*
+ * Frozen leading columns (`frozenColumns`): the cells stay in their track and
+ * are translated by the sideways scroll, over an opaque ground that carries
+ * the row's own stripe, hover, focus or selection tint, so the cells passing
+ * beneath never show through. One custom property moves them all.
+ */
+.virtual-table.has-frozen-columns .virtual-table__row { --virtual-table-row-tint: transparent; }
+.virtual-table.has-frozen-columns .virtual-table__row:nth-child(even) { --virtual-table-row-tint: var(--surface-stripe); }
+.virtual-table.has-frozen-columns .virtual-table__row:hover { --virtual-table-row-tint: var(--surface-row-hover); }
+.virtual-table.has-frozen-columns .virtual-table__row.is-selected { --virtual-table-row-tint: var(--accent-soft); }
+.virtual-table.has-frozen-columns:focus-visible .virtual-table__row.is-focused:not(.is-selected) { --virtual-table-row-tint: var(--surface-row-hover); }
+.virtual-table__cell.is-frozen {
+  z-index: 2;
+  transform: translateX(var(--virtual-table-scroll-left, 0px));
+  background-color: var(--surface-code);
+  background-image: linear-gradient(var(--virtual-table-row-tint, transparent), var(--virtual-table-row-tint, transparent));
+  box-shadow: 1px 0 0 var(--border-strong);
+}
+.virtual-table__cell--header.is-frozen { z-index: 4; background-color: var(--surface-table-header); background-image: none; }

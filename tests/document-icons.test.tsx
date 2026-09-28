@@ -24,6 +24,7 @@ import type {
   DocumentValue,
 } from "../src/types";
 import { PARQUET_PAGES, csvDocument, mockOverview, parquetDocument, recordedPage, type RecordedDocument } from "./documentFixtures";
+import { openingTag } from "./markupQueries";
 import { documentView } from "./sessionFixtures";
 
 /*
@@ -50,12 +51,13 @@ function collector(): Glyphs & {
     if (mark !== undefined) marks.push(mark);
   };
   const descriptor = (page: DocumentPageDescriptor) => add(page.icon);
-  const value = (entry: DocumentValue) => {
+  const value = (entry: DocumentValue): void => {
     if (entry.kind === "text") add(undefined, entry.mark);
     if (entry.kind === "link") {
       add(entry.icon, entry.mark);
       if (entry.target.kind === "deferredPage") descriptor(entry.target.page);
     }
+    if (entry.kind === "list") entry.items.forEach(value);
   };
   const tree = (node: DocumentTreeNode): void => {
     add(node.icon);
@@ -67,6 +69,13 @@ function collector(): Glyphs & {
     if (entry.type === "keyValues") entry.rows.forEach((row) => { add(row.icon); value(row.value); });
     if (entry.type === "table") entry.rows.forEach((row) => row.forEach(value));
     if (entry.type === "tree") tree(entry.root);
+    if (entry.type === "treeTable") {
+      entry.rows.forEach((row) => {
+        add(row.icon);
+        row.cells.forEach(value);
+        if (row.link?.kind === "deferredPage") descriptor(row.link.page);
+      });
+    }
   };
   const outline = (nodes: readonly DocumentOutlineNode[]): void => nodes.forEach((node) => {
     add(node.icon);
@@ -246,13 +255,24 @@ describe("the Document renderer draws what a document names", () => {
     expect(html.match(/class="document-glyph"/g)?.length ?? 0).toBeGreaterThan(10);
   });
 
-  test("the Schema tree draws each field's cardinality companion and its logical type's mark", () => {
+  test("the Schema catalog draws each field's cardinality, its group or leaf mark, its types and its storage", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.schema, "schema");
     const html = render(mockOverview, page);
+    // Five tiles: the schema's shape and what its leaves store.
+    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(5);
+    expect(html).toContain(">Stored<");
+    const catalog = openingTag(html, "role", "treegrid");
+    expect(catalog).toContain('aria-label="Columns"');
+    // Each row's companion is drawn before its name, which follows its mark.
     expect(html).toContain(drawn("fieldRequired"));
-    expect(html).toMatch(/document-tree__label"><span class="document-glyph" aria-hidden="true">/);
+    expect(html).toMatch(/document-tree-table__field"[^>]*>(<button[^>]*>.*?<\/button>|<span class="document-tree-table__disclosure is-leaf" aria-hidden="true"><\/span>)<span class="document-glyph" aria-hidden="true">/);
+    expect(html).toContain('data-mark="structure.symbol-field"');
+    expect(html).toContain('data-mark="workbench.schema"');
     expect(html).toContain('data-color-owner="storage.data-type.');
-    expect(html.match(/class="kpi overview-metric/g)).toHaveLength(4);
+    // Codec and every encoding carry their own storage marks.
+    expect(html).toContain('data-color-owner="storage.compression-codec"');
+    expect(html.match(/data-mark="storage\.value-encoding\.[a-z-]+"/g)?.length ?? 0).toBeGreaterThan(20);
+    for (const glyph of html.match(/<span class="document-glyph"[^>]*>/g) ?? []) expect(glyph).toContain('aria-hidden="true"');
   });
 
   test("a name or id this build does not bind draws the kind's default and never throws", () => {

@@ -626,6 +626,122 @@ mod parquet_documents {
         );
     }
 
+    /// Open → Schema (a retained projection) → a leaf's field page → its
+    /// Column Chunk page, and a group's field page, through the Host API.
+    #[test]
+    fn parquet_schema_catalog_and_field_pages_project_through_the_host_api() {
+        let hosted = HostedPlugin::start("parquet");
+        let (session, open) = open(&hosted);
+        let listed = &open.document.pages[1];
+        assert!(
+            !hosted
+                .live_reads
+                .contains(&listed.load.as_ref().unwrap().function_id)
+        );
+        let schema = page(&hosted, &session, listed.load.as_ref().unwrap(), "schema");
+        let Some(Block::TreeTable {
+            columns,
+            rows,
+            total,
+            ..
+        }) = schema
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::TreeTable { .. }))
+        else {
+            panic!("the Schema page holds the Columns table");
+        };
+        assert_eq!(rows.len(), 19);
+        assert_eq!(*total, None);
+        let position = |id: &str| columns.iter().position(|column| column.id == id).unwrap();
+        let borough = rows
+            .iter()
+            .find(|row| matches!(&row.cells[0], Value::Text { value, .. } if value == "borough"))
+            .unwrap();
+        assert_eq!(borough.cells[position("rowGroups")], Value::count(12));
+        assert_eq!(borough.cells[position("levels")], Value::text("1 / 0"));
+        let Some(LinkTarget::DeferredPage { page: descriptor }) = &borough.link else {
+            panic!("a row opens its field page");
+        };
+
+        // The field page: one Column Chunk per Row Group, each linking on.
+        let field = open_descriptor(&hosted, &session, descriptor);
+        let Some(Block::Table {
+            rows: chunks,
+            total,
+            ..
+        }) = field
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("a leaf's field page lists its Column Chunks");
+        };
+        assert_eq!((chunks.len(), *total), (12, Some(12)));
+        let chunk = link_to(&field, "column-chunk:");
+        assert_eq!(chunk.id, "column-chunk:0:10");
+        let column_chunk = open_descriptor(&hosted, &session, &chunk);
+        assert_eq!(column_chunk.title, "pickup_location.borough");
+        assert_eq!(link_to(&field, "row-group:").id, "row-group:0");
+        // Its Row Groups page through windows of the same projection.
+        let window = page(
+            &hosted,
+            &session,
+            &OperationRef::with_request(
+                "parquet.schema",
+                serde_json::json!({ "fieldPath": "pickup_location.borough", "offset": 10, "limit": 5 }),
+            ),
+            &descriptor.id,
+        );
+        let Some(Block::Table {
+            rows,
+            offset,
+            previous,
+            more,
+            ..
+        }) = window
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::Table { .. }))
+        else {
+            panic!("the window is a table");
+        };
+        assert_eq!((rows.len(), *offset), (2, Some(10)));
+        assert!(more.is_none() && previous.is_some());
+
+        // A group's page lists its Members.
+        let group = rows_link_free_group(&hosted, &session, &schema);
+        assert!(group.blocks.iter().any(|block| matches!(block,
+            Block::TreeTable { title: Some(title), rows, .. } if title == "Members" && rows.len() == 2)));
+
+        // A window names a field; a window of the Schema page itself does not exist.
+        let refused = hosted.workbench.project_retained(
+            "parquet.schema.v1",
+            &session,
+            PrivateFormatPayload::new(br#"{"offset":5}"#.to_vec()).unwrap(),
+        );
+        assert!(refused.is_err());
+    }
+
+    /// The field page of `pickup_location`, opened from its Schema row.
+    fn rows_link_free_group(hosted: &HostedPlugin, session: &str, schema: &Page) -> Page {
+        let Some(Block::TreeTable { rows, .. }) = schema
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::TreeTable { .. }))
+        else {
+            panic!("the Schema page holds the Columns table");
+        };
+        let row = rows
+            .iter()
+            .find(|row| matches!(&row.cells[0], Value::Text { value, .. } if value == "pickup_location"))
+            .unwrap();
+        let Some(LinkTarget::DeferredPage { page }) = &row.link else {
+            panic!("a group row opens its field page");
+        };
+        open_descriptor(hosted, session, page)
+    }
+
     #[test]
     fn parquet_rows_windows_annotate_row_and_page_ownership() {
         let hosted = HostedPlugin::start("parquet");
@@ -865,7 +981,7 @@ fn record_browser_mock_payloads() {
 }
 
 /// Deferred pages one recording follows beyond the ones a document lists.
-const RECORDED_PAGES: usize = 24;
+const RECORDED_PAGES: usize = 40;
 /// Rows links one recording reads, beside every `rows` block's window.
 const RECORDED_ROWS_LINKS: usize = 4;
 
@@ -951,7 +1067,8 @@ impl DocumentRecorder<'_> {
 
     /// Record one page and what it leads to: its rows windows, the next
     /// window of its tables, the first two deferred pages each table and
-    /// tree links, every deferred page its facts link, and a few rows links.
+    /// tree links, the first two rows of each tree-table and its first group,
+    /// every deferred page its facts link, and a few rows links.
     fn page(&mut self, page: &prisena_model::document::Page) {
         use prisena_model::document::{Block, LinkTarget, TreeNode, Value};
         fn tree_links<'a>(node: &'a TreeNode, found: &mut Vec<&'a Value>) {
@@ -1002,6 +1119,27 @@ impl DocumentRecorder<'_> {
                             .take(2),
                     );
                     values
+                }
+                Block::TreeTable { rows, .. } => {
+                    let page_of = |row: &prisena_model::document::TreeTableRow| match &row.link {
+                        Some(LinkTarget::DeferredPage { page }) => Some(page.clone()),
+                        _ => None,
+                    };
+                    let mut chosen = rows.iter().filter_map(page_of).take(2).collect::<Vec<_>>();
+                    let group = rows
+                        .iter()
+                        .find(|row| {
+                            rows.iter()
+                                .any(|child| child.parent_id.as_deref() == Some(row.id.as_str()))
+                        })
+                        .and_then(page_of);
+                    if let Some(group) = group
+                        && !chosen.contains(&group)
+                    {
+                        chosen.push(group);
+                    }
+                    follow.extend(chosen);
+                    rows.iter().flat_map(|row| &row.cells).collect()
                 }
                 Block::KeyValues { rows, .. } => {
                     let values = rows.iter().map(|row| &row.value).collect::<Vec<_>>();
@@ -1255,12 +1393,24 @@ mod csv_documents {
         let page: DocumentPageResultV1 =
             serde_json::from_value(hosted.project("csv.schema.v1", &session, b"{}")).unwrap();
         page.validate().unwrap();
-        let Block::Table { rows, .. } = &page.page.blocks[0] else {
-            panic!("the Schema page is one table");
+        let Some(Block::TreeTable { rows, .. }) = page
+            .page
+            .blocks
+            .iter()
+            .find(|block| matches!(block, Block::TreeTable { .. }))
+        else {
+            panic!("the Schema page holds the Columns table");
         };
+        assert!(rows.iter().all(|row| row.depth == 1 && row.link.is_none()));
         let summary = rows
             .iter()
-            .map(|row| (row[0].clone(), row[1].clone(), row[2].clone()))
+            .map(|row| {
+                (
+                    row.cells[0].clone(),
+                    row.cells[1].clone(),
+                    row.cells[2].clone(),
+                )
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             summary,

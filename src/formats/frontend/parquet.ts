@@ -1,5 +1,5 @@
 import { defaultQueryForColumns } from "../../queryDraftBase";
-import type { DocumentOverview, DocumentSessionView, DocumentTreeNode } from "../../types";
+import type { DocumentOverview, DocumentSessionView, DocumentTreeTableRow } from "../../types";
 import { DOCUMENT_BOUNDS, documentColumnHints, resolveDocumentPage } from "./documentModel";
 import { documentCompletionFields, type DocumentPluginFrontend } from "./documentPlugin";
 import { renderParquetQuickLook } from "./parquetQuickLook";
@@ -16,20 +16,33 @@ function topLevelFields(overview: DocumentOverview): readonly string[] {
   return documentColumnHints(overview.document).map((column) => column.label);
 }
 
-/** Every leaf path of the Schema page's tree, once the Session projected it. */
-function schemaLeafPaths(view: DocumentSessionView): readonly string[] {
+/**
+ * Every leaf path of the Schema page's Columns table, once the Session
+ * projected it: a row no other row names as its parent, spelled by its own
+ * and its ancestors' names (each row's first cell).
+ */
+export function schemaLeafPaths(view: DocumentSessionView): readonly string[] {
   const schema = resolveDocumentPage(view, "schema")?.page;
   const paths: string[] = [];
-  const visit = (node: DocumentTreeNode, prefix: readonly string[]) => {
-    const path = [...prefix, node.label];
-    const children = node.children ?? [];
-    if (children.length === 0) paths.push(path.join("."));
-    for (const child of children) visit(child, path);
-  };
   for (const block of schema?.blocks ?? []) {
-    if (block.type !== "tree") continue;
-    // The root names the file; its children are the top-level fields.
-    for (const field of block.root.children ?? []) visit(field, []);
+    if (block.type !== "treeTable") continue;
+    const byId = new Map(block.rows.map((row) => [row.id, row]));
+    const parents = new Set(block.rows.flatMap((row) => (row.parentId === undefined ? [] : [row.parentId])));
+    const name = (row: DocumentTreeTableRow) => {
+      const cell = row.cells[0];
+      return cell?.kind === "text" ? cell.value : cell?.kind === "link" ? cell.label : row.id;
+    };
+    for (const row of block.rows) {
+      if (parents.has(row.id)) continue;
+      const segments = [name(row)];
+      for (let parent = row.parentId; parent !== undefined;) {
+        const ancestor = byId.get(parent);
+        if (!ancestor) break;
+        segments.unshift(name(ancestor));
+        parent = ancestor.parentId;
+      }
+      paths.push(segments.join("."));
+    }
   }
   return paths;
 }

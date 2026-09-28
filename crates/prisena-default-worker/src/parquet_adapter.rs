@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 #[cfg(feature = "generate")]
@@ -22,11 +22,11 @@ use prisena_generator::{GenerationSpec, generate_parquet};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget, RemoteReadBudgetPolicy};
 use prisena_parquet::quick_look::{QuickLookRequest, quick_look_account};
 use prisena_parquet::{
-    ColumnChunk, ParquetOverview, ParquetPreviewScope, ParquetSubject,
+    ColumnChunk, LeafColumnStorage, ParquetOverview, ParquetPreviewScope, ParquetSubject,
     RemoteParquetOverviewProvenance, RowGroup, ensure_unchanged, get_column_chunks,
     get_parquet_pages, get_row_groups, inspect_parquet_file_from_random_access,
     inspect_parquet_file_with_control, inspect_parquet_page_detail_from_random_access,
-    parquet_arrow_schema, preview_parquet_data_from_random_access,
+    leaf_column_storage, parquet_arrow_schema, preview_parquet_data_from_random_access,
 };
 use serde::{Deserialize, Serialize};
 
@@ -36,9 +36,10 @@ use crate::document_support::{
     decode_rows_request, encode_document_page, encode_open_document, encode_outline_children,
 };
 use crate::parquet_document::{
-    OpenAccount, column_chunk_outline, column_chunk_page, document_overview, open_document,
-    page_detail_page, page_outline, physical_page_page, row_group_outline, row_group_page,
-    row_groups_page, schema_field_page, schema_outline, schema_page,
+    LeafChunkWindow, OpenAccount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
+    document_overview, open_document, page_detail_page, page_outline, physical_page_page,
+    row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
+    schema_page,
 };
 use crate::parquet_plugin_support::{
     PARQUET_FILE, WorkerCaptureControl, encode_preview_rows, parquet_operation, resolve_open_budget,
@@ -84,6 +85,20 @@ struct ParquetSession {
     query_revision: String,
     projection_limit: usize,
     remote_read_budget: RemoteReadBudgetPolicy,
+    /// Every leaf column's storage across the Row Groups, folded from the
+    /// retained footer the first time a Schema page asks for it and kept
+    /// for the Session (O(Row Groups × columns), no source read). Bounded
+    /// by the leaf count; not part of the Open's retained account.
+    column_storage: Arc<OnceLock<Arc<[LeafColumnStorage]>>>,
+}
+
+impl ParquetSession {
+    fn column_storage(&self) -> Arc<[LeafColumnStorage]> {
+        Arc::clone(
+            self.column_storage
+                .get_or_init(|| leaf_column_storage(&self.subject).into()),
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -160,14 +175,28 @@ impl DefaultFormatAdapter for ParquetAdapter {
         let private_result = match request.operation_key.as_str() {
             "parquet.schema.v1" => {
                 let schema = decode::<SchemaRequest>(&request.private_request, "schema")?;
+                let window = (schema.offset, schema.limit);
                 match (schema.field_path, schema.outline) {
-                    (None, None) => encode_document_page(schema_page(&session.overview))?,
-                    (Some(path), None) => encode_document_page(
-                        schema_field_page(&session.overview, &path).ok_or_else(|| {
-                            AdapterFailure::new("invalidProjection", "schema-field")
-                        })?,
-                    )?,
-                    (None, Some(listing)) => {
+                    (None, None) if window == (None, None) => encode_document_page(schema_page(
+                        &session.overview,
+                        &session.column_storage(),
+                    ))?,
+                    (Some(path), None) => {
+                        let offset = schema.offset.unwrap_or(0);
+                        let limit = limit(schema.limit.unwrap_or(WINDOW_ROWS));
+                        encode_document_page(
+                            schema_field_page(
+                                &session.overview,
+                                &session.column_storage(),
+                                &path,
+                                |column| leaf_chunks(&session, column, offset, limit),
+                            )
+                            .ok_or_else(|| {
+                                AdapterFailure::new("invalidProjection", "schema-field")
+                            })?,
+                        )?
+                    }
+                    (None, Some(listing)) if window == (None, None) => {
                         let (nodes, more) = schema_outline(
                             &session.overview,
                             listing.parent.as_deref(),
@@ -179,7 +208,7 @@ impl DefaultFormatAdapter for ParquetAdapter {
                         })?;
                         encode_outline_children(nodes, more)?
                     }
-                    (Some(_), Some(_)) => {
+                    _ => {
                         return Err(AdapterFailure::new("privateSchemaMismatch", "schema"));
                     }
                 }
@@ -439,6 +468,7 @@ impl ParquetAdapter {
                 .unwrap_or(usize::MAX)
                 .clamp(1, MAX_PRIVATE_PAGE_LIMIT),
             remote_read_budget,
+            column_storage: Arc::new(OnceLock::new()),
         };
         let reservation = self
             .admission
@@ -745,8 +775,9 @@ struct PageIntrospectRequest {
     page: usize,
 }
 
-/// `parquet.schema`: the Schema page, one field's page, or one window of
-/// lazily listed fields for the Outline.
+/// `parquet.schema`: the Schema page, one field's page (with one window of
+/// a leaf's Row Groups: `offset`, `limit`), or one window of lazily listed
+/// fields for the Outline.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SchemaRequest {
@@ -754,6 +785,10 @@ struct SchemaRequest {
     field_path: Option<String>,
     #[serde(default)]
     outline: Option<OutlineListing>,
+    #[serde(default)]
+    offset: Option<usize>,
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 /// One window of a group's children (the top-level fields without a parent).
@@ -945,6 +980,28 @@ fn row_group(subject: &ParquetSubject, ordinal: usize) -> Result<RowGroup, Adapt
                 .find(|group| group.ordinal == ordinal)
         })
         .ok_or_else(|| AdapterFailure::new("invalidProjection", "row-group"))
+}
+
+/// One window of a leaf column's Column Chunks, one per Row Group, from
+/// the Session's retained arena.
+fn leaf_chunks(
+    session: &ParquetSession,
+    column: usize,
+    offset: usize,
+    limit: usize,
+) -> Option<LeafChunkWindow> {
+    let total = session.overview.row_group_count;
+    let start = offset.min(total);
+    let end = start.saturating_add(limit).min(total);
+    let items = (start..end)
+        .map(|row_group| column_chunk(&session.subject, row_group, column).ok())
+        .collect::<Option<Vec<_>>>()?;
+    Some(LeafChunkWindow {
+        offset: start,
+        limit,
+        total,
+        items,
+    })
 }
 
 /// The one retained Column Chunk the Session's arena holds.
