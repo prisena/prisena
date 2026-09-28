@@ -229,6 +229,8 @@ describe("Inspection Document decoding", () => {
       treeNodes: constant("MAX_TREE_NODES"),
       treeDepth: constant("MAX_TREE_DEPTH"),
       listItems: constant("MAX_LIST_ITEMS"),
+      sortKeys: constant("MAX_SORT_KEYS"),
+      pageTags: constant("MAX_PAGE_TAGS"),
       badges: constant("MAX_BADGES"),
       warnings: constant("MAX_WARNINGS"),
       breadcrumbs: constant("MAX_BREADCRUMBS"),
@@ -392,7 +394,7 @@ describe("Inspection Document decoding", () => {
       columns: [{ id: "n", label: "n", kind: "number" }],
       rows: Array.from({ length: DOCUMENT_BOUNDS.tableRows + 1 }, (_, index) => [{ kind: "number", value: index }]),
     })).toThrow("exceeds its bound of 4096 items at /page/blocks/0/rows");
-    expect(() => decodeDocumentPageValue({ ...pageJson("p"), breadcrumbs: Array.from({ length: 9 }, (_, index) => `c${index}`) }))
+    expect(() => decodeDocumentPageValue({ ...pageJson("p"), breadcrumbs: Array.from({ length: 9 }, (_, index) => ({ label: `c${index}` })) }))
       .toThrow("exceeds its bound of 8 items at /document/pages/0/breadcrumbs");
     expect(() => decodeDocumentBlock({
       type: "rows", operation: { functionId: "csv.preview", request: { filter: "x".repeat(DOCUMENT_BOUNDS.requestBytes) } },
@@ -753,7 +755,7 @@ describe("the Document renderer", () => {
   test("draws a live read the Session's running Query holds back disabled with its reason, and a refused read as refused", () => {
     const readsWait = (operation: { functionId: string }) => (operation.functionId === "csv.preview" ? "queryRunning" as const : null);
     const waiting: DocumentPageActions = { ...readActions(), waitFor: readsWait };
-    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}</button>`))?.[0] ?? "";
     const held = renderPage({ pageId: "sample", actions: waiting });
     expect(held).toContain(escaped(en["document.readWaits"]));
     expect(held).toContain(en["document.readWaitsShort"]);
@@ -793,8 +795,8 @@ describe("the Document renderer", () => {
       .not.toContain(escaped(en["document.windowRefused"]));
 
     // A link that would start a live read stays a focusable control that says why.
-    const live = { id: "detail:1", title: "Detail", breadcrumbs: ["Detail"], load: { functionId: "csv.preview", request: {} } };
-    const retained = { id: "member:1", title: "Member", breadcrumbs: ["Member"], load: { functionId: "csv.schema", request: {} } };
+    const live = { id: "detail:1", title: "Detail", breadcrumbs: [{ label: "Detail" }], load: { functionId: "csv.preview", request: {} } };
+    const retained = { id: "member:1", title: "Member", breadcrumbs: [{ label: "Member" }], load: { functionId: "csv.schema", request: {} } };
     const linked = syntheticOverview(documentJson([pageJson("home", [
       { type: "keyValues", title: "Ways on", rows: [
         { label: "Detail", value: { kind: "link", label: "Read the detail", target: { kind: "deferredPage", page: live } } },
@@ -818,7 +820,7 @@ describe("the Document renderer", () => {
   });
 
   test("draws every block kind, links, table windows, and a custom block only through its producer's renderer", () => {
-    const deferred = { id: "member:1", title: "First member", breadcrumbs: ["Members", "First member"],
+    const deferred = { id: "member:1", title: "First member", breadcrumbs: [{ label: "Members" }, { label: "First member" }],
       load: { functionId: "csv.schema", request: { member: 1 } } };
     const blocks: Json[] = [
       { type: "keyValues", title: "Facts", rows: [

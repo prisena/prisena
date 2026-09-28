@@ -34,8 +34,13 @@
 //! the links that open it; the Overview and Row Groups pages open with the
 //! file's metric strip; a type label carries its Data Type family's mark, a
 //! codec or encoding token its storage mark, a Page kind its Structure mark
-//! and a repetition its cardinality companion. The Adapter classifies each
-//! from a typed fact or the leaf crate's closed token, never from free text.
+//! (and a physical Page's subject bar its kind as a tag) and a repetition its
+//! cardinality companion. Every crumb names its level's icon, every ratio is a
+//! typed compression ratio the Workbench draws beside its band, a Row Group's
+//! declared sort order is its typed keys, and a rows window states its scope
+//! and heads each annotation with its level's icon. The Adapter classifies
+//! each from a typed fact or the leaf crate's closed token, never from free
+//! text.
 //!
 //! The Schema page is the file's column catalog: a `treeTable` with one row
 //! per schema node stating its declaration (types, repetition, field id,
@@ -48,18 +53,19 @@
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
-    Block, BlockTool, DetailPart, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
-    MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_TABLE_ROWS, MAX_TEXT_BYTES, MAX_TREE_DEPTH,
-    OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeTableExpansion, TreeTableRow,
-    Value, ValueKind,
+    Block, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1, InspectionDocumentV1,
+    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
+    MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS, MAX_TEXT_BYTES,
+    MAX_TREE_DEPTH, NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor, SortDirection,
+    SortKey, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
 use prisena_parquet::{
     ColumnChunk, ColumnChunkPage, LeafColumnStorage, PageDecodedEntries, PagePayloadSectionKind,
     ParquetOverview, ParquetPage, ParquetPageDetail, ParquetPageKind, ParquetPagePage,
-    ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource, SchemaField,
+    ParquetPreviewScope, ParquetStructureCounts, RowGroup, RowGroupPage, RowRangeSource,
+    SchemaField, SortingKey,
 };
 use serde_json::json;
 
@@ -173,16 +179,17 @@ fn compression_ratio(uncompressed: u64, compressed: u64) -> Option<f64> {
     (compressed > 0).then(|| (uncompressed as f64 / compressed as f64 * 100.0).round() / 100.0)
 }
 
-/// The compression ratio as a value, or absent when nothing was stored.
+/// The compression ratio as a value the Workbench reads beside its band, or
+/// absent when nothing was stored.
 fn ratio(uncompressed: u64, compressed: u64) -> Value {
     compression_ratio(uncompressed, compressed)
-        .map_or_else(|| Value::absent("nothing stored"), Value::number)
+        .map_or_else(|| Value::absent("nothing stored"), Value::compression_ratio)
 }
 
 /// What a compressed size is a part of, as the metric tile's detail: the
 /// uncompressed size and the ratio between them, as readings the Workbench
-/// formats (`of 3.1 MiB uncompressed · 3.21×`). With nothing stored there is
-/// no ratio to state.
+/// formats (`of 3.1 MiB uncompressed · 3.21×`, the ratio beside its band).
+/// With nothing stored there is no ratio to state.
 fn compressed_detail(uncompressed: u64, compressed: u64) -> Vec<DetailPart> {
     let mut parts = vec![
         DetailPart::text("of "),
@@ -192,8 +199,7 @@ fn compressed_detail(uncompressed: u64, compressed: u64) -> Vec<DetailPart> {
     if let Some(ratio) = compression_ratio(uncompressed, compressed) {
         parts.extend([
             DetailPart::text(" · "),
-            DetailPart::number(ratio),
-            DetailPart::text("×"),
+            DetailPart::compression_ratio(ratio),
         ]);
     }
     parts
@@ -421,13 +427,22 @@ fn window(offset: usize, limit: usize) -> serde_json::Value {
     json!({ "offset": offset, "limit": limit })
 }
 
-fn row_group_crumbs(row_group: usize) -> Vec<String> {
-    vec!["Row Groups".into(), row_group_title(row_group)]
+/// One crumb and the icon of the level it stands for, so the trail draws
+/// every level's glyph whether or not the Session has opened its page.
+fn crumb(label: impl Into<String>, icon: &str) -> Breadcrumb {
+    Breadcrumb::with_icon(label, icon)
 }
 
-fn column_chunk_crumbs(row_group: usize, path: &str) -> Vec<String> {
+fn row_group_crumbs(row_group: usize) -> Vec<Breadcrumb> {
+    vec![
+        crumb("Row Groups", icon::ROW_GROUP),
+        crumb(row_group_title(row_group), icon::ROW_GROUP),
+    ]
+}
+
+fn column_chunk_crumbs(row_group: usize, path: &str) -> Vec<Breadcrumb> {
     let mut crumbs = row_group_crumbs(row_group);
-    crumbs.push(label_of(path));
+    crumbs.push(crumb(label_of(path), icon::COLUMN_CHUNK));
     crumbs
 }
 
@@ -468,7 +483,7 @@ pub(crate) fn physical_page_descriptor(
     page: usize,
 ) -> PageDescriptor {
     let mut breadcrumbs = column_chunk_crumbs(row_group, path);
-    breadcrumbs.push(page_title(page));
+    breadcrumbs.push(crumb(page_title(page), icon::PAGE));
     PageDescriptor {
         id: physical_page_id(row_group, column, page),
         title: page_title(page),
@@ -488,8 +503,8 @@ pub(crate) fn page_detail_descriptor(
     page: usize,
 ) -> PageDescriptor {
     let mut breadcrumbs = column_chunk_crumbs(row_group, path);
-    breadcrumbs.push(page_title(page));
-    breadcrumbs.push("Detail".into());
+    breadcrumbs.push(crumb(page_title(page), icon::PAGE));
+    breadcrumbs.push(crumb("Detail", icon::PAGE_DATA));
     PageDescriptor {
         id: page_detail_id(row_group, column, page),
         title: format!("{} detail", page_title(page)),
@@ -503,21 +518,19 @@ pub(crate) fn page_detail_descriptor(
 }
 
 /// The trail of a schema field: `Schema` and the path's segments, the middle
-/// elided into one crumb when the path is deeper than the bound allows.
-fn schema_field_crumbs(segments: &[&str]) -> Vec<String> {
-    let mut crumbs = vec!["Schema".to_owned()];
+/// elided into one crumb when the path is deeper than the bound allows. Every
+/// crumb is a level of the schema, the elided ones included.
+fn schema_field_crumbs(segments: &[&str]) -> Vec<Breadcrumb> {
+    let field = |segment: &&str| crumb(label_of(segment), icon::SCHEMA);
+    let mut crumbs = vec![crumb("Schema", icon::SCHEMA)];
     let room = MAX_BREADCRUMBS - 1;
     if segments.len() <= room {
-        crumbs.extend(segments.iter().map(|segment| label_of(segment)));
+        crumbs.extend(segments.iter().map(field));
     } else {
         let tail = room - 2;
-        crumbs.push(label_of(segments[0]));
-        crumbs.push("…".into());
-        crumbs.extend(
-            segments[segments.len() - tail..]
-                .iter()
-                .map(|segment| label_of(segment)),
-        );
+        crumbs.push(field(&segments[0]));
+        crumbs.push(crumb("…", icon::SCHEMA));
+        crumbs.extend(segments[segments.len() - tail..].iter().map(field));
     }
     crumbs
 }
@@ -540,6 +553,43 @@ pub(crate) fn schema_field_descriptor(path: &[&str]) -> Option<PageDescriptor> {
     })
 }
 
+/// What a `rows` window of one preview scope is rows of, as the trail its
+/// scope's page would name, without the listing crumbs: a Row Group, its
+/// Column Chunk (by the column's path, `column_path`, when it is known) and
+/// its Page, or `Schema` and a field's path. The whole file's rows need none.
+pub(crate) fn preview_scope(
+    scope: &ParquetPreviewScope,
+    column_path: Option<&str>,
+) -> Vec<Breadcrumb> {
+    let row_group = |row_group: usize| crumb(row_group_title(row_group), icon::ROW_GROUP);
+    let column = |column: usize| {
+        crumb(
+            column_path.map_or_else(|| format!("Column #{column}"), label_of),
+            icon::COLUMN_CHUNK,
+        )
+    };
+    match scope {
+        ParquetPreviewScope::File => Vec::new(),
+        ParquetPreviewScope::SchemaField { field_path } => {
+            schema_field_crumbs(&field_path.split('.').collect::<Vec<_>>())
+        }
+        ParquetPreviewScope::RowGroup { row_group: ordinal } => vec![row_group(*ordinal)],
+        ParquetPreviewScope::ColumnChunk {
+            row_group: ordinal,
+            column: chunk,
+        } => vec![row_group(*ordinal), column(*chunk)],
+        ParquetPreviewScope::Page {
+            row_group: ordinal,
+            column: chunk,
+            page,
+        } => vec![
+            row_group(*ordinal),
+            column(*chunk),
+            crumb(page_title(*page), icon::PAGE),
+        ],
+    }
+}
+
 /// A link to a page the document does not list, drawn with the icon of the
 /// page it opens.
 fn deferred(label: &str, page: PageDescriptor) -> Value {
@@ -557,6 +607,7 @@ fn described_page(descriptor: PageDescriptor, blocks: Vec<Block>) -> Page {
         title: descriptor.title,
         icon: descriptor.icon,
         breadcrumbs: descriptor.breadcrumbs,
+        tags: Vec::new(),
         blocks,
         load: None,
     }
@@ -739,7 +790,8 @@ pub(crate) fn open_document(
                 id: SCHEMA.into(),
                 title: "Schema".into(),
                 icon: Some(icon::SCHEMA.into()),
-                breadcrumbs: vec!["Schema".into()],
+                breadcrumbs: vec![crumb("Schema", icon::SCHEMA)],
+                tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.schema", json!({}))),
             },
@@ -747,7 +799,8 @@ pub(crate) fn open_document(
                 id: ROW_GROUPS.into(),
                 title: "Row Groups".into(),
                 icon: Some(icon::ROW_GROUP.into()),
-                breadcrumbs: vec!["Row Groups".into()],
+                breadcrumbs: vec![crumb("Row Groups", icon::ROW_GROUP)],
+                tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.row-groups", window(0, WINDOW_ROWS))),
             },
@@ -852,7 +905,7 @@ fn overview_page(
                 key("Compressed", Value::bytes(overview.compressed_bytes)),
                 key("Uncompressed", Value::bytes(overview.uncompressed_bytes)),
                 key(
-                    "Compression ratio (×)",
+                    "Compression ratio",
                     ratio(overview.uncompressed_bytes, overview.compressed_bytes),
                 ),
             ],
@@ -902,6 +955,7 @@ fn overview_page(
         title: "Overview".into(),
         icon: Some(icon::PARQUET.into()),
         breadcrumbs: Vec::new(),
+        tags: Vec::new(),
         blocks,
         load: None,
     }
@@ -1163,7 +1217,7 @@ fn schema_columns() -> Vec<TableColumn> {
         column("encodings", "Encodings", ValueKind::List),
         column("compressed", "Compressed", ValueKind::Bytes),
         column("uncompressed", "Uncompressed", ValueKind::Bytes),
-        column("ratio", "Ratio (×)", ValueKind::Number),
+        column("ratio", "Ratio", ValueKind::CompressionRatio),
         column("values", "Values", ValueKind::Number),
         column("nulls", "Nulls", ValueKind::Number),
         column("rowGroups", "Row Groups", ValueKind::Number),
@@ -1393,7 +1447,8 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
         id: SCHEMA.into(),
         title: "Schema".into(),
         icon: Some(icon::SCHEMA.into()),
-        breadcrumbs: vec!["Schema".into()],
+        breadcrumbs: vec![crumb("Schema", icon::SCHEMA)],
+        tags: Vec::new(),
         blocks,
         load: None,
     }
@@ -1654,7 +1709,7 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
             column("rowGroup", "Row Group", ValueKind::Link),
             column("compressed", "Compressed", ValueKind::Bytes),
             column("uncompressed", "Uncompressed", ValueKind::Bytes),
-            column("ratio", "Ratio (×)", ValueKind::Number),
+            column("ratio", "Ratio", ValueKind::CompressionRatio),
             column("values", "Values", ValueKind::Number),
             column("nulls", "Nulls", ValueKind::Number),
             column("codec", "Codec", ValueKind::Text),
@@ -1853,6 +1908,52 @@ fn paging(
     (more, previous)
 }
 
+/// A Row Group's declared sort order as the footer's `sorting_columns` state
+/// it: each key's column, direction and null placement, which the Workbench
+/// draws as marks. A writer that declares no order reads as absent, and an
+/// order longer than a sort order holds is stated as its text.
+fn sort_order(sorting: Option<&[SortingKey]>) -> Value {
+    let direction = |key: &SortingKey| {
+        if key.descending {
+            SortDirection::Descending
+        } else {
+            SortDirection::Ascending
+        }
+    };
+    let nulls = |key: &SortingKey| {
+        if key.nulls_first {
+            NullPlacement::First
+        } else {
+            NullPlacement::Last
+        }
+    };
+    match sorting {
+        None => Value::absent("not reported"),
+        Some([]) => Value::absent("declares no keys"),
+        Some(keys) if keys.len() > MAX_SORT_KEYS => text(
+            &keys
+                .iter()
+                .map(|key| {
+                    format!(
+                        "{} {} NULLS {}",
+                        key.column,
+                        if key.descending { "DESC" } else { "ASC" },
+                        if key.nulls_first { "FIRST" } else { "LAST" },
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        Some(keys) => Value::sort_order(
+            keys.iter()
+                .map(|key| {
+                    SortKey::new(label_of(&key.column), direction(key)).with_nulls(nulls(key))
+                })
+                .collect(),
+        ),
+    }
+}
+
 fn coverage_text(fraction: f64) -> Value {
     if fraction > 0.0 {
         percent(fraction)
@@ -1880,10 +1981,7 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                 Value::bytes(group.offset),
                 percent(group.index_coverage),
                 coverage_text(group.bloom_coverage),
-                group
-                    .sort_key
-                    .as_deref()
-                    .map_or_else(|| Value::absent("not reported"), text),
+                sort_order(group.sorting.as_deref()),
             ]
         })
         .collect::<Vec<_>>();
@@ -1899,7 +1997,8 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
         id: ROW_GROUPS.into(),
         title: "Row Groups".into(),
         icon: Some(icon::ROW_GROUP.into()),
-        breadcrumbs: vec!["Row Groups".into()],
+        breadcrumbs: vec![crumb("Row Groups", icon::ROW_GROUP)],
+        tags: Vec::new(),
         blocks: vec![
             // The file's totals are this listing's denominators.
             file_metrics(overview, false),
@@ -1910,11 +2009,11 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                     column("rows", "Rows", ValueKind::Number),
                     column("compressed", "Compressed", ValueKind::Bytes),
                     column("uncompressed", "Uncompressed", ValueKind::Bytes),
-                    column("ratio", "Ratio (×)", ValueKind::Number),
+                    column("ratio", "Ratio", ValueKind::CompressionRatio),
                     column("offset", "File offset", ValueKind::Bytes),
                     column("index", "Page indexes (%)", ValueKind::Number),
                     column("bloom", "Bloom filters (%)", ValueKind::Number),
-                    column("sorting", "Sorting", ValueKind::Text),
+                    column("sorting", "Sorting", ValueKind::SortOrder),
                 ],
                 offset: Some(page.offset as u64),
                 total: Some(page.total as u64),
@@ -1971,13 +2070,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
             vec![
                 key("Rows", count(group.rows)),
                 key("Columns", count(group.columns)),
-                key(
-                    "Sorting",
-                    group
-                        .sort_key
-                        .as_deref()
-                        .map_or_else(|| Value::absent("not reported"), text),
-                ),
+                key("Sorting", sort_order(group.sorting.as_deref())),
             ],
         ),
         facts(
@@ -1987,7 +2080,7 @@ fn row_group_facts(group: &RowGroup) -> Vec<Block> {
                 key("Compressed", Value::bytes(group.compressed_bytes)),
                 key("Uncompressed", Value::bytes(group.uncompressed_bytes)),
                 key(
-                    "Compression ratio (×)",
+                    "Compression ratio",
                     ratio(group.uncompressed_bytes, group.compressed_bytes),
                 ),
                 key("Total byte size", Value::bytes(group.total_byte_size)),
@@ -2066,7 +2159,7 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
             column("codec", "Codec", ValueKind::Text),
             column("compressed", "Compressed", ValueKind::Bytes),
             column("uncompressed", "Uncompressed", ValueKind::Bytes),
-            column("ratio", "Ratio (×)", ValueKind::Number),
+            column("ratio", "Ratio", ValueKind::CompressionRatio),
             column("min", "Minimum", ValueKind::Text),
             column("max", "Maximum", ValueKind::Text),
             column("index", "Column index", ValueKind::Text),
@@ -2162,7 +2255,7 @@ fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
                 key("Compressed", Value::bytes(chunk.compressed_bytes)),
                 key("Uncompressed", Value::bytes(chunk.uncompressed_bytes)),
                 key(
-                    "Compression ratio (×)",
+                    "Compression ratio",
                     ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
                 ),
                 key("Data offset", count(chunk.data_offset)),
@@ -2357,7 +2450,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                 key("Compressed size", Value::bytes(page.compressed_bytes)),
                 key("Uncompressed size", Value::bytes(page.uncompressed_bytes)),
                 key(
-                    "Compression ratio (×)",
+                    "Compression ratio",
                     ratio(page.uncompressed_bytes, page.compressed_bytes),
                 ),
                 key("File offset", Value::bytes(page.offset)),
@@ -2424,10 +2517,14 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             None,
         ));
     }
-    described_page(
-        physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
-        blocks,
-    )
+    // The subject bar names what kind of Page this is, after its mark.
+    Page {
+        tags: vec![page_kind_value(page.kind)],
+        ..described_page(
+            physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
+            blocks,
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2608,10 +2705,10 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 key("Codec", codec_value(&storage.codec)),
                 key("Compression applied", yes_no(storage.compression_applied)),
                 key(
-                    "Compression ratio (×)",
+                    "Compression ratio",
                     storage.compression_ratio.map_or_else(
                         || Value::absent("nothing stored"),
-                        |value| Value::number((value * 100.0).round() / 100.0),
+                        |value| Value::compression_ratio((value * 100.0).round() / 100.0),
                     ),
                 ),
                 key("Sampled bytes", count(storage.sampled_bytes)),
@@ -2779,10 +2876,13 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         }
     }
     blocks.extend(warnings(&detail.warnings));
-    described_page(
-        page_detail_descriptor(row_group, column_ordinal, path, ordinal),
-        blocks,
-    )
+    Page {
+        tags: vec![page_kind_value(header.kind)],
+        ..described_page(
+            page_detail_descriptor(row_group, column_ordinal, path, ordinal),
+            blocks,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -2816,6 +2916,10 @@ mod tests {
             retained_bytes: subject.retained_bytes(),
             counts: subject.structure_counts(),
         }
+    }
+
+    fn labels(crumbs: &[Breadcrumb]) -> Vec<&str> {
+        crumbs.iter().map(|crumb| crumb.label.as_str()).collect()
     }
 
     fn whole(page: Page) -> Page {
@@ -3279,8 +3383,14 @@ mod tests {
         let deep = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
         let crumbs = schema_field_descriptor(&deep).unwrap().breadcrumbs;
         assert_eq!(crumbs.len(), MAX_BREADCRUMBS);
-        assert_eq!(crumbs[..3], ["Schema".to_owned(), "a".into(), "…".into()]);
-        assert_eq!(crumbs.last().unwrap(), "j");
+        assert_eq!(labels(&crumbs[..3]), ["Schema", "a", "…"]);
+        assert_eq!(crumbs.last().unwrap().label, "j");
+        // Every crumb, the elided levels included, is a level of the schema.
+        assert!(
+            crumbs
+                .iter()
+                .all(|crumb| crumb.icon.as_deref() == Some(icon::SCHEMA))
+        );
     }
 
     #[test]
@@ -3460,7 +3570,10 @@ mod tests {
         let path = "pickup_location.borough";
         let page = field_page(&subject, &overview, path);
         assert_eq!(page.id, schema_field_page_id(path));
-        assert_eq!(page.breadcrumbs, ["Schema", "pickup_location", "borough"]);
+        assert_eq!(
+            labels(&page.breadcrumbs),
+            ["Schema", "pickup_location", "borough"]
+        );
         let borough = &storage[10];
         assert_eq!(borough.path, path);
         let tiles = strip(&page);
@@ -3828,7 +3941,13 @@ mod tests {
         let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
         let row_group = whole(row_group_page(&group, &chunks));
         assert_eq!(row_group.id, "row-group:0");
-        assert_eq!(row_group.breadcrumbs, ["Row Groups", "Row Group #0"]);
+        assert_eq!(
+            row_group.breadcrumbs,
+            [
+                Breadcrumb::with_icon("Row Groups", "rowGroup"),
+                Breadcrumb::with_icon("Row Group #0", "rowGroup"),
+            ]
+        );
         assert!(
             matches!(row_group.blocks.last(), Some(Block::Rows { operation, .. })
             if operation.request["scope"] == json!({ "kind": "rowGroup", "rowGroup": 0 }))
@@ -3864,6 +3983,8 @@ mod tests {
         for physical in &pages.items {
             let page = whole(physical_page_page(&chunk, physical));
             assert_eq!(page.id, physical_page_id(0, 0, physical.ordinal));
+            // The subject bar names the Page's kind after its Structure mark.
+            assert_eq!(page.tags, [page_kind_value(physical.kind)]);
             let introspect = deferred_ids(&page);
             assert!(introspect.contains(&page_detail_id(0, 0, physical.ordinal)));
             let rows = page
@@ -3878,6 +3999,94 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_sort_order_states_each_key_as_typed_marks() {
+        let (subject, overview) = demo();
+        let groups = get_row_groups(&subject, 0, 1).unwrap();
+        // The demo writer declares `pickup_at` ascending, nulls last.
+        let declared = Value::sort_order(vec![
+            SortKey::new("pickup_at", SortDirection::Ascending).with_nulls(NullPlacement::Last),
+        ]);
+        let listing = whole(row_groups_page(&overview, &groups));
+        let Block::Table { columns, rows, .. } = &listing.blocks[1] else {
+            panic!("the Row Groups page holds one window");
+        };
+        let sorting = columns
+            .iter()
+            .position(|column| column.id == "sorting")
+            .expect("the Row Groups table states each Row Group's sort order");
+        assert_eq!(columns[sorting].kind, ValueKind::SortOrder);
+        assert_eq!(rows[0][sorting], declared);
+        let chunks = get_column_chunks(&subject, 0, 0, 1).unwrap();
+        let page = whole(row_group_page(&groups.items[0], &chunks));
+        assert_eq!(fact(&page, "Structure", "Sorting"), &declared);
+
+        let key = |column: &str, descending: bool, nulls_first: bool| SortingKey {
+            column: column.into(),
+            descending,
+            nulls_first,
+        };
+        assert_eq!(
+            sort_order(Some(&[key("fare", true, true), key("id", false, false)])),
+            Value::sort_order(vec![
+                SortKey::new("fare", SortDirection::Descending).with_nulls(NullPlacement::First),
+                SortKey::new("id", SortDirection::Ascending).with_nulls(NullPlacement::Last),
+            ])
+        );
+        assert_eq!(sort_order(None), Value::absent("not reported"));
+        assert_eq!(sort_order(Some(&[])), Value::absent("declares no keys"));
+        // An order longer than a sort order holds is stated as its text.
+        let long = vec![key("c", true, false); MAX_SORT_KEYS + 1];
+        let Value::Text { value, mark: None } = sort_order(Some(&long)) else {
+            panic!("a long order is text");
+        };
+        assert!(value.starts_with("c DESC NULLS LAST, c DESC NULLS LAST"));
+    }
+
+    #[test]
+    fn a_preview_scope_names_each_level_it_reads_from() {
+        let scope = |scope: ParquetPreviewScope, path: Option<&str>| preview_scope(&scope, path);
+        assert!(scope(ParquetPreviewScope::File, None).is_empty());
+        assert_eq!(
+            scope(ParquetPreviewScope::RowGroup { row_group: 2 }, None),
+            [Breadcrumb::with_icon("Row Group #2", "rowGroup")]
+        );
+        assert_eq!(
+            scope(
+                ParquetPreviewScope::Page {
+                    row_group: 2,
+                    column: 1,
+                    page: 0,
+                },
+                Some("pickup_location.borough"),
+            ),
+            [
+                Breadcrumb::with_icon("Row Group #2", "rowGroup"),
+                Breadcrumb::with_icon("pickup_location.borough", "columnChunk"),
+                Breadcrumb::with_icon("Page #0", "page"),
+            ]
+        );
+        assert_eq!(
+            scope(
+                ParquetPreviewScope::ColumnChunk {
+                    row_group: 0,
+                    column: 7,
+                },
+                None,
+            )[1],
+            Breadcrumb::with_icon("Column #7", "columnChunk")
+        );
+        assert_eq!(
+            labels(&scope(
+                ParquetPreviewScope::SchemaField {
+                    field_path: "pickup_location.borough".into(),
+                },
+                None,
+            )),
+            ["Schema", "pickup_location", "borough"]
+        );
+    }
+
+    #[test]
     fn page_detail_presents_decoded_entries_in_the_physical_tool() {
         let (subject, _) = demo();
         let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
@@ -3889,7 +4098,16 @@ mod tests {
         let detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
         let page = whole(page_detail_page(&detail));
         assert_eq!(page.id, page_detail_id(0, 0, data.ordinal));
-        assert_eq!(page.breadcrumbs.last().unwrap(), "Detail");
+        assert_eq!(
+            page.breadcrumbs.last().unwrap(),
+            &Breadcrumb::with_icon("Detail", "pageData")
+        );
+        // The subject bar names the Page's kind after its Structure mark.
+        assert_eq!(page.tags, [page_kind_value(detail.header.kind)]);
+        assert!(matches!(
+            &page.tags[0],
+            Value::Text { mark: Some(mark), .. } if mark.starts_with("structure.data-page-")
+        ));
         let physical = page
             .blocks
             .iter()
@@ -3957,7 +4175,8 @@ mod tests {
                 .all(|row| row.detail.is_some() == row.detail_parts.is_empty())
         );
         // The stored bytes are a part of the uncompressed bytes, at a ratio:
-        // both are typed readings the Workbench formats, not words.
+        // both are typed readings the Workbench formats, not words, and the
+        // ratio is drawn beside its band.
         assert_eq!(
             rows[3].detail_parts,
             compressed_detail(overview.uncompressed_bytes, overview.compressed_bytes)
@@ -3969,8 +4188,7 @@ mod tests {
                 DetailPart::Bytes { value },
                 DetailPart::Text { .. },
                 DetailPart::Text { .. },
-                DetailPart::Number { .. },
-                DetailPart::Text { .. },
+                DetailPart::CompressionRatio { .. },
             ] if *value == overview.uncompressed_bytes
         ));
         let cards = landing
@@ -4206,7 +4424,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{} states {title}", page.id))
         }
         let sizes = ["compressed", "uncompressed", "ratio"];
-        let facts = ["Compressed", "Uncompressed", "Compression ratio (×)"];
+        let facts = ["Compressed", "Uncompressed", "Compression ratio"];
         let (subject, overview) = demo();
         let groups = get_row_groups(&subject, 0, 100).unwrap();
         let listing = whole(row_groups_page(&overview, &groups));
@@ -4246,11 +4464,7 @@ mod tests {
         let page = whole(physical_page_page(chunk, &pages.items[0]));
         assert_eq!(
             fact_labels(&page, "Physical layout")[1..4],
-            [
-                "Compressed size",
-                "Uncompressed size",
-                "Compression ratio (×)"
-            ]
+            ["Compressed size", "Uncompressed size", "Compression ratio"]
         );
 
         // With nothing stored the detail states no ratio.
@@ -4272,7 +4486,7 @@ mod tests {
         assert!(long.len() <= MAX_LABEL_BYTES && long.ends_with('…'));
         assert_eq!(text_of("two\nlines"), "two\nlines");
         assert_eq!(ratio(10, 0), Value::absent("nothing stored"));
-        assert_eq!(ratio(321, 100), Value::number(3.21));
+        assert_eq!(ratio(321, 100), Value::compression_ratio(3.21));
         assert_eq!(percent(0.5), Value::number(50.0));
         assert_eq!(
             availability("NotPresent"),

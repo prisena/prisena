@@ -53,7 +53,7 @@ import {
   type WorkbenchIconName,
 } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
-import { crumbVisual, type DocumentCrumbTone } from "../document/documentIcons";
+import { boundIcon, crumbVisual, type DocumentCrumbTone } from "../document/documentIcons";
 import { StructuralQuickNavigation } from "./StructuralQuickNavigation";
 import {
   useWorkbenchActions,
@@ -954,27 +954,34 @@ function breadcrumbItems(
   }
   if (route.root === "run") return items;
 
-  // A document page states its own trail. Each crumb leads to the page the
-  // Session knows under exactly that trail, when it knows one, and draws that
-  // page's icon in its level's tone.
+  // A document page states its own trail, each crumb with the icon of the
+  // level it stands for. Each crumb leads to the page the Session knows under
+  // exactly that trail, when it knows one, and draws its level's icon in that
+  // level's tone: the crumb's own, else the page it leads to, so a level the
+  // Session has not opened still draws as itself.
   const view = session.document;
   const pageId = documentPageIdOfRoute(route.file, view.overview, view.descriptors);
   const page = pageId === null ? null : resolveDocumentPage(view, pageId);
   if (!page || pageId === null || pageId === landingPageId(view.overview)) return items;
-  const crumbs = page.breadcrumbs.length > 0 ? page.breadcrumbs : [page.title];
+  const crumbs = page.breadcrumbs.length > 0
+    ? page.breadcrumbs
+    : [{ label: page.title, ...(page.icon === null ? {} : { icon: page.icon }) }];
+  const labels = (trail: readonly { readonly label: string }[]) => trail.map((crumb) => crumb.label);
   const known = [
-    ...view.overview.document.pages.map((candidate) => ({ id: candidate.id, trail: candidate.breadcrumbs })),
-    ...Object.values(view.descriptors).map((candidate) => ({ id: candidate.id, trail: candidate.breadcrumbs })),
+    ...view.overview.document.pages.map((candidate) => ({ id: candidate.id, trail: labels(candidate.breadcrumbs) })),
+    ...Object.values(view.descriptors).map((candidate) => ({ id: candidate.id, trail: labels(candidate.breadcrumbs) })),
   ];
   const landing = landingPageId(view.overview);
-  return [...items, ...crumbs.map((label, index): BreadcrumbItem => {
-    const trail = crumbs.slice(0, index + 1);
+  return [...items, ...crumbs.map(({ label, icon }, index): BreadcrumbItem => {
+    const trail = labels(crumbs.slice(0, index + 1));
     const target: string | undefined = index === crumbs.length - 1
       ? pageId
       : known.find((candidate) => (
         candidate.trail.length === trail.length && candidate.trail.every((crumb, at) => crumb === trail[at])
       ))?.id;
-    const visual = crumbVisual(target === undefined ? null : resolveDocumentPage(view, target)?.icon);
+    const visual = crumbVisual(boundIcon(icon) !== null
+      ? icon
+      : target === undefined ? null : resolveDocumentPage(view, target)?.icon);
     return {
       key: `crumb:${index}:${label}`,
       label,

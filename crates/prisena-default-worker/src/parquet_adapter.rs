@@ -38,8 +38,8 @@ use crate::document_support::{
 use crate::parquet_document::{
     LeafChunkWindow, OpenAccount, WINDOW_ROWS, column_chunk_outline, column_chunk_page,
     document_overview, open_document, page_detail_page, page_outline, physical_page_page,
-    row_group_outline, row_group_page, row_groups_page, schema_field_page, schema_outline,
-    schema_page,
+    preview_scope, row_group_outline, row_group_page, row_groups_page, schema_field_page,
+    schema_outline, schema_page,
 };
 use crate::parquet_plugin_support::{
     PARQUET_FILE, WorkerCaptureControl, encode_preview_rows, parquet_operation, resolve_open_budget,
@@ -518,8 +518,21 @@ impl ParquetAdapter {
             ))
             .map_err(|_| reader.failure_or("previewFailed", "parquet"))?;
         runtime.block_on(reader.validate_final())?;
+        // The column a Column Chunk or Page scope reads, by its path, from
+        // the retained footer: no source read.
+        let column_path = match &scope {
+            ParquetPreviewScope::ColumnChunk { row_group, column }
+            | ParquetPreviewScope::Page {
+                row_group, column, ..
+            } => get_column_chunks(&session.subject, *row_group, *column, 1)
+                .ok()
+                .and_then(|chunks| chunks.items.into_iter().next())
+                .map(|chunk| chunk.path),
+            _ => None,
+        };
         Ok(result(encode_preview_rows(
             &scope,
+            &preview_scope(&scope, column_path.as_deref()),
             preview,
             offset,
             limit,

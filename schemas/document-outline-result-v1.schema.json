@@ -2,6 +2,27 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "DocumentBreadcrumb": {
+      "additionalProperties": false,
+      "description": "One crumb of a page's trail, or one segment of a `rows` window's scope: its words and the Workbench icon of the level it stands for, so a crumb whose page the Session has not opened still draws that level's glyph in that level's tone.",
+      "properties": {
+        "icon": {
+          "description": "The level's Workbench icon; absent draws the icon of the page the crumb leads to when the Session knows it, else a page's.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
     "DocumentOperationRef": {
       "additionalProperties": false,
       "description": "A plugin Function the Workbench may call with the Session's handle. The Host's authority and capability checks apply to the call as to any other.",
@@ -94,9 +115,7 @@
         "breadcrumbs": {
           "description": "Outermost first, ending with the page's own crumb.",
           "items": {
-            "maxLength": 256,
-            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
-            "type": "string"
+            "$ref": "#/definitions/DocumentBreadcrumb"
           },
           "maxItems": 8,
           "type": "array"

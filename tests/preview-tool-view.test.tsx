@@ -62,7 +62,7 @@ function slot(rows: Partial<DocumentPreviewSlot["rows"]>): DocumentPreviewSlot {
   };
 }
 
-const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}</button>`))?.[0] ?? "";
 
 describe("the Preview Tool while the Session's Query runs", () => {
   test("offers the page's read disabled with the reason, and enabled once the Query ends", () => {

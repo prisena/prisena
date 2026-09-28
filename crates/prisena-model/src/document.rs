@@ -42,7 +42,17 @@
 //! `storage.data-type.number`) to be drawn before it. Both are presentation:
 //! the words stay the accessible name, and a name or id this build does not
 //! bind draws the kind's default rather than failing. A `keyValues` block may
-//! ask for the [`KeyValuesLayout::Metrics`] strip instead of facts.
+//! ask for the [`KeyValuesLayout::Metrics`] strip instead of facts. Every
+//! [`Breadcrumb`] (of a page's trail, or of a `rows` window's scope) names the
+//! icon of the level it stands for, a page may state [`Page::tags`] for its
+//! subject bar, and a `rows` annotation the icon of the level its values
+//! count in.
+//!
+//! Two values carry a fact the Workbench draws as more than words: a
+//! [`Value::CompressionRatio`], read as a factor beside its observational
+//! band, and a [`Value::SortOrder`], each key's column beside its direction
+//! and null-placement marks. The Adapter states both as typed facts; the
+//! Workbench never parses them back out of text.
 //!
 //! A `treeTable` block is a table whose rows nest: each [`TreeTableRow`]
 //! names its parent, rows are listed in tree order (a parent before its
@@ -139,11 +149,16 @@ pub const MAX_TREE_NODES: usize = 4_096;
 pub const MAX_TREE_DEPTH: usize = 32;
 /// Items of one `list` value.
 pub const MAX_LIST_ITEMS: usize = 16;
+/// Keys of one `sortOrder` value.
+pub const MAX_SORT_KEYS: usize = 16;
+/// Tags of one page's subject bar.
+pub const MAX_PAGE_TAGS: usize = 4;
 /// Items of one `badges` block.
 pub const MAX_BADGES: usize = 32;
 /// Items of one `warnings` block, and warnings of one Open overview.
 pub const MAX_WARNINGS: usize = 64;
-/// Breadcrumb labels of one page or page descriptor.
+/// Breadcrumbs of one page or page descriptor, and segments of one `rows`
+/// window's scope.
 pub const MAX_BREADCRUMBS: usize = 8;
 /// Column hints of one `rows` block.
 pub const MAX_COLUMNS_HINT: usize = 4_096;
@@ -239,14 +254,28 @@ pub struct PageDescriptor {
     #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
     pub icon: Option<String>,
     /// Outermost first, ending with the page's own crumb.
-    #[schemars(
-        length(max = "MAX_BREADCRUMBS"),
-        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
-    )]
-    pub breadcrumbs: Vec<String>,
+    #[schemars(length(max = "MAX_BREADCRUMBS"))]
+    pub breadcrumbs: Vec<Breadcrumb>,
     /// The operation returning the page whole as a [`DocumentPageResultV1`]:
     /// a retained projection, or a live read the reader starts by opening it.
     pub load: OperationRef,
+}
+
+/// One crumb of a page's trail, or one segment of a `rows` window's scope:
+/// its words and the Workbench icon of the level it stands for, so a crumb
+/// whose page the Session has not opened still draws that level's glyph in
+/// that level's tone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentBreadcrumb")]
+pub struct Breadcrumb {
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub label: String,
+    /// The level's Workbench icon; absent draws the icon of the page the
+    /// crumb leads to when the Session knows it, else a page's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
 }
 
 /// One page of typed blocks.
@@ -265,11 +294,14 @@ pub struct Page {
     pub icon: Option<String>,
     /// The crumbs from the target to this page, outermost first and ending
     /// with this page's own; the Workbench shows the title when it is empty.
-    #[schemars(
-        length(max = "MAX_BREADCRUMBS"),
-        inner(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))
-    )]
-    pub breadcrumbs: Vec<String>,
+    #[schemars(length(max = "MAX_BREADCRUMBS"))]
+    pub breadcrumbs: Vec<Breadcrumb>,
+    /// Facts drawn as tags on the page's subject bar, beside its title, such
+    /// as a physical Page's kind after its Structure mark. Each is a scalar
+    /// value: never a list, a link, a sort order or an absent value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_PAGE_TAGS"))]
+    pub tags: Vec<Value>,
     #[schemars(length(max = "MAX_PAGE_BLOCKS"))]
     pub blocks: Vec<Block>,
     /// A deferred page: its blocks are empty here and the Workbench projects
@@ -554,6 +586,9 @@ pub enum DetailPart {
     Bytes { value: u64 },
     /// A duration in milliseconds.
     Duration { value: u64 },
+    /// A compression ratio, read as a factor beside its band, as the value
+    /// of that kind is.
+    CompressionRatio { value: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -713,9 +748,25 @@ pub enum Value {
         #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
         mark: Option<String>,
     },
+    /// How much smaller the stored bytes are than the bytes they encode:
+    /// the bytes before compression over the bytes stored, finite and not
+    /// negative. The Workbench reads it as a factor (`3.21×`) beside the
+    /// observational band it falls in (below one, low, moderate, elevated,
+    /// high), which is a reading of the ratio and never a judgement of it.
+    CompressionRatio {
+        value: f64,
+    },
+    /// The order rows are declared to be sorted in: its keys, most
+    /// significant first, each with its direction and, when the source
+    /// states it, where its nulls land. The Workbench draws each key's
+    /// column as written, then its direction and null placement as marks.
+    SortOrder {
+        #[schemars(length(min = 1, max = "MAX_SORT_KEYS"))]
+        keys: Vec<SortKey>,
+    },
     /// A few scalar values in one place, each drawn as itself: a text
     /// beside its own mark, a number through the formatters. It holds no
-    /// list, link or absent value, and names at least one item.
+    /// list, link, sort order or absent value, and names at least one item.
     List {
         #[schemars(length(min = 1, max = "MAX_LIST_ITEMS"))]
         items: Vec<Value>,
@@ -725,6 +776,40 @@ pub enum Value {
         #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
         reason: String,
     },
+}
+
+/// One key of a [`Value::SortOrder`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentSortKey")]
+pub struct SortKey {
+    /// What the rows are sorted on, as the source names it, such as a
+    /// column path.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub column: String,
+    pub direction: SortDirection,
+    /// Where nulls land in this key's order; absent when the source does
+    /// not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nulls: Option<NullPlacement>,
+}
+
+/// Which way one sort key runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentSortDirection")]
+pub enum SortDirection {
+    Ascending,
+    Descending,
+}
+
+/// Where one sort key's nulls land: before or after every value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentNullPlacement")]
+pub enum NullPlacement {
+    First,
+    Last,
 }
 
 /// Where a [`Value::Link`] leads.
@@ -758,6 +843,8 @@ pub enum ValueKind {
     Path,
     Revision,
     Link,
+    CompressionRatio,
+    SortOrder,
     List,
 }
 
@@ -868,6 +955,18 @@ impl Value {
         Self::List { items }
     }
 
+    /// A compression ratio, uncompressed over stored bytes.
+    pub fn compression_ratio(value: impl Into<f64>) -> Self {
+        Self::CompressionRatio {
+            value: value.into(),
+        }
+    }
+
+    /// A declared sort order, most significant key first.
+    pub fn sort_order(keys: Vec<SortKey>) -> Self {
+        Self::SortOrder { keys }
+    }
+
     pub fn absent(reason: impl Into<String>) -> Self {
         Self::Absent {
             reason: reason.into(),
@@ -886,6 +985,8 @@ impl Value {
             Self::Path { .. } => Some(ValueKind::Path),
             Self::Revision { .. } => Some(ValueKind::Revision),
             Self::Link { .. } => Some(ValueKind::Link),
+            Self::CompressionRatio { .. } => Some(ValueKind::CompressionRatio),
+            Self::SortOrder { .. } => Some(ValueKind::SortOrder),
             Self::List { .. } => Some(ValueKind::List),
             Self::Absent { .. } => None,
         }
@@ -913,6 +1014,60 @@ impl DetailPart {
         Self::Duration {
             value: milliseconds,
         }
+    }
+
+    /// A compression ratio, uncompressed over stored bytes.
+    pub fn compression_ratio(value: impl Into<f64>) -> Self {
+        Self::CompressionRatio {
+            value: value.into(),
+        }
+    }
+}
+
+impl SortKey {
+    /// A key with no stated null placement.
+    pub fn new(column: impl Into<String>, direction: SortDirection) -> Self {
+        Self {
+            column: column.into(),
+            direction,
+            nulls: None,
+        }
+    }
+
+    /// This key with its nulls placed first or last.
+    pub fn with_nulls(mut self, nulls: NullPlacement) -> Self {
+        self.nulls = Some(nulls);
+        self
+    }
+}
+
+impl Breadcrumb {
+    /// A crumb that names no icon.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            icon: None,
+        }
+    }
+
+    /// A crumb drawn with the Workbench icon of its level.
+    pub fn with_icon(label: impl Into<String>, icon: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            icon: Some(icon.into()),
+        }
+    }
+}
+
+impl From<&str> for Breadcrumb {
+    fn from(label: &str) -> Self {
+        Self::new(label)
+    }
+}
+
+impl From<String> for Breadcrumb {
+    fn from(label: String) -> Self {
+        Self::new(label)
     }
 }
 
@@ -1107,6 +1262,12 @@ pub struct DocumentRowsAnnotation {
     pub id: String,
     #[schemars(length(min = 1, max = "MAX_ROWS_NAME_CHARS"))]
     pub label: String,
+    /// The Workbench icon of the structural level the values name, such as
+    /// `rowGroup` for Row Group ordinals, drawn in the column's header in
+    /// that level's tone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+    pub icon: Option<String>,
     #[schemars(length(max = "MAX_ROWS_WINDOW"))]
     pub values: Vec<Option<u64>>,
 }
@@ -1126,6 +1287,12 @@ pub struct DocumentRowsHeaderV1 {
     /// The whole row population, when the plugin knows it exactly.
     #[schemars(default)]
     pub total: Option<u64>,
+    /// What the rows are rows of: the trail of the structure they were read
+    /// from, outermost first, each segment with its level's icon, such as a
+    /// Row Group, one of its Column Chunks and one of its Pages. Empty when
+    /// the rows are the whole source's.
+    #[schemars(length(max = "MAX_BREADCRUMBS"))]
+    pub scope: Vec<Breadcrumb>,
     /// One per Arrow field, in schema order.
     #[schemars(length(max = "MAX_ROWS_COLUMNS"))]
     pub columns: Vec<DocumentRowsColumn>,
@@ -1354,11 +1521,33 @@ fn encoded_len(value: &serde_json::Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
 
-fn breadcrumbs(crumbs: &[String]) -> Checked {
-    limit(crumbs.len(), MAX_BREADCRUMBS, "breadcrumbs")?;
-    crumbs
-        .iter()
-        .try_for_each(|crumb| label(crumb, "breadcrumb"))
+fn breadcrumbs(crumbs: &[Breadcrumb], subject: &str) -> Checked {
+    limit(crumbs.len(), MAX_BREADCRUMBS, subject)?;
+    crumbs.iter().try_for_each(|crumb| {
+        label(&crumb.label, subject)?;
+        icon(crumb.icon.as_deref(), subject)
+    })
+}
+
+/// A ratio is a finite reading that is not negative.
+fn ratio(value: f64, subject: &str) -> Checked {
+    if value.is_finite() && value >= 0.0 {
+        Ok(())
+    } else {
+        Err(DocumentError::new("documentInvalidValue", subject))
+    }
+}
+
+/// One value drawn as itself beside others, as a list item or a page tag:
+/// never a list, a link, a sort order or an absent value.
+fn scalar(value: &Value, subject: &str) -> Checked {
+    match value {
+        Value::List { .. }
+        | Value::Link { .. }
+        | Value::SortOrder { .. }
+        | Value::Absent { .. } => Err(DocumentError::new("documentInvalidValue", subject)),
+        value => value.validate(subject),
+    }
 }
 
 impl OperationRef {
@@ -1384,7 +1573,7 @@ impl PageDescriptor {
         identifier(&self.id, "page descriptor id")?;
         label(&self.title, "page descriptor title")?;
         icon(self.icon.as_deref(), "page descriptor icon")?;
-        breadcrumbs(&self.breadcrumbs)?;
+        breadcrumbs(&self.breadcrumbs, "breadcrumbs")?;
         self.load.validate()
     }
 }
@@ -1436,17 +1625,20 @@ impl Value {
                 }
                 target.validate()
             }
+            Self::CompressionRatio { value } => ratio(*value, subject),
+            Self::SortOrder { keys } => {
+                if keys.is_empty() {
+                    return Err(DocumentError::new("documentInvalidValue", subject));
+                }
+                limit(keys.len(), MAX_SORT_KEYS, "sort keys")?;
+                keys.iter().try_for_each(|key| label(&key.column, subject))
+            }
             Self::List { items } => {
                 if items.is_empty() {
                     return Err(DocumentError::new("documentInvalidValue", subject));
                 }
                 limit(items.len(), MAX_LIST_ITEMS, "list items")?;
-                items.iter().try_for_each(|item| match item {
-                    Self::List { .. } | Self::Link { .. } | Self::Absent { .. } => {
-                        Err(DocumentError::new("documentInvalidValue", subject))
-                    }
-                    item => item.validate(subject),
-                })
+                items.iter().try_for_each(|item| scalar(item, subject))
             }
             Self::Absent { reason } => label(reason, subject),
         }
@@ -1498,6 +1690,7 @@ fn detail_parts(row: &KeyValueRow) -> Checked {
             DetailPart::Bytes { value } | DetailPart::Duration { value } => {
                 exact_integer(*value, "key-value detail part")?;
             }
+            DetailPart::CompressionRatio { value } => ratio(*value, "key-value detail part")?,
         }
     }
     limit(words, MAX_LABEL_BYTES, "key-value detail words")
@@ -1784,7 +1977,11 @@ impl Page {
         identifier(&self.id, "page id")?;
         label(&self.title, "page title")?;
         icon(self.icon.as_deref(), "page icon")?;
-        breadcrumbs(&self.breadcrumbs)?;
+        breadcrumbs(&self.breadcrumbs, "breadcrumbs")?;
+        limit(self.tags.len(), MAX_PAGE_TAGS, "page tags")?;
+        self.tags
+            .iter()
+            .try_for_each(|tag| scalar(tag, "page tag"))?;
         limit(self.blocks.len(), MAX_PAGE_BLOCKS, "page blocks")?;
         if let Some(load) = &self.load {
             load.validate()?;
@@ -2043,6 +2240,7 @@ impl DocumentRowsHeaderV1 {
         for column in &self.columns {
             label(&column.name, "rows column")?;
         }
+        breadcrumbs(&self.scope, "rows scope")?;
         self.notes
             .iter()
             .try_for_each(|note| statement(note, "rows note"))?;
@@ -2053,6 +2251,7 @@ impl DocumentRowsHeaderV1 {
         for annotation in &self.annotations {
             identifier(&annotation.id, "rows annotation id")?;
             label(&annotation.label, "rows annotation label")?;
+            icon(annotation.icon.as_deref(), "rows annotation icon")?;
             if !ids.insert(annotation.id.as_str()) {
                 return Err(DocumentError::new(
                     "documentDuplicateColumn",
@@ -2107,6 +2306,7 @@ mod tests {
             title: "Overview".into(),
             icon: None,
             breadcrumbs: Vec::new(),
+            tags: Vec::new(),
             blocks: vec![
                 facts(
                     "Source",
@@ -2134,6 +2334,7 @@ mod tests {
             title: "Schema".into(),
             icon: None,
             breadcrumbs: vec!["Schema".into()],
+            tags: Vec::new(),
             blocks: Vec::new(),
             load: Some(OperationRef::new("csv.schema")),
         }
@@ -2684,6 +2885,7 @@ mod tests {
             offset: 0,
             limit: 50,
             total: Some(2),
+            scope: vec![Breadcrumb::with_icon("Row Group #0", "rowGroup")],
             columns: vec![DocumentRowsColumn {
                 name: "id".into(),
                 data_type: "Int64".into(),
@@ -2698,6 +2900,7 @@ mod tests {
             annotations: vec![DocumentRowsAnnotation {
                 id: "rowGroup".into(),
                 label: "Row Group".into(),
+                icon: Some("rowGroup".into()),
                 values: vec![Some(0), None],
             }],
             notes: vec!["Logical rows of the file.".into()],
@@ -2745,6 +2948,7 @@ mod tests {
             .map(|index| DocumentRowsAnnotation {
                 id: format!("a{index}"),
                 label: "a".into(),
+                icon: None,
                 values: vec![None, None],
             })
             .collect();
@@ -2777,6 +2981,7 @@ mod tests {
             title: "Overview".into(),
             icon: Some("parquet".into()),
             breadcrumbs: Vec::new(),
+            tags: Vec::new(),
             blocks: vec![
                 Block::KeyValues {
                     title: Some("File".into()),
@@ -3421,6 +3626,210 @@ mod tests {
         assert_eq!(
             code(Value::list(vec![Value::number(f64::NAN)])),
             "documentInvalidValue"
+        );
+        assert_eq!(
+            code(Value::list(vec![Value::sort_order(vec![SortKey::new(
+                "id",
+                SortDirection::Ascending,
+            )])])),
+            "documentInvalidValue"
+        );
+        Value::list(vec![Value::compression_ratio(3.2)])
+            .validate("cell")
+            .unwrap();
+    }
+
+    #[test]
+    fn a_sort_order_states_each_key_direction_and_null_placement() {
+        let order = Value::sort_order(vec![
+            SortKey::new("pickup_at", SortDirection::Ascending).with_nulls(NullPlacement::Last),
+            SortKey::new("fare", SortDirection::Descending),
+        ]);
+        order.validate("cell").unwrap();
+        assert_eq!(order.kind(), Some(ValueKind::SortOrder));
+        let wire = serde_json::to_value(&order).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "kind": "sortOrder",
+                "keys": [
+                    { "column": "pickup_at", "direction": "ascending", "nulls": "last" },
+                    { "column": "fare", "direction": "descending" },
+                ],
+            })
+        );
+        assert_eq!(serde_json::from_value::<Value>(wire).unwrap(), order);
+        assert!(
+            serde_json::from_value::<Value>(serde_json::json!({
+                "kind": "sortOrder",
+                "keys": [{ "column": "id", "direction": "up" }],
+            }))
+            .is_err()
+        );
+
+        let code = |value: Value| value.validate("cell").unwrap_err().code;
+        assert_eq!(code(Value::sort_order(Vec::new())), "documentInvalidValue");
+        let key = || SortKey::new("id", SortDirection::Ascending);
+        assert_eq!(
+            code(Value::sort_order(vec![key(); MAX_SORT_KEYS + 1])),
+            "documentLimitExceeded"
+        );
+        Value::sort_order(vec![key(); MAX_SORT_KEYS])
+            .validate("cell")
+            .unwrap();
+        for column in [
+            String::new(),
+            "a\nb".into(),
+            "c".repeat(MAX_LABEL_BYTES + 1),
+        ] {
+            assert_eq!(
+                code(Value::sort_order(vec![SortKey::new(
+                    column,
+                    SortDirection::Ascending
+                )])),
+                "documentInvalidText"
+            );
+        }
+    }
+
+    #[test]
+    fn a_compression_ratio_is_a_finite_reading_that_is_not_negative() {
+        let ratio = Value::compression_ratio(3.21);
+        ratio.validate("cell").unwrap();
+        assert_eq!(ratio.kind(), Some(ValueKind::CompressionRatio));
+        assert_eq!(
+            serde_json::to_value(&ratio).unwrap(),
+            serde_json::json!({ "kind": "compressionRatio", "value": 3.21 })
+        );
+        Value::compression_ratio(0.0).validate("cell").unwrap();
+        for invalid in [f64::NAN, f64::INFINITY, -0.5] {
+            assert_eq!(
+                Value::compression_ratio(invalid)
+                    .validate("cell")
+                    .unwrap_err()
+                    .code,
+                "documentInvalidValue"
+            );
+        }
+
+        let row = |part: DetailPart| {
+            let mut page = drawn_page();
+            if let Block::KeyValues { rows, .. } = &mut page.blocks[0] {
+                rows.push(
+                    KeyValueRow::new("Compressed", Value::bytes(1_000)).with_detail_parts(vec![
+                        DetailPart::text("of "),
+                        DetailPart::bytes(3_210),
+                        DetailPart::text(" uncompressed · "),
+                        part,
+                    ]),
+                );
+            }
+            page
+        };
+        let page = row(DetailPart::compression_ratio(3.21));
+        page.validate().unwrap();
+        assert_eq!(
+            serde_json::to_value(&page).unwrap()["blocks"][0]["rows"][2]["detailParts"][3],
+            serde_json::json!({ "kind": "compressionRatio", "value": 3.21 })
+        );
+        assert_eq!(
+            row(DetailPart::compression_ratio(-1.0))
+                .validate()
+                .unwrap_err()
+                .code,
+            "documentInvalidValue"
+        );
+    }
+
+    #[test]
+    fn crumbs_scopes_annotations_and_page_tags_name_their_levels() {
+        let mut page = drawn_page();
+        page.breadcrumbs = vec![
+            Breadcrumb::with_icon("Row Groups", "rowGroup"),
+            Breadcrumb::with_icon("Row Group #3", "rowGroup"),
+            Breadcrumb::with_icon("pickup_at", "columnChunk"),
+            "Page #0".into(),
+        ];
+        page.tags = vec![Value::marked("Data Page V1", "structure.data-page-v1")];
+        page.validate().unwrap();
+        let wire = serde_json::to_value(&page).unwrap();
+        assert_eq!(
+            wire["breadcrumbs"][1],
+            serde_json::json!({ "label": "Row Group #3", "icon": "rowGroup" })
+        );
+        assert_eq!(
+            wire["breadcrumbs"][3],
+            serde_json::json!({ "label": "Page #0" })
+        );
+        assert_eq!(
+            wire["tags"],
+            serde_json::json!([{ "kind": "text", "value": "Data Page V1", "mark": "structure.data-page-v1" }])
+        );
+        assert_eq!(serde_json::from_value::<Page>(wire).unwrap(), page);
+        // A page without tags keeps them off the wire.
+        assert!(
+            serde_json::to_value(drawn_page())
+                .unwrap()
+                .get("tags")
+                .is_none()
+        );
+
+        let code = |edit: fn(&mut Page)| {
+            let mut page = drawn_page();
+            edit(&mut page);
+            page.validate().unwrap_err().code
+        };
+        assert_eq!(
+            code(|page| page.breadcrumbs = vec![Breadcrumb::with_icon("Schema", "Schema")]),
+            "documentInvalidIcon"
+        );
+        assert_eq!(
+            code(|page| page.breadcrumbs = vec![Breadcrumb::new("")]),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            code(|page| page.breadcrumbs = vec!["x".into(); MAX_BREADCRUMBS + 1]),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            code(|page| page.tags = vec![Value::text("x"); MAX_PAGE_TAGS + 1]),
+            "documentLimitExceeded"
+        );
+        for tag in [
+            || Value::absent("not reported"),
+            || Value::link("Open", LinkTarget::page("overview")),
+            || Value::list(vec![Value::text("x")]),
+            || Value::sort_order(vec![SortKey::new("id", SortDirection::Ascending)]),
+        ] {
+            let mut page = drawn_page();
+            page.tags = vec![tag()];
+            assert_eq!(page.validate().unwrap_err().code, "documentInvalidValue");
+        }
+
+        let header = rows_header();
+        header.validate().unwrap();
+        let wire = serde_json::to_value(&header).unwrap();
+        assert_eq!(
+            wire["scope"],
+            serde_json::json!([{ "label": "Row Group #0", "icon": "rowGroup" }])
+        );
+        assert_eq!(wire["annotations"][0]["icon"], "rowGroup");
+        let mut unscoped = serde_json::to_value(&header).unwrap();
+        unscoped.as_object_mut().unwrap().remove("scope");
+        assert!(serde_json::from_value::<DocumentRowsHeaderV1>(unscoped).is_err());
+        let mut deep = rows_header();
+        deep.scope = vec!["x".into(); MAX_BREADCRUMBS + 1];
+        assert_eq!(deep.validate().unwrap_err().code, "documentLimitExceeded");
+        let mut misnamed = rows_header();
+        misnamed.annotations[0].icon = Some("row-group".into());
+        assert_eq!(misnamed.validate().unwrap_err().code, "documentInvalidIcon");
+        let mut plain = rows_header();
+        plain.annotations[0].icon = None;
+        plain.validate().unwrap();
+        assert!(
+            serde_json::to_value(&plain).unwrap()["annotations"][0]
+                .get("icon")
+                .is_none()
         );
     }
 }

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentRenderer, type DocumentPageActions } from "../src/components/document/DocumentRenderer";
 import { boundIcon, boundMark, cardVisual, crumbVisual, metricVisual } from "../src/components/document/documentIcons";
+import { compressionRatioBand } from "../src/components/primitives/StorageEvidenceSemantics";
 import {
   DOCUMENT_BOUNDS,
   decodeDocumentPage,
@@ -50,7 +51,8 @@ function collector(): Glyphs & {
     if (icon !== undefined) icons.push(icon);
     if (mark !== undefined) marks.push(mark);
   };
-  const descriptor = (page: DocumentPageDescriptor) => add(page.icon);
+  const crumbs = (trail: readonly { readonly icon?: string }[]) => trail.forEach((crumb) => add(crumb.icon));
+  const descriptor = (page: DocumentPageDescriptor) => { add(page.icon); crumbs(page.breadcrumbs); };
   const value = (entry: DocumentValue): void => {
     if (entry.kind === "text") add(undefined, entry.mark);
     if (entry.kind === "link") {
@@ -85,7 +87,12 @@ function collector(): Glyphs & {
   return {
     icons,
     marks,
-    page: (page) => { add(page.icon); page.blocks.forEach(block); },
+    page: (page) => {
+      add(page.icon);
+      crumbs(page.breadcrumbs);
+      (page.tags ?? []).forEach(value);
+      page.blocks.forEach(block);
+    },
     outline,
   };
 }
@@ -151,6 +158,28 @@ describe("the recorded documents' drawn slots", () => {
     expect(parquet.marks.some((mark) => mark.startsWith("structure."))).toBe(true);
   });
 
+  test("every recorded crumb names its level, and a physical Page names its kind beside its title", () => {
+    const parquet = recordedGlyphs(parquetDocument, "parquetFile");
+    // Crumbs and tags are counted among the names above; here, their levels.
+    for (const [pageId, levels] of [
+      ["row-group:0", ["rowGroup", "rowGroup"]],
+      ["column-chunk:0:0", ["rowGroup", "rowGroup", "columnChunk"]],
+    ] as const) {
+      const page = recordedPage(parquetDocument, pageId === "row-group:0" ? PARQUET_PAGES.rowGroup0 : PARQUET_PAGES.columnChunk00, pageId);
+      expect(page.breadcrumbs.map((crumb) => crumb.icon)).toEqual([...levels]);
+    }
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    expect(page.breadcrumbs.at(-1)).toEqual({ label: "Page #1", icon: "page" });
+    const [kind] = page.tags ?? [];
+    expect(kind?.kind === "text" && kind.mark?.startsWith("structure.data-page-")).toBe(true);
+    const html = render(mockOverview, page);
+    // The kind sits in the subject bar, before the page's first card.
+    const subject = html.slice(html.indexOf('class="account-subject'), html.indexOf('class="account-page__grid"'));
+    expect(subject).toContain('class="document-page-tags"');
+    expect(subject).toContain(`data-mark="${kind?.kind === "text" ? kind.mark : ""}"`);
+    expect(parquet.icons.length).toBeGreaterThan(0);
+  });
+
   test("the registry's ids satisfy the model's mark pattern, and its names the icon pattern", () => {
     const rust = readFileSync(new URL("../crates/prisena-model/src/document.rs", import.meta.url), "utf8");
     const pattern = (name: string) => new RegExp(JSON.parse(rust.match(new RegExp(`pub const ${name}: &str = ("[^\\n]+");`))![1]!));
@@ -201,17 +230,21 @@ describe("the Document renderer draws what a document names", () => {
     expect(strip).toContain('aria-label="Open Schema"');
     expect(strip).toContain("declared logical rows");
     // The stored bytes read against what they decode to: the Worker states
-    // both numbers and the ratio, the byte formatter spells them.
+    // both numbers and the ratio, the byte formatter spells them, and the
+    // ratio is drawn beside its band.
     const metrics = mockOverview.document.pages[0]!.blocks[0]!;
     if (metrics.type !== "keyValues") throw new Error("the Overview opens with its metric strip");
     const compressed = metrics.rows.find((row) => row.label === "Compressed")!;
     const [, uncompressed, , , ratio] = compressed.detailParts ?? [];
-    if (uncompressed?.kind !== "bytes" || ratio?.kind !== "number") throw new Error("the Compressed tile states its whole and ratio");
+    if (uncompressed?.kind !== "bytes" || ratio?.kind !== "compressionRatio") throw new Error("the Compressed tile states its whole and ratio");
     expect(compressed.value).toMatchObject({ kind: "bytes" });
     const formats = createFormatters("en");
-    const detail = `of ${formats.bytes(uncompressed.value)} uncompressed · ${formats.number(ratio.value)}×`;
+    const detail = `of ${formats.bytes(uncompressed.value)} uncompressed · ${formats.factor(ratio.value)}`;
     expect(detail).toMatch(/^of \d+(\.\d+)? KiB uncompressed · \d+(\.\d+)?×$/);
-    expect(strip).toContain(detail);
+    // The words stay the tile's reading; the band is the picture beside them.
+    expect(strip).toContain(`<span class="visually-hidden">${detail}</span>`);
+    expect(strip).toContain(`compression-ratio-indicator compression-ratio-indicator--${compressionRatioBand(ratio.value)}`);
+    expect(strip).toContain(`>${formats.factor(ratio.value)}</span>`);
     // The cards carry their own icons: Source and Storage the data file,
     // Format the target, Encoding and indexes the Column Chunk.
     const card = (title: string) => {
@@ -231,7 +264,8 @@ describe("the Document renderer draws what a document names", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
     const table = page.blocks.find((block) => block.type === "table" && block.title === "Column Chunks");
     if (table?.type !== "table") throw new Error("the Row Group page lists its Column Chunks");
-    expect(table.columns.map((column) => column.label).slice(6, 9)).toEqual(["Compressed", "Uncompressed", "Ratio (×)"]);
+    expect(table.columns.map((column) => column.label).slice(6, 9)).toEqual(["Compressed", "Uncompressed", "Ratio"]);
+    expect(table.columns[8]!.kind).toBe("compressionRatio");
     const formats = createFormatters("en");
     const [compressed, uncompressed] = [table.rows[0]![6]!, table.rows[0]![7]!];
     if (compressed.kind !== "bytes" || uncompressed.kind !== "bytes") throw new Error("sizes are byte counts");
@@ -240,7 +274,46 @@ describe("the Document renderer draws what a document names", () => {
     expect(html).toContain(formats.bytes(uncompressed.value));
     const layout = page.blocks.find((block) => block.type === "keyValues" && block.title === "Physical layout");
     if (layout?.type !== "keyValues") throw new Error("the Row Group page states its physical layout");
-    expect(layout.rows.map((row) => row.label).slice(0, 3)).toEqual(["Compressed", "Uncompressed", "Compression ratio (×)"]);
+    expect(layout.rows.map((row) => row.label).slice(0, 3)).toEqual(["Compressed", "Uncompressed", "Compression ratio"]);
+    // Every ratio is drawn beside its band, in the table and in the facts.
+    const ratio = table.rows[0]![8]!;
+    if (ratio.kind !== "compressionRatio") throw new Error("a ratio is a compression ratio");
+    const band = `compression-ratio-indicator--${compressionRatioBand(ratio.value)}`;
+    expect(html.split(band).length - 1).toBeGreaterThanOrEqual(2);
+    expect(html).toContain(`data-ratio-band="${compressionRatioBand(ratio.value)}"`);
+    // The Row Group's declared sort order: the column as written, then its
+    // direction and null placement as marks, the notation its accessible name.
+    const structure = page.blocks.find((block) => block.type === "keyValues" && block.title === "Structure");
+    if (structure?.type !== "keyValues") throw new Error("the Row Group page states its structure");
+    expect(structure.rows.find((row) => row.label === "Sorting")!.value).toEqual({
+      kind: "sortOrder", keys: [{ column: "pickup_at", direction: "ascending", nulls: "last" }],
+    });
+    expect(html).toContain('<span class="visually-hidden">pickup_at ASC NULLS LAST</span>');
+    expect(html).toContain('class="sorting-direction-label__direction is-asc"');
+    expect(html).toContain('class="sorting-direction-label__nulls is-last"');
+    expect(html).toContain("pickup_<wbr/>at");
+  });
+
+  test("a descending key draws the descending mark and its nulls first", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
+    const order: DocumentValue = {
+      kind: "sortOrder",
+      keys: [
+        { column: "fare", direction: "descending", nulls: "first" },
+        { column: "trip_id", direction: "ascending" },
+      ],
+    };
+    const sorted: DocumentPage = {
+      ...page,
+      blocks: [{ type: "keyValues", title: "Structure", rows: [{ label: "Sorting", value: order }] }],
+    };
+    const html = render(mockOverview, sorted);
+    expect(html).toContain('<span class="visually-hidden">fare DESC NULLS FIRST, trip_id ASC</span>');
+    expect(html).toContain('class="sorting-direction-label__direction is-desc"');
+    expect(html).toContain('class="sorting-direction-label__nulls is-first"');
+    // One separator between two keys, and no null placement the key does not state.
+    expect(html.match(/sorting-direction-label__separator/g)).toHaveLength(1);
+    expect(html.match(/sorting-direction-label__nulls/g)).toHaveLength(1);
   });
 
   test("a Column Chunk page draws its level, its type and codec marks and each Page's kind", () => {

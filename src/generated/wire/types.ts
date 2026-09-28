@@ -383,6 +383,9 @@ export type DocumentDetailPart = ({
 } | {
     readonly kind: "duration";
     readonly value: number;
+} | {
+    readonly kind: "compressionRatio";
+    readonly value: number;
 });
 /**
  * How a `keyValues` block presents its rows.
@@ -407,6 +410,20 @@ export type DocumentLinkTarget = ({
     readonly kind: "rows";
     readonly operation: DocumentOperationRef;
 });
+/**
+ * Where one sort key's nulls land: before or after every value.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentNullPlacement".
+ */
+export type DocumentNullPlacement = ("first" | "last");
+/**
+ * Which way one sort key runs.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentSortDirection".
+ */
+export type DocumentSortDirection = ("ascending" | "descending");
 /**
  * Which groups of a `treeTable` block start expanded; the reader changes it.
  *
@@ -468,6 +485,19 @@ export type DocumentValue = ({
     readonly mark?: string;
     readonly target: DocumentLinkTarget;
 } | {
+    readonly kind: "compressionRatio";
+    readonly value: number;
+} | {
+    /**
+     * @minItems 1
+     * @maxItems 16
+     */
+    readonly keys: [
+        DocumentSortKey,
+        ...readonly (DocumentSortKey)[]
+    ];
+    readonly kind: "sortOrder";
+} | {
     /**
      * @minItems 1
      * @maxItems 16
@@ -487,7 +517,7 @@ export type DocumentValue = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentValueKind".
  */
-export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link" | "list");
+export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link" | "compressionRatio" | "sortOrder" | "list");
 /**
  * Why an engine option is shown read-only rather than offered for editing.
  *
@@ -1346,6 +1376,19 @@ export interface DocumentBadge {
     readonly label: string;
     readonly tone: DocumentBadgeTone;
 }
+/**
+ * One crumb of a page's trail, or one segment of a `rows` window's scope: its words and the Workbench icon of the level it stands for, so a crumb whose page the Session has not opened still draws that level's glyph in that level's tone.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentBreadcrumb".
+ */
+export interface DocumentBreadcrumb {
+    /**
+     * The level's Workbench icon; absent draws the icon of the page the crumb leads to when the Session knows it, else a page's.
+     */
+    readonly icon?: string;
+    readonly label: string;
+}
 export interface DocumentKeyValueRow {
     /**
      * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.
@@ -1467,7 +1510,7 @@ export interface DocumentPage {
      *
      * @maxItems 8
      */
-    readonly breadcrumbs: readonly string[];
+    readonly breadcrumbs: readonly DocumentBreadcrumb[];
     /**
      * The page's Workbench icon: its subject bar, its crumb and, unless its outline node names another, its Outline row.
      */
@@ -1477,6 +1520,12 @@ export interface DocumentPage {
      * A deferred page: its blocks are empty here and the Workbench projects them through this retained projection, which returns this page whole as a [`DocumentPageResultV1`].
      */
     readonly load?: DocumentOperationRef;
+    /**
+     * Facts drawn as tags on the page's subject bar, beside its title, such as a physical Page's kind after its Structure mark. Each is a scalar value: never a list, a link, a sort order or an absent value.
+     *
+     * @maxItems 4
+     */
+    readonly tags?: readonly DocumentValue[];
     readonly title: string;
 }
 /**
@@ -1491,7 +1540,7 @@ export interface DocumentPageDescriptor {
      *
      * @maxItems 8
      */
-    readonly breadcrumbs: readonly string[];
+    readonly breadcrumbs: readonly DocumentBreadcrumb[];
     /**
      * The page's Workbench icon before it is projected, as its crumb and subject bar draw it; the projected page states its own.
      */
@@ -1526,6 +1575,10 @@ export interface DocumentPageResultV1 {
  * via the `definition` "DocumentRowsAnnotation".
  */
 export interface DocumentRowsAnnotation {
+    /**
+     * The Workbench icon of the structural level the values name, such as `rowGroup` for Row Group ordinals, drawn in the column's header in that level's tone.
+     */
+    readonly icon?: string;
     /**
      * Unique within its window.
      */
@@ -1590,6 +1643,12 @@ export interface DocumentRowsHeaderV1 {
      */
     readonly schemaVersion: "prisena-document-rows-v1";
     /**
+     * What the rows are rows of: the trail of the structure they were read from, outermost first, each segment with its level's icon, such as a Row Group, one of its Column Chunks and one of its Pages. Empty when the rows are the whole source's.
+     *
+     * @maxItems 8
+     */
+    readonly scope: readonly DocumentBreadcrumb[];
+    /**
      * The whole row population, when the plugin knows it exactly.
      */
     readonly total: (number | null);
@@ -1615,6 +1674,23 @@ export interface DocumentRowsRequestV1 {
     readonly request: {
         readonly [k: string]: unknown;
     };
+}
+/**
+ * One key of a [`Value::SortOrder`].
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentSortKey".
+ */
+export interface DocumentSortKey {
+    /**
+     * What the rows are sorted on, as the source names it, such as a column path.
+     */
+    readonly column: string;
+    readonly direction: DocumentSortDirection;
+    /**
+     * Where nulls land in this key's order; absent when the source does not say.
+     */
+    readonly nulls?: DocumentNullPlacement;
 }
 export interface DocumentTableColumn {
     /**

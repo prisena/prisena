@@ -160,7 +160,7 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
   test("Quick Access names a document page by its title, whatever plugin produced it", () => {
     const t = ((key: string) => key) as Parameters<typeof commandRouteLabel>[1];
     const view = documentView(mockOverview, { descriptors: { "row-group:0": {
-      id: "row-group:0", title: "Row Group #0", breadcrumbs: ["Row Groups", "Row Group #0"],
+      id: "row-group:0", title: "Row Group #0", breadcrumbs: [{ label: "Row Groups" }, { label: "Row Group #0" }],
       load: { functionId: "parquet.column-chunks", request: { rowGroup: 0, offset: 0, limit: 100 } },
     } } });
     expect(commandRouteLabel({ root: "file",

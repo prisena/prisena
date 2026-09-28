@@ -10,10 +10,13 @@ import {
   documentSessionCanRead,
   useDocumentProducer,
 } from "../document/DocumentFileView";
-import { DocumentRowsGrid, documentRowsNotes } from "../document/DocumentRowsGrid";
+import { DocumentRowsGrid, DocumentScopeTrail, documentRowsNotes } from "../document/DocumentRowsGrid";
+import { MarkedWords } from "../document/documentMarks";
 import { documentReadRefusalCopy } from "../document/documentValues";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
+import { storageMarkFor } from "../primitives/storageMarkAdapter";
 import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { Pager } from "../table/Pager";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools, type ActivePreviewContext } from "./activeTabTools";
@@ -93,6 +96,7 @@ function PreviewReady({ session, context }: {
               title={waitCopy === null ? undefined : t(waitCopy.full)}
               onClick={() => void session.actions.readPreview(context.pageId, { kind: "block", blockIndex: index }, 0)}
             >
+              <WorkbenchIcon name="preview" />
               {t("preview.readBlock", {
                 title: block.type === "rows" && block.title ? block.title : context.pageTitle,
               })}
@@ -173,6 +177,7 @@ function PreviewWindow({ session, context, slot }: {
               {readable && (
                 <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
                   disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+                  <WorkbenchIcon name="preview" />
                   {t("document.previewReadAgain")}
                 </button>
               )}
@@ -185,6 +190,7 @@ function PreviewWindow({ session, context, slot }: {
               {readable && (
                 <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
                   disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+                  <WorkbenchIcon name="refresh" />
                   {t("document.retry")}
                 </button>
               )}
@@ -233,8 +239,28 @@ export function PreviewContextRail({ context, slot, pager, onDismiss }: {
 }) {
   const { t, formats } = useI18n();
   const data = slot.rows.data;
+  // A one-column window is one column's values: it names the column and its
+  // type, after the type's Data Type family mark.
+  const column = data?.columns.length === 1 ? data.columns[0]! : null;
   const facts: ContextRailFact[] = [
-    { label: t("preview.scope"), value: { kind: "text", value: slot.title } },
+    {
+      label: t("preview.scope"),
+      value: data
+        ? {
+            kind: "rendered",
+            label: `${slot.title}: ${[context.sourceName, ...data.scope.map((segment) => segment.label)].join(" / ")}`,
+            // The rows the reader asked for, then what they are rows of, each
+            // level under its own icon.
+            content: (
+              <span className="preview-scope">
+                <span className="preview-scope__title">{slot.title}</span>
+                <DocumentScopeTrail sourceName={context.sourceName} sourceIcon="dataFile" scope={data.scope}
+                  label={t("preview.scope")} />
+              </span>
+            ),
+          }
+        : { kind: "text", value: slot.title },
+    },
     { label: t("preview.window"), value: { kind: "text", value: windowLabel(slot, t, formats.number) } },
     ...(data ? [
       {
@@ -247,6 +273,22 @@ export function PreviewContextRail({ context, slot, pager, onDismiss }: {
           }),
         },
       },
+      ...(column ? [
+        { label: t("preview.column"), value: { kind: "code" as const, value: column.name } },
+        {
+          label: t("preview.dataType"),
+          value: {
+            kind: "rendered" as const,
+            label: column.type,
+            content: (
+              <span className="preview-data-type">
+                <WorkbenchIcon name="columnChunk" />
+                <MarkedWords text={column.type} mark={storageMarkFor("data-type", column.typeFamily)} />
+              </span>
+            ),
+          },
+        },
+      ] : []),
       ...notesFact(documentRowsNotes(data, t, formats.number), t("preview.notes")),
     ] : []),
     { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },

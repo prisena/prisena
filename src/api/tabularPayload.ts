@@ -16,7 +16,8 @@ import type {
   RemoteReadSummary,
 } from "../types";
 import { presentPlanEvidence } from "./planEvidence";
-import { freezeWire, validateWire } from "./wire";
+import { DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
+import { freezeWire, utf8ByteLength, validateWire } from "./wire";
 
 /**
  * The one decoder of binary tabular results (ADR-0155, P4).
@@ -246,6 +247,10 @@ export function decodeDocumentRowsPayload(
         ids.add(annotation.id);
         if (annotation.values.length !== header.retainedRows) fail("annotation does not match its rows");
       }
+      // A scope segment is a label, bounded in UTF-8 bytes as the Worker counts them.
+      for (const segment of header.scope) {
+        if (utf8ByteLength(segment.label) > DOCUMENT_BOUNDS.labelBytes) fail("names a scope segment beyond its bound");
+      }
     },
   });
   // The header's evidence is frozen; the Arrow table is immutable by use.
@@ -262,6 +267,7 @@ export function decodeDocumentRowsPayload(
     cellCharacterLimit: raw.cellCharacterLimit,
     truncatedCells: raw.truncatedCells,
     annotations: freezeWire(raw.annotations),
+    scope: freezeWire(raw.scope),
     notes: freezeWire(raw.notes),
     warnings: freezeWire(raw.warnings),
   });

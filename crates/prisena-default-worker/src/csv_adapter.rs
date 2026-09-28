@@ -47,9 +47,9 @@ use prisena_format_worker_runtime::{
     RetainedProjectionRequest,
 };
 use prisena_model::document::{
-    Badge, BadgeTone, Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
-    KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode, Page,
-    TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
+    Badge, BadgeTone, Block, BlockTool, Breadcrumb, DocumentOverviewV1, InspectionDocumentV1,
+    KeyValueRow, KeyValuesLayout, MAX_ROWS_COLUMNS, MAX_TABLE_ROWS, MAX_TEXT_BYTES, OutlineNode,
+    Page, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
 };
 use prisena_model::{
     CsvOpenBudget, DataTypeFamily, FileStamp, OpenBudgetPolicy, file_stamp, source_revision,
@@ -434,6 +434,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 title: "Overview".into(),
                 icon: Some(icon::CSV_FILE.into()),
                 breadcrumbs: Vec::new(),
+                tags: Vec::new(),
                 blocks: overview_blocks,
                 load: None,
             },
@@ -441,7 +442,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 id: "schema".into(),
                 title: "Schema".into(),
                 icon: Some(icon::SCHEMA.into()),
-                breadcrumbs: vec!["Schema".into()],
+                breadcrumbs: vec![Breadcrumb::with_icon("Schema", icon::SCHEMA)],
+                tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation_of(FORMAT, "csv.schema")),
             },
@@ -449,7 +451,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 id: "sample".into(),
                 title: "Sample rows".into(),
                 icon: Some(icon::PREVIEW.into()),
-                breadcrumbs: vec!["Sample rows".into()],
+                breadcrumbs: vec![Breadcrumb::with_icon("Sample rows", icon::PREVIEW)],
+                tags: Vec::new(),
                 // The page exists for its rows, so the window reads on the
                 // page itself rather than into the Preview Tool.
                 blocks: vec![Block::Rows {
@@ -588,7 +591,8 @@ fn schema_page(session: &CsvSession) -> Page {
         id: "schema".into(),
         title: "Schema".into(),
         icon: Some(icon::SCHEMA.into()),
-        breadcrumbs: vec!["Schema".into()],
+        breadcrumbs: vec![Breadcrumb::with_icon("Schema", icon::SCHEMA)],
+        tags: Vec::new(),
         blocks,
         load: None,
     }
@@ -854,6 +858,8 @@ impl CsvAdapter {
                 offset,
                 limit: window.limit,
                 total: Some(session.rows),
+                // The sample reads the whole file's first rows.
+                scope: &[],
                 total_columns: session.columns.len() as u64,
                 annotations: &[],
                 notes: &[],

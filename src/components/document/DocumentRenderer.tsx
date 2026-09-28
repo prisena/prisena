@@ -23,7 +23,7 @@ import { AccountFacts } from "../primitives/StructureLedger";
 import { Spinner } from "../primitives/Spinner";
 import { TargetHeader } from "../primitives/TargetHeader";
 import type { AccountBodyKind, AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
-import type { WorkbenchIconName } from "../primitives/WorkbenchIcon";
+import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
@@ -37,6 +37,7 @@ import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisua
 import {
   DocumentLinkWaitScope,
   DocumentValueView,
+  documentDetailContent,
   documentDetailText,
   documentEvidenceValue,
   documentLinkDestination,
@@ -158,6 +159,8 @@ export function DocumentRenderer({
   const { t, formats } = useI18n();
   const overview = view.overview;
   const pageVisual = cardVisual(resolved.icon, PAGE_VISUAL);
+  // The facts the page states beside its title, such as a Page's kind after its mark.
+  const tags = resolved.page?.tags ?? [];
   const identity = landing
     ? <TargetHeader overview={overview} />
     : (
@@ -166,7 +169,12 @@ export function DocumentRenderer({
         tone={pageVisual.tone}
         kind={t("document.pageKind")}
         name={resolved.title}
-        address={resolved.breadcrumbs.join(" / ") || undefined}
+        address={resolved.breadcrumbs.map((crumb) => crumb.label).join(" / ") || undefined}
+        tags={tags.length === 0 ? undefined : (
+          <span className="document-page-tags">
+            {tags.map((tag, index) => <DocumentValueView key={index} value={tag} />)}
+          </span>
+        )}
       />
     );
   const page = resolved.page;
@@ -261,8 +269,9 @@ export function documentBlockIsStrip(block: DocumentBlock): block is KeyValuesBl
 /**
  * One metric strip's tiles: each row's icon (else the block's) in the tone of
  * the level it names, its value read through the i18n formatters, its label
- * and its detail. A link value is the tile's way in, named by where it leads,
- * unless following it would wait for the Session's running Query.
+ * and its detail, a compression ratio in it drawn beside its band. A link
+ * value is the tile's way in, named by where it leads, unless following it
+ * would wait for the Session's running Query.
  */
 export function documentMetricClaims(
   key: string,
@@ -278,6 +287,7 @@ export function documentMetricClaims(
     const visual = metricVisual(row.icon, fallback);
     const value = row.value;
     const detail = documentDetailText(row, formats);
+    const content = documentDetailContent(row, formats);
     return {
       id: `${key}/${position}`,
       icon: visual.icon,
@@ -285,6 +295,7 @@ export function documentMetricClaims(
       label: row.label,
       value: documentValueText(value, t, formats),
       ...(detail === undefined ? {} : { of: detail }),
+      ...(content === undefined ? {} : { ofContent: content }),
       ...(value.kind === "link" && openLink && (linkWait?.(value.target) ?? null) === null
         ? {
             action: {
@@ -326,6 +337,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
           <p className="document-state__evidence">{state.error}</p>
           {actions.readPage && (
             <button type="button" className="document-action" onClick={actions.readPage}>
+              <WorkbenchIcon name="refresh" />
               {t("document.retry")}
             </button>
           )}
@@ -354,6 +366,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
         {actions.readPage && (
           <button type="button" className="document-action" onClick={actions.readPage}
             disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+            <WorkbenchIcon name={pageIcon} />
             {t("document.pageRead")}
           </button>
         )}
@@ -538,6 +551,7 @@ export function DocumentBlockBody({
                 label: claim.label,
                 value: claim.value,
                 detail: claim.of ?? "",
+                detailContent: claim.ofContent,
                 action: claim.action,
               }))}
             />
@@ -700,7 +714,8 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     minWidth: 72,
     maxWidth: 480,
     grow: position === block.columns.length - 1 ? 1 : undefined,
-    align: column.kind === "number" || column.kind === "bytes" || column.kind === "duration" ? "end" : undefined,
+    align: column.kind === "number" || column.kind === "bytes" || column.kind === "duration"
+      || column.kind === "compressionRatio" ? "end" : undefined,
     sortValue: (row) => documentValueSortKey(row.cells[position]!),
     accessibilityLabel: column.label,
     render: (row) => <DocumentValueView value={row.cells[position]!} openLink={openLink} />,
@@ -801,6 +816,7 @@ function PreviewPointerCard({ id, title, block, shown, onRead, refused, wait, vi
         {onRead && (
           <button type="button" className="document-action" onClick={onRead}
             disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+            <WorkbenchIcon name="preview" />
             {t(shown ? "document.previewReadAgain" : "document.previewRead")}
           </button>
         )}
@@ -892,6 +908,7 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
         {read && (
           <button type="button" className="document-action" onClick={() => load(0)}
             disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+            <WorkbenchIcon name={failure ? "refresh" : "preview"} />
             {failure ? t("document.retry") : t("document.rowsRead")}
           </button>
         )}

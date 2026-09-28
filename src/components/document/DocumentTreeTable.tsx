@@ -95,7 +95,7 @@ function columnWidth(
 }
 
 function numeric(kind: string): boolean {
-  return kind === "number" || kind === "bytes" || kind === "duration";
+  return kind === "number" || kind === "bytes" || kind === "duration" || kind === "compressionRatio";
 }
 
 export function DocumentTreeTableCard({ id, title, block, index, busy, actions, visual }: {

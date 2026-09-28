@@ -75,7 +75,9 @@ export function projectQuickInspectionNavigation(
 
 /** A deferred page is named by its trail, so two `Page #0` of two chunks stay apart. */
 function descriptorLabel(descriptor: DocumentPageDescriptor): string {
-  return descriptor.breadcrumbs.length > 1 ? descriptor.breadcrumbs.join(" › ") : descriptor.title;
+  return descriptor.breadcrumbs.length > 1
+    ? descriptor.breadcrumbs.map((crumb) => crumb.label).join(" › ")
+    : descriptor.title;
 }
 
 /**

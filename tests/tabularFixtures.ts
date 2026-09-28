@@ -93,12 +93,13 @@ export function queryFrame({ runId, sql, targetRevision, table }: {
 }
 
 /** One Inspection Document rows frame (`prisena-document-rows-v1`) over `table`. */
-export function documentRowsFrame({ offset, limit, total, table, annotations = [], notes = [], warnings = [] }: {
+export function documentRowsFrame({ offset, limit, total, table, scope = [], annotations = [], notes = [], warnings = [] }: {
   offset: number;
   limit: number;
   total: number | null;
   table: Table;
-  annotations?: readonly { id: string; label: string; values: readonly (number | null)[] }[];
+  scope?: readonly { label: string; icon?: string }[];
+  annotations?: readonly { id: string; label: string; icon?: string; values: readonly (number | null)[] }[];
   notes?: readonly string[];
   warnings?: readonly string[];
 }): Uint8Array {
@@ -107,6 +108,7 @@ export function documentRowsFrame({ offset, limit, total, table, annotations = [
     offset,
     limit,
     total,
+    scope,
     columns: columnsOf(table),
     capturedColumns: table.numCols,
     totalColumns: table.numCols,

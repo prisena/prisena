@@ -112,12 +112,14 @@ describe("Inspection Document rows payloads", () => {
   test("decode a window, its engine columns, its per-row facts and its notes", () => {
     const decoded = decodeDocumentRowsPayload(frame({
       offset: 0, limit: 2, total: 2, table: ids(),
-      annotations: [{ id: "rowGroup", label: "Row Group", values: [0, null] }],
+      scope: [{ label: "Row Group #0", icon: "rowGroup" }],
+      annotations: [{ id: "rowGroup", label: "Row Group", icon: "rowGroup", values: [0, null] }],
       notes: ["Rows are logical rows of this scope, in file order."],
     }), { offset: 0, limit: 2 });
     expect(decoded.table.numRows).toBe(2);
     expect(decoded.columns).toEqual([{ name: "id", type: "Int32", typeFamily: "number" }]);
-    expect(decoded.annotations).toEqual([{ id: "rowGroup", label: "Row Group", values: [0, null] }]);
+    expect(decoded.scope).toEqual([{ label: "Row Group #0", icon: "rowGroup" }]);
+    expect(decoded.annotations).toEqual([{ id: "rowGroup", label: "Row Group", icon: "rowGroup", values: [0, null] }]);
     expect(decoded.notes).toEqual(["Rows are logical rows of this scope, in file order."]);
     // A population whose length the plugin cannot state stays unknown.
     expect(decodeDocumentRowsPayload(frame({ offset: 0, limit: 2, total: null, table: ids() }),
@@ -129,7 +131,10 @@ describe("Inspection Document rows payloads", () => {
       request: { scope: { column: 0, kind: "page", page: 1, rowGroup: 0 } } });
     const decoded = decodeDocumentRowsPayload(page, { offset: 0, limit: 50 });
     expect(decoded.notes).toContain("Page-to-row mapping from the Parquet Offset Index.");
-    expect(decoded.annotations.map((annotation) => annotation.label)).toEqual(["Page row"]);
+    expect(decoded.annotations.map((annotation) => [annotation.label, annotation.icon])).toEqual([["Page row", "range"]]);
+    // What the rows are rows of, each level under its own icon.
+    expect(decoded.scope.map((segment) => segment.icon)).toEqual(["rowGroup", "columnChunk", "page"]);
+    expect(decoded.scope.at(-1)?.label).toBe("Page #1");
     const file = decodeDocumentRowsPayload(parquetDocument.rowsFrame(PARQUET_PAGES.filePreview), { offset: 0, limit: 50 });
     expect(file.annotations[0]?.values).toHaveLength(file.table.numRows);
   });

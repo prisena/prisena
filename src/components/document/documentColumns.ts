@@ -24,6 +24,9 @@ function drawnCharacters(value: DocumentValue, t: ReturnType<typeof useI18n>["t"
   if (value.kind === "text" && boundMark(value.mark) !== null) characters += 4;
   if (value.kind === "link" && (value.icon !== undefined || value.mark !== undefined)) characters += 3;
   if (value.kind === "list") characters += value.items.length * 4;
+  // A band's mark and pill, and each sort key's direction and null-placement pills.
+  if (value.kind === "compressionRatio") characters += 3;
+  if (value.kind === "sortOrder") characters += value.keys.length * 4;
   return characters;
 }
 

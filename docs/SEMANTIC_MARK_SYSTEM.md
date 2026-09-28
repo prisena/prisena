@@ -299,7 +299,9 @@ strings (ADR-0098). Three binding files carry that classification:
   every Query result and `rows` window column, which the generated wire
   validators hold to the seven. `DataTypeFamily::mark_id` names a family's
   mark (`storage.data-type.number`), and the Parquet and CSV adapters publish
-  it on every type label of their Documents; nothing reads the label to
+  it on every type label of their Documents; the Preview Tool's rail draws a
+  one-column window's type after the mark its `typeFamily` names (Query
+  result headers state the type label alone). Nothing reads the label to
   recover a family.
 
 - **Workbench.** A `WorkbenchIcon` name resolves through
@@ -406,6 +408,10 @@ registry.
   `disclosure/expanded`, `sort-direction/descending`, `null-placement/last`,
   `appearance/dark` and `/light` — from the catalog. The element carries no
   `.workbench-icon`, so the single-class rules that resize these still win.
+  `SortDirectionGlyph` and `NullPlacementGlyph` are drawn by
+  `StorageEvidenceSemantics.tsx`'s `SortingDirectionLabel`, the picture of an
+  Inspection Document `sortOrder` value: each key's column, its direction in
+  `--sort-ascending` or `--sort-descending`, and its null placement.
 - `storageMarkAdapter.ts` resolves a Data Type family, a Value Encoding token
   or a Compression Codec token, and `Glyphs.tsx`'s `StorageMark` injects the
   `compact-16` rendition.
@@ -417,8 +423,14 @@ registry.
   a Storage mark's words as a tag in its colour group's compiled token, keyed
   by the mark's `colorOwner` (`data-color-owner` in `document.css`), a Page
   kind in the Page level's tone as the Page-kind badge drew it, a cardinality
-  companion in the muted neutral. Every glyph is `aria-hidden`; the words stay
-  the accessible name.
+  companion in the muted neutral; a codec or encoding the vocabulary does not
+  name lands on its `other` mark and is drawn subdued, with a tooltip saying
+  so. A `compressionRatio` value is its factor beside its observational band
+  (`--ratio-*`, `CompressionRatioIndicator`), a `sortOrder` value the sort
+  marks above. A page's crumbs, a page's subject-bar tags (a physical Page's
+  kind), a `rows` window's scope trail and its annotation column headers draw
+  the icon their document names, in the tone of its level. Every glyph is
+  `aria-hidden`; the words stay the accessible name.
 - The compiled SVG is injected as markup because the catalog stores SVG; every
   string reaching the seam passed `svg-safety` at build time and is a bundle
   constant.

@@ -6,6 +6,7 @@ import {
 } from "../../formats/frontend/documentModel";
 import type {
   DocumentBlock,
+  DocumentBreadcrumb,
   DocumentPreviewSlot,
   InspectionSessionBinding,
 } from "../../types";
@@ -29,6 +30,8 @@ interface ActivePageIdentity {
   readonly sourceRevision: string;
   readonly pageId: string;
   readonly pageTitle: string;
+  /** The page's trail, each crumb with its level's icon. */
+  readonly pageCrumbs: readonly DocumentBreadcrumb[];
 }
 
 /**
@@ -112,6 +115,7 @@ function activePage(session: InspectionSessionBinding): {
       sourceRevision: session.tab.sourceRevision,
       pageId,
       pageTitle: resolved.title,
+      pageCrumbs: resolved.breadcrumbs,
     },
     blocks: resolved.page?.blocks ?? [],
   };

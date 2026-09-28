@@ -54,14 +54,14 @@ const slot: DocumentPreviewSlot = {
       columns: [{ name: "id", type: "Int32", typeFamily: "number" }],
       table: tableFromArrays({ id: Int32Array.from({ length: 50 }, (_, index) => index) }),
       capturedColumns: 1, totalColumns: 1, byteLimited: false,
-      cellCharacterLimit: 4_096, truncatedCells: 0, annotations: [], notes: [], warnings: [],
+      cellCharacterLimit: 4_096, truncatedCells: 0, annotations: [], scope: [], notes: [], warnings: [],
     },
   },
 };
 const contextRail = render(<PreviewContextRail
   context={{ kind: "filePreview", sessionId: "session", tabId: "tab",
     sourceName: "events.parquet", sourceRevision: "revision-1",
-    pageId: "overview", pageTitle: "Overview", blocks: [], slot }}
+    pageId: "overview", pageTitle: "Overview", pageCrumbs: [], blocks: [], slot }}
   slot={slot}
   pager={<PreviewPager slot={slot} onPageChange={noop} />}
   onDismiss={noop}

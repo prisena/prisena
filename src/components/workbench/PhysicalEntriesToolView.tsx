@@ -3,6 +3,7 @@ import { useFormatCapabilities } from "../../formats/frontend";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { ContextRail } from "../primitives/ContextRail";
 import { DocumentBlockBody, documentBlockTitle } from "../document/DocumentRenderer";
+import { DocumentScopeTrail } from "../document/DocumentRowsGrid";
 import { useWorkbenchLayout } from "./WorkbenchProjectionContext";
 import { projectActiveTabTools } from "./activeTabTools";
 import { FileDataToolFrame } from "./FileDataToolPresentation";
@@ -33,7 +34,22 @@ export function PhysicalEntriesToolView() {
           title={t("physical.title")}
           sourceName={context.sourceName}
           facts={[
-            { label: t("preview.scope"), value: { kind: "text", value: context.pageTitle } },
+            {
+              label: t("preview.scope"),
+              value: {
+                kind: "rendered",
+                label: `${context.pageTitle}: ${[context.sourceName, ...context.pageCrumbs.map((crumb) => crumb.label)].join(" / ")}`,
+                // The entries' page, then its trail, each level under its own icon.
+                content: (
+                  <span className="preview-scope">
+                    <span className="preview-scope__title">{context.pageTitle}</span>
+                    <DocumentScopeTrail sourceName={context.sourceName} sourceIcon="dataFile"
+                      scope={context.pageCrumbs.length > 0 ? context.pageCrumbs : [{ label: context.pageTitle }]}
+                      label={t("preview.scope")} />
+                  </span>
+                ),
+              },
+            },
             { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },
           ]}
         />

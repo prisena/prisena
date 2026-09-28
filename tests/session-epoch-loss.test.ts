@@ -139,7 +139,7 @@ describe("Session epoch loss", () => {
       sessionId: "session-parquet",
       pageId: "schema",
       requestId: "page-1",
-      page: { id: "schema", title: "Schema", breadcrumbs: ["Schema"], blocks: [] },
+      page: { id: "schema", title: "Schema", breadcrumbs: [{ label: "Schema" }], blocks: [] },
     });
     expect(latePage).toBe(lost);
     // A lost Session admits no new Run either.

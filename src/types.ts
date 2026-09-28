@@ -14,6 +14,7 @@ import type {
   TargetKind,
 } from "./formats/frontend/manifests.generated";
 import type {
+  DocumentBreadcrumb,
   DocumentOperationRef,
   DocumentOutlineNode,
   DocumentOverviewV1,
@@ -45,14 +46,18 @@ export type {
   DocumentBadgeTone,
   DocumentBlock,
   DocumentBlockTool,
+  DocumentBreadcrumb,
   DocumentDetailPart,
   DocumentKeyValueRow,
   DocumentLinkTarget,
+  DocumentNullPlacement,
   DocumentOperationRef,
   DocumentOutlineNode,
   DocumentPage,
   DocumentPageDescriptor,
   DocumentRowsAnnotation,
+  DocumentSortDirection,
+  DocumentSortKey,
   DocumentTableColumn,
   DocumentTreeNode,
   DocumentTreeTableExpansion,
@@ -442,6 +447,8 @@ export interface DocumentRowsWindow {
   readonly truncatedCells: number;
   /** Metadata columns beside the rows, one value per retained row. */
   readonly annotations: readonly DocumentRowsAnnotation[];
+  /** What the rows are rows of, outermost first; empty for the whole source. */
+  readonly scope: readonly DocumentBreadcrumb[];
   readonly notes: readonly string[];
   readonly warnings: readonly string[];
 }

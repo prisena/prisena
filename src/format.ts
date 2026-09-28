@@ -37,9 +37,11 @@ export function createFormatters(locale: string) {
     if (milliseconds < 1_000) return `${decimal(milliseconds, 0)} ms`;
     return `${decimal(milliseconds / 1_000, 2)} s`;
   };
+  /** A multiplicative factor such as a compression ratio: `3.21×`. */
+  const factor = (value: number) => Number.isFinite(value) ? `${decimal(value, 2)}×` : "—";
   const ratio = (numerator: number, denominator: number) => {
     if (!denominator) return "—";
-    return `${decimal(numerator / denominator, 2)}×`;
+    return factor(numerator / denominator);
   };
   const sourceTime = (value: string) => {
     const parsed = new Date(value);
@@ -57,6 +59,7 @@ export function createFormatters(locale: string) {
     decimal,
     bytes,
     duration,
+    factor,
     ratio,
     sourceTime,
     sourceDateTime,
