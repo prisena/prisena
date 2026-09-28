@@ -93,6 +93,14 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ recognition: { extensions: [] } }))).toContain("at least one extension");
     expect(rejection(manifest({ recognition: { extensions: [".csv"], magic: { start: "0xZZ" } } }))).toContain("hex");
     expect(rejection(manifest({ native: { adapter: { entry: "src/x.rs", factory: "X" } } }))).toContain("native.adapter.entry");
+    // What a local Open's metadata capture counts is optional, and closed.
+    const progress = { label: "workspace.openFile", detail: "workspace.openFileHelp", icon: "dataFile" };
+    expect(parseManifest(manifest()).open.progress).toBeNull();
+    expect(parseManifest(manifest({ open: { ...manifest().open as object, progress } })).open.progress).toEqual(progress);
+    expect(rejection(manifest({ open: { ...manifest().open as object, progress: { ...progress, unit: "x" } } })))
+      .toContain("unknown field unit");
+    expect(rejection(manifest({ open: { ...manifest().open as object, progress: { label: progress.label, icon: "dataFile" } } })))
+      .toContain("open.progress");
   });
 
   test("magic is ASCII or 0x-prefixed lowercase hex", () => {
@@ -117,6 +125,12 @@ describe("format-plugin generator", () => {
       [[manifest()], "declares no plugin-csv-probe feature", []],
       [[manifest({ open: { ...manifest().open as object, label: "app.unknownLabel" } })], "unknown message app.unknownLabel"],
       [[manifest({ open: { ...manifest().open as object, icon: "noSuchIcon" } })], "unknown icon noSuchIcon"],
+      [[manifest({ open: { ...manifest().open as object,
+        progress: { label: "workspace.openFile", detail: "app.noSuchDetail", icon: "dataFile" } } })],
+        "unknown message app.noSuchDetail"],
+      [[manifest({ open: { ...manifest().open as object,
+        progress: { label: "workspace.openFile", detail: "workspace.openFileHelp", icon: "noSuchUnit" } } })],
+        "unknown icon noSuchUnit"],
       [[manifest({ native: { adapter: { entry: "crates/prisena-default-worker/src/csv_probe_adapter.rs", factory: "Missing" } } })],
         "defines no struct Missing"],
     ];

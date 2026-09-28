@@ -411,3 +411,121 @@
 .preview-structural-column-label { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
 .preview-structural-column-label > .workbench-icon { width: 13px; height: 13px; flex: 0 0 13px; color: var(--virtual-column-tone); font-size: 13px; }
 .preview-structural-column-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/*
+ * The evidence grammar a document's values restore: a data type's tag shaped
+ * by its layer, list joints, coverage bars, judged states, literals, drill
+ * chevrons, the page's data actions and an unavailable rows window.
+ */
+/* A physical type keeps the control's square corners; a logical type rounds
+ * them, so the two layers of one column read apart. */
+.document-marked.is-tag.is-type.is-logical { border-radius: var(--radius-outer); }
+/* Items that flow into one another, or one summary of several tokens. */
+/* A list in a table row stays on the row's one line; a flow's last item (a
+ * long logical type) yields its width before the arrow does. In a ledger
+ * the list wraps under its term instead, keeping every token whole. */
+.document-list.is-flow > :last-child { flex: 0 1 auto; min-width: 0; }
+.structure-ledger__value .document-list { flex-wrap: wrap; justify-content: flex-end; overflow: visible; }
+.document-list__joint { display: inline-flex; flex: 0 0 auto; align-items: center; color: var(--text-faint); font: 11px var(--font-mono); }
+.document-list__joint > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
+.document-list.is-dot .document-marked.is-tag { border-radius: 999px; }
+.document-list.is-dot .document-marked.is-tag > .document-glyph,
+.document-list.is-dot .document-marked.is-tag > .document-glyph > svg { width: 11px; height: 11px; }
+/* A coverage in a table cell: the bar and its percentage. */
+.document-coverage { min-width: 88px; }
+.document-coverage > span { width: auto; min-width: 27px; }
+/* A literal of the source, verbatim. */
+.document-cell.is-code { color: var(--text-code); font: 11px var(--font-mono); }
+/* A way into another page ends in the drill chevron. */
+.document-link__drill { display: inline-flex; margin-left: 3px; color: var(--text-faint); text-decoration: none; }
+.document-link__drill > .workbench-icon { width: 11px; height: 11px; font-size: 11px; }
+/* The reads a page offers from its identity bar: data actions in the tone of
+ * what they read — rows in the data tone, a page in its level's. */
+.document-page-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.document-page-action { --page-action-tone: var(--semantic-data); height: 28px; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; color: var(--page-action-tone); background: color-mix(in srgb, var(--page-action-tone) 8%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--page-action-tone) 40%, var(--border-subtle)); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; cursor: pointer; }
+.document-page-action:hover:not(:disabled) { background: color-mix(in srgb, var(--page-action-tone) 13%, var(--surface-hover)); border-color: var(--page-action-tone); }
+.document-page-action:disabled { cursor: not-allowed; opacity: .6; }
+.document-page-action:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.document-page-action > .workbench-icon { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
+.document-page-action.is-file { --page-action-tone: var(--level-file); }
+.document-page-action.is-schema { --page-action-tone: var(--level-schema); }
+.document-page-action.is-row-group { --page-action-tone: var(--level-row-group); }
+.document-page-action.is-column { --page-action-tone: var(--level-column-chunk); }
+.document-page-action.is-page { --page-action-tone: var(--level-page); }
+/* A rows window whose scope cannot be read as rows. */
+.document-rows-unavailable { min-height: 130px; display: flex; align-items: flex-start; gap: var(--space-3); padding: 18px; color: var(--text-secondary); }
+.document-rows-unavailable > .workbench-icon { width: 32px; height: 32px; display: grid; place-items: center; flex: 0 0 auto; color: var(--status-warning-fg); background: var(--status-warning-soft); border: 1px solid var(--status-warning-border); border-radius: var(--radius-inner); font-size: 16px; }
+.document-rows-unavailable > div { min-width: 0; display: grid; gap: 6px; }
+.document-rows-unavailable strong { color: var(--text-primary); font-size: 11px; }
+.document-rows-unavailable p { max-width: 680px; margin: 0; line-height: 1.5; }
+.document-rows-unavailable code { color: var(--text-muted); font-size: var(--font-size-xs); }
+/* The pages a Preview window's rows fall in, each a way in. */
+.preview-window-targets { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+/* A crowded subject bar gives up the address first — the crumbs above
+ * already state it — then the title; the eyebrow stays one line and the
+ * page's tags keep their words. */
+.document-page .account-subject__copy { flex: 0 1 auto; }
+.document-page .account-subject__copy > .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-page .account-subject__address { flex: 1 1 0; min-width: 0; text-align: right; }
+.document-page .account-subject > .document-page-tags { flex: 0 0 auto; }
+/*
+ * Stored bytes (`DocumentBytes`, `DocumentHex`): each range in the tone of
+ * what it holds — how values nest in the Row Group level's colour, which are
+ * present in the metadata colour, the values in the data colour, their
+ * dictionary in the nested type's, and bytes that cannot be told apart as
+ * stored (compressed, or no section's) in the binary type's.
+ */
+.document-hex { --byte-tone: var(--text-code); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-structure { --byte-tone: var(--level-row-group); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-presence { --byte-tone: var(--semantic-metadata); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-values { --byte-tone: var(--semantic-data); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-dictionary { --byte-tone: var(--type-nested); }
+:is(.document-hex, .document-bytes__swatch, .document-bytes__hex-row > button, .document-bytes__ascii > span).is-opaque { --byte-tone: var(--type-binary); }
+.document-hex { display: block; min-width: 0; max-width: 100%; overflow: hidden; padding: 1px 4px; color: color-mix(in srgb, var(--byte-tone) 88%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 8%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--byte-tone) 52%, transparent); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.document-bytes { width: 100%; min-width: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--text-secondary); }
+.document-bytes__legend { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; padding: 7px var(--card-inset, 11px); border-bottom: 1px solid var(--border-subtle); font-size: 11px; line-height: 1.4; }
+.document-bytes__swatch { min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
+.document-bytes__swatch > i { width: 9px; height: 9px; flex: 0 0 auto; background: color-mix(in srgb, var(--byte-tone) 18%, transparent); border: 1px solid var(--byte-tone); border-radius: 2px; }
+.document-bytes__note { flex: 1 1 100%; margin: 0; color: var(--text-muted); }
+.document-bytes__scroll { min-width: 0; overflow: auto; background: var(--surface-code); }
+.document-bytes__table { width: max-content; min-width: 100%; border-collapse: collapse; font: 11px/1.4 var(--font-mono); }
+.document-bytes__table :is(th, td) { height: 31px; padding: 4px 9px; border-right: 1px solid var(--border-cell); border-bottom: 1px solid var(--border-cell); }
+.document-bytes__table :is(th, td):first-child { padding-inline-start: var(--card-inset, 9px); }
+.document-bytes__table :is(th, td):last-child { padding-inline-end: var(--card-inset, 9px); border-right: 0; }
+.document-bytes__table thead th { position: sticky; z-index: 1; top: 0; color: var(--text-muted); text-align: left; background: var(--surface-table-header); font-family: inherit; font-size: var(--font-size-xs); font-weight: 650; line-height: 1.3; }
+.document-bytes__table tbody th { color: var(--text-faint); text-align: right; background: color-mix(in srgb, var(--type-binary) 4%, var(--surface-code)); font-weight: 500; }
+.document-bytes__hex-row { display: grid; grid-template-columns: repeat(16, 27px); gap: 2px; }
+.document-bytes__hex-row > button { width: 27px; height: 23px; padding: 0; color: var(--text-code); background: transparent; border: 1px solid transparent; border-radius: 3px; font: inherit; cursor: pointer; }
+.document-bytes__hex-row > button[class] { color: color-mix(in srgb, var(--byte-tone) 88%, var(--text-primary)); background: color-mix(in srgb, var(--byte-tone) 11%, transparent); box-shadow: inset 0 -2px color-mix(in srgb, var(--byte-tone) 64%, transparent); }
+.document-bytes__hex-row > button:hover { color: var(--text-primary); background: var(--surface-hover); border-color: var(--border-strong); }
+.document-bytes__hex-row > button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-strong); border-color: var(--accent-border); box-shadow: none; }
+.document-bytes__hex-row > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.document-bytes__ascii { color: var(--text-code); letter-spacing: .12em; white-space: pre; }
+.document-bytes__ascii > span[class] { color: color-mix(in srgb, var(--byte-tone) 88%, var(--text-primary)); }
+.document-bytes__selection { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px var(--card-inset, 11px); background: color-mix(in srgb, var(--type-binary) 6%, var(--surface-header)); border-top: 1px solid var(--border-subtle); }
+.document-bytes__selection > strong { color: var(--text-primary); font-size: 11px; }
+.document-bytes__selection dl { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 7px 18px; margin: 0; }
+.document-bytes__selection dl > div { display: inline-flex; align-items: baseline; gap: 6px; }
+.document-bytes__selection dt { color: var(--text-faint); font-size: var(--font-size-xs); }
+.document-bytes__selection dd { margin: 0; color: var(--text-code); font-size: 11px; }
+.document-bytes__empty { min-height: 96px; display: grid; place-items: center; padding: 18px; color: var(--text-muted); }
+/*
+ * A flow: the stages of one path, each a caption over its value, the flow
+ * arrow between them; what each stage does is a line under the path. The
+ * last stage is where the path arrives, so it takes the data tone.
+ */
+.document-flow { min-width: 0; display: grid; gap: 8px; padding: 10px var(--card-inset, 11px); }
+.document-flow__stages { min-width: 0; display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px 4px; margin: 0; padding: 0; list-style: none; }
+.document-flow__stage { --flow-stage-tone: var(--level-page); min-width: 0; display: grid; align-content: start; gap: 4px; padding: 6px 8px; background: color-mix(in srgb, var(--flow-stage-tone) 6%, var(--surface-panel)); border: 1px solid color-mix(in srgb, var(--flow-stage-tone) 26%, var(--border-subtle)); border-radius: var(--radius-inner); }
+.document-flow__stage[data-stage="last"] { --flow-stage-tone: var(--semantic-data); }
+.document-flow__stage > small { color: var(--text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.document-flow__joint { display: inline-flex; align-items: center; color: var(--text-faint); }
+.document-flow__joint > .workbench-icon { width: 12px; height: 12px; font-size: 12px; }
+.document-flow__notes { min-width: 0; display: grid; gap: 3px; margin: 0; padding: 0; color: var(--text-muted); font-size: 11px; line-height: 1.45; list-style: none; }
+.document-flow__notes strong { color: var(--text-secondary); font-weight: 620; }
+@media (forced-colors: active) {
+  .document-hex,
+  .document-bytes__hex-row > button[class] { color: CanvasText; box-shadow: inset 0 -2px CanvasText; }
+  .document-bytes__swatch > i,
+  .document-flow__stage { border-color: CanvasText; }
+}

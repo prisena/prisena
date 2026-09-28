@@ -53,11 +53,13 @@
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
-    Block, BlockTool, Breadcrumb, DetailPart, DocumentOverviewV1, InspectionDocumentV1,
-    KeyValueRow, KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
+    Block, BlockProvenance, BlockTone, BlockTool, Breadcrumb, ByteSegment, ByteTone, ColumnTone,
+    DetailPart, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow, KeyValuesLayout, LinkTarget,
+    ListJoint, MAX_BREADCRUMBS, MAX_BYTE_SAMPLE_HEX, MAX_EXACT_INTEGER, MAX_LABEL_BYTES,
     MAX_LIST_ITEMS, MAX_REQUEST_BYTES, MAX_SORT_KEYS, MAX_TABLE_ROWS, MAX_TEXT_BYTES,
     MAX_TREE_DEPTH, NullPlacement, OperationRef, OutlineNode, Page, PageDescriptor, SortDirection,
-    SortKey, TableColumn, TreeTableExpansion, TreeTableRow, Value, ValueKind,
+    SortKey, StatusTone, TableColumn, TreeTableExpansion, TreeTableRow, TypeLayer, Value,
+    ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
@@ -100,6 +102,17 @@ mod icon {
     pub(super) const FIELD_REQUIRED: &str = "fieldRequired";
     pub(super) const FIELD_OPTIONAL: &str = "fieldOptional";
     pub(super) const FIELD_REPEATED: &str = "fieldRepeated";
+}
+
+/// What each page is about, as its subject bar's eyebrow names it.
+mod kind {
+    pub(super) const SCHEMA: &str = "Schema";
+    pub(super) const SCHEMA_FIELD: &str = "Schema field";
+    pub(super) const ROW_GROUPS: &str = "Row groups";
+    pub(super) const ROW_GROUP: &str = "Row group";
+    pub(super) const COLUMN_CHUNK: &str = "Column chunk";
+    pub(super) const PHYSICAL_PAGE: &str = "Physical Page";
+    pub(super) const PAGE_DETAIL: &str = "Page Introspect";
 }
 
 /// The Semantic Mark of the Page's stored payload.
@@ -169,6 +182,13 @@ fn count(value: impl TryInto<u64>) -> Value {
         .map_or_else(|_| Value::absent("not representable"), Value::count)
 }
 
+/// A byte count of any integer width, absent when it cannot be one.
+fn byte_count(value: impl TryInto<u64>) -> Value {
+    value
+        .try_into()
+        .map_or_else(|_| Value::absent("not representable"), Value::bytes)
+}
+
 fn optional_count(value: Option<impl TryInto<u64>>, reason: &str) -> Value {
     value.map_or_else(|| Value::absent(reason), count)
 }
@@ -205,13 +225,23 @@ fn compressed_detail(uncompressed: u64, compressed: u64) -> Vec<DetailPart> {
     parts
 }
 
-/// A retained fraction as a percentage, rounded to one place.
-fn percent(fraction: f64) -> Value {
-    if fraction.is_finite() {
-        Value::number((fraction * 1_000.0).round() / 10.0)
+/// A fraction of a whole the Workbench draws as a bar with its percentage.
+fn coverage(fraction: f64) -> Value {
+    if fraction.is_finite() && (0.0..=1.0).contains(&fraction) {
+        Value::coverage(fraction)
     } else {
         Value::absent("not measured")
     }
+}
+
+/// The stored bytes of a level, a part of the bytes they encode, and those
+/// bytes as the scale they are measured against; the reader leads with the
+/// stored bytes.
+fn stored_and_encoded(compressed: u64, uncompressed: u64) -> [KeyValueRow; 2] {
+    [
+        key("Compressed", Value::bytes_of(compressed, uncompressed)).lead(),
+        key("Uncompressed", Value::bytes_of(uncompressed, uncompressed)),
+    ]
 }
 
 fn key(label: &str, value: Value) -> KeyValueRow {
@@ -226,6 +256,8 @@ fn facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
         tool: None,
         layout: None,
         icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -237,6 +269,8 @@ fn page_facts(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
         tool: Some(BlockTool::None),
         layout: None,
         icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -249,10 +283,14 @@ fn metrics(title: &str, icon: &str, rows: Vec<KeyValueRow>) -> Block {
         tool: None,
         layout: Some(KeyValuesLayout::Metrics),
         icon: Some(icon.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
-fn warnings(items: &[String]) -> Option<Block> {
+/// The caveats of the read that produced a page, which the Workbench draws
+/// as the page's boundary account under `scope`, such as the Open Attempt.
+fn scoped_warnings(items: &[String], scope: Option<&str>) -> Option<Block> {
     let items = items
         .iter()
         .filter(|warning| !warning.is_empty())
@@ -263,6 +301,9 @@ fn warnings(items: &[String]) -> Option<Block> {
         items,
         tool: None,
         icon: None,
+        scope: scope.map(Into::into),
+        tone: None,
+        provenance: None,
     })
 }
 
@@ -271,6 +312,15 @@ fn column(id: &str, label: &str, kind: ValueKind) -> TableColumn {
         id: id.into(),
         label: label.into(),
         kind,
+        tone: None,
+    }
+}
+
+/// A column tinted in a structural or evidential tone.
+fn toned(id: &str, label: &str, kind: ValueKind, tone: ColumnTone) -> TableColumn {
+    TableColumn {
+        tone: Some(tone),
+        ..column(id, label, kind)
     }
 }
 
@@ -331,10 +381,19 @@ fn repetition_value(repetition: &str) -> Value {
     }
 }
 
-/// A type label beside its Data Type family's mark, which the leaf crate
-/// classified from the typed Parquet or Arrow type (ADR-0107).
-fn type_value(label: &str, family: prisena_model::DataTypeFamily) -> Value {
-    Value::marked(text_of(label), family.mark_id())
+/// A type label as a typed data type: the label, the Data Type family the
+/// leaf crate classified from the typed Parquet or Arrow type (ADR-0107),
+/// whose mark the Workbench draws before it, and its layer.
+fn type_value(label: &str, family: prisena_model::DataTypeFamily, layer: TypeLayer) -> Value {
+    Value::data_type(label_of(label), family, layer)
+}
+
+fn physical_type(label: &str, family: prisena_model::DataTypeFamily) -> Value {
+    type_value(label, family, TypeLayer::Physical)
+}
+
+fn logical_type(label: &str, family: prisena_model::DataTypeFamily) -> Value {
+    type_value(label, family, TypeLayer::Logical)
 }
 
 /// A codec label beside its Compression Codec mark, classified by the
@@ -348,16 +407,33 @@ fn encoding_value(token: &str) -> Value {
     Value::marked(text_of(token), value_encoding_mark(token))
 }
 
-/// Rows of one labelled list of tokens, one row each so every token keeps
-/// its own mark: `Codec` for one, `Codec 1`, `Codec 2`, … for several.
-fn token_rows(label: &str, tokens: &[String], value: fn(&str) -> Value) -> Vec<KeyValueRow> {
+/// One labelled list of tokens in one row, each token after its own mark;
+/// more tokens than a list holds are stated as their text.
+fn token_row(label: &str, tokens: &[String], value: fn(&str) -> Value) -> KeyValueRow {
+    key(label, token_list(tokens, value, None))
+}
+
+fn token_list(tokens: &[String], value: fn(&str) -> Value, joint: Option<ListJoint>) -> Value {
     match tokens {
-        [one] => vec![key(label, value(one))],
-        many => many
-            .iter()
-            .enumerate()
-            .map(|(index, token)| key(&format!("{label} {}", index + 1), value(token)))
-            .collect(),
+        [] => Value::absent("not reported"),
+        [one] => value(one),
+        many if many.len() <= MAX_LIST_ITEMS => Value::List {
+            items: many.iter().map(|token| value(token)).collect(),
+            joint,
+        },
+        many => text(&many.join(", ")),
+    }
+}
+
+/// A footer summary token beside its storage mark, placed by the vocabulary:
+/// a token the Value Encoding vocabulary names is an encoding, any other a
+/// codec (which draws its `other` mark when the codec vocabulary does not
+/// name it either).
+fn summary_token(token: &str) -> Value {
+    if value_encoding_mark(token) == "storage.value-encoding.other" {
+        codec_value(token)
+    } else {
+        encoding_value(token)
     }
 }
 
@@ -371,12 +447,13 @@ fn row_range_source(source: RowRangeSource) -> &'static str {
 }
 
 /// A Column Chunk's `Loaded` / `NotLoaded` / `NotPresent` index state: an
-/// availability, never a health reading, so a structure the writer did not
-/// write reads as an absent value.
+/// availability, never a health reading. Only a structure the Session holds
+/// is a positive state; one it has not loaded is a bound it has not crossed,
+/// plain words, and one the writer did not write reads as an absent value.
 fn availability(state: &str) -> Value {
     match state {
-        "Loaded" => Value::text("Loaded"),
-        "NotLoaded" => Value::text("Not loaded"),
+        "Loaded" => Value::status("Loaded", StatusTone::Positive),
+        "NotLoaded" => Value::status("Not loaded", StatusTone::Neutral),
         _ => Value::absent("not present in the file"),
     }
 }
@@ -456,6 +533,7 @@ pub(crate) fn row_group_descriptor(row_group: usize) -> PageDescriptor {
             "parquet.column-chunks",
             json!({ "rowGroup": row_group, "offset": 0, "limit": WINDOW_ROWS }),
         ),
+        kind: Some(kind::ROW_GROUP.into()),
     }
 }
 
@@ -473,7 +551,17 @@ pub(crate) fn column_chunk_descriptor(
             "parquet.pages",
             json!({ "rowGroup": row_group, "column": column, "offset": 0, "limit": WINDOW_ROWS }),
         ),
+        kind: Some(kind::COLUMN_CHUNK.into()),
     }
+}
+
+/// A Page's crumb: its ordinal and its kind, so two Pages of one chunk read
+/// apart in the trail.
+fn page_crumb(page: usize, page_kind_of: ParquetPageKind) -> Breadcrumb {
+    crumb(
+        format!("{} · {}", page_title(page), page_kind(page_kind_of)),
+        icon::PAGE,
+    )
 }
 
 pub(crate) fn physical_page_descriptor(
@@ -481,9 +569,10 @@ pub(crate) fn physical_page_descriptor(
     column: usize,
     path: &str,
     page: usize,
+    page_kind_of: ParquetPageKind,
 ) -> PageDescriptor {
     let mut breadcrumbs = column_chunk_crumbs(row_group, path);
-    breadcrumbs.push(crumb(page_title(page), icon::PAGE));
+    breadcrumbs.push(page_crumb(page, page_kind_of));
     PageDescriptor {
         id: physical_page_id(row_group, column, page),
         title: page_title(page),
@@ -493,6 +582,7 @@ pub(crate) fn physical_page_descriptor(
             "parquet.pages",
             json!({ "rowGroup": row_group, "column": column, "page": page }),
         ),
+        kind: Some(kind::PHYSICAL_PAGE.into()),
     }
 }
 
@@ -501,9 +591,10 @@ pub(crate) fn page_detail_descriptor(
     column: usize,
     path: &str,
     page: usize,
+    page_kind_of: ParquetPageKind,
 ) -> PageDescriptor {
     let mut breadcrumbs = column_chunk_crumbs(row_group, path);
-    breadcrumbs.push(crumb(page_title(page), icon::PAGE));
+    breadcrumbs.push(page_crumb(page, page_kind_of));
     breadcrumbs.push(crumb("Detail", icon::PAGE_DATA));
     PageDescriptor {
         id: page_detail_id(row_group, column, page),
@@ -514,6 +605,7 @@ pub(crate) fn page_detail_descriptor(
             "parquet.page-introspect",
             json!({ "rowGroup": row_group, "column": column, "page": page }),
         ),
+        kind: Some(kind::PAGE_DETAIL.into()),
     }
 }
 
@@ -550,6 +642,7 @@ pub(crate) fn schema_field_descriptor(path: &[&str]) -> Option<PageDescriptor> {
         icon: Some(icon::SCHEMA.into()),
         breadcrumbs: schema_field_crumbs(path),
         load,
+        kind: Some(kind::SCHEMA_FIELD.into()),
     })
 }
 
@@ -600,7 +693,7 @@ fn deferred(label: &str, page: PageDescriptor) -> Value {
 }
 
 /// The page itself as a page the Workbench opened through `descriptor`: the
-/// same id, title, icon and crumbs.
+/// same id, title, icon, crumbs and kind.
 fn described_page(descriptor: PageDescriptor, blocks: Vec<Block>) -> Page {
     Page {
         id: descriptor.id,
@@ -610,6 +703,8 @@ fn described_page(descriptor: PageDescriptor, blocks: Vec<Block>) -> Page {
         tags: Vec::new(),
         blocks,
         load: None,
+        kind: descriptor.kind,
+        actions: Vec::new(),
     }
 }
 
@@ -626,6 +721,16 @@ fn preview_operation(scope: serde_json::Value) -> OperationRef {
     operation("parquet.preview", json!({ "scope": scope }))
 }
 
+/// The data action a page offers from its subject bar: its rows, read into
+/// the Preview Tool.
+fn preview_action(scope: serde_json::Value) -> Value {
+    Value::icon_link(
+        "Preview data",
+        LinkTarget::rows(preview_operation(scope)),
+        icon::PREVIEW,
+    )
+}
+
 /// The page's rows, read on an explicit action into the Preview Tool.
 fn preview_rows(title: &str, scope: serde_json::Value, hint: Option<Vec<TableColumn>>) -> Block {
     Block::Rows {
@@ -634,6 +739,8 @@ fn preview_rows(title: &str, scope: serde_json::Value, hint: Option<Vec<TableCol
         columns_hint: hint,
         tool: None,
         icon: Some(icon::PREVIEW.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -644,6 +751,8 @@ fn quick_look(subject: QuickLookSubject) -> Block {
             .expect("a Quick Look seed serializes"),
         tool: None,
         icon: None,
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -794,6 +903,8 @@ pub(crate) fn open_document(
                 tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.schema", json!({}))),
+                kind: Some(kind::SCHEMA.into()),
+                actions: Vec::new(),
             },
             Page {
                 id: ROW_GROUPS.into(),
@@ -803,6 +914,8 @@ pub(crate) fn open_document(
                 tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation("parquet.row-groups", window(0, WINDOW_ROWS))),
+                kind: Some(kind::ROW_GROUPS.into()),
+                actions: Vec::new(),
             },
         ],
     )
@@ -857,17 +970,23 @@ fn overview_page(
     arrow_schema: &SchemaRef,
     account: &OpenAccount<'_>,
 ) -> Page {
+    // The footer's codec summary names the codecs and the encodings the file
+    // uses in one list, read as one summary.
     let codecs = if overview.codec_summary.is_empty() {
-        vec![key("Codec", Value::absent("reported by each Column Chunk"))]
+        key("Codec", Value::absent("reported by each Column Chunk"))
     } else {
-        token_rows("Codec", &overview.codec_summary, codec_value)
+        key(
+            "Codec",
+            token_list(&overview.codec_summary, summary_token, Some(ListJoint::Dot)),
+        )
     };
-    let mut encoding_rows = codecs;
-    encoding_rows.extend([
+    let encoding_rows = vec![
+        codecs.lead(),
+        // Presence of an index is not good or bad news, so it stays plain.
         key("Column index", presence(overview.has_column_index)),
         key("Offset index", presence(overview.has_offset_index)),
         key("Bloom filter", presence(overview.has_bloom_filter)),
-    ]);
+    ];
     let mut blocks = vec![
         file_metrics(overview, true),
         quick_look(QuickLookSubject::target()),
@@ -885,31 +1004,37 @@ fn overview_page(
                 key(
                     "Modified",
                     Value::timestamp(label_of(&overview.modified_at)),
-                ),
-                key("Revision binding", Value::text("Verified")),
+                )
+                .trace(),
+                key("Revision binding", Value::text("Verified")).trace(),
             ],
         ),
         facts(
             "Format",
             icon::PARQUET,
             vec![
-                key("Parquet version", text(&overview.parquet_version)),
-                key("Created by", text(&overview.created_by)),
+                key("Parquet version", text(&overview.parquet_version)).lead(),
+                key("Created by", Value::code(text_of(&overview.created_by))),
                 key("Footer", Value::bytes(overview.footer_bytes)),
             ],
         ),
-        facts(
-            "Storage",
-            icon::DATA_FILE,
-            vec![
-                key("Compressed", Value::bytes(overview.compressed_bytes)),
-                key("Uncompressed", Value::bytes(overview.uncompressed_bytes)),
-                key(
-                    "Compression ratio",
-                    ratio(overview.uncompressed_bytes, overview.compressed_bytes),
-                ),
-            ],
-        ),
+        {
+            let [compressed, uncompressed] =
+                stored_and_encoded(overview.compressed_bytes, overview.uncompressed_bytes);
+            facts(
+                "Storage",
+                icon::DATA_FILE,
+                vec![
+                    compressed,
+                    uncompressed,
+                    key(
+                        "Compression ratio",
+                        ratio(overview.uncompressed_bytes, overview.compressed_bytes),
+                    ),
+                ],
+            )
+            .with_tone(BlockTone::Data)
+        },
         facts("Encoding and indexes", icon::COLUMN_CHUNK, encoding_rows),
         facts(
             "Open account",
@@ -944,7 +1069,8 @@ fn overview_page(
             ],
         ),
     ];
-    blocks.extend(warnings(&overview.warnings));
+    // What the Open Attempt could not settle is the landing page's boundary.
+    blocks.extend(scoped_warnings(&overview.warnings, Some("Open Attempt")));
     blocks.push(preview_rows(
         "Logical rows of the file",
         json!({ "kind": "file" }),
@@ -958,6 +1084,8 @@ fn overview_page(
         tags: Vec::new(),
         blocks,
         load: None,
+        kind: None,
+        actions: vec![preview_action(json!({ "kind": "file" }))],
     }
 }
 
@@ -1207,8 +1335,8 @@ fn stored_cells(stored: Option<&Stored>) -> Vec<Value> {
 fn schema_columns() -> Vec<TableColumn> {
     vec![
         column("field", "Field", ValueKind::Text),
-        column("logical", "Logical type", ValueKind::Text),
-        column("physical", "Physical type", ValueKind::Text),
+        column("logical", "Logical type", ValueKind::Type),
+        column("physical", "Physical type", ValueKind::Type),
         column("repetition", "Repetition", ValueKind::Text),
         column("fieldId", "Field id", ValueKind::Number),
         column("levels", "Levels (def / rep)", ValueKind::Text),
@@ -1277,8 +1405,8 @@ fn schema_row(
                 LEAF_MARK
             },
         ),
-        type_value(&field.logical_type, field.logical_type_family),
-        type_value(&field.physical_type, field.physical_type_family),
+        logical_type(&field.logical_type, field.logical_type_family),
+        physical_type(&field.physical_type, field.physical_type_family),
         repetition_value(&field.repetition),
         field_id_value(field),
         levels_cell(node, storage),
@@ -1339,6 +1467,8 @@ fn schema_tree_table(title: &str, rows: Vec<TreeTableRow>, population: usize) ->
         more: None,
         tool: None,
         icon: Some(icon::SCHEMA.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -1413,8 +1543,9 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
                 key("Top-level fields", count(schema.len()))
                     .with_icon(icon::SCHEMA)
                     .with_detail(format!("of {} declared nodes", nodes.len())),
+                // The same reading as the Overview's tile, in the schema's tone.
                 key("Leaf columns", count(leaf_count(schema)))
-                    .with_icon(icon::COLUMN_CHUNK)
+                    .with_icon(icon::SCHEMA)
                     .with_detail("physical leaves"),
                 key("Nested groups", count(group_count(schema)))
                     .with_icon(icon::TAB_GROUP)
@@ -1441,6 +1572,9 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
             items: notes,
             tool: None,
             icon: None,
+            scope: None,
+            tone: None,
+            provenance: None,
         });
     }
     Page {
@@ -1451,6 +1585,8 @@ pub(crate) fn schema_page(overview: &ParquetOverview, storage: &[LeafColumnStora
         tags: Vec::new(),
         blocks,
         load: None,
+        kind: Some(kind::SCHEMA.into()),
+        actions: Vec::new(),
     }
 }
 
@@ -1566,17 +1702,17 @@ fn declaration_rows(
     let field = node.field;
     let mut rows = vec![
         key("Name", text(&field.name)),
-        key("Path", Value::path(text_of(path))),
+        key("Path", Value::path(text_of(path))).lead(),
         key(
             "Logical type",
-            type_value(&field.logical_type, field.logical_type_family),
+            logical_type(&field.logical_type, field.logical_type_family),
         ),
         key(
             "Physical type",
-            type_value(&field.physical_type, field.physical_type_family),
+            physical_type(&field.physical_type, field.physical_type_family),
         ),
         key("Repetition", repetition_value(&field.repetition)),
-        key("Field id", field_id_value(field)),
+        key("Field id", field_id_value(field)).trace(),
     ];
     if node.is_group() {
         rows.extend([
@@ -1628,13 +1764,9 @@ fn storage_summary_rows(node: &SchemaNode<'_>, stored: Option<&Stored>) -> Vec<K
     if stored.codecs.is_empty() {
         rows.push(key("Codec", Value::absent("no Column Chunk")));
     } else {
-        rows.extend(token_rows("Codec", &stored.codecs, codec_value));
+        rows.push(token_row("Codec", &stored.codecs, codec_value).lead());
     }
-    if stored.encodings.is_empty() {
-        rows.push(key("Encodings", Value::absent("not reported")));
-    } else {
-        rows.extend(token_rows("Encoding", &stored.encodings, encoding_value));
-    }
+    rows.push(token_row("Encodings", &stored.encodings, encoding_value));
     let reported = |chunks: usize| {
         Value::text(format!(
             "reported by {chunks} of {} Column Chunks",
@@ -1706,7 +1838,12 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
     Block::Table {
         title: Some("Storage across Row Groups".into()),
         columns: vec![
-            column("rowGroup", "Row Group", ValueKind::Link),
+            toned(
+                "rowGroup",
+                "Row Group",
+                ValueKind::Link,
+                ColumnTone::RowGroup,
+            ),
             column("compressed", "Compressed", ValueKind::Bytes),
             column("uncompressed", "Uncompressed", ValueKind::Bytes),
             column("ratio", "Ratio", ValueKind::CompressionRatio),
@@ -1714,11 +1851,11 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
             column("nulls", "Nulls", ValueKind::Number),
             column("codec", "Codec", ValueKind::Text),
             column("encodings", "Encodings", ValueKind::List),
-            column("min", "Minimum", ValueKind::Text),
-            column("max", "Maximum", ValueKind::Text),
-            column("columnIndex", "Column index", ValueKind::Text),
-            column("offsetIndex", "Offset index", ValueKind::Text),
-            column("bloomFilter", "Bloom filter", ValueKind::Text),
+            column("min", "Minimum", ValueKind::Code),
+            column("max", "Maximum", ValueKind::Code),
+            column("columnIndex", "Column index", ValueKind::Status),
+            column("offsetIndex", "Offset index", ValueKind::Status),
+            column("bloomFilter", "Bloom filter", ValueKind::Status),
             column("chunk", "Column Chunk", ValueKind::Link),
         ],
         offset: Some(window.offset as u64),
@@ -1728,6 +1865,8 @@ fn storage_table(field_path: &str, leaf: usize, window: &LeafChunkWindow) -> Blo
         previous: bounded_operation(previous),
         tool: None,
         icon: Some(icon::ROW_GROUP.into()),
+        tone: None,
+        provenance: None,
     }
 }
 
@@ -1812,6 +1951,9 @@ pub(crate) fn schema_field_page(
             items: notes,
             tool: None,
             icon: None,
+            scope: None,
+            tone: None,
+            provenance: None,
         });
     }
     if joined.chars().count() <= 4_096 {
@@ -1954,9 +2096,11 @@ fn sort_order(sorting: Option<&[SortingKey]>) -> Value {
     }
 }
 
+/// A coverage that is zero states that the structure is absent, rather
+/// than drawing an empty bar.
 fn coverage_text(fraction: f64) -> Value {
     if fraction > 0.0 {
-        percent(fraction)
+        coverage(fraction)
     } else {
         Value::absent("not present")
     }
@@ -1979,7 +2123,7 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                 Value::bytes(group.uncompressed_bytes),
                 ratio(group.uncompressed_bytes, group.compressed_bytes),
                 Value::bytes(group.offset),
-                percent(group.index_coverage),
+                coverage(group.index_coverage),
                 coverage_text(group.bloom_coverage),
                 sort_order(group.sorting.as_deref()),
             ]
@@ -2005,14 +2149,19 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
             Block::Table {
                 title: Some("Row Groups".into()),
                 columns: vec![
-                    column("ordinal", "Row Group", ValueKind::Link),
+                    toned(
+                        "ordinal",
+                        "Row Group",
+                        ValueKind::Link,
+                        ColumnTone::RowGroup,
+                    ),
                     column("rows", "Rows", ValueKind::Number),
                     column("compressed", "Compressed", ValueKind::Bytes),
                     column("uncompressed", "Uncompressed", ValueKind::Bytes),
                     column("ratio", "Ratio", ValueKind::CompressionRatio),
                     column("offset", "File offset", ValueKind::Bytes),
-                    column("index", "Page indexes (%)", ValueKind::Number),
-                    column("bloom", "Bloom filters (%)", ValueKind::Number),
+                    column("index", "Page indexes", ValueKind::Coverage),
+                    column("bloom", "Bloom filters", ValueKind::Coverage),
                     column("sorting", "Sorting", ValueKind::SortOrder),
                 ],
                 offset: Some(page.offset as u64),
@@ -2022,9 +2171,13 @@ pub(crate) fn row_groups_page(overview: &ParquetOverview, page: &RowGroupPage) -
                 previous,
                 tool: None,
                 icon: Some(icon::ROW_GROUP.into()),
+                tone: None,
+                provenance: None,
             },
         ],
         load: None,
+        kind: Some(kind::ROW_GROUPS.into()),
+        actions: Vec::new(),
     }
 }
 
@@ -2062,48 +2215,65 @@ pub(crate) fn row_group_outline(page: &RowGroupPage) -> (Vec<OutlineNode>, Optio
 // Row Group
 // ---------------------------------------------------------------------------
 
+/// A level's Physical layout: its stored bytes as a part of the bytes they
+/// encode, the ratio between them, then `trailing`, in the file's tone as
+/// the data file's layout.
+fn layout_facts(
+    compressed: u64,
+    uncompressed: u64,
+    leading: Vec<KeyValueRow>,
+    trailing: Vec<KeyValueRow>,
+) -> Block {
+    let [stored, encoded] = stored_and_encoded(compressed, uncompressed);
+    let mut rows = leading;
+    rows.extend([
+        stored,
+        encoded,
+        key("Compression ratio", ratio(uncompressed, compressed)),
+    ]);
+    rows.extend(trailing);
+    facts("Physical layout", icon::DATA_FILE, rows).with_tone(BlockTone::File)
+}
+
 fn row_group_facts(group: &RowGroup) -> Vec<Block> {
     vec![
         facts(
             "Structure",
             icon::ROW_GROUP,
             vec![
-                key("Rows", count(group.rows)),
+                key("Rows", count(group.rows)).lead(),
                 key("Columns", count(group.columns)),
                 key("Sorting", sort_order(group.sorting.as_deref())),
             ],
         ),
-        facts(
-            "Physical layout",
-            icon::DATA_FILE,
+        layout_facts(
+            group.compressed_bytes,
+            group.uncompressed_bytes,
+            Vec::new(),
             vec![
-                key("Compressed", Value::bytes(group.compressed_bytes)),
-                key("Uncompressed", Value::bytes(group.uncompressed_bytes)),
-                key(
-                    "Compression ratio",
-                    ratio(group.uncompressed_bytes, group.compressed_bytes),
-                ),
-                key("Total byte size", Value::bytes(group.total_byte_size)),
-                key("File offset", Value::bytes(group.offset)),
+                key("Total byte size", Value::bytes(group.total_byte_size)).trace(),
+                key("File offset", Value::bytes(group.offset)).trace(),
             ],
         ),
         facts(
             "Auxiliary structures",
             icon::SCHEMA,
             vec![
-                key("Page index coverage (%)", percent(group.index_coverage)),
-                key("Bloom filter coverage (%)", percent(group.bloom_coverage)),
+                key("Page index coverage", coverage(group.index_coverage)).lead(),
+                key("Bloom filter coverage", coverage(group.bloom_coverage)),
             ],
         ),
     ]
 }
 
+/// A Column Chunk statistic as the writer recorded it, a literal shown
+/// verbatim.
 fn statistic(value: &str) -> Value {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "—" {
         Value::absent("not reported")
     } else {
-        text(value)
+        Value::code(text_of(value))
     }
 }
 
@@ -2122,8 +2292,14 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
                     &chunk.path,
                     column_chunk_descriptor(ordinal, chunk.ordinal, &chunk.path),
                 ),
-                type_value(&chunk.physical_type, chunk.physical_type_family),
-                type_value(&chunk.logical_type, chunk.logical_type_family),
+                // The stored type flows into the type it means.
+                Value::joined(
+                    vec![
+                        physical_type(&chunk.physical_type, chunk.physical_type_family),
+                        logical_type(&chunk.logical_type, chunk.logical_type_family),
+                    ],
+                    ListJoint::Flow,
+                ),
                 count(chunk.values),
                 codec_value(&chunk.codec),
                 Value::bytes(chunk.compressed_bytes),
@@ -2132,7 +2308,7 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
                 statistic(&chunk.min),
                 statistic(&chunk.max),
                 availability(chunk.column_index),
-                count(chunk.data_offset),
+                byte_count(chunk.data_offset),
             ]
         })
         .collect::<Vec<_>>();
@@ -2151,19 +2327,23 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
     blocks.push(Block::Table {
         title: Some("Column Chunks".into()),
         columns: vec![
-            column("ordinal", "Column", ValueKind::Number),
+            toned(
+                "ordinal",
+                "Column",
+                ValueKind::Number,
+                ColumnTone::ColumnChunk,
+            ),
             column("path", "Column path", ValueKind::Link),
-            column("physical", "Physical type", ValueKind::Text),
-            column("logical", "Logical type", ValueKind::Text),
+            column("type", "Physical → Logical", ValueKind::List),
             column("values", "Values", ValueKind::Number),
             column("codec", "Codec", ValueKind::Text),
             column("compressed", "Compressed", ValueKind::Bytes),
             column("uncompressed", "Uncompressed", ValueKind::Bytes),
             column("ratio", "Ratio", ValueKind::CompressionRatio),
-            column("min", "Minimum", ValueKind::Text),
-            column("max", "Maximum", ValueKind::Text),
-            column("index", "Column index", ValueKind::Text),
-            column("dataOffset", "Data offset", ValueKind::Number),
+            column("min", "Minimum", ValueKind::Code),
+            column("max", "Maximum", ValueKind::Code),
+            column("index", "Column index", ValueKind::Status),
+            column("dataOffset", "Data offset", ValueKind::Bytes),
         ],
         offset: Some(chunks.offset as u64),
         total: Some(chunks.total as u64),
@@ -2172,13 +2352,19 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
         previous,
         tool: None,
         icon: Some(icon::COLUMN_CHUNK.into()),
+        tone: None,
+        provenance: None,
     });
+    let scope = json!({ "kind": "rowGroup", "rowGroup": ordinal });
     blocks.push(preview_rows(
         "Logical rows of this Row Group",
-        json!({ "kind": "rowGroup", "rowGroup": ordinal }),
+        scope.clone(),
         None,
     ));
-    described_page(row_group_descriptor(ordinal), blocks)
+    Page {
+        actions: vec![preview_action(scope)],
+        ..described_page(row_group_descriptor(ordinal), blocks)
+    }
 }
 
 /// Lazily listed Column Chunks of one Row Group, each listing its Pages.
@@ -2216,31 +2402,33 @@ pub(crate) fn column_chunk_outline(
 // ---------------------------------------------------------------------------
 
 fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
-    let mut identity = vec![
+    let identity = vec![
         key(
             "Physical type",
-            type_value(&chunk.physical_type, chunk.physical_type_family),
+            physical_type(&chunk.physical_type, chunk.physical_type_family),
         ),
         key(
             "Logical type",
-            type_value(&chunk.logical_type, chunk.logical_type_family),
-        ),
+            logical_type(&chunk.logical_type, chunk.logical_type_family),
+        )
+        .lead(),
         key("Codec", codec_value(&chunk.codec)),
+        // Every encoding in one row, each after its own mark.
+        token_row("Encodings", &chunk.encodings, encoding_value),
     ];
-    if chunk.encodings.is_empty() {
-        identity.push(key("Encodings", Value::absent("not reported")));
-    } else {
-        // One row per encoding, so each keeps its own mark.
-        identity.extend(token_rows("Encoding", &chunk.encodings, encoding_value));
-    }
+    // The nulls are counted among the values.
+    let nulls = match chunk.null_count {
+        Some(nulls) => Value::count_of(nulls, chunk.values),
+        None => Value::absent("not reported"),
+    };
     vec![
         facts("Identity and encoding", icon::COLUMN_CHUNK, identity),
         facts(
             "Statistics and indexes",
             icon::RESULTS,
             vec![
-                key("Values", count(chunk.values)),
-                key("Nulls", optional_count(chunk.null_count, "not reported")),
+                key("Values", count(chunk.values)).lead(),
+                key("Nulls", nulls),
                 key("Minimum", statistic(&chunk.min)),
                 key("Maximum", statistic(&chunk.max)),
                 key("Column index", availability(chunk.column_index)),
@@ -2248,18 +2436,11 @@ fn column_chunk_facts(chunk: &ColumnChunk) -> Vec<Block> {
                 key("Bloom filter", availability(chunk.bloom_filter)),
             ],
         ),
-        facts(
-            "Physical layout",
-            icon::DATA_FILE,
-            vec![
-                key("Compressed", Value::bytes(chunk.compressed_bytes)),
-                key("Uncompressed", Value::bytes(chunk.uncompressed_bytes)),
-                key(
-                    "Compression ratio",
-                    ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
-                ),
-                key("Data offset", count(chunk.data_offset)),
-            ],
+        layout_facts(
+            chunk.compressed_bytes,
+            chunk.uncompressed_bytes,
+            Vec::new(),
+            vec![key("Data offset", byte_count(chunk.data_offset)).trace()],
         ),
     ]
 }
@@ -2278,10 +2459,16 @@ fn location(row_group: usize, column: Option<(usize, &str)>) -> Block {
     page_facts("Location", icon::NAVIGATE, rows)
 }
 
+/// A Page's logical row range, a literal whose tooltip names the evidence
+/// that established it. An empty Page has no last row to name, and a range
+/// would claim one.
 fn logical_range(page: &ParquetPage) -> Value {
     match (page.first_row_index, page.row_count) {
-        (_, Some(0)) => Value::text("0 rows"),
-        (Some(first), Some(rows)) => Value::text(format!("{first}–{}", first + rows - 1)),
+        (_, Some(0)) => Value::absent("0 rows"),
+        (Some(first), Some(rows)) => Value::noted_code(
+            format!("{first}–{}", first + rows - 1),
+            row_range_source(page.row_range_source),
+        ),
         _ => Value::absent("not applicable"),
     }
 }
@@ -2298,7 +2485,13 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
             vec![
                 deferred(
                     &page_title(page.ordinal),
-                    physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
+                    physical_page_descriptor(
+                        row_group,
+                        column_ordinal,
+                        path,
+                        page.ordinal,
+                        page.kind,
+                    ),
                 ),
                 page_kind_value(page.kind),
                 optional_count(page.data_page_ordinal, "not a Data Page"),
@@ -2344,15 +2537,21 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         location(row_group, None),
     ];
     blocks.extend(column_chunk_facts(chunk));
-    blocks.extend(warnings(&pages.warnings));
+    // What reading this chunk's Page headers could not settle.
+    blocks.extend(scoped_warnings(&pages.warnings, Some("Page metadata read")));
     blocks.push(Block::Table {
         title: Some("Physical Pages".into()),
         columns: vec![
-            column("ordinal", "Physical Page", ValueKind::Link),
+            toned(
+                "ordinal",
+                "Physical Page",
+                ValueKind::Link,
+                ColumnTone::Page,
+            ),
             column("kind", "Page kind", ValueKind::Text),
             column("dataOrdinal", "Data Page ordinal", ValueKind::Number),
             column("encoding", "Encoding", ValueKind::Text),
-            column("rows", "Logical rows", ValueKind::Text),
+            column("rows", "Logical rows", ValueKind::Code),
             column("values", "Values", ValueKind::Number),
             column("compressed", "Compressed size", ValueKind::Bytes),
             column("uncompressed", "Uncompressed size", ValueKind::Bytes),
@@ -2367,16 +2566,22 @@ pub(crate) fn column_chunk_page(chunk: &ColumnChunk, pages: &ParquetPagePage) ->
         previous,
         tool: None,
         icon: Some(icon::PAGE.into()),
+        tone: None,
+        provenance: None,
     });
+    let scope = json!({ "kind": "columnChunk", "rowGroup": row_group, "column": column_ordinal });
     blocks.push(preview_rows(
         "Values of this Column Chunk",
-        json!({ "kind": "columnChunk", "rowGroup": row_group, "column": column_ordinal }),
+        scope.clone(),
         None,
     ));
-    described_page(
-        column_chunk_descriptor(row_group, column_ordinal, path),
-        blocks,
-    )
+    Page {
+        actions: vec![preview_action(scope)],
+        ..described_page(
+            column_chunk_descriptor(row_group, column_ordinal, path),
+            blocks,
+        )
+    }
 }
 
 /// Lazily listed physical Pages of one Column Chunk.
@@ -2397,6 +2602,7 @@ pub(crate) fn page_outline(
                 column_ordinal,
                 &chunk.path,
                 page.ordinal,
+                page.kind,
             )),
             ..OutlineNode::default()
         })
@@ -2427,7 +2633,7 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             "Page identity",
             icon::PAGE,
             vec![
-                key("Column path", Value::path(text_of(path))),
+                key("Column path", Value::path(text_of(path))).lead(),
                 key("Physical ordinal", count(page.ordinal)),
                 key(
                     "Data Page ordinal",
@@ -2447,27 +2653,43 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             icon::DATA_FILE,
             vec![
                 key("Header bytes", Value::bytes(page.header_bytes)),
-                key("Compressed size", Value::bytes(page.compressed_bytes)),
-                key("Uncompressed size", Value::bytes(page.uncompressed_bytes)),
+                key(
+                    "Compressed size",
+                    Value::bytes_of(page.compressed_bytes, page.uncompressed_bytes),
+                )
+                .lead(),
+                key(
+                    "Uncompressed size",
+                    Value::bytes_of(page.uncompressed_bytes, page.uncompressed_bytes),
+                ),
                 key(
                     "Compression ratio",
                     ratio(page.uncompressed_bytes, page.compressed_bytes),
                 ),
-                key("File offset", Value::bytes(page.offset)),
+                key("File offset", Value::bytes(page.offset)).trace(),
             ],
-        ),
+        )
+        .with_tone(BlockTone::File),
         facts(
             "Row evidence",
             icon::RESULTS,
             vec![
-                key("Values", optional_count(page.num_values, "not reported")),
+                key("Values", optional_count(page.num_values, "not reported")).lead(),
                 key("Rows", optional_count(page.num_rows, "not reported")),
-                key("Nulls", optional_count(page.num_nulls, "not reported")),
+                // The nulls are counted among the Page's values.
+                key(
+                    "Nulls",
+                    match (page.num_nulls, page.num_values) {
+                        (Some(nulls), Some(values)) => Value::count_of(nulls, values),
+                        (nulls, _) => optional_count(nulls, "not reported"),
+                    },
+                ),
                 key("Logical row range", logical_range(page)),
                 key(
                     "Range source",
                     Value::text(row_range_source(page.row_range_source)),
-                ),
+                )
+                .trace(),
             ],
         ),
         facts(
@@ -2476,12 +2698,13 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             vec![
                 key(
                     "Preview",
-                    Value::text(if page.preview_available {
-                        "Available"
+                    if page.preview_available {
+                        Value::status("Available", StatusTone::Positive)
                     } else {
-                        "Unavailable"
-                    }),
-                ),
+                        Value::status("Unavailable", StatusTone::Neutral)
+                    },
+                )
+                .lead(),
                 key(
                     "Reason",
                     page.preview_unavailable_reason
@@ -2498,7 +2721,13 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
                     "Introspect",
                     deferred(
                         "Introspect this Page (reads its header and a bounded payload sample)",
-                        page_detail_descriptor(row_group, column_ordinal, path, page.ordinal),
+                        page_detail_descriptor(
+                            row_group,
+                            column_ordinal,
+                            path,
+                            page.ordinal,
+                            page.kind,
+                        ),
                     ),
                 ),
                 key(
@@ -2510,18 +2739,37 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
             ],
         ),
     ];
+    let scope = json!({ "kind": "page", "rowGroup": row_group, "column": column_ordinal, "page": page.ordinal });
+    // The Page's own reads, offered from its subject bar: its rows, when it
+    // holds logical rows, and its Introspect.
+    let mut actions = Vec::new();
     if page.preview_available {
         blocks.push(preview_rows(
             "Logical rows of this Page",
-            json!({ "kind": "page", "rowGroup": row_group, "column": column_ordinal, "page": page.ordinal }),
+            scope.clone(),
             None,
         ));
+        actions.push(preview_action(scope));
     }
-    // The subject bar names what kind of Page this is, after its mark.
+    actions.push(Value::icon_link(
+        "Introspect",
+        LinkTarget::deferred(page_detail_descriptor(
+            row_group,
+            column_ordinal,
+            path,
+            page.ordinal,
+            page.kind,
+        )),
+        icon::INTROSPECT,
+    ));
+    // The subject bar names what kind of Page this is, as its eyebrow and
+    // after its mark.
     Page {
+        kind: Some(page_kind(page.kind).into()),
         tags: vec![page_kind_value(page.kind)],
+        actions,
         ..described_page(
-            physical_page_descriptor(row_group, column_ordinal, path, page.ordinal),
+            physical_page_descriptor(row_group, column_ordinal, path, page.ordinal, page.kind),
             blocks,
         )
     }
@@ -2531,49 +2779,109 @@ pub(crate) fn physical_page_page(chunk: &ColumnChunk, page: &ParquetPage) -> Pag
 // Page detail
 // ---------------------------------------------------------------------------
 
-/// A classic hex dump of a byte sample: sample-relative offset, sixteen
-/// bytes in hex and their printable ASCII.
-fn hex_dump(hex: &str) -> String {
-    let bytes = hex
-        .split_whitespace()
-        .flat_map(|chunk| {
-            chunk
-                .as_bytes()
-                .chunks(2)
-                .filter_map(|pair| {
-                    std::str::from_utf8(pair)
-                        .ok()
-                        .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<u8>>();
-    if bytes.is_empty() {
-        return "(no bytes retained)".into();
+/// Stored bytes in hexadecimal within the document's bound, cut at a
+/// whole byte.
+fn bounded_hex(hex: &str) -> String {
+    hex[..hex.len().min(MAX_BYTE_SAMPLE_HEX) & !1].to_owned()
+}
+
+/// The tone a codec-decoded payload section's bytes are drawn in: how the
+/// values nest, which are present, the values, or their dictionary.
+fn section_tone(kind: PagePayloadSectionKind) -> ByteTone {
+    match kind {
+        PagePayloadSectionKind::RepetitionLevels => ByteTone::Structure,
+        PagePayloadSectionKind::DefinitionLevels => ByteTone::Presence,
+        PagePayloadSectionKind::EncodedValues => ByteTone::Values,
+        PagePayloadSectionKind::DictionaryValues => ByteTone::Dictionary,
     }
-    bytes
-        .chunks(16)
-        .enumerate()
-        .map(|(line, chunk)| {
-            let hex = chunk
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let ascii = chunk
-                .iter()
-                .map(|byte| {
-                    if byte.is_ascii_graphic() || *byte == b' ' {
-                        char::from(*byte)
-                    } else {
-                        '.'
-                    }
-                })
-                .collect::<String>();
-            format!("{:08x}  {hex:<47}  |{ascii}|", line * 16)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+}
+
+/// The payload sections over the first `length` stored bytes, when the
+/// bytes are stored as they decode: each section's range inside the sample,
+/// in order, and every retained byte no section claims as one unmapped
+/// range, so the tints account for the whole sample.
+fn payload_segments(detail: &ParquetPageDetail, length: u64) -> Vec<ByteSegment> {
+    let mut sections = detail.layout.sections.iter().collect::<Vec<_>>();
+    sections.sort_by_key(|section| section.decompressed_offset);
+    let unmapped = |offset: u64, end: u64| ByteSegment {
+        label: "Unmapped retained bytes".into(),
+        offset,
+        length: end - offset,
+        tone: ByteTone::Opaque,
+    };
+    let mut segments = Vec::new();
+    let mut cursor = 0;
+    for section in sections {
+        let start = section.decompressed_offset.clamp(cursor, length);
+        let end = section
+            .decompressed_offset
+            .saturating_add(section.byte_length)
+            .min(length);
+        if start > cursor {
+            segments.push(unmapped(cursor, start));
+            cursor = start;
+        }
+        if end > start {
+            segments.push(ByteSegment {
+                label: section_kind(section.kind).into(),
+                offset: start,
+                length: end - start,
+                tone: section_tone(section.kind),
+            });
+            cursor = end;
+        }
+    }
+    if cursor < length {
+        segments.push(unmapped(cursor, length));
+    }
+    // One range per section and one per gap between them stays within the
+    // bound the four section kinds allow.
+    segments.truncate(prisena_model::document::MAX_BYTE_SEGMENTS);
+    segments
+}
+
+/// The Page's stored payload as the file holds it: its retained first bytes,
+/// drawn byte by byte against the stored size. Stored as they decode, each
+/// codec-decoded section is a range in its tone; compressed, the bytes are
+/// one opaque range, since sections appear only after codec decoding.
+fn stored_payload(detail: &ParquetPageDetail) -> Block {
+    let storage = &detail.storage;
+    let hex = bounded_hex(&storage.on_disk_prefix_hex);
+    let length = (hex.len() / 2) as u64;
+    let codec = label_of(&storage.codec);
+    let (segments, note) = if storage.compression_applied {
+        let segments = (length > 0)
+            .then(|| ByteSegment {
+                label: label_of(&format!("{codec}-compressed bytes")),
+                offset: 0,
+                length,
+                tone: ByteTone::Opaque,
+            })
+            .into_iter()
+            .collect();
+        (
+            segments,
+            "Section boundaries appear only after codec decoding, below.".to_owned(),
+        )
+    } else {
+        (
+            payload_segments(detail, length),
+            "Colors map stored bytes to the codec-decoded payload sections below.".to_owned(),
+        )
+    };
+    let compressed = detail.header.compressed_bytes;
+    Block::Bytes {
+        title: Some("On-disk Page payload".into()),
+        hex,
+        total: (compressed >= length).then_some(compressed),
+        segments,
+        note: Some(note),
+        tool: None,
+        icon: Some(icon::PAGE_DATA.into()),
+        // The source's own stored bytes, as they are.
+        tone: Some(BlockTone::Data),
+        provenance: Some(BlockProvenance::SourceArtifact),
+    }
 }
 
 fn section_kind(kind: PagePayloadSectionKind) -> &'static str {
@@ -2601,7 +2909,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     let path = detail.column_path.as_str();
     let mut header_rows = vec![
         key("Page kind", page_kind_value(header.kind)),
-        key("File offset", Value::bytes(header.file_offset)),
+        key("File offset", Value::bytes(header.file_offset)).lead(),
         key("Header bytes", Value::bytes(header.header_bytes)),
         key("Compressed size", Value::bytes(header.compressed_bytes)),
         key("Uncompressed size", Value::bytes(header.uncompressed_bytes)),
@@ -2638,13 +2946,16 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         header_rows.push(key("V2 values compressed", yes_no(compressed)));
     }
     if let Some(crc) = header.crc {
-        header_rows.push(key("Declared CRC", Value::text(crc.to_string())));
+        header_rows.push(key("Declared CRC", Value::code(crc.to_string())).trace());
     }
     let not_reported = |value: &Option<String>| {
         value
             .as_deref()
             .map_or_else(|| Value::absent("not reported"), encoding_value)
     };
+    // The streams a physical value is decoded through, in order: the level
+    // streams this column's levels need, the value stream, and the physical
+    // type it decodes to.
     let mut provenance = Vec::new();
     if detail.max_repetition_level > 0 {
         provenance.push(key(
@@ -2653,26 +2964,22 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         ));
     }
     if detail.max_definition_level > 0 {
-        provenance.push(key(
-            "Definition-level stream",
-            not_reported(&header.definition_level_encoding),
-        ));
-        provenance.push(key(
-            "Consumes a value?",
-            Value::text("Definition levels decide whether an entry consumes a physical value."),
-        ));
+        provenance.push(
+            key(
+                "Definition-level stream",
+                not_reported(&header.definition_level_encoding),
+            )
+            .with_detail("Definition levels decide whether an entry consumes a physical value."),
+        );
     }
-    provenance.push(key(
-        "Page value stream",
-        not_reported(&header.value_encoding),
-    ));
+    provenance.push(
+        key("Page value stream", not_reported(&header.value_encoding)).with_detail(
+            "Defined entries consume the next value from this Page's single encoded value stream, in physical order.",
+        ),
+    );
     provenance.push(key(
         "Decoded value",
-        type_value(&detail.physical_type, detail.physical_type_family),
-    ));
-    provenance.push(key(
-        "Order",
-        Value::text("Defined entries consume the next value from this Page's single encoded value stream, in physical order."),
+        physical_type(&detail.physical_type, detail.physical_type_family),
     ));
 
     let mut blocks = vec![
@@ -2681,20 +2988,22 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             "Page identity and levels",
             icon::PAGE,
             vec![
-                key("Column path", Value::path(text_of(path))),
+                key("Column path", Value::path(text_of(path))).lead(),
                 key(
                     "Physical type",
-                    type_value(&detail.physical_type, detail.physical_type_family),
+                    physical_type(&detail.physical_type, detail.physical_type_family),
                 ),
                 key("Physical ordinal", count(ordinal)),
                 key(
                     "Maximum repetition level",
                     count(detail.max_repetition_level.max(0) as u64),
-                ),
+                )
+                .trace(),
                 key(
                     "Maximum definition level",
                     count(detail.max_definition_level.max(0) as u64),
-                ),
+                )
+                .trace(),
             ],
         ),
         facts("Page header", icon::PAGE_DATA, header_rows),
@@ -2702,7 +3011,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             "Stored payload",
             icon::DATA_FILE,
             vec![
-                key("Codec", codec_value(&storage.codec)),
+                key("Codec", codec_value(&storage.codec)).lead(),
                 key("Compression applied", yes_no(storage.compression_applied)),
                 key(
                     "Compression ratio",
@@ -2711,7 +3020,7 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                         |value| Value::compression_ratio((value * 100.0).round() / 100.0),
                     ),
                 ),
-                key("Sampled bytes", count(storage.sampled_bytes)),
+                key("Sampled bytes", byte_count(storage.sampled_bytes)),
                 key(
                     "Payload sample",
                     Value::marked(
@@ -2722,26 +3031,21 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                         },
                         STORED_PAYLOAD_MARK,
                     ),
-                ),
+                )
+                .trace(),
             ],
-        ),
-        Block::Code {
-            title: Some(format!(
-                "On-disk Page payload · first {} of {} stored bytes{}",
-                storage.sampled_bytes,
-                header.compressed_bytes,
-                if storage.compression_applied {
-                    format!(" ({}-compressed)", storage.codec)
-                } else {
-                    String::new()
-                }
-            )),
-            language: "hexdump".into(),
-            text: hex_dump(&storage.on_disk_prefix_hex),
+        )
+        .with_tone(BlockTone::File),
+        stored_payload(detail),
+        Block::KeyValues {
+            title: Some("Physical value provenance".into()),
+            rows: provenance,
+            layout: Some(KeyValuesLayout::Flow),
             tool: None,
-            icon: Some(icon::PAGE_DATA.into()),
+            icon: Some(icon::EVIDENCE.into()),
+            tone: None,
+            provenance: None,
         },
-        facts("Physical value provenance", icon::EVIDENCE, provenance),
     ];
     let sections = detail
         .layout
@@ -2759,7 +3063,10 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 if section.encoded_prefix_hex.is_empty() {
                     Value::absent("not reported")
                 } else {
-                    Value::text(bounded(&section.encoded_prefix_hex, MAX_TEXT_BYTES))
+                    Value::hex(
+                        bounded_hex(&section.encoded_prefix_hex),
+                        Some(section_tone(section.kind)),
+                    )
                 },
             ]
         })
@@ -2767,11 +3074,26 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
     blocks.push(Block::Table {
         title: Some("Codec-decoded Page payload layout".into()),
         columns: vec![
-            column("section", "Payload section", ValueKind::Text),
+            toned(
+                "section",
+                "Payload section",
+                ValueKind::Text,
+                ColumnTone::Page,
+            ),
             column("encoding", "Encoding", ValueKind::Text),
-            column("offset", "Decompressed offset", ValueKind::Bytes),
+            toned(
+                "offset",
+                "Decompressed offset",
+                ValueKind::Bytes,
+                ColumnTone::Page,
+            ),
             column("length", "Byte length", ValueKind::Bytes),
-            column("prefix", "Encoded source prefix", ValueKind::Text),
+            toned(
+                "prefix",
+                "Encoded source prefix",
+                ValueKind::Hex,
+                ColumnTone::Encoded,
+            ),
         ],
         offset: None,
         total: None,
@@ -2780,6 +3102,8 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
         previous: None,
         tool: None,
         icon: Some(icon::PAGE.into()),
+        tone: None,
+        provenance: None,
     });
     match &detail.decoded_entries {
         PageDecodedEntries::Available {
@@ -2788,20 +3112,40 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
             truncated,
             byte_limited,
         } => {
-            let mut columns = vec![column("position", "Entry position", ValueKind::Number)];
+            let mut columns = vec![toned(
+                "position",
+                "Entry position",
+                ValueKind::Number,
+                ColumnTone::Page,
+            )];
             if detail.max_repetition_level > 0 {
-                columns.push(column("repetition", "Repetition level", ValueKind::Number));
+                columns.push(toned(
+                    "repetition",
+                    "Repetition level",
+                    ValueKind::Number,
+                    ColumnTone::Metadata,
+                ));
             }
             if detail.max_definition_level > 0 {
-                columns.push(column("definition", "Definition level", ValueKind::Number));
+                columns.push(toned(
+                    "definition",
+                    "Definition level",
+                    ValueKind::Number,
+                    ColumnTone::Metadata,
+                ));
             }
-            columns.push(column(
+            columns.push(toned(
                 "ordinal",
                 "Physical value ordinal",
                 ValueKind::Number,
+                ColumnTone::Metadata,
             ));
-            columns.push(column("value", "Decoded physical value", ValueKind::Text));
-            columns.push(column("cut", "Display truncated", ValueKind::Boolean));
+            columns.push(toned(
+                "value",
+                "Decoded physical value",
+                ValueKind::List,
+                ColumnTone::Derived,
+            ));
             let rows = items
                 .iter()
                 .map(|entry| {
@@ -2820,34 +3164,50 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                     }
                     if entry.physical_value_present {
                         row.push(optional_count(entry.physical_value_ordinal, "not reported"));
-                        row.push(
-                            entry
-                                .decoded_physical_value
-                                .as_deref()
-                                .map_or_else(|| Value::absent("not reported"), text),
-                        );
+                        // The decoded literal, and a warning when its display
+                        // was cut.
+                        row.push(match entry.decoded_physical_value.as_deref() {
+                            None => Value::absent("not reported"),
+                            Some(decoded) if entry.display_truncated => Value::list(vec![
+                                Value::code(text_of(decoded)),
+                                Value::status("Value truncated", StatusTone::Warning),
+                            ]),
+                            Some(decoded) => Value::list(vec![Value::code(text_of(decoded))]),
+                        });
                     } else {
                         row.push(Value::absent("no physical value at this definition level"));
                         row.push(Value::absent("no physical value at this definition level"));
                     }
-                    row.push(Value::boolean(entry.display_truncated));
                     row
                 })
                 .collect::<Vec<_>>();
-            let mut notes = vec![format!(
-                "{} retained of {total} physical entries. Physical value ordinals count present decoded values in this Page; they are not Dictionary indexes, logical rows or byte offsets.",
-                items.len()
-            )];
-            if *truncated {
-                notes.push("The entry limit was reached.".into());
+            // What the capture retained, and a warning for each bound it
+            // reached, as the Preview Tool states a window's capture.
+            let limits = [
+                (*truncated, "Entry limit reached"),
+                (*byte_limited, "Byte limit reached"),
+            ]
+            .into_iter()
+            .filter(|(reached, _)| *reached)
+            .map(|(_, label)| Value::status(label, StatusTone::Warning))
+            .collect::<Vec<_>>();
+            let mut entry_rows =
+                vec![key("Retained", Value::count_of(items.len() as u64, *total)).lead()];
+            if !limits.is_empty() {
+                entry_rows.push(key("Capture", Value::list(limits)));
             }
-            if *byte_limited {
-                notes.push("The byte limit was reached.".into());
-            }
-            blocks.push(Block::Warnings {
-                items: notes,
+            entry_rows.push(key(
+                "Physical value ordinals",
+                Value::text("Count present decoded values in this Page; they are not Dictionary indexes, logical rows or byte offsets."),
+            ));
+            blocks.push(Block::KeyValues {
+                title: Some("Decoded entries".into()),
+                rows: entry_rows,
                 tool: Some(BlockTool::Physical),
+                layout: None,
                 icon: Some(icon::EVIDENCE.into()),
+                tone: None,
+                provenance: None,
             });
             blocks.push(Block::Table {
                 title: Some("Decoded physical entries".into()),
@@ -2859,27 +3219,34 @@ pub(crate) fn page_detail_page(detail: &ParquetPageDetail) -> Page {
                 previous: None,
                 tool: Some(BlockTool::Physical),
                 icon: Some(icon::PAGE_DATA.into()),
+                tone: None,
+                provenance: None,
             });
         }
         PageDecodedEntries::Unavailable { code, message } => {
             blocks.push(Block::KeyValues {
                 title: Some("Decoded physical entries".into()),
+                // A Page that holds no entries to decode is not at fault, so
+                // its status reads neutral; only a bound it reached warns.
                 rows: vec![
-                    key("Status", Value::text("Unavailable")),
+                    key("Status", Value::status("Unavailable", StatusTone::Neutral)).lead(),
                     key("Reason", text(message)),
-                    key("Code", Value::text(*code)),
+                    key("Code", Value::code(*code)).trace(),
                 ],
                 tool: Some(BlockTool::Physical),
                 layout: None,
                 icon: Some(icon::PAGE_DATA.into()),
+                tone: None,
+                provenance: None,
             });
         }
     }
-    blocks.extend(warnings(&detail.warnings));
+    // What the Introspect read could not settle is the page's boundary.
+    blocks.extend(scoped_warnings(&detail.warnings, Some("Page Introspect")));
     Page {
         tags: vec![page_kind_value(header.kind)],
         ..described_page(
-            page_detail_descriptor(row_group, column_ordinal, path, ordinal),
+            page_detail_descriptor(row_group, column_ordinal, path, ordinal, header.kind),
             blocks,
         )
     }
@@ -3316,7 +3683,7 @@ mod tests {
                 cell(columns, row, "codec"),
                 &codec_value("ZSTD(ZstdLevel(1))")
             );
-            let Value::List { items } = cell(columns, row, "encodings") else {
+            let Value::List { items, .. } = cell(columns, row, "encodings") else {
                 panic!("a leaf lists its encodings");
             };
             assert!(items.iter().all(|item| matches!(item, Value::Text { mark: Some(mark), .. } if mark.starts_with("storage.value-encoding."))));
@@ -3358,7 +3725,11 @@ mod tests {
         );
         assert_eq!(
             cell(columns, row("route_segments"), "physical"),
-            &Value::marked("GROUP", "storage.data-type.nested")
+            &Value::data_type(
+                "GROUP",
+                prisena_model::DataTypeFamily::Nested,
+                TypeLayer::Physical
+            )
         );
 
         // Every row opens its field page, and the Outline still lists them.
@@ -3476,13 +3847,13 @@ mod tests {
             )
             .unwrap(),
         );
+        // Every codec in one row, each after its own mark.
         assert_eq!(
-            fact(&mixed, "Storage summary", "Codec 1"),
-            &codec_value("SNAPPY")
-        );
-        assert_eq!(
-            fact(&mixed, "Storage summary", "Codec 2"),
-            &codec_value("ZSTD(ZstdLevel(1))")
+            fact(&mixed, "Storage summary", "Codec"),
+            &Value::list(vec![
+                codec_value("SNAPPY"),
+                codec_value("ZSTD(ZstdLevel(1))")
+            ])
         );
     }
 
@@ -4122,16 +4493,50 @@ mod tests {
                 .iter()
                 .all(|block| !matches!(block, Block::Rows { .. }))
         );
-        let Some(Block::Code { text, language, .. }) = page
+        let Some(Block::Bytes {
+            hex,
+            total,
+            segments,
+            note,
+            ..
+        }) = page
             .blocks
             .iter()
-            .find(|block| matches!(block, Block::Code { .. }))
+            .find(|block| matches!(block, Block::Bytes { .. }))
         else {
-            panic!("the stored byte sample is a code block");
+            panic!("the stored byte sample is a bytes block");
         };
-        assert_eq!(language, "hexdump");
-        assert!(text.starts_with("00000000  "));
-        assert!(text.lines().count() <= 4, "at most 64 sampled bytes");
+        assert_eq!(*hex, detail.storage.on_disk_prefix_hex);
+        assert!(hex.len() <= 128, "at most 64 sampled bytes");
+        assert_eq!(*total, Some(detail.header.compressed_bytes));
+        // The tints account for every retained byte, in order.
+        let mut cursor = 0;
+        for segment in segments {
+            assert_eq!(segment.offset, cursor);
+            cursor += segment.length;
+        }
+        assert_eq!(cursor, (hex.len() / 2) as u64);
+        assert!(note.is_some());
+        // Its value provenance is a path of stages, ending in the physical
+        // type the value stream decodes to.
+        let Some(Block::KeyValues { rows, .. }) = page.blocks.iter().find(|block| {
+            matches!(
+                block,
+                Block::KeyValues {
+                    layout: Some(KeyValuesLayout::Flow),
+                    ..
+                }
+            )
+        }) else {
+            panic!("the value provenance is a flow");
+        };
+        assert!(matches!(
+            rows.last().map(|row| &row.value),
+            Some(Value::Type {
+                layer: TypeLayer::Physical,
+                ..
+            })
+        ));
     }
 
     /// Every page speaks the grammar the Parquet pages had before the
@@ -4236,12 +4641,12 @@ mod tests {
         let (columns, rows, _) = tree_table_of(&schema);
         for (row, node) in rows.iter().zip(schema_nodes(&overview.schema)) {
             assert_eq!(row.icon.as_deref(), repetition_icon(&node.field.repetition));
-            let Value::Text { mark, .. } = cell(columns, row, "logical") else {
-                panic!("a type is marked text");
+            let Value::Type { family, layer, .. } = cell(columns, row, "logical") else {
+                panic!("a type is a typed data type");
             };
             assert_eq!(
-                mark.as_deref(),
-                Some(node.field.logical_type_family.mark_id())
+                (*family, *layer),
+                (node.field.logical_type_family, TypeLayer::Logical)
             );
         }
         glyphs.page(&schema);
@@ -4298,11 +4703,18 @@ mod tests {
             panic!("the Row Group page lists its Column Chunks");
         };
         let chunk = &chunks.items[0];
+        // The stored type flows into the type it means, each a typed type.
         assert_eq!(
             rows[0][2],
-            type_value(&chunk.physical_type, chunk.physical_type_family)
+            Value::joined(
+                vec![
+                    physical_type(&chunk.physical_type, chunk.physical_type_family),
+                    logical_type(&chunk.logical_type, chunk.logical_type_family),
+                ],
+                ListJoint::Flow,
+            )
         );
-        assert_eq!(rows[0][5], codec_value(&chunk.codec));
+        assert_eq!(rows[0][4], codec_value(&chunk.codec));
         glyphs.page(&group);
         let (chunk_nodes, _) = column_chunk_outline(&chunks);
         assert!(
@@ -4384,18 +4796,79 @@ mod tests {
     }
 
     #[test]
-    fn the_hex_dump_states_offsets_hex_and_printable_ascii() {
+    fn stored_bytes_are_tinted_by_the_payload_section_they_decode_to() {
+        use prisena_parquet::{PagePayloadLayout, PagePayloadSection, PageStorageEvidence};
+        let (subject, _) = demo();
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let data = pages
+            .items
+            .iter()
+            .find(|page| page.preview_available)
+            .expect("the demo Column Chunk has a Data Page");
+        let mut detail = inspect_parquet_page_detail(&subject, 0, 0, data.ordinal).unwrap();
+        let section = |kind, offset, length| PagePayloadSection {
+            kind,
+            encoding: None,
+            decompressed_offset: offset,
+            byte_length: length,
+            encoded_prefix_hex: String::new(),
+            sampled_bytes: 0,
+            sample_truncated: false,
+        };
+        detail.storage = PageStorageEvidence {
+            codec: "UNCOMPRESSED".into(),
+            compression_applied: false,
+            compression_ratio: None,
+            on_disk_prefix_hex: "0102030405060708090a".into(),
+            sampled_bytes: 10,
+            sample_truncated: true,
+        };
+        // Sections out of order, a gap between them, and the value stream
+        // running past the retained bytes.
+        detail.layout = PagePayloadLayout {
+            sections: vec![
+                section(PagePayloadSectionKind::EncodedValues, 6, 400),
+                section(PagePayloadSectionKind::DefinitionLevels, 0, 4),
+            ],
+        };
+        let Block::Bytes { segments, .. } = stored_payload(&detail) else {
+            panic!("a bytes block");
+        };
         assert_eq!(
-            hex_dump("50 41 52 31 00 ff"),
-            format!("00000000  {:<47}  |PAR1..|", "50 41 52 31 00 ff")
+            segments
+                .iter()
+                .map(|segment| (segment.offset, segment.length, segment.tone))
+                .collect::<Vec<_>>(),
+            [
+                (0, 4, ByteTone::Presence),
+                (4, 2, ByteTone::Opaque),
+                (6, 4, ByteTone::Values),
+            ]
         );
-        assert_eq!(hex_dump(""), "(no bytes retained)");
-        let lines = hex_dump(&"41".repeat(20))
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[1].starts_with("00000010  41 41 41 41 "));
+        assert_eq!(segments[1].label, "Unmapped retained bytes");
+
+        // Compressed, the stored bytes are one opaque range under the codec.
+        detail.storage.codec = "ZSTD".into();
+        detail.storage.compression_applied = true;
+        let block = stored_payload(&detail);
+        block.validate().unwrap();
+        let Block::Bytes { segments, note, .. } = block else {
+            panic!("a bytes block");
+        };
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].label, "ZSTD-compressed bytes");
+        assert_eq!(segments[0].tone, ByteTone::Opaque);
+        assert_eq!(
+            note.as_deref(),
+            Some("Section boundaries appear only after codec decoding, below.")
+        );
+
+        // Nothing retained draws no range.
+        detail.storage.on_disk_prefix_hex.clear();
+        let Block::Bytes { segments, .. } = stored_payload(&detail) else {
+            panic!("a bytes block");
+        };
+        assert!(segments.is_empty());
     }
 
     /// Every level states what it stores, what that decodes to and the ratio
@@ -4437,13 +4910,13 @@ mod tests {
             .iter()
             .find(|block| block.icon() == Some(icon::COLUMN_CHUNK))
             .expect("the Row Group page lists its Column Chunks");
-        assert_eq!(column_ids(table)[6..9], sizes);
+        assert_eq!(column_ids(table)[5..8], sizes);
         let Block::Table { rows, .. } = table else {
             unreachable!()
         };
         let chunk = &chunks.items[0];
         assert_eq!(
-            rows[0][6..9],
+            rows[0][5..8],
             [
                 Value::bytes(chunk.compressed_bytes),
                 Value::bytes(chunk.uncompressed_bytes),
@@ -4487,7 +4960,8 @@ mod tests {
         assert_eq!(text_of("two\nlines"), "two\nlines");
         assert_eq!(ratio(10, 0), Value::absent("nothing stored"));
         assert_eq!(ratio(321, 100), Value::compression_ratio(3.21));
-        assert_eq!(percent(0.5), Value::number(50.0));
+        assert_eq!(coverage(0.5), Value::coverage(0.5));
+        assert_eq!(coverage(f64::NAN), Value::absent("not measured"));
         assert_eq!(
             availability("NotPresent"),
             Value::absent("not present in the file")

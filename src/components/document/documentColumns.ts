@@ -1,6 +1,7 @@
 import type { Formatters } from "../../format";
 import type { useI18n } from "../../i18n";
-import type { DocumentValue } from "../../types";
+import type { DocumentColumnTone, DocumentValue } from "../../types";
+import type { VirtualColumnTone } from "../table/VirtualTable";
 import { clamp } from "../../shared/math";
 import { boundMark } from "./documentIcons";
 import { documentValueText } from "./documentValues";
@@ -27,7 +28,26 @@ function drawnCharacters(value: DocumentValue, t: ReturnType<typeof useI18n>["t"
   // A band's mark and pill, and each sort key's direction and null-placement pills.
   if (value.kind === "compressionRatio") characters += 3;
   if (value.kind === "sortOrder") characters += value.keys.length * 4;
+  // A coverage's bar, a tag's padding, a type's mark, a flow's arrows.
+  if (value.kind === "coverage") characters += 10;
+  if (value.kind === "status" && value.tone !== "neutral") characters += 3;
+  if (value.kind === "type") characters += 4;
+  if (value.kind === "list" && value.joint !== undefined) characters += (value.items.length - 1) * 2;
   return characters;
+}
+
+const COLUMN_TONE: Readonly<Record<DocumentColumnTone, VirtualColumnTone>> = {
+  rowGroup: "row-group",
+  columnChunk: "column-chunk",
+  page: "page",
+  metadata: "metadata",
+  encoded: "encoded",
+  derived: "derived",
+};
+
+/** The tint a table column states for itself, as the virtual table names it. */
+export function documentColumnTone(tone: DocumentColumnTone | undefined): VirtualColumnTone | undefined {
+  return tone === undefined ? undefined : COLUMN_TONE[tone];
 }
 
 /** Pixels per drawn character, and a header's room for its sort button and resize handle. */

@@ -121,15 +121,19 @@ function linkValues(block: DocumentBlock): readonly DocumentValue[] {
   }
 }
 
-/** Whether a page offers one `rows` link: the Preview Tool reads nothing a page does not name. */
+/**
+ * Whether a page offers one `rows` link, in a block or among its own actions:
+ * the Preview Tool reads nothing a page does not name.
+ */
 function pageNamesRowsLink(page: DocumentPage, operation: DocumentOperationRef): boolean {
   const names = (target: DocumentLinkTarget | undefined) => (
     target?.kind === "rows" && sameOperation(target.operation, operation)
   );
-  return page.blocks.some((block) => (
-    linkValues(block).some((value) => value.kind === "link" && names(value.target))
-    || (block.type === "treeTable" && block.rows.some((row) => names(row.link)))
-  ));
+  return (page.actions ?? []).some((value) => value.kind === "link" && names(value.target))
+    || page.blocks.some((block) => (
+      linkValues(block).some((value) => value.kind === "link" && names(value.target))
+      || (block.type === "treeTable" && block.rows.some((row) => names(row.link)))
+    ));
 }
 
 /** One outline node with the given id, among the document's and the lazily listed ones. */

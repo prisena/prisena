@@ -17,7 +17,10 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
-use prisena_model::document::{Breadcrumb, DocumentRowsAnnotation};
+use prisena_model::document::{
+    Breadcrumb, DocumentRowsAnnotation, DocumentRowsAnnotationTarget, DocumentRowsUnavailable,
+    MAX_ANNOTATION_TARGETS,
+};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget};
 use prisena_parquet::{
     ParquetCaptureControl, ParquetDataPreview, ParquetPreviewScope, PreviewSemantics,
@@ -26,6 +29,7 @@ use prisena_parquet::{
 
 use crate::catalog::{AdapterOperationDeclaration, PrivateProfileDeclaration};
 use crate::document_support::{RowsWindow, encode_rows_frame};
+use crate::parquet_document::row_group_descriptor;
 use crate::plugin_support::{OperationScope, production_operation};
 
 const MIB: u64 = 1024 * 1024;
@@ -257,9 +261,10 @@ pub(crate) fn resolve_open_budget(
 /// Frame one read Preview window as a document `rows` window
 /// (`prisena-document-rows-v1`): the rows and their Arrow columns, the
 /// structural position of each row as annotations beside the rows (never as
-/// data columns), what the rows are rows of as notes, and the scope's leaf
-/// capture. An unavailable scope returns an empty window whose warning says
-/// why, so a reader sees the reason rather than an empty-looking page.
+/// data columns; a Row Group ordinal names the page it opens), what the rows
+/// are rows of as notes, and the scope's leaf capture. An unavailable scope
+/// returns an empty window that states why and under which code, so a
+/// reader sees the reason rather than an empty-looking page.
 ///
 /// `file_fields` is the file's top-level Arrow field count, the column
 /// population of a file or Row Group window.
@@ -280,9 +285,12 @@ pub(crate) fn encode_preview_rows(
             ..
         } => {
             let schema = std::sync::Arc::new(datafusion::arrow::datatypes::Schema::empty());
-            let mut all = vec![message];
-            all.extend(warnings);
-            all.truncate(prisena_model::document::MAX_WARNINGS);
+            let mut warnings = warnings;
+            warnings.truncate(prisena_model::document::MAX_WARNINGS);
+            let unavailable = DocumentRowsUnavailable {
+                code: code.into(),
+                message,
+            };
             encode_rows_frame(
                 schema,
                 &[],
@@ -291,10 +299,11 @@ pub(crate) fn encode_preview_rows(
                     limit,
                     total: None,
                     scope: scope_trail,
+                    unavailable: Some(&unavailable),
                     total_columns: 0,
                     annotations: &[],
-                    notes: &[format!("Preview unavailable for this scope ({code}).")],
-                    warnings: &all,
+                    notes: &[],
+                    warnings: &warnings,
                 },
                 payload_limit_bytes,
             )
@@ -322,10 +331,23 @@ pub(crate) fn encode_preview_rows(
                     label: label.into(),
                     icon: Some(icon.into()),
                     values,
+                    targets: Vec::new(),
                 }
             };
-            let row_groups = || {
-                annotation(
+            // Each Row Group ordinal is a way into that Row Group's page.
+            let row_groups = || DocumentRowsAnnotation {
+                targets: row_group_ordinals
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .take(MAX_ANNOTATION_TARGETS)
+                    .map(|ordinal| DocumentRowsAnnotationTarget {
+                        value: ordinal as u64,
+                        page: row_group_descriptor(ordinal),
+                    })
+                    .collect(),
+                ..annotation(
                     "rowGroup",
                     "Row Group",
                     "rowGroup",
@@ -347,6 +369,18 @@ pub(crate) fn encode_preview_rows(
                 )
             };
             let page_rows = || annotation("pageRow", "Page row", "range", page_row_offsets.clone());
+            // A Column Chunk's rows are its values in order, so each row's
+            // position in the chunk is the window's first plus its index.
+            let chunk_rows = || {
+                annotation(
+                    "columnChunkRow",
+                    "Column Chunk row",
+                    "columnChunk",
+                    (0..page_row_offsets.len())
+                        .map(|index| Some((first + index) as u64))
+                        .collect(),
+                )
+            };
             // A Row Group or Page window fixes that identity already, so it
             // is stated only where the scope spans several.
             let annotations = match scope {
@@ -354,7 +388,7 @@ pub(crate) fn encode_preview_rows(
                     vec![row_groups()]
                 }
                 ParquetPreviewScope::RowGroup { .. } => Vec::new(),
-                ParquetPreviewScope::ColumnChunk { .. } => vec![pages(), page_rows()],
+                ParquetPreviewScope::ColumnChunk { .. } => vec![pages(), chunk_rows(), page_rows()],
                 ParquetPreviewScope::Page { .. } => vec![page_rows()],
             };
             let mut notes = vec![
@@ -401,6 +435,7 @@ pub(crate) fn encode_preview_rows(
                     limit,
                     total: Some(total),
                     scope: scope_trail,
+                    unavailable: None,
                     total_columns,
                     annotations: &annotations,
                     notes: &notes,

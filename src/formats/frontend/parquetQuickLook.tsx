@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Formatters } from "../../format";
 import { useI18n } from "../../i18n";
 import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
@@ -8,8 +8,14 @@ import {
   decodeQuickLookAccount,
   quickLookKey,
 } from "../../components/quicklook/quickLookDecode";
-import type { QuickLookTranslate } from "../../components/quicklook/quickLookModel";
+import {
+  cellKey,
+  columnNodeKey,
+  rowNodeKey,
+  type QuickLookTranslate,
+} from "../../components/quicklook/quickLookModel";
 import type {
+  QuickLookAccount,
   QuickLookIdentity,
   QuickLookRequest,
   QuickLookState,
@@ -26,7 +32,8 @@ import type { DocumentPageDescriptor } from "../../types";
  * the Session's scoped runtime (zero source I/O), and keeps everything the
  * reader does with the picture as its own React state: whether the full layer
  * was asked for and the one hovered node. A drill opens the node's page as
- * the document's own links do.
+ * the document's own links do; a rested node points the Tab at its page, which
+ * the Outline rings, and the Outline's pointer lights its node here.
  */
 
 /** The window the Worker's listings ask for; a drilled page starts there too. */
@@ -47,8 +54,9 @@ export function schemaFieldPageId(path: string): string {
  * links address it (`parquet_document.rs`), so a page opened from the picture
  * and from a table is one page of the Session. It names the same level icons
  * as the Worker's descriptors, on the page and on every crumb, so the page
- * and its trail draw their levels before the page is projected; the
- * projection then states the Worker's own title and crumbs.
+ * and its trail draw their levels before the page is projected, and the
+ * same kinds as their subject bar's eyebrow; the projection then states the
+ * Worker's own title and crumbs.
  */
 export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPageDescriptor {
   const operation = (functionId: string, request: Record<string, unknown>) => Object.freeze({
@@ -64,6 +72,7 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
         id: `row-group:${identity.rowGroup}`,
         title: `Row Group #${identity.rowGroup}`,
         icon: "rowGroup",
+        kind: "Row group",
         breadcrumbs: Object.freeze(rowGroupTrail(identity.rowGroup)),
         load: operation("parquet.column-chunks", { rowGroup: identity.rowGroup, offset: 0, limit: WINDOW_ROWS }),
       });
@@ -72,6 +81,7 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
         id: `column-chunk:${identity.rowGroup}:${identity.column}`,
         title: `Column Chunk #${identity.column}`,
         icon: "columnChunk",
+        kind: "Column chunk",
         breadcrumbs: Object.freeze([
           ...rowGroupTrail(identity.rowGroup), crumb(`Column Chunk #${identity.column}`, "columnChunk"),
         ]),
@@ -84,6 +94,7 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
         id: `page:${identity.rowGroup}:${identity.column}:${identity.page}`,
         title: `Page #${identity.page}`,
         icon: "page",
+        kind: "Physical Page",
         breadcrumbs: Object.freeze([
           ...rowGroupTrail(identity.rowGroup),
           crumb(`Column Chunk #${identity.column}`, "columnChunk"),
@@ -97,11 +108,41 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
         id: schemaFieldPageId(identity.fieldId),
         title: segments[segments.length - 1] || identity.fieldId,
         icon: "schema",
+        kind: "Schema field",
         breadcrumbs: Object.freeze(["Schema", ...segments].slice(0, 8).map((label) => crumb(label, "schema"))),
         load: operation("parquet.schema", { fieldPath: identity.fieldId }),
       });
     }
   }
+}
+
+/**
+ * Which page each node of one drawn account opens, by page id, and the node
+ * that stands for each page (the first that opens it: a head before its
+ * cells). Both ends of the Tab's one pointer: the picture points at the page
+ * its rested node opens, and lights the node for the page the Outline points
+ * at, so a pointer in either surface lights one page in both.
+ */
+export function parquetQuickLookPages(account: QuickLookAccount): {
+  readonly pageByNode: ReadonlyMap<string, string>;
+  readonly nodeByPage: ReadonlyMap<string, string>;
+} {
+  const pageByNode = new Map<string, string>();
+  const nodeByPage = new Map<string, string>();
+  const add = (key: string, identity: QuickLookIdentity | null) => {
+    if (identity === null) return;
+    const page = parquetPageDescriptor(identity).id;
+    pageByNode.set(key, page);
+    if (!nodeByPage.has(page)) nodeByPage.set(page, key);
+  };
+  for (const row of account.rows) add(rowNodeKey(row), row.identity);
+  for (const column of account.columns) add(columnNodeKey(column), column.identity);
+  for (const cell of account.cells) {
+    const row = account.rows[cell.row];
+    const column = account.columns[cell.column];
+    if (row !== undefined && column !== undefined) add(cellKey(row, column), cell.identity);
+  }
+  return { pageByNode, nodeByPage };
 }
 
 /** How a drill names where it goes. Never evidence: the head already prints that. */
@@ -177,6 +218,24 @@ function ParquetQuickLookBlock({ input, subject }: {
   const foldedKey = quickLookKey(folded);
   const allKey = quickLookKey(all);
   const isExpanded = expanded.has(foldedKey);
+  // The account on screen names the pages its nodes open; the Tab's pointer
+  // is a page, so a node rests on the Outline's row for it and back.
+  const { pointer } = input;
+  const pointedPage = useSyncExternalStore(pointer.subscribe, pointer.current, pointer.current);
+  const drawn = (isExpanded ? accounts[allKey]?.data : null) ?? accounts[foldedKey]?.data ?? null;
+  const pages = useMemo(() => (drawn === null ? null : parquetQuickLookPages(drawn)), [drawn]);
+  const pointedNode = pointedPage === null ? null : pages?.nodeByPage.get(pointedPage) ?? null;
+  // A rested report arrives after the pointer left, so clearing points at
+  // nothing only while the Tab still points where the picture pointed: a row
+  // the reader has since moved to in the Outline keeps its page.
+  const pictured = useRef<string | null>(null);
+  const onHover = useCallback((key: string | null) => {
+    setHover(key);
+    const page = key === null ? null : pages?.pageByNode.get(key) ?? null;
+    if (page !== null) pointer.point(page);
+    else if (pointer.current() === pictured.current) pointer.point(null);
+    pictured.current = page;
+  }, [pages, pointer]);
   // Asked for one task after the commit, not during this component's own
   // effect: the Session's owner admits reads from its effects, which run after
   // a child's, so a request made synchronously on (re)mount could reach an
@@ -202,8 +261,8 @@ function ParquetQuickLookBlock({ input, subject }: {
           setExpanded((previous) => new Set([...previous, foldedKey]));
           if (live) load(all);
         }}
-        hoverKey={hover}
-        onHover={setHover}
+        hoverKey={hover ?? pointedNode}
+        onHover={onHover}
         onDrill={live ? (identity) => input.openLink(
           { kind: "deferredPage", page: parquetPageDescriptor(identity) },
           parquetIdentityLabel(identity, t, formats),

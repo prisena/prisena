@@ -227,10 +227,18 @@ export type DocumentBlock = ({
      */
     readonly layout?: DocumentKeyValuesLayout;
     /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
      * @maxItems 256
      */
     readonly rows: readonly DocumentKeyValueRow[];
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "keyValues";
 } | {
@@ -250,10 +258,18 @@ export type DocumentBlock = ({
     readonly offset?: number;
     readonly previous?: DocumentOperationRef;
     /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
      * @maxItems 4096
      */
     readonly rows: readonly (readonly DocumentValue[])[];
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly total?: number;
     readonly type: "table";
@@ -280,10 +296,18 @@ export type DocumentBlock = ({
     readonly icon?: string;
     readonly more?: DocumentOperationRef;
     /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
      * @maxItems 4096
      */
     readonly rows: readonly DocumentTreeTableRow[];
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly total?: number;
     readonly type: "treeTable";
@@ -292,8 +316,16 @@ export type DocumentBlock = ({
      * The card's Workbench icon; absent draws the block kind's default.
      */
     readonly icon?: string;
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
     readonly root: DocumentTreeNode;
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "tree";
 } | {
@@ -302,8 +334,16 @@ export type DocumentBlock = ({
      */
     readonly icon?: string;
     readonly language: string;
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
     readonly text: string;
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "code";
 } | {
@@ -315,6 +355,14 @@ export type DocumentBlock = ({
      * @maxItems 32
      */
     readonly items: readonly DocumentBadge[];
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "badges";
 } | {
@@ -326,6 +374,18 @@ export type DocumentBlock = ({
      * @maxItems 64
      */
     readonly items: readonly string[];
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
+     * Whose caveats these are: the read that produced them.
+     */
+    readonly scope?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "warnings";
 } | {
@@ -340,9 +400,45 @@ export type DocumentBlock = ({
      */
     readonly icon?: string;
     readonly operation: DocumentOperationRef;
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
     readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "rows";
+} | {
+    /**
+     * The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.
+     */
+    readonly hex: string;
+    /**
+     * The card's Workbench icon; absent draws the block kind's default.
+     */
+    readonly icon?: string;
+    readonly note?: string;
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
+     * Named ranges of the sample, in order and apart, each inside it.
+     *
+     * @maxItems 16
+     */
+    readonly segments?: readonly DocumentByteSegment[];
+    readonly title?: string;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
+    readonly tool?: DocumentBlockTool;
+    readonly total?: number;
+    readonly type: "bytes";
 } | {
     /**
      * The card's Workbench icon; absent draws the block kind's default.
@@ -355,9 +451,31 @@ export type DocumentBlock = ({
     readonly payload: {
         readonly [k: string]: unknown;
     };
+    /**
+     * What the card's reading rests on; absent is the kind's default.
+     */
+    readonly provenance?: DocumentBlockProvenance;
+    /**
+     * The card's tone when it is not its icon's level's.
+     */
+    readonly tone?: DocumentBlockTone;
     readonly tool?: DocumentBlockTool;
     readonly type: "custom";
 });
+/**
+ * What a block's reading rests on, as its card's provenance chip states it: the decoder's own account of the source (`decoderNative`, the default for every block but `rows`), a read observed at the source (`observedRead`, the default for `rows`), or the source's own stored bytes, shown as they are (`sourceArtifact`).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentBlockProvenance".
+ */
+export type DocumentBlockProvenance = ("decoderNative" | "observedRead" | "sourceArtifact");
+/**
+ * The tone of a block's card when it is not the tone of the level its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentBlockTone".
+ */
+export type DocumentBlockTone = ("file" | "data" | "schema" | "rowGroup" | "columnChunk" | "page");
 /**
  * Which Workbench Tool presents a block besides (or, for `preview` and `physical`, instead of) the page: the Evidence Tool's compact ledger, the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page only.
  *
@@ -365,6 +483,20 @@ export type DocumentBlock = ({
  * via the `definition` "DocumentBlockTool".
  */
 export type DocumentBlockTool = ("evidence" | "preview" | "physical" | "none");
+/**
+ * What a range of stored bytes holds, which its tint tells apart: how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentByteTone".
+ */
+export type DocumentByteTone = ("structure" | "presence" | "values" | "dictionary" | "opaque");
+/**
+ * The structural or evidential tone of a table column, drawn as a tint down the column: a level (`rowGroup`, `columnChunk`, `page`), a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentColumnTone".
+ */
+export type DocumentColumnTone = ("rowGroup" | "columnChunk" | "page" | "metadata" | "encoded" | "derived");
 /**
  * One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.
  *
@@ -393,7 +525,7 @@ export type DocumentDetailPart = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentKeyValuesLayout".
  */
-export type DocumentKeyValuesLayout = ("facts" | "metrics");
+export type DocumentKeyValuesLayout = ("facts" | "metrics" | "flow");
 /**
  * Where a [`Value::Link`] leads.
  *
@@ -411,6 +543,13 @@ export type DocumentLinkTarget = ({
     readonly operation: DocumentOperationRef;
 });
 /**
+ * How the items of a [`Value::List`] relate.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentListJoint".
+ */
+export type DocumentListJoint = ("flow" | "dot");
+/**
  * Where one sort key's nulls land: before or after every value.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -418,12 +557,26 @@ export type DocumentLinkTarget = ({
  */
 export type DocumentNullPlacement = ("first" | "last");
 /**
+ * How much a reader reaches for one fact: first (`lead`), or only when something looks wrong (`trace`). A row that names neither supports.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentRowRank".
+ */
+export type DocumentRowRank = ("lead" | "trace");
+/**
  * Which way one sort key runs.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentSortDirection".
  */
 export type DocumentSortDirection = ("ascending" | "descending");
+/**
+ * The tone of a [`Value::Status`].
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentStatusTone".
+ */
+export type DocumentStatusTone = ("neutral" | "positive" | "warning");
 /**
  * Which groups of a `treeTable` block start expanded; the reader changes it.
  *
@@ -439,6 +592,13 @@ export type DocumentTreeTableExpansion = ({
     readonly kind: "none";
 });
 /**
+ * The layer a [`Value::Type`] belongs to: how the source stores values (`physical`) or what they mean (`logical`).
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentTypeLayer".
+ */
+export type DocumentTypeLayer = ("physical" | "logical");
+/**
  * One typed value. The frontend formats numbers, byte counts, durations and timestamps through its i18n formatters and shows text, paths and revisions exactly as written.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -453,9 +613,11 @@ export type DocumentValue = ({
     readonly value: string;
 } | {
     readonly kind: "number";
+    readonly of?: number;
     readonly value: number;
 } | {
     readonly kind: "bytes";
+    readonly of?: number;
     readonly value: number;
 } | {
     readonly kind: "duration";
@@ -485,6 +647,26 @@ export type DocumentValue = ({
     readonly mark?: string;
     readonly target: DocumentLinkTarget;
 } | {
+    readonly kind: "coverage";
+    readonly value: number;
+} | {
+    readonly kind: "status";
+    readonly label: string;
+    readonly tone: DocumentStatusTone;
+} | {
+    readonly kind: "code";
+    readonly note?: string;
+    readonly value: string;
+} | {
+    readonly kind: "hex";
+    readonly tone?: DocumentByteTone;
+    readonly value: string;
+} | {
+    readonly family: DataTypeFamily;
+    readonly kind: "type";
+    readonly layer: DocumentTypeLayer;
+    readonly value: string;
+} | {
     readonly kind: "compressionRatio";
     readonly value: number;
 } | {
@@ -506,6 +688,7 @@ export type DocumentValue = ({
         DocumentValue,
         ...readonly (DocumentValue)[]
     ];
+    readonly joint?: DocumentListJoint;
     readonly kind: "list";
 } | {
     readonly kind: "absent";
@@ -517,7 +700,7 @@ export type DocumentValue = ({
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DocumentValueKind".
  */
-export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link" | "compressionRatio" | "sortOrder" | "list");
+export type DocumentValueKind = ("text" | "number" | "bytes" | "duration" | "timestamp" | "boolean" | "path" | "revision" | "link" | "coverage" | "status" | "code" | "hex" | "type" | "compressionRatio" | "sortOrder" | "list");
 /**
  * Why an engine option is shown read-only rather than offered for editing.
  *
@@ -1389,9 +1572,27 @@ export interface DocumentBreadcrumb {
     readonly icon?: string;
     readonly label: string;
 }
+/**
+ * One named range of a [`Block::Bytes`] sample, counted from the sample's first byte.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentByteSegment".
+ */
+export interface DocumentByteSegment {
+    /**
+     * What the range holds, as the legend names it.
+     */
+    readonly label: string;
+    /**
+     * At least one byte.
+     */
+    readonly length: number;
+    readonly offset: number;
+    readonly tone: DocumentByteTone;
+}
 export interface DocumentKeyValueRow {
     /**
-     * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.
+     * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts, or what a flow's stage does; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.
      */
     readonly detail?: string;
     /**
@@ -1405,6 +1606,10 @@ export interface DocumentKeyValueRow {
      */
     readonly icon?: string;
     readonly label: string;
+    /**
+     * How much a reader reaches for this fact; absent supports.
+     */
+    readonly rank?: DocumentRowRank;
     readonly value: DocumentValue;
 }
 /**
@@ -1502,6 +1707,12 @@ export interface DocumentOverviewV1 {
  */
 export interface DocumentPage {
     /**
+     * The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening its Introspect page. Links only.
+     *
+     * @maxItems 4
+     */
+    readonly actions?: readonly DocumentValue[];
+    /**
      * @maxItems 64
      */
     readonly blocks: readonly DocumentBlock[];
@@ -1516,6 +1727,10 @@ export interface DocumentPage {
      */
     readonly icon?: string;
     readonly id: string;
+    /**
+     * What kind of thing the page is about, as its subject bar's eyebrow, such as `Row group` or a Page's kind; absent reads as a document page.
+     */
+    readonly kind?: string;
     /**
      * A deferred page: its blocks are empty here and the Workbench projects them through this retained projection, which returns this page whole as a [`DocumentPageResultV1`].
      */
@@ -1549,6 +1764,10 @@ export interface DocumentPageDescriptor {
      * The page's identifier; the projected page carries the same one.
      */
     readonly id: string;
+    /**
+     * What kind of thing the page is about, as its subject bar's eyebrow names it before the page is projected, such as `Row group`.
+     */
+    readonly kind?: string;
     /**
      * The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it.
      */
@@ -1585,9 +1804,25 @@ export interface DocumentRowsAnnotation {
     readonly id: string;
     readonly label: string;
     /**
+     * The page each distinct value opens, such as a Row Group ordinal's Row Group page: the Workbench draws those values as ways in.
+     *
+     * @maxItems 100
+     */
+    readonly targets?: readonly DocumentRowsAnnotationTarget[];
+    /**
      * @maxItems 100
      */
     readonly values: readonly (number | null)[];
+}
+/**
+ * The page one value of a [`DocumentRowsAnnotation`] opens.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentRowsAnnotationTarget".
+ */
+export interface DocumentRowsAnnotationTarget {
+    readonly page: DocumentPageDescriptor;
+    readonly value: number;
 }
 /**
  * The JSON header of a `rows` window's tabular frame.
@@ -1655,6 +1890,10 @@ export interface DocumentRowsHeaderV1 {
     readonly totalColumns: number;
     readonly truncatedCells: number;
     /**
+     * Present when the scope cannot be read as rows at all, and why; the window then retains no rows.
+     */
+    readonly unavailable?: DocumentRowsUnavailable;
+    /**
      * @maxItems 64
      */
     readonly warnings: readonly string[];
@@ -1674,6 +1913,16 @@ export interface DocumentRowsRequestV1 {
     readonly request: {
         readonly [k: string]: unknown;
     };
+}
+/**
+ * Why a `rows` window's scope cannot be read as rows: the reader's own words and the plugin's stable code. The window then holds no rows.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentRowsUnavailable".
+ */
+export interface DocumentRowsUnavailable {
+    readonly code: string;
+    readonly message: string;
 }
 /**
  * One key of a [`Value::SortOrder`].
@@ -1702,6 +1951,10 @@ export interface DocumentTableColumn {
      */
     readonly kind: DocumentValueKind;
     readonly label: string;
+    /**
+     * The column's structural or evidential tint.
+     */
+    readonly tone?: DocumentColumnTone;
 }
 export interface DocumentTreeNode {
     /**

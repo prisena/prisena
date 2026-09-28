@@ -18,6 +18,7 @@ import type {
   FileRoute,
   InspectionSessionBinding,
 } from "../../types";
+import { documentPagePointer } from "../../workbench/documentPointer";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
 import { DocumentRenderer, type DocumentPageActions } from "./DocumentRenderer";
 
@@ -111,8 +112,11 @@ export function DocumentFileView({ session, route }: {
   const readCost = load === null ? null : documentOperationClass(capabilities, load.functionId);
   const { actions: sessionActions } = session;
   const queryRunning = session.ui.busy === "query";
+  // Where the reader points is shared with the Outline whether or not the
+  // Session can still read: it is presentation, never a read.
+  const pointer = documentPagePointer(session.tab.tabId);
   const actions = useMemo((): DocumentPageActions => {
-    if (!readable || pageId === null) return {};
+    if (!readable || pageId === null) return { pointer };
     const canRead = (operation: DocumentOperationRef) => module !== null
       && documentFunctionIsRequestable(capabilities, module, operation.functionId);
     const waitFor = (operation: DocumentOperationRef) => liveReadWait(queryRunning, capabilities, operation);
@@ -126,8 +130,9 @@ export function DocumentFileView({ session, route }: {
       openLink: (target, label) => sessionActions.openDocumentLink(pageId, target, label),
       project: (operation) => sessionActions.projectDocument(operation),
       rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
+      pointer,
     };
-  }, [capabilities, load, module, pageId, queryRunning, readable, sessionActions]);
+  }, [capabilities, load, module, pageId, pointer, queryRunning, readable, sessionActions]);
   if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">

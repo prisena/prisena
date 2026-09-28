@@ -258,7 +258,7 @@ describe("decoding a tree-table", () => {
 function render(page: DocumentPage, actions: DocumentPageActions = {}): string {
   const view = documentView(mockOverview, { pages: { [page.id]: { status: "loaded", page } } });
   const resolved = resolveDocumentPage(view, page.id) ?? {
-    id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, icon: page.icon ?? null,
+    id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, kind: page.kind ?? null, icon: page.icon ?? null,
     load: null, page, state: null, deferred: true,
   };
   return englishMarkup(
@@ -291,7 +291,7 @@ describe("the Document renderer draws a tree-table", () => {
     expect(rows[0]).toContain('data-mark="storage.value-encoding.plain"');
     expect(rows[0]).toContain('data-mark="storage.value-encoding.rle"');
     // The first cell's words follow the row's link.
-    expect(rows[0]).toContain('<button type="button" class="document-link is-page" aria-label="Open payment" title="Open payment">payment</button>');
+    expect(rows[0]).toContain('<button type="button" class="document-link is-page" aria-label="Open payment" title="Open payment">payment<span class="document-link__drill" aria-hidden="true">');
     // Filter and disclosure controls; every group starts open.
     expect(labelled(html, en["document.treeTableFilter"].replace("{title}", "Columns"))).toContain('type="search"');
     expect(html).toContain(`placeholder="${en["document.treeTableFilterPlaceholder"]}"`);

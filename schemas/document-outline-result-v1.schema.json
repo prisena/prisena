@@ -132,6 +132,12 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
           "type": "string"
         },
+        "kind": {
+          "description": "What kind of thing the page is about, as its subject bar's eyebrow names it before the page is projected, such as `Row group`.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
         "load": {
           "$ref": "#/definitions/DocumentOperationRef",
           "description": "The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it."

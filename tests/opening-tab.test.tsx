@@ -201,8 +201,9 @@ describe("source Open readings", () => {
     expect(html).toContain("8.00 KiB");
     expect(html).toContain("Includes reads still in flight");
     expect(html).toContain("24 / 60");
-    // The units are the producer's own count, named without a format's word.
-    expect(html).toContain("Processed");
+    // The units are the producer's own count, named by the unit its plugin
+    // declares for its Open rather than by a word the Workbench holds.
+    expect(html).toContain("Row groups");
     expect(html).not.toContain("Average download");
     expect(html).not.toContain("9,000,000");
   });
@@ -253,7 +254,7 @@ describe("source Open readings", () => {
     if (!running) throw new Error("this fixture carries a live reading");
     let state = progress(start(createInspectorWorkspaceState()));
     expect(binding(state).heldPhaseUnits)
-      .toEqual({ completedUnits: 24, totalUnits: 60 });
+      .toEqual({ completedUnits: 24, totalUnits: 60, metadataCapture: true });
     const captured = binding(state).heldPhaseUnits;
     expect(markup(binding(state))).toContain("24 / 60");
 
@@ -270,6 +271,27 @@ describe("source Open readings", () => {
     // A poll that repeats a reading keeps the same object, so saying nothing
     // new cannot invalidate this Pane's memoised binding.
     expect(binding(progress(state)).heldPhaseUnits).toBe(captured);
+  });
+
+  test("a local capture's count reads in the unit its plugin declares, and keeps it once held", () => {
+    // Parquet declares that its metadata capture counts Row Groups.
+    let state = progress(start(createInspectorWorkspaceState()));
+    let html = markup(binding(state));
+    expect(html).toContain(">Row groups<");
+    expect(html).toContain("Structure captured from this file");
+    expect(html).not.toContain(">Processed<");
+    // A later phase's `1 / 1` is not held, so the Row Groups reading stays.
+    const running = snapshot.progress!;
+    state = progress(state, { progress: { ...running, phase: "admission", completedUnits: 1, totalUnits: 1 } });
+    html = markup(binding(state));
+    expect(html).toContain(">Row groups<");
+    expect(html).toContain("24 / 60");
+    // Any other phase's meaningful count is the phase's processed items.
+    state = progress(state, { progress: { ...running, phase: "capturingChildren", completedUnits: 3, totalUnits: 9 } });
+    html = markup(binding(state));
+    expect(binding(state).heldPhaseUnits).toEqual({ completedUnits: 3, totalUnits: 9, metadataCapture: false });
+    expect(html).toContain(">Processed<");
+    expect(html).not.toContain(">Row groups<");
   });
 
   test("waiting for native selection invents neither a filename nor counters", () => {

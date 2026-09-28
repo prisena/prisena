@@ -5,9 +5,12 @@ import type { DocumentBlockRenderInput } from "../src/components/document/docume
 import {
   parquetIdentityLabel,
   parquetPageDescriptor,
+  parquetQuickLookPages,
   renderParquetQuickLook,
   schemaFieldPageId,
 } from "../src/formats/frontend/parquetQuickLook";
+import { decodeQuickLookAccount } from "../src/components/quicklook/quickLookDecode";
+import { DETACHED_PAGE_POINTER, documentPagePointer } from "../src/workbench/documentPointer";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { DocumentBlock, DocumentOperationRef, DocumentPage, DocumentPageDescriptor } from "../src/types";
 import {
@@ -99,8 +102,10 @@ describe("a drill opens the page the Worker's own links open", () => {
       expect(worker, `the Worker links ${descriptor.id}`).toBeDefined();
       // The same page projects through the same operation.
       expect(descriptor.load).toEqual(worker!.load);
-      // It draws the Worker's level icons, on the page and on each crumb.
+      // It draws the Worker's level icons, on the page and on each crumb,
+      // and names the Worker's kind as its eyebrow.
       expect(descriptor.icon).toBe(worker!.icon);
+      expect(descriptor.kind).toBe(worker!.kind);
       expect(descriptor.breadcrumbs.map((crumb) => crumb.icon)).toEqual(worker!.breadcrumbs.map((crumb) => crumb.icon));
     }
   });
@@ -126,6 +131,7 @@ describe("the renderer", () => {
       project: (request) => Promise.resolve(parquetDocument.projection(request)),
       rows: () => Promise.reject(new Error("no rows")),
       openLink: () => {},
+      pointer: DETACHED_PAGE_POINTER,
       ...overrides,
     };
   }
@@ -151,6 +157,35 @@ describe("the renderer", () => {
       expect(markup).toContain("The plugin could not read this view&#x27;s payload.");
       expect(markup).not.toContain("data-block-key");
     }
+  });
+
+  test("each node points at the page it opens, and each page lights one node", async () => {
+    const account = decodeQuickLookAccount(await input(null).project(operation("parquet.quick-look",
+      { subject: { kind: "target" }, detail: "folded" })));
+    const { pageByNode, nodeByPage } = parquetQuickLookPages(account);
+    // A Row Group's head opens its page, and that page lights the head.
+    const head = account.rows[0]!;
+    expect(pageByNode.get(`row:${head.key}`)).toBe("row-group:0");
+    expect(nodeByPage.get("row-group:0")).toBe(`row:${head.key}`);
+    // A cell opens its Column Chunk's page; the Outline's own nodes name the
+    // same pages, so the two ends meet.
+    expect([...pageByNode.values()]).toContain("column-chunk:0:0");
+    for (const page of nodeByPage.keys()) expect(pageByNode.get(nodeByPage.get(page)!)).toBe(page);
+  });
+
+  test("a Tab's pointer is one page, shared by every subscriber until none is left", () => {
+    const pointer = documentPagePointer("tab-pointer");
+    expect(documentPagePointer("tab-pointer")).toBe(pointer);
+    let seen = 0;
+    const unsubscribe = pointer.subscribe(() => { seen += 1; });
+    pointer.point("row-group:0");
+    pointer.point("row-group:0");
+    expect(pointer.current()).toBe("row-group:0");
+    expect(seen).toBe(1);
+    pointer.point(null);
+    unsubscribe();
+    // Pointing at nothing with no one listening, the Tab's pointer is forgotten.
+    expect(documentPagePointer("tab-pointer")).not.toBe(pointer);
   });
 
   test("the account it projects is the recorded Worker account", async () => {

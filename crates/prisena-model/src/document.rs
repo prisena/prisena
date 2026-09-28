@@ -54,6 +54,13 @@
 //! and null-placement marks. The Adapter states both as typed facts; the
 //! Workbench never parses them back out of text.
 //!
+//! Stored bytes travel as hexadecimal: a [`Block::Bytes`] sample the
+//! Workbench draws as offsets, hexadecimal and ASCII with each named
+//! [`ByteSegment`] in its [`ByteTone`], and a [`Value::Hex`] run of bytes
+//! tinted in the tone of the range it belongs to. A `keyValues` block in the
+//! [`KeyValuesLayout::Flow`] layout draws its rows as the stages of one
+//! path, such as the streams a value is decoded through.
+//!
 //! A `treeTable` block is a table whose rows nest: each [`TreeTableRow`]
 //! names its parent, rows are listed in tree order (a parent before its
 //! children) and the Workbench discloses, filters and sorts them without
@@ -101,6 +108,9 @@ pub const MAX_FUNCTION_ID_BYTES: usize = 96;
 pub const CUSTOM_KIND_PATTERN: &str = "^[a-z][A-Za-z0-9.-]{0,63}$";
 /// A `code` block's language.
 pub const CODE_LANGUAGE_PATTERN: &str = "^[a-z][a-z0-9+-]{0,31}$";
+/// Stored bytes in hexadecimal: two lowercase digits per byte, nothing
+/// between them (see [`valid_hex`]).
+pub const HEX_PATTERN: &str = "^([0-9a-f]{2})*$";
 /// Bytes of a `timestamp` value.
 pub const MAX_TIMESTAMP_BYTES: usize = 64;
 /// A `rows` window annotation identifier.
@@ -151,10 +161,20 @@ pub const MAX_TREE_DEPTH: usize = 32;
 pub const MAX_LIST_ITEMS: usize = 16;
 /// Keys of one `sortOrder` value.
 pub const MAX_SORT_KEYS: usize = 16;
-/// Tags of one page's subject bar.
+/// Tags of one page's subject bar, and actions on it.
 pub const MAX_PAGE_TAGS: usize = 4;
+/// Pages one `rows` annotation names for its values.
+pub const MAX_ANNOTATION_TARGETS: usize = 100;
 /// Items of one `badges` block.
 pub const MAX_BADGES: usize = 32;
+/// Bytes of one `bytes` block's sample and of one `hex` value.
+pub const MAX_BYTE_SAMPLE_BYTES: usize = 1_024;
+/// Hexadecimal digits of one `bytes` block's sample and of one `hex` value.
+pub const MAX_BYTE_SAMPLE_HEX: usize = 2 * MAX_BYTE_SAMPLE_BYTES;
+/// Named ranges of one `bytes` block's sample.
+pub const MAX_BYTE_SEGMENTS: usize = 16;
+/// Stages of one `keyValues` block in the `flow` layout.
+pub const MAX_FLOW_STAGES: usize = 16;
 /// Items of one `warnings` block, and warnings of one Open overview.
 pub const MAX_WARNINGS: usize = 64;
 /// Breadcrumbs of one page or page descriptor, and segments of one `rows`
@@ -253,6 +273,11 @@ pub struct PageDescriptor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
     pub icon: Option<String>,
+    /// What kind of thing the page is about, as its subject bar's eyebrow
+    /// names it before the page is projected, such as `Row group`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub kind: Option<String>,
     /// Outermost first, ending with the page's own crumb.
     #[schemars(length(max = "MAX_BREADCRUMBS"))]
     pub breadcrumbs: Vec<Breadcrumb>,
@@ -292,6 +317,11 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
     pub icon: Option<String>,
+    /// What kind of thing the page is about, as its subject bar's eyebrow,
+    /// such as `Row group` or a Page's kind; absent reads as a document page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub kind: Option<String>,
     /// The crumbs from the target to this page, outermost first and ending
     /// with this page's own; the Workbench shows the title when it is empty.
     #[schemars(length(max = "MAX_BREADCRUMBS"))]
@@ -302,6 +332,12 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = "MAX_PAGE_TAGS"))]
     pub tags: Vec<Value>,
+    /// The reads the page offers from its subject bar, each a link drawn as
+    /// a data action with its icon, such as reading the page's rows into the
+    /// Preview Tool or opening its Introspect page. Links only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_PAGE_TAGS"))]
+    pub actions: Vec<Value>,
     #[schemars(length(max = "MAX_PAGE_BLOCKS"))]
     pub blocks: Vec<Block>,
     /// A deferred page: its blocks are empty here and the Workbench projects
@@ -341,6 +377,61 @@ pub enum BlockTool {
     None,
 }
 
+/// What a block's reading rests on, as its card's provenance chip states it:
+/// the decoder's own account of the source (`decoderNative`, the default for
+/// every block but `rows`), a read observed at the source (`observedRead`,
+/// the default for `rows`), or the source's own stored bytes, shown as they
+/// are (`sourceArtifact`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentBlockProvenance")]
+pub enum BlockProvenance {
+    DecoderNative,
+    ObservedRead,
+    SourceArtifact,
+}
+
+/// The tone of a block's card when it is not the tone of the level its icon
+/// names, such as a Physical layout card drawn with the data file's icon in
+/// the file's tone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentBlockTone")]
+pub enum BlockTone {
+    File,
+    Data,
+    Schema,
+    RowGroup,
+    ColumnChunk,
+    Page,
+}
+
+/// The structural or evidential tone of a table column, drawn as a tint
+/// down the column: a level (`rowGroup`, `columnChunk`, `page`), a
+/// structural fact beside the data (`metadata`), bytes as stored
+/// (`encoded`) or a value the decoder derived (`derived`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentColumnTone")]
+pub enum ColumnTone {
+    RowGroup,
+    ColumnChunk,
+    Page,
+    Metadata,
+    Encoded,
+    Derived,
+}
+
+/// How much a reader reaches for one fact: first (`lead`), or only when
+/// something looks wrong (`trace`). A row that names neither supports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentRowRank")]
+pub enum RowRank {
+    Lead,
+    Trace,
+}
+
 /// How a `keyValues` block presents its rows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -352,6 +443,11 @@ pub enum KeyValuesLayout {
     /// row's icon, its value as the reading, its label and its `detail`. A
     /// link value is the tile's way in, and its label is the reading.
     Metrics,
+    /// The stages of one path, in order, one per row (at most
+    /// [`MAX_FLOW_STAGES`]): each row's label a caption over its value, an
+    /// arrow from each stage into the next, and each row's `detail` a line
+    /// under the path saying what that stage does.
+    Flow,
 }
 
 /// One typed block of a page, tagged by `type` (a `custom` block's own
@@ -380,6 +476,12 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// A bounded table of typed values. The rows are one window of a
     /// population: `offset` is the population position of the first row
@@ -412,6 +514,12 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// A table whose rows nest: typed columns over rows listed in tree
     /// order, each under the row its `parentId` names (listed before it) at
@@ -444,6 +552,12 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// A labelled hierarchy.
     #[serde(rename_all = "camelCase")]
@@ -458,6 +572,12 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// Source text shown verbatim in a monospace face, never reformatted.
     #[serde(rename_all = "camelCase")]
@@ -475,6 +595,12 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// Short labelled facts with a tone.
     #[serde(rename_all = "camelCase")]
@@ -487,8 +613,16 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
-    /// Caveats the reader must see.
+    /// Caveats the reader must see. With a `scope` they are the page's
+    /// boundary account: what the named read could not settle, such as the
+    /// Open Attempt's caveats, drawn at the foot of the page.
     #[serde(rename_all = "camelCase")]
     Warnings {
         #[schemars(
@@ -496,12 +630,22 @@ pub enum Block {
             inner(regex = "STATEMENT_PATTERN", length(max = "MAX_TEXT_BYTES"))
         )]
         items: Vec<String>,
+        /// Whose caveats these are: the read that produced them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        scope: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<BlockTool>,
         /// The card's Workbench icon; absent draws the block kind's default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// An Arrow-framed tabular window loaded lazily, and only on an explicit
     /// reader action, through the plugin's live read `operation`.
@@ -522,6 +666,48 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
+    },
+    /// A bounded sample of stored bytes as the source holds them, drawn as
+    /// offsets, hexadecimal and printable ASCII, each byte selectable to
+    /// read its value. Each named range is drawn in its tone over a legend
+    /// that names it; `note` says what the ranges cannot, such as the codec
+    /// the bytes are stored under. `total` counts the stored bytes the
+    /// sample is the first of, when the source states them.
+    #[serde(rename_all = "camelCase")]
+    Bytes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        title: Option<String>,
+        /// The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.
+        #[schemars(regex = "HEX_PATTERN", length(max = "MAX_BYTE_SAMPLE_HEX"))]
+        hex: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+        /// Named ranges of the sample, in order and apart, each inside it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = "MAX_BYTE_SEGMENTS"))]
+        segments: Vec<ByteSegment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<BlockTool>,
+        /// The card's Workbench icon; absent draws the block kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
+        icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
     /// An escape hatch rendered only by a renderer the plugin's frontend
     /// registered for `kind`; any other Workbench shows it as an explained
@@ -538,7 +724,45 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
         icon: Option<String>,
+        /// The card's tone when it is not its icon's level's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<BlockTone>,
+        /// What the card's reading rests on; absent is the kind's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provenance: Option<BlockProvenance>,
     },
+}
+
+/// One named range of a [`Block::Bytes`] sample, counted from the sample's
+/// first byte.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentByteSegment")]
+pub struct ByteSegment {
+    /// What the range holds, as the legend names it.
+    #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+    pub label: String,
+    pub offset: u64,
+    /// At least one byte.
+    pub length: u64,
+    pub tone: ByteTone,
+}
+
+/// What a range of stored bytes holds, which its tint tells apart: how the
+/// values nest (`structure`, such as Parquet repetition levels), which of
+/// them are present (`presence`, such as definition levels or a null
+/// bitmap), the values themselves (`values`), the dictionary they index
+/// (`dictionary`), or bytes that cannot be told apart as stored (`opaque`,
+/// such as a compressed payload).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentByteTone")]
+pub enum ByteTone {
+    Structure,
+    Presence,
+    Values,
+    Dictionary,
+    Opaque,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -553,9 +777,13 @@ pub struct KeyValueRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "ICON_NAME_PATTERN", length(max = "MAX_ICON_NAME_BYTES"))]
     pub icon: Option<String>,
+    /// How much a reader reaches for this fact; absent supports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<RowRank>,
     /// A short line under a metric tile's reading, as the plugin wrote it,
-    /// such as what the number counts; a facts row offers it as its label's
-    /// description. A row names `detail` or `detailParts`, never both.
+    /// such as what the number counts, or what a flow's stage does; a facts
+    /// row offers it as its label's description. A row names `detail` or
+    /// `detailParts`, never both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub detail: Option<String>,
@@ -602,6 +830,9 @@ pub struct TableColumn {
     pub label: String,
     /// The kind of the column's values; a cell may also be `absent`.
     pub kind: ValueKind,
+    /// The column's structural or evidential tint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<ColumnTone>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -702,13 +933,22 @@ pub enum Value {
         #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
         mark: Option<String>,
     },
-    /// A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].
+    /// A finite number; integers are exact up to [`MAX_EXACT_INTEGER`]. `of`
+    /// names the whole it is a part of, such as the values a null count is
+    /// counted among, and the Workbench marks the share; a reading that is
+    /// no share names none.
     Number {
         value: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<f64>,
     },
-    /// A byte count.
+    /// A byte count. `of` names the whole it is a part of, such as the
+    /// uncompressed bytes the stored bytes encode; a reading equal to its
+    /// whole is the scale its parts are measured against.
     Bytes {
         value: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        of: Option<u64>,
     },
     /// A duration in milliseconds.
     Duration {
@@ -748,6 +988,49 @@ pub enum Value {
         #[schemars(regex = "MARK_ID_PATTERN", length(max = "MAX_MARK_ID_BYTES"))]
         mark: Option<String>,
     },
+    /// A share by definition, from 0 to 1, such as the fraction of a Row
+    /// Group's Column Chunks that carry a Page index; drawn as a bar with
+    /// its percentage.
+    Coverage {
+        value: f64,
+    },
+    /// A state, as a tag in its tone when its meaning carries a judgement: a
+    /// structure the Session holds (`positive`), or a bound a read reached
+    /// (`warning`); a `neutral` state is the plain words, so a column can
+    /// state judged and unjudged states of one kind.
+    Status {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        label: String,
+        tone: StatusTone,
+    },
+    /// A literal of the source shown verbatim in the monospace face, such as
+    /// a statistic's value, a checksum or a writer's name. `note` says where
+    /// it comes from, offered as its tooltip.
+    Code {
+        #[schemars(regex = "TEXT_PATTERN", length(max = "MAX_TEXT_BYTES"))]
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        note: Option<String>,
+    },
+    /// Stored bytes in hexadecimal, at most [`MAX_BYTE_SAMPLE_BYTES`], such
+    /// as the first bytes of a payload section, in the tone of the range
+    /// they belong to when the Adapter names one.
+    Hex {
+        #[schemars(regex = "HEX_PATTERN", length(max = "MAX_BYTE_SAMPLE_HEX"))]
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<ByteTone>,
+    },
+    /// A data type label as the source names it, the Data Type family the
+    /// Adapter classified it into (whose mark is drawn before it) and the
+    /// layer it belongs to, which the tag's shape tells apart.
+    Type {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        value: String,
+        family: crate::DataTypeFamily,
+        layer: TypeLayer,
+    },
     /// How much smaller the stored bytes are than the bytes they encode:
     /// the bytes before compression over the bytes stored, finite and not
     /// negative. The Workbench reads it as a factor (`3.21×`) beside the
@@ -767,9 +1050,14 @@ pub enum Value {
     /// A few scalar values in one place, each drawn as itself: a text
     /// beside its own mark, a number through the formatters. It holds no
     /// list, link, sort order or absent value, and names at least one item.
+    /// `joint` says how the items relate: each becomes the next (`flow`,
+    /// such as a physical type into its logical type) or they are one
+    /// summary (`dot`); absent sets them side by side.
     List {
         #[schemars(length(min = 1, max = "MAX_LIST_ITEMS"))]
         items: Vec<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joint: Option<ListJoint>,
     },
     /// No value, and why: the source did not report one, or it was not read.
     Absent {
@@ -812,6 +1100,37 @@ pub enum NullPlacement {
     Last,
 }
 
+/// The tone of a [`Value::Status`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentStatusTone")]
+pub enum StatusTone {
+    Neutral,
+    Positive,
+    Warning,
+}
+
+/// The layer a [`Value::Type`] belongs to: how the source stores values
+/// (`physical`) or what they mean (`logical`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentTypeLayer")]
+pub enum TypeLayer {
+    Physical,
+    Logical,
+}
+
+/// How the items of a [`Value::List`] relate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "DocumentListJoint")]
+pub enum ListJoint {
+    /// Each item becomes the next, drawn with a flow arrow between them.
+    Flow,
+    /// The items are one summary, drawn as pills with a dot between them.
+    Dot,
+}
+
 /// Where a [`Value::Link`] leads.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -843,6 +1162,11 @@ pub enum ValueKind {
     Path,
     Revision,
     Link,
+    Coverage,
+    Status,
+    Code,
+    Hex,
+    Type,
     CompressionRatio,
     SortOrder,
     List,
@@ -870,6 +1194,7 @@ impl Value {
     pub fn number(value: impl Into<f64>) -> Self {
         Self::Number {
             value: value.into(),
+            of: None,
         }
     }
 
@@ -877,6 +1202,7 @@ impl Value {
         if value <= MAX_EXACT_INTEGER {
             Self::Number {
                 value: value as f64,
+                of: None,
             }
         } else {
             Self::Text {
@@ -886,8 +1212,79 @@ impl Value {
         }
     }
 
+    /// A count that is a part of `whole`, such as nulls among values; a
+    /// count beyond the exact range travels as text, with no share.
+    pub fn count_of(value: u64, whole: u64) -> Self {
+        match Self::count(value) {
+            Self::Number { value, .. } if whole <= MAX_EXACT_INTEGER => Self::Number {
+                value,
+                of: Some(whole as f64),
+            },
+            other => other,
+        }
+    }
+
     pub fn bytes(value: u64) -> Self {
-        Self::Bytes { value }
+        Self::Bytes { value, of: None }
+    }
+
+    /// A byte count that is a part of `whole`, such as stored bytes of the
+    /// bytes they encode; the whole itself is `bytes_of(whole, whole)`.
+    pub fn bytes_of(value: u64, whole: u64) -> Self {
+        Self::Bytes {
+            value,
+            of: Some(whole),
+        }
+    }
+
+    /// A share from 0 to 1.
+    pub fn coverage(fraction: f64) -> Self {
+        Self::Coverage { value: fraction }
+    }
+
+    /// A state in its tone.
+    pub fn status(label: impl Into<String>, tone: StatusTone) -> Self {
+        Self::Status {
+            label: label.into(),
+            tone,
+        }
+    }
+
+    /// A literal of the source, in the monospace face.
+    pub fn code(value: impl Into<String>) -> Self {
+        Self::Code {
+            value: value.into(),
+            note: None,
+        }
+    }
+
+    /// A literal of the source with where it comes from as its tooltip.
+    pub fn noted_code(value: impl Into<String>, note: impl Into<String>) -> Self {
+        Self::Code {
+            value: value.into(),
+            note: Some(note.into()),
+        }
+    }
+
+    /// Stored bytes in hexadecimal, in the tone of the range they belong to.
+    pub fn hex(value: impl Into<String>, tone: Option<ByteTone>) -> Self {
+        Self::Hex {
+            value: value.into(),
+            tone,
+        }
+    }
+
+    /// A data type label, its family and its layer.
+    pub fn data_type(
+        value: impl Into<String>,
+        family: crate::DataTypeFamily,
+        layer: TypeLayer,
+    ) -> Self {
+        Self::Type {
+            value: value.into(),
+            family,
+            layer,
+        }
     }
 
     pub fn timestamp(value: impl Into<String>) -> Self {
@@ -952,7 +1349,15 @@ impl Value {
 
     /// Several scalar values drawn side by side, each as itself.
     pub fn list(items: Vec<Value>) -> Self {
-        Self::List { items }
+        Self::List { items, joint: None }
+    }
+
+    /// Several scalar values joined as `joint` says they relate.
+    pub fn joined(items: Vec<Value>, joint: ListJoint) -> Self {
+        Self::List {
+            items,
+            joint: Some(joint),
+        }
     }
 
     /// A compression ratio, uncompressed over stored bytes.
@@ -985,6 +1390,11 @@ impl Value {
             Self::Path { .. } => Some(ValueKind::Path),
             Self::Revision { .. } => Some(ValueKind::Revision),
             Self::Link { .. } => Some(ValueKind::Link),
+            Self::Coverage { .. } => Some(ValueKind::Coverage),
+            Self::Status { .. } => Some(ValueKind::Status),
+            Self::Code { .. } => Some(ValueKind::Code),
+            Self::Hex { .. } => Some(ValueKind::Hex),
+            Self::Type { .. } => Some(ValueKind::Type),
             Self::CompressionRatio { .. } => Some(ValueKind::CompressionRatio),
             Self::SortOrder { .. } => Some(ValueKind::SortOrder),
             Self::List { .. } => Some(ValueKind::List),
@@ -1078,9 +1488,23 @@ impl KeyValueRow {
             label: label.into(),
             value,
             icon: None,
+            rank: None,
             detail: None,
             detail_parts: Vec::new(),
         }
+    }
+
+    /// This row as a reader's first reading.
+    pub fn lead(mut self) -> Self {
+        self.rank = Some(RowRank::Lead);
+        self
+    }
+
+    /// This row as a reading a reader reaches for only when something looks
+    /// wrong.
+    pub fn trace(mut self) -> Self {
+        self.rank = Some(RowRank::Trace);
+        self
     }
 
     /// This row drawn beside a Workbench icon.
@@ -1089,7 +1513,8 @@ impl KeyValueRow {
         self
     }
 
-    /// This row with a short line under its metric tile's reading.
+    /// This row with a short line under its metric tile's reading, or,
+    /// as a flow's stage, under the path.
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -1151,9 +1576,44 @@ impl Block {
             | Self::Code { tool, .. }
             | Self::Badges { tool, .. }
             | Self::Warnings { tool, .. }
+            | Self::Bytes { tool, .. }
             | Self::Custom { tool, .. } => (tool, BlockTool::None),
         };
         declared.unwrap_or(default)
+    }
+
+    /// This block's card in `tone` rather than its icon's level's.
+    pub fn with_tone(mut self, card_tone: BlockTone) -> Self {
+        match &mut self {
+            Self::KeyValues { tone, .. }
+            | Self::Table { tone, .. }
+            | Self::TreeTable { tone, .. }
+            | Self::Tree { tone, .. }
+            | Self::Code { tone, .. }
+            | Self::Badges { tone, .. }
+            | Self::Warnings { tone, .. }
+            | Self::Rows { tone, .. }
+            | Self::Bytes { tone, .. }
+            | Self::Custom { tone, .. } => *tone = Some(card_tone),
+        }
+        self
+    }
+
+    /// This block's card resting on `source` rather than its kind's default.
+    pub fn with_provenance(mut self, source: BlockProvenance) -> Self {
+        match &mut self {
+            Self::KeyValues { provenance, .. }
+            | Self::Table { provenance, .. }
+            | Self::TreeTable { provenance, .. }
+            | Self::Tree { provenance, .. }
+            | Self::Code { provenance, .. }
+            | Self::Badges { provenance, .. }
+            | Self::Warnings { provenance, .. }
+            | Self::Rows { provenance, .. }
+            | Self::Bytes { provenance, .. }
+            | Self::Custom { provenance, .. } => *provenance = Some(source),
+        }
+        self
     }
 
     /// The Workbench icon the block names for its card, if any.
@@ -1167,6 +1627,7 @@ impl Block {
             | Self::Badges { icon, .. }
             | Self::Warnings { icon, .. }
             | Self::Rows { icon, .. }
+            | Self::Bytes { icon, .. }
             | Self::Custom { icon, .. } => icon.as_deref(),
         }
     }
@@ -1270,6 +1731,30 @@ pub struct DocumentRowsAnnotation {
     pub icon: Option<String>,
     #[schemars(length(max = "MAX_ROWS_WINDOW"))]
     pub values: Vec<Option<u64>>,
+    /// The page each distinct value opens, such as a Row Group ordinal's
+    /// Row Group page: the Workbench draws those values as ways in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_ANNOTATION_TARGETS"))]
+    pub targets: Vec<DocumentRowsAnnotationTarget>,
+}
+
+/// The page one value of a [`DocumentRowsAnnotation`] opens.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentRowsAnnotationTarget {
+    pub value: u64,
+    pub page: PageDescriptor,
+}
+
+/// Why a `rows` window's scope cannot be read as rows: the reader's own
+/// words and the plugin's stable code. The window then holds no rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentRowsUnavailable {
+    #[schemars(regex = "ANNOTATION_ID_PATTERN")]
+    pub code: String,
+    #[schemars(length(min = 1, max = "MAX_ROWS_TEXT_CHARS"))]
+    pub message: String,
 }
 
 /// The JSON header of a `rows` window's tabular frame.
@@ -1287,6 +1772,10 @@ pub struct DocumentRowsHeaderV1 {
     /// The whole row population, when the plugin knows it exactly.
     #[schemars(default)]
     pub total: Option<u64>,
+    /// Present when the scope cannot be read as rows at all, and why; the
+    /// window then retains no rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<DocumentRowsUnavailable>,
     /// What the rows are rows of: the trail of the structure they were read
     /// from, outermost first, each segment with its level's icon, such as a
     /// Row Group, one of its Column Chunks and one of its Pages. Empty when
@@ -1529,6 +2018,41 @@ fn breadcrumbs(crumbs: &[Breadcrumb], subject: &str) -> Checked {
     })
 }
 
+/// Whether `value` spells stored bytes in hexadecimal: two lowercase digits
+/// per byte, nothing between them, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.
+pub fn valid_hex(value: &str) -> bool {
+    value.len() <= MAX_BYTE_SAMPLE_HEX
+        && value.len().is_multiple_of(2)
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+}
+
+fn hex(value: &str, subject: &str) -> Checked {
+    if valid_hex(value) {
+        Ok(())
+    } else {
+        Err(DocumentError::new("documentInvalidValue", subject))
+    }
+}
+
+/// The named ranges of a `length`-byte sample: within their bound, each
+/// labelled, at least one byte long and inside the sample, in order and
+/// apart.
+fn byte_segments(segments: &[ByteSegment], length: u64) -> Checked {
+    limit(segments.len(), MAX_BYTE_SEGMENTS, "bytes segments")?;
+    let mut next = 0;
+    for segment in segments {
+        label(&segment.label, "bytes segment")?;
+        let end = segment.offset.checked_add(segment.length);
+        if segment.length == 0 || segment.offset < next || end.is_none_or(|end| end > length) {
+            return Err(DocumentError::new("documentInvalidValue", "bytes segment"));
+        }
+        next = segment.offset + segment.length;
+    }
+    Ok(())
+}
+
 /// A ratio is a finite reading that is not negative.
 fn ratio(value: f64, subject: &str) -> Checked {
     if value.is_finite() && value >= 0.0 {
@@ -1573,6 +2097,7 @@ impl PageDescriptor {
         identifier(&self.id, "page descriptor id")?;
         label(&self.title, "page descriptor title")?;
         icon(self.icon.as_deref(), "page descriptor icon")?;
+        optional_label(&self.kind, "page descriptor kind")?;
         breadcrumbs(&self.breadcrumbs, "breadcrumbs")?;
         self.load.validate()
     }
@@ -1599,11 +2124,37 @@ impl Value {
                 text(value, MAX_TEXT_BYTES, subject)
             }
             Self::Path { value } | Self::Revision { value } => text(value, MAX_TEXT_BYTES, subject),
-            Self::Number { value } if !value.is_finite() => {
-                Err(DocumentError::new("documentInvalidValue", subject))
+            Self::Number { value, of } => {
+                // A whole is a non-negative finite reading, as a part is finite.
+                if !value.is_finite() || of.is_some_and(|whole| !whole.is_finite() || whole < 0.0) {
+                    Err(DocumentError::new("documentInvalidValue", subject))
+                } else {
+                    Ok(())
+                }
             }
-            Self::Number { .. } | Self::Boolean { .. } => Ok(()),
-            Self::Bytes { value } | Self::Duration { value } => exact_integer(*value, subject),
+            Self::Boolean { .. } => Ok(()),
+            Self::Bytes { value, of } => {
+                exact_integer(*value, subject)?;
+                of.map_or(Ok(()), |whole| exact_integer(whole, subject))
+            }
+            Self::Duration { value } => exact_integer(*value, subject),
+            Self::Coverage { value } => {
+                if value.is_finite() && (0.0..=1.0).contains(value) {
+                    Ok(())
+                } else {
+                    Err(DocumentError::new("documentInvalidValue", subject))
+                }
+            }
+            Self::Status {
+                label: status_label,
+                ..
+            } => label(status_label, subject),
+            Self::Code { value, note } => {
+                text(value, MAX_TEXT_BYTES, subject)?;
+                note.as_deref().map_or(Ok(()), |note| label(note, subject))
+            }
+            Self::Hex { value, .. } => hex(value, subject),
+            Self::Type { value, .. } => label(value, subject),
             Self::Timestamp { value } => {
                 if value.is_empty() || value.len() > 64 || value.chars().any(char::is_control) {
                     Err(DocumentError::new("documentInvalidValue", subject))
@@ -1633,7 +2184,7 @@ impl Value {
                 limit(keys.len(), MAX_SORT_KEYS, "sort keys")?;
                 keys.iter().try_for_each(|key| label(&key.column, subject))
             }
-            Self::List { items } => {
+            Self::List { items, .. } => {
                 if items.is_empty() {
                     return Err(DocumentError::new("documentInvalidValue", subject));
                 }
@@ -1694,6 +2245,12 @@ fn detail_parts(row: &KeyValueRow) -> Checked {
         }
     }
     limit(words, MAX_LABEL_BYTES, "key-value detail words")
+}
+
+fn optional_label(value: &Option<String>, subject: &str) -> Checked {
+    value
+        .as_deref()
+        .map_or(Ok(()), |value| label(value, subject))
 }
 
 fn optional_title(title: &Option<String>) -> Checked {
@@ -1816,9 +2373,17 @@ impl Block {
         }
         icon(self.icon(), "block icon")?;
         match self {
-            Self::KeyValues { title, rows, .. } => {
+            Self::KeyValues {
+                title,
+                rows,
+                layout,
+                ..
+            } => {
                 optional_title(title)?;
                 limit(rows.len(), MAX_KEY_VALUE_ROWS, "key-value rows")?;
+                if *layout == Some(KeyValuesLayout::Flow) {
+                    limit(rows.len(), MAX_FLOW_STAGES, "flow stages")?;
+                }
                 rows.iter().try_for_each(|row| {
                     label(&row.label, "key-value label")?;
                     icon(row.icon.as_deref(), "key-value icon")?;
@@ -1919,7 +2484,8 @@ impl Block {
                     .iter()
                     .try_for_each(|badge| label(&badge.label, "badge"))
             }
-            Self::Warnings { items, .. } => {
+            Self::Warnings { items, scope, .. } => {
+                optional_label(scope, "warnings scope")?;
                 limit(items.len(), MAX_WARNINGS, "warnings")?;
                 items
                     .iter()
@@ -1936,6 +2502,26 @@ impl Block {
                 columns_hint.as_deref().map_or(Ok(()), |columns| {
                     table_columns(columns, MAX_COLUMNS_HINT, "rows columns hint")
                 })
+            }
+            Self::Bytes {
+                title,
+                hex: sample,
+                total,
+                segments,
+                note,
+                ..
+            } => {
+                optional_title(title)?;
+                hex(sample, "bytes sample")?;
+                let length = (sample.len() / 2) as u64;
+                if let Some(total) = total {
+                    exact_integer(*total, "bytes total")?;
+                    if *total < length {
+                        return Err(DocumentError::new("documentInvalidValue", "bytes total"));
+                    }
+                }
+                byte_segments(segments, length)?;
+                optional_label(note, "bytes note")
             }
             Self::Custom { kind, payload, .. } => {
                 if !valid_custom_kind(kind) {
@@ -1977,11 +2563,17 @@ impl Page {
         identifier(&self.id, "page id")?;
         label(&self.title, "page title")?;
         icon(self.icon.as_deref(), "page icon")?;
+        optional_label(&self.kind, "page kind")?;
         breadcrumbs(&self.breadcrumbs, "breadcrumbs")?;
         limit(self.tags.len(), MAX_PAGE_TAGS, "page tags")?;
         self.tags
             .iter()
             .try_for_each(|tag| scalar(tag, "page tag"))?;
+        limit(self.actions.len(), MAX_PAGE_TAGS, "page actions")?;
+        self.actions.iter().try_for_each(|action| match action {
+            Value::Link { .. } => action.validate("page action"),
+            _ => Err(DocumentError::new("documentInvalidValue", "page action")),
+        })?;
         limit(self.blocks.len(), MAX_PAGE_BLOCKS, "page blocks")?;
         if let Some(load) = &self.load {
             load.validate()?;
@@ -2269,6 +2861,32 @@ impl DocumentRowsHeaderV1 {
                 .iter()
                 .flatten()
                 .try_for_each(|value| exact_integer(*value, "rows annotation value"))?;
+            limit(
+                annotation.targets.len(),
+                MAX_ANNOTATION_TARGETS,
+                "rows annotation targets",
+            )?;
+            let mut targeted = BTreeSet::new();
+            for target in &annotation.targets {
+                exact_integer(target.value, "rows annotation target")?;
+                if !targeted.insert(target.value) {
+                    return Err(DocumentError::new(
+                        "documentDuplicateRow",
+                        "rows annotation targets",
+                    ));
+                }
+                target.page.validate()?;
+            }
+        }
+        if let Some(unavailable) = &self.unavailable {
+            identifier(&unavailable.code, "rows unavailable code")?;
+            statement(&unavailable.message, "rows unavailable message")?;
+            if self.retained_rows != 0 {
+                return Err(DocumentError::new(
+                    "documentLimitExceeded",
+                    "rows unavailable window",
+                ));
+            }
         }
         if self.limit == 0
             || self.limit > MAX_ROWS_WINDOW
@@ -2297,6 +2915,8 @@ mod tests {
             tool: None,
             layout: None,
             icon: None,
+            tone: None,
+            provenance: None,
         }
     }
 
@@ -2322,9 +2942,13 @@ mod tests {
                     }],
                     tool: None,
                     icon: None,
+                    tone: None,
+                    provenance: None,
                 },
             ],
             load: None,
+            kind: None,
+            actions: Vec::new(),
         }
     }
 
@@ -2337,6 +2961,8 @@ mod tests {
             tags: Vec::new(),
             blocks: Vec::new(),
             load: Some(OperationRef::new("csv.schema")),
+            kind: None,
+            actions: Vec::new(),
         }
     }
 
@@ -2377,6 +3003,7 @@ mod tests {
                 "parquet.column-chunks",
                 serde_json::json!({ "rowGroup": 3 }),
             ),
+            kind: None,
         }
     }
 
@@ -2402,6 +3029,7 @@ mod tests {
                 id: "n".into(),
                 label: "n".into(),
                 kind: ValueKind::Number,
+                tone: None,
             }],
             rows: vec![vec![Value::count(1)]; rows],
             offset,
@@ -2410,6 +3038,8 @@ mod tests {
             previous: offset.and_then(|offset| paging(offset.saturating_sub(100))),
             tool,
             icon: None,
+            tone: None,
+            provenance: None,
         }
     }
 
@@ -2467,6 +3097,9 @@ mod tests {
                 items: vec!["w".into()],
                 tool: None,
                 icon: None,
+                scope: None,
+                tone: None,
+                provenance: None,
             };
             MAX_PAGE_BLOCKS + 1
         ];
@@ -2493,6 +3126,8 @@ mod tests {
             text: "x".repeat(bytes),
             tool: None,
             icon: None,
+            tone: None,
+            provenance: None,
         };
         code(MAX_CODE_BYTES).validate().unwrap();
         assert_eq!(
@@ -2524,6 +3159,8 @@ mod tests {
                 root: deep,
                 tool: None,
                 icon: None,
+                tone: None,
+                provenance: None,
             }
             .validate()
             .unwrap_err()
@@ -2555,6 +3192,9 @@ mod tests {
             items: vec!["w".into()],
             tool: None,
             icon: None,
+            scope: None,
+            tone: None,
+            provenance: None,
         }];
         assert_eq!(
             deferred.validate().unwrap_err().code,
@@ -2580,6 +3220,7 @@ mod tests {
                 id: "n".into(),
                 label: "n".into(),
                 kind: ValueKind::Number,
+                tone: None,
             }],
             rows: vec![vec![Value::text("one")], vec![Value::absent("empty")]],
             offset: None,
@@ -2588,6 +3229,8 @@ mod tests {
             previous: None,
             tool: None,
             icon: None,
+            tone: None,
+            provenance: None,
         };
         assert_eq!(
             mismatched.validate().unwrap_err().code,
@@ -2771,6 +3414,8 @@ mod tests {
             columns_hint: None,
             tool,
             icon: None,
+            tone: None,
+            provenance: None,
         };
         assert_eq!(facts("f", Vec::new()).tool(), BlockTool::Evidence);
         assert_eq!(rows(None).tool(), BlockTool::Preview);
@@ -2885,6 +3530,7 @@ mod tests {
             offset: 0,
             limit: 50,
             total: Some(2),
+            unavailable: None,
             scope: vec![Breadcrumb::with_icon("Row Group #0", "rowGroup")],
             columns: vec![DocumentRowsColumn {
                 name: "id".into(),
@@ -2902,6 +3548,7 @@ mod tests {
                 label: "Row Group".into(),
                 icon: Some("rowGroup".into()),
                 values: vec![Some(0), None],
+                targets: Vec::new(),
             }],
             notes: vec!["Logical rows of the file.".into()],
             warnings: Vec::new(),
@@ -2950,6 +3597,7 @@ mod tests {
                 label: "a".into(),
                 icon: None,
                 values: vec![None, None],
+                targets: Vec::new(),
             })
             .collect();
         assert_eq!(many.validate().unwrap_err().code, "documentLimitExceeded");
@@ -2998,6 +3646,8 @@ mod tests {
                     layout: Some(KeyValuesLayout::Metrics),
                     tool: None,
                     icon: Some("parquet".into()),
+                    tone: None,
+                    provenance: None,
                 },
                 Block::Tree {
                     title: None,
@@ -3018,6 +3668,8 @@ mod tests {
                     },
                     tool: None,
                     icon: Some("schema".into()),
+                    tone: None,
+                    provenance: None,
                 },
                 Block::Table {
                     title: None,
@@ -3025,6 +3677,7 @@ mod tests {
                         id: "kind".into(),
                         label: "Page kind".into(),
                         kind: ValueKind::Text,
+                        tone: None,
                     }],
                     rows: vec![vec![Value::marked(
                         "Data Page V1",
@@ -3036,9 +3689,13 @@ mod tests {
                     previous: None,
                     tool: None,
                     icon: Some("page".into()),
+                    tone: None,
+                    provenance: None,
                 },
             ],
             load: None,
+            kind: None,
+            actions: Vec::new(),
         }
     }
 
@@ -3350,16 +4007,19 @@ mod tests {
                 id: "field".into(),
                 label: "Field".into(),
                 kind: ValueKind::Text,
+                tone: None,
             },
             TableColumn {
                 id: "compressed".into(),
                 label: "Compressed".into(),
                 kind: ValueKind::Bytes,
+                tone: None,
             },
             TableColumn {
                 id: "encodings".into(),
                 label: "Encodings".into(),
                 kind: ValueKind::List,
+                tone: None,
             },
         ]
     }
@@ -3403,6 +4063,8 @@ mod tests {
             more,
             tool: None,
             icon: Some("schema".into()),
+            tone: None,
+            provenance: None,
         }
     }
 
@@ -3739,6 +4401,300 @@ mod tests {
                 .code,
             "documentInvalidValue"
         );
+    }
+
+    #[test]
+    fn evidence_values_state_shares_coverage_states_literals_and_types() {
+        let values = [
+            Value::bytes_of(1_000, 3_210),
+            Value::count_of(12, 500),
+            Value::coverage(0.5),
+            Value::status("Loaded", StatusTone::Positive),
+            Value::status("Not loaded", StatusTone::Neutral),
+            Value::noted_code("0–127", "Parquet Offset Index"),
+            Value::data_type("INT32", crate::DataTypeFamily::Number, TypeLayer::Physical),
+            Value::joined(
+                vec![
+                    Value::data_type("INT32", crate::DataTypeFamily::Number, TypeLayer::Physical),
+                    Value::data_type("Int32", crate::DataTypeFamily::Number, TypeLayer::Logical),
+                ],
+                ListJoint::Flow,
+            ),
+        ];
+        for value in &values {
+            value.validate("cell").unwrap();
+            assert_eq!(
+                serde_json::from_value::<Value>(serde_json::to_value(value).unwrap()).unwrap(),
+                *value
+            );
+        }
+        let wire = |value: &Value| serde_json::to_value(value).unwrap();
+        assert_eq!(
+            wire(&values[0]),
+            serde_json::json!({ "kind": "bytes", "value": 1_000, "of": 3_210 })
+        );
+        // A reading that is no share keeps `of` off the wire.
+        assert_eq!(
+            wire(&Value::bytes(1)),
+            serde_json::json!({ "kind": "bytes", "value": 1 })
+        );
+        assert_eq!(
+            wire(&values[3]),
+            serde_json::json!({ "kind": "status", "label": "Loaded", "tone": "positive" })
+        );
+        assert_eq!(
+            wire(&values[6]),
+            serde_json::json!({ "kind": "type", "value": "INT32", "family": "number", "layer": "physical" })
+        );
+        assert_eq!(wire(&values[7])["joint"], "flow");
+        assert_eq!(values[2].kind(), Some(ValueKind::Coverage));
+        assert_eq!(values[5].kind(), Some(ValueKind::Code));
+        assert_eq!(values[6].kind(), Some(ValueKind::Type));
+        // A count beyond the exact range travels as text, with no share.
+        assert_eq!(
+            Value::count_of(MAX_EXACT_INTEGER + 1, 1),
+            Value::count(MAX_EXACT_INTEGER + 1)
+        );
+
+        let code = |value: Value| value.validate("cell").unwrap_err().code;
+        for invalid in [
+            Value::coverage(1.5),
+            Value::coverage(-0.1),
+            Value::coverage(f64::NAN),
+            Value::Number {
+                value: 1.0,
+                of: Some(f64::INFINITY),
+            },
+            Value::Number {
+                value: 1.0,
+                of: Some(-1.0),
+            },
+            Value::bytes_of(1, MAX_EXACT_INTEGER + 1),
+        ] {
+            assert_eq!(code(invalid), "documentInvalidValue");
+        }
+        assert_eq!(
+            code(Value::status("", StatusTone::Warning)),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            code(Value::noted_code("x", "two\nlines")),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            code(Value::data_type(
+                "",
+                crate::DataTypeFamily::Other,
+                TypeLayer::Logical
+            )),
+            "documentInvalidText"
+        );
+    }
+
+    #[test]
+    fn rows_ranks_tones_provenance_scopes_kinds_and_actions_are_drawn_slots() {
+        let mut page = drawn_page();
+        page.kind = Some("Row group".into());
+        page.actions = vec![Value::icon_link(
+            "Preview data",
+            LinkTarget::rows(OperationRef::new("parquet.preview")),
+            "preview",
+        )];
+        if let Block::KeyValues { rows, .. } = &mut page.blocks[0] {
+            rows[0] = rows[0].clone().lead();
+            rows[1] = rows[1].clone().trace();
+        }
+        page.blocks[1] = page.blocks[1]
+            .clone()
+            .with_tone(BlockTone::File)
+            .with_provenance(BlockProvenance::SourceArtifact);
+        page.blocks.push(Block::Warnings {
+            items: vec!["The footer was read twice.".into()],
+            scope: Some("Open Attempt".into()),
+            tool: None,
+            icon: None,
+            tone: None,
+            provenance: None,
+        });
+        if let Block::Table { columns, .. } = &mut page.blocks[2] {
+            columns[0].tone = Some(ColumnTone::Page);
+        }
+        page.validate().unwrap();
+        let wire = serde_json::to_value(&page).unwrap();
+        assert_eq!(wire["kind"], "Row group");
+        assert_eq!(wire["actions"][0]["target"]["kind"], "rows");
+        assert_eq!(wire["blocks"][0]["rows"][0]["rank"], "lead");
+        assert_eq!(wire["blocks"][0]["rows"][1]["rank"], "trace");
+        assert_eq!(wire["blocks"][1]["tone"], "file");
+        assert_eq!(wire["blocks"][1]["provenance"], "sourceArtifact");
+        assert_eq!(wire["blocks"][2]["columns"][0]["tone"], "page");
+        assert_eq!(wire["blocks"][3]["scope"], "Open Attempt");
+        assert_eq!(serde_json::from_value::<Page>(wire).unwrap(), page);
+        // Undrawn slots stay off the wire.
+        let plain = serde_json::to_value(drawn_page()).unwrap();
+        for absent in ["kind", "actions"] {
+            assert!(plain.get(absent).is_none(), "{absent}");
+        }
+        assert!(plain["blocks"][0].get("tone").is_none());
+        assert!(plain["blocks"][0]["rows"][0].get("rank").is_none());
+
+        let code = |edit: fn(&mut Page)| {
+            let mut page = drawn_page();
+            edit(&mut page);
+            page.validate().unwrap_err().code
+        };
+        assert_eq!(
+            code(|page| page.actions = vec![Value::text("Preview")]),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(|page| page.actions =
+                vec![Value::link("x", LinkTarget::page("overview")); MAX_PAGE_TAGS + 1]),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            code(|page| page.kind = Some(String::new())),
+            "documentInvalidText"
+        );
+
+        let mut header = rows_header();
+        header.annotations[0].targets = vec![DocumentRowsAnnotationTarget {
+            value: 0,
+            page: descriptor("row-group:0"),
+        }];
+        header.validate().unwrap();
+        let mut repeated = header.clone();
+        let twice = repeated.annotations[0].targets[0].clone();
+        repeated.annotations[0].targets.push(twice);
+        assert_eq!(
+            repeated.validate().unwrap_err().code,
+            "documentDuplicateRow"
+        );
+        let mut unavailable = rows_header();
+        unavailable.unavailable = Some(DocumentRowsUnavailable {
+            code: "nestedPageRows".into(),
+            message: "This Page's rows cannot be mapped.".into(),
+        });
+        // An unavailable scope retains no rows.
+        assert_eq!(
+            unavailable.validate().unwrap_err().code,
+            "documentLimitExceeded"
+        );
+        unavailable.retained_rows = 0;
+        unavailable.annotations.clear();
+        unavailable.validate().unwrap();
+        let wire = serde_json::to_value(&unavailable).unwrap();
+        assert_eq!(wire["unavailable"]["code"], "nestedPageRows");
+        assert!(
+            serde_json::to_value(rows_header())
+                .unwrap()
+                .get("unavailable")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn byte_samples_hex_runs_and_flows_are_drawn_evidence() {
+        let segment = |label: &str, offset: u64, length: u64, tone: ByteTone| ByteSegment {
+            label: label.into(),
+            offset,
+            length,
+            tone,
+        };
+        let bytes = |hex: &str, total: Option<u64>, segments: Vec<ByteSegment>| Block::Bytes {
+            title: Some("On-disk Page payload".into()),
+            hex: hex.into(),
+            total,
+            segments,
+            note: None,
+            tool: None,
+            icon: None,
+            tone: None,
+            provenance: None,
+        };
+        let sample = bytes(
+            "0a0b0c0d",
+            Some(21),
+            vec![
+                segment("Definition-level stream", 0, 2, ByteTone::Presence),
+                segment("Encoded value stream", 2, 2, ByteTone::Values),
+            ],
+        );
+        sample.validate().unwrap();
+        assert_eq!(sample.tool(), BlockTool::None);
+        let wire = serde_json::to_value(&sample).unwrap();
+        assert_eq!(wire["type"], "bytes");
+        assert_eq!(wire["segments"][0]["tone"], "presence");
+        assert_eq!(serde_json::from_value::<Block>(wire).unwrap(), sample);
+        // Undrawn slots stay off the wire.
+        let plain = serde_json::to_value(bytes("", None, Vec::new())).unwrap();
+        for absent in ["total", "segments", "note"] {
+            assert!(plain.get(absent).is_none(), "{absent}");
+        }
+
+        let code = |block: Block| block.validate().unwrap_err().code;
+        for invalid in [
+            // Uppercase, odd, separated or oversized hexadecimal.
+            bytes("0A", None, Vec::new()),
+            bytes("0a0", None, Vec::new()),
+            bytes("0a 0b", None, Vec::new()),
+            bytes(&"00".repeat(MAX_BYTE_SAMPLE_BYTES + 1), None, Vec::new()),
+            // A total smaller than the sample.
+            bytes("0a0b", Some(1), Vec::new()),
+            // A range past the sample, empty, or overlapping the one before.
+            bytes("0a0b", None, vec![segment("x", 1, 2, ByteTone::Opaque)]),
+            bytes("0a0b", None, vec![segment("x", 0, 0, ByteTone::Opaque)]),
+            bytes(
+                "0a0b",
+                None,
+                vec![
+                    segment("x", 0, 2, ByteTone::Values),
+                    segment("y", 1, 1, ByteTone::Values),
+                ],
+            ),
+            bytes(
+                "0a",
+                None,
+                vec![segment("x", u64::MAX, 2, ByteTone::Opaque)],
+            ),
+        ] {
+            assert_eq!(code(invalid), "documentInvalidValue");
+        }
+        assert_eq!(
+            code(bytes(
+                "0a",
+                None,
+                vec![segment("x", 0, 1, ByteTone::Opaque); MAX_BYTE_SEGMENTS + 1]
+            )),
+            "documentLimitExceeded"
+        );
+
+        let run = Value::hex("0a0b", Some(ByteTone::Structure));
+        run.validate("cell").unwrap();
+        assert_eq!(run.kind(), Some(ValueKind::Hex));
+        assert_eq!(
+            serde_json::to_value(&run).unwrap(),
+            serde_json::json!({ "kind": "hex", "value": "0a0b", "tone": "structure" })
+        );
+        assert_eq!(
+            Value::hex("xyz", None).validate("cell").unwrap_err().code,
+            "documentInvalidValue"
+        );
+
+        let stages = |count: usize| Block::KeyValues {
+            title: Some("Physical value provenance".into()),
+            rows: (0..count)
+                .map(|stage| KeyValueRow::new(format!("Stage {stage}"), Value::text("RLE")))
+                .collect(),
+            layout: Some(KeyValuesLayout::Flow),
+            tool: None,
+            icon: None,
+            tone: None,
+            provenance: None,
+        };
+        stages(MAX_FLOW_STAGES).validate().unwrap();
+        assert_eq!(serde_json::to_value(stages(1)).unwrap()["layout"], "flow");
+        assert_eq!(code(stages(MAX_FLOW_STAGES + 1)), "documentLimitExceeded");
     }
 
     #[test]

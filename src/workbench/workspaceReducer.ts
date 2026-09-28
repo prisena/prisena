@@ -705,6 +705,11 @@ function advanceOpeningTab(
 /**
  * ADR-0116's "hold the last count that meant something", applied where the
  * count arrives rather than where it is drawn.
+ *
+ * Whether the count was a local metadata capture's is held with it: only
+ * that count is in the unit a plugin declares for its Open, and a held
+ * reading that forgot which one it was would relabel itself when the next
+ * phase arrived.
  */
 function holdPhaseUnits(
   tab: OpeningTabState,
@@ -717,11 +722,13 @@ function holdPhaseUnits(
   const held: OpeningPhaseUnits = {
     completedUnits: progress.completedUnits,
     totalUnits: progress.totalUnits ?? null,
+    metadataCapture: !tab.target.remote && progress.phase === "capturingMetadata",
   };
   const previous = tab.heldPhaseUnits;
   return previous
     && previous.completedUnits === held.completedUnits
     && previous.totalUnits === held.totalUnits
+    && previous.metadataCapture === held.metadataCapture
     ? previous
     : held;
 }

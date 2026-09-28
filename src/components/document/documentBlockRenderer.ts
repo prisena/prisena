@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { DocumentLinkTarget, DocumentOperationRef, DocumentRowsWindow } from "../../types";
+import type { DocumentPagePointer } from "../../workbench/documentPointer";
 
 /**
  * What a renderer of one `custom` block kind receives (ADR-0155 decision 5).
@@ -9,7 +10,9 @@ import type { DocumentLinkTarget, DocumentOperationRef, DocumentRowsWindow } fro
  * declares the renderer for the kind (`<formatId>.<name>`), so a producer
  * draws only its own payloads. The renderer keeps its own UI state as React
  * state; it reads only through the Session's scoped runtime, whose Host
- * authority checks still apply, and it adds no Workbench state or action.
+ * authority checks still apply, and it adds no Workbench state or action. The
+ * one thing it shares is presentation: the page the reader points at in the
+ * Tab, which the Outline shares too.
  */
 export interface DocumentBlockRenderInput {
   /** The block's own payload, bounded by the model and otherwise unchecked. */
@@ -24,6 +27,13 @@ export interface DocumentBlockRenderInput {
   rows(operation: DocumentOperationRef, offset: number, limit: number): Promise<DocumentRowsWindow>;
   /** Follow a link as the page's own links do; performs the same reads they would. */
   openLink(target: DocumentLinkTarget, label: string): void;
+  /**
+   * The page the reader points at in this Tab, by page id: a renderer points
+   * at the page a node it draws opens (the Outline rings that page's row),
+   * and lights its own node for the page the Outline points at. It reads
+   * nothing.
+   */
+  readonly pointer: DocumentPagePointer;
 }
 
 export type DocumentBlockRenderer = (input: DocumentBlockRenderInput) => ReactNode;

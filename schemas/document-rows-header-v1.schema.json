@@ -77,6 +77,76 @@
       ],
       "type": "object"
     },
+    "DocumentOperationRef": {
+      "additionalProperties": false,
+      "description": "A plugin Function the Workbench may call with the Session's handle. The Host's authority and capability checks apply to the call as to any other.",
+      "properties": {
+        "functionId": {
+          "description": "`<formatId>.<name>`, one of the producing plugin's own Functions.",
+          "maxLength": 96,
+          "pattern": "^[a-z][a-z0-9]{0,63}\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "request": {
+          "additionalProperties": true,
+          "description": "The plugin-private request object, sent as the Function's request (a deferred page) or as the `request` of a [`DocumentRowsRequestV1`]. Its encoding is bounded by [`MAX_REQUEST_BYTES`].",
+          "type": "object"
+        }
+      },
+      "required": [
+        "functionId",
+        "request"
+      ],
+      "type": "object"
+    },
+    "DocumentPageDescriptor": {
+      "additionalProperties": false,
+      "description": "A page a document does not list: what the Workbench needs to open it as a route, name it before it is projected, and project it through `load`.",
+      "properties": {
+        "breadcrumbs": {
+          "description": "Outermost first, ending with the page's own crumb.",
+          "items": {
+            "$ref": "#/definitions/DocumentBreadcrumb"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "icon": {
+          "description": "The page's Workbench icon before it is projected, as its crumb and subject bar draw it; the projected page states its own.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "id": {
+          "description": "The page's identifier; the projected page carries the same one.",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What kind of thing the page is about, as its subject bar's eyebrow names it before the page is projected, such as `Row group`.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "load": {
+          "$ref": "#/definitions/DocumentOperationRef",
+          "description": "The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it."
+        },
+        "title": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "breadcrumbs",
+        "id",
+        "load",
+        "title"
+      ],
+      "type": "object"
+    },
     "DocumentRowsAnnotation": {
       "additionalProperties": false,
       "description": "One per-row fact about the retained rows of a `rows` window that is not data, such as which structural unit of the source holds each row: one value per retained row, absent where the plugin cannot prove it. The Workbench shows annotations beside the rows as metadata columns and never as data columns of the Arrow table.",
@@ -97,6 +167,14 @@
           "minLength": 1,
           "type": "string"
         },
+        "targets": {
+          "description": "The page each distinct value opens, such as a Row Group ordinal's Row Group page: the Workbench draws those values as ways in.",
+          "items": {
+            "$ref": "#/definitions/DocumentRowsAnnotationTarget"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
         "values": {
           "items": {
             "format": "uint64",
@@ -115,6 +193,46 @@
         "id",
         "label",
         "values"
+      ],
+      "type": "object"
+    },
+    "DocumentRowsAnnotationTarget": {
+      "additionalProperties": false,
+      "description": "The page one value of a [`DocumentRowsAnnotation`] opens.",
+      "properties": {
+        "page": {
+          "$ref": "#/definitions/DocumentPageDescriptor"
+        },
+        "value": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "page",
+        "value"
+      ],
+      "type": "object"
+    },
+    "DocumentRowsUnavailable": {
+      "additionalProperties": false,
+      "description": "Why a `rows` window's scope cannot be read as rows: the reader's own words and the plugin's stable code. The window then holds no rows.",
+      "properties": {
+        "code": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
       ],
       "type": "object"
     },
@@ -244,6 +362,14 @@
       "maximum": 9007199254740991,
       "minimum": 0,
       "type": "integer"
+    },
+    "unavailable": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/DocumentRowsUnavailable"
+        }
+      ],
+      "description": "Present when the scope cannot be read as rows at all, and why; the window then retains no rows."
     },
     "warnings": {
       "items": {

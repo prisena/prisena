@@ -22,7 +22,7 @@ describe("File data Tool metadata columns", () => {
   test("a Column Chunk window states Page positions, and hides them without hiding its values", () => {
     const chunk = operation("parquet.preview", { scope: { column: 0, kind: "columnChunk", rowGroup: 0 } });
     const window = recordedRows(parquetDocument, chunk, 0, 3);
-    expect(window.annotations.map((annotation) => annotation.label)).toEqual(["Page", "Page row"]);
+    expect(window.annotations.map((annotation) => annotation.label)).toEqual(["Page", "Column Chunk row", "Page row"]);
     const shown = render(<DocumentRowsGrid window={window} ariaLabel="Values" height={200} />);
     expect(shown).toContain('aria-label="Sort current window by Page row"');
     const hidden = render(<DocumentRowsGrid window={window} ariaLabel="Values" height={200} showAnnotations={false} />);

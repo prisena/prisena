@@ -299,7 +299,9 @@ strings (ADR-0098). Three binding files carry that classification:
   every Query result and `rows` window column, which the generated wire
   validators hold to the seven. `DataTypeFamily::mark_id` names a family's
   mark (`storage.data-type.number`), and the Parquet and CSV adapters publish
-  it on every type label of their Documents; the Preview Tool's rail draws a
+  it on every type label of their Documents, the Parquet catalog, field and
+  Column Chunk types as `type` values that also state their layer (physical
+  or logical); the Preview Tool's rail draws a
   one-column window's type after the mark its `typeFamily` names (Query
   result headers state the type label alone). Nothing reads the label to
   recover a family.
@@ -429,7 +431,17 @@ registry.
   (`--ratio-*`, `CompressionRatioIndicator`), a `sortOrder` value the sort
   marks above. A page's crumbs, a page's subject-bar tags (a physical Page's
   kind), a `rows` window's scope trail and its annotation column headers draw
-  the icon their document names, in the tone of its level. Every glyph is
+  the icon their document names, in the tone of its level. A `type` value is
+  a tag after its family's mark, square for a physical type and rounded for a
+  logical one; a `flow` list or `flow` block draws `workbench.flow` between
+  what it joins; a link into another page ends in `workbench.chevron`; a
+  page's subject-bar actions draw their link's icon (`preview`,
+  `introspect`). Stored bytes are tinted by what they hold with colour
+  tokens, not marks: how values nest in `--level-row-group`, which are
+  present in `--semantic-metadata`, the values in `--semantic-data`, their
+  dictionary in `--type-nested`, opaque bytes in `--type-binary`. The Open
+  page names the unit a plugin declares for its capture under that unit's
+  icon (Parquet's `rowGroup`, in the Row Group level's tone). Every glyph is
   `aria-hidden`; the words stay the accessible name.
 - The compiled SVG is injected as markup because the catalog stores SVG; every
   string reaching the seam passed `svg-safety` at build time and is a bundle

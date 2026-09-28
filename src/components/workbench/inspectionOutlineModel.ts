@@ -39,6 +39,11 @@ export interface InspectionOutlineRow {
   readonly route: InspectionRoute | null;
   /** A page the document does not list; opening it records its descriptor and projects it. */
   readonly deferredPage: DocumentPageDescriptor | null;
+  /**
+   * The page this row's node opens, listed or not, whether or not the
+   * Session can still open it: the page a pointer on the row points at.
+   */
+  readonly pageId: string | null;
   readonly current: boolean;
   readonly expandable: boolean;
   readonly expanded: boolean;
@@ -132,6 +137,7 @@ export function projectInspectionOutline(
         ? { root: "file", file: documentFileRoute(kind, node.pageId, landing) }
         : null,
       deferredPage: readable && !listedPage ? node.deferredPage ?? null : null,
+      pageId,
       current: pageId !== null && pageId === current,
       expandable,
       expanded,
@@ -184,6 +190,7 @@ function plainRow(
     kind,
     route,
     deferredPage: null,
+    pageId: null,
     current,
     expandable,
     expanded,

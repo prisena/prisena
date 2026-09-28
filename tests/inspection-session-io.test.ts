@@ -485,4 +485,17 @@ describe("leases and request fences", () => {
     h.io.navigate(h.tabId, h.route("row-groups"));
     expect(h.tab().preview).toBeNull();
   });
+
+  test("a page's own actions name the rows reads they offer", async () => {
+    const h = harness();
+    const landing = overview.document.pages[0]!;
+    const action = (landing.actions ?? []).find((value) => value.kind === "link" && value.target.kind === "rows");
+    if (action?.kind !== "link") throw new Error("the landing page offers its rows from its subject bar");
+    // The subject bar's Preview data reads the rows it names into the Tool.
+    h.io.openDocumentLink(h.sessionId, h.tabId, "overview", action.target, action.label);
+    await settle();
+    expect(calls.at(-1)).toEqual(["rows", "parquet.preview", { scope: { kind: "file" } }, 0]);
+    expect(h.tab().preview?.pageId).toBe("overview");
+    expect(h.tab().preview?.title).toBe("Preview data");
+  });
 });

@@ -1,7 +1,8 @@
-import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import { createContext, Fragment, useContext, type ReactElement, type ReactNode } from "react";
 import type { Formatters } from "../../format";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
+  DocumentByteTone,
   DocumentDetailPart,
   DocumentKeyValueRow,
   DocumentLinkTarget,
@@ -14,8 +15,10 @@ import {
   sortOrderText,
 } from "../primitives/StorageEvidenceSemantics";
 import type { EvidenceValue } from "../primitives/structureEvidence";
-import { DocumentLinkGlyph, MarkedWords } from "./documentMarks";
-import { boundMark } from "./documentIcons";
+import { Tag } from "../primitives/Tag";
+import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
+import { DocumentLinkGlyph, DocumentTypeTag, MarkedWords } from "./documentMarks";
+import { boundIcon, boundMark, cardVisual } from "./documentIcons";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -53,7 +56,12 @@ export function documentReadRefusalCopy(refusal: DocumentReadRefusal): { readonl
  * Text the Adapter classified into a mark, and a link that names an icon or a
  * mark, draw the glyph before the words, which stay the accessible name. A
  * compression ratio is its factor beside its band, and a sort order each key
- * beside its direction and null-placement marks.
+ * beside its direction and null-placement marks. A number or byte count that
+ * names its whole is a share the ledger marks; a coverage is a bar with its
+ * percentage; a judged state is a tag in its tone; a literal is verbatim in
+ * the monospace face; a data type is a tag after its family's mark, shaped
+ * by its layer; stored bytes are their hexadecimal, byte by byte, in the
+ * tone of the range they belong to.
  */
 export function documentEvidenceValue(
   value: DocumentValue,
@@ -67,9 +75,27 @@ export function documentEvidenceValue(
         ? { kind: "text", value: value.value }
         : { kind: "rendered", label: value.value, content: <MarkedWords text={value.value} mark={value.mark} /> };
     case "number":
-      return { kind: "count", value: value.value };
+      return { kind: "count", value: value.value, ...(value.of === undefined ? {} : { of: value.of }) };
     case "bytes":
-      return { kind: "bytes", value: value.value };
+      return { kind: "bytes", value: value.value, ...(value.of === undefined ? {} : { of: value.of }) };
+    case "coverage":
+      return { kind: "coverage", value: value.value };
+    case "status":
+      return value.tone === "neutral"
+        ? { kind: "text", value: value.label }
+        : { kind: "status", label: value.label, tone: value.tone };
+    case "code":
+      return value.note === undefined
+        ? { kind: "code", value: value.value }
+        : { kind: "rendered", label: value.value, content: <code title={value.note}>{value.value}</code> };
+    case "type":
+      return {
+        kind: "rendered",
+        label: value.value,
+        content: <DocumentTypeTag value={value.value} family={value.family} layer={value.layer} />,
+      };
+    case "hex":
+      return { kind: "rendered", label: hexText(value.value), content: <DocumentHex value={value.value} tone={value.tone} /> };
     case "duration":
       return { kind: "text", value: formats.duration(value.value) };
     case "timestamp":
@@ -119,19 +145,50 @@ export function documentValueText(value: DocumentValue, t: Translate, formats: F
       return t(value.value ? "document.valueTrue" : "document.valueFalse");
     case "link":
       return value.label;
+    case "coverage":
+      return coverageText(value.value, formats);
+    case "status":
+      return value.label;
     case "compressionRatio":
       return formats.factor(value.value);
     case "sortOrder":
       return sortOrderText(value.keys, t);
     case "list":
-      return value.items.map((item) => documentValueText(item, t, formats)).join(", ");
+      return value.items.map((item) => documentValueText(item, t, formats))
+        .join(value.joint === "flow" ? t("document.flowSeparator") : value.joint === "dot" ? " · " : ", ");
+    case "hex":
+      return hexText(value.value);
     case "absent":
       return value.reason;
     case "text":
     case "path":
     case "revision":
+    case "code":
+    case "type":
       return value.value;
   }
+}
+
+/** Stored bytes as their hexadecimal pairs, a space between bytes. */
+export function hexText(hex: string): string {
+  return hex.match(/[0-9a-f]{2}/g)?.join(" ") ?? "";
+}
+
+/**
+ * A run of stored bytes: its hexadecimal, byte by byte, in the tone of the
+ * range it belongs to (the same tone its bytes take in the stored sample),
+ * on one line that yields to an ellipsis.
+ */
+export function DocumentHex({ value, tone }: { value: string; tone?: DocumentByteTone }) {
+  const text = hexText(value);
+  return (
+    <code className={`document-hex${tone === undefined ? "" : ` is-${tone}`}`} title={text}>{text}</code>
+  );
+}
+
+/** A coverage as its percentage: whole numbers at its ends, one place between. */
+function coverageText(fraction: number, formats: Formatters): string {
+  return `${formats.decimal(fraction * 100, fraction === 0 || fraction === 1 ? 0 : 1)}%`;
 }
 
 /** One part of a composed detail as words: a reading through the formatters, words as written. */
@@ -197,8 +254,11 @@ export function documentValueSortKey(value: DocumentValue): string | number | bo
     case "duration":
     case "boolean":
     case "compressionRatio":
+    case "coverage":
       return value.value;
     case "link":
+      return value.label;
+    case "status":
       return value.label;
     case "sortOrder":
       return value.keys.map((key) => [key.column, key.direction, key.nulls ?? ""].join(" ").trimEnd()).join(", ");
@@ -210,6 +270,9 @@ export function documentValueSortKey(value: DocumentValue): string | number | bo
     case "timestamp":
     case "path":
     case "revision":
+    case "code":
+    case "type":
+    case "hex":
       return value.value;
   }
 }
@@ -251,6 +314,10 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
   const { t } = useI18n();
   const wait = useContext(DocumentLinkWaitContext)?.(target) ?? null;
   const glyph = <DocumentLinkGlyph icon={icon} mark={mark} />;
+  // A way into another page ends in the drill chevron, as every way in did.
+  const drill = target.kind === "rows" ? null : (
+    <span className="document-link__drill" aria-hidden="true"><WorkbenchIcon name="chevron" /></span>
+  );
   if (!openLink) return <span className="document-link is-inert">{glyph}{label}</span>;
   const destination = documentLinkDestination(target, label, t);
   if (wait !== null) {
@@ -266,6 +333,7 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
       >
         {glyph}
         {label}
+        {drill}
       </button>
     );
   }
@@ -279,6 +347,42 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
     >
       {glyph}
       {label}
+      {drill}
+    </button>
+  );
+}
+
+/**
+ * One read a page offers from its identity bar: its rows into the Preview
+ * Tool, or a page the reader opens (a Page's Introspect), as a data action
+ * with its icon, in the tone of what it reads. A read that waits for the
+ * Session's running Query is offered disabled with the reason.
+ */
+export function DocumentPageAction({ label, target, icon, openLink }: {
+  label: string;
+  target: DocumentLinkTarget;
+  icon?: string;
+  openLink?: DocumentLinkOpener;
+}) {
+  const { t } = useI18n();
+  const wait = useContext(DocumentLinkWaitContext)?.(target) ?? null;
+  const glyph = boundIcon(icon);
+  const tone = target.kind === "rows" ? "data" : cardVisual(icon, { icon: "page", tone: "page" }).tone;
+  const destination = documentLinkDestination(target, label, t);
+  const reason = wait === null ? null : t(documentReadRefusalCopy(wait).full);
+  // The action is named by the verb it shows, so the name a reader speaks
+  // is the one they see; where it leads, or why it waits, describes it.
+  return (
+    <button
+      type="button"
+      className={`document-page-action is-${tone}`}
+      title={reason ?? destination}
+      disabled={!openLink || reason !== null}
+      aria-description={reason ?? destination}
+      onClick={() => openLink?.(target, label)}
+    >
+      {glyph !== null && <WorkbenchIcon name={glyph} />}
+      <span>{label}</span>
     </button>
   );
 }
@@ -295,15 +399,44 @@ export function DocumentValueView({ value, openLink }: {
   const text = documentValueText(value, t, formats);
   if (value.kind === "list") {
     // Each item is drawn as itself (a token after its own mark); the list's
-    // words, comma-joined, are its title.
+    // words, joined as its items relate, are its title. A flow draws its
+    // arrow between the items it joins, a summary its dot.
+    const joint = value.joint ?? null;
     return (
-      <span className="document-list" title={text}>
+      <span className={`document-list${joint === null ? "" : ` is-${joint}`}`} title={text}>
         {value.items.map((item, index) => (
-          <DocumentValueView key={`${index}:${documentValueText(item, t, formats)}`} value={item} openLink={openLink} />
+          <Fragment key={`${index}:${documentValueText(item, t, formats)}`}>
+            {index > 0 && joint === "flow" && (
+              <span className="document-list__joint" aria-hidden="true"><WorkbenchIcon name="flow" /></span>
+            )}
+            {index > 0 && joint === "dot" && <span className="document-list__joint" aria-hidden="true">·</span>}
+            <DocumentValueView value={item} openLink={openLink} />
+          </Fragment>
         ))}
       </span>
     );
   }
+  if (value.kind === "coverage") {
+    // A share by definition: a bar and its percentage.
+    return (
+      <div className="coverage document-coverage" title={text}>
+        <div aria-hidden="true"><i style={{ width: `${Math.round(value.value * 100)}%` }} /></div>
+        <span>{text}</span>
+      </div>
+    );
+  }
+  if (value.kind === "status") {
+    return value.tone === "neutral"
+      ? <span className="document-cell is-status" title={text}>{text}</span>
+      : <Tag tone={value.tone} title={text}>{text}</Tag>;
+  }
+  if (value.kind === "code") {
+    return <code className="document-cell is-code" title={value.note ?? text}>{text}</code>;
+  }
+  if (value.kind === "type") {
+    return <DocumentTypeTag value={value.value} family={value.family} layer={value.layer} />;
+  }
+  if (value.kind === "hex") return <DocumentHex value={value.value} tone={value.tone} />;
   if (value.kind === "absent") return <span className="document-cell is-absent" title={text}>{text}</span>;
   if (value.kind === "path" || value.kind === "revision") {
     return <code className="document-cell" title={text}>{text}</code>;
