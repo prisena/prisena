@@ -1,7 +1,13 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { Formatters } from "../../format";
-import { useI18n } from "../../i18n";
-import type { DocumentLinkTarget, DocumentValue } from "../../types";
+import { useI18n, type MessageKey } from "../../i18n";
+import type {
+  DocumentDetailPart,
+  DocumentKeyValueRow,
+  DocumentLinkTarget,
+  DocumentReadRefusal,
+  DocumentValue,
+} from "../../types";
 import type { EvidenceValue } from "../primitives/structureEvidence";
 import { DocumentLinkGlyph, MarkedWords } from "./documentMarks";
 import { boundMark } from "./documentIcons";
@@ -10,6 +16,29 @@ type Translate = ReturnType<typeof useI18n>["t"];
 
 /** Follows one link value; absent when the Session cannot read. */
 export type DocumentLinkOpener = (target: DocumentLinkTarget, label: string) => void;
+
+/**
+ * Why following one link would start a live read that has to wait now, by
+ * where the link leads; `null` when it may be followed.
+ */
+export type DocumentLinkWait = (target: DocumentLinkTarget) => DocumentReadRefusal | null;
+
+const DocumentLinkWaitContext = createContext<DocumentLinkWait | null>(null);
+
+/**
+ * Scopes the links a page draws to its Session's waits, so every link on it
+ * (in facts, tables, trees and custom blocks) says the same thing without
+ * each view carrying the rule through.
+ */
+export const DocumentLinkWaitScope = DocumentLinkWaitContext.Provider;
+
+/** The words of one refusal reason: the full sentence and a coverage chip's phrase. */
+export function documentReadRefusalCopy(refusal: DocumentReadRefusal): { readonly full: MessageKey; readonly short: MessageKey } {
+  switch (refusal) {
+    case "queryRunning":
+      return { full: "document.readWaits", short: "document.readWaitsShort" };
+  }
+}
 
 /**
  * One Document value as the Account Grid's typed evidence. Numbers, byte
@@ -80,6 +109,31 @@ export function documentValueText(value: DocumentValue, t: Translate, formats: F
   }
 }
 
+/** One part of a composed detail as words: a reading through the formatters, words as written. */
+function documentDetailPartText(part: DocumentDetailPart, formats: Formatters): string {
+  switch (part.kind) {
+    case "text":
+      return part.value;
+    case "number":
+      return formats.number(part.value);
+    case "bytes":
+      return formats.bytes(part.value);
+    case "duration":
+      return formats.duration(part.value);
+  }
+}
+
+/**
+ * A key-value row's detail line: its parts formatted and joined as written
+ * (words carry their own spaces), else the plugin's own words; `undefined`
+ * when the row states none.
+ */
+export function documentDetailText(row: DocumentKeyValueRow, formats: Formatters): string | undefined {
+  const parts = row.detailParts ?? [];
+  if (parts.length > 0) return parts.map((part) => documentDetailPartText(part, formats)).join("");
+  return row.detail;
+}
+
 /** The sortable reading of one value: its number, else its words. */
 export function documentValueSortKey(value: DocumentValue): string | number | boolean | null {
   switch (value.kind) {
@@ -123,7 +177,9 @@ export function documentLinkDestination(
 /**
  * A link value. It names where it leads in its accessible name; while the
  * Session cannot read, it stays as its label rather than a control that
- * would do nothing. Its icon or mark is drawn before the label.
+ * would do nothing. A link whose live read waits (the Session's Query holds
+ * its lane) stays a focusable control that says why and does nothing. Its
+ * icon or mark is drawn before the label.
  */
 export function DocumentLink({ label, target, icon, mark, openLink }: {
   label: string;
@@ -133,9 +189,26 @@ export function DocumentLink({ label, target, icon, mark, openLink }: {
   openLink?: DocumentLinkOpener;
 }) {
   const { t } = useI18n();
+  const wait = useContext(DocumentLinkWaitContext)?.(target) ?? null;
   const glyph = <DocumentLinkGlyph icon={icon} mark={mark} />;
   if (!openLink) return <span className="document-link is-inert">{glyph}{label}</span>;
   const destination = documentLinkDestination(target, label, t);
+  if (wait !== null) {
+    const reason = t(documentReadRefusalCopy(wait).full);
+    return (
+      <button
+        type="button"
+        className={`document-link is-${target.kind} is-waiting`}
+        aria-label={destination}
+        aria-disabled="true"
+        aria-description={reason}
+        title={reason}
+      >
+        {glyph}
+        {label}
+      </button>
+    );
+  }
   return (
     <button
       type="button"

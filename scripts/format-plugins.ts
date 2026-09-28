@@ -619,6 +619,7 @@ function renderWorkerFactories(manifests: readonly PluginManifest[]): string {
       + `            format_id: ${rustString(manifest.formatId)},\n`
       + `            target_kind: ${rustString(manifest.targetKind)},\n`
       + `            target_shape: InspectionTargetShapeV1::${manifest.targetShape === "file" ? "File" : "Directory"},\n`
+      + `            open_order: ${manifest.open.order},\n`
       + `            functions: &[${manifest.functions.map(rustString).join(", ")}],\n`
       + "            recognition: PluginRecognition {\n"
       + `                extensions: &[${manifest.recognition.extensions.map(rustString).join(", ")}],\n`

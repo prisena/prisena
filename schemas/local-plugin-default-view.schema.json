@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "The narrow read-only plugin default of a second application process.",
+  "description": "The narrow read-only plugin defaults of a second application process: the effective whole-plugin default of every format the Worker described, keyed by format identity.",
   "properties": {
     "documentRevision": {
       "format": "uint64",
@@ -9,14 +9,16 @@
       "minimum": 0,
       "type": "integer"
     },
-    "pluginId": {
-      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-      "type": "string"
+    "pluginDefaults": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
     }
   },
   "required": [
     "documentRevision",
-    "pluginId"
+    "pluginDefaults"
   ],
   "title": "LocalPluginDefaultView",
   "type": "object",

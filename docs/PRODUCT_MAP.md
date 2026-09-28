@@ -66,14 +66,14 @@ owner. Closing or refreshing the Root leaves open work intact.
 
 | Surface | Current behavior | Evidence boundary |
 | --- | --- | --- |
-| Overview and structure | The Parquet Inspection Document: Overview, Schema and schema fields, Row Groups, Row Group, Column Chunk and physical Page pages, linked and listed lazily in the Outline, with bounded table windows | Open-time captured structure projected as pages; navigation does not recapture the file |
+| Overview and structure | The Parquet Inspection Document: Overview, Schema and schema fields, Row Groups, Row Group, Column Chunk and physical Page pages, linked and listed lazily in the Outline, with bounded table windows. Every level states stored and decoded sizes: the Overview's and Row Groups page's Compressed tile reads "of {uncompressed} uncompressed · {ratio}×", the Row Groups and Column Chunks tables list Compressed, Uncompressed and Ratio, and the Row Group, Column Chunk and Page layout cards state all three | Open-time captured structure projected as pages; navigation does not recapture the file. The Worker states the byte counts and ratio as typed values (`detailParts`); the Workbench formats them |
 | Quick Look | The Parquet plugin's custom block on the Overview, Row Group and Column Chunk pages: retained structural measurements with drills to the same pages | A projection of captured evidence, not a new scan or independent lifetime |
-| Data Preview | One replaceable, page-local File-Tab window in the Preview Tool, read from the current page's rows on an explicit action; per-row Row Group, Page and Page-row annotations beside the rows | Bounded live rows; positions are annotations, never logical rows; no Query Run, Plan or Latest-Run fallback |
+| Data Preview | One replaceable, page-local File-Tab window in the Preview Tool, read from the current page's rows on an explicit action; per-row Row Group, Page and Page-row annotations beside the rows. While the Session's own Query runs its reads are disabled with the reason | Bounded live rows; positions are annotations, never logical rows; no Query Run, Plan or Latest-Run fallback |
 | Page detail | An explicit link from a Page opens its own page: header, stored-payload prefix as a hexdump, decompressed layout and value provenance, with decoded physical entries in the Physical entries Tool | Only opening it reads the source; physical positions are not logical rows or inferred byte spans; no complete-page viewer or byte-range input |
 | Query | Read-only DataFusion SQL against the fixed table `data`, bound to the Session's exact source Revision | One unfinished Query per Session; successful execution drains the output stream. Result transport is moving to Arrow IPC (`docs/SIMPLIFICATION_PLAN.md`, phase P4) |
 | Run | Immutable producer-owned Summary, offered Plans, Results and Arrow views | Authoritative totals stay distinct from bounded captured rows/batches and unavailable evidence |
 | Plans | Native artifacts with available Map/Profile/Raw and same-Run Phase Pair presentation | Optional evidence is labelled; raw text does not establish scan bindings or semantic comparison |
-| Inspection Document (every plugin) | Outline and pages of typed blocks from the plugin's Open; retained pages projected on navigation, live pages only on the link or Read that asks for them; `rows` windows read on an explicit action and paged | Retained pages are projections of the Open's evidence; only a live page or a rows window reads the source; the Browser Mock replays recorded Worker responses |
+| Inspection Document (every plugin) | Outline and pages of typed blocks from the plugin's Open; retained pages projected on navigation, live pages only on the link or Read that asks for them; `rows` windows read on an explicit action and paged. While the Session's own Query holds its Worker lane, live-read actions (Read rows, Read into Preview, a page's Read, links such as Introspect) are drawn disabled with "Waits for the running Query on this Session", and a read that still arrives is refused with that typed reason where it was asked for | Retained pages are projections of the Open's evidence and never wait; only a live page or a rows window reads the source; a refusal makes no native call; the Browser Mock replays recorded Worker responses |
 
 A failed or canceled Query remains an attempt on its File Tab and leaves the
 previous Latest successful Run intact. Each successful execution creates its own
@@ -140,8 +140,10 @@ Parquet writer's controls and output semantics.
 | `parquet` | Open, Metadata Preview, Data Preview, Query, Generate | Default implementation |
 | `csv` | Open, Metadata Preview, Data Preview, Query | Development only (`csv-development.json`); no frontend module |
 
-New independent Open/Generate for a format uses its only compiled plugin;
-for a build that compiles several, Settings stores one whole-plugin default.
+New independent Open/Generate for a format uses the format's Settings choice
+when it names a plugin the Worker described, otherwise the format's described
+plugin with the lowest `open.order`; Settings stores one whole-plugin default
+per format (`pluginDefaults.<formatId>`), and the Host names no format.
 Changing it leaves accepted Jobs, existing Sessions, Reopen/Open Latest and Runs
 with their original producer. A missing capability stays visible and explained;
 the application does not silently borrow another plugin's operation.

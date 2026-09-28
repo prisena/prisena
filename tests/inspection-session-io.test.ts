@@ -10,7 +10,7 @@ import type {
   InspectionRoute,
 } from "../src/types";
 import { documentFileRoute } from "../src/workbench/inspectionRoute";
-import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
+import { DocumentReadRefusedError, createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
 import { reduceWorkspaceAction } from "../src/workbench/useWorkspaceReducer";
 import { createInspectorWorkspaceState, type InspectorWorkspaceAction } from "../src/workbench/workspaceReducer";
 import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
@@ -267,6 +267,61 @@ describe("frontend document walk: Open → Row Groups → Row Group → Column C
     expect(calls.filter(([, id]) => id === "parquet.row-groups")).toHaveLength(1);
     await h.io.loadDocumentPage(h.sessionId, "row-groups");
     expect(h.session().document.pages["row-groups"]?.status).toBe("loaded");
+  });
+});
+
+describe("live reads while the Session's own Query runs", () => {
+  test("are refused with a typed reason before any native call, while retained projections still run", async () => {
+    const h = harness();
+    h.io.navigate(h.tabId, h.route("row-groups"));
+    await settle();
+    const rowGroupLink = deferredLink(h.page("row-groups"));
+    h.io.openDocumentLink(h.sessionId, h.tabId, "row-groups", rowGroupLink.target, rowGroupLink.label);
+    await settle();
+    const toChunk = deferredLink(h.page("row-group:0"));
+    h.io.openDocumentLink(h.sessionId, h.tabId, "row-group:0", toChunk.target, toChunk.label);
+    await settle();
+    const toPage = deferredLink(h.page("column-chunk:0:0"), "Page #1");
+    h.io.openDocumentLink(h.sessionId, h.tabId, "column-chunk:0:0", toPage.target, toPage.label);
+    await settle();
+    const physical = h.page("page:0:0:1");
+    const introspect = deferredLink(physical, "Introspect");
+    expect(h.dispatch({ type: "run/started", sessionId: h.sessionId, tabId: h.tabId })).toBe(true);
+    const before = calls.length;
+
+    // Introspect opens its page, which states the refusal instead of reading.
+    h.io.openDocumentLink(h.sessionId, h.tabId, "page:0:0:1", introspect.target, introspect.label);
+    await settle();
+    expect(h.tab().route).toEqual(h.route("page-detail:0:0:1"));
+    expect(h.session().document.pages["page-detail:0:0:1"]).toMatchObject({ status: "failed", refusal: "queryRunning" });
+    // A rows block's window and the Preview Tool record it the same way.
+    const rowsIndex = previewBlockIndex(physical);
+    await h.io.loadDocumentRows(h.sessionId, h.tabId, "page:0:0:1", rowsIndex, 0);
+    expect(h.tab().rows[`page:0:0:1/${rowsIndex}`]).toMatchObject({ loading: false, refusal: "queryRunning", data: null });
+    h.io.navigate(h.tabId, h.route("page:0:0:1"));
+    await h.io.readPreview(h.sessionId, h.tabId, "page:0:0:1", { kind: "block", blockIndex: rowsIndex }, 0);
+    expect(h.tab().preview?.rows).toMatchObject({ loading: false, refusal: "queryRunning", data: null });
+    // A custom block's read rejects with the typed refusal.
+    const refused = await h.io.readDocumentRows(h.sessionId, h.tabId, PARQUET_PAGES.filePreview, 0, 10)
+      .then(() => null, (error: unknown) => error);
+    expect(refused).toBeInstanceOf(DocumentReadRefusedError);
+    expect((refused as DocumentReadRefusedError).refusal).toBe("queryRunning");
+    expect(calls.length).toBe(before);
+
+    // A retained projection is not held back by the Query.
+    await h.io.loadDocumentPage(h.sessionId, "row-groups");
+    expect(calls.at(-1)?.[1]).toBe("parquet.row-groups");
+
+    // Once the Query ends the same reads run, and replace the refusal.
+    expect(h.dispatch({ type: "run/failed", sessionId: h.sessionId, tabId: h.tabId, error: "canceled in this test" })).toBe(true);
+    h.io.navigate(h.tabId, h.route("page:0:0:1"));
+    await h.io.readPreview(h.sessionId, h.tabId, "page:0:0:1", { kind: "block", blockIndex: rowsIndex }, 0);
+    expect(calls.at(-1)?.[0]).toBe("rows");
+    expect(h.tab().preview?.rows.refusal).toBeUndefined();
+    expect(h.tab().preview?.rows.data?.table.numRows).toBeGreaterThan(0);
+    await h.io.loadDocumentPage(h.sessionId, "page-detail:0:0:1");
+    expect(calls.at(-1)?.[1]).toBe("parquet.page-introspect");
+    expect(h.session().document.pages["page-detail:0:0:1"]?.status).toBe("loaded");
   });
 });
 

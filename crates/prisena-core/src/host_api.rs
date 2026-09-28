@@ -622,13 +622,14 @@ pub const WINDOW_LABEL_PATTERN: &str = "^[a-zA-Z0-9/:_-]+$";
 // Settings and Connections
 // ---------------------------------------------------------------------------
 
-/// The narrow read-only plugin default of a second application process.
+/// The narrow read-only plugin defaults of a second application process: the
+/// effective whole-plugin default of every format the Worker described, keyed
+/// by format identity.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalPluginDefaultView {
     pub document_revision: u64,
-    #[schemars(regex = "prisena_format_plugin_host::contract::PLUGIN_ID_PATTERN")]
-    pub plugin_id: String,
+    pub plugin_defaults: BTreeMap<String, String>,
 }
 
 /// Why an engine option is shown read-only rather than offered for editing.
@@ -659,8 +660,16 @@ pub struct EngineOptionView {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PreferenceMutationRequest {
-    SetParquetPlugin {
-        #[schemars(default)]
+    /// Selects the whole plugin of one format for new independent Open and
+    /// Generate requests; `None` restores the format's registered default.
+    #[serde(rename_all = "camelCase")]
+    SetPluginDefault {
+        #[schemars(regex = "prisena_format_plugin_host::contract::FORMAT_IDENTIFIER_PATTERN")]
+        format_id: String,
+        #[schemars(
+            default,
+            regex = "prisena_format_plugin_host::contract::PLUGIN_ID_PATTERN"
+        )]
         value: Option<String>,
     },
     SetAppearanceMode {
@@ -917,8 +926,11 @@ pub enum CredentialChangeRequest {
 impl From<PreferenceMutationRequest> for PreferenceMutation {
     fn from(request: PreferenceMutationRequest) -> Self {
         match request {
-            PreferenceMutationRequest::SetParquetPlugin { value } => {
-                Self::SetParquetPlugin { plugin_id: value }
+            PreferenceMutationRequest::SetPluginDefault { format_id, value } => {
+                Self::SetPluginDefault {
+                    format_id,
+                    plugin_id: value,
+                }
             }
             PreferenceMutationRequest::SetAppearanceMode { value } => {
                 Self::SetAppearanceMode { mode: value }

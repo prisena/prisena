@@ -24,6 +24,7 @@ pub(crate) const COMPILED: &[CompiledPlugin] = &[
             format_id: "csv",
             target_kind: "csvFile",
             target_shape: InspectionTargetShapeV1::File,
+            open_order: 20,
             functions: &[
                 "csv.open",
                 "csv.preview",
@@ -46,6 +47,7 @@ pub(crate) const COMPILED: &[CompiledPlugin] = &[
             format_id: "parquet",
             target_kind: "parquetFile",
             target_shape: InspectionTargetShapeV1::File,
+            open_order: 10,
             functions: &[
                 "parquet.column-chunks",
                 "parquet.generate",

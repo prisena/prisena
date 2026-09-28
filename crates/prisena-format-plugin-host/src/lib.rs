@@ -22,8 +22,8 @@ mod supervision;
 mod validation;
 
 pub use availability::{
-    AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, ReadyWorker,
-    ValidatedOperationSelection, WorkerAvailabilityRequest,
+    AvailabilityError, AvailabilityErrorCode, FormatCapabilitySupervisor, PluginOpener,
+    ReadyWorker, ValidatedOperationSelection, WorkerAvailabilityRequest,
 };
 pub use description::{WorkerDescription, describe_worker_binary, worker_executable_beside};
 pub use operation::{

@@ -1209,8 +1209,9 @@ async fn accept_workspace_entry_source<R: Runtime>(
 }
 
 /// Resolve the plugin for new independent work on `format_id` once, before any
-/// picker, startup or queue wait: its only described plugin, otherwise the
-/// Settings default. The frontend retains this immutable request choice and
+/// picker, startup or queue wait: the Settings choice when it names a described
+/// plugin of that format, otherwise the format's described plugin with the
+/// lowest `open.order`. The frontend retains this immutable request choice and
 /// all later source / Job commands independently validate its qualified
 /// provider. This conveys no source authority and never launches a process.
 #[tauri::command]
@@ -1220,8 +1221,8 @@ async fn resolve_new_plugin_operation(
     format_id: String,
     kind: NewPluginOperationKind,
 ) -> Result<NewPluginOperationSelection, String> {
-    let settings_default = registry.plugin_default(&format_id).await?;
-    let plugin_id = format_plugins.default_plugin(&format_id, settings_default.as_deref())?;
+    let defaults = registry.plugin_defaults().await?;
+    let plugin_id = format_plugins.default_plugin(&format_id, &defaults)?;
     let function_id = match kind {
         NewPluginOperationKind::Open => format!("{format_id}.open"),
         NewPluginOperationKind::Generate => format!("{format_id}.generate"),

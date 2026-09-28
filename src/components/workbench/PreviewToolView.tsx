@@ -6,10 +6,12 @@ import { useFormatCapabilities } from "../../formats/frontend";
 import type { DocumentPreviewSlot, InspectionSessionBinding } from "../../types";
 import {
   documentOperationReadable,
+  documentReadWait,
   documentSessionCanRead,
   useDocumentProducer,
 } from "../document/DocumentFileView";
 import { DocumentRowsGrid, documentRowsNotes } from "../document/DocumentRowsGrid";
+import { documentReadRefusalCopy } from "../document/documentValues";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
 import { Tag } from "../primitives/Tag";
 import { Pager } from "../table/Pager";
@@ -24,7 +26,9 @@ import { WorkbenchLoadingState } from "./WorkbenchLoadingState";
 /**
  * The File Tab's one replace-in-place Preview window (ADR-0040): the rows of
  * the active page's `preview` block, or of a `rows` link it followed, read
- * only on the reader's action. The window's per-row annotations are its
+ * only on the reader's action, and never while the Session's own Query holds
+ * its Worker lane: the Tool then says the read waits, and a read refused
+ * meanwhile says it was refused. The window's per-row annotations are its
  * metadata columns; its notes and bounds are its rail.
  */
 export function PreviewToolView() {
@@ -67,11 +71,17 @@ function PreviewReady({ session, context }: {
   const offered = context.blocks.filter(({ block }) => (
     block.type === "rows" && documentOperationReadable(session, capabilities, module, block.operation)
   ));
+  // Every Preview read is a live read; it waits while the Session's Query runs.
+  const wait = offered.reduce<ReturnType<typeof documentReadWait>>((found, { block }) => (
+    found ?? (block.type === "rows" ? documentReadWait(session, capabilities, block.operation) : null)
+  ), null);
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   return (
     <div className="data-tool-view is-empty" aria-label={t("preview.toolAriaLabel")}>
       <strong>{t("preview.toolReadyTitle")}</strong>
       <p>{t("preview.toolReadyMessage")}</p>
       {readable && offered.length < context.blocks.length && <p>{t("document.readUnavailable")}</p>}
+      {waitCopy !== null && <p role="status">{t(waitCopy.full)}</p>}
       {offered.length > 0 && (
         <div className="data-tool-view__actions">
           {offered.map(({ index, block }) => (
@@ -79,7 +89,8 @@ function PreviewReady({ session, context }: {
               key={index}
               type="button"
               className="document-action"
-              disabled={busy}
+              disabled={busy || waitCopy !== null}
+              title={waitCopy === null ? undefined : t(waitCopy.full)}
               onClick={() => void session.actions.readPreview(context.pageId, { kind: "block", blockIndex: index }, 0)}
             >
               {t("preview.readBlock", {
@@ -103,6 +114,11 @@ function PreviewWindow({ session, context, slot }: {
   const { capabilities, module } = useDocumentProducer(session);
   const source = slot.operation;
   const readable = documentOperationReadable(session, capabilities, module, source);
+  const wait = documentReadWait(session, capabilities, source);
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
+  // A refused read is not a failure of the source; once the Query ends the
+  // window is simply not read, and reading it again is offered.
+  const refused = slot.rows.refusal !== undefined;
   // The window reads the same operation again at another offset.
   const page = (offset: number) => {
     const block = context.blocks.find(({ block: candidate }) => (
@@ -115,7 +131,14 @@ function PreviewWindow({ session, context, slot }: {
     );
   };
   const data = slot.rows.data;
-  const pager = data && readable ? <PreviewPager slot={slot} onPageChange={page} /> : undefined;
+  const pager = data && readable
+    ? <PreviewPager slot={slot} onPageChange={page} waiting={waitCopy !== null} />
+    : undefined;
+  const waiting = waitCopy === null ? null : (
+    <p className="preview-tool-surface__wait" role="status">
+      {t(refused ? "document.readRefused" : waitCopy.full)}
+    </p>
+  );
   return (
     <div className="data-tool-view is-preview" aria-label={t("preview.toolAriaLabel")}>
       <FileDataToolFrame
@@ -125,27 +148,43 @@ function PreviewWindow({ session, context, slot }: {
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
           {data ? (
-            <DocumentRowsGrid
-              window={data}
-              ariaLabel={slot.title}
-              height="fill"
-              showAnnotations={metadataColumnsVisible}
-              // The rail states this window and carries its Pager. Hidden, it
-              // takes both away — so the grid states its own, and only then.
-              windowControls={metadataVisible ? undefined : pager}
-            />
+            <div className={waiting === null ? "preview-tool-surface" : "preview-tool-surface is-waiting"}>
+              {waiting}
+              <DocumentRowsGrid
+                window={data}
+                ariaLabel={slot.title}
+                height="fill"
+                showAnnotations={metadataColumnsVisible}
+                // The rail states this window and carries its Pager. Hidden, it
+                // takes both away — so the grid states its own, and only then.
+                windowControls={metadataVisible ? undefined : pager}
+              />
+            </div>
           ) : slot.rows.loading ? (
             <WorkbenchLoadingState
               className="is-preview"
               title={t("preview.title")}
               message={t("preview.loading")}
             />
+          ) : refused ? (
+            <div className="preview-tool-surface__state" role="status">
+              <strong>{t("preview.title")}</strong>
+              <span>{t(waitCopy !== null ? "document.readRefused" : "preview.toolReadyMessage")}</span>
+              {readable && (
+                <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
+                  disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+                  {t("document.previewReadAgain")}
+                </button>
+              )}
+            </div>
           ) : (
             <div className="preview-tool-surface__state is-error" role="alert">
               <strong>{t("preview.failed")}</strong>
               {slot.rows.error && <span>{slot.rows.error}</span>}
+              {waiting}
               {readable && (
-                <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}>
+                <button type="button" className="document-action" onClick={() => page(slot.rows.offset)}
+                  disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
                   {t("document.retry")}
                 </button>
               )}
@@ -158,9 +197,11 @@ function PreviewWindow({ session, context, slot }: {
 }
 
 /** The window's Pager: steps through the same read at another offset. */
-export function PreviewPager({ slot, onPageChange }: {
+export function PreviewPager({ slot, onPageChange, waiting = false }: {
   slot: DocumentPreviewSlot;
   onPageChange(offset: number): void;
+  /** The read waits for the Session's running Query. */
+  waiting?: boolean;
 }) {
   const { t } = useI18n();
   const data = slot.rows.data;
@@ -175,7 +216,7 @@ export function PreviewPager({ slot, onPageChange }: {
       total={reachable}
       totalIsExact={data.total !== null}
       itemCount={shown}
-      disabled={slot.rows.loading}
+      disabled={slot.rows.loading || waiting}
       subject={t("preview.title")}
       compact
       onPageChange={onPageChange}
@@ -236,7 +277,11 @@ function windowLabel(
   formatNumber: (value: number) => string,
 ): string {
   const data = slot.rows.data;
-  if (!data) return t(slot.rows.loading ? "preview.loading" : "preview.failed");
+  if (!data) {
+    if (slot.rows.loading) return t("preview.loading");
+    // A refused read read nothing; it did not fail.
+    return t(slot.rows.refusal !== undefined ? "document.rowsOnDemand" : "preview.failed");
+  }
   const window = pageWindow({
     offset: data.offset,
     limit: data.limit,

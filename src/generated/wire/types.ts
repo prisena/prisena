@@ -336,6 +336,25 @@ export type DocumentBlock = ({
  */
 export type DocumentBlockTool = ("evidence" | "preview" | "physical" | "none");
 /**
+ * One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.
+ *
+ * This interface was referenced by `WireRoots`'s JSON-Schema
+ * via the `definition` "DocumentDetailPart".
+ */
+export type DocumentDetailPart = ({
+    readonly kind: "text";
+    readonly value: string;
+} | {
+    readonly kind: "number";
+    readonly value: number;
+} | {
+    readonly kind: "bytes";
+    readonly value: number;
+} | {
+    readonly kind: "duration";
+    readonly value: number;
+});
+/**
  * How a `keyValues` block presents its rows.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
@@ -630,7 +649,8 @@ export type PortableSettingsExportResponse = ({
  * via the `definition` "PreferenceMutationRequest".
  */
 export type PreferenceMutationRequest = ({
-    readonly kind: "setParquetPlugin";
+    readonly formatId: string;
+    readonly kind: "setPluginDefault";
     readonly value: (string | null);
 } | {
     readonly kind: "setAppearanceMode";
@@ -1031,7 +1051,12 @@ export interface ApplicationSettingsView {
     readonly documentRevision: number;
     readonly evidence: EvidenceProjection;
     readonly openBudget: OpenBudgetProjection;
-    readonly pluginDefaults: PluginDefaultsProjection;
+    /**
+     * One whole-plugin default per format the Worker described, keyed by format identity; empty when no plugin is described.
+     */
+    readonly pluginDefaults: {
+        readonly [k: string]: StringSetting;
+    };
     readonly queryEngine: QueryEngineProjection;
     readonly workerJobs: WorkerJobsProjection;
 }
@@ -1269,9 +1294,15 @@ export interface DocumentBadge {
 }
 export interface DocumentKeyValueRow {
     /**
-     * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description.
+     * A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.
      */
     readonly detail?: string;
+    /**
+     * The same line composed of words and typed readings, which the Workbench formats as it formats any value (a byte count through its byte formatter), such as `of <uncompressed bytes> uncompressed · <ratio>×`. The parts join with nothing between them, so words carry their own spaces; their words together are bounded as one label.
+     *
+     * @maxItems 8
+     */
+    readonly detailParts?: readonly DocumentDetailPart[];
     /**
      * The row's Workbench icon, drawn beside its label (and as a metric tile's icon); absent draws none, or the block's icon on a tile.
      */
@@ -1835,14 +1866,16 @@ export interface LocalOpenSourceRequest {
     };
 }
 /**
- * The narrow read-only plugin default of a second application process.
+ * The narrow read-only plugin defaults of a second application process: the effective whole-plugin default of every format the Worker described, keyed by format identity.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "LocalPluginDefaultView".
  */
 export interface LocalPluginDefaultView {
     readonly documentRevision: number;
-    readonly pluginId: string;
+    readonly pluginDefaults: {
+        readonly [k: string]: string;
+    };
 }
 /**
  * The reply of `check_mounted_root`.
@@ -2070,9 +2103,6 @@ export interface PlanProjectionNode {
 export interface PlanProjectionSchema {
     readonly name: "prisena.operator-graph";
     readonly version: 1;
-}
-export interface PluginDefaultsProjection {
-    readonly parquet: StringSetting;
 }
 /**
  * One bounded, data-free timing record. Deserialization admits the closed vocabulary; the native side checks the numeric and identity bounds the schema states before it prints a record.

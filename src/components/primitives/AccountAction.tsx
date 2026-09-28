@@ -5,8 +5,8 @@ import { cx } from "../../shared/classNames";
 /**
  * The controls an account card carries that are not `DataActionButton`.
  *
- * `DataActionButton` owns the three operations that read a source — Preview,
- * Introspect, Run. Everything else had been an untyped `.ghost-button` with a
+ * `DataActionButton` owns the Run that reads a source. Everything else had
+ * been an untyped `.ghost-button` with a
  * caller-written label, eleven of them across four formats, which is how the
  * same control came to look like a retry in one card and a navigation in the
  * next. The kind is what a reader is actually being offered, and it decides

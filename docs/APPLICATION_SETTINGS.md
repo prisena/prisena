@@ -66,7 +66,7 @@ or key means the registered default. Modified means the key is stored.
 | `openBudget.processSessions` | Integer | Registered Worker default | 1..=64; next Open |
 | `openBudget.openDeadlineSeconds` | Integer | `60` | 25..=120 seconds; next Open |
 | `evidence.windowRows` | Integer | `50` | 10..=500; next Open |
-| `pluginDefaults.parquet` | Plugin ID | `parquet` | Valid Plugin ID; a new explicit choice must be a selected compiled Open provider; new independent request |
+| `pluginDefaults.<formatId>` | Plugin ID, one key per format | The format's described plugin with the lowest `open.order` | Valid format and Plugin IDs, at most 32 keys; a new explicit choice must be a described plugin that opens that format; new independent request |
 
 Open retention ranges follow the actual policy invariants: a fixed 192 MiB
 Parquet subject must fit in its Session, which must fit below the fixed 512 MiB
@@ -120,17 +120,34 @@ committed revision. Existing jobs retain their accepted policies.
 
 ## Whole-plugin default
 
-`pluginDefaults.parquet` selects one whole plugin, not one provider per capability.
-Native validation checks a newly selected value against the selected compiled
-Open roster. The choice is resolved once before picker/startup work for a new
-independent Open or Generate. Missing persisted selections stay visible and
-unavailable rather than silently falling back.
+`pluginDefaults` is one object keyed by format identity; each key selects one
+whole plugin for that format, not one provider per capability. The Host names
+no format: the formats and their candidates are the plugins the Worker described
+at startup (`--describe` states each plugin's format and its declaration's
+`open.order`), refused ones included, so a default never moves because a plugin
+failed admission. A format's effective default is its stored choice when that
+names a described plugin of the format, otherwise the format's registered
+default, its described plugin with the lowest `open.order` (identity breaks a
+tie). A stored choice this build does not describe stays in the document for a
+later build and shows as modified, with the registered default in effect.
+
+Native validation checks a newly selected value against the plugins described
+for that format. The choice is resolved once before picker/startup work for a
+new independent Open or Generate. Choosing a format's registered default, or
+restoring it, unsets its key, following the ordinary default rule; the Settings
+view carries one projection per described format (value, modified, default), and
+a second application process reads every described format's effective default
+through `read_local_plugin_default`. A schema-V5 document written before the key
+was generalized stored only `pluginDefaults.parquet`; it decodes unchanged, and
+the object now also admits other format keys (a document that names one is
+refused by an older build as unknown fields).
 
 Sessions, accepted Jobs, Reopen, Open Latest and immutable Runs retain their
-producer. A default change does not rebind them. The Settings capability matrix
-shows Open, Metadata Preview, Data Preview, Query and Generate for each compiled
-Parquet plugin; absent capability controls stay explained. Default `parquet` is
-stored by unsetting the override, following the ordinary default rule.
+producer. A default change does not rebind them. Settings shows one "Default
+plugin for {format}" row per built format that the Worker described, offering
+that format's compiled plugins, and its capability matrix shows Open, Metadata
+Preview, Data Preview, Query and Generate for each; absent capability controls
+stay explained.
 
 ## Local V5 document and storage
 
@@ -139,7 +156,8 @@ in the application-config directory. Its envelope is `prisena.application-settin
 with `schemaVersion: 5`, monotonic `documentRevision`, `connections`,
 `mountedRoots`, `connectionDeletionTombstones`, `credentialCleanupTombstones`
 and optional `appearance`, `queryEngine`, `openBudget`, `evidence`, `workerJobs`
-and `pluginDefaults` sections. Objects reject unknown fields. Connection/Mount
+and `pluginDefaults` sections. Objects reject unknown fields, except
+`pluginDefaults`, a map keyed by format identity. Connection/Mount
 field grammars and tombstone referential constraints are specified in
 [S3 remote reading](S3_REMOTE_READING.md#durable-connection-and-mount-records).
 

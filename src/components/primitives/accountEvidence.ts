@@ -62,24 +62,11 @@ export type AccountCoverage =
    * does not, and "still reading" is not one of them.
    */
   | { kind: "pending" }
-  /** Admitted only by an explicit action, which has not been invoked. */
-  | {
-      kind: "onDemand";
-      reason: string;
-      /**
-       * The operation this coverage is waiting on, as the operation itself.
-       *
-       * A chip that says "admitted by Page Introspect" already names what
-       * the reader has to do; `admit` makes that name the way to do it, so an
-       * account can be moved on from the sentence that says it is waiting. The
-       * page's own control is still the primary one — this is the same offer,
-       * where the wait is stated.
-       *
-       * `operation` must be a substring of `reason`; it is what the chip turns
-       * into a control, and the plain sentence survives if it is not found.
-       */
-      admit?: { operation: string; onActivate(): void };
-    };
+  /**
+   * Admitted only by an explicit action, which has not been invoked. The
+   * card's own control is the way to invoke it; the chip only states the wait.
+   */
+  | { kind: "onDemand"; reason: string };
 
 /**
  * How a coverage state reads, which is not the same as which state it is.

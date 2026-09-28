@@ -10,9 +10,9 @@
 
 use crate::application_preferences::{
     AppearanceMode, AppearanceSection, ApplicationSettingsView, CodeTheme, EvidenceSection,
-    EvidenceSetting, OpenBudgetSection, OpenBudgetSetting, PluginDefaultsSection,
-    PreferenceValidationError, QueryEngineSection, QueryEngineSetting, SettingsDomain,
-    WorkerJobSetting, WorkerJobsSection,
+    EvidenceSetting, OpenBudgetSection, OpenBudgetSetting, PluginDefaultCandidate,
+    PluginDefaultsSection, PreferenceValidationError, QueryEngineSection, QueryEngineSetting,
+    SettingsDomain, WorkerJobSetting, WorkerJobsSection,
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use schemars::JsonSchema;
@@ -172,8 +172,14 @@ pub enum SettingsMutation {
     SetEvidenceSetting { setting: EvidenceSetting },
     /// Assigns one schema-v3 Worker Job field.
     SetWorkerJobSetting { setting: WorkerJobSetting },
-    /// Selects the whole Parquet plugin for new independent Open/Generate requests.
-    SetParquetPlugin { plugin_id: Option<String> },
+    /// Selects the whole plugin of one format for new independent
+    /// Open/Generate requests. `None`, or the format's registered default
+    /// among the described `plugins`, removes the stored choice.
+    SetPluginDefault {
+        format_id: String,
+        plugin_id: Option<String>,
+        plugins: Vec<PluginDefaultCandidate>,
+    },
     /// Restores every field of one Settings Domain to its registered default.
     ResetSettingsDomain { domain: SettingsDomain },
 }
@@ -1775,9 +1781,13 @@ fn apply_settings_mutation(
             prune_empty_preference_sections(document);
             Ok(changed)
         }
-        SettingsMutation::SetParquetPlugin { plugin_id } => {
+        SettingsMutation::SetPluginDefault {
+            format_id,
+            plugin_id,
+            plugins,
+        } => {
             let mut section = document.plugin_defaults.clone().unwrap_or_default();
-            let changed = section.set_parquet(plugin_id);
+            let changed = section.set(&format_id, plugin_id, &plugins);
             section
                 .validate()
                 .map_err(SettingsApplyError::InvalidPreference)?;
@@ -2550,8 +2560,13 @@ impl SettingsSnapshot {
 
     /// Projects every application-wide setting with its effective value,
     /// modified flag, registered default, and the revision a mutation must
-    /// present. This carries no Connection, Mount, or secret material.
-    pub fn application_settings_view(&self) -> ApplicationSettingsView {
+    /// present; whole-plugin defaults are projected for the formats of the
+    /// described `plugins`. This carries no Connection, Mount, or secret
+    /// material.
+    pub fn application_settings_view(
+        &self,
+        plugins: &[PluginDefaultCandidate],
+    ) -> ApplicationSettingsView {
         ApplicationSettingsView {
             document_revision: self.document_revision,
             appearance: self.appearance.project(),
@@ -2559,7 +2574,7 @@ impl SettingsSnapshot {
             open_budget: self.open_budget.project(),
             evidence: self.evidence.project(),
             worker_jobs: self.worker_jobs.project(),
-            plugin_defaults: self.plugin_defaults.project(),
+            plugin_defaults: self.plugin_defaults.project(plugins),
         }
     }
 
@@ -3205,6 +3220,97 @@ mod tests {
             settings.snapshot().appearance().effective().mode,
             AppearanceMode::Dark
         );
+    }
+
+    /// A schema-V5 document written before plugin defaults were keyed by any
+    /// format stored `pluginDefaults.parquet`; it decodes unchanged, and a
+    /// later commit keeps the same object.
+    #[test]
+    fn a_v5_parquet_plugin_default_decodes_unchanged_under_the_format_keyed_map() {
+        let directory = tempfile::tempdir().expect("create isolated app config directory");
+        let v5 = r#"{
+          "format": "prisena.application-settings",
+          "schemaVersion": 5,
+          "documentRevision": 7,
+          "connections": [],
+          "mountedRoots": [],
+          "connectionDeletionTombstones": [],
+          "credentialCleanupTombstones": [],
+          "pluginDefaults": { "parquet": "parquet-second" }
+        }"#;
+        std::fs::write(directory.path().join(PRIMARY_FILE_NAME), v5).expect("commit a V5 document");
+        let mut settings = open_ready(directory.path());
+        let defaults = settings.snapshot().plugin_defaults().clone();
+        assert_eq!(defaults.stored("parquet"), Some("parquet-second"));
+        let plugins = [
+            PluginDefaultCandidate {
+                plugin_id: "parquet".into(),
+                format_id: "parquet".into(),
+                open_order: 10,
+            },
+            PluginDefaultCandidate {
+                plugin_id: "parquet-second".into(),
+                format_id: "parquet".into(),
+                open_order: 40,
+            },
+        ];
+        let view = settings.snapshot().application_settings_view(&plugins);
+        assert_eq!(view.plugin_defaults["parquet"].value, "parquet-second");
+        assert_eq!(view.plugin_defaults["parquet"].default, "parquet");
+        assert!(view.plugin_defaults["parquet"].modified);
+        // A view projected without described plugins lists no format.
+        assert!(
+            settings
+                .snapshot()
+                .application_settings_view(&[])
+                .plugin_defaults
+                .is_empty()
+        );
+
+        let revision = settings
+            .apply(
+                7,
+                SettingsMutation::SetPluginDefault {
+                    format_id: "csv".into(),
+                    plugin_id: Some("csv-second".into()),
+                    plugins: plugins.to_vec(),
+                },
+            )
+            .expect("store a second format's choice")
+            .document_revision();
+        assert_eq!(
+            primary_json(directory.path())["pluginDefaults"],
+            serde_json::json!({ "csv": "csv-second", "parquet": "parquet-second" })
+        );
+        settings
+            .apply(
+                revision,
+                SettingsMutation::SetPluginDefault {
+                    format_id: "parquet".into(),
+                    plugin_id: Some("parquet".into()),
+                    plugins: plugins.to_vec(),
+                },
+            )
+            .expect("choose the registered default");
+        assert_eq!(
+            primary_json(directory.path())["pluginDefaults"],
+            serde_json::json!({ "csv": "csv-second" })
+        );
+
+        // A stored identity outside the grammar makes the document damaged.
+        let invalid = tempfile::tempdir().expect("create isolated app config directory");
+        std::fs::write(
+            invalid.path().join(PRIMARY_FILE_NAME),
+            v5.replace(
+                r#""parquet": "parquet-second""#,
+                r#""Parquet file": "parquet""#,
+            ),
+        )
+        .expect("commit an invalid choice");
+        assert!(matches!(
+            NativeSettings::open(invalid.path()).expect("classify the mirror"),
+            SettingsStartup::Damaged(_)
+        ));
     }
 
     #[test]

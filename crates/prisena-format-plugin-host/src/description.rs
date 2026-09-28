@@ -43,6 +43,9 @@ pub(crate) struct DescribedPlugin {
     pub format_id: String,
     pub provider_id: String,
     pub target_shape: InspectionTargetShapeV1,
+    /// The declaration's `open.order`, which ranks the format's plugins for
+    /// its registered whole-plugin default.
+    pub open_order: u16,
     pub functions: Vec<String>,
     pub operation_catalog: OperationCatalogV1,
     pub recognition: CompiledFormatRecognition,
@@ -56,6 +59,9 @@ pub(crate) struct RefusedPlugin {
     pub plugin_id: String,
     pub provider_id: Option<String>,
     pub expected_function_ids: Vec<String>,
+    /// The `open.order` the refused description stated, so a Settings
+    /// default keeps its rank while the plugin requires repair.
+    pub open_order: u16,
     pub code: StartupAdmissionDiagnosticCode,
     pub subject: String,
 }
@@ -64,6 +70,7 @@ impl RefusedPlugin {
     fn new(
         plugin_id: &str,
         expected_function_ids: Vec<String>,
+        open_order: u16,
         code: StartupAdmissionDiagnosticCode,
         subject: String,
     ) -> Self {
@@ -71,6 +78,7 @@ impl RefusedPlugin {
             plugin_id: plugin_id.to_owned(),
             provider_id: valid_plugin_id(plugin_id).then(|| plugin_provider_id(plugin_id)),
             expected_function_ids,
+            open_order,
             code,
             subject,
         }
@@ -224,6 +232,7 @@ pub(crate) fn admit_description_bytes(
                 PluginEntry::Refused(RefusedPlugin::new(
                     &plugin.id,
                     known_functions(&plugin.functions),
+                    plugin.open_order,
                     StartupAdmissionDiagnosticCode::WorkerIdentityMismatch,
                     mismatch.subject(),
                 ))
@@ -247,6 +256,7 @@ pub(crate) fn admit_description_bytes(
             Err(code) => PluginEntry::Refused(RefusedPlugin::new(
                 &plugin.id,
                 known_functions(&plugin.functions),
+                plugin.open_order,
                 code,
                 plugin.id.clone(),
             )),
@@ -383,6 +393,7 @@ fn admit_plugin(
         format_id: plugin.format_id.clone(),
         provider_id: plugin.provider_id.clone(),
         target_shape: plugin.target_shape,
+        open_order: plugin.open_order,
         functions: plugin.functions.clone(),
         operation_catalog: plugin.operation_catalog.clone(),
         recognition,
@@ -433,6 +444,7 @@ fn refuse(entry: &mut PluginEntry, code: StartupAdmissionDiagnosticCode) {
         *entry = PluginEntry::Refused(RefusedPlugin::new(
             &plugin.plugin_id,
             plugin.functions.clone(),
+            plugin.open_order,
             code,
             plugin.plugin_id.clone(),
         ));
@@ -573,6 +585,7 @@ pub(crate) mod tests {
             provider_id: plugin_provider_id(id),
             target_kind: operation_catalog.inspection_target_kinds[0].clone(),
             target_shape: InspectionTargetShapeV1::File,
+            open_order: 10,
             recognition: PluginRecognitionV1 {
                 extensions: vec![".parquet".into(), ".pq".into()],
                 magic_start_hex: Some("50415231".into()),

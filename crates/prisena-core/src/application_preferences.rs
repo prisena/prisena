@@ -9,6 +9,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use prisena_format_plugin_contract as worker_contract;
@@ -75,71 +76,157 @@ pub enum SettingsDomain {
     PluginDefaults,
 }
 
-pub const DEFAULT_PARQUET_PLUGIN_ID: &str = "parquet";
-/// The one format whose whole-plugin default the schema-V5 Settings Document
-/// stores (`pluginDefaults.parquet`). Every other format uses its only
-/// compiled plugin; generalizing the stored key needs a Settings schema bump.
-pub const PLUGIN_DEFAULT_FORMAT_ID: &str = "parquet";
+/// Formats one Settings Document may store a whole-plugin default for: one
+/// per plugin a Worker may describe.
+pub const MAX_PLUGIN_DEFAULTS: usize = worker_contract::MAX_WORKER_PLUGINS;
 
-/// One whole-plugin choice for new operations; no per-capability mixing.
+/// A plugin the Worker described that a whole-plugin default may name: its
+/// identity, the format it opens and its declaration's `open.order`. The
+/// settings document cannot know which plugins a build describes, so the
+/// Host passes these to every projection and plugin-default mutation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PluginDefaultCandidate {
+    pub plugin_id: String,
+    pub format_id: String,
+    pub open_order: u16,
+}
+
+/// The registered default of one format: its described plugin with the
+/// lowest `open.order` (identity breaks a tie), or `None` when this build
+/// describes no plugin of that format.
+pub fn registered_plugin_default<'a>(
+    format_id: &str,
+    plugins: &'a [PluginDefaultCandidate],
+) -> Option<&'a str> {
+    plugins
+        .iter()
+        .filter(|plugin| plugin.format_id == format_id)
+        .min_by(|left, right| {
+            (left.open_order, &left.plugin_id).cmp(&(right.open_order, &right.plugin_id))
+        })
+        .map(|plugin| plugin.plugin_id.as_str())
+}
+
+/// Whole-plugin choices for new operations, keyed by format identity; no
+/// per-capability mixing. The document stores `pluginDefaults` as an object
+/// from format identity to plugin identity, so a schema-V5 document that
+/// stores `pluginDefaults.parquet` decodes unchanged. A format's effective
+/// default is its stored choice when that names a described plugin of the
+/// format, else the format's registered default
+/// ([`registered_plugin_default`]); a choice equal to the registered default
+/// is not stored.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(transparent)]
 pub struct PluginDefaultsSection {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parquet: Option<String>,
+    choices: BTreeMap<String, String>,
 }
 
 impl PluginDefaultsSection {
-    pub fn effective_parquet(&self) -> &str {
-        self.parquet.as_deref().unwrap_or(DEFAULT_PARQUET_PLUGIN_ID)
+    /// The plugin the document stores for `format_id`, whether or not this
+    /// build describes it.
+    pub fn stored(&self, format_id: &str) -> Option<&str> {
+        self.choices.get(format_id).map(String::as_str)
     }
 
-    /// The effective whole-plugin default for `format_id`, when the document
-    /// stores one for that format.
-    pub fn effective_for(&self, format_id: &str) -> Option<&str> {
-        (format_id == PLUGIN_DEFAULT_FORMAT_ID).then(|| self.effective_parquet())
+    /// The plugin that serves new independent work for `format_id`: the
+    /// stored choice when it names a described plugin of that format, else
+    /// the registered default; `None` when no plugin of the format is
+    /// described.
+    pub fn effective(&self, format_id: &str, plugins: &[PluginDefaultCandidate]) -> Option<String> {
+        self.stored(format_id)
+            .filter(|stored| {
+                plugins
+                    .iter()
+                    .any(|plugin| plugin.format_id == format_id && plugin.plugin_id == *stored)
+            })
+            .or_else(|| registered_plugin_default(format_id, plugins))
+            .map(str::to_owned)
+    }
+
+    /// Every described format's effective default.
+    pub fn effective_by_format(
+        &self,
+        plugins: &[PluginDefaultCandidate],
+    ) -> BTreeMap<String, String> {
+        described_formats(plugins)
+            .filter_map(|format_id| {
+                self.effective(format_id, plugins)
+                    .map(|plugin_id| (format_id.to_owned(), plugin_id))
+            })
+            .collect()
     }
 
     pub fn validate(&self) -> Result<(), PreferenceValidationError> {
-        if self
-            .parquet
-            .as_deref()
-            .is_some_and(|id| !prisena_format_plugin_host::contract::valid_plugin_id(id))
-        {
+        let identities_valid = self.choices.iter().all(|(format_id, plugin_id)| {
+            worker_contract::valid_format_identifier(format_id)
+                && worker_contract::valid_plugin_id(plugin_id)
+        });
+        if self.choices.len() > MAX_PLUGIN_DEFAULTS || !identities_valid {
             return Err(PreferenceValidationError::OutOfRange {
-                field: "pluginDefaults.parquet",
+                field: "pluginDefaults",
             });
         }
         Ok(())
     }
 
     pub fn is_default(&self) -> bool {
-        self.parquet.is_none()
+        self.choices.is_empty()
     }
 
-    pub fn set_parquet(&mut self, id: Option<String>) -> bool {
-        let stored = id.filter(|id| id != DEFAULT_PARQUET_PLUGIN_ID);
-        let changed = self.parquet != stored;
-        self.parquet = stored;
+    /// Store `plugin_id` for `format_id`, or remove the choice when it is
+    /// `None` or the format's registered default. Reports whether the section
+    /// changed.
+    pub fn set(
+        &mut self,
+        format_id: &str,
+        plugin_id: Option<String>,
+        plugins: &[PluginDefaultCandidate],
+    ) -> bool {
+        let registered = registered_plugin_default(format_id, plugins);
+        let stored = plugin_id.filter(|id| Some(id.as_str()) != registered);
+        let changed = self.choices.get(format_id) != stored.as_ref();
+        match stored {
+            Some(plugin_id) => {
+                self.choices.insert(format_id.to_owned(), plugin_id);
+            }
+            None => {
+                self.choices.remove(format_id);
+            }
+        }
         changed
     }
 
-    pub fn project(&self) -> PluginDefaultsProjection {
-        PluginDefaultsProjection {
-            parquet: SettingProjection {
-                value: self.effective_parquet().into(),
-                modified: self.parquet.is_some(),
-                default: DEFAULT_PARQUET_PLUGIN_ID.into(),
-            },
-        }
+    /// One projection per described format: the effective plugin, whether
+    /// the document stores a choice, and the registered default a reset
+    /// restores.
+    pub fn project(&self, plugins: &[PluginDefaultCandidate]) -> PluginDefaultsProjection {
+        described_formats(plugins)
+            .filter_map(|format_id| {
+                let default = registered_plugin_default(format_id, plugins)?;
+                Some((
+                    format_id.to_owned(),
+                    SettingProjection {
+                        value: self.effective(format_id, plugins)?,
+                        modified: self.stored(format_id).is_some(),
+                        default: default.to_owned(),
+                    },
+                ))
+            })
+            .collect()
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginDefaultsProjection {
-    pub parquet: SettingProjection<String>,
+/// The formats the described plugins open, each once, in identity order.
+fn described_formats(plugins: &[PluginDefaultCandidate]) -> impl Iterator<Item = &str> {
+    plugins
+        .iter()
+        .map(|plugin| plugin.format_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
 }
+
+/// Whole-plugin defaults as the settings surface sees them, keyed by format.
+pub type PluginDefaultsProjection = BTreeMap<String, SettingProjection<String>>;
 
 /// The appearance the shell follows.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
@@ -569,6 +656,8 @@ pub struct ApplicationSettingsView {
     pub open_budget: OpenBudgetProjection,
     pub evidence: EvidenceProjection,
     pub worker_jobs: WorkerJobsProjection,
+    /// One whole-plugin default per format the Worker described, keyed by
+    /// format identity; empty when no plugin is described.
     pub plugin_defaults: PluginDefaultsProjection,
 }
 
@@ -1201,6 +1290,140 @@ impl std::error::Error for PreferenceValidationError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn candidate(plugin_id: &str, format_id: &str, open_order: u16) -> PluginDefaultCandidate {
+        PluginDefaultCandidate {
+            plugin_id: plugin_id.into(),
+            format_id: format_id.into(),
+            open_order,
+        }
+    }
+
+    /// Two plugins of one format and one of another, as a Worker may describe.
+    fn described() -> Vec<PluginDefaultCandidate> {
+        vec![
+            candidate("tabular-second", "tabular", 30),
+            candidate("tabular", "tabular", 10),
+            candidate("sheet", "sheet", 20),
+        ]
+    }
+
+    #[test]
+    fn a_format_defaults_to_its_lowest_open_order_described_plugin() {
+        let plugins = described();
+        assert_eq!(
+            registered_plugin_default("tabular", &plugins),
+            Some("tabular")
+        );
+        assert_eq!(registered_plugin_default("sheet", &plugins), Some("sheet"));
+        assert_eq!(registered_plugin_default("absent", &plugins), None);
+        // Identity breaks a tie, so the choice never depends on description order.
+        let tied = [candidate("b", "tabular", 1), candidate("a", "tabular", 1)];
+        assert_eq!(registered_plugin_default("tabular", &tied), Some("a"));
+
+        let section = PluginDefaultsSection::default();
+        assert_eq!(
+            section.effective("tabular", &plugins).as_deref(),
+            Some("tabular")
+        );
+        assert_eq!(section.effective("absent", &plugins), None);
+        assert_eq!(
+            section.effective_by_format(&plugins),
+            BTreeMap::from([
+                ("sheet".to_owned(), "sheet".to_owned()),
+                ("tabular".to_owned(), "tabular".to_owned()),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_stored_choice_applies_only_while_it_names_a_described_plugin_of_its_format() {
+        let plugins = described();
+        let mut section = PluginDefaultsSection::default();
+        assert!(section.set("tabular", Some("tabular-second".into()), &plugins));
+        assert_eq!(section.stored("tabular"), Some("tabular-second"));
+        assert_eq!(
+            section.effective("tabular", &plugins).as_deref(),
+            Some("tabular-second")
+        );
+        let projection = section.project(&plugins);
+        assert_eq!(
+            projection.keys().collect::<Vec<_>>(),
+            ["sheet", "tabular"],
+            "one projection per described format"
+        );
+        assert_eq!(
+            projection["tabular"],
+            SettingProjection {
+                value: "tabular-second".to_owned(),
+                modified: true,
+                default: "tabular".to_owned(),
+            }
+        );
+        assert!(!projection["sheet"].modified);
+
+        // A build that no longer describes the chosen plugin falls back to the
+        // registered default and keeps the stored choice for a later build.
+        let without = [candidate("tabular", "tabular", 10)];
+        assert_eq!(
+            section.effective("tabular", &without).as_deref(),
+            Some("tabular")
+        );
+        assert!(section.project(&without)["tabular"].modified);
+        // A plugin of another format is never a format's default.
+        let mut crossed = PluginDefaultsSection::default();
+        crossed.set("tabular", Some("sheet".into()), &plugins);
+        assert_eq!(
+            crossed.effective("tabular", &plugins).as_deref(),
+            Some("tabular")
+        );
+    }
+
+    #[test]
+    fn choosing_the_registered_default_or_none_removes_the_stored_choice() {
+        let plugins = described();
+        let mut section = PluginDefaultsSection::default();
+        assert!(!section.set("tabular", Some("tabular".into()), &plugins));
+        assert!(section.is_default());
+        assert!(section.set("tabular", Some("tabular-second".into()), &plugins));
+        assert!(!section.set("tabular", Some("tabular-second".into()), &plugins));
+        assert!(section.set("tabular", Some("tabular".into()), &plugins));
+        assert!(section.is_default());
+        section.set("sheet", Some("sheet-two".into()), &plugins);
+        assert!(section.set("sheet", None, &plugins));
+        assert!(section.is_default());
+        // Without described plugins no choice equals a registered default.
+        assert!(section.set("tabular", Some("tabular".into()), &[]));
+        assert_eq!(section.stored("tabular"), Some("tabular"));
+    }
+
+    #[test]
+    fn stored_choices_are_identities_within_the_plugin_bound() {
+        let mut section = PluginDefaultsSection::default();
+        section.set("tabular", Some("tabular-second".into()), &[]);
+        assert_eq!(section.validate(), Ok(()));
+        for (format_id, plugin_id) in [("Tabular!", "tabular"), ("tabular", "Tabular"), ("", "x")] {
+            let mut invalid = PluginDefaultsSection::default();
+            invalid.set(format_id, Some(plugin_id.into()), &[]);
+            assert_eq!(
+                invalid.validate(),
+                Err(PreferenceValidationError::OutOfRange {
+                    field: "pluginDefaults"
+                }),
+                "{format_id} → {plugin_id}"
+            );
+        }
+        let mut crowded = PluginDefaultsSection::default();
+        for index in 0..=MAX_PLUGIN_DEFAULTS {
+            crowded.set(&format!("format{index}"), Some("plugin".into()), &[]);
+        }
+        assert!(crowded.validate().is_err());
+        // The document stores the choices as one object keyed by format.
+        assert_eq!(
+            serde_json::to_value(&section).unwrap(),
+            serde_json::json!({ "tabular": "tabular-second" })
+        );
+    }
 
     #[test]
     fn writing_a_default_value_unsets_the_field() {

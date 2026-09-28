@@ -14,12 +14,15 @@ import {
 } from "../src/evidenceWindow";
 import {
   formatSettingValue,
+  pluginDefaultDescriptors,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
+  settingLabel,
   settingsCatalogForBuild,
   settingsDomainsForBuild,
   TIMING_BADGE,
 } from "../src/components/settings/settingsCatalog";
+import { PLUGIN_MANIFEST_CSV, PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { interpolate } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import {
@@ -99,8 +102,9 @@ describe("Settings catalog", () => {
       "openBudget.openDeadlineSeconds",
       "evidence.windowRows",
     ]);
-    expect(ids[12]).toBe("pluginDefaults.parquet");
-    expect(ids.slice(13)).toEqual(
+    // One whole-plugin default per built format, in `open.order`.
+    expect(ids.slice(12, 14)).toEqual(["pluginDefaults.parquet", "pluginDefaults.csv"]);
+    expect(ids.slice(14)).toEqual(
       WORKER_JOB_SETTINGS_CATALOG.settings.map(
         (setting) => `workerJobs.${setting.key}`,
       ),
@@ -161,6 +165,35 @@ describe("Settings catalog", () => {
         expect(mutation.value).toBeNull();
       }
     }
+  });
+
+  test("each format's plugin default names its format and offers that format's plugins", () => {
+    const t = (key: keyof typeof en, params?: Record<string, string | number>) => interpolate(en[key], params);
+    const second = Object.freeze({
+      ...PLUGIN_MANIFEST_PARQUET,
+      id: "parquet-second",
+      providerId: "prisena.plugin.parquet-second.v1",
+      open: Object.freeze({ ...PLUGIN_MANIFEST_PARQUET.open, order: 40 }),
+    }) as unknown as typeof PLUGIN_MANIFEST_PARQUET;
+    const [parquet, csv] = pluginDefaultDescriptors([PLUGIN_MANIFEST_PARQUET, PLUGIN_MANIFEST_CSV, second]);
+    expect(parquet!.id).toBe("pluginDefaults.parquet");
+    expect(settingLabel(parquet!, t)).toBe("Default plugin for Parquet file");
+    expect(settingLabel(csv!, t)).toBe("Default plugin for CSV file");
+    expect(parquet!.control).toEqual({
+      kind: "enum",
+      options: [{ value: "parquet", literalLabel: "parquet" }, { value: "parquet-second", literalLabel: "parquet-second" }],
+    });
+    expect(parquet!.mutate("parquet-second")).toEqual({ kind: "setPluginDefault", formatId: "parquet", value: "parquet-second" });
+    expect(csv!.mutate(null)).toEqual({ kind: "setPluginDefault", formatId: "csv", value: null });
+    // A format the Host describes no plugin of has no projection and no row.
+    const parquetOnly = editableCopy(DEFAULT_SETTINGS_VIEW);
+    delete parquetOnly.pluginDefaults.csv;
+    expect(parquet!.present?.(parquetOnly)).toBe(true);
+    expect(csv!.present?.(parquetOnly)).toBe(false);
+    const rows = filterSettings(SETTINGS_CATALOG, parquetOnly, { text: "", modifiedOnly: false, category: "pluginDefaults" },
+      guarded, new Set(), searchText);
+    expect(rows.visible.map((entry) => entry.id)).toEqual(["pluginDefaults.parquet"]);
+    expect(parquet!.read(DEFAULT_SETTINGS_VIEW) as unknown).toEqual({ value: "parquet", modified: false, default: "parquet" });
   });
 
   test("system appearance maps to the unset default rather than a stored value", () => {

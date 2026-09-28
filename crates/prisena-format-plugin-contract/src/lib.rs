@@ -76,6 +76,8 @@ pub const SAFE_REFERENCE_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._:+
 pub const SAFE_SUBJECT_PATTERN: &str = "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$";
 /// A plugin identity (see [`valid_plugin_id`]).
 pub const PLUGIN_ID_PATTERN: &str = "^[a-z][a-z0-9]*(-[a-z0-9]+)*$";
+/// A format identity or target kind (see [`valid_format_identifier`]).
+pub const FORMAT_IDENTIFIER_PATTERN: &str = "^[a-z][A-Za-z0-9]{0,63}$";
 /// An operation key.
 pub const OPERATION_KEY_PATTERN: &str = "^[a-z][A-Za-z0-9._-]{0,127}$";
 /// A canonical unsigned decimal of at most twenty digits.
@@ -417,6 +419,11 @@ pub struct WorkerPluginDescriptionV1 {
     pub provider_id: String,
     pub target_kind: InspectionTargetKindV1,
     pub target_shape: InspectionTargetShapeV1,
+    /// The declaration's `open.order`. Among a format's described plugins the
+    /// lowest is the format's registered whole-plugin default. Absent (0) only
+    /// in a description from another build, which is refused by its identity.
+    #[serde(default)]
+    pub open_order: u16,
     pub recognition: PluginRecognitionV1,
     /// Sorted, unique public Functions this plugin provides in this binary.
     pub functions: Vec<String>,
@@ -532,6 +539,7 @@ mod tests {
             provider_id: plugin_provider_id("parquet"),
             target_kind: InspectionTargetKindV1::from_static("parquetFile"),
             target_shape: InspectionTargetShapeV1::File,
+            open_order: 10,
             recognition: PluginRecognitionV1 {
                 extensions: vec![".parquet".into()],
                 magic_start_hex: Some("50415231".into()),
@@ -552,6 +560,17 @@ mod tests {
         }"#;
         assert!(serde_json::from_str::<WorkerDescriptionV1>(description).is_err());
         let mut plugin = serde_json::to_value(plugin()).unwrap();
+        assert_eq!(plugin["openOrder"], 10);
+        // A description from before `openOrder` still decodes, so the Host
+        // can refuse it by its build identity rather than as unreadable.
+        let mut earlier = plugin.clone();
+        earlier.as_object_mut().unwrap().remove("openOrder");
+        assert_eq!(
+            serde_json::from_value::<WorkerPluginDescriptionV1>(earlier)
+                .unwrap()
+                .open_order,
+            0
+        );
         plugin["frontendProfile"] = serde_json::json!("frontend.parquet.v2");
         assert!(serde_json::from_value::<WorkerPluginDescriptionV1>(plugin).is_err());
         let recognition = r#"{"extensions":[".pq"],"sourceModes":["localFd"]}"#;

@@ -6,7 +6,7 @@ import {
 import { mockOverview } from "./documentFixtures";
 import type {
   InspectionSessionBinding,
-  SessionPresentationState,
+  SessionLiveness,
 } from "../src/types";
 import { buttonsNamed, elements } from "./markupQueries";
 import { fileTabBinding, sessionBinding } from "./sessionFixtures";
@@ -29,7 +29,7 @@ const PARQUET_FUNCTIONS = [
   "parquet.generate",
 ];
 
-function session(presentation: SessionPresentationState): InspectionSessionBinding {
+function session(presentation: SessionLiveness): InspectionSessionBinding {
   return sessionBinding({
     tab: fileTabBinding(mockOverview, {
       sessionId: "session-1",
@@ -47,7 +47,7 @@ function render(current: InspectionSessionBinding, capabilities: FormatCapabilit
 const inertEvidence = (markup: string) => elements(markup, (tag) => tag.includes('aria-disabled="true"'))
   .filter((element) => element.includes(mockOverview.sourceName));
 
-const LOST: SessionPresentationState = {
+const LOST: SessionLiveness = {
   state: "lost",
   entryReference: "worker-entry-test",
   epochReference: "worker-entry-test:1",

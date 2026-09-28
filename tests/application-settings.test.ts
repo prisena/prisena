@@ -217,6 +217,39 @@ describe("Application settings (Browser Mock)", () => {
     );
   });
 
+  test("keys plugin defaults by format, unsetting the registered default and refusing an unknown format", async () => {
+    // Without Vite defines each format's first plugin is selected; each is its format's default.
+    expect(DEFAULT_SETTINGS_VIEW.pluginDefaults).toEqual({
+      parquet: { value: "parquet", modified: false, default: "parquet" },
+      csv: { value: "csv", modified: false, default: "csv" },
+    });
+    const chosen = await applyApplicationSettingsMutation(0, {
+      kind: "setPluginDefault", formatId: "parquet", value: "parquet-second",
+    });
+    expect(chosen.documentRevision).toBe(1);
+    expect(chosen.pluginDefaults.parquet).toEqual({ value: "parquet-second", modified: true, default: "parquet" });
+    expect(chosen.pluginDefaults.csv?.modified).toBe(false);
+    const restored = await applyApplicationSettingsMutation(1, {
+      kind: "setPluginDefault", formatId: "parquet", value: "parquet",
+    });
+    expect(restored.pluginDefaults.parquet).toEqual({ value: "parquet", modified: false, default: "parquet" });
+    await expect(applyApplicationSettingsMutation(2, {
+      kind: "setPluginDefault", formatId: "xlsx", value: "xlsx",
+    })).rejects.toThrow("outOfRange:pluginDefaults");
+    await expect(applyApplicationSettingsMutation(2, {
+      kind: "setPluginDefault", formatId: "parquet", value: "Parquet Second",
+    })).rejects.toThrow("outOfRange:pluginDefaults");
+
+    const native = editableCopy(DEFAULT_SETTINGS_VIEW);
+    expect(decodeApplicationSettingsView(native).pluginDefaults).toEqual(DEFAULT_SETTINGS_VIEW.pluginDefaults);
+    const badFormat = structuredClone(DEFAULT_SETTINGS_VIEW) as unknown as { pluginDefaults: Record<string, unknown> };
+    badFormat.pluginDefaults["Parquet file"] = { value: "parquet", modified: false, default: "parquet" };
+    expect(() => decodeApplicationSettingsView(badFormat)).toThrow("pluginDefaultInvalid");
+    const badPlugin = editableCopy(DEFAULT_SETTINGS_VIEW);
+    badPlugin.pluginDefaults.parquet!.value = "Parquet";
+    expect(() => decodeApplicationSettingsView(badPlugin)).toThrow(SettingsMutationError);
+  });
+
   test("validates and resets Worker Job settings with the Opening domain", async () => {
     const queue = await applyApplicationSettingsMutation(0, {
       kind: "setWorkerQueuedJobs",

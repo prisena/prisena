@@ -163,10 +163,11 @@ impl ServedPlugin {
     ) -> Result<WorkerPluginDescriptionV1, NativeWorkerError> {
         let assembly = self.assemble(platform)?;
         let catalog = assembly.catalog();
-        let (target_kind, target_shape, recognition) = match self {
+        let (target_kind, target_shape, open_order, recognition) = match self {
             Self::Declared(plugin) => (
                 plugin.manifest.target_kind(),
                 plugin.manifest.target_shape,
+                plugin.manifest.open_order,
                 plugin.manifest.recognition(),
             ),
             #[cfg(feature = "lifecycle-test-adapter")]
@@ -181,6 +182,7 @@ impl ServedPlugin {
                 (
                     target.clone(),
                     prisena_format_plugin_contract::InspectionTargetShapeV1::File,
+                    0,
                     prisena_format_plugin_contract::PluginRecognitionV1 {
                         extensions: Vec::new(),
                         magic_start_hex: None,
@@ -195,6 +197,7 @@ impl ServedPlugin {
             provider_id: self.provider_id(),
             target_kind,
             target_shape,
+            open_order,
             recognition,
             functions: catalog.function_ids().to_vec(),
             operation_catalog: catalog.operation_catalog().clone(),

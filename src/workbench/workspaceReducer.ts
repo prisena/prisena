@@ -508,7 +508,7 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
     case "document/page-loaded":
       return writeDocument(finishPage(session.document, action.pageId, action.requestId, action.page));
     case "document/page-failed":
-      return writeDocument(failPage(session.document, action.pageId, action.requestId, action.error));
+      return writeDocument(failPage(session.document, action.pageId, action.requestId, action.error, action.refusal));
     case "document/descriptor-recorded":
       return live
         ? writeDocument(recordDescriptor(session.document, action.descriptor, openPageIds(state, session)))
@@ -535,7 +535,7 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
       return rows === tab.rows ? state : writeTab({ ...tab, rows });
     }
     case "document/rows-failed": {
-      const rows = failRows(tab.rows, action.key, action.requestId, action.error);
+      const rows = failRows(tab.rows, action.key, action.requestId, action.error, action.refusal);
       return rows === tab.rows ? state : writeTab({ ...tab, rows });
     }
     case "document/preview-started": {
@@ -549,7 +549,7 @@ function reduceDocument(state: InspectorWorkspaceState, action: DocumentAction):
       return preview === tab.preview ? state : writeTab({ ...tab, preview });
     }
     case "document/preview-failed": {
-      const preview = failPreview(tab.preview, action.requestId, action.error);
+      const preview = failPreview(tab.preview, action.requestId, action.error, action.refusal);
       return preview === tab.preview ? state : writeTab({ ...tab, preview });
     }
     case "document/preview-dismissed":

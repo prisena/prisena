@@ -17,7 +17,7 @@ use prisena_format_plugin_contract::{
     CapabilityDirectoryRootStatusV1, CapabilityDirectoryRootV1, FormatCapabilityDirectoryV1,
     InspectionTargetShapeV1, MAX_CAPABILITY_DIRECTORY_BYTES, OperationClassV1,
     QualifiedFunctionImplementationV1, StartupAdmissionDiagnostic, StartupAdmissionDiagnosticCode,
-    WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1,
+    WorkerAvailabilityStatusV1, WorkerCapabilityEntryV1, WorkerRecoveryStateV1, function_format,
 };
 
 use crate::WorkerConnection;
@@ -121,6 +121,14 @@ impl std::fmt::Debug for ReadyWorker {
     }
 }
 
+/// One described plugin that opens a format ([`FormatCapabilitySupervisor::plugin_openers`]).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PluginOpener {
+    pub plugin_id: String,
+    pub format_id: String,
+    pub open_order: u16,
+}
+
 #[derive(Clone)]
 pub struct FormatCapabilitySupervisor {
     inner: Arc<SupervisorInner>,
@@ -157,6 +165,8 @@ struct EntryState {
     /// from its plugin identity.
     provider_id: Option<String>,
     expected_function_ids: Vec<String>,
+    /// The declaration's `open.order`, as described (also for a refused entry).
+    open_order: u16,
     plugin: Option<Arc<DescribedPlugin>>,
     operations: Vec<SelectedOperation>,
     started: Option<StartedWorker>,
@@ -175,6 +185,7 @@ impl EntryState {
             diagnostics: Vec::new(),
             provider_id: None,
             expected_function_ids: Vec::new(),
+            open_order: 0,
             plugin: None,
             operations: Vec::new(),
             started: None,
@@ -184,6 +195,7 @@ impl EntryState {
             PluginEntry::Described(plugin) => {
                 state.provider_id = Some(plugin.provider_id.clone());
                 state.expected_function_ids = plugin.functions.clone();
+                state.open_order = plugin.open_order;
                 state.operations = plugin
                     .operation_catalog
                     .operations
@@ -199,6 +211,7 @@ impl EntryState {
             PluginEntry::Refused(refused) => {
                 state.provider_id = refused.provider_id;
                 state.expected_function_ids = refused.expected_function_ids;
+                state.open_order = refused.open_order;
                 state.status = WorkerAvailabilityStatusV1::Failed;
                 state.recovery = WorkerRecoveryStateV1::RepairRequired;
                 state.diagnostics = vec![diagnostic(refused.code, refused.subject)];
@@ -347,6 +360,34 @@ impl FormatCapabilitySupervisor {
                     .any(|id| id == function_id)
             })
             .map(|entry| entry.plugin_id.clone())
+            .collect()
+    }
+
+    /// Every described plugin that opens a format, admitted or not: its
+    /// identity, the format its `<format>.open` Function names and its
+    /// declared `open.order`, in identity order. Whole-plugin defaults are
+    /// chosen among these, even while a plugin requires repair or explicit
+    /// retry, so a default never moves because a plugin failed.
+    pub fn plugin_openers(&self) -> Vec<PluginOpener> {
+        let state = lock(&self.inner.state);
+        if state.root_status != CapabilityDirectoryRootStatusV1::Ready {
+            return Vec::new();
+        }
+        state
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let format_id = entry.expected_function_ids.iter().find_map(|function| {
+                    function
+                        .strip_suffix(".open")
+                        .filter(|format| function_format(function) == Some(*format))
+                })?;
+                Some(PluginOpener {
+                    plugin_id: entry.plugin_id.clone(),
+                    format_id: format_id.to_owned(),
+                    open_order: entry.open_order,
+                })
+            })
             .collect()
     }
 
@@ -1184,6 +1225,22 @@ mod tests {
             .unwrap();
         assert_eq!(selection.worker_group_id(), PARQUET);
         assert_eq!(selection.function_id(), "parquet.recognize");
+        // Both open the format; each states its declared rank.
+        assert_eq!(
+            supervisor.plugin_openers(),
+            [
+                PluginOpener {
+                    plugin_id: "parquet".into(),
+                    format_id: "parquet".into(),
+                    open_order: 10,
+                },
+                PluginOpener {
+                    plugin_id: "parquet-second".into(),
+                    format_id: "parquet".into(),
+                    open_order: 10,
+                },
+            ]
+        );
         assert_eq!(
             supervisor
                 .resolve_operation_for_provider("prisena.plugin.unknown.v1", "lifecycle.open")
@@ -1217,6 +1274,7 @@ mod tests {
             AvailabilityErrorCode::RootUnavailable
         );
         assert!(supervisor.plugins_declaring("parquet.open").is_empty());
+        assert!(supervisor.plugin_openers().is_empty());
         assert!(!supervisor.opens_file_targets());
     }
 
@@ -1242,6 +1300,14 @@ mod tests {
         assert!(supervisor.implementations_are_empty());
         // Settings may still name the refused plugin; requests explain it.
         assert_eq!(supervisor.plugins_declaring("parquet.open"), ["parquet"]);
+        assert_eq!(
+            supervisor.plugin_openers(),
+            [PluginOpener {
+                plugin_id: "parquet".into(),
+                format_id: "parquet".into(),
+                open_order: 10,
+            }]
+        );
         assert!(!supervisor.opens_file_targets());
         assert_eq!(
             supervisor

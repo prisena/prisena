@@ -29,6 +29,8 @@ pub(crate) struct PluginManifest {
     pub format_id: &'static str,
     pub target_kind: &'static str,
     pub target_shape: InspectionTargetShapeV1,
+    /// The declaration's `open.order`, which `--describe` states.
+    pub open_order: u16,
     pub functions: &'static [&'static str],
     pub recognition: PluginRecognition,
 }

@@ -479,6 +479,20 @@ interfaces are still experimental.
 
 ### Fixed
 
+- Parquet pages state compressed lengths again, live reads explain why they
+  wait for a running Query, and the Host names no format for plugin defaults.
+  The Overview's and Row Groups page's Compressed tile reads "of
+  {uncompressed} uncompressed · {ratio}×" from a new typed `detailParts` line
+  on key-value rows (words plus byte counts and numbers the Workbench formats),
+  and the Row Group page's Column Chunks table gains Uncompressed. While a
+  Session's own Query runs, Read rows, Read into Preview, a live page's Read and
+  links such as Introspect are drawn disabled with "Waits for the running Query
+  on this Session" in the page and the Preview Tool, and a read that still
+  arrives is refused with a typed reason in its block instead of being dropped
+  silently. `pluginDefaults` is a map keyed by format identity: a format's
+  default is its stored choice when that names a described plugin, else its
+  described plugin with the lowest `open.order` (now stated by `--describe`);
+  a schema-V5 document with `pluginDefaults.parquet` decodes unchanged.
 - Inspection Document pages draw their icons again. Moving Parquet onto the
   generic Document (ADR-0155 phase P5b-2) carried no icon information, so the
   Overview lost its metric strip, every card drew the same evidence icon,
