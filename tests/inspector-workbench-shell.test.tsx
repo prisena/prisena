@@ -6,6 +6,7 @@ import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { offeredRunPages } from "../src/workbench/runPages";
 import type {
+  DocumentBreadcrumb,
   DocumentOperationRef,
   DocumentPreviewSlot,
   InspectionRoute,
@@ -1405,7 +1406,7 @@ function withPage(
 function withLoadingPage(
   current: InspectionSessionBinding,
   pageId: string,
-  descriptor: { title: string; breadcrumbs: readonly string[]; load: DocumentOperationRef } | null,
+  descriptor: { title: string; breadcrumbs: readonly DocumentBreadcrumb[]; load: DocumentOperationRef } | null,
 ): InspectionSessionBinding {
   current.document = {
     ...current.document,

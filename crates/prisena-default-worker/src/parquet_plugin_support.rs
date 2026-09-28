@@ -17,7 +17,7 @@ use prisena_format_plugin_contract::{
 use prisena_format_worker_runtime::{AdapterFailure, AdapterReadPolicy, JobExecutionContext};
 #[cfg(feature = "generate")]
 use prisena_generator::{GenerationError, GenerationObserver, WriterProgress};
-use prisena_model::document::DocumentRowsAnnotation;
+use prisena_model::document::{Breadcrumb, DocumentRowsAnnotation};
 use prisena_model::{OpenBudgetPolicy, ParquetOpenBudget};
 use prisena_parquet::{
     ParquetCaptureControl, ParquetDataPreview, ParquetPreviewScope, PreviewSemantics,
@@ -265,6 +265,7 @@ pub(crate) fn resolve_open_budget(
 /// population of a file or Row Group window.
 pub(crate) fn encode_preview_rows(
     scope: &ParquetPreviewScope,
+    scope_trail: &[Breadcrumb],
     preview: ParquetDataPreview,
     offset: u64,
     limit: u64,
@@ -289,6 +290,7 @@ pub(crate) fn encode_preview_rows(
                     offset,
                     limit,
                     total: None,
+                    scope: scope_trail,
                     total_columns: 0,
                     annotations: &[],
                     notes: &[format!("Preview unavailable for this scope ({code}).")],
@@ -312,16 +314,21 @@ pub(crate) fn encode_preview_rows(
             warnings,
             ..
         } => {
-            let annotation =
-                |id: &str, label: &str, values: Vec<Option<u64>>| DocumentRowsAnnotation {
+            // Each annotation names the level its values count in, whose
+            // icon and tone head its column.
+            let annotation = |id: &str, label: &str, icon: &str, values: Vec<Option<u64>>| {
+                DocumentRowsAnnotation {
                     id: id.into(),
                     label: label.into(),
+                    icon: Some(icon.into()),
                     values,
-                };
+                }
+            };
             let row_groups = || {
                 annotation(
                     "rowGroup",
                     "Row Group",
+                    "rowGroup",
                     row_group_ordinals
                         .iter()
                         .map(|ordinal| Some(*ordinal as u64))
@@ -332,13 +339,14 @@ pub(crate) fn encode_preview_rows(
                 annotation(
                     "page",
                     "Page",
+                    "page",
                     page_ordinals
                         .iter()
                         .map(|ordinal| ordinal.map(|value| value as u64))
                         .collect(),
                 )
             };
-            let page_rows = || annotation("pageRow", "Page row", page_row_offsets.clone());
+            let page_rows = || annotation("pageRow", "Page row", "range", page_row_offsets.clone());
             // A Row Group or Page window fixes that identity already, so it
             // is stated only where the scope spans several.
             let annotations = match scope {
@@ -392,6 +400,7 @@ pub(crate) fn encode_preview_rows(
                     offset: first as u64,
                     limit,
                     total: Some(total),
+                    scope: scope_trail,
                     total_columns,
                     annotations: &annotations,
                     notes: &notes,

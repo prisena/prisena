@@ -271,9 +271,12 @@ options and coverage (`totalRows`, `retainedRows`, `totalBatches`,
 `retainedBatchSummaries`, `rowLimit` (default 500), `cellCharacterLimit`
 (default 4,096), `truncatedCells`, `payloadLimitBytes`, `rowLimited`,
 `byteLimited`). A rows header carries `offset`, `limit`, the
-exact `total` or null, columns, captured and total columns, `retainedRows`,
+exact `total` or null, its `scope` (what the rows are rows of: at most 8
+crumbs, outermost first, each a label and the icon of its level; empty for
+the whole source), columns, captured and total columns, `retainedRows`,
 `byteLimited`, `cellCharacterLimit`, `truncatedCells`, per-row `annotations`
-(at most 8, one value per retained row), `notes` (at most 16) and warnings.
+(at most 8, one value per retained row, each with an optional `icon` naming
+the level its values count in), `notes` (at most 16) and warnings.
 Top-level string and binary cells longer than the limit are cut in the Worker
 and counted; nested values are not cut. Rows beyond the row bound are counted,
 not retained, and trailing rows are trimmed to the longest prefix whose
@@ -295,17 +298,18 @@ and fails the Job rather than emit an invalid payload.
 `src/formats/frontend/documentModel.ts` decodes with the generated validators
 plus what a schema cannot state: UTF-8 byte bounds, whole-tree node and depth
 totals, table shape, a tree-table's row identity, parent order and depth, a
-list holding only scalar items, Tool admission and links to listed pages.
+list or a page's tags holding only scalar values, a compression ratio that is
+not negative, Tool admission and links to listed pages.
 
 | Element | Shape |
 | --- | --- |
 | `InspectionDocumentV1` | `schemaVersion` `prisena-inspection-document-v1`, `title`, `outline`, `pages`; the first page is the landing page |
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
-| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb), then `blocks` or a `load` operation that projects the whole page later |
-| `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon`, `breadcrumbs` and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes` or `duration` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <number>×`; optional `layout`: `facts`, the default, or `metrics`); `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card |
+| `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb; each a `label` and an optional `icon` naming its level, so a crumb whose page the Session has not opened still draws that level), optional `tags` (at most 4 scalar values drawn on the page's subject bar beside its title, such as a physical Page's marked kind), then `blocks` or a `load` operation that projects the whole page later |
+| `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon`, `breadcrumbs` (as a page's) and its `load` operation (retained projection or live read) |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes`, `duration` or `compressionRatio` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <compressionRatio>`, the ratio drawn beside its band; optional `layout`: `facts`, the default, or `metrics`); `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `treeTable` (a table whose rows nest: typed columns, rows of `id`, optional `parentId`, `depth`, one cell per column, optional `link` and `icon`, listed in tree order — a parent before its children, a root at depth 1, a child at its parent's depth plus one, ids unique; `expanded`: `{kind: "all"}`, `{kind: "depth", depth}` or `{kind: "none"}`; `filterable`; optional `total` and `more`); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card |
 | Block `tool` | Where it appears: `evidence` (page and Evidence Tool; default for `keyValues`), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (page only). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
-| `Value`, tagged `kind` | `text` (optional `mark`), `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link or absent value); `absent` with the reason it is not stated |
+| `Value`, tagged `kind` | `text` (optional `mark`), `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `compressionRatio` (uncompressed over stored bytes, finite and not negative, read as a factor, `3.21×`, beside its observational band: below one, low, moderate, elevated, high); `sortOrder` (1–16 `keys`, most significant first, each a `column` label, a `direction` — `ascending` or `descending` — and an optional `nulls` — `first` or `last` — drawn as the column beside its direction and null-placement marks, the SQL notation its accessible name); `list` (1–16 scalar `items`, each drawn as itself — a text beside its own mark — and never a list, link, sort order or absent value); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
 | Drawn slots | An `icon` is a Workbench icon name (`ICON_NAME_PATTERN`, camelCase) that `design/icon-system/bindings/workbench.json` binds, such as `rowGroup`; a `mark` is a Semantic Mark ID (`MARK_ID_PATTERN`) of the registry, such as `storage.data-type.number`, `storage.value-encoding.dictionary`, `storage.compression-codec.lz77`, `structure.data-page-v1` or `workbench.field-optional`, which the adapter classified the value into ([Semantic Mark System](SEMANTIC_MARK_SYSTEM.md)). Both are presentation: the decoder checks only their pattern and length, and a name or id this build does not bind draws the kind's default |
 
@@ -314,7 +318,7 @@ list holding only scalar items, Tool admission and links to listed pages.
 | Pages; blocks per page | 256; 64 |
 | Table and tree-table rows; their columns; key-value rows; parts of one composed detail | 4,096; 64; 256; 8 |
 | Outline nodes (per document and per listing) and depth; tree nodes and depth; tree-table depth | 1,024 and 8; 4,096 and 32; 32 |
-| Items of one `list` value | 16 |
+| Items of one `list` value; keys of one `sortOrder` value; tags of one page | 16; 16; 4 |
 | Badges; warnings; breadcrumbs; `columnsHint` | 32; 64; 8; 4,096 |
 | Identifier; label (and `detail`, and the words of `detailParts` together); text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
 | Icon name; mark id (bytes) | 64; 128 |
@@ -334,16 +338,22 @@ Overview with the file's metric strip (its Compressed tile's `detailParts`
 state the uncompressed size and ratio) and the Quick Look `custom` block, a
 Schema column catalog with field pages (below),
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
-read, lazily listed outline children, and rows windows whose annotations name
-what their scope does not fix (a row's Row Group, Page or Page row); an absent
-annotation means no trustworthy Page-to-row mapping, never a guessed one.
+read, lazily listed outline children, and rows windows that state their scope
+(a Row Group, its Column Chunk by path and its Page, or a schema field) and
+whose annotations name what their scope does not fix (a row's Row Group
+`rowGroup`, Page `page` or Page row `range`); an absent annotation means no
+trustworthy Page-to-row mapping, never a guessed one.
 Both draw in the registry's grammar: each level's icon on its pages, crumbs,
 Outline rows, cards and the links that open it (the Parquet file `parquet`,
 `schema`, `rowGroup`, `columnChunk`, `page`, Page detail `pageData`; the CSV
 file `csvFile`), a type label marked with its Data Type family
 (`DataTypeFamily::mark_id`), a codec or encoding token with its storage mark
-(`prisena_model::storage_mark`), a Page kind with its Structure mark and a
-repetition with its cardinality companion.
+(`prisena_model::storage_mark`), a Page kind with its Structure mark (and as
+the physical Page's and Page detail's subject-bar tag) and a repetition with
+its cardinality companion. Every compression ratio is a `compressionRatio`
+value, and a Row Group's declared `sorting_columns` a `sortOrder` (the Row
+Groups table and the Row Group's Structure facts); an order longer than 16
+keys is stated as its SQL notation text.
 
 The Parquet Schema page (`parquet.schema {}`, a retained projection) is the
 worked example of a `treeTable`. Its metric strip states the schema's shape
@@ -424,7 +434,12 @@ Runs, Documents and Arrow tables, never a format's pages:
 - A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
   held by the File Tab (at most eight). A `preview` block leaves a pointer and
   reads into the fixed Preview Tool, as a `rows` link does; the Preview window
-  is page-local and its annotations are metadata columns, never data.
+  is page-local and its annotations are metadata columns, never data, each
+  headed by its level's icon and tinted in its tone. The Preview Tool's rail
+  names the window's title over its scope trail (the source, then each scope
+  crumb under its level's icon and tone) and, for a one-column window, the
+  column and its type after its Data Type family mark; the Physical entries
+  Tool's rail names its page over the page's trail.
   `physical` blocks are drawn only by the Physical entries Tool, offered while
   the page has any; `evidence` blocks are restated by the Evidence Tool.
 - A read the producer cannot serve now (Function undeclared or not

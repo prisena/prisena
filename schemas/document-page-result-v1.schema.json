@@ -445,6 +445,27 @@
       ],
       "type": "string"
     },
+    "DocumentBreadcrumb": {
+      "additionalProperties": false,
+      "description": "One crumb of a page's trail, or one segment of a `rows` window's scope: its words and the Workbench icon of the level it stands for, so a crumb whose page the Session has not opened still draws that level's glyph in that level's tone.",
+      "properties": {
+        "icon": {
+          "description": "The level's Workbench icon; absent draws the icon of the page the crumb leads to when the Session knows it, else a page's.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
     "DocumentDetailPart": {
       "description": "One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.",
       "oneOf": [
@@ -529,6 +550,27 @@
               "maximum": 9007199254740991,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A compression ratio, read as a factor beside its band, as the value of that kind is.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "compressionRatio"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
@@ -663,6 +705,14 @@
         }
       ]
     },
+    "DocumentNullPlacement": {
+      "description": "Where one sort key's nulls land: before or after every value.",
+      "enum": [
+        "first",
+        "last"
+      ],
+      "type": "string"
+    },
     "DocumentOperationRef": {
       "additionalProperties": false,
       "description": "A plugin Function the Workbench may call with the Session's handle. The Host's authority and capability checks apply to the call as to any other.",
@@ -699,9 +749,7 @@
         "breadcrumbs": {
           "description": "The crumbs from the target to this page, outermost first and ending with this page's own; the Workbench shows the title when it is empty.",
           "items": {
-            "maxLength": 256,
-            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
-            "type": "string"
+            "$ref": "#/definitions/DocumentBreadcrumb"
           },
           "maxItems": 8,
           "type": "array"
@@ -725,6 +773,14 @@
           ],
           "description": "A deferred page: its blocks are empty here and the Workbench projects them through this retained projection, which returns this page whole as a [`DocumentPageResultV1`]."
         },
+        "tags": {
+          "description": "Facts drawn as tags on the page's subject bar, beside its title, such as a physical Page's kind after its Structure mark. Each is a scalar value: never a list, a link, a sort order or an absent value.",
+          "items": {
+            "$ref": "#/definitions/DocumentValue"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
         "title": {
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
@@ -746,9 +802,7 @@
         "breadcrumbs": {
           "description": "Outermost first, ending with the page's own crumb.",
           "items": {
-            "maxLength": 256,
-            "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
-            "type": "string"
+            "$ref": "#/definitions/DocumentBreadcrumb"
           },
           "maxItems": 8,
           "type": "array"
@@ -780,6 +834,42 @@
         "id",
         "load",
         "title"
+      ],
+      "type": "object"
+    },
+    "DocumentSortDirection": {
+      "description": "Which way one sort key runs.",
+      "enum": [
+        "ascending",
+        "descending"
+      ],
+      "type": "string"
+    },
+    "DocumentSortKey": {
+      "additionalProperties": false,
+      "description": "One key of a [`Value::SortOrder`].",
+      "properties": {
+        "column": {
+          "description": "What the rows are sorted on, as the source names it, such as a column path.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "direction": {
+          "$ref": "#/definitions/DocumentSortDirection"
+        },
+        "nulls": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentNullPlacement"
+            }
+          ],
+          "description": "Where nulls land in this key's order; absent when the source does not say."
+        }
+      },
+      "required": [
+        "column",
+        "direction"
       ],
       "type": "object"
     },
@@ -1172,7 +1262,53 @@
         },
         {
           "additionalProperties": false,
-          "description": "A few scalar values in one place, each drawn as itself: a text beside its own mark, a number through the formatters. It holds no list, link or absent value, and names at least one item.",
+          "description": "How much smaller the stored bytes are than the bytes they encode: the bytes before compression over the bytes stored, finite and not negative. The Workbench reads it as a factor (`3.21×`) beside the observational band it falls in (below one, low, moderate, elevated, high), which is a reading of the ratio and never a judgement of it.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "compressionRatio"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The order rows are declared to be sorted in: its keys, most significant first, each with its direction and, when the source states it, where its nulls land. The Workbench draws each key's column as written, then its direction and null placement as marks.",
+          "properties": {
+            "keys": {
+              "items": {
+                "$ref": "#/definitions/DocumentSortKey"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "sortOrder"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "keys",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A few scalar values in one place, each drawn as itself: a text beside its own mark, a number through the formatters. It holds no list, link, sort order or absent value, and names at least one item.",
           "properties": {
             "items": {
               "items": {
@@ -1231,6 +1367,8 @@
         "path",
         "revision",
         "link",
+        "compressionRatio",
+        "sortOrder",
         "list"
       ],
       "type": "string"

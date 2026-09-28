@@ -305,8 +305,22 @@ pub struct RowGroup {
     pub total_byte_size: u64,
     pub index_coverage: f64,
     pub bloom_coverage: f64,
+    /// The Row Group's declared `sorting_columns`, most significant key
+    /// first; `None` when the writer declared no sort order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort_key: Option<String>,
+    pub sorting: Option<Vec<SortingKey>>,
+}
+
+/// One key of a Row Group's declared sort order, as the footer's
+/// `SortingColumn` states it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SortingKey {
+    /// The sorted leaf's column path, or `column#<index>` when the index
+    /// names no column of the Row Group.
+    pub column: String,
+    pub descending: bool,
+    pub nulls_first: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -1581,24 +1595,19 @@ fn row_group_summary(
         })
         .min()
         .unwrap_or(0);
-    let sort_key = row_group.sorting_columns().map(|sorting| {
+    let sorting = row_group.sorting_columns().map(|sorting| {
         sorting
             .iter()
-            .map(|column| {
-                let field = usize::try_from(column.column_idx)
+            .map(|column| SortingKey {
+                column: usize::try_from(column.column_idx)
                     .ok()
                     .and_then(|index| columns.get(index))
                     .map(|metadata| metadata.column_path().string())
-                    .unwrap_or_else(|| format!("column#{}", column.column_idx));
-                format!(
-                    "{} {} NULLS {}",
-                    field,
-                    if column.descending { "DESC" } else { "ASC" },
-                    if column.nulls_first { "FIRST" } else { "LAST" }
-                )
+                    .unwrap_or_else(|| format!("column#{}", column.column_idx)),
+                descending: column.descending,
+                nulls_first: column.nulls_first,
             })
             .collect::<Vec<_>>()
-            .join(", ")
     });
 
     RowGroup {
@@ -1614,7 +1623,7 @@ fn row_group_summary(
         total_byte_size: nonnegative(row_group.total_byte_size()),
         index_coverage: coverage(indexed, column_count),
         bloom_coverage: coverage(bloom, column_count),
-        sort_key,
+        sorting,
     }
 }
 
@@ -2569,8 +2578,14 @@ mod tests {
         assert!(groups.items[0].rows > 0);
         assert!(groups.items[0].columns > 0);
         assert_eq!(
-            groups.items[0].sort_key.as_deref(),
-            Some("pickup_at ASC NULLS LAST")
+            groups.items[0].sorting.as_deref(),
+            Some(
+                &[SortingKey {
+                    column: "pickup_at".into(),
+                    descending: false,
+                    nulls_first: false,
+                }][..]
+            )
         );
 
         let chunks = get_column_chunks(&subject, 0, 0, 0).expect("Column Chunks should load");

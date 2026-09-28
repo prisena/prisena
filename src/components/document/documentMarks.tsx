@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useI18n } from "../../i18n";
 import { cx } from "../../shared/classNames";
 import { StorageMark } from "../primitives/Glyphs";
 import { MarkIcon, WorkbenchIcon } from "../primitives/WorkbenchIcon";
@@ -44,25 +45,38 @@ export function DocumentMarkGlyph({ id }: { id: string | undefined }) {
 }
 
 /**
+ * The Storage marks a token lands on when the vocabulary names no drawing
+ * for it: a codec or an encoding the registry does not know. Such a tag says
+ * so, rather than looking like a token the vocabulary classified.
+ */
+const UNNAMED_STORAGE_MARKS: ReadonlySet<string> = new Set([
+  "storage.compression-codec.other",
+  "storage.value-encoding.other",
+]);
+
+/**
  * Words after the glyph of the mark they were classified into: a Storage
  * mark (Data Type family, Value Encoding, Compression Codec) as a tag in its
  * registry colour, any other mark as a quiet companion. The words are drawn
- * exactly as the plugin wrote them; without a bound mark they stand alone.
+ * exactly as the plugin wrote them; without a bound mark they stand alone. A
+ * codec or encoding the vocabulary does not name is drawn subdued and says so.
  */
 export function MarkedWords({ text, mark, className }: {
   text: string;
   mark: string | undefined;
   className?: string;
 }): ReactNode {
+  const { t } = useI18n();
   const resolved = boundMark(mark);
   if (resolved === null) return <span className={className} title={text}>{text}</span>;
+  const unnamed = UNNAMED_STORAGE_MARKS.has(resolved.id);
   return (
     <span
-      className={cx("document-marked", resolved.namespace === "storage" && "is-tag", className)}
+      className={cx("document-marked", resolved.namespace === "storage" && "is-tag", unnamed && "is-unnamed", className)}
       data-mark={resolved.id}
       data-mark-namespace={resolved.namespace}
       data-color-owner={resolved.colorOwner ?? undefined}
-      title={text}
+      title={unnamed ? t("document.markUnnamed", { token: text }) : text}
     >
       <DocumentMarkGlyph id={resolved.id} />
       <span className="document-marked__text">{text}</span>

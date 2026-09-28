@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactElement, type ReactNode } from "react";
 import type { Formatters } from "../../format";
 import { useI18n, type MessageKey } from "../../i18n";
 import type {
@@ -8,6 +8,11 @@ import type {
   DocumentReadRefusal,
   DocumentValue,
 } from "../../types";
+import {
+  CompressionRatioIndicator,
+  SortingDirectionLabel,
+  sortOrderText,
+} from "../primitives/StorageEvidenceSemantics";
 import type { EvidenceValue } from "../primitives/structureEvidence";
 import { DocumentLinkGlyph, MarkedWords } from "./documentMarks";
 import { boundMark } from "./documentIcons";
@@ -46,7 +51,9 @@ export function documentReadRefusalCopy(refusal: DocumentReadRefusal): { readonl
  * paths and revisions are evidence and stay exactly as the plugin wrote them;
  * a link is its label, followed through `openLink` when the Session can read.
  * Text the Adapter classified into a mark, and a link that names an icon or a
- * mark, draw the glyph before the words, which stay the accessible name.
+ * mark, draw the glyph before the words, which stay the accessible name. A
+ * compression ratio is its factor beside its band, and a sort order each key
+ * beside its direction and null-placement marks.
  */
 export function documentEvidenceValue(
   value: DocumentValue,
@@ -80,6 +87,12 @@ export function documentEvidenceValue(
           <DocumentLink label={value.label} target={value.target} icon={value.icon} mark={value.mark} openLink={openLink} />
         ),
       };
+    case "compressionRatio": {
+      const factor = formats.factor(value.value);
+      return { kind: "rendered", label: factor, content: <CompressionRatioIndicator ratio={value.value} value={factor} /> };
+    }
+    case "sortOrder":
+      return { kind: "rendered", label: sortOrderText(value.keys, t), content: <SortingDirectionLabel keys={value.keys} /> };
     case "list":
       return {
         kind: "rendered",
@@ -106,6 +119,10 @@ export function documentValueText(value: DocumentValue, t: Translate, formats: F
       return t(value.value ? "document.valueTrue" : "document.valueFalse");
     case "link":
       return value.label;
+    case "compressionRatio":
+      return formats.factor(value.value);
+    case "sortOrder":
+      return sortOrderText(value.keys, t);
     case "list":
       return value.items.map((item) => documentValueText(item, t, formats)).join(", ");
     case "absent":
@@ -128,6 +145,8 @@ function documentDetailPartText(part: DocumentDetailPart, formats: Formatters): 
       return formats.bytes(part.value);
     case "duration":
       return formats.duration(part.value);
+    case "compressionRatio":
+      return formats.factor(part.value);
   }
 }
 
@@ -142,6 +161,34 @@ export function documentDetailText(row: DocumentKeyValueRow, formats: Formatters
   return row.detail;
 }
 
+/**
+ * A detail line that holds a compression ratio, drawn: its words and
+ * readings as written, the ratio as its factor beside its band. `undefined`
+ * when the line is words alone, which the tile shows as its text.
+ */
+export function documentDetailContent(row: DocumentKeyValueRow, formats: Formatters): ReactElement | undefined {
+  const parts = row.detailParts ?? [];
+  if (!parts.some((part) => part.kind === "compressionRatio")) return undefined;
+  // The words between ratios read as one run; the row's own gap spaces a run
+  // from the ratio beside it, so a run gives up its trailing space.
+  const drawn: ReactNode[] = [];
+  let words = "";
+  const flush = () => {
+    if (words.trim() !== "") drawn.push(<span key={drawn.length}>{words.trimEnd()}</span>);
+    words = "";
+  };
+  for (const part of parts) {
+    if (part.kind !== "compressionRatio") {
+      words += documentDetailPartText(part, formats);
+      continue;
+    }
+    flush();
+    drawn.push(<CompressionRatioIndicator key={drawn.length} ratio={part.value} value={formats.factor(part.value)} />);
+  }
+  flush();
+  return <span className="overview-metric__compression-detail">{drawn}</span>;
+}
+
 /** The sortable reading of one value: its number, else its words. */
 export function documentValueSortKey(value: DocumentValue): string | number | boolean | null {
   switch (value.kind) {
@@ -149,9 +196,12 @@ export function documentValueSortKey(value: DocumentValue): string | number | bo
     case "bytes":
     case "duration":
     case "boolean":
+    case "compressionRatio":
       return value.value;
     case "link":
       return value.label;
+    case "sortOrder":
+      return value.keys.map((key) => [key.column, key.direction, key.nulls ?? ""].join(" ").trimEnd()).join(", ");
     case "list":
       return value.items.map((item) => String(documentValueSortKey(item) ?? "")).join(", ");
     case "absent":
@@ -258,6 +308,8 @@ export function DocumentValueView({ value, openLink }: {
   if (value.kind === "path" || value.kind === "revision") {
     return <code className="document-cell" title={text}>{text}</code>;
   }
+  if (value.kind === "compressionRatio") return <CompressionRatioIndicator ratio={value.value} value={text} />;
+  if (value.kind === "sortOrder") return <SortingDirectionLabel keys={value.keys} />;
   if (value.kind === "text") return <MarkedWords text={text} mark={value.mark} className="document-cell is-text" />;
   return <span className={`document-cell is-${value.kind}`} title={text}>{text}</span>;
 }

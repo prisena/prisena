@@ -95,6 +95,7 @@ describe("Preview context rail", () => {
       sourceRevision: "rev-preview",
       pageId: "overview",
       pageTitle: "Overview",
+      pageCrumbs: [],
       blocks: [],
       slot,
     };

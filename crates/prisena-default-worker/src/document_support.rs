@@ -16,10 +16,11 @@ use datafusion::arrow::record_batch::RecordBatch;
 use prisena_format_worker_runtime::AdapterFailure;
 use prisena_model::DataTypeFamily;
 use prisena_model::document::{
-    DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1, DocumentOverviewV1,
-    DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn, DocumentRowsHeaderV1,
-    DocumentRowsRequestV1, InspectionDocumentV1, MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS,
-    MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef, OutlineNode, Page,
+    Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1,
+    DocumentOverviewV1, DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn,
+    DocumentRowsHeaderV1, DocumentRowsRequestV1, InspectionDocumentV1, MAX_ROWS_ANNOTATIONS,
+    MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef,
+    OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -95,6 +96,9 @@ pub(crate) struct RowsWindow<'a> {
     pub limit: u64,
     /// The whole population, when the plugin knows it exactly.
     pub total: Option<u64>,
+    /// What the rows are rows of, outermost first; empty for the whole
+    /// source.
+    pub scope: &'a [Breadcrumb],
     /// Columns the source has; `schema` may carry a prefix of them.
     pub total_columns: u64,
     /// Per-row facts beside the rows, one value per offered row; the frame
@@ -161,6 +165,7 @@ pub(crate) fn encode_rows_frame(
                     .map(|values| DocumentRowsAnnotation {
                         id: annotation.id.clone(),
                         label: annotation.label.clone(),
+                        icon: annotation.icon.clone(),
                         values: values.to_vec(),
                     })
                     .ok_or_else(|| AdapterFailure::new("privateResult", "rows-annotations"))
@@ -171,6 +176,7 @@ pub(crate) fn encode_rows_frame(
             offset: window.offset,
             limit: window.limit,
             total: window.total,
+            scope: window.scope.to_vec(),
             columns: columns.clone(),
             captured_columns: columns.len() as u64,
             total_columns: window.total_columns,
@@ -208,7 +214,7 @@ pub(crate) mod drawn {
     use std::path::PathBuf;
 
     use prisena_model::document::{
-        Block, LinkTarget, OutlineNode, Page, PageDescriptor, TreeNode, Value,
+        Block, Breadcrumb, LinkTarget, OutlineNode, Page, PageDescriptor, TreeNode, Value,
     };
 
     fn registry() -> PathBuf {
@@ -248,8 +254,13 @@ pub(crate) mod drawn {
             self.icons.extend(icon.iter().cloned());
         }
 
+        fn crumbs(&mut self, crumbs: &[Breadcrumb]) {
+            crumbs.iter().for_each(|crumb| self.icon(&crumb.icon));
+        }
+
         fn descriptor(&mut self, page: &PageDescriptor) {
             self.icon(&page.icon);
+            self.crumbs(&page.breadcrumbs);
         }
 
         fn target(&mut self, target: &LinkTarget) {
@@ -283,6 +294,8 @@ pub(crate) mod drawn {
 
         pub(crate) fn page(&mut self, page: &Page) {
             self.icon(&page.icon);
+            self.crumbs(&page.breadcrumbs);
+            page.tags.iter().for_each(|tag| self.value(tag));
             for block in &page.blocks {
                 self.icons.extend(block.icon().map(str::to_owned));
                 match block {
@@ -352,6 +365,7 @@ mod tests {
             title: "Overview".into(),
             icon: None,
             breadcrumbs: Vec::new(),
+            tags: Vec::new(),
             blocks: vec![Block::Warnings {
                 items: vec!["checked".into()],
                 tool: None,
@@ -463,6 +477,7 @@ mod tests {
                 offset: 0,
                 limit: 10,
                 total: Some(20),
+                scope: &[Breadcrumb::with_icon("Row Group #0", "rowGroup")],
                 total_columns: 3,
                 annotations: &[],
                 notes: &[],
@@ -478,6 +493,10 @@ mod tests {
         assert_eq!(header["capturedColumns"], 2);
         assert_eq!(header["totalColumns"], 3);
         assert_eq!(header["columns"][0]["typeFamily"], "number");
+        assert_eq!(
+            header["scope"],
+            serde_json::json!([{ "label": "Row Group #0", "icon": "rowGroup" }])
+        );
         assert_eq!(decoded_schema, schema);
         assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 10);
 
@@ -488,6 +507,7 @@ mod tests {
                 offset: 0,
                 limit: 20,
                 total: None,
+                scope: &[],
                 total_columns: 2,
                 annotations: &[],
                 notes: &[],
@@ -512,6 +532,7 @@ mod tests {
                     offset: 0,
                     limit: 1,
                     total: Some(1),
+                    scope: &[],
                     total_columns: 2,
                     annotations: &[],
                     notes: &[],

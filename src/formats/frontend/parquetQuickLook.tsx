@@ -45,25 +45,36 @@ export function schemaFieldPageId(path: string): string {
 /**
  * The page one picture node opens, addressed exactly as the Worker's own
  * links address it (`parquet_document.rs`), so a page opened from the picture
- * and from a table is one page of the Session.
+ * and from a table is one page of the Session. It names the same level icons
+ * as the Worker's descriptors, on the page and on every crumb, so the page
+ * and its trail draw their levels before the page is projected; the
+ * projection then states the Worker's own title and crumbs.
  */
 export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPageDescriptor {
   const operation = (functionId: string, request: Record<string, unknown>) => Object.freeze({
     functionId, request: Object.freeze(request),
   });
+  const crumb = (label: string, icon: string) => Object.freeze({ label, icon });
+  const rowGroupTrail = (rowGroup: number) => [
+    crumb("Row Groups", "rowGroup"), crumb(`Row Group #${rowGroup}`, "rowGroup"),
+  ];
   switch (identity.kind) {
     case "parquetRowGroup":
       return Object.freeze({
         id: `row-group:${identity.rowGroup}`,
         title: `Row Group #${identity.rowGroup}`,
-        breadcrumbs: Object.freeze(["Row Groups", `Row Group #${identity.rowGroup}`]),
+        icon: "rowGroup",
+        breadcrumbs: Object.freeze(rowGroupTrail(identity.rowGroup)),
         load: operation("parquet.column-chunks", { rowGroup: identity.rowGroup, offset: 0, limit: WINDOW_ROWS }),
       });
     case "parquetColumnChunk":
       return Object.freeze({
         id: `column-chunk:${identity.rowGroup}:${identity.column}`,
         title: `Column Chunk #${identity.column}`,
-        breadcrumbs: Object.freeze(["Row Groups", `Row Group #${identity.rowGroup}`, `Column Chunk #${identity.column}`]),
+        icon: "columnChunk",
+        breadcrumbs: Object.freeze([
+          ...rowGroupTrail(identity.rowGroup), crumb(`Column Chunk #${identity.column}`, "columnChunk"),
+        ]),
         load: operation("parquet.pages", {
           rowGroup: identity.rowGroup, column: identity.column, offset: 0, limit: WINDOW_ROWS,
         }),
@@ -72,8 +83,11 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
       return Object.freeze({
         id: `page:${identity.rowGroup}:${identity.column}:${identity.page}`,
         title: `Page #${identity.page}`,
+        icon: "page",
         breadcrumbs: Object.freeze([
-          "Row Groups", `Row Group #${identity.rowGroup}`, `Column Chunk #${identity.column}`, `Page #${identity.page}`,
+          ...rowGroupTrail(identity.rowGroup),
+          crumb(`Column Chunk #${identity.column}`, "columnChunk"),
+          crumb(`Page #${identity.page}`, "page"),
         ]),
         load: operation("parquet.pages", { rowGroup: identity.rowGroup, column: identity.column, page: identity.page }),
       });
@@ -82,7 +96,8 @@ export function parquetPageDescriptor(identity: QuickLookIdentity): DocumentPage
       return Object.freeze({
         id: schemaFieldPageId(identity.fieldId),
         title: segments[segments.length - 1] || identity.fieldId,
-        breadcrumbs: Object.freeze(["Schema", ...segments].slice(0, 8)),
+        icon: "schema",
+        breadcrumbs: Object.freeze(["Schema", ...segments].slice(0, 8).map((label) => crumb(label, "schema"))),
         load: operation("parquet.schema", { fieldPath: identity.fieldId }),
       });
     }

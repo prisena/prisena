@@ -493,6 +493,27 @@ interfaces are still experimental.
 
 ### Fixed
 
+- The Semantic Mark drawings the Inspection Document migration still left
+  undrawn are back. A Row Group's declared sort order is a typed `sortOrder`
+  value (each key's column, `ascending` or `descending`, nulls `first` or
+  `last`), drawn as the column beside the `workbench.sort-direction` and
+  `workbench.null-placement` marks in `--sort-ascending`/`--sort-descending`,
+  in the Row Groups table and the Row Group's Structure facts; the leaf crate
+  reports `RowGroup::sorting` as typed keys instead of a joined string. Every
+  compression ratio is a typed `compressionRatio` value (and detail part),
+  drawn as its factor beside its observational band (`--ratio-*`), in tables,
+  facts and the Compressed tile. Crumbs are `{label, icon}`, so a trail names
+  each level's icon even for a page the Session has not opened (the Quick Look
+  drill descriptors name the same icons); a page may state subject-bar `tags`,
+  and the physical Page and Page detail show their kind after its Structure
+  mark there. A `rows` window states its `scope` as crumbs and heads each
+  annotation with its level's icon: the Preview Tool's rail draws the window's
+  title over a scope trail and, for one column, its type after its Data Type
+  family mark; the Physical entries rail draws its page's trail; the Row
+  Group, Page and Page row columns are headed by `rowGroup`, `page` and `range`
+  in their level's tone. Read and Retry buttons carry the `preview`, page and
+  `refresh` icons, and a codec or encoding the vocabulary does not name is
+  drawn subdued with a tooltip saying so.
 - Parquet pages state compressed lengths again, live reads explain why they
   wait for a running Query, and the Host names no format for plugin defaults.
   The Overview's and Row Groups page's Compressed tile reads "of

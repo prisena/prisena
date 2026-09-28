@@ -86,7 +86,7 @@ function block(overrides: Record<string, Json> = {}): Json {
 function decodePage(blocks: Json[]): DocumentPage {
   return decodeDocumentPage({
     schemaVersion: DOCUMENT_PAGE_SCHEMA,
-    page: { id: "p", title: "Schema", icon: "schema", breadcrumbs: ["Schema"], blocks },
+    page: { id: "p", title: "Schema", icon: "schema", breadcrumbs: [{ label: "Schema", icon: "schema" }], blocks },
   }, "p", mockOverview.document);
 }
 
@@ -326,7 +326,7 @@ describe("the Document renderer draws a tree-table", () => {
     if (tree?.type !== "treeTable") throw new Error("the Schema page holds the Columns table");
     expect(tree.columns.map((column) => column.label)).toEqual([
       "Field", "Logical type", "Physical type", "Repetition", "Field id", "Levels (def / rep)", "Column",
-      "Codec", "Encodings", "Compressed", "Uncompressed", "Ratio (×)", "Values", "Nulls", "Row Groups",
+      "Codec", "Encodings", "Compressed", "Uncompressed", "Ratio", "Values", "Nulls", "Row Groups",
       "Column index", "Offset index", "Bloom filter",
     ]);
     for (const label of tree.columns.map((column) => column.label)) expect(html).toContain(label.replace("×", "×"));

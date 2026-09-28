@@ -54,7 +54,13 @@ describe("PhysicalEntriesToolView", () => {
     const rail = markup.slice(railStart, contentStart);
     const content = markup.slice(contentStart);
     expect(rail).toContain("Physical entries");
-    expect(rail).toContain(detail.title);
+    // The page is the scope, named by its trail, each level under its own icon.
+    const trail = rail.slice(rail.indexOf('class="preview-scope-trail"'));
+    for (const crumb of detail.breadcrumbs) expect(trail).toContain(`title="${crumb.label}"`);
+    expect(trail).toContain('class="preview-scope-trail__segment is-row-group"');
+    expect(trail).toContain('class="preview-scope-trail__segment is-column-chunk"');
+    expect(trail).toContain('class="preview-scope-trail__segment is-page"');
+    expect(detail.breadcrumbs.at(-1)).toEqual({ label: "Detail", icon: "pageData" });
     // The recorded decoded entries, verbatim, and nothing the page itself shows.
     expect(content).toContain("Decoded physical entries");
     expect(content).toContain("Physical value ordinal");

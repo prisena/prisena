@@ -9,7 +9,7 @@ import {
   schemaFieldPageId,
 } from "../src/formats/frontend/parquetQuickLook";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import type { DocumentBlock, DocumentOperationRef, DocumentPage } from "../src/types";
+import type { DocumentBlock, DocumentOperationRef, DocumentPage, DocumentPageDescriptor } from "../src/types";
 import {
   PARQUET_PAGES,
   mockOverview,
@@ -67,7 +67,7 @@ describe("the recorded document seeds the Quick Look block", () => {
 describe("a drill opens the page the Worker's own links open", () => {
   /** Every deferred page the recorded document links, by id. */
   function recordedDescriptors() {
-    const byId = new Map<string, { title: string; load: DocumentOperationRef }>();
+    const byId = new Map<string, DocumentPageDescriptor>();
     const visit = (page: DocumentPage) => {
       for (const block of page.blocks) {
         const values = block.type === "table" ? block.rows.flat()
@@ -99,6 +99,9 @@ describe("a drill opens the page the Worker's own links open", () => {
       expect(worker, `the Worker links ${descriptor.id}`).toBeDefined();
       // The same page projects through the same operation.
       expect(descriptor.load).toEqual(worker!.load);
+      // It draws the Worker's level icons, on the page and on each crumb.
+      expect(descriptor.icon).toBe(worker!.icon);
+      expect(descriptor.breadcrumbs.map((crumb) => crumb.icon)).toEqual(worker!.breadcrumbs.map((crumb) => crumb.icon));
     }
   });
 

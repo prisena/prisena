@@ -85,6 +85,40 @@
 .kpi__label { color: var(--text-muted); font-size: 11px; }
 .kpi strong { min-width: 0; grid-column: 2; overflow: hidden; color: var(--text-primary); font-size: 19px; font-weight: 620; font-variant-numeric: tabular-nums; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .kpi small { grid-column: 2; color: var(--text-muted); font: 11px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.overview-metric__compression-detail { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
+.overview-metric__compression-detail > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-metric__compression-detail > .compression-ratio-indicator { flex: 0 0 auto; }
+/* A compression ratio's band: an observational range, never a health state,
+ * so its colours are the ratio tokens and not status semantics. */
+.compression-ratio-indicator { --compression-ratio-color: var(--ratio-low); min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 2px 5px; color: var(--compression-ratio-color); background: color-mix(in srgb, var(--compression-ratio-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--compression-ratio-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compression-ratio-indicator--unavailable { --compression-ratio-color: var(--text-muted); }
+.compression-ratio-indicator--below-one { --compression-ratio-color: var(--ratio-below-one); }
+.compression-ratio-indicator--low { --compression-ratio-color: var(--ratio-low); }
+.compression-ratio-indicator--moderate { --compression-ratio-color: var(--ratio-moderate); }
+.compression-ratio-indicator--elevated { --compression-ratio-color: var(--ratio-elevated); }
+.compression-ratio-indicator--high { --compression-ratio-color: var(--ratio-high); }
+.compression-ratio-indicator__mark { width: 4px; height: 8px; flex: 0 0 auto; background: currentColor; border-radius: 2px; opacity: .9; }
+/* One line is the base, because the label's other home is a Collection row of a
+ * fixed 32px height that a wrapped value would spill out of. */
+.sorting-direction-label { min-width: 0; max-width: 100%; display: inline-flex; }
+.sorting-direction-label__visual,
+.sorting-direction-label__key { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; }
+.sorting-direction-label__visual { overflow: hidden; }
+.sorting-direction-label__key { flex: 0 1 auto; }
+/* Direction and null placement never split from each other, in either home. */
+.sorting-direction-label__marks { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; }
+.sorting-direction-label__separator { color: var(--text-faint); font:  11px var(--font-mono); }
+.sorting-direction-label__field { min-width: 0; max-width: 100%; overflow: hidden; color: var(--text-code); font:  11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+/* `<wbr>` renders as a zero-width space, and a ZWSP is an unconditional break
+ * opportunity that `white-space: nowrap` does not suppress — it suppresses
+ * breaking at spaces. A one-line home has to remove the opportunity rather than
+ * decline it, or a 32px Collection row stacks `pickup_` over `at`. */
+.sorting-direction-label__field wbr { display: none; }
+.sorting-direction-label__direction { --sort-direction-color: var(--sort-ascending); flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--sort-direction-color); background: color-mix(in srgb, var(--sort-direction-color) 9%, transparent); border: 1px solid color-mix(in srgb, var(--sort-direction-color) 25%, transparent); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
+.sorting-direction-label__direction.is-desc { --sort-direction-color: var(--sort-descending); }
+.sorting-direction-label__direction svg,
+.sorting-direction-label__nulls svg { width: 9px; height: 9px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.sorting-direction-label__nulls { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; color: var(--text-muted); background: var(--surface-code); border: 1px solid var(--border-subtle); border-radius: var(--radius-outer); font:  11px/1.2 var(--font-mono); font-weight: 700; letter-spacing: .025em; }
 /* Structure ledger. One aligned grid for a route's grouped evidence: the group
  * label is a real `rowgroup` header, terms that mean the same thing in
  * different groups share a column, and a magnitude is marked inside its own
@@ -129,9 +163,51 @@
 .structure-ledger__value:has(code) { white-space: normal; }
 .structure-ledger__value code { word-break: break-all; }
 
+/*
+ * A sort key in a ledger spends height rather than the column's name.
+ *
+ * The label is one unwrappable line, and the only part of that line allowed to
+ * shrink is the field name — direction and null placement are both
+ * `flex: 0 0 auto`. In a three-column card grid the name lost every pixel to
+ * its own qualifiers and rendered as a bare ellipsis, so the reader was told,
+ * legibly, the sort direction of a column they could no longer identify. The
+ * qualifiers are worth nothing without the subject; the subject yields last.
+ *
+ * Height is the right currency here and nowhere else the label appears. A
+ * ledger row sizes to its content, and the card it sits in is already as tall
+ * as the tallest card in its grid row — a short facts card beside a long one
+ * has dead space under its last row at the moment this cell starts clipping.
+ * The Collection that also renders this label has neither: its rows are a fixed
+ * 32px, so it keeps the base single-line treatment above.
+ */
+.structure-ledger__value .sorting-direction-label__visual,
+.structure-ledger__value .sorting-direction-label__key {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 5px;
+}
 
+.structure-ledger__value .sorting-direction-label__visual { overflow: visible; }
 
+/*
+ * `overflow-wrap: break-word` and not `anywhere` or the `break-all` above,
+ * which this deliberately overrides. Those two shrink the name's min-content to
+ * one character, which tells flex the whole key still fits on one line — so it
+ * would never wrap the group, and the name would come back as a one-character
+ * column instead of an ellipsis. `break-word` leaves min-content at the name's
+ * full width, so the marks wrap away first and the name breaks only when it
+ * alone is longer than a line.
+ */
+.structure-ledger__value .sorting-direction-label__field {
+  overflow: visible;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
 
+/* Here the seams the identifier already has are the ones worth breaking at. */
+.structure-ledger__value .sorting-direction-label__field wbr { display: inline; }
 .structure-ledger__chips { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .structure-ledger__missing { color: var(--text-faint); font-style: italic; }
 

@@ -56,10 +56,37 @@
         }
       ]
     },
+    "DocumentBreadcrumb": {
+      "additionalProperties": false,
+      "description": "One crumb of a page's trail, or one segment of a `rows` window's scope: its words and the Workbench icon of the level it stands for, so a crumb whose page the Session has not opened still draws that level's glyph in that level's tone.",
+      "properties": {
+        "icon": {
+          "description": "The level's Workbench icon; absent draws the icon of the page the crumb leads to when the Session knows it, else a page's.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
     "DocumentRowsAnnotation": {
       "additionalProperties": false,
       "description": "One per-row fact about the retained rows of a `rows` window that is not data, such as which structural unit of the source holds each row: one value per retained row, absent where the plugin cannot prove it. The Workbench shows annotations beside the rows as metadata columns and never as data columns of the Arrow table.",
       "properties": {
+        "icon": {
+          "description": "The Workbench icon of the structural level the values name, such as `rowGroup` for Row Group ordinals, drawn in the column's header in that level's tone.",
+          "maxLength": 64,
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "type": "string"
+        },
         "id": {
           "description": "Unique within its window.",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
@@ -188,6 +215,14 @@
       "description": "[`DOCUMENT_ROWS_SCHEMA_V1`].",
       "type": "string"
     },
+    "scope": {
+      "description": "What the rows are rows of: the trail of the structure they were read from, outermost first, each segment with its level's icon, such as a Row Group, one of its Column Chunks and one of its Pages. Empty when the rows are the whole source's.",
+      "items": {
+        "$ref": "#/definitions/DocumentBreadcrumb"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
     "total": {
       "description": "The whole row population, when the plugin knows it exactly.",
       "format": "uint64",
@@ -231,6 +266,7 @@
     "offset",
     "retainedRows",
     "schemaVersion",
+    "scope",
     "total",
     "totalColumns",
     "truncatedCells",

@@ -281,6 +281,25 @@ to `.scratch/p1-removed-untracked/` instead of being deleted.
   metadata; field pages carry a Declaration card, a Storage summary and a
   paged Storage-across-Row-Groups table linking to each Column Chunk; CSV's
   Schema uses the same table.
+- 2026-09-28, the remaining icons: an inventory of every mark, glyph and
+  tone-coloured indicator the pre-migration Parquet pages and Workbench
+  surfaces drew found drawings the first icon fix left out. Restored: the
+  sort-direction and null-placement marks (a typed `sortOrder` value), the
+  compression-ratio band (a typed `compressionRatio` value and detail part),
+  crumbs that name their level's icon (`{label, icon}`), a physical Page's
+  kind on its subject bar (page `tags`), a `rows` window's scope trail and
+  its annotation headers' level icons and tones, the one-column Data Type
+  fact in the Preview rail, icons on Read and Retry, and the subdued unnamed
+  codec or encoding tag. Left for an owner decision: presentation the
+  inventory found that is not an icon — lead/trace rank emphasis, share and
+  basis bars, the index/Bloom coverage bar and the positive "Loaded" tag,
+  table column tones, the physical/logical type tag shape, the tinted hex
+  payload sections and the byte viewer, the Physical value provenance chain,
+  the Open progress's Row Groups reading, the "Row Groups in window" rail
+  links, the Preview's "unavailable" tile and the Outline ↔ Quick Look hover
+  ring. The Column Chunks table's physical → logical `flow` arrow stays
+  retired: the table states the two types in separate typed columns, as the
+  Schema catalog does, so each sorts and filters on its own.
 
 ## Out of scope
 

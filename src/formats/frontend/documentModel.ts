@@ -12,6 +12,7 @@ import type {
 import type {
   DocumentBlock,
   DocumentBlockTool,
+  DocumentBreadcrumb,
   DocumentKeyValueRow,
   DocumentLinkTarget,
   DocumentOperationRef,
@@ -42,9 +43,10 @@ import type {
  * text patterns), then by the rules a schema cannot state, checked here as
  * `InspectionDocumentV1::validate` checks them: UTF-8 byte bounds, whole-tree
  * node and depth bounds, table shape, a tree-table's row identity, parent
- * order and depth, a list holding only scalar items, Tool admission, a link
- * naming an icon and a mark at once, a row naming both a detail and detail
- * parts, and references to listed pages. A payload the Worker
+ * order and depth, a list or a page's tags holding only scalar values, a
+ * compression ratio that is not negative, Tool admission, a link naming an
+ * icon and a mark at once, a row naming both a detail and detail parts, and
+ * references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -69,6 +71,8 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   treeNodes: 4_096,
   treeDepth: 32,
   listItems: 16,
+  sortKeys: 16,
+  pageTags: 4,
   badges: 32,
   warnings: 64,
   breadcrumbs: 8,
@@ -139,8 +143,22 @@ class DocumentRules {
     if (encodedLength(operation.request) > DOCUMENT_BOUNDS.requestBytes) fail(`${subject} request exceeds its bound`);
   }
 
-  crumbs(crumbs: readonly string[]): void {
-    for (const crumb of crumbs) bytes(crumb, DOCUMENT_BOUNDS.labelBytes, "breadcrumb");
+  crumbs(crumbs: readonly DocumentBreadcrumb[]): void {
+    for (const crumb of crumbs) {
+      bytes(crumb.label, DOCUMENT_BOUNDS.labelBytes, "breadcrumb");
+      this.glyph(crumb.icon, undefined, "breadcrumb");
+    }
+  }
+
+  /**
+   * A value drawn as itself beside others in `container`, a list or a page's
+   * tags: never a list, a link, a sort order or an absent value.
+   */
+  scalar(value: DocumentValue, container: string): void {
+    if (value.kind === "list" || value.kind === "link" || value.kind === "sortOrder" || value.kind === "absent") {
+      fail(`${container} holds a ${value.kind} value`);
+    }
+    this.value(value, `${container} item`);
   }
 
   /** A drawn slot's Workbench icon name or Semantic Mark ID, when named. */
@@ -188,13 +206,14 @@ class DocumentRules {
         if (value.icon !== undefined && value.mark !== undefined) fail(`${subject} link names both an icon and a mark`);
         this.link(value.target);
         return;
+      case "compressionRatio":
+        if (value.value < 0) fail(`${subject} compression ratio is negative`);
+        return;
+      case "sortOrder":
+        for (const key of value.keys) bytes(key.column, DOCUMENT_BOUNDS.labelBytes, `${subject} sort key`);
+        return;
       case "list":
-        for (const item of value.items) {
-          if (item.kind === "list" || item.kind === "link" || item.kind === "absent") {
-            fail(`${subject} list holds a ${item.kind} value`);
-          }
-          this.value(item, `${subject} item`);
-        }
+        for (const item of value.items) this.scalar(item, `${subject} list`);
         return;
       case "absent":
         bytes(value.reason, DOCUMENT_BOUNDS.labelBytes, `${subject} reason`);
@@ -209,6 +228,7 @@ class DocumentRules {
     let words = 0;
     for (const part of parts) {
       if (part.kind === "text") words += utf8ByteLength(part.value);
+      if (part.kind === "compressionRatio" && part.value < 0) fail("key-value detail compression ratio is negative");
     }
     if (words > DOCUMENT_BOUNDS.labelBytes) fail(`key-value detail words exceed their bound of ${DOCUMENT_BOUNDS.labelBytes} bytes`);
   }
@@ -337,6 +357,7 @@ class DocumentRules {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page title");
     this.glyph(page.icon, undefined, "page");
     this.crumbs(page.breadcrumbs);
+    for (const tag of page.tags ?? []) this.scalar(tag, "page tags");
     if (page.load !== undefined) {
       this.operation(page.load, "page load");
       if (page.blocks.length > 0) fail(`deferred page ${page.id} carries blocks`);
@@ -481,7 +502,7 @@ export interface ResolvedDocumentPage {
   /** The page as its document lists it, or as its descriptor names it. */
   readonly id: string;
   readonly title: string;
-  readonly breadcrumbs: readonly string[];
+  readonly breadcrumbs: readonly DocumentBreadcrumb[];
   /**
    * The Workbench icon the page names: its projection's, else its listing's
    * or descriptor's; null when none names one. The renderer resolves it.
