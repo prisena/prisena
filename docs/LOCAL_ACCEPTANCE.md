@@ -78,6 +78,12 @@ inputs.
 
 ## Historical evidence
 
+The [2026-09-28 build and startup check](research/build-startup-acceptance-20260928.md)
+records fresh default-Parquet release-bundle Open, Preview paging, Query,
+Plans/Arrow and Generate/reopen/readback observations against `6e41c02c`
+plus the dependency-synchronization repair. It lists the untested cases and
+does not extend distribution or remote acceptance.
+
 The dated reports under `docs/research/` (for example
 [the SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)
 and the [P09 native report](research/parquet-plugin-p09-native-acceptance-20260926.md))

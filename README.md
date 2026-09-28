@@ -97,8 +97,9 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-`bun run dev` builds the Worker for the default build configuration, then
-starts the frontend dev server and the native Host through the Tauri CLI. See
+`bun run dev` first synchronizes frontend dependencies with `bun.lock`, builds
+the Worker for the default build configuration, then starts the frontend dev
+server and the native Host through the Tauri CLI. See
 [Building Prisena](docs/BUILD.md) for what each command does and where the
 Worker binary ends up.
 
