@@ -3,6 +3,7 @@ import {
   useId,
   useMemo,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
@@ -13,6 +14,7 @@ import type {
   InspectionRoute,
   InspectionSessionBinding,
 } from "../../types";
+import { documentPagePointer } from "../../workbench/documentPointer";
 import { inspectionRouteKey } from "../../workbench/inspectionRoute";
 import {
   createInspectionOutlineDisclosureState,
@@ -166,6 +168,11 @@ export function InspectionSessionOutline({
     () => new Map(),
   );
   const tabId = session.tab.tabId;
+  // The page the reader points at in this Tab: a picture node resting on a
+  // page rings that page's row, and a pointer on a row lights the picture's
+  // node for its page.
+  const pointer = documentPagePointer(tabId);
+  const pointedPage = useSyncExternalStore(pointer.subscribe, pointer.current, pointer.current);
   const disclosure = disclosureByTab.get(tabId)
     ?? createInspectionOutlineDisclosureState();
   const updateDisclosure = (
@@ -323,6 +330,7 @@ export function InspectionSessionOutline({
               row.current && "is-current",
               row.placeholder && "is-placeholder",
               acts && "is-navigable",
+              pointedPage !== null && row.pageId === pointedPage && "is-pointed",
             )}
             role="treeitem"
             tabIndex={effectiveFocusedId === row.id ? 0 : -1}
@@ -331,6 +339,12 @@ export function InspectionSessionOutline({
             aria-expanded={row.expandable ? row.expanded : undefined}
             aria-label={row.ariaLabel}
             style={{ "--outline-depth": row.depth } as CSSProperties}
+            onPointerEnter={row.pageId === null ? undefined : () => pointer.point(row.pageId)}
+            onPointerLeave={row.pageId === null ? undefined : () => {
+              // Only the row's own pointing ends here; a node the picture
+              // rested on since keeps its page.
+              if (pointer.current() === row.pageId) pointer.point(null);
+            }}
             onFocus={() => updateDisclosure((current) => (
               focusInspectionOutlineItem(current, row.id)
             ))}

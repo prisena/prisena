@@ -1,4 +1,5 @@
-import { useI18n } from "../../i18n";
+import { isMessageKey, useI18n, type MessageKey } from "../../i18n";
+import { selectedManifestForPlugin, selectedManifestForTargetKind } from "../../formats/frontend/catalog";
 import { useLayoutEffect } from "react";
 import { pluginRenderPerformance } from "../../api/pluginRenderPerformance";
 import type { OpeningPhaseUnits, OpeningTabBinding } from "../../types";
@@ -15,6 +16,23 @@ import type { AccountClaim } from "../primitives/accountEvidence";
 import { Spinner } from "../primitives/Spinner";
 import { WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
+import { metricVisual } from "../document/documentIcons";
+
+/**
+ * The unit the Open's producing plugin declares its local metadata capture
+ * counts in (`open.progress` in its `plugin.json`), or `null` when it names
+ * none this build can say. The producer is the plugin the attempt reports,
+ * else the target kind's selected plugin.
+ */
+function openProgressUnit(tab: OpeningTabBinding): { label: MessageKey; detail: MessageKey; icon: string } | null {
+  const producer = tab.attempt?.snapshot?.plugin?.pluginId;
+  const manifest = (producer === undefined ? undefined : selectedManifestForPlugin(producer))
+    ?? (tab.target.targetKind === null ? undefined : selectedManifestForTargetKind(tab.target.targetKind));
+  const progress: { readonly label: string; readonly detail: string; readonly icon: string } | null | undefined
+    = manifest?.open.progress;
+  if (!progress || !isMessageKey(progress.label) || !isMessageKey(progress.detail)) return null;
+  return { label: progress.label, detail: progress.detail, icon: progress.icon };
+}
 
 /** One source Open, inside its own Tab. Unknown readings stay unknown. */
 export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
@@ -53,12 +71,23 @@ export function OpenAttemptProgress({ tab, onCancel, onClose, onRetry }: {
   // The held reading and which one it was both arrive from the reducer, which
   // is where ADR-0116's "hold the last count that meant something" now lives.
   const held = tab.heldPhaseUnits;
-  const unitsClaim: AccountClaim = {
-    id: "items", icon: "schema", tone: "file",
-    label: t("workspace.openPhaseItems"),
-    value: unitsText(held, formats),
-    of: t("workspace.openPhaseItemsDetail"),
-  };
+  // A local metadata capture's count is in the unit its plugin declares for
+  // its Open (Row Groups for Parquet), under that level's icon and tone; any
+  // other count is the phase's processed items.
+  const unit = held?.metadataCapture ? openProgressUnit(tab) : null;
+  const unitsClaim: AccountClaim = unit !== null
+    ? {
+        id: "items", ...metricVisual(unit.icon, { icon: "schema", tone: "file" }),
+        label: t(unit.label),
+        value: unitsText(held, formats),
+        of: t(unit.detail),
+      }
+    : {
+        id: "items", icon: "schema", tone: "file",
+        label: t("workspace.openPhaseItems"),
+        value: unitsText(held, formats),
+        of: t("workspace.openPhaseItemsDetail"),
+      };
   const claims: AccountClaim[] = [
     {
       id: "read-bytes", icon: "dataFile", tone: "file",

@@ -351,6 +351,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             tool: None,
             layout: Some(KeyValuesLayout::Metrics),
             icon: Some(icon::CSV_FILE.into()),
+            tone: None,
+            provenance: None,
         },
         Block::Badges {
             items: vec![
@@ -369,6 +371,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             ],
             tool: None,
             icon: Some(icon::CSV_FILE.into()),
+            tone: None,
+            provenance: None,
         },
         Block::KeyValues {
             title: Some("Source".into()),
@@ -382,6 +386,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             tool: None,
             layout: None,
             icon: Some(icon::DATA_FILE.into()),
+            tone: None,
+            provenance: None,
         },
         Block::KeyValues {
             title: Some("Read contract".into()),
@@ -402,13 +408,19 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             tool: None,
             layout: None,
             icon: Some(icon::CSV_FILE.into()),
+            tone: None,
+            provenance: None,
         },
     ];
     if !facts.warnings.is_empty() {
+        // What the Open Attempt could not settle is the landing page's boundary.
         overview_blocks.push(Block::Warnings {
             items: facts.warnings.to_vec(),
             tool: None,
             icon: None,
+            scope: Some("Open Attempt".into()),
+            tone: None,
+            provenance: None,
         });
     }
     let (window, _) = session.window_schema();
@@ -419,6 +431,7 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
             id: field.name().clone(),
             label: field.name().clone(),
             kind: value_kind(field.data_type()),
+            tone: None,
         })
         .collect::<Vec<_>>();
     InspectionDocumentV1::new(
@@ -437,6 +450,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 tags: Vec::new(),
                 blocks: overview_blocks,
                 load: None,
+                kind: None,
+                actions: Vec::new(),
             },
             Page {
                 id: "schema".into(),
@@ -446,6 +461,8 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                 tags: Vec::new(),
                 blocks: Vec::new(),
                 load: Some(operation_of(FORMAT, "csv.schema")),
+                kind: Some("Schema".into()),
+                actions: Vec::new(),
             },
             Page {
                 id: "sample".into(),
@@ -461,8 +478,12 @@ fn open_document(facts: OpenFacts<'_>) -> InspectionDocumentV1 {
                     columns_hint: Some(hint),
                     tool: Some(BlockTool::None),
                     icon: Some(icon::PREVIEW.into()),
+                    tone: None,
+                    provenance: None,
                 }],
                 load: None,
+                kind: Some("Sample rows".into()),
+                actions: Vec::new(),
             },
         ],
     )
@@ -537,6 +558,7 @@ fn schema_page(session: &CsvSession) -> Page {
         id: id.into(),
         label: label.into(),
         kind,
+        tone: None,
     };
     let listed = rows.len();
     let mut blocks = vec![
@@ -559,6 +581,8 @@ fn schema_page(session: &CsvSession) -> Page {
             tool: None,
             layout: Some(KeyValuesLayout::Metrics),
             icon: Some(icon::SCHEMA.into()),
+            tone: None,
+            provenance: None,
         },
         Block::TreeTable {
             title: Some("Columns".into()),
@@ -576,6 +600,8 @@ fn schema_page(session: &CsvSession) -> Page {
             more: None,
             tool: None,
             icon: Some(icon::SCHEMA.into()),
+            tone: None,
+            provenance: None,
         },
     ];
     if listed < total {
@@ -585,6 +611,9 @@ fn schema_page(session: &CsvSession) -> Page {
             )],
             tool: None,
             icon: None,
+            scope: None,
+            tone: None,
+            provenance: None,
         });
     }
     Page {
@@ -595,6 +624,8 @@ fn schema_page(session: &CsvSession) -> Page {
         tags: Vec::new(),
         blocks,
         load: None,
+        kind: Some("Schema".into()),
+        actions: Vec::new(),
     }
 }
 
@@ -860,6 +891,7 @@ impl CsvAdapter {
                 total: Some(session.rows),
                 // The sample reads the whole file's first rows.
                 scope: &[],
+                unavailable: None,
                 total_columns: session.columns.len() as u64,
                 annotations: &[],
                 notes: &[],

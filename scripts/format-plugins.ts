@@ -38,6 +38,12 @@ export interface PluginOpen {
   readonly order: number;
   readonly picker: TargetShape;
   readonly start: { readonly label: string; readonly help: string } | null;
+  /**
+   * What one unit of a local Open's metadata capture is, when the plugin's
+   * capture counts something it can name, such as Parquet Row Groups: the
+   * Open page's reading of that count and the icon of the level it counts.
+   */
+  readonly progress: { readonly label: string; readonly detail: string; readonly icon: string } | null;
 }
 
 /** One validated `plugin.json`. Absent optional entries are `null`. */
@@ -213,11 +219,13 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
       end: magic(magicRaw.end, `${id} recognition.magic.end`),
     },
   };
-  const openRaw = closedRecord(raw.open, `${id} open`, ["label", "hint", "icon", "order", "picker"], ["start"]);
+  const openRaw = closedRecord(raw.open, `${id} open`, ["label", "hint", "icon", "order", "picker"], ["start", "progress"]);
   if (!Number.isInteger(openRaw.order) || (openRaw.order as number) < 0 || (openRaw.order as number) > 65535) {
     fail(`${id} open.order must be an integer in 0..65535`);
   }
   const startRaw = openRaw.start === undefined ? null : closedRecord(openRaw.start, `${id} open.start`, ["label", "help"]);
+  const progressRaw = openRaw.progress === undefined ? null
+    : closedRecord(openRaw.progress, `${id} open.progress`, ["label", "detail", "icon"]);
   const open: PluginOpen = {
     label: text(openRaw.label, `${id} open.label`, MESSAGE_KEY),
     hint: text(openRaw.hint, `${id} open.hint`, MESSAGE_KEY),
@@ -227,6 +235,11 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
     start: startRaw === null ? null : {
       label: text(startRaw.label, `${id} open.start.label`, MESSAGE_KEY),
       help: text(startRaw.help, `${id} open.start.help`, MESSAGE_KEY),
+    },
+    progress: progressRaw === null ? null : {
+      label: text(progressRaw.label, `${id} open.progress.label`, MESSAGE_KEY),
+      detail: text(progressRaw.detail, `${id} open.progress.detail`, MESSAGE_KEY),
+      icon: text(progressRaw.icon, `${id} open.progress.icon`, /^[a-z][A-Za-z0-9]{0,63}$/),
     },
   };
   const nativeRaw = closedRecord(raw.native, `${id} native`, ["adapter"]);
@@ -393,8 +406,11 @@ export function validateManifests(root: string, manifests: readonly PluginManife
     if (!features.has(`plugin-${manifest.id}`)) {
       fail(`${WORKER_ROOT}/Cargo.toml declares no plugin-${manifest.id} feature`);
     }
-    if (!iconBindings.includes(`"${manifest.open.icon}":`)) fail(`${manifest.id} names unknown icon ${manifest.open.icon}`);
-    for (const key of [manifest.open.label, manifest.open.hint, manifest.open.start?.label, manifest.open.start?.help]) {
+    for (const icon of [manifest.open.icon, manifest.open.progress?.icon]) {
+      if (icon !== undefined && !iconBindings.includes(`"${icon}":`)) fail(`${manifest.id} names unknown icon ${icon}`);
+    }
+    for (const key of [manifest.open.label, manifest.open.hint, manifest.open.start?.label, manifest.open.start?.help,
+      manifest.open.progress?.label, manifest.open.progress?.detail]) {
       if (key !== undefined && !messages.includes(`"${key}":`)) fail(`${manifest.id} names unknown message ${key}`);
     }
     for (const [label, point] of [

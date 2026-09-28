@@ -140,7 +140,11 @@ registry, or detached window.
   listed nodes and 128 opened deferred-page descriptors per Session, with
   "load more" while a listing continues), and owns no Route, Session, Run,
   evidence, file offset or manifest reference. Outline, Quick Navigation and
-  Breadcrumbs read the same pages, descriptors and listings.
+  Breadcrumbs read the same pages, descriptors and listings. A row points the
+  Tab at the page its node opens while the pointer rests on it, and rings the
+  row whose page a custom block's picture points at
+  (`src/workbench/documentPointer.ts`): presentation only, never a Route,
+  Workspace state or read, and each surface clears only its own pointing.
 - The Session owns its Revision, the pages and listings projected from its
   document, SQL draft, and Latest successful Run pointer, but no durable
   presentation Route. Equal paths or Revisions do not imply shared frontend or

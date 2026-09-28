@@ -12,7 +12,7 @@ import {
 } from "../document/DocumentFileView";
 import { DocumentRowsGrid, DocumentScopeTrail, documentRowsNotes } from "../document/DocumentRowsGrid";
 import { MarkedWords } from "../document/documentMarks";
-import { documentReadRefusalCopy } from "../document/documentValues";
+import { DocumentLink, documentReadRefusalCopy, type DocumentLinkOpener } from "../document/documentValues";
 import { ContextRail, type ContextRailFact } from "../primitives/ContextRail";
 import { storageMarkFor } from "../primitives/storageMarkAdapter";
 import { Tag } from "../primitives/Tag";
@@ -148,7 +148,8 @@ function PreviewWindow({ session, context, slot }: {
       <FileDataToolFrame
         view="preview"
         rail={<PreviewContextRail context={context} slot={slot} pager={pager}
-          onDismiss={session.actions.dismissPreview} />}
+          onDismiss={session.actions.dismissPreview}
+          openLink={(target, label) => session.actions.openDocumentLink(context.pageId, target, label)} />}
       >
         <div className="data-tool-view__grid data-tool-view__grid--preview">
           {data ? (
@@ -156,6 +157,7 @@ function PreviewWindow({ session, context, slot }: {
               {waiting}
               <DocumentRowsGrid
                 window={data}
+                openLink={(target, label) => session.actions.openDocumentLink(context.pageId, target, label)}
                 ariaLabel={slot.title}
                 height="fill"
                 showAnnotations={metadataColumnsVisible}
@@ -231,11 +233,13 @@ export function PreviewPager({ slot, onPageChange, waiting = false }: {
 }
 
 /** The window's rail: what it reads, its bounds and notes, its navigation. */
-export function PreviewContextRail({ context, slot, pager, onDismiss }: {
+export function PreviewContextRail({ context, slot, pager, onDismiss, openLink }: {
   context: ActivePreviewContext;
   slot: DocumentPreviewSlot;
   pager: ReactNode;
   onDismiss(): void;
+  /** Opens a page the window's rows name, such as one of its Row Groups. */
+  openLink?: DocumentLinkOpener;
 }) {
   const { t, formats } = useI18n();
   const data = slot.rows.data;
@@ -273,6 +277,28 @@ export function PreviewContextRail({ context, slot, pager, onDismiss }: {
           }),
         },
       },
+      // The pages the window's rows fall in, each a way in, by the annotation
+      // that names them (a window's Row Groups).
+      ...data.annotations.flatMap((annotation) => (annotation.targets ?? []).length === 0 ? [] : [{
+        label: t("preview.inWindow", { label: annotation.label }),
+        value: {
+          kind: "rendered" as const,
+          label: (annotation.targets ?? []).map((target) => target.page.title).join(", "),
+          content: (
+            <span className="preview-window-targets">
+              {(annotation.targets ?? []).map((target) => (
+                <DocumentLink key={target.value} label={target.page.title}
+                  target={{ kind: "deferredPage", page: target.page }} icon={annotation.icon} openLink={openLink} />
+              ))}
+            </span>
+          ),
+        },
+      }]),
+      // A bound the capture reached is a state, not a note.
+      ...(data.byteLimited ? [{
+        label: t("preview.capture"),
+        value: { kind: "status" as const, label: t("preview.byteLimited"), tone: "warning" as const },
+      }] : []),
       ...(column ? [
         { label: t("preview.column"), value: { kind: "code" as const, value: column.name } },
         {
@@ -289,7 +315,8 @@ export function PreviewContextRail({ context, slot, pager, onDismiss }: {
           },
         },
       ] : []),
-      ...notesFact(documentRowsNotes(data, t, formats.number), t("preview.notes")),
+      ...notesFact(documentRowsNotes(data, t, formats.number, { withWarnings: false, withByteLimit: false }), t("preview.notes")),
+      ...warningsFact(data.warnings, t("preview.warningsLabel"), t("preview.warnings", { count: formats.number(data.warnings.length) })),
     ] : []),
     { label: t("evidence.revision"), value: { kind: "code", value: context.sourceRevision } },
   ];
@@ -336,6 +363,29 @@ function windowLabel(
     last: formatNumber(window.last),
     total: formatNumber(data.total ?? 0),
   });
+}
+
+/**
+ * The window's caveats as one fact: a warning-toned disclosure, closed until
+ * the reader asks, apart from the notes that only describe the rows.
+ */
+function warningsFact(warnings: readonly string[], label: string, summary: string): ContextRailFact[] {
+  if (warnings.length === 0) return [];
+  return [{
+    label,
+    value: {
+      kind: "rendered",
+      label: warnings.join(" · "),
+      content: (
+        <details className="evidence-warnings">
+          <summary>{summary}</summary>
+          <ul>
+            {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+          </ul>
+        </details>
+      ),
+    },
+  }];
 }
 
 /** The window's notes as one fact, each note its own line. */

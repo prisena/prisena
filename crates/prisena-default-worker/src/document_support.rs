@@ -18,9 +18,9 @@ use prisena_model::DataTypeFamily;
 use prisena_model::document::{
     Breadcrumb, DOCUMENT_ROWS_SCHEMA_V1, DocumentError, DocumentOutlineResultV1,
     DocumentOverviewV1, DocumentPageResultV1, DocumentRowsAnnotation, DocumentRowsColumn,
-    DocumentRowsHeaderV1, DocumentRowsRequestV1, InspectionDocumentV1, MAX_ROWS_ANNOTATIONS,
-    MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1, OperationRef,
-    OutlineNode, Page,
+    DocumentRowsHeaderV1, DocumentRowsRequestV1, DocumentRowsUnavailable, InspectionDocumentV1,
+    MAX_ROWS_ANNOTATIONS, MAX_ROWS_COLUMNS, MAX_ROWS_NOTES, MAX_WARNINGS, OpenDocumentResultV1,
+    OperationRef, OutlineNode, Page,
 };
 use prisena_query::{RowRetainer, TabularRetention};
 
@@ -99,6 +99,8 @@ pub(crate) struct RowsWindow<'a> {
     /// What the rows are rows of, outermost first; empty for the whole
     /// source.
     pub scope: &'a [Breadcrumb],
+    /// Why the scope cannot be read as rows at all; the window is empty.
+    pub unavailable: Option<&'a DocumentRowsUnavailable>,
     /// Columns the source has; `schema` may carry a prefix of them.
     pub total_columns: u64,
     /// Per-row facts beside the rows, one value per offered row; the frame
@@ -167,6 +169,13 @@ pub(crate) fn encode_rows_frame(
                         label: annotation.label.clone(),
                         icon: annotation.icon.clone(),
                         values: values.to_vec(),
+                        // Only the pages of values the frame keeps.
+                        targets: annotation
+                            .targets
+                            .iter()
+                            .filter(|target| values.contains(&Some(target.value)))
+                            .cloned()
+                            .collect(),
                     })
                     .ok_or_else(|| AdapterFailure::new("privateResult", "rows-annotations"))
             })
@@ -176,6 +185,7 @@ pub(crate) fn encode_rows_frame(
             offset: window.offset,
             limit: window.limit,
             total: window.total,
+            unavailable: window.unavailable.cloned(),
             scope: window.scope.to_vec(),
             columns: columns.clone(),
             captured_columns: columns.len() as u64,
@@ -279,7 +289,9 @@ pub(crate) mod drawn {
                     self.marks.extend(mark.iter().cloned());
                     self.target(target);
                 }
-                Value::List { items } => items.iter().for_each(|item| self.value(item)),
+                // A typed data type draws its family's mark.
+                Value::Type { family, .. } => self.marks.push(family.mark_id().into()),
+                Value::List { items, .. } => items.iter().for_each(|item| self.value(item)),
                 _ => {}
             }
         }
@@ -296,6 +308,7 @@ pub(crate) mod drawn {
             self.icon(&page.icon);
             self.crumbs(&page.breadcrumbs);
             page.tags.iter().for_each(|tag| self.value(tag));
+            page.actions.iter().for_each(|action| self.value(action));
             for block in &page.blocks {
                 self.icons.extend(block.icon().map(str::to_owned));
                 match block {
@@ -370,8 +383,13 @@ mod tests {
                 items: vec!["checked".into()],
                 tool: None,
                 icon: None,
+                scope: None,
+                tone: None,
+                provenance: None,
             }],
             load: None,
+            kind: None,
+            actions: Vec::new(),
         }
     }
 
@@ -478,6 +496,7 @@ mod tests {
                 limit: 10,
                 total: Some(20),
                 scope: &[Breadcrumb::with_icon("Row Group #0", "rowGroup")],
+                unavailable: None,
                 total_columns: 3,
                 annotations: &[],
                 notes: &[],
@@ -508,6 +527,7 @@ mod tests {
                 limit: 20,
                 total: None,
                 scope: &[],
+                unavailable: None,
                 total_columns: 2,
                 annotations: &[],
                 notes: &[],
@@ -533,6 +553,7 @@ mod tests {
                     limit: 1,
                     total: Some(1),
                     scope: &[],
+                    unavailable: None,
                     total_columns: 2,
                     annotations: &[],
                     notes: &[],

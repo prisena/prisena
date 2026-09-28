@@ -15,6 +15,7 @@ import type {
 } from "./formats/frontend/manifests.generated";
 import type {
   DocumentBreadcrumb,
+  DocumentRowsUnavailable,
   DocumentOperationRef,
   DocumentOutlineNode,
   DocumentOverviewV1,
@@ -58,7 +59,19 @@ export type {
   DocumentRowsAnnotation,
   DocumentSortDirection,
   DocumentSortKey,
+  DocumentStatusTone,
   DocumentTableColumn,
+  DocumentTypeLayer,
+  DocumentBlockTone,
+  DocumentBlockProvenance,
+  DocumentColumnTone,
+  DocumentRowRank,
+  DocumentListJoint,
+  DocumentByteSegment,
+  DocumentByteTone,
+  DocumentKeyValuesLayout,
+  DocumentRowsAnnotationTarget,
+  DocumentRowsUnavailable,
   DocumentTreeNode,
   DocumentTreeTableExpansion,
   DocumentTreeTableRow,
@@ -317,6 +330,11 @@ export type OpeningReplay =
 export interface OpeningPhaseUnits {
   completedUnits: number;
   totalUnits: number | null;
+  /**
+   * Whether the count was a local Open's metadata capture, whose unit the
+   * producing plugin may name (`open.progress`, Row Groups for Parquet).
+   */
+  metadataCapture: boolean;
 }
 
 /** Display hints only; neither a source authority nor a bound Revision. */
@@ -449,6 +467,8 @@ export interface DocumentRowsWindow {
   readonly annotations: readonly DocumentRowsAnnotation[];
   /** What the rows are rows of, outermost first; empty for the whole source. */
   readonly scope: readonly DocumentBreadcrumb[];
+  /** Present when the scope cannot be read as rows at all, and why. */
+  readonly unavailable?: DocumentRowsUnavailable;
   readonly notes: readonly string[];
   readonly warnings: readonly string[];
 }

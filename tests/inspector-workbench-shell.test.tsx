@@ -323,8 +323,12 @@ describe("Inspector Workbench shell", () => {
     const blocks = mockOverview.document.pages[0]!.blocks;
     const strips = blocks.filter((block) => block.type === "keyValues" && block.layout === "metrics");
     expect(strips).toHaveLength(1);
-    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length - strips.length);
-    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length - strips.length);
+    // The Open Attempt's caveats are the page's boundary account, not a card.
+    const boundaries = blocks.filter((block) => block.type === "warnings" && block.scope !== undefined);
+    expect(boundaries).toHaveLength(1);
+    expect(editor).toContain('<footer class="account-boundary"');
+    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length - strips.length - boundaries.length);
+    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length - strips.length - boundaries.length);
     expect(editor).toContain('class="account-page__claims"');
     expect(editor.match(/class="kpi overview-metric/g)).toHaveLength(4);
     expect(editor).toContain('aria-label="Quick look"');
@@ -1494,7 +1498,7 @@ function openingTab(over: Partial<OpeningTabBinding> = {}): OpeningTabBinding {
     // What the reducer would have held from `trackedOpenAttempt`'s own count:
     // the page reads the held reading, not the live snapshot, so a binding that
     // stated one and not the other would not be a binding the reducer can make.
-    heldPhaseUnits: { completedUnits: 3, totalUnits: 8 },
+    heldPhaseUnits: { completedUnits: 3, totalUnits: 8, metadataCapture: false },
     attempt: trackedOpenAttempt(), cancellable: true,
     failure: null, hasError: false, closing: false,
     ...over,

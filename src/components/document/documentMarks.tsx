@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { useI18n } from "../../i18n";
+import { useI18n, type MessageKey } from "../../i18n";
 import { cx } from "../../shared/classNames";
+import type { DataTypeFamily, DocumentTypeLayer } from "../../types";
 import { StorageMark } from "../primitives/Glyphs";
 import { MarkIcon, WorkbenchIcon } from "../primitives/WorkbenchIcon";
 import { boundIcon, boundMark } from "./documentIcons";
@@ -55,6 +56,16 @@ const UNNAMED_STORAGE_MARKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * What a field's cardinality companion means, offered with its token: the
+ * words the repetition badge carried as its tooltip.
+ */
+const CARDINALITY_MEANING: Readonly<Record<string, MessageKey>> = {
+  "workbench.field-required": "document.cardinalityRequired",
+  "workbench.field-optional": "document.cardinalityOptional",
+  "workbench.field-repeated": "document.cardinalityRepeated",
+};
+
+/**
  * Words after the glyph of the mark they were classified into: a Storage
  * mark (Data Type family, Value Encoding, Compression Codec) as a tag in its
  * registry colour, any other mark as a quiet companion. The words are drawn
@@ -70,13 +81,17 @@ export function MarkedWords({ text, mark, className }: {
   const resolved = boundMark(mark);
   if (resolved === null) return <span className={className} title={text}>{text}</span>;
   const unnamed = UNNAMED_STORAGE_MARKS.has(resolved.id);
+  const meaning = CARDINALITY_MEANING[resolved.id];
+  const title = unnamed
+    ? t("document.markUnnamed", { token: text })
+    : meaning === undefined ? text : t("document.markMeaning", { token: text, meaning: t(meaning) });
   return (
     <span
       className={cx("document-marked", resolved.namespace === "storage" && "is-tag", unnamed && "is-unnamed", className)}
       data-mark={resolved.id}
       data-mark-namespace={resolved.namespace}
       data-color-owner={resolved.colorOwner ?? undefined}
-      title={unnamed ? t("document.markUnnamed", { token: text }) : text}
+      title={title}
     >
       <DocumentMarkGlyph id={resolved.id} />
       <span className="document-marked__text">{text}</span>
@@ -87,4 +102,21 @@ export function MarkedWords({ text, mark, className }: {
 /** A link's glyph: its Workbench icon, else its mark. */
 export function DocumentLinkGlyph({ icon, mark }: { icon?: string; mark?: string }) {
   return boundIcon(icon) !== null ? <DocumentIconGlyph name={icon} /> : <DocumentMarkGlyph id={mark} />;
+}
+
+/**
+ * A data type as the Adapter classified it: the type label after its Data
+ * Type family's mark, in the family's colour, and shaped by its layer — a
+ * physical type square-cornered, a logical type rounder — so the two layers
+ * of one column read apart without reclassifying a word of the label.
+ */
+export function DocumentTypeTag({ value, family, layer }: {
+  value: string;
+  family: DataTypeFamily;
+  layer: DocumentTypeLayer;
+}) {
+  return (
+    <MarkedWords text={value} mark={`storage.data-type.${family}`}
+      className={cx("is-type", `is-${layer}`)} />
+  );
 }

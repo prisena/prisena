@@ -300,6 +300,25 @@ to `.scratch/p1-removed-untracked/` instead of being deleted.
   ring. The Column Chunks table's physical → logical `flow` arrow stays
   retired: the table states the two types in separate typed columns, as the
   Schema catalog does, so each sorts and filters on its own.
+- 2026-09-28, the presentation regressions: the owner asked for every
+  regression that inventory found to be fixed, including the simplifications
+  P5b-2 had accepted under Decision 1 (the hexdump in place of the byte
+  viewer, the lost hover-to-outline highlight). The Document model gained
+  presentation vocabulary, all typed and bounded, none of it format-specific:
+  key-value `rank`; `of` on numbers and bytes; `coverage`, `status`, `code`,
+  `hex` and `type` values; `list` joints; card `tone` and `provenance`;
+  column `tone`; a warnings `scope` (the page's boundary); page `kind` and
+  `actions`; a `bytes` block with tinted ranges; a `flow` key-values layout;
+  rows-annotation `targets` and a rows header's `unavailable`. The renderer
+  restores what each drew before; a custom renderer shares the Tab's page
+  `pointer` with the Outline; `plugin.json` may declare an Open `progress`
+  unit. The Column Chunks table's physical → logical `flow` pair is back (the
+  owner's request reverses the retirement recorded above); the type columns
+  of the Schema catalog stay separate. Not restored: the Generation progress
+  card's plugin spinner, since the page's flow rail already spins on the
+  current step. Lesson: the grammar a bespoke view drew is part of its
+  contract; a generic model needs typed slots for ranks, shares, tones and
+  pictures before it replaces one, or the replacement is a regression.
 
 ## Out of scope
 

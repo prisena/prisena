@@ -86,7 +86,10 @@ The Workbench owns the Document state (`src/workbench/documentState.ts`): each
 Session's projected pages, deferred-page descriptors (at most 128) and outline
 listings (at most 4,096 nodes), and each File Tab's route, inline rows windows
 (at most eight) and one page-local Preview window, every completion fenced by
-its request id.
+its request id. The page a reader points at in a Tab
+(`src/workbench/documentPointer.ts`), which the Outline and a custom block's
+picture share, is presentation outside that state: a subscribable value per
+Tab on screen, never persisted, never reduced and never a read.
 
 The build identity (the plugin contract crate's deterministic `BUILD_ID`) is
 the only cross-process identity: it is exchanged with the protocol version,

@@ -4,6 +4,7 @@ import { documentBlockTool, type ResolvedDocumentPage } from "../../formats/fron
 import type { DocumentOperationClass } from "../../formats/frontend/types";
 import type {
   DocumentBlock,
+  DocumentBlockTone,
   DocumentOperationRef,
   DocumentPreviewSlot,
   DocumentReadRefusal,
@@ -14,28 +15,33 @@ import type {
   DocumentValue,
 } from "../../types";
 import { documentRowsKey, sameOperation } from "../../workbench/documentState";
+import { DETACHED_PAGE_POINTER, type DocumentPagePointer } from "../../workbench/documentPointer";
 import type { Formatters } from "../../format";
 import { AccountCard } from "../primitives/AccountCard";
-import { AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
+import { AccountAction } from "../primitives/AccountAction";
+import { AccountBoundary, AccountGridPage, AccountSubjectBar } from "../primitives/AccountGridPage";
 import type { OverviewDetailTone } from "../primitives/OverviewDetailCard";
 import { OverviewMetricStrip } from "../primitives/OverviewMetrics";
 import { AccountFacts } from "../primitives/StructureLedger";
 import { Spinner } from "../primitives/Spinner";
 import { TargetHeader } from "../primitives/TargetHeader";
-import type { AccountBodyKind, AccountClaim, AccountCoverage } from "../primitives/accountEvidence";
+import type { AccountBodyKind, AccountClaim, AccountCoverage, AccountProvenance } from "../primitives/accountEvidence";
+import type { EvidenceRank } from "../primitives/structureEvidence";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { targetKindIcon } from "../primitives/targetKindIcon";
 import { AccountCollection } from "../table/AccountCollection";
 import { Pager } from "../table/Pager";
 import type { VirtualColumn } from "../table/VirtualTable";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
-import { documentColumnWidth } from "./documentColumns";
+import { documentColumnTone, documentColumnWidth } from "./documentColumns";
+import { DocumentBytes, DocumentFlow } from "./DocumentBytes";
 import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentTreeTableCard, treeTableRowsIdentity } from "./DocumentTreeTable";
 import { DocumentIconGlyph } from "./documentMarks";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
   DocumentLinkWaitScope,
+  DocumentPageAction,
   DocumentValueView,
   documentDetailContent,
   documentDetailText,
@@ -96,6 +102,8 @@ export interface DocumentPageActions {
    * disabled with its reason rather than offered.
    */
   readonly waitFor?: (operation: DocumentOperationRef) => DocumentReadRefusal | null;
+  /** The page the reader points at in the Tab, shared with the Outline; presentation only. */
+  readonly pointer?: DocumentPagePointer;
 }
 
 /** Whether the page offers one operation's read: the Session reads and the producer serves it. */
@@ -167,7 +175,7 @@ export function DocumentRenderer({
       <AccountSubjectBar
         icon={pageVisual.icon}
         tone={pageVisual.tone}
-        kind={t("document.pageKind")}
+        kind={resolved.kind ?? t("document.pageKind")}
         name={resolved.title}
         address={resolved.breadcrumbs.map((crumb) => crumb.label).join(" / ") || undefined}
         tags={tags.length === 0 ? undefined : (
@@ -184,6 +192,8 @@ export function DocumentRenderer({
   const accounts: ReactNode[] = [];
   // The page's metric strips, drawn as the grid's claims band.
   const claims: AccountClaim[] = [];
+  // What the reads that produced the page could not settle, at its foot.
+  const boundaries: ReactNode[] = [];
   const pageTitle = (pageId: string) => overview.document.pages.find((candidate) => candidate.id === pageId)?.title;
   const linkWait = useMemo(() => linkWaits(actions, view), [actions, view]);
   if (page === null) {
@@ -225,6 +235,10 @@ export function DocumentRenderer({
         claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle, linkWait));
         return;
       }
+      if (documentBlockIsBoundary(block)) {
+        boundaries.push(<AccountBoundary key={`${page.id}/${index}`} scope={block.scope} warnings={block.items} />);
+        return;
+      }
       accounts.push(
         <DocumentBlockCard
           key={`${page.id}/${index}`}
@@ -243,13 +257,35 @@ export function DocumentRenderer({
       );
     });
   }
+  // The reads the page offers from its identity bar, as data actions.
+  const pageActions = page?.actions ?? [];
   return (
     <DocumentLinkWaitScope value={linkWait}>
-      <AccountGridPage className="document-page" identity={identity} claims={claims}>
+      <AccountGridPage className="document-page" identity={identity} claims={claims}
+        actions={pageActions.length === 0 ? undefined : (
+          <span className="document-page-actions" role="group" aria-label={t("document.pageActions")}>
+            {pageActions.map((action, index) => action.kind === "link" && (
+              <DocumentPageAction key={`${index}:${action.label}`} label={action.label} target={action.target}
+                icon={action.icon} openLink={actions.openLink} />
+            ))}
+          </span>
+        )}
+        boundary={boundaries.length === 0 ? undefined : <>{boundaries}</>}>
         {accounts}
       </AccountGridPage>
     </DocumentLinkWaitScope>
   );
+}
+
+type ScopedWarningsBlock = Extract<DocumentBlock, { type: "warnings" }> & { readonly scope: string };
+
+/**
+ * Whether the page draws this block as its boundary account, at its foot: a
+ * `warnings` block that names the read whose caveats it holds, and that no
+ * Tool presents instead.
+ */
+export function documentBlockIsBoundary(block: DocumentBlock): block is ScopedWarningsBlock {
+  return block.type === "warnings" && block.scope !== undefined && documentBlockTool(block) === "none";
 }
 
 /** A page's own icon when it names none: a document page. */
@@ -336,10 +372,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
         <div className="document-state is-failed" role="alert">
           <p className="document-state__evidence">{state.error}</p>
           {actions.readPage && (
-            <button type="button" className="document-action" onClick={actions.readPage}>
-              <WorkbenchIcon name="refresh" />
-              {t("document.retry")}
-            </button>
+            <AccountAction kind="retry" label={t("document.retry")} onInvoke={actions.readPage} />
           )}
         </div>
       </AccountCard>
@@ -384,7 +417,23 @@ export function documentBlockVisual(
   block: DocumentBlock,
   targetIcon: WorkbenchIconName,
 ): DocumentVisual<OverviewDetailTone> {
-  return cardVisual(block.icon, defaultBlockVisual(block, targetIcon));
+  const visual = cardVisual(block.icon, defaultBlockVisual(block, targetIcon));
+  // A block may state its card's tone when it is not its icon's level's.
+  return block.tone === undefined ? visual : { icon: visual.icon, tone: BLOCK_TONE[block.tone] };
+}
+
+const BLOCK_TONE: Readonly<Record<DocumentBlockTone, OverviewDetailTone>> = {
+  file: "file",
+  data: "data",
+  schema: "schema",
+  rowGroup: "row-group",
+  columnChunk: "column",
+  page: "page",
+};
+
+/** What a block's reading rests on: its own statement, else its kind's default. */
+export function blockProvenance(block: DocumentBlock, fallback: AccountProvenance): AccountProvenance {
+  return block.provenance ?? fallback;
 }
 
 function defaultBlockVisual(block: DocumentBlock, targetIcon: WorkbenchIconName): DocumentVisual<OverviewDetailTone> {
@@ -397,6 +446,8 @@ function defaultBlockVisual(block: DocumentBlock, targetIcon: WorkbenchIconName)
     case "code":
     case "custom":
       return { icon: "evidence", tone: "data" };
+    case "bytes":
+      return { icon: "pageData", tone: "data" };
     case "tree":
     case "table":
     case "treeTable":
@@ -414,6 +465,7 @@ export function documentBlockTitle(block: DocumentBlock, t: ReturnType<typeof us
     case "treeTable": return block.title ?? t("document.blockTreeTable");
     case "tree": return block.title ?? t("document.blockTree");
     case "code": return block.title ?? t("document.blockCode");
+    case "bytes": return block.title ?? t("document.blockBytes");
     case "badges": return t("document.blockBadges");
     case "warnings": return t("document.blockWarnings");
     case "rows": return block.title ?? t("document.blockRows");
@@ -444,6 +496,8 @@ export function documentBlockBodyKind(block: DocumentBlock): AccountBodyKind {
       return "collection";
     case "code":
       return "raw";
+    case "bytes":
+      return "bytes";
     case "custom":
       return "picture";
   }
@@ -542,7 +596,7 @@ export function DocumentBlockBody({
       if (block.layout === "metrics") {
         return (
           <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
-            coverage={{ kind: "complete", retained: block.rows.length }} provenance="decoderNative">
+            coverage={{ kind: "complete", retained: block.rows.length }} provenance={blockProvenance(block, "decoderNative")}>
             <OverviewMetricStrip
               metrics={documentMetricClaims(`${pageId}/${index}`, block, t, formats, actions.openLink).map((claim) => ({
                 id: claim.id,
@@ -558,9 +612,17 @@ export function DocumentBlockBody({
           </AccountCard>
         );
       }
+      if (block.layout === "flow") {
+        return (
+          <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
+            coverage={{ kind: "complete", retained: block.rows.length }} provenance={blockProvenance(block, "decoderNative")}>
+            <DocumentFlow block={block} label={title} openLink={actions.openLink} />
+          </AccountCard>
+        );
+      }
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
-          coverage={{ kind: "complete", retained: block.rows.length }} provenance="decoderNative">
+          coverage={{ kind: "complete", retained: block.rows.length }} provenance={blockProvenance(block, "decoderNative")}>
           <AccountFacts
             label={title}
             rows={block.rows.map((row) => ({
@@ -574,7 +636,7 @@ export function DocumentBlockBody({
     case "badges":
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
-          coverage={{ kind: "complete", retained: block.items.length }} provenance="decoderNative">
+          coverage={{ kind: "complete", retained: block.items.length }} provenance={blockProvenance(block, "decoderNative")}>
           <ul className="document-badges" aria-label={title}>
             {block.items.map((item, badge) => (
               <li key={`${badge}:${item.label}`} className={`document-badge is-${item.tone}`}>{item.label}</li>
@@ -585,7 +647,7 @@ export function DocumentBlockBody({
     case "warnings":
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="facts"
-          coverage={{ kind: "complete", retained: block.items.length }} provenance="decoderNative">
+          coverage={{ kind: "complete", retained: block.items.length }} provenance={blockProvenance(block, "decoderNative")}>
           <ul className="document-warnings" role="list" aria-label={title}>
             {block.items.map((warning, item) => <li key={item}>{warning}</li>)}
           </ul>
@@ -594,16 +656,30 @@ export function DocumentBlockBody({
     case "code":
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="raw"
-          coverage={{ kind: "complete", retained: 1 }} provenance="decoderNative">
+          coverage={{ kind: "complete", retained: 1 }} provenance={blockProvenance(block, "decoderNative")}>
           <pre className="document-code" data-language={block.language} tabIndex={0} aria-label={title}>
             <code>{block.text}</code>
           </pre>
         </AccountCard>
       );
+    case "bytes": {
+      // A sample of a larger extent says how much of it is here; a whole
+      // extent, how many bytes it is.
+      const retained = block.hex.length / 2;
+      return (
+        <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="bytes" wide
+          coverage={block.total === undefined
+            ? { kind: "complete", retained }
+            : { kind: "sample", sampledBytes: retained, totalBytes: block.total, truncated: retained < block.total }}
+          provenance={blockProvenance(block, "sourceArtifact")}>
+          <DocumentBytes block={block} label={title} />
+        </AccountCard>
+      );
+    }
     case "tree":
       return (
         <AccountCard id={id} icon={icon} tone={tone} title={title} bodyKind="fields"
-          coverage={{ kind: "complete", retained: countTree(block.root) }} provenance="decoderNative">
+          coverage={{ kind: "complete", retained: countTree(block.root) }} provenance={blockProvenance(block, "decoderNative")}>
           <ul className="document-tree" role="tree" aria-label={title}>
             <DocumentTreeItem node={block.root} depth={1} openLink={actions.openLink} />
           </ul>
@@ -637,6 +713,7 @@ export function DocumentBlockBody({
             project: actions.project ?? NO_PROJECTION,
             rows: actions.rows ?? NO_ROWS,
             openLink: actions.openLink ?? NO_LINK,
+            pointer: actions.pointer ?? DETACHED_PAGE_POINTER,
           })}
         </div>
       );
@@ -644,16 +721,21 @@ export function DocumentBlockBody({
   }
 }
 
-/** A key-value row's icon beside its term and its detail as the term's description. */
+/**
+ * A key-value row's icon beside its term, its detail as the term's
+ * description, and its rank: the fact a reader reaches for first, or only
+ * when something looks wrong.
+ */
 function documentRowGlyph(
   row: KeyValuesBlock["rows"][number],
   formats: Formatters,
-): { icon?: WorkbenchIconName; description?: string } {
+): { icon?: WorkbenchIconName; description?: string; rank?: EvidenceRank } {
   const icon = boundIcon(row.icon);
   const detail = documentDetailText(row, formats);
   return {
     ...(icon === null ? {} : { icon }),
     ...(detail === undefined ? {} : { description: detail }),
+    ...(row.rank === undefined ? {} : { rank: row.rank }),
   };
 }
 
@@ -708,6 +790,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   const columns = useMemo((): VirtualColumn<IndexedRow>[] => block.columns.map((column, position) => ({
     key: `${position}:${column.id}`,
     label: column.label,
+    ...(column.tone === undefined ? {} : { tone: documentColumnTone(column.tone) }),
     // As wide as what the column holds, so a wide window shows more of itself.
     width: documentColumnWidth(column.label, block.rows.map((row) => row[position]), t, formats,
       position === 0 ? 320 : column.kind === "list" ? 360 : 280),
@@ -748,7 +831,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
     : undefined;
   return (
     <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="collection"
-      coverage={coverage} provenance="decoderNative" actions={pager} wide>
+      coverage={coverage} provenance={blockProvenance(block, "decoderNative")} actions={pager} wide>
       {shown > 0 ? (
         <div aria-busy={busy || undefined}>
           <AccountCollection
@@ -863,6 +946,7 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
       <div className="document-rows" aria-busy={rows?.loading ? true : undefined}>
         <DocumentRowsGrid
           window={data}
+          openLink={actions.openLink}
           ariaLabel={title}
           height={Math.min(Math.max(shown, 3), 12) * 32 + 34}
           windowControls={read && (
@@ -906,18 +990,25 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
         {refused && <p>{t("document.readUnavailable")}</p>}
         {waiting}
         {read && (
-          <button type="button" className="document-action" onClick={() => load(0)}
-            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
-            <WorkbenchIcon name={failure ? "refresh" : "preview"} />
-            {failure ? t("document.retry") : t("document.rowsRead")}
-          </button>
+          failure
+            ? (
+              <AccountAction kind="retry" label={t("document.retry")} onInvoke={() => load(0)}
+                disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)} />
+            )
+            : (
+              <button type="button" className="document-action" onClick={() => load(0)}
+                disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+                <WorkbenchIcon name="preview" />
+                {t("document.rowsRead")}
+              </button>
+            )
         )}
       </div>
     );
   }
   return (
     <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="collection"
-      coverage={coverage} provenance="observedRead" wide>
+      coverage={coverage} provenance={blockProvenance(block, "observedRead")} wide>
       {body}
     </AccountCard>
   );

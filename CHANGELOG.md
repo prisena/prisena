@@ -493,6 +493,37 @@ interfaces are still experimental.
 
 ### Fixed
 
+- The rest of the presentation the Inspection Document migration flattened is
+  back, stated by the adapters as typed Document facts and drawn by the one
+  renderer. Facts carry `lead`/`trace` ranks; a count or byte size that names
+  its whole draws its share (stored bytes against the uncompressed bytes, a
+  null count against the values); index and Bloom filter coverage is a bar;
+  an index the Session holds is a positive `Loaded` tag, a reached bound a
+  warning tag; statistics, checksums and writers are verbatim literals; a
+  data type is a tag after its family's mark, square when physical and
+  rounded when logical, and the Column Chunks table's physical type flows into
+  its logical type again. Table columns take their level's tint, cards their
+  tone and provenance chip, and an Open or Introspect read's caveats are the
+  page's boundary account. Each page names its kind as its subject bar's
+  eyebrow and offers its reads there (Preview data, Introspect); a link into
+  another page ends in the drill chevron. The Preview Tool names the Row Groups
+  a window's rows fall in (each, like a Row Group cell in the grid, a way into
+  its page), states a byte-bounded capture as a tag and its warnings behind a
+  disclosure, adds a Column Chunk row column to a Column Chunk's values, and
+  draws a scope with no rows as a tile stating why (a new `unavailable` on the
+  rows header, which the adapter no longer spells as a note). Page detail
+  draws its stored payload as a byte viewer (a new `bytes` block): rows of
+  sixteen in hexadecimal and ASCII, each byte tinted by the codec-decoded
+  section it belongs to under a legend, one byte selectable and read as
+  offset, hexadecimal, decimal, binary and range; each section's first bytes
+  are tinted `hex` values, the value's decoding path is a `flow` of stages,
+  and the decoded entries state their capture's reached bounds. Resting on a
+  Quick Look node rings the Outline row of the page it opens, and a pointer on
+  an Outline row lights its node, through one presentational pointer per Tab.
+  The Open page reads a local capture's count as "Row groups" again, from a
+  new optional `open.progress` unit in `plugin.json`, and its activity line
+  wears the file tone.
+
 - The Semantic Mark drawings the Inspection Document migration still left
   undrawn are back. A Row Group's declared sort order is a typed `sortOrder`
   value (each key's column, `ascending` or `descending`, nulls `first` or

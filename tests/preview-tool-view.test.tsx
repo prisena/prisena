@@ -62,7 +62,7 @@ function slot(rows: Partial<DocumentPreviewSlot["rows"]>): DocumentPreviewSlot {
   };
 }
 
-const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}</button>`))?.[0] ?? "";
+const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}(?:<span class="document-link__drill"[^>]*><span[^>]*></span></span>)?</button>`))?.[0] ?? "";
 
 describe("the Preview Tool while the Session's Query runs", () => {
   test("offers the page's read disabled with the reason, and enabled once the Query ends", () => {
@@ -97,5 +97,41 @@ describe("the Preview Tool while the Session's Query runs", () => {
     const free = renderPreview(landing(null, slot({ data })));
     expect(free).not.toContain("is-waiting");
     expect(free).not.toContain(escaped(en["document.readWaits"]));
+  });
+});
+
+describe("the Preview Tool's window account", () => {
+  const data = recordedRows(parquetDocument, PARQUET_PAGES.filePreview, 0, 50);
+
+  test("names the Row Groups its rows fall in, each a way into that Row Group's page", () => {
+    const html = renderPreview(landing(null, slot({ data })));
+    expect(html).toContain(escaped(en["preview.inWindow"].replace("{label}", "Row Group")));
+    const target = html.match(/<button[^>]*aria-label="Open Row Group #0"[^>]*>/)?.[0] ?? "";
+    expect(target).not.toBe("");
+    expect(target).not.toContain("disabled");
+  });
+
+  test("states the byte bound as a tag and its warnings behind their own disclosure", () => {
+    const bounded = { ...data, byteLimited: true, warnings: ["A Page's row range was read from the footer."] };
+    const html = renderPreview(landing(null, slot({ data: bounded })));
+    expect(html).toContain(en["preview.capture"]);
+    expect(html).toContain(`>${en["preview.byteLimited"]}<`);
+    expect(html).toContain('<details class="evidence-warnings');
+    expect(html).toContain(escaped("A Page's row range was read from the footer."));
+    // Neither is restated among the window's notes.
+    expect(html).not.toContain(en["document.rowsByteLimited"]);
+  });
+
+  test("draws a scope that cannot be read as rows as its reason under its code", () => {
+    const unavailable = {
+      ...data,
+      annotations: [],
+      unavailable: { code: "pageNotData", message: "Dictionary Pages hold no rows." },
+    };
+    const html = renderPreview(landing(null, slot({ data: unavailable })));
+    const tile = html.match(/<div class="document-rows-unavailable" role="status">[\s\S]*?<\/code><\/div><\/div>/)?.[0] ?? "";
+    expect(tile).toContain(en["document.rowsUnavailableTitle"]);
+    expect(tile).toContain("Dictionary Pages hold no rows.");
+    expect(tile).toContain("<code>pageNotData</code>");
   });
 });

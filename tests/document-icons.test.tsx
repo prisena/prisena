@@ -55,6 +55,8 @@ function collector(): Glyphs & {
   const descriptor = (page: DocumentPageDescriptor) => { add(page.icon); crumbs(page.breadcrumbs); };
   const value = (entry: DocumentValue): void => {
     if (entry.kind === "text") add(undefined, entry.mark);
+    // A typed data type draws its family's mark.
+    if (entry.kind === "type") add(undefined, `storage.data-type.${entry.family}`);
     if (entry.kind === "link") {
       add(entry.icon, entry.mark);
       if (entry.target.kind === "deferredPage") descriptor(entry.target.page);
@@ -91,6 +93,7 @@ function collector(): Glyphs & {
       add(page.icon);
       crumbs(page.breadcrumbs);
       (page.tags ?? []).forEach(value);
+      (page.actions ?? []).forEach(value);
       page.blocks.forEach(block);
     },
     outline,
@@ -127,7 +130,7 @@ function render(overview: DocumentOverview, page: DocumentPage, actions: Documen
     pages: { [page.id]: { status: "loaded", page } },
   });
   const resolved = resolveDocumentPage(view, page.id) ?? {
-    id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, icon: page.icon ?? null,
+    id: page.id, title: page.title, breadcrumbs: page.breadcrumbs, kind: page.kind ?? null, icon: page.icon ?? null,
     load: null, page, state: null, deferred: true,
   };
   return markup(
@@ -169,7 +172,7 @@ describe("the recorded documents' drawn slots", () => {
       expect(page.breadcrumbs.map((crumb) => crumb.icon)).toEqual([...levels]);
     }
     const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
-    expect(page.breadcrumbs.at(-1)).toEqual({ label: "Page #1", icon: "page" });
+    expect(page.breadcrumbs.at(-1)).toEqual({ label: "Page #1 · Data Page V2", icon: "page" });
     const [kind] = page.tags ?? [];
     expect(kind?.kind === "text" && kind.mark?.startsWith("structure.data-page-")).toBe(true);
     const html = render(mockOverview, page);
@@ -264,10 +267,10 @@ describe("the Document renderer draws what a document names", () => {
     const page = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
     const table = page.blocks.find((block) => block.type === "table" && block.title === "Column Chunks");
     if (table?.type !== "table") throw new Error("the Row Group page lists its Column Chunks");
-    expect(table.columns.map((column) => column.label).slice(6, 9)).toEqual(["Compressed", "Uncompressed", "Ratio"]);
-    expect(table.columns[8]!.kind).toBe("compressionRatio");
+    expect(table.columns.map((column) => column.label).slice(5, 8)).toEqual(["Compressed", "Uncompressed", "Ratio"]);
+    expect(table.columns[7]!.kind).toBe("compressionRatio");
     const formats = createFormatters("en");
-    const [compressed, uncompressed] = [table.rows[0]![6]!, table.rows[0]![7]!];
+    const [compressed, uncompressed] = [table.rows[0]![5]!, table.rows[0]![6]!];
     if (compressed.kind !== "bytes" || uncompressed.kind !== "bytes") throw new Error("sizes are byte counts");
     const html = render(mockOverview, page);
     expect(html).toContain(">Uncompressed<");
@@ -276,7 +279,7 @@ describe("the Document renderer draws what a document names", () => {
     if (layout?.type !== "keyValues") throw new Error("the Row Group page states its physical layout");
     expect(layout.rows.map((row) => row.label).slice(0, 3)).toEqual(["Compressed", "Uncompressed", "Compression ratio"]);
     // Every ratio is drawn beside its band, in the table and in the facts.
-    const ratio = table.rows[0]![8]!;
+    const ratio = table.rows[0]![7]!;
     if (ratio.kind !== "compressionRatio") throw new Error("a ratio is a compression ratio");
     const band = `compression-ratio-indicator--${compressionRatioBand(ratio.value)}`;
     expect(html.split(band).length - 1).toBeGreaterThanOrEqual(2);
@@ -348,6 +351,42 @@ describe("the Document renderer draws what a document names", () => {
     for (const glyph of html.match(/<span class="document-glyph"[^>]*>/g) ?? []) expect(glyph).toContain('aria-hidden="true"');
   });
 
+  test("a Page detail draws its stored bytes by section, its value provenance as a path and its reads as actions", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.pageDetail001, "page-detail:0:0:1");
+    const html = render(mockOverview, page, { openLink: () => {} });
+    // The stored sample, byte by byte against the stored size, in a wide card.
+    const viewer = openingTag(html, "class", "document-bytes");
+    expect(viewer).toContain('aria-label="On-disk Page payload"');
+    expect(html).toMatch(/account-chip--coverage is-settled">[0-9.]+ B sampled of [0-9.]+ B</);
+    expect(html).toContain("document-bytes__legend");
+    expect(html).toMatch(/<button type="button" class="is-(structure|presence|values|dictionary|opaque)"[^>]*aria-label="Select byte \+0000: [0-9A-F]{2}"/);
+    // One byte is the reading below the rows; the rest wait in the tab order.
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(html).toContain("Selected byte");
+    // The value's streams as one path into its physical type.
+    expect(html).toContain('<ol class="document-flow__stages" aria-label="Physical value provenance">');
+    expect(html).toContain('class="document-flow__joint" aria-hidden="true"');
+    expect(html).toMatch(/data-stage="last"><small>Decoded value<\/small><span class="document-marked is-tag is-type is-physical/);
+    expect(html).toContain('class="document-flow__notes"');
+    // Each section's first bytes in its tone.
+    expect(html).toMatch(/<code class="document-hex is-(structure|presence|values|dictionary)" title="[0-9a-f ]+">/);
+  });
+
+  test("a physical Page offers its reads from its subject bar under the words it shows", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    const html = render(mockOverview, page, { openLink: () => {}, canRead: () => true });
+    const actions = html.match(/<button type="button" class="document-page-action[^"]*"[^>]*>/g) ?? [];
+    expect(actions).toHaveLength(2);
+    // Named by the verb it shows; where it leads describes it.
+    expect(actions[0]).toContain('class="document-page-action is-data"');
+    expect(actions[0]).toContain('aria-description="Read Preview data into the Preview Tool"');
+    expect(actions[1]).toContain('class="document-page-action is-page"');
+    expect(actions[1]).toContain('aria-description="Open Page #1 detail"');
+    for (const action of actions) expect(action).not.toContain("aria-label=");
+    expect(html).toContain(">Preview data</span></button>");
+    expect(html).toContain(">Introspect</span></button>");
+  });
+
   test("a name or id this build does not bind draws the kind's default and never throws", () => {
     const page: DocumentPage = decodeDocumentPage({
       schemaVersion: "prisena-document-page-v1",
@@ -390,5 +429,34 @@ describe("the Document renderer draws what a document names", () => {
       schemaVersion: "prisena-document-page-v1",
       page: { id: "p", title: "Page p", breadcrumbs: [], blocks: [{ type: "keyValues", layout: "grid", rows: [] }] },
     }, "p")).toThrow("is not one of its allowed values");
+  });
+
+  test("the decoder holds a byte sample's ranges inside it, in order, and a flow to its stages", () => {
+    const decodeBlock = (block: Record<string, unknown>) => decodeDocumentPage({
+      schemaVersion: "prisena-document-page-v1",
+      page: { id: "p", title: "Page p", breadcrumbs: [], blocks: [block] },
+    }, "p");
+    const segment = (offset: number, length: number) => ({ label: "Values", offset, length, tone: "values" });
+    const bytes = (hex: string, extra: Record<string, unknown> = {}) => ({ type: "bytes", hex, ...extra });
+    expect(decodeBlock(bytes("0a0b0c", { total: 9, segments: [segment(0, 1), segment(1, 2)] })).blocks[0]!.type).toBe("bytes");
+    expect(() => decodeBlock(bytes("0A"))).toThrow("does not match its pattern");
+    expect(() => decodeBlock(bytes("0a0"))).toThrow("does not match its pattern");
+    expect(() => decodeBlock(bytes("00".repeat(DOCUMENT_BOUNDS.byteSampleBytes + 1)))).toThrow();
+    expect(() => decodeBlock(bytes("0a0b", { total: 1 }))).toThrow("bytes total is smaller than its sample");
+    for (const segments of [[segment(1, 2)], [segment(0, 0)], [segment(0, 2), segment(1, 1)]]) {
+      expect(() => decodeBlock(bytes("0a0b", { segments }))).toThrow("bytes segment is empty, out of order or outside its sample");
+    }
+    expect(() => decodeBlock(bytes("0a", { segments: Array.from({ length: DOCUMENT_BOUNDS.byteSegments + 1 }, () => segment(0, 1)) })))
+      .toThrow();
+    const hex = (value: string) => decodeBlock({ type: "keyValues", rows: [{ label: "v", value: { kind: "hex", value, tone: "opaque" } }] });
+    expect(hex("0a0b").blocks[0]!.type).toBe("keyValues");
+    expect(() => hex("xy")).toThrow("does not match its pattern");
+    const flow = (stages: number) => decodeBlock({
+      type: "keyValues",
+      layout: "flow",
+      rows: Array.from({ length: stages }, (_, stage) => ({ label: `Stage ${stage}`, value: { kind: "text", value: "RLE" } })),
+    });
+    expect(flow(DOCUMENT_BOUNDS.flowStages).blocks).toHaveLength(1);
+    expect(() => flow(DOCUMENT_BOUNDS.flowStages + 1)).toThrow("flow exceeds its stage bound");
   });
 });

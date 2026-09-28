@@ -36,6 +36,11 @@ export const PLUGIN_MANIFEST_PARQUET = Object.freeze({
     "start": {
       "label": "workspace.openFile",
       "help": "workspace.openFileHelp"
+    },
+    "progress": {
+      "label": "workspace.openRowGroups",
+      "detail": "workspace.openRowGroupsDetail",
+      "icon": "rowGroup"
     }
   },
   "frontend": {
@@ -73,7 +78,8 @@ export const PLUGIN_MANIFEST_CSV = Object.freeze({
     "icon": "csvFile",
     "order": 20,
     "picker": "file",
-    "start": null
+    "start": null,
+    "progress": null
   },
   "frontend": null,
   "generator": null

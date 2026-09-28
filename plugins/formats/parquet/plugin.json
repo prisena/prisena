@@ -43,6 +43,11 @@
     "start": {
       "help": "workspace.openFileHelp",
       "label": "workspace.openFile"
+    },
+    "progress": {
+      "label": "workspace.openRowGroups",
+      "detail": "workspace.openRowGroupsDetail",
+      "icon": "rowGroup"
     }
   },
   "frontend": {

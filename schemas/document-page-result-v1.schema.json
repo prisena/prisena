@@ -2,6 +2,60 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "DataTypeFamily": {
+      "description": "One of the seven Data Type families a Format Adapter classifies a type into.\n\nSerialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label. The name is the registry's source identity for the family's mark.",
+      "oneOf": [
+        {
+          "description": "Integers, floats and decimals of any width or precision.",
+          "enum": [
+            "number"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Character strings, enumerations, UUIDs and JSON text.",
+          "enum": [
+            "text"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Dates, times, timestamps, intervals and durations.",
+          "enum": [
+            "temporal"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Two-valued or three-valued logic.",
+          "enum": [
+            "boolean"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Structs, lists, maps, unions and other containers of other types.",
+          "enum": [
+            "nested"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Byte strings, fixed-length or not, and BSON.",
+          "enum": [
+            "binary"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A type the vocabulary does not place, including null.",
+          "enum": [
+            "other"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "DocumentBadge": {
       "additionalProperties": false,
       "properties": {
@@ -51,6 +105,14 @@
               ],
               "description": "How the rows are presented; absent is `facts`."
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "rows": {
               "items": {
                 "$ref": "#/definitions/DocumentKeyValueRow"
@@ -62,6 +124,14 @@
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -109,6 +179,14 @@
             "previous": {
               "$ref": "#/definitions/DocumentOperationRef"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "rows": {
               "items": {
                 "items": {
@@ -124,6 +202,14 @@
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -177,6 +263,14 @@
             "more": {
               "$ref": "#/definitions/DocumentOperationRef"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "rows": {
               "items": {
                 "$ref": "#/definitions/DocumentTreeTableRow"
@@ -188,6 +282,14 @@
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -224,6 +326,14 @@
               "pattern": "^[a-z][A-Za-z0-9]*$",
               "type": "string"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "root": {
               "$ref": "#/definitions/DocumentTreeNode"
             },
@@ -231,6 +341,14 @@
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -262,6 +380,14 @@
               "pattern": "^[a-z][a-z0-9+-]{0,31}$",
               "type": "string"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "text": {
               "maxLength": 16384,
               "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
@@ -271,6 +397,14 @@
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -306,6 +440,22 @@
               "maxItems": 32,
               "type": "array"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
+            },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
             },
@@ -324,7 +474,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Caveats the reader must see.",
+          "description": "Caveats the reader must see. With a `scope` they are the page's boundary account: what the named read could not settle, such as the Open Attempt's caveats, drawn at the foot of the page.",
           "properties": {
             "icon": {
               "description": "The card's Workbench icon; absent draws the block kind's default.",
@@ -340,6 +490,28 @@
               },
               "maxItems": 64,
               "type": "array"
+            },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
+            "scope": {
+              "description": "Whose caveats these are: the read that produced them.",
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -378,10 +550,26 @@
             "operation": {
               "$ref": "#/definitions/DocumentOperationRef"
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
             "title": {
               "maxLength": 256,
               "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
               "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
             },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
@@ -395,6 +583,78 @@
           },
           "required": [
             "operation",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A bounded sample of stored bytes as the source holds them, drawn as offsets, hexadecimal and printable ASCII, each byte selectable to read its value. Each named range is drawn in its tone over a legend that names it; `note` says what the ranges cannot, such as the codec the bytes are stored under. `total` counts the stored bytes the sample is the first of, when the source states them.",
+          "properties": {
+            "hex": {
+              "description": "The sample, at most [`MAX_BYTE_SAMPLE_BYTES`] bytes.",
+              "maxLength": 2048,
+              "pattern": "^([0-9a-f]{2})*$",
+              "type": "string"
+            },
+            "icon": {
+              "description": "The card's Workbench icon; absent draws the block kind's default.",
+              "maxLength": 64,
+              "pattern": "^[a-z][A-Za-z0-9]*$",
+              "type": "string"
+            },
+            "note": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
+            "segments": {
+              "description": "Named ranges of the sample, in order and apart, each inside it.",
+              "items": {
+                "$ref": "#/definitions/DocumentByteSegment"
+              },
+              "maxItems": 16,
+              "type": "array"
+            },
+            "title": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
+            },
+            "tool": {
+              "$ref": "#/definitions/DocumentBlockTool"
+            },
+            "total": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "bytes"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "hex",
             "type"
           ],
           "type": "object"
@@ -416,6 +676,22 @@
             "payload": {
               "description": "Its encoding is bounded by [`MAX_CUSTOM_PAYLOAD_BYTES`]."
             },
+            "provenance": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockProvenance"
+                }
+              ],
+              "description": "What the card's reading rests on; absent is the kind's default."
+            },
+            "tone": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/DocumentBlockTone"
+                }
+              ],
+              "description": "The card's tone when it is not its icon's level's."
+            },
             "tool": {
               "$ref": "#/definitions/DocumentBlockTool"
             },
@@ -434,6 +710,27 @@
           "type": "object"
         }
       ]
+    },
+    "DocumentBlockProvenance": {
+      "description": "What a block's reading rests on, as its card's provenance chip states it: the decoder's own account of the source (`decoderNative`, the default for every block but `rows`), a read observed at the source (`observedRead`, the default for `rows`), or the source's own stored bytes, shown as they are (`sourceArtifact`).",
+      "enum": [
+        "decoderNative",
+        "observedRead",
+        "sourceArtifact"
+      ],
+      "type": "string"
+    },
+    "DocumentBlockTone": {
+      "description": "The tone of a block's card when it is not the tone of the level its icon names, such as a Physical layout card drawn with the data file's icon in the file's tone.",
+      "enum": [
+        "file",
+        "data",
+        "schema",
+        "rowGroup",
+        "columnChunk",
+        "page"
+      ],
+      "type": "string"
     },
     "DocumentBlockTool": {
       "description": "Which Workbench Tool presents a block besides (or, for `preview` and `physical`, instead of) the page: the Evidence Tool's compact ledger, the Preview Tool's one rows window, or the Physical entries Tool. `none` keeps the block on its page only.",
@@ -465,6 +762,64 @@
         "label"
       ],
       "type": "object"
+    },
+    "DocumentByteSegment": {
+      "additionalProperties": false,
+      "description": "One named range of a [`Block::Bytes`] sample, counted from the sample's first byte.",
+      "properties": {
+        "label": {
+          "description": "What the range holds, as the legend names it.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
+        "length": {
+          "description": "At least one byte.",
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "format": "uint64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tone": {
+          "$ref": "#/definitions/DocumentByteTone"
+        }
+      },
+      "required": [
+        "label",
+        "length",
+        "offset",
+        "tone"
+      ],
+      "type": "object"
+    },
+    "DocumentByteTone": {
+      "description": "What a range of stored bytes holds, which its tint tells apart: how the values nest (`structure`, such as Parquet repetition levels), which of them are present (`presence`, such as definition levels or a null bitmap), the values themselves (`values`), the dictionary they index (`dictionary`), or bytes that cannot be told apart as stored (`opaque`, such as a compressed payload).",
+      "enum": [
+        "structure",
+        "presence",
+        "values",
+        "dictionary",
+        "opaque"
+      ],
+      "type": "string"
+    },
+    "DocumentColumnTone": {
+      "description": "The structural or evidential tone of a table column, drawn as a tint down the column: a level (`rowGroup`, `columnChunk`, `page`), a structural fact beside the data (`metadata`), bytes as stored (`encoded`) or a value the decoder derived (`derived`).",
+      "enum": [
+        "rowGroup",
+        "columnChunk",
+        "page",
+        "metadata",
+        "encoded",
+        "derived"
+      ],
+      "type": "string"
     },
     "DocumentDetailPart": {
       "description": "One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.",
@@ -585,7 +940,7 @@
       "additionalProperties": false,
       "properties": {
         "detail": {
-          "description": "A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.",
+          "description": "A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts, or what a flow's stage does; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.",
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
@@ -608,6 +963,14 @@
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
+        },
+        "rank": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentRowRank"
+            }
+          ],
+          "description": "How much a reader reaches for this fact; absent supports."
         },
         "value": {
           "$ref": "#/definitions/DocumentValue"
@@ -633,6 +996,13 @@
           "description": "A strip of metric tiles above the page's cards, one per row: the row's icon, its value as the reading, its label and its `detail`. A link value is the tile's way in, and its label is the reading.",
           "enum": [
             "metrics"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The stages of one path, in order, one per row (at most [`MAX_FLOW_STAGES`]): each row's label a caption over its value, an arrow from each stage into the next, and each row's `detail` a line under the path saying what that stage does.",
+          "enum": [
+            "flow"
           ],
           "type": "string"
         }
@@ -705,6 +1075,25 @@
         }
       ]
     },
+    "DocumentListJoint": {
+      "description": "How the items of a [`Value::List`] relate.",
+      "oneOf": [
+        {
+          "description": "Each item becomes the next, drawn with a flow arrow between them.",
+          "enum": [
+            "flow"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The items are one summary, drawn as pills with a dot between them.",
+          "enum": [
+            "dot"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "DocumentNullPlacement": {
       "description": "Where one sort key's nulls land: before or after every value.",
       "enum": [
@@ -739,6 +1128,14 @@
       "additionalProperties": false,
       "description": "One page of typed blocks.",
       "properties": {
+        "actions": {
+          "description": "The reads the page offers from its subject bar, each a link drawn as a data action with its icon, such as reading the page's rows into the Preview Tool or opening its Introspect page. Links only.",
+          "items": {
+            "$ref": "#/definitions/DocumentValue"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
         "blocks": {
           "items": {
             "$ref": "#/definitions/DocumentBlock"
@@ -763,6 +1160,12 @@
         "id": {
           "maxLength": 128,
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What kind of thing the page is about, as its subject bar's eyebrow, such as `Row group` or a Page's kind; absent reads as a document page.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
         },
         "load": {
@@ -819,6 +1222,12 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
           "type": "string"
         },
+        "kind": {
+          "description": "What kind of thing the page is about, as its subject bar's eyebrow names it before the page is projected, such as `Row group`.",
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+          "type": "string"
+        },
         "load": {
           "$ref": "#/definitions/DocumentOperationRef",
           "description": "The operation returning the page whole as a [`DocumentPageResultV1`]: a retained projection, or a live read the reader starts by opening it."
@@ -836,6 +1245,14 @@
         "title"
       ],
       "type": "object"
+    },
+    "DocumentRowRank": {
+      "description": "How much a reader reaches for one fact: first (`lead`), or only when something looks wrong (`trace`). A row that names neither supports.",
+      "enum": [
+        "lead",
+        "trace"
+      ],
+      "type": "string"
     },
     "DocumentSortDirection": {
       "description": "Which way one sort key runs.",
@@ -873,6 +1290,15 @@
       ],
       "type": "object"
     },
+    "DocumentStatusTone": {
+      "description": "The tone of a [`Value::Status`].",
+      "enum": [
+        "neutral",
+        "positive",
+        "warning"
+      ],
+      "type": "string"
+    },
     "DocumentTableColumn": {
       "additionalProperties": false,
       "properties": {
@@ -890,6 +1316,14 @@
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
+        },
+        "tone": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DocumentColumnTone"
+            }
+          ],
+          "description": "The column's structural or evidential tint."
         }
       },
       "required": [
@@ -1042,6 +1476,14 @@
       ],
       "type": "object"
     },
+    "DocumentTypeLayer": {
+      "description": "The layer a [`Value::Type`] belongs to: how the source stores values (`physical`) or what they mean (`logical`).",
+      "enum": [
+        "physical",
+        "logical"
+      ],
+      "type": "string"
+    },
     "DocumentValue": {
       "description": "One typed value. The frontend formats numbers, byte counts, durations and timestamps through its i18n formatters and shows text, paths and revisions exactly as written.",
       "oneOf": [
@@ -1074,13 +1516,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].",
+          "description": "A finite number; integers are exact up to [`MAX_EXACT_INTEGER`]. `of` names the whole it is a part of, such as the values a null count is counted among, and the Workbench marks the share; a reading that is no share names none.",
           "properties": {
             "kind": {
               "enum": [
                 "number"
               ],
               "type": "string"
+            },
+            "of": {
+              "format": "double",
+              "type": "number"
             },
             "value": {
               "format": "double",
@@ -1095,13 +1541,19 @@
         },
         {
           "additionalProperties": false,
-          "description": "A byte count.",
+          "description": "A byte count. `of` names the whole it is a part of, such as the uncompressed bytes the stored bytes encode; a reading equal to its whole is the scale its parts are measured against.",
           "properties": {
             "kind": {
               "enum": [
                 "bytes"
               ],
               "type": "string"
+            },
+            "of": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             },
             "value": {
               "format": "uint64",
@@ -1262,6 +1714,135 @@
         },
         {
           "additionalProperties": false,
+          "description": "A share by definition, from 0 to 1, such as the fraction of a Row Group's Column Chunks that carry a Page index; drawn as a bar with its percentage.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "coverage"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A state, as a tag in its tone when its meaning carries a judgement: a structure the Session holds (`positive`), or a bound a read reached (`warning`); a `neutral` state is the plain words, so a column can state judged and unjudged states of one kind.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "status"
+              ],
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/definitions/DocumentStatusTone"
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "tone"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A literal of the source shown verbatim in the monospace face, such as a statistic's value, a checksum or a writer's name. `note` says where it comes from, offered as its tooltip.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "code"
+              ],
+              "type": "string"
+            },
+            "note": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 4096,
+              "pattern": "^[^\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stored bytes in hexadecimal, at most [`MAX_BYTE_SAMPLE_BYTES`], such as the first bytes of a payload section, in the tone of the range they belong to when the Adapter names one.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "hex"
+              ],
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/definitions/DocumentByteTone"
+            },
+            "value": {
+              "maxLength": 2048,
+              "pattern": "^([0-9a-f]{2})*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A data type label as the source names it, the Data Type family the Adapter classified it into (whose mark is drawn before it) and the layer it belongs to, which the tag's shape tells apart.",
+          "properties": {
+            "family": {
+              "$ref": "#/definitions/DataTypeFamily"
+            },
+            "kind": {
+              "enum": [
+                "type"
+              ],
+              "type": "string"
+            },
+            "layer": {
+              "$ref": "#/definitions/DocumentTypeLayer"
+            },
+            "value": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "family",
+            "kind",
+            "layer",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "How much smaller the stored bytes are than the bytes they encode: the bytes before compression over the bytes stored, finite and not negative. The Workbench reads it as a factor (`3.21×`) beside the observational band it falls in (below one, low, moderate, elevated, high), which is a reading of the ratio and never a judgement of it.",
           "properties": {
             "kind": {
@@ -1308,7 +1889,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A few scalar values in one place, each drawn as itself: a text beside its own mark, a number through the formatters. It holds no list, link, sort order or absent value, and names at least one item.",
+          "description": "A few scalar values in one place, each drawn as itself: a text beside its own mark, a number through the formatters. It holds no list, link, sort order or absent value, and names at least one item. `joint` says how the items relate: each becomes the next (`flow`, such as a physical type into its logical type) or they are one summary (`dot`); absent sets them side by side.",
           "properties": {
             "items": {
               "items": {
@@ -1317,6 +1898,9 @@
               "maxItems": 16,
               "minItems": 1,
               "type": "array"
+            },
+            "joint": {
+              "$ref": "#/definitions/DocumentListJoint"
             },
             "kind": {
               "enum": [
@@ -1367,6 +1951,11 @@
         "path",
         "revision",
         "link",
+        "coverage",
+        "status",
+        "code",
+        "hex",
+        "type",
         "compressionRatio",
         "sortOrder",
         "list"

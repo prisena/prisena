@@ -597,9 +597,10 @@ mod parquet_documents {
                 .any(|block| block.tool() == BlockTool::Physical)
         );
         assert!(
-            detail.blocks.iter().any(
-                |block| matches!(block, Block::Code { language, .. } if language == "hexdump")
-            )
+            detail
+                .blocks
+                .iter()
+                .any(|block| matches!(block, Block::Bytes { .. }))
         );
 
         let (header, schema, batches) = decode_frame(&window(
@@ -755,6 +756,19 @@ mod parquet_documents {
         );
         assert_eq!(rows(&batches), 10);
         assert_eq!(header["annotations"][0]["id"], "rowGroup");
+        // Each Row Group ordinal the window holds opens its Row Group page.
+        assert_eq!(
+            header["annotations"][0]["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|target| (
+                    target["value"].as_u64().unwrap(),
+                    target["page"]["id"].as_str().unwrap()
+                ))
+                .collect::<Vec<_>>(),
+            [(0, "row-group:0"), (1, "row-group:1")]
+        );
         assert_eq!(
             header["annotations"][0]["values"],
             serde_json::json!([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
@@ -768,7 +782,22 @@ mod parquet_documents {
             .iter()
             .map(|annotation| annotation["id"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>();
-        assert_eq!(ids, ["page", "pageRow"]);
+        assert_eq!(ids, ["page", "columnChunkRow", "pageRow"]);
+        // Each names the level its values count in.
+        assert_eq!(
+            header["annotations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|annotation| annotation["icon"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["page", "columnChunk", "range"]
+        );
+        // A Column Chunk's rows are its values in order.
+        assert_eq!(
+            header["annotations"][1]["values"],
+            serde_json::json!([0, 1, 2, 3, 4])
+        );
 
         // A Dictionary Page holds no logical rows: its window says why.
         let dictionary =
@@ -777,12 +806,12 @@ mod parquet_documents {
         if header["retainedRows"] == 0 && schema.fields().is_empty() {
             assert!(batches.iter().all(|batch| batch.num_rows() == 0));
             assert!(
-                header["notes"][0]
+                !header["unavailable"]["message"]
                     .as_str()
                     .unwrap()
-                    .starts_with("Preview unavailable")
+                    .is_empty()
             );
-            assert!(!header["warnings"].as_array().unwrap().is_empty());
+            assert!(header["unavailable"]["code"].is_string());
         }
     }
 

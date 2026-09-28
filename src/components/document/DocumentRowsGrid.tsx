@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
 import type { DocumentBreadcrumb, DocumentRowsAnnotation, DocumentRowsWindow } from "../../types";
+import { DocumentLink, type DocumentLinkOpener } from "./documentValues";
 import { WorkbenchIcon, type WorkbenchIconName } from "../primitives/WorkbenchIcon";
 import { ArrowGrid } from "../table/ArrowGrid";
 import type { ViewportHeight, VirtualColumn, VirtualColumnTone } from "../table/VirtualTable";
@@ -19,6 +20,15 @@ function annotationTone(icon: WorkbenchIconName | null): VirtualColumnTone | und
     case "page": return "page";
     default: return undefined;
   }
+}
+
+/**
+ * An annotation column's opening width: room for its header (icon, label
+ * and sort mark) at the header's size, so a longer label such as `Column
+ * Chunk row` is not cut where a short one fits.
+ */
+function annotationWidth(annotation: DocumentRowsAnnotation): `${number}px` {
+  return `${Math.min(240, Math.max(112, 56 + annotation.label.length * 7))}px`;
 }
 
 /** An annotation column's header: its level's icon before its label, when it names one. */
@@ -45,12 +55,15 @@ export function DocumentRowsGrid({
   height,
   showAnnotations = true,
   windowControls,
+  openLink,
 }: {
   window: DocumentRowsWindow;
   ariaLabel: string;
   height: ViewportHeight;
   showAnnotations?: boolean;
   windowControls?: ReactNode;
+  /** Opens the page an annotation value names, such as a row's Row Group. */
+  openLink?: DocumentLinkOpener;
 }) {
   const { t, formats } = useI18n();
   const leadingColumns = useMemo((): VirtualColumn<number>[] => (
@@ -62,7 +75,7 @@ export function DocumentRowsGrid({
           key: `annotation:${annotation.id}`,
           label: annotationLabel(annotation, icon),
           ...(tone === undefined ? {} : { tone }),
-          width: "132px",
+          width: annotationWidth(annotation),
           minWidth: 72,
           maxWidth: 240,
           align: "end",
@@ -70,14 +83,40 @@ export function DocumentRowsGrid({
           accessibilityLabel: annotation.label,
           render: (row: number) => {
             const value = annotation.values[row];
-            return value === null || value === undefined
-              ? <span className="document-cell is-absent">{t("document.annotationAbsent")}</span>
-              : <span className="document-cell is-number">{formats.number(value)}</span>;
+            if (value === null || value === undefined) {
+              // No trustworthy mapping for this row, never a guessed one.
+              return (
+                <span className="document-cell is-absent" title={t("document.annotationNotMapped")}>
+                  {t("document.annotationAbsent")}
+                </span>
+              );
+            }
+            const target = annotation.targets?.find((candidate) => candidate.value === value);
+            // A value that names its page is the row's way into it.
+            return target === undefined
+              ? <span className="document-cell is-number">{formats.number(value)}</span>
+              : (
+                <DocumentLink label={formats.number(value)} target={{ kind: "deferredPage", page: target.page }}
+                  icon={annotation.icon} openLink={openLink} />
+              );
           },
         };
       })
       : []
-  ), [formats, showAnnotations, t, window.annotations]);
+  ), [formats, openLink, showAnnotations, t, window.annotations]);
+  if (window.unavailable !== undefined) {
+    // A scope that cannot be read as rows says why, under its code.
+    return (
+      <div className="document-rows-unavailable" role="status">
+        <WorkbenchIcon name="unavailable" />
+        <div>
+          <strong>{t("document.rowsUnavailableTitle")}</strong>
+          <p>{window.unavailable.message}</p>
+          <code>{window.unavailable.code}</code>
+        </div>
+      </div>
+    );
+  }
   return (
     <ArrowGrid
       ariaLabel={ariaLabel}
@@ -93,11 +132,16 @@ export function DocumentRowsGrid({
   );
 }
 
-/** What bounded one window, and what the plugin says about its rows, in words. */
+/**
+ * What bounded one window, and what the plugin says about its rows, in
+ * words. A surface that states the byte bound or the warnings on their own
+ * (the Preview Tool's rail) leaves them out here.
+ */
 export function documentRowsNotes(
   window: DocumentRowsWindow,
   t: ReturnType<typeof useI18n>["t"],
   formatNumber: (value: number) => string,
+  { withWarnings = true, withByteLimit = true }: { withWarnings?: boolean; withByteLimit?: boolean } = {},
 ): readonly string[] {
   return [
     ...window.notes,
@@ -107,7 +151,7 @@ export function documentRowsNotes(
           total: formatNumber(window.totalColumns),
         })]
       : []),
-    ...(window.byteLimited ? [t("document.rowsByteLimited")] : []),
+    ...(withByteLimit && window.byteLimited ? [t("document.rowsByteLimited")] : []),
     ...(window.truncatedCells > 0
       ? [t("document.rowsCellsCut", {
           count: formatNumber(window.truncatedCells),
@@ -115,7 +159,7 @@ export function documentRowsNotes(
         })]
       : []),
     ...(window.evidenceOrigin === "browserMock" ? [t("document.rowsBrowserMock")] : []),
-    ...window.warnings,
+    ...(withWarnings ? window.warnings : []),
   ];
 }
 

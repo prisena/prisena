@@ -16,7 +16,7 @@ import type {
   RemoteReadSummary,
 } from "../types";
 import { presentPlanEvidence } from "./planEvidence";
-import { DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
+import { checkDocumentPageDescriptor, DOCUMENT_BOUNDS } from "../formats/frontend/documentModel";
 import { freezeWire, utf8ByteLength, validateWire } from "./wire";
 
 /**
@@ -246,7 +246,17 @@ export function decodeDocumentRowsPayload(
         if (ids.has(annotation.id)) fail("repeats or misnames an annotation");
         ids.add(annotation.id);
         if (annotation.values.length !== header.retainedRows) fail("annotation does not match its rows");
+        // The pages an annotation's values open: one per value, each held
+        // to the document's descriptor rules.
+        const targeted = new Set<number>();
+        for (const target of annotation.targets ?? []) {
+          if (targeted.has(target.value)) fail("repeats an annotation target");
+          targeted.add(target.value);
+          checkDocumentPageDescriptor(target.page);
+        }
       }
+      // A scope that cannot be read as rows retains none.
+      if (header.unavailable !== undefined && header.retainedRows !== 0) fail("states an unavailable scope beside rows");
       // A scope segment is a label, bounded in UTF-8 bytes as the Worker counts them.
       for (const segment of header.scope) {
         if (utf8ByteLength(segment.label) > DOCUMENT_BOUNDS.labelBytes) fail("names a scope segment beyond its bound");
@@ -268,6 +278,7 @@ export function decodeDocumentRowsPayload(
     truncatedCells: raw.truncatedCells,
     annotations: freezeWire(raw.annotations),
     scope: freezeWire(raw.scope),
+    ...(raw.unavailable === undefined ? {} : { unavailable: freezeWire(raw.unavailable) }),
     notes: freezeWire(raw.notes),
     warnings: freezeWire(raw.warnings),
   });

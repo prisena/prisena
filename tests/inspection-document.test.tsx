@@ -232,6 +232,9 @@ describe("Inspection Document decoding", () => {
       sortKeys: constant("MAX_SORT_KEYS"),
       pageTags: constant("MAX_PAGE_TAGS"),
       badges: constant("MAX_BADGES"),
+      byteSampleBytes: constant("MAX_BYTE_SAMPLE_BYTES"),
+      byteSegments: constant("MAX_BYTE_SEGMENTS"),
+      flowStages: constant("MAX_FLOW_STAGES"),
       warnings: constant("MAX_WARNINGS"),
       breadcrumbs: constant("MAX_BREADCRUMBS"),
       columnsHint: constant("MAX_COLUMNS_HINT"),
@@ -668,7 +671,8 @@ describe("the Document renderer", () => {
 
   test("says whether a deferred page is being projected, failed or not read, and offers a read only to a live Session", () => {
     const notRead = renderPage({ pageId: "schema", actions: readActions() });
-    expect(notRead).toContain(en["document.pageKind"]);
+    // The subject bar's eyebrow names what the page is about.
+    expect(notRead).toContain('<span class="eyebrow">Schema</span>');
     expect(notRead).toContain(`>${en["document.pageRead"]}</button>`);
     expect(notRead).toContain(escaped(en["document.pageReadRetained"]));
     // A page whose projection reads the source says so before it is asked.
@@ -695,10 +699,11 @@ describe("the Document renderer", () => {
     const failed = renderPage({ pageId: "schema", documentView: failedView, actions: live });
     expect(failed).toContain('role="alert"');
     expect(failed).toContain("The Worker refused the projection");
-    expect(failed).toContain(`>${en["document.retry"]}</button>`);
+    // Retrying a failed read is the card's primary action.
+    expect(failed).toContain('data-account-action="retry"');
     const lost = renderPage({ pageId: "schema", documentView: failedView });
     expect(lost).toContain("The Worker refused the projection");
-    expect(lost).not.toContain(`>${en["document.retry"]}</button>`);
+    expect(lost).not.toContain('data-account-action="retry"');
   });
 
   test("draws a projected page from its own blocks", () => {
@@ -741,7 +746,8 @@ describe("the Document renderer", () => {
     });
     expect(failed).toContain('role="alert"');
     expect(failed).toContain("The source changed");
-    expect(failed).toContain(`>${en["document.retry"]}</button>`);
+    // Retrying a failed read is the card's primary action.
+    expect(failed).toContain('data-account-action="retry"');
 
     const keptWindow = renderPage({
       pageId: "sample",
@@ -755,7 +761,7 @@ describe("the Document renderer", () => {
   test("draws a live read the Session's running Query holds back disabled with its reason, and a refused read as refused", () => {
     const readsWait = (operation: { functionId: string }) => (operation.functionId === "csv.preview" ? "queryRunning" as const : null);
     const waiting: DocumentPageActions = { ...readActions(), waitFor: readsWait };
-    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}</button>`))?.[0] ?? "";
+    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>(?:<span[^>]*workbench-icon[^>]*></span>|<svg[^>]*workbench-icon[\\s\\S]*?</svg>)?${label}(?:<span class="document-link__drill"[^>]*><span[^>]*></span></span>)?</button>`))?.[0] ?? "";
     const held = renderPage({ pageId: "sample", actions: waiting });
     expect(held).toContain(escaped(en["document.readWaits"]));
     expect(held).toContain(en["document.readWaitsShort"]);
@@ -772,7 +778,7 @@ describe("the Document renderer", () => {
     const refused = renderPage({ pageId: "sample", documentView: refusedView, actions: waiting });
     expect(refused).toContain(escaped(en["document.readRefused"]));
     expect(refused).not.toContain('role="alert"');
-    expect(refused).not.toContain(`>${en["document.retry"]}</button>`);
+    expect(refused).not.toContain('data-account-action="retry"');
     const after = renderPage({ pageId: "sample", documentView: refusedView, actions: readActions() });
     expect(after).not.toContain(escaped(en["document.readRefused"]));
     expect(after).not.toContain("This read waits");

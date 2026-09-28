@@ -45,8 +45,9 @@ import type {
  * node and depth bounds, table shape, a tree-table's row identity, parent
  * order and depth, a list or a page's tags holding only scalar values, a
  * compression ratio that is not negative, Tool admission, a link naming an
- * icon and a mark at once, a row naming both a detail and detail parts, and
- * references to listed pages. A payload the Worker
+ * icon and a mark at once, a row naming both a detail and detail parts, a
+ * flow's stage bound, a byte sample's named ranges (in order, apart and
+ * inside it) and its total, and references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -74,6 +75,9 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   sortKeys: 16,
   pageTags: 4,
   badges: 32,
+  byteSampleBytes: 1_024,
+  byteSegments: 16,
+  flowStages: 16,
   warnings: 64,
   breadcrumbs: 8,
   columnsHint: 4_096,
@@ -169,6 +173,7 @@ class DocumentRules {
 
   descriptor(page: DocumentPageDescriptor): void {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page descriptor title");
+    if (page.kind !== undefined) bytes(page.kind, DOCUMENT_BOUNDS.labelBytes, "page descriptor kind");
     this.glyph(page.icon, undefined, "page descriptor");
     this.crumbs(page.breadcrumbs);
     this.operation(page.load, "page descriptor load");
@@ -205,6 +210,28 @@ class DocumentRules {
         this.glyph(value.icon, value.mark, subject);
         if (value.icon !== undefined && value.mark !== undefined) fail(`${subject} link names both an icon and a mark`);
         this.link(value.target);
+        return;
+      case "number":
+        if (value.of !== undefined && value.of < 0) fail(`${subject} names a negative whole`);
+        return;
+      case "bytes":
+        if (value.of !== undefined && value.of > DOCUMENT_BOUNDS.exactInteger) fail(`${subject} names a whole beyond the exact range`);
+        return;
+      case "coverage":
+        if (value.value < 0 || value.value > 1) fail(`${subject} coverage is not a fraction`);
+        return;
+      case "status":
+        bytes(value.label, DOCUMENT_BOUNDS.labelBytes, `${subject} status`);
+        return;
+      case "code":
+        bytes(value.value, DOCUMENT_BOUNDS.textBytes, subject);
+        if (value.note !== undefined) bytes(value.note, DOCUMENT_BOUNDS.labelBytes, `${subject} note`);
+        return;
+      case "type":
+        bytes(value.value, DOCUMENT_BOUNDS.labelBytes, `${subject} type`);
+        return;
+      case "hex":
+        // Its pattern and length are the schema's.
         return;
       case "compressionRatio":
         if (value.value < 0) fail(`${subject} compression ratio is negative`);
@@ -296,6 +323,9 @@ class DocumentRules {
     if (!admitted) fail(`${block.type} block may not name the ${tool} Tool`);
     switch (block.type) {
       case "keyValues":
+        if (block.layout === "flow" && block.rows.length > DOCUMENT_BOUNDS.flowStages) {
+          fail("flow exceeds its stage bound");
+        }
         for (const row of block.rows) {
           bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
           if (row.detail !== undefined) bytes(row.detail, DOCUMENT_BOUNDS.labelBytes, "key-value detail");
@@ -338,10 +368,27 @@ class DocumentRules {
       case "code":
         bytes(block.text, DOCUMENT_BOUNDS.codeBytes, "code text");
         return;
+      case "bytes": {
+        // The hexadecimal's pattern and length are the schema's; its ranges
+        // and its total are checked against the bytes it holds.
+        const length = block.hex.length / 2;
+        if (block.total !== undefined && block.total < length) fail("bytes total is smaller than its sample");
+        let next = 0;
+        for (const segment of block.segments ?? []) {
+          bytes(segment.label, DOCUMENT_BOUNDS.labelBytes, "bytes segment");
+          if (segment.length < 1 || segment.offset < next || segment.offset + segment.length > length) {
+            fail("bytes segment is empty, out of order or outside its sample");
+          }
+          next = segment.offset + segment.length;
+        }
+        if (block.note !== undefined) bytes(block.note, DOCUMENT_BOUNDS.labelBytes, "bytes note");
+        return;
+      }
       case "badges":
         for (const badge of block.items) bytes(badge.label, DOCUMENT_BOUNDS.labelBytes, "badge");
         return;
       case "warnings":
+        if (block.scope !== undefined) bytes(block.scope, DOCUMENT_BOUNDS.labelBytes, "warnings scope");
         for (const warning of block.items) bytes(warning, DOCUMENT_BOUNDS.textBytes, "warning");
         return;
       case "rows":
@@ -357,7 +404,13 @@ class DocumentRules {
     bytes(page.title, DOCUMENT_BOUNDS.labelBytes, "page title");
     this.glyph(page.icon, undefined, "page");
     this.crumbs(page.breadcrumbs);
+    if (page.kind !== undefined) bytes(page.kind, DOCUMENT_BOUNDS.labelBytes, "page kind");
     for (const tag of page.tags ?? []) this.scalar(tag, "page tags");
+    // A page's actions are ways on: links only.
+    for (const action of page.actions ?? []) {
+      if (action.kind !== "link") fail(`page action is a ${action.kind} value`);
+      this.value(action, "page action");
+    }
     if (page.load !== undefined) {
       this.operation(page.load, "page load");
       if (page.blocks.length > 0) fail(`deferred page ${page.id} carries blocks`);
@@ -390,6 +443,14 @@ class DocumentRules {
     };
     for (const node of nodes) walk(node, 1);
   }
+}
+
+/**
+ * Hold one page descriptor to the rules beyond its schema, as the document's
+ * own descriptors are held: for a `rows` annotation's target pages.
+ */
+export function checkDocumentPageDescriptor(page: DocumentPageDescriptor): void {
+  new DocumentRules(null).descriptor(page);
 }
 
 /** The Tool that presents a block: its own, else its kind's default. */
@@ -503,6 +564,8 @@ export interface ResolvedDocumentPage {
   readonly id: string;
   readonly title: string;
   readonly breadcrumbs: readonly DocumentBreadcrumb[];
+  /** What kind of thing the page is about, as its subject bar's eyebrow; null when none says. */
+  readonly kind: string | null;
   /**
    * The Workbench icon the page names: its projection's, else its listing's
    * or descriptor's; null when none names one. The renderer resolves it.
@@ -529,5 +592,6 @@ export function resolveDocumentPage(view: DocumentSessionView, pageId: string): 
   const title = page?.title ?? listed?.title ?? descriptor!.title;
   const breadcrumbs = page?.breadcrumbs ?? listed?.breadcrumbs ?? descriptor!.breadcrumbs;
   const icon = page?.icon ?? listed?.icon ?? descriptor?.icon ?? null;
-  return { id: pageId, title, breadcrumbs, icon, load, page, state, deferred: listed === undefined };
+  const kind = page?.kind ?? listed?.kind ?? descriptor?.kind ?? null;
+  return { id: pageId, title, breadcrumbs, kind, icon, load, page, state, deferred: listed === undefined };
 }
