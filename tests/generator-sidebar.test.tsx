@@ -8,19 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { GeneratorSidebar } from "../src/components/generator/GeneratorSidebar";
 import { ActivityBar } from "../src/components/workbench/ActivityBar";
 import { I18nProvider } from "../src/i18n";
-import { createGenerationDraft } from "../src/generator/generationModel";
 import type { GeneratorController } from "../src/generator/useGenerator";
-import type { GenerationSnapshot } from "../src/types";
-import { generationJob } from "./generationFixtures";
+import { generationJob, idleGeneratorController as controller } from "./generationFixtures";
 
-function controller(snapshot: GenerationSnapshot | null = null): GeneratorController {
-  return { draft: createGenerationDraft(), snapshot, busy: null, failure: null,
-    active: snapshot !== null && ["preparing", "generating", "finalizing", "canceling"].includes(snapshot.phase),
-    edit() {}, async pickDirectory() {}, async start() {}, async cancel() {}, async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
-  };
-}
-function render(state: GeneratorController) {
-  return renderToStaticMarkup(<I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(completeNativeCapabilities())}><GeneratorSidebar controller={state} root={null} visible browserPreview /></FormatFrontendProvider></I18nProvider>);
+function render(state: GeneratorController, capabilities = completeNativeCapabilities()) {
+  return renderToStaticMarkup(<I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(capabilities)}><GeneratorSidebar controller={state} root={null} visible browserPreview /></FormatFrontendProvider></I18nProvider>);
 }
 
 describe("Generator Activity", () => {
@@ -32,13 +24,9 @@ describe("Generator Activity", () => {
     const unresolved = createFormatCapabilities({
       phase: "syncing", admitted: null, fault: null, defaultPlugins: { parquet: null },
     }, [full.frontend, second.frontend]);
-    const markup = renderToStaticMarkup(
-      <I18nProvider><FormatFrontendProvider store={createFixedFormatCapabilityStore(unresolved)}>
-        <GeneratorSidebar controller={controller()} root={null} visible browserPreview />
-      </FormatFrontendProvider></I18nProvider>,
-    );
+    const markup = render(controller(), unresolved);
     expect(markup).toContain("Reading the default plugin selection");
-    expect(markup).toMatch(/class="generator-sidebar__primary"[^>]*disabled=""/);
+    expect(markup).toContain('type="submit" disabled=""');
   });
 
   test("adds an accessible third Activity with one roving selected tab", () => {
@@ -49,14 +37,14 @@ describe("Generator Activity", () => {
   });
   test("lays the draft out as four summarized steps with only the first open", () => {
     const markup = render(controller());
-    expect(markup.match(/class="generator-step /g)).toHaveLength(4);
+    expect(markup.match(/aria-controls="generator-step-/g)).toHaveLength(4);
     expect(markup.match(/aria-expanded="true"/g)).toHaveLength(1);
     expect(markup.match(/aria-expanded="false"/g)).toHaveLength(3);
     expect(markup).toContain("TPC-H · SF 0.01");
     expect(markup).toContain("8 of 8 tables");
     expect(markup).toContain("Parquet · default settings");
     expect(markup).toContain("Choose where the folder goes");
-    expect(markup).toContain('id="generator-step-destination" class="generator-step__body" hidden=""');
+    expect(markup).toMatch(/id="generator-step-destination"[^>]*hidden=""/);
     expect(markup).toContain("Continue");
     expect(markup).not.toContain('role="dialog"');
   });
@@ -80,7 +68,7 @@ describe("Generator Activity", () => {
     state.draft.tables = [];
     const markup = render(state);
     expect(markup).toContain("No tables selected");
-    expect(markup).toContain("generator-step is-attention");
+    expect(markup).toMatch(/aria-controls="generator-step-tables"(?:(?!<\/button>)[\s\S])*· Needs attention/);
     expect(markup).toContain("Select at least one table.");
   });
   test("points a running generation at its tab and hides the form", () => {
@@ -91,7 +79,7 @@ describe("Generator Activity", () => {
     expect(markup).toContain("nation · Parquet");
     expect(markup).toContain("Show generation");
     expect(markup).toContain("Cancel generation");
-    expect(markup).not.toContain("generator-flow");
+    expect(markup).not.toContain('aria-labelledby="generator-flow-title"');
     expect(markup).not.toContain("Reveal in Finder");
     expect(markup).not.toContain('role="progressbar"');
   });
@@ -100,7 +88,8 @@ describe("Generator Activity", () => {
     expect(canceling).toContain("Canceling");
     expect(canceling).toContain('disabled="">Cancel generation');
     const failed = render(controller(generationJob("failed")));
-    expect(failed.indexOf("Native output failed.")).toBeLessThan(failed.indexOf("generator-flow"));
+    expect(failed.indexOf("Native output failed."))
+      .toBeLessThan(failed.indexOf('aria-labelledby="generator-flow-title"'));
     expect(failed).toContain("New batch");
     expect(failed).toContain("Show generation");
   });

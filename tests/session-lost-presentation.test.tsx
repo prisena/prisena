@@ -1,57 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
 import {
-  createFixedFormatCapabilityStore,
   createReducedFormatFrontendsForTest,
-  FormatFrontendProvider,
   type FormatCapabilities,
 } from "../src/formats/frontend";
-import { I18nProvider } from "../src/i18n";
 import { mockOverview } from "./documentFixtures";
-import { ThemeProvider } from "../src/theme";
 import type {
   InspectionSessionBinding,
-  InspectorWorkspaceActions,
   SessionPresentationState,
-  WorkspacePaneBinding,
 } from "../src/types";
+import { buttonsNamed, elements } from "./markupQueries";
 import { fileTabBinding, sessionBinding } from "./sessionFixtures";
-import { idleGeneratorController } from "./generationFixtures";
+import { installWindowStub, paneOf, renderWorkbench } from "./workbenchFixtures";
 
 // The theme reads the system appearance while the Shell renders on the server.
-Object.defineProperty(globalThis, "window", {
-  configurable: true,
-  value: {
-    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-  },
-});
-
-const workspaceActions: InspectorWorkspaceActions = {
-  async openFormat() {},
-  async openFile() {},
-  async openGeneratedTarget() {},
-  openGenerationTab() {},
-  async pickWorkspaceRoot() {},
-  async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {},
-  async removeWorkspaceRoot() { return true; },
-  async openMountedRoot() {},
-  async cancelOpenAttempt() {},
-  async retryFailedOpen() {},
-  async reopenLostSession() {},
-  activatePane() {},
-  activateTab() {},
-  async closeTab() {},
-  moveTab() {},
-  splitTab() {},
-  movePaneGroup() {},
-  splitPaneGroup() {},
-  async openLatestRevision() {},
-  dismissError() {},
-  navigate() {},
-  setSplitRatio() {},
-};
+installWindowStub();
 
 const PARQUET_FUNCTIONS = [
   "parquet.recognize",
@@ -78,35 +40,12 @@ function session(presentation: SessionPresentationState): InspectionSessionBindi
 }
 
 function render(current: InspectionSessionBinding, capabilities: FormatCapabilities): string {
-  const pane: WorkspacePaneBinding = {
-    id: "pane-1",
-    tabs: [current.tab],
-    activeTabId: current.tab.tabId,
-    activeSession: current,
-    activeGeneration: null,
-  };
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <FormatFrontendProvider store={createFixedFormatCapabilityStore(capabilities)}>
-        <ThemeProvider>
-          <InspectorWorkbench
-            generatorController={idleGeneratorController()}
-            workspaceRoot={null}
-            panes={[pane]}
-            layout={{ kind: "pane", paneId: "pane-1" }}
-            activePaneId="pane-1"
-            rootSelectionInFlight={false}
-            runningSessionIds={[]}
-            error={null}
-            errorCategory={null}
-            browserPreview={false}
-            workspaceActions={workspaceActions}
-          />
-        </ThemeProvider>
-      </FormatFrontendProvider>
-    </I18nProvider>,
-  );
+  return renderWorkbench([paneOf(current)], undefined, { formats: capabilities });
 }
+
+/** The inert wrapper around delivered evidence: an `aria-disabled` element holding the Overview. */
+const inertEvidence = (markup: string) => elements(markup, (tag) => tag.includes('aria-disabled="true"'))
+  .filter((element) => element.includes(mockOverview.sourceName));
 
 const LOST: SessionPresentationState = {
   state: "lost",
@@ -122,7 +61,7 @@ describe("lost Session presentation", () => {
     expect(markup).toContain("Worker connection lost");
     expect(markup).toContain('data-entry-reference="worker-entry-test"');
     expect(markup).toContain('data-epoch-reference="worker-entry-test:1"');
-    expect(markup).toContain('class="session-lost__evidence" aria-disabled="true"');
+    expect(inertEvidence(markup)).toHaveLength(1);
     expect(markup).toContain("Last reported");
     expect(markup).toContain('data-reopen="blocked"');
     expect(markup).toContain("Retry the Worker from Worker status before reopening.");
@@ -138,14 +77,14 @@ describe("lost Session presentation", () => {
     const ready = createReducedFormatFrontendsForTest({ declared: PARQUET_FUNCTIONS });
     const reopenable = render(session(LOST), ready);
     expect(reopenable).toContain('data-reopen="ready"');
-    expect(reopenable).not.toContain('class="session-lost__reopen" aria-disabled');
+    expect(buttonsNamed(reopenable, "Reopen")[0]).not.toContain("aria-disabled");
   });
 
   test("a live Session draws no banner and no inert wrapper", () => {
     const ready = createReducedFormatFrontendsForTest({ declared: PARQUET_FUNCTIONS });
     const markup = render(session({ state: "live" }), ready);
     expect(markup).not.toContain("Worker connection lost");
-    expect(markup).not.toContain("session-lost__evidence");
+    expect(inertEvidence(markup)).toEqual([]);
     expect(markup).toContain(mockOverview.sourceName);
   });
 

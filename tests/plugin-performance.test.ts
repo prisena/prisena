@@ -8,6 +8,7 @@ import {
   type FormatOperationTransport,
 } from "../src/api/formatOperation";
 import { framedResponse } from "./nativeHostFake";
+import { queryPerformanceContext, withPluginPerformance } from "./pluginFixtures";
 import {
   PLUGIN_PERFORMANCE_SCHEMA,
   PluginPerformanceLog,
@@ -32,29 +33,19 @@ function pushedJob(events: unknown[]) {
 
 function context(log: PluginPerformanceLog): PluginPerformanceContext {
   let tick = 0;
-  return {
-    log,
-    operation: "query",
-    providerId: "prisena.plugin.parquet.v1",
-    epochReference: "plugin-parquet:epoch-1",
-    attemptId: "query-attempt-1",
-    now: () => ++tick,
-  };
+  return queryPerformanceContext(log, () => ++tick);
 }
 
 describe("opt-in plugin performance evidence", () => {
-  test("the real Query path receives no context until diagnostics are enabled", () => {
+  test("the real Query path receives no context until diagnostics are enabled", async () => {
     pluginPerformanceLog.setEnabled(false);
     expect(enabledPluginPerformanceContext("query", "prisena.plugin.parquet.v1")).toBeUndefined();
-    try {
-      pluginPerformanceLog.setEnabled(true);
+    await withPluginPerformance(() => {
       expect(enabledPluginPerformanceContext("query", "prisena.plugin.parquet.v1",
         "query-attempt-1", "plugin-parquet:epoch-1"))
         .toMatchObject({ operation: "query", providerId: "prisena.plugin.parquet.v1",
           epochReference: "plugin-parquet:epoch-1" });
-    } finally {
-      pluginPerformanceLog.setEnabled(false);
-    }
+    });
   });
 
   test("rejects sensitive fields and invalid values, then clears on disable", () => {

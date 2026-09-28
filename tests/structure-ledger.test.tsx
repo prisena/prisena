@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { AccountFacts, StructureLedger } from "../src/components/primitives/StructureLedger";
 import {
   evidenceMagnitude,
   type EvidenceGroup,
 } from "../src/components/primitives/structureEvidence";
-import { I18nProvider } from "../src/i18n";
+import { englishMarkup } from "./markupQueries";
 
 describe("structure evidence magnitude", () => {
   test("has no magnitude until the caller declares the whole", () => {
@@ -76,7 +75,7 @@ describe("Column Chunk ledger", () => {
   test("groups the chunk's declarations and its index evidence", () => {
     const markup = renderChunk();
 
-    expect(markup.match(/structure-ledger__group is-/g)).toHaveLength(2);
+    expect(markup.match(/scope="rowgroup"/g)).toHaveLength(2);
     expect(markup).toContain(">Column Chunk</strong>");
     expect(markup).toContain(">Statistics and indexes</strong>");
   });
@@ -87,9 +86,8 @@ describe("Column Chunk ledger", () => {
     const index = rowMarkup(markup, "Column index");
     const share = ((chunk.nullValues / chunk.values) * 100).toFixed(1);
 
-    expect(nulls).toContain("structure-ledger__mark");
     expect(nulls).toContain(`${share}% of the declared total`);
-    expect(index).toContain("structure-ledger__mark");
+    expect(index).toContain("of the declared total");
   });
 
   test("bounds a share too small to state at the display precision", () => {
@@ -101,28 +99,23 @@ describe("Column Chunk ledger", () => {
     expect(index).not.toContain(">0.0% of the declared total");
   });
 
-  test("keeps the chunk's size and value count free of decorative scale lines", () => {
+  test("keeps the chunk's size, value count and ordinals free of decorative scale lines", () => {
     const markup = renderChunk();
 
     expect(rowMarkup(markup, "Compressed")).not.toContain("structure-ledger__mark");
     expect(rowMarkup(markup, "Values")).not.toContain("structure-ledger__mark");
-  });
-
-  test("keeps the thousands separators the definition list had", () => {
-    const markup = renderChunk();
-
-    expect(rowMarkup(markup, "Values")).toContain("12,060");
-  });
-
-  test("leaves an ordinal unmarked, because it is a share of nothing", () => {
-    const markup = renderChunk();
-
     // A Row Group ordinal, a leaf column ordinal and a statistics width are
     // numbers that belong to no whole. Scaling them would encode an invented
     // ceiling.
     for (const term of ["Row Group", "Leaf column", "Min value bytes", "Max value bytes"]) {
       expect(rowMarkup(markup, term)).not.toContain("structure-ledger__mark");
     }
+  });
+
+  test("keeps the thousands separators the definition list had", () => {
+    const markup = renderChunk();
+
+    expect(rowMarkup(markup, "Values")).toContain("12,060");
   });
 
   test("spells an absent declaration as absence rather than as zero", () => {
@@ -135,19 +128,16 @@ describe("Column Chunk ledger", () => {
   });
 
   test("marks the whole as the scale rather than a reading, and a zero share not at all", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <AccountFacts
-          label="Values"
-          rows={[
-            { term: "Values", value: { kind: "count", value: chunk.values, of: chunk.values } },
-            { term: "Null values", value: { kind: "count", value: 0, of: chunk.values } },
-          ]}
-        />
-      </I18nProvider>,
+    const markup = englishMarkup(
+      <AccountFacts
+        label="Values"
+        rows={[
+          { term: "Values", value: { kind: "count", value: chunk.values, of: chunk.values } },
+          { term: "Null values", value: { kind: "count", value: 0, of: chunk.values } },
+        ]}
+      />,
     );
 
-    expect(markup).toContain("structure-ledger account-facts");
     expect(rowMarkup(markup, "Values")).toContain("structure-ledger__mark is-basis");
     // A zero share draws nothing: a mark would read as a small presence.
     const nulls = rowMarkup(markup, "Null values");
@@ -158,13 +148,11 @@ describe("Column Chunk ledger", () => {
 });
 
 function renderChunk(subject = chunk) {
-  return renderToStaticMarkup(
-    <I18nProvider>
-      <StructureLedger
-        label={`Declarations for Column Chunk ${subject.path}`}
-        groups={chunkGroups(subject)}
-      />
-    </I18nProvider>,
+  return englishMarkup(
+    <StructureLedger
+      label={`Declarations for Column Chunk ${subject.path}`}
+      groups={chunkGroups(subject)}
+    />,
   );
 }
 

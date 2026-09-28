@@ -8,7 +8,7 @@ plugin for inspection, read-only SQL and Parquet test-data generation.
 replaced the earlier multi-format V1/V2 plugin split, receipts and per-plugin
 packages with one format-generic plugin path, a single Worker binary and
 build-identity admission; `docs/SIMPLIFICATION_PLAN.md` is the execution plan
-and status ledger (P0–P7 implemented, P8 pending).
+and status ledger (P0–P7 merged; P8, governance, is the final phase).
 [Product Map](PRODUCT_MAP.md) defines the supported workflow.
 
 Earlier redirects, superseded static-kernel diagrams, the V1/V2 plugin split
@@ -56,10 +56,8 @@ plugin installation.
 The common frontend renders in a shared environment. Independent backend
 processes do not imply frontend process isolation, hostile-code isolation or an
 OS sandbox. Local presentation error boundaries contain File/Tool/Run failures.
-See the [composition](FORMAT_PLUGIN_COMPOSITION.md),
-[native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](FORMAT_PLUGIN_STARTUP.md) and
-[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces for exact contracts.
+The [plugin guide](PLUGINS.md) states the exact declaration, adapter,
+Document, frontend and native lifecycle contracts.
 
 ## Plugins and the authoring SDK
 
@@ -95,8 +93,8 @@ the only cross-process identity: it is exchanged with the protocol version,
 plugin id and operation catalog in `--describe` and every startup Hello. There
 is no declaration fingerprint, per-plugin wire-profile digest or build
 receipt; private payloads carry the `schemaVersion` strings their own producer
-writes and its decoder checks. See the [SDK guide](FORMAT_PLUGIN_SDK.md) for
-authoring, generation and check instructions.
+writes and its decoder checks. See the [plugin guide](PLUGINS.md#how-to-add-a-format)
+for authoring, generation and check instructions.
 
 ## Build and crate boundaries
 
@@ -189,8 +187,10 @@ length][JSON envelope][private payload]`: JSON payloads stay UTF-8 bytes the
 frontend parses once, tabular payloads stay Arrow-framed bytes, and no payload
 is base64-encoded or nested as JSON text. Requests carry private payloads as
 nested JSON objects. Cancellation, acknowledgement and discard remain
-commands. The event vocabulary, the watch and the framing are specified in
-the [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md#delivery-to-the-webview).
+commands. The event vocabulary, the watch, the framing and submission
+retirement are specified in the plugin guide's
+[Jobs and events](PLUGINS.md#jobs-and-events) and
+[results](PLUGINS.md#results-acknowledgement-and-retirement) sections.
 
 Host and Worker communicate through two tonic/prost gRPC connections over
 private inherited connected Unix streams. The control connection handles
@@ -204,9 +204,9 @@ version; each spawned process repeats that check, plus the plugin id, a fresh
 nonce and epoch, and exactly the described operation catalog, in its startup
 Hello. A mismatch fences the affected Worker(s) with an actionable error
 instead of running mixed code; the Host logs one line naming the binary, the
-build and the admitted plugins. See [Building Prisena](BUILD.md) and [Format
-Worker startup](FORMAT_PLUGIN_STARTUP.md) for the exact sequence, Worker
-Availability states and Retry semantics.
+build and the admitted plugins. See [Building Prisena](BUILD.md) and the plugin
+guide's [native lifecycle](PLUGINS.md#native-lifecycle) for the exact sequence,
+Worker Availability states and Retry semantics.
 
 The live capability directory projects availability and source applicability
 separately. Recognition and UI capability queries do not start Workers. The
@@ -225,7 +225,7 @@ unfinished Generation Request. Eligible work can overlap across Sessions,
 Windows and plugins within each plugin's capacities. Cancellation installs a
 fence then retains execution capacity until drain completes. Resource
 Settings and fixed wire/parser bounds are distinct; see [Application
-Settings](APPLICATION_SETTINGS.md) and the native interface.
+Settings](APPLICATION_SETTINGS.md) and the [plugin guide](PLUGINS.md#bounds-and-authority).
 
 ## Query
 
@@ -242,8 +242,9 @@ delivered as the payload of one framed raw response (`fetch_format_job_result`)
 and decoded once by `src/api/tabularPayload.ts`; Data Preview rows use the
 same framing. The frontend renders every Run with one shared presentation
 (Summary, Plans, Results in the virtualized `ArrowGrid`, Arrow account).
-Plugins never see SQL and define no private Run type. Exact bounds and header fields are documented
-in `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`.
+Plugins never see SQL and define no private Run type. Exact bounds and header
+fields are documented in the plugin guide's
+[payloads](PLUGINS.md#payloads-across-the-boundary) section.
 
 ## Workspace, Session and Run lifetime
 
@@ -343,8 +344,8 @@ whole-application memory ceiling.
 
 Directory-backed datasets, an unknown-format extension proof beyond the
 `csv-probe` exercise, and signing/notarization/remote-release acceptance are
-not implemented. See `docs/SIMPLIFICATION_PLAN.md` for the remaining phase,
-P8 (governance). A WKWebView click-through of the Channel transport has not
+not implemented. `docs/SIMPLIFICATION_PLAN.md` records each phase and what it
+verified. A WKWebView click-through of the Channel transport has not
 been recorded; the Host's Job watch and framed responses are covered by unit
 tests without a WebView. The
 [SDK acceptance report](research/parquet-plugin-sdk-acceptance-20260926.md)

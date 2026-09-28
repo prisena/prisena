@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FormatFrontendError, FormatFrontendRegistryFailure } from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
+import { elements, labelled } from "./markupQueries";
 
 function render(error: unknown): string {
   return renderToStaticMarkup(
@@ -25,6 +26,6 @@ describe("format frontend registry failure", () => {
     const markup = render(new Error("catalog import exploded"));
     expect(markup).toContain("invalidModule");
     expect(markup).toContain("catalog import exploded");
-    expect(markup.match(/<li/g)).toHaveLength(1);
+    expect(elements(labelled(markup, "Format registry diagnostics"), (tag) => tag.startsWith("<li"))).toHaveLength(1);
   });
 });

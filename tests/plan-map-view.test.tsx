@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { PlanMapView } from "../src/components/plan/PlanMapView";
-import { I18nProvider } from "../src/i18n";
-import type {
-  PlanProjection,
-  PlanProjectionEdge,
-  PlanProjectionNode,
-  RunMetric,
-} from "../src/types";
+import type { PlanProjection } from "../src/types";
+import {
+  planChainProjection,
+  planEdge as edge,
+  planMetric as metric,
+  planNode as node,
+  planProjection as projection,
+} from "./planEvidenceFixtures";
+import { englishMarkup, openingTag } from "./markupQueries";
 
 describe("PlanMapView", () => {
   test("renders captured tree input edges and highlights only the selected path", () => {
@@ -17,7 +18,6 @@ describe("PlanMapView", () => {
       ["root"],
     ), "leaf");
 
-    expect(markup).toContain('class="plan-map-connectors"');
     expect(markup).toContain('data-plan-edge="root-&gt;branch"');
     expect(markup).toContain('data-plan-edge="branch-&gt;leaf"');
     expect(markup).toContain('data-plan-edge="root-&gt;sibling"');
@@ -38,31 +38,21 @@ describe("PlanMapView", () => {
       ["left", "right"],
     ), "shared");
 
-    expect(markup).not.toContain("plan-map-connectors");
     expect(markup).not.toContain("data-plan-edge");
     expect(markup).toContain('role="listbox"');
     expect(markup).toContain('data-plan-map-path="unavailable"');
     expect(markup.toLowerCase()).toContain("unavailable");
     expect(markup).not.toContain("data-plan-path-node");
-    const selectedOption = selectedPlanNodeTag(markup);
+    const selectedOption = openingTag(markup, "aria-selected", "true");
     expect(selectedOption).toContain('role="option"');
-    expect(selectedOption).toContain('aria-selected="true"');
-    expect(selectedOption).toContain('style="--plan-indent:0px;');
     expect(selectedOption).not.toContain("aria-level");
   });
 
   test("renders a bounded captured path and reports omitted operators", () => {
-    const nodes = Array.from({ length: 8 }, (_, index) => node(`node-${index}`));
-    const edges = Array.from(
-      { length: nodes.length - 1 },
-      (_, index) => edge(`node-${index}`, `node-${index + 1}`),
+    const markup = renderMap(
+      planChainProjection(8, { completeness: "truncated" }),
+      "node-7",
     );
-    const markup = renderMap(projection(
-      nodes,
-      edges,
-      ["node-0"],
-      { completeness: "truncated" },
-    ), "node-7");
 
     expect(markup.match(/data-plan-path-node=/g)).toHaveLength(5);
     expect(markup).toContain('data-plan-path-node="node-0"');
@@ -74,12 +64,7 @@ describe("PlanMapView", () => {
   });
 
   test("renders a bounded visible-order overview without topology semantics", () => {
-    const nodes = Array.from({ length: 2_048 }, (_, index) => node(`node-${index}`));
-    const edges = Array.from(
-      { length: nodes.length - 1 },
-      (_, index) => edge(`node-${index}`, `node-${index + 1}`),
-    );
-    const markup = renderMap(projection(nodes, edges, ["node-0"]), "node-2047");
+    const markup = renderMap(planChainProjection(2_048), "node-2047");
 
     expect(markup).toContain('data-plan-overview-bins="64"');
     expect(markup).toContain('data-plan-overview="visible-order"');
@@ -90,14 +75,14 @@ describe("PlanMapView", () => {
     expect(markup).toContain('data-plan-overview-selected="2047"');
     expect(markup).toContain("this ruler does not represent Plan topology");
     expect(markup).not.toContain("data-plan-overview-match-bin");
-    const selectedNode = planNodeTag(markup, 2_047);
+    const selectedNode = openingTag(markup, "data-plan-node-index", "2047");
     expect(selectedNode).toContain('aria-selected="true"');
     expect(selectedNode).toContain('data-plan-node-index="2047"');
   });
 
   test("renders native time and output-row observations without losing exact values", () => {
     const markup = renderMap(projection(
-      [node("root", [
+      [node("root", "root", [
         metric({ name: "ratio", value: "0.125", unit: "ratio" }),
         metric({ name: "spill_count", value: "2", unit: "count" }),
         metric({ name: "engine_state", value: "ready", unit: "native" }),
@@ -132,8 +117,8 @@ describe("PlanMapView", () => {
     expect(markup).toContain('data-plan-output-rows-value="9007199254740993"');
     expect(markup).toContain('data-plan-output-rows-unit="rows"');
     expect(markup).toContain('data-plan-output-rows-observation-index="3"');
-    expect(markup).toContain(">12.4</code>");
-    expect(markup).toContain(">ms</small>");
+    expect(markup).toContain(">12.4<");
+    expect(markup).toContain(">ms<");
     expect(markup).toContain("9,007,199,254,740,993");
     expect(markup).toContain("Captured metric observation preview 5 of 5");
     expect(markup).toContain("Captured metric observation preview 4 of 5");
@@ -149,72 +134,11 @@ describe("PlanMapView", () => {
 });
 
 function renderMap(plan: PlanProjection, selectedNodeId: string) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <PlanMapView
-        projection={plan}
-        selectedNodeId={selectedNodeId}
-        onSelectNode={() => {}}
-      />
-    </I18nProvider>,
+  return englishMarkup(
+    <PlanMapView
+      projection={plan}
+      selectedNodeId={selectedNodeId}
+      onSelectNode={() => {}}
+    />,
   );
-}
-
-function selectedPlanNodeTag(markup: string) {
-  return markup.match(
-    /<div[^>]*class="plan-map-node[^>]*aria-selected="true"[^>]*>/,
-  )?.[0] ?? "";
-}
-
-function planNodeTag(markup: string, index: number) {
-  return markup.match(
-    new RegExp(`<div[^>]*data-plan-node-index="${index}"[^>]*>`),
-  )?.[0] ?? "";
-}
-
-function projection(
-  nodes: PlanProjectionNode[],
-  edges: PlanProjectionEdge[],
-  roots: string[],
-  options: {
-    artifactId?: string;
-    completeness?: PlanProjection["completeness"];
-  } = {},
-): PlanProjection {
-  return {
-    schema: { name: "prisena.operator-graph", version: 1 },
-    derivedFrom: options.artifactId ?? "artifact:test",
-    completeness: options.completeness ?? "complete",
-    roots,
-    nodes,
-    edges,
-    warnings: [],
-  };
-}
-
-function node(id: string, metrics: RunMetric[] = []): PlanProjectionNode {
-  return {
-    id,
-    nativeKind: id === "leaf" ? "FilterExec" : "ProjectionExec",
-    nativeLabel: id,
-    attributes: [],
-    metrics,
-  };
-}
-
-function edge(source: string, target: string): PlanProjectionEdge {
-  return { source, target, kind: "input" };
-}
-
-function metric(overrides: Partial<RunMetric> = {}): RunMetric {
-  return {
-    name: "metric",
-    value: "1",
-    unit: "count",
-    mode: "actual",
-    scope: "operator",
-    aggregation: "engineDefined",
-    labels: [],
-    ...overrides,
-  };
 }

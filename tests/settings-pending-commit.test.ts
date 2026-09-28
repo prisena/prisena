@@ -30,11 +30,17 @@ function fakeTimer() {
   };
 }
 
+/** A string commit behind a one-second pause, on the fake clock. */
+function pendingCommit() {
+  const committed: string[] = [];
+  const clock = fakeTimer();
+  const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+  return { committed, clock, pending };
+}
+
 describe("Pending settings commit", () => {
   test("commits a typed value on its own once the pause elapses", () => {
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, clock, pending } = pendingCommit();
 
     pending.schedule("2048");
     expect(committed).toEqual([]);
@@ -47,9 +53,7 @@ describe("Pending settings commit", () => {
 
   test("flush commits a value the user never blurred away from", () => {
     // The defect this guards: closing the surface used to drop the draft.
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, clock, pending } = pendingCommit();
 
     pending.schedule("2048");
     pending.flush();
@@ -59,9 +63,7 @@ describe("Pending settings commit", () => {
   });
 
   test("only the latest keystroke commits", () => {
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, clock, pending } = pendingCommit();
 
     pending.schedule("2");
     pending.schedule("20");
@@ -74,9 +76,7 @@ describe("Pending settings commit", () => {
   test("a flush after the timer already fired commits nothing twice", () => {
     // A double commit would advance the document revision twice and could
     // strand the surface on a stale revision.
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, clock, pending } = pendingCommit();
 
     pending.schedule("2048");
     clock.fire();
@@ -87,9 +87,7 @@ describe("Pending settings commit", () => {
   });
 
   test("flushing with nothing pending is a no-op", () => {
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, pending } = pendingCommit();
 
     pending.flush();
     expect(committed).toEqual([]);
@@ -97,9 +95,7 @@ describe("Pending settings commit", () => {
   });
 
   test("cancel drops the draft without committing it", () => {
-    const committed: string[] = [];
-    const clock = fakeTimer();
-    const pending = new PendingCommit<string>((v) => committed.push(v), 1000, clock.timer);
+    const { committed, clock, pending } = pendingCommit();
 
     pending.schedule("2048");
     pending.cancel();

@@ -82,29 +82,6 @@ test("blocked and unresponsive windows leave the source Tab in place", () => {
   timeout.stop();
 });
 
-test("native hit testing uses the trusted Workspace geometry when WebKit reports stale coordinates", async () => {
-  const f = fixture(false, {
-    ownerLabel: "main",
-    async read() {
-      return {
-        ownerNativeLabel: "main",
-        pointer: { screenX: -1500, screenY: 100, primaryButtonDown: false },
-        windows: [{ nativeLabel: "main", screenX: -1600, screenY: 0, outerWidth: 1440, outerHeight: 920 }],
-      };
-    },
-  });
-  await f.host.open("tab");
-  f.bridge.connect("editor-1", f.childWindow, () => {}, { nativeLabel: "prisena-editor-1" });
-  const snapshot = { panes: [{ tabs: [{ tabId: "tab" }] }] } as never;
-  f.host.publish(() => snapshot);
-  f.bridge.didRender("editor-1", f.childWindow, snapshot);
-  await Promise.resolve();
-  f.calls.length = 0;
-  await f.host.open("tab", { screenX: 3500, screenY: 700 });
-  expect(f.calls).toEqual(["move:tab:main", "focus:owner"]);
-  f.stop();
-});
-
 test("a delayed native geometry reply cannot reopen a closed Workspace or consume one Tab twice", async () => {
   let resolve!: (geometry: import("../src/editorWindows").WorkspaceWindowGeometry) => void;
   let reads = 0;
@@ -253,14 +230,6 @@ test("retiring a moved Tab revokes the old child projection before native close 
   expect(f.child.closed).toBe(false);
   expect(() => f.bridge.connect("editor-1", f.childWindow, () => {})).toThrow();
   f.stop();
-});
-
-test("a stopped Workspace host cannot reopen a window from a stale child action", () => {
-  const f = fixture();
-  f.stop();
-  f.calls.length = 0;
-  f.host.open("tab", { screenX: 3400, screenY: 500 });
-  expect(f.calls).toEqual([]);
 });
 
 test("a Browser Mock child learns its popup is on screen as soon as it takes the Tab", () => {

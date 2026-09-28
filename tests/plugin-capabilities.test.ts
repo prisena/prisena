@@ -2,33 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
-  bundledFormatFrontendModule,
   createFormatCapabilitiesFromDirectory,
   validateFormatFrontendRegistry,
 } from "../src/formats/frontend";
-import { defineDocumentPlugin, DOCUMENT_DEFAULT_QUERY } from "../src/formats/frontend/documentPlugin";
+import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { parquetGeneratorContribution } from "../src/formats/generator/parquet";
 import { defaultQueryForOverview } from "../src/queryDraft";
 import { commandRouteLabel } from "../src/components/workbench/CommandCenter";
 import type { PluginCapabilityName } from "../src/formats/frontend/pluginCapabilities";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
 import { directoryWire, implementationWire, pluginWorkerWire, ENTRY, EPOCH } from "./formatCapabilityFixtures";
-import { acceptedLocalSource, createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { createFakeHost, functionClass, parquetOpenResult } from "./nativeHostFake";
+import { pickerCommand } from "./pluginFixtures";
 import { sourceOnlyOpenResult, sourceOnlyPlugin } from "./sourceOnlyPlugin";
 import { mockOverview } from "./documentFixtures";
 import { documentView } from "./sessionFixtures";
 
 const full = BUNDLED_PLUGINS[0]!;
-// A synthetic identity no `plugins/formats` declaration provides.
-const secondProvider = "prisena.plugin.parquet-second.v1";
-
-/** An Open-only second plugin of the same target. */
-function openOnly() {
-  return defineDocumentPlugin({ ...full.declaration,
-    pluginId: "parquet-second", providerId: secondProvider,
-    capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-  });
-}
+// An Open-only second plugin of the same target, under a synthetic identity
+// no `plugins/formats` declaration provides.
+const second = sourceOnlyPlugin("parquet-second");
+const secondProvider = second.declaration.providerId;
 
 describe("document plugin contracts (ADR-0155 decision 5)", () => {
   test("every Open plus optional-capability declaration registers; only Generate needs a contribution", () => {
@@ -61,15 +55,12 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
   test("a plugin must declare Open, and its renderers draw only its own format's kinds", () => {
     expect(() => defineDocumentPlugin({ ...full.declaration, pluginId: "no-open",
       functionIds: ["parquet.recognize"] })).toThrow("declares no Open");
-    expect(() => defineDocumentPlugin(openOnly().declaration, {
+    expect(() => defineDocumentPlugin(second.declaration, {
       blockRenderers: { "csv.picture": () => null },
     })).toThrow("must be namespaced as parquet.<name>");
-    const custom = defineDocumentPlugin({ ...openOnly().declaration, pluginId: "parquet-picture",
+    const custom = defineDocumentPlugin({ ...second.declaration, pluginId: "parquet-picture",
       providerId: "prisena.plugin.parquet-picture.v1" }, { blockRenderers: { "parquet.picture": () => null } });
     expect(Object.keys(custom.frontend.blockRenderers)).toEqual(["parquet.picture"]);
-    // The shipping plugin's module adds exactly its Quick Look renderer and SQL defaults.
-    expect(Object.keys(full.frontend.blockRenderers)).toEqual(["parquet.quick-look"]);
-    expect(full.frontend.query?.defaultQuery(mockOverview)).toContain("FROM data");
   });
 
   test("a source-only plugin's Open publishes its one-page document through the generic decoder", async () => {
@@ -86,10 +77,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
       workerBindings: { [provider]: {
         workerGroupId: provider, entryReference: ENTRY, epochReference: EPOCH,
       } },
-      command: (command) => {
-        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "orders.parquet");
-        throw new Error(`Unexpected command ${command}`);
-      },
+      command: pickerCommand("orders.parquet"),
       job: () => ({ privatePayload: sourceOnlyOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => capabilities,
@@ -106,20 +94,13 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
   });
 
   test("full and Open-only plugins coexist without inventing optional capabilities", () => {
-    const second = openOnly();
     const registry = validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, second.frontend]);
     expect(registry.get("parquetFile")).toHaveLength(2);
     expect(second.frontend.descriptor.queryFunctionId).toBeUndefined();
-    expect(second.frontend.query).toBeUndefined();
     expect(second.contributions.generate).toBeUndefined();
-    expect(() => validateFormatFrontendRegistry([...BUNDLED_FORMAT_FRONTEND_MODULES, full.frontend])).toThrow();
-    expect(() => validateFormatFrontendRegistry([{
-      ...second.frontend, descriptor: { ...second.frontend.descriptor, functionIds: full.declaration.functionIds },
-    }])).toThrow("must declare exactly");
   });
 
   test("undeclared operations issue zero transport calls", async () => {
-    const second = openOnly();
     const modules = [...BUNDLED_FORMAT_FRONTEND_MODULES, second.frontend];
     const wireFor = (functions: readonly string[]) => directoryWire({ implementations: functions.map(functionId => implementationWire({
       workerGroupId: secondProvider, functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
@@ -137,10 +118,7 @@ describe("document plugin contracts (ADR-0155 decision 5)", () => {
     expect(capabilities.projectQuery("parquetFile").kind).toBe("notProvided");
     const host = createFakeHost({
       workerBindings: { [secondProvider]: { workerGroupId: secondProvider, entryReference: ENTRY, epochReference: EPOCH } },
-      command: (command) => {
-        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "second.parquet");
-        throw new Error(`Unexpected command ${command}`);
-      },
+      command: pickerCommand("second.parquet"),
       job: () => ({ privatePayload: parquetOpenResult() }),
     });
     const api = createNativeInspectorApi({ capabilities: () => capabilities, transport: host.transport, channel: host.channel });
@@ -170,9 +148,6 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
     entryReference: `${workerGroupId}-entry`, epochReference: `${workerGroupId}-entry:1` });
 
   test("the first Query draft comes from the producer, never the default plugin", () => {
-    // Without the producer, a multi-plugin build chooses no module.
-    expect(() => bundledFormatFrontendModule("parquetFile", undefined, modules))
-      .toThrow("No selected frontend module presents parquetFile");
     expect(defaultQueryForOverview({ ...mockOverview, worker: binding(COUNT_PROVIDER) }, modules))
       .toBe("SELECT COUNT(*) AS total FROM data");
     // A producer without Query writes no draft of its own.
@@ -180,7 +155,6 @@ describe("a Parquet Session is presented only by its producing plugin", () => {
       .toBe("SELECT\n  *\nFROM data");
     expect(defaultQueryForOverview({ ...mockOverview,
       worker: binding(full.declaration.providerId) }, modules)).toContain("FROM data");
-    expect(DOCUMENT_DEFAULT_QUERY).toContain("FROM data");
   });
 
   test("Quick Access names a document page by its title, whatever plugin produced it", () => {

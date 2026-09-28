@@ -216,24 +216,7 @@
   --semantic-data-soft: rgba(48, 145, 160, .13);
   --semantic-data-border: rgba(85, 185, 199, .34);
 
-  --type-number: #b69ae8;
-  --type-text: #62c3b2;
-  --type-temporal: #78afe8;
-  --type-boolean: #dfa56b;
-  --type-nested: #df8db9;
   --type-binary: #9ba7b5;
-  --type-other: #aab1bb;
-  --codec-zstd: #b495ea;
-  --codec-snappy: #5bc4d2;
-  --codec-gzip: #e1a25e;
-  --codec-brotli: #df83aa;
-  --codec-lz4: #72bd91;
-  --codec-plain: #9ba7b5;
-  --ratio-below-one: #e87878;
-  --ratio-low: #e7a65c;
-  --ratio-moderate: #c8c85f;
-  --ratio-elevated: #82c878;
-  --ratio-high: #42b77a;
   --level-file: #62a7f6;
   --level-schema: #55b9c7;
   --level-row-group: #9b8bd7;
@@ -241,8 +224,6 @@
   --level-page: #df8db9;
   --level-manifest: #5fb87d;
   --level-data-file: #d1b23a;
-  --sort-ascending: #62c3b2;
-  --sort-descending: #df8db9;
 
   --plan-grid: rgba(82, 94, 108, .18);
   --plan-track: #272d34;
@@ -476,24 +457,7 @@
   --semantic-data-soft: rgba(8, 127, 145, .08);
   --semantic-data-border: rgba(8, 127, 145, .27);
 
-  --type-number: #6040ad;
-  --type-text: #006f63;
-  --type-temporal: #0e609f;
-  --type-boolean: #83500c;
-  --type-nested: #963369;
   --type-binary: #4f5e6d;
-  --type-other: #586573;
-  --codec-zstd: #6040ad;
-  --codec-snappy: #006b7b;
-  --codec-gzip: #83500c;
-  --codec-brotli: #963369;
-  --codec-lz4: #176d42;
-  --codec-plain: #4f5e6d;
-  --ratio-below-one: #9f3030;
-  --ratio-low: #815000;
-  --ratio-moderate: #5f5e00;
-  --ratio-elevated: #256b22;
-  --ratio-high: #0d643c;
   --level-file: #3976a8;
   --level-schema: #087f91;
   --level-row-group: #6f55b1;
@@ -501,8 +465,6 @@
   --level-page: #963369;
   --level-manifest: #2c7d52;
   --level-data-file: #8c7423;
-  --sort-ascending: #006f63;
-  --sort-descending: #963369;
 
   --plan-grid: rgba(102, 118, 136, .16);
   --plan-track: #e5e9ef;

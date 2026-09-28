@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { PlanArtifact } from "../src/types";
 import {
   rememberPlanRepresentation,
   resolvePlanRepresentation,
   selectedPlanRepresentation,
   type PlanRepresentation,
 } from "../src/components/plan/planModel";
-import { mockQueryRun } from "./tabularFixtures";
+import { mockPlanArtifactFor as artifactFor } from "./planEvidenceFixtures";
 
 describe("Artifact-local Plan representation", () => {
   test("derives the best available default for each Artifact", () => {
@@ -72,11 +71,3 @@ describe("Artifact-local Plan representation", () => {
     expect(selectedPlanRepresentation(logical, stale)).toBe("map");
   });
 });
-
-function artifactFor(nativeId: string): PlanArtifact {
-  const artifact = mockQueryRun.planEvidence.artifacts.find(
-    (candidate) => candidate.phase.nativeId === nativeId,
-  );
-  if (!artifact) throw new Error(`mock Plan Artifact ${nativeId} is required`);
-  return artifact;
-}

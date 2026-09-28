@@ -28,7 +28,9 @@ use prisena_format_plugin_contract::{
 };
 
 use crate::description::{BuildMismatch, DescribedPlugin};
-use crate::{WorkerConnection, WorkerConnectionConfig, WorkerConnectionError};
+use crate::{
+    MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig, WorkerConnectionError,
+};
 
 static NEXT_PROCESS_EPOCH: AtomicU64 = AtomicU64::new(1);
 static NEXT_CONNECTION_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -238,6 +240,7 @@ pub(crate) fn start_worker(
             connection_epoch,
             selected_function_ids: plugin.functions.iter().cloned().collect::<BTreeSet<_>>(),
             policy: managed_operation_protocol_policy_v1(),
+            unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
         },
         deadline,
     );

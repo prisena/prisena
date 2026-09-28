@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nProvider } from "../src/i18n";
 import {
   DeferredPresentation,
   DeferredPresentationLoadError,
@@ -12,6 +10,7 @@ import { SurfaceBoundary } from "../src/components/workbench/WorkbenchSurfaceBou
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { validatePluginCapabilities } from "../src/formats/frontend/pluginCapabilities";
+import { englishMarkup as markup } from "./markupQueries";
 
 interface ViewModule {
   readonly View: (scope: string) => ReactNode;
@@ -31,8 +30,6 @@ function controlledImport() {
     reject: (error: unknown) => settle?.reject(error),
   };
 }
-
-const markup = (node: ReactNode) => renderToStaticMarkup(<I18nProvider locale="en">{node}</I18nProvider>);
 
 function view(module: ReturnType<typeof deferredPresentationModule<ViewModule>>, scope: string) {
   return <DeferredPresentation module={module} pendingLabel="deferred.planView"

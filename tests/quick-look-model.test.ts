@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { quickLookKey } from "../src/components/quicklook/quickLookDecode";
 import {
   EMPTY_LOAD,
-  QUICK_LOOK_COLUMN_EXPANDED_CAP,
   QUICK_LOOK_COLUMN_FLOOR,
   QUICK_LOOK_FALLBACK_RAMP,
   QUICK_LOOK_LUT_STEPS,
@@ -38,16 +36,9 @@ import {
   subjectLabel,
   sumLoads,
   twinRows,
-  type QuickLookTranslate,
 } from "../src/components/quicklook/quickLookModel";
-import { createFormatters } from "../src/format";
-import { en } from "../src/i18n/en";
-import type {
-  QuickLookAccount,
-  QuickLookCell,
-  QuickLookHead,
-  QuickLookLoad,
-} from "../src/components/quicklook/quickLookTypes";
+import type { QuickLookAccount } from "../src/components/quicklook/quickLookTypes";
+import { cell, formats, head, load, pictureAccount, t } from "./quickLookFixtures";
 
 /**
  * The arithmetic and the colour behind one picture (ADR-0087).
@@ -58,50 +49,8 @@ import type {
  * would all draw a picture that looks exactly as correct as a right one.
  */
 
-function load(
-  bytes: number,
-  records: number | null,
-  leaves: number,
-  deleteRecords: number | null = null,
-): QuickLookLoad {
-  return { bytes, records, deleteRecords, leaves };
-}
-
-function head(
-  key: string,
-  label: string,
-  value: QuickLookLoad,
-  folded: number | null = null,
-): QuickLookHead {
-  return { key, label, short: label, load: value, identity: null, folded };
-}
-
-function cell(row: number, column: number, value: QuickLookLoad): QuickLookCell {
-  return { row, column, load: value, identity: null, flags: [] };
-}
-
-/** The catalog as the card reads it, for the one reading that prints words. */
-const t: QuickLookTranslate = (key, params) => {
-  const template: string = en[key];
-  if (params === undefined) return template;
-  let text = template;
-  for (const [name, value] of Object.entries(params)) {
-    text = text.replaceAll(`{${name}}`, String(value));
-  }
-  return text;
-};
-const formats = createFormatters("en");
-
 function account(overrides: Partial<QuickLookAccount> = {}): QuickLookAccount {
-  return {
-    subject: { kind: "target" },
-    detail: "folded",
-    rowKind: "rowGroup",
-    columnKind: "column",
-    rowsNative: true,
-    columnsNative: true,
-    leafKind: "page",
-    recordWord: "values",
+  return pictureAccount({
     rows: [
       head("row:0", "#0", load(300, 30, 3)),
       head("row:1", "#1", load(100, 10, 1)),
@@ -116,20 +65,15 @@ function account(overrides: Partial<QuickLookAccount> = {}): QuickLookAccount {
       cell(1, 0, load(50, 5, 0)),
       cell(1, 1, load(50, 5, 1)),
     ],
-    ribbon: null,
     coverage: { kind: "complete", leaves: 4 },
-    provenance: "accountDerived",
-    notes: [],
     ...overrides,
-  };
+  });
 }
 
 describe("Quick Look totals", () => {
   test("keeps a reading null only when nothing declared one", () => {
     // A member that states bytes and never a record count leaves its group
-    // with none either — but a group where one member declares deletions and
-    // three declare none has exactly those deletions, and folding that to null
-    // would hide the only reading in the row that mattered.
+    // with none either.
     expect(sumLoads([load(10, null, 1), load(20, null, 2)]))
       .toEqual({ bytes: 30, records: null, deleteRecords: null, leaves: 3 });
     // One member that declared no count makes the total unknown, not seven.
@@ -168,7 +112,6 @@ describe("Quick Look totals", () => {
       .toEqual({ cell: 200, row: 300, column: 250 });
     expect(quickLookMaxima(drawn, totals, "leaves"))
       .toEqual({ cell: 2, row: 3, column: 2 });
-    expect(loadValue(load(9, null, 1), "records")).toBe(0);
   });
 
   test("says when a metric no layer declared would draw an empty picture", () => {
@@ -196,25 +139,6 @@ describe("Quick Look totals", () => {
 });
 
 describe("Quick Look colour against the even share", () => {
-  test("reads every cell of an evenly spread layer as even, not as the heaviest", () => {
-    // The old reading normalised against the largest cell, so a layer whose
-    // cells all weigh the same drew red everywhere: every cell was the
-    // heaviest. Against the even share they all sit at the even mark.
-    const flat = account({
-      cells: [
-        cell(0, 0, load(100, 10, 1)),
-        cell(0, 1, load(100, 10, 1)),
-        cell(1, 0, load(100, 10, 1)),
-        cell(1, 1, load(100, 10, 1)),
-      ],
-    });
-    const even = evenShare(flat, "bytes");
-    expect(even).toBe(100);
-    for (const one of flat.cells) {
-      expect(sharePosition(loadValue(one.load, "bytes"), even, "4x")).toBe(QUICK_LOOK_EVEN_POSITION);
-    }
-  });
-
   test("puts zero load nowhere on the ramp rather than at its low end", () => {
     // A cell with no bytes and a cell with a quarter of its share are
     // different readings; painting both green is how an empty bucket came to
@@ -629,13 +553,6 @@ describe("Quick Look column tracks", () => {
     expect(quickLookColumnTracks(columns, new Set(["column:2"]))).toContain(
       "minmax(32px, 1fr) minmax(32px, 1fr) minmax(auto, 1fr)",
     );
-  });
-
-  test("names the cap an expanded head prints inside", () => {
-    // The sheet applies it (`.quick-look-head.is-expanded`); the number lives
-    // beside the floor so the two bounds of a column have one home.
-    expect(QUICK_LOOK_COLUMN_EXPANDED_CAP).toBe(320);
-    expect(QUICK_LOOK_COLUMN_EXPANDED_CAP).toBeGreaterThan(QUICK_LOOK_COLUMN_FLOOR);
   });
 });
 

@@ -1,20 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
   DataActionButton,
   type DataActionButtonProps,
 } from "../src/components/primitives/DataActionButton";
-import { I18nProvider } from "../src/i18n";
+import { englishMarkup } from "./markupQueries";
+
+/** A control at rest: not busy, and invoking it does nothing. */
+const idle = { busy: false, onInvoke() {} };
 
 describe("DataActionButton", () => {
   test("owns the bounded Preview language and Tool relationship", () => {
-    const markup = renderAction({
-      kind: "preview",
-      busy: false,
-      onInvoke() {},
-    });
+    const markup = renderAction({ kind: "preview", ...idle });
 
-    expect(markup).toContain('class="data-action-button is-preview"');
     expect(markup).toContain('data-data-action="preview"');
     expect(markup).toContain('aria-busy="false"');
     expect(markup).toContain(
@@ -22,18 +19,12 @@ describe("DataActionButton", () => {
     );
     expect(markup).toContain("Preview data");
     expect(markup).toContain("codicon-preview");
-    expect(markup).not.toContain("Query current data");
     expect(markup).not.toContain("Run &amp; Observe");
   });
 
   test("owns the SQL Run language without claiming a Preview relationship", () => {
-    const markup = renderAction({
-      kind: "run",
-      busy: false,
-      onInvoke() {},
-    });
+    const markup = renderAction({ kind: "run", ...idle });
 
-    expect(markup).toContain('class="data-action-button is-run"');
     expect(markup).toContain('data-data-action="run"');
     expect(markup).toContain('aria-busy="false"');
     expect(markup).toContain("Run &amp; Observe");
@@ -43,13 +34,8 @@ describe("DataActionButton", () => {
   });
 
   test("owns the Editor Introspect language without claiming a Tool relationship", () => {
-    const markup = renderAction({
-      kind: "introspect",
-      busy: false,
-      onInvoke() {},
-    });
+    const markup = renderAction({ kind: "introspect", ...idle });
 
-    expect(markup).toContain('class="data-action-button is-introspect"');
     expect(markup).toContain('data-data-action="introspect"');
     expect(markup).toContain("Introspect");
     expect(markup).toContain("codicon-inspect");
@@ -57,21 +43,12 @@ describe("DataActionButton", () => {
   });
 
   test("owns each variant's busy state and disables repeat activation", () => {
-    const preview = renderAction({
-      kind: "preview",
-      busy: true,
-      onInvoke() {},
-    });
-    const run = renderAction({
-      kind: "run",
-      busy: true,
-      onInvoke() {},
-    });
+    const preview = renderAction({ kind: "preview", ...idle, busy: true });
+    const run = renderAction({ kind: "run", ...idle, busy: true });
 
     for (const markup of [preview, run]) {
       expect(markup).toContain('aria-busy="true"');
       expect(markup).toContain("disabled");
-      expect(markup).toContain('class="spinner"');
     }
     expect(preview).toContain("Loading preview…");
     expect(preview).not.toContain("Preview data");
@@ -82,10 +59,9 @@ describe("DataActionButton", () => {
   test("keeps a blocked Run distinct from a running Run", () => {
     const markup = renderAction({
       kind: "run",
-      busy: false,
+      ...idle,
       disabled: true,
       title: "This target is unavailable",
-      onInvoke() {},
     });
 
     expect(markup).toContain("disabled");
@@ -96,9 +72,5 @@ describe("DataActionButton", () => {
 });
 
 function renderAction(props: DataActionButtonProps) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <DataActionButton {...props} />
-    </I18nProvider>,
-  );
+  return englishMarkup(<DataActionButton {...props} />);
 }

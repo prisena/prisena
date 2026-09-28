@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { AccountAction } from "../src/components/primitives/AccountAction";
 import {
   AccountCard,
@@ -15,8 +14,22 @@ import { DrillLink } from "../src/components/primitives/DrillLink";
 import { Spinner } from "../src/components/primitives/Spinner";
 import { Tag } from "../src/components/primitives/Tag";
 import { PlanEvidenceBadge } from "../src/components/plan/PlanEvidenceBadge";
-import { I18nProvider } from "../src/i18n";
 import { cx } from "../src/shared/classNames";
+import { buttonsNamed, englishMarkup as shell } from "./markupQueries";
+
+const card = (id: string, bodyKind: AccountBodyKind, body?: ReactNode) => (
+  <AccountCard
+    key={id}
+    id={id}
+    icon="evidence"
+    tone="file"
+    title={id}
+    bodyKind={bodyKind}
+    coverage={{ kind: "complete", retained: 1 }}
+  >
+    {body}
+  </AccountCard>
+);
 
 describe("presentation primitives", () => {
   test("cx joins only present class names", () => {
@@ -24,7 +37,7 @@ describe("presentation primitives", () => {
   });
 
   test("static primitives preserve semantic markup and existing chrome", () => {
-    const markup = renderToStaticMarkup(
+    const markup = shell(
       <>
         <Tag tone="warning">Limited</Tag>
         <Spinner />
@@ -43,7 +56,7 @@ describe("presentation primitives", () => {
   });
 
   test("Plan evidence badge owns provenance and completeness classes", () => {
-    const markup = renderToStaticMarkup(
+    const markup = shell(
       <PlanEvidenceBadge provenance="derived" completeness="truncated">
         Projection
       </PlanEvidenceBadge>,
@@ -56,11 +69,7 @@ describe("presentation primitives", () => {
 
   test("a card control names its kind, and only a retry may spend accent", () => {
     const render = (kind: Parameters<typeof AccountAction>[0]["kind"], label: string) =>
-      renderToStaticMarkup(
-        <I18nProvider>
-          <AccountAction kind={kind} label={label} onInvoke={() => {}} />
-        </I18nProvider>,
-      );
+      shell(<AccountAction kind={kind} label={label} onInvoke={() => {}} />);
 
     // The kind is what the reader is being offered, so it is in the markup
     // rather than only in the caller's wording.
@@ -88,10 +97,8 @@ describe("presentation primitives", () => {
   });
 
   test("a card control that toggles the page says whether it is on", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <AccountAction kind="reveal" label="Raw value" pressed onInvoke={() => {}} />
-      </I18nProvider>,
+    const markup = shell(
+      <AccountAction kind="reveal" label="Raw value" pressed onInvoke={() => {}} />,
     );
 
     expect(markup).toContain('aria-pressed="true"');
@@ -99,25 +106,10 @@ describe("presentation primitives", () => {
 });
 
 describe("the Account Grid's descent", () => {
-  const card = (id: string, bodyKind: AccountBodyKind, body?: string) => (
-    <AccountCard
-      key={id}
-      id={id}
-      icon="evidence"
-      tone="file"
-      title={id}
-      bodyKind={bodyKind}
-      coverage={{ kind: "complete", retained: 1 }}
-    >
-      {body}
-    </AccountCard>
-  );
-
   const idsInOrder = (markup: string) =>
     [...markup.matchAll(/aria-label="([a-z-]+)"/g)].map((match) => match[1]);
 
-  const page = (children: ReactNode) =>
-    renderToStaticMarkup(<I18nProvider><AccountGridPage>{children}</AccountGridPage></I18nProvider>);
+  const page = (children: ReactNode) => shell(<AccountGridPage>{children}</AccountGridPage>);
 
   test("orders accounts by how deep into the evidence their body reaches", () => {
     // Authored in the worst order a page could pick: the rawest evidence first
@@ -183,56 +175,27 @@ describe("the Account Grid's descent", () => {
 
     expect(idsInOrder(markup)).toEqual(["first", "second", "third"]);
   });
-
-  test("reorders the DOM itself, never with CSS order", () => {
-    // The shell claims reading order as the thing it owns. `order` would move a
-    // card for the eye while leaving it where it was for a screen reader and
-    // for the Tab key, so the sort has to reach the markup.
-    const markup = page([
-      card("collection", "collection", "rows"),
-      card("facts", "facts", "terms"),
-    ]);
-
-    expect(markup.indexOf('aria-label="facts"')).toBeLessThan(
-      markup.indexOf('aria-label="collection"'),
-    );
-    expect(markup).not.toContain("order:");
-  });
 });
 
 describe("the identity bar's actions", () => {
-  const card = (id: string) => (
-    <AccountCard
-      key={id}
-      id={id}
-      icon="evidence"
-      tone="file"
-      title={id}
-      bodyKind="facts"
-      coverage={{ kind: "complete", retained: 1 }}
-    >
-      terms
-    </AccountCard>
-  );
-
-  const shell = (node: ReactNode) =>
-    renderToStaticMarkup(<I18nProvider>{node}</I18nProvider>);
-
   const bar = (markup: string) =>
     markup.slice(
       markup.indexOf('class="account-page__identity"'),
       markup.indexOf('class="account-page__grid"'),
     );
+  const routed = (page: ReactNode) => shell(
+    <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
+      {page}
+    </RouteActionScope>,
+  );
 
   test("puts a route's actions in the bar rather than a strip of its own", () => {
     // The route knows which actions this page offers; only the shell knows
     // where they go. Before this the route drew a strip above the page, which
     // spent a band on one right-aligned button directly over the bar's own
     // right-aligned tags.
-    const markup = shell(
-      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
-        <AccountGridPage identity={<h1>subject</h1>}>{card("facts")}</AccountGridPage>
-      </RouteActionScope>,
+    const markup = routed(
+      <AccountGridPage identity={<h1>subject</h1>}>{card("facts", "facts", "terms")}</AccountGridPage>,
     );
 
     expect(bar(markup)).toContain('id="route-action"');
@@ -242,15 +205,13 @@ describe("the identity bar's actions", () => {
   test("seats a page's own action beside the route's, the route's leading", () => {
     // A Preview reads the whole subject the bar names; a page's own action is
     // always narrower than that, so it follows.
-    const markup = shell(
-      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
-        <AccountGridPage
-          identity={<h1>subject</h1>}
-          actions={<button type="button" id="page-action">Introspect</button>}
-        >
-          {card("facts")}
-        </AccountGridPage>
-      </RouteActionScope>,
+    const markup = routed(
+      <AccountGridPage
+        identity={<h1>subject</h1>}
+        actions={<button type="button" id="page-action">Introspect</button>}
+      >
+        {card("facts", "facts", "terms")}
+      </AccountGridPage>,
     );
     const identity = bar(markup);
 
@@ -262,34 +223,22 @@ describe("the identity bar's actions", () => {
   });
 
   test("opens a bar for actions on a page that declares no identity", () => {
-    const markup = shell(
-      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
-        <AccountGridPage>{card("facts")}</AccountGridPage>
-      </RouteActionScope>,
-    );
+    const markup = routed(<AccountGridPage>{card("facts", "facts", "terms")}</AccountGridPage>);
 
-    expect(markup).toContain('class="account-page__identity"');
     expect(bar(markup)).toContain('id="route-action"');
   });
 
   test("does not repeat the route's actions in a shell nested inside a card", () => {
     // A format view can compose a second Account Grid inside a card. Both would
     // read the same context, and the reader would meet one Preview twice.
-    const markup = shell(
-      <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
-        <AccountGridPage identity={<h1>outer</h1>}>
-          <AccountCard
-            id="nested"
-            icon="evidence"
-            tone="file"
-            title="nested"
-            bodyKind="facts"
-            coverage={{ kind: "complete", retained: 1 }}
-          >
-            <AccountGridPage identity={<h1>inner</h1>}>{card("inner-facts")}</AccountGridPage>
-          </AccountCard>
-        </AccountGridPage>
-      </RouteActionScope>,
+    const markup = routed(
+      <AccountGridPage identity={<h1>outer</h1>}>
+        {card(
+          "nested",
+          "facts",
+          <AccountGridPage identity={<h1>inner</h1>}>{card("inner-facts", "facts", "terms")}</AccountGridPage>,
+        )}
+      </AccountGridPage>,
     );
 
     expect(markup.match(/id="route-action"/g)).toHaveLength(1);
@@ -298,42 +247,32 @@ describe("the identity bar's actions", () => {
 
   test("makes a chip's named operation the way to invoke it", () => {
     const invoked: string[] = [];
-    const chip = (admit?: { operation: string; onActivate(): void }) => renderToStaticMarkup(
-      <I18nProvider>
-        <CoverageChip
-          coverage={{ kind: "onDemand", reason: "admitted by Page Introspect", admit }}
-        />
-      </I18nProvider>,
-    );
+    const chip = (
+      admit?: { operation: string; onActivate(): void },
+      reason = "admitted by Page Introspect",
+    ) => shell(<CoverageChip coverage={{ kind: "onDemand", reason, admit }} />);
 
     // Without an action the chip is a sentence, exactly as before.
     expect(chip()).toContain("admitted by Page Introspect");
-    expect(chip()).not.toContain("account-chip__admit");
+    expect(chip()).not.toContain("<button");
 
     // With one, the operation it names becomes that operation — the page's own
     // control is still the primary offer; this is the same offer where the wait
     // is stated.
     const live = chip({ operation: "Introspect", onActivate: () => invoked.push("run") });
     expect(live).toContain("admitted by Page <button");
-    expect(live).toContain('class="account-chip__admit">Introspect</button>');
+    expect(buttonsNamed(live, "Introspect")).toHaveLength(1);
     // One inline context, because the chip is `inline-flex`: bare siblings
     // become flex items and the space between them is dropped.
     expect(live).toContain("account-chip__sentence");
 
     // A reason that does not contain the operation keeps its sentence rather
     // than losing it to a split that found nothing.
-    const mismatched = renderToStaticMarkup(
-      <I18nProvider>
-        <CoverageChip
-          coverage={{
-            kind: "onDemand",
-            reason: "admitted by a later read",
-            admit: { operation: "Introspect", onActivate: () => {} },
-          }}
-        />
-      </I18nProvider>,
+    const mismatched = chip(
+      { operation: "Introspect", onActivate: () => {} },
+      "admitted by a later read",
     );
     expect(mismatched).toContain("admitted by a later read");
-    expect(mismatched).not.toContain("account-chip__admit");
+    expect(mismatched).not.toContain("<button");
   });
 });

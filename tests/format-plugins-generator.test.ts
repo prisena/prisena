@@ -89,6 +89,8 @@ describe("format-plugin generator", () => {
     expect(rejection(manifest({ targetKind: "csv-probe-file" }))).toContain("targetKind");
     expect(rejection(manifest({ targetShape: "table" }))).toContain("targetShape");
     expect(rejection(manifest({ recognition: { extensions: ["csv"] } }))).toContain("recognition.extensions");
+    // The Host refuses a plugin without an extension, so the generator does too.
+    expect(rejection(manifest({ recognition: { extensions: [] } }))).toContain("at least one extension");
     expect(rejection(manifest({ recognition: { extensions: [".csv"], magic: { start: "0xZZ" } } }))).toContain("hex");
     expect(rejection(manifest({ native: { adapter: { entry: "src/x.rs", factory: "X" } } }))).toContain("native.adapter.entry");
   });

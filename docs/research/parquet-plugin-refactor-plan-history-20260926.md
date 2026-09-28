@@ -67,10 +67,10 @@ part of this plan.
   generation. Existing Browser Mock/selected-bundle and dated native gates
   remain evidence for that baseline, not acceptance of the new model.
 
-See the [composition checkpoint](../FORMAT_PLUGIN_COMPOSITION.md),
-[native authority/lifetime interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup interface](../FORMAT_PLUGIN_STARTUP.md),
-[frontend availability interface](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md) and
+See the [composition checkpoint](FORMAT_PLUGIN_COMPOSITION.md),
+[native authority/lifetime interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup interface](FORMAT_PLUGIN_STARTUP.md),
+[frontend availability interface](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) and
 [build plan](../APPLICATION_BUILD_PLAN.md). ADR-0151 governs the explicit changes
 to their prior composition and ownership assumptions; unchanged source grants,
 epoch fences, receipt/publication rules and dependency policies remain in force.

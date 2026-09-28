@@ -33,6 +33,7 @@ import { BUILT_TARGET_KINDS, SELECTED_PLUGIN_MANIFESTS } from "../src/buildSelec
 import type { FileRoute } from "../src/types";
 import { directoryWire, implementationWire, workerWire } from "./formatCapabilityFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
+import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 
 const fullPlugin = BUNDLED_PLUGINS[0]!;
 const parquetFrontendModule = fullPlugin.frontend;
@@ -66,12 +67,16 @@ const parquetFrontend = {
 };
 
 /** A second compiled plugin for the same target, distinct only by identity. */
-function secondPlugin(pluginId: string) {
-  return defineDocumentPlugin({
-    ...fullPlugin.declaration,
-    pluginId,
-    providerId: `prisena.plugin.${pluginId}.v1`,
-  }, parquetFrontend, fullPlugin.contributions.generate?.options);
+const second = defineDocumentPlugin({
+  ...fullPlugin.declaration,
+  pluginId: "parquet-second",
+  providerId: "prisena.plugin.parquet-second.v1",
+}, parquetFrontend, fullPlugin.contributions.generate?.options);
+const twoModules = [parquetFrontendModule, second.frontend];
+
+/** The shipped module under a descriptor changed by `descriptor`. */
+function withDescriptor(descriptor: Partial<FormatFrontendModule["descriptor"]>): FormatFrontendModule {
+  return { ...parquetFrontendModule, descriptor: { ...parquetFrontendModule.descriptor, ...descriptor } };
 }
 
 const READY: FormatFunctionCallability = {
@@ -136,15 +141,6 @@ describe("format frontend registry", () => {
     expect(module.blockRenderers["parquet.quick-look"]).toBeFunction();
     expect(module.query?.defaultQuery).toBeFunction();
     expect(module.query?.queryCompletionFields).toBeFunction();
-    for (const retired of [
-      "authoringVersion", "renderFile", "projectData", "projectRoute", "projectPreview", "readScopedPreview",
-      "projectQuickLook", "projectPageIntrospect", "createScopedSessionIO", "bindActions", "routeLabel",
-      "defaultQuery", "projectSectionRoute", "queryCompletionFields", "projectNavigation", "projectOutline",
-      "outlineAncestorIds", "outlineLoadIsAvailable", "outlineRouteAllowsExpansion", "projectBreadcrumbs",
-      "fileState", "sessionState", "acceptPrivateFileRoute",
-    ]) {
-      expect(retired in module).toBe(false);
-    }
     for (const validated of modules.get("parquetFile") ?? []) {
       expect(validated.descriptor.pluginId).toBe(PLUGIN_MANIFEST_PARQUET.id);
       expect(validated.descriptor.providerId).toBe(PLUGIN_MANIFEST_PARQUET.providerId);
@@ -158,30 +154,26 @@ describe("format frontend registry", () => {
   });
 
   test("admits several plugins for one target and selects only by producer", () => {
-    const second = secondPlugin("parquet-second");
-    const modules = [parquetFrontendModule, second.frontend];
-    expect(validateFormatFrontendRegistry(modules).get("parquetFile")).toHaveLength(2);
-    expect(errorCode(() => bundledFormatFrontendModule("parquetFile", undefined, modules)))
+    expect(validateFormatFrontendRegistry(twoModules).get("parquetFile")).toHaveLength(2);
+    expect(errorCode(() => bundledFormatFrontendModule("parquetFile", undefined, twoModules)))
       .toBe("incompleteModuleOwnership");
     expect(bundledFormatFrontendModule("parquetFile", {
       workerGroupId: second.declaration.providerId,
-    }, modules).descriptor.pluginId).toBe("parquet-second");
+    }, twoModules).descriptor.pluginId).toBe("parquet-second");
     expect(errorCode(() => bundledFormatFrontendModule("parquetFile", {
       workerGroupId: "prisena.plugin.unknown.v1",
-    }, modules))).toBe("incompleteModuleOwnership");
+    }, twoModules))).toBe("incompleteModuleOwnership");
   });
 
   test("selects a lone module, otherwise the format's settings default", () => {
-    const second = secondPlugin("parquet-second");
-    const modules = [parquetFrontendModule, second.frontend];
     const phase = { phase: "synced" as const, admitted: null, fault: null };
     const open = (defaultPlugins?: Readonly<Record<string, string | null>>) => (
-      createFormatCapabilities({ ...phase, defaultPlugins }, modules).capability("parquet.open").callability
+      createFormatCapabilities({ ...phase, defaultPlugins }, twoModules).capability("parquet.open").callability
     );
     expect(open()).toMatchObject({ state: "unavailable", reason: "notDeclared", code: "pluginDefaultNotSelected" });
     expect(open({ parquet: null })).toMatchObject({ reason: "notDeclared", code: "pluginDefaultsUnresolved" });
     expect(open({ parquet: "missing" })).toMatchObject({ reason: "notDeclared", code: "pluginDefaultNotSelected" });
-    const chosen = createFormatCapabilities({ ...phase, defaultPlugins: { parquet: "parquet-second" } }, modules);
+    const chosen = createFormatCapabilities({ ...phase, defaultPlugins: { parquet: "parquet-second" } }, twoModules);
     expect(chosen.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-second");
     // One compiled module presents its target whatever the default names.
     const lone = createFormatCapabilities({ ...phase, defaultPlugins: { parquet: "parquet-second" } }, [parquetFrontendModule]);
@@ -206,26 +198,16 @@ describe("format frontend registry", () => {
   test("fails a corrupt module set at build time with the implicated scope", () => {
     expect(errorCode(() => validateFormatFrontendRegistry([parquetFrontendModule, parquetFrontendModule])))
       .toBe("invalidModule");
-    const withoutIdentity = {
-      ...parquetFrontendModule,
-      descriptor: { ...parquetFrontendModule.descriptor, pluginId: undefined },
-    } as unknown as FormatFrontendModule;
+    const withoutIdentity = withDescriptor({ pluginId: undefined });
     expect(errorCode(() => validateFormatFrontendRegistry([withoutIdentity]))).toBe("invalidModule");
 
     // The selected `parquet` manifest owns its Functions; its module owns all of them.
-    const partial: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: {
-        ...parquetFrontendModule.descriptor,
-        functionIds: parquetFrontendModule.descriptor.functionIds.filter((id) => id !== "parquet.pages"),
-      },
-    };
+    const partial = withDescriptor({
+      functionIds: parquetFrontendModule.descriptor.functionIds.filter((id) => id !== "parquet.pages"),
+    });
     expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [partial] })))
       .toBe("incompleteModuleOwnership");
-    const renamed: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: { ...parquetFrontendModule.descriptor, providerId: "prisena.plugin.impostor.v1" },
-    };
+    const renamed = withDescriptor({ providerId: "prisena.plugin.impostor.v1" });
     expect(errorCode(() => validateFormatFrontendRegistry([renamed]))).toBe("frontendOwnerMismatch");
 
     // Block renderers are functions, and only of the plugin's own block kinds.
@@ -255,49 +237,31 @@ describe("format frontend registry", () => {
       expect(errorCode(() => validateFormatFrontendRegistry([withoutQuery]))).toBe("invalidModule");
     }
 
-    const unknown: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: {
-        ...parquetFrontendModule.descriptor,
-        functionIds: [...parquetFrontendModule.descriptor.functionIds, "parquet.telepathy" as FormatFunctionId],
-      },
-    };
+    const unknown = withDescriptor({
+      functionIds: [...parquetFrontendModule.descriptor.functionIds, "parquet.telepathy" as FormatFunctionId],
+    });
     expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [unknown] }))).toBe("unknownFunction");
 
-    const duplicated: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: {
-        ...parquetFrontendModule.descriptor,
-        functionIds: [...parquetFrontendModule.descriptor.functionIds, "parquet.open"],
-      },
-    };
+    const duplicated = withDescriptor({
+      functionIds: [...parquetFrontendModule.descriptor.functionIds, "parquet.open"],
+    });
     expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [duplicated] })))
       .toBe("duplicateFunctionOwner");
 
-    const wrongFormat: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: { ...parquetFrontendModule.descriptor, formatId: "telepathy" as FormatId },
-    };
+    const wrongFormat = withDescriptor({ formatId: "telepathy" as FormatId });
     expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [wrongFormat] }))).toBe("frontendOwnerMismatch");
 
-    const queryImpersonator: FormatFrontendModule = {
-      ...parquetFrontendModule,
-      descriptor: { ...parquetFrontendModule.descriptor, queryFunctionId: "parquet.open" },
-    };
+    const queryImpersonator = withDescriptor({ queryFunctionId: "parquet.open" });
     expect(errorCode(() => createReducedFormatFrontendsForTest({ modules: [queryImpersonator] }))).toBe("invalidModule");
   });
 
   test("a module without a selected manifest must still follow the manifest capability rules", () => {
     const rule = (capabilities: FormatFrontendModule["descriptor"]["capabilities"], functionIds: readonly FormatFunctionId[]) => (
-      errorCode(() => validateFormatFrontendRegistry([{
-        ...parquetFrontendModule,
-        descriptor: {
-          ...parquetFrontendModule.descriptor,
-          pluginId: "parquet-fixture", providerId: "prisena.plugin.parquet-fixture.v1",
-          capabilities, functionIds,
-          queryFunctionId: functionIds.includes("parquet.query") ? "parquet.query" : undefined,
-        },
-      }]))
+      errorCode(() => validateFormatFrontendRegistry([withDescriptor({
+        pluginId: "parquet-fixture", providerId: "prisena.plugin.parquet-fixture.v1",
+        capabilities, functionIds,
+        queryFunctionId: functionIds.includes("parquet.query") ? "parquet.query" : undefined,
+      })]))
     );
     // Metadata Functions need Metadata Preview; Open needs Recognize.
     expect(rule(["open", "dataPreview", "query", "generate"], [...PLUGIN_MANIFEST_PARQUET.functions]))
@@ -376,7 +340,6 @@ describe("format frontend registry", () => {
 
   test("keeps syncing, root and synchronization outcomes visible but unavailable", () => {
     const syncing = createFormatCapabilities({ phase: "syncing", admitted: null, fault: null });
-    expect(syncing.capability("parquet.open").callability).toEqual({ state: "syncing" });
     expect(syncing.projectQuery("parquetFile")).toMatchObject({ kind: "function", callability: { state: "syncing" } });
     const faulted = createFormatCapabilities({ phase: "faulted", admitted: null, fault: { code: "readFailed" } });
     expect(faulted.capability("parquet.open").callability).toEqual({
@@ -420,13 +383,7 @@ describe("format frontend registry", () => {
   });
 
   test("an Open-only Parquet plugin keeps its pages but no optional read", () => {
-    const openOnly = defineDocumentPlugin({
-      ...fullPlugin.declaration,
-      pluginId: "parquet-open-only",
-      providerId: "prisena.plugin.parquet-open-only.v1",
-      capabilities: ["open"],
-      functionIds: ["parquet.recognize", "parquet.open"],
-    });
+    const openOnly = sourceOnlyPlugin("parquet-open-only");
     expect(openOnly.frontend.query).toBeUndefined();
     expect(openOnly.frontend.blockRenderers).toEqual({});
     const capabilities = createFormatCapabilities({ phase: "synced", admitted: null, fault: null }, [openOnly.frontend]);

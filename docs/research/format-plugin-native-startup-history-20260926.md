@@ -6,10 +6,10 @@ recorded migration stage; references to subsequent work, one aggregate package,
 old defaults or incomplete Parquet acceptance are historical, not current
 instructions. No original measurement or receipt has been reclassified.
 
-Current contracts are [the native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-and [startup and availability](../FORMAT_PLUGIN_STARTUP.md). Current complete
+Current contracts are [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+and [startup and availability](FORMAT_PLUGIN_STARTUP.md). Current complete
 Parquet composition and authoring are described in
-[composition](../FORMAT_PLUGIN_COMPOSITION.md) and [the SDK](../FORMAT_PLUGIN_SDK.md).
+[composition](FORMAT_PLUGIN_COMPOSITION.md) and [the SDK](FORMAT_PLUGIN_SDK.md).
 The later [P09 native acceptance](parquet-plugin-p09-native-acceptance-20260926.md)
 and [SDK acceptance](parquet-plugin-sdk-acceptance-20260926.md) record their own
 exact candidates, coverage and remaining limits.

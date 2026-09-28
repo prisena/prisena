@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
-import { en } from "../src/i18n/en";
-import { createFormatters } from "../src/format";
-import type { QuickLookTranslate } from "../src/components/quicklook/quickLookModel";
 import type { DocumentBlockRenderInput } from "../src/components/document/documentBlockRenderer";
 import {
   parquetIdentityLabel,
@@ -21,6 +18,7 @@ import {
   recordedListing,
   recordedPage,
 } from "./documentFixtures";
+import { formats, t } from "./quickLookFixtures";
 
 /**
  * The Parquet plugin's Quick Look block (ADR-0087 on ADR-0155 decision 5).
@@ -31,15 +29,6 @@ import {
  * recorded Worker document, so a drift between the renderer's addresses and
  * the Worker's would fail here rather than as a picture that opens nothing.
  */
-
-const t: QuickLookTranslate = (key, params) => {
-  const template: string = en[key];
-  if (params === undefined) return template;
-  let text = template;
-  for (const [name, value] of Object.entries(params)) text = text.replaceAll(`{${name}}`, String(value));
-  return text;
-};
-const formats = createFormatters("en");
 
 function quickLookBlocks(page: DocumentPage): Extract<DocumentBlock, { type: "custom" }>[] {
   return page.blocks.filter((block): block is Extract<DocumentBlock, { type: "custom" }> => (
@@ -146,7 +135,7 @@ describe("the renderer", () => {
         { project: (request) => { projected.push(request); return Promise.resolve({}); } },
       ))}</I18nProvider>,
     );
-    expect(markup).toContain("quick-look-block");
+    expect(markup).toContain('data-block-key="session/overview/0"');
     expect(markup).toContain("Quick look");
     // The account is asked for by an effect, never during render.
     expect(projected).toEqual([]);
@@ -157,7 +146,7 @@ describe("the renderer", () => {
       { schemaVersion: QUICK_LOOK_SEED_SCHEMA, subject: { kind: "target" }, extra: 1 }]) {
       const markup = renderToStaticMarkup(<I18nProvider>{renderParquetQuickLook(input(payload))}</I18nProvider>);
       expect(markup).toContain("The plugin could not read this view&#x27;s payload.");
-      expect(markup).not.toContain("quick-look-block");
+      expect(markup).not.toContain("data-block-key");
     }
   });
 

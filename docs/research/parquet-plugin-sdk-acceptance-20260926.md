@@ -27,7 +27,7 @@ other-format acceptance.
   particular plugin's private DTO.
 - Opt-in `retained*` diagnostics count Workbench ownership and original encoded
   bytes without traversing/copying private payloads. The existing bounded log
-  remains disabled by default. The [authoring guide](../FORMAT_PLUGIN_SDK.md)
+  remains disabled by default. The [authoring guide](FORMAT_PLUGIN_SDK.md)
   covers the public entry, examples, identity updates and failure recovery.
 
 Named development-format, table-child and producer-less mock/test adapters

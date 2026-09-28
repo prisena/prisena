@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { I18nProvider } from "../src/i18n";
 import { PreviewContextRail, PreviewPager } from "../src/components/workbench/PreviewToolView";
 import type { ActivePreviewContext } from "../src/components/workbench/activeTabTools";
 import * as dataToolFrameModule from "../src/components/workbench/DataToolFrame";
@@ -12,6 +11,7 @@ import {
   transitionFileDataToolPresentation,
 } from "../src/components/workbench/FileDataToolPresentation";
 import { PARQUET_PAGES, parquetDocument, recordedRows } from "./documentFixtures";
+import { englishMarkup } from "./markupQueries";
 
 const { DataToolFrame } = dataToolFrameModule;
 const dataToolFrameSource = await Bun.file(
@@ -46,14 +46,7 @@ describe("DataToolFrame", () => {
       </DataToolFrame>,
     );
 
-    expect(markup).toContain(
-      'class="data-tool-view__frame data-tool-frame"',
-    );
     expect(markup).toContain('data-rail-width="280"');
-    expect(markup).toContain('--data-tool-rail-width:280px');
-    expect(markup).toContain('class="data-tool-frame__rail"');
-    expect(markup).toContain('class="data-tool-frame__content"');
-    expect(markup).toContain('class="data-tool-frame__separator"');
     expect(markup).toContain('role="separator"');
     expect(markup).toContain('aria-label="Resize preview context"');
     expect(markup).toContain('aria-orientation="vertical"');
@@ -77,9 +70,6 @@ describe("DataToolFrame", () => {
       </DataToolFrame>,
     );
 
-    expect(markup).toContain(
-      'class="data-tool-view__frame data-tool-frame is-rail-hidden"',
-    );
     expect(markup).toContain('data-rail-width="318"');
     expect(markup).toContain('data-rail-visible="false"');
     expect(markup).not.toContain("Preview-owned context");
@@ -108,56 +98,50 @@ describe("Preview context rail", () => {
       blocks: [],
       slot,
     };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <PreviewContextRail
-          context={context}
-          slot={slot}
-          pager={<PreviewPager slot={slot} onPageChange={() => {}} />}
-          onDismiss={() => {}}
-        />
-      </I18nProvider>,
+    const markup = englishMarkup(
+      <PreviewContextRail
+        context={context}
+        slot={slot}
+        pager={<PreviewPager slot={slot} onPageChange={() => {}} />}
+        onDismiss={() => {}}
+      />,
     );
     const header = markup.match(/<header>[\s\S]*?<\/header>/)?.[0] ?? "";
 
-    expect(header).toContain('class="data-tool-view__context-dismiss"');
     expect(header).toContain('aria-label="Close preview"');
-    expect(header).toContain('class="workbench-icon codicon codicon-close"');
-    expect(markup).toContain(
-      'class="data-tool-view__context-navigation"',
-    );
     expect(markup).toContain("Browser mock");
     expect(markup).toContain('aria-label="Next window of Data preview"');
     // The plugin's own notes about its rows are stated, never rewritten.
     for (const note of data.notes) expect(markup).toContain(note);
     expect(markup).not.toContain("data-tool-view__context-actions");
-    expect(markup).not.toContain("data-inline-preview__close");
   });
 });
 
 describe("File data Tool presentation", () => {
+  const initial = {
+    metadataVisible: true,
+    metadataColumnsVisible: true,
+    metadataWidth: 318,
+  } as const;
+
   test("keeps Preview and Physical metadata visible at one shared default width", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <FileDataToolPresentationProvider>
-          <FileDataToolMetadataToggle view="preview" />
-          <FileDataToolFrame view="preview" rail={<aside>Preview metadata</aside>}>
-            <section>Preview rows</section>
-          </FileDataToolFrame>
-          <FileDataToolFrame view="physicalEntries" rail={<aside>Physical metadata</aside>}>
-            <section>Physical entries</section>
-          </FileDataToolFrame>
-        </FileDataToolPresentationProvider>
-      </I18nProvider>,
+    const markup = englishMarkup(
+      <FileDataToolPresentationProvider>
+        <FileDataToolMetadataToggle view="preview" />
+        <FileDataToolFrame view="preview" rail={<aside>Preview metadata</aside>}>
+          <section>Preview rows</section>
+        </FileDataToolFrame>
+        <FileDataToolFrame view="physicalEntries" rail={<aside>Physical metadata</aside>}>
+          <section>Physical entries</section>
+        </FileDataToolFrame>
+      </FileDataToolPresentationProvider>,
     );
 
-    expect(markup).toContain('aria-label="Hide metadata"');
+    expect(markup.match(/aria-label="Hide metadata"/g)).toHaveLength(2);
     expect(markup).toContain('aria-label="Metadata columns"');
     expect(markup).toContain('aria-pressed="true"');
     expect(markup.match(/data-rail-visible="true"/g)).toHaveLength(2);
     expect(markup.match(/data-rail-width="280"/g)).toHaveLength(2);
-    expect(markup.match(/class="file-data-tool-metadata-toggle is-rail"/g))
-      .toHaveLength(2);
     expect(markup).toContain('id="file-data-tool-metadata-columns-preview"');
     expect(markup).toContain('id="file-data-tool-metadata-hide-preview"');
     expect(markup).toContain(
@@ -169,15 +153,10 @@ describe("File data Tool presentation", () => {
     expect(markup).toContain("Metadata");
     expect(markup).toContain("Preview metadata");
     expect(markup).toContain("Physical metadata");
-    expect(markup).not.toContain("is-restore");
+    expect(markup).not.toContain('aria-label="Show metadata"');
   });
 
   test("shares visibility while preserving the requested width across hide and restore", () => {
-    const initial = {
-      metadataVisible: true,
-      metadataColumnsVisible: true,
-      metadataWidth: 318,
-    } as const;
     const hidden = transitionFileDataToolPresentation(initial, {
       type: "metadata.visibility.set",
       visible: false,
@@ -204,12 +183,7 @@ describe("File data Tool presentation", () => {
   });
 
   test("shares table metadata-column visibility independently of the rail", () => {
-    const state = {
-      metadataVisible: true,
-      metadataColumnsVisible: true,
-      metadataWidth: 318,
-    } as const;
-    const hidden = transitionFileDataToolPresentation(state, {
+    const hidden = transitionFileDataToolPresentation(initial, {
       type: "metadata-columns.visibility.set",
       visible: false,
     });

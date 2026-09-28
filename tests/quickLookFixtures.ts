@@ -2,6 +2,7 @@ import {
   QUICK_LOOK_LIMITS,
   decodeQuickLookAccount,
 } from "../src/components/quicklook/quickLookDecode";
+import type { QuickLookTranslate } from "../src/components/quicklook/quickLookModel";
 import type {
   QuickLookAccount,
   QuickLookCell,
@@ -10,6 +11,9 @@ import type {
   QuickLookRequest,
   QuickLookSubject,
 } from "../src/components/quicklook/quickLookTypes";
+import { createFormatters } from "../src/format";
+import { interpolate } from "../src/i18n";
+import { en } from "../src/i18n/en";
 import { operation, parquetDocument } from "./documentFixtures";
 
 /**
@@ -17,17 +21,66 @@ import { operation, parquetDocument } from "./documentFixtures";
  *
  * `recordedQuickLook` replays the accounts the real Parquet Worker returned
  * for `prisena-demo.parquet` (12 Row Groups × 15 leaf Columns), decoded as the
- * renderer decodes them. The demo file is too small to fold, so the fold,
- * refusal and filter tests scale its recorded target inventory to more Row
- * Groups and apply the Worker's two states of detail (`withDetail`, the same
- * rules as `prisena-model`'s `Projection::finish`): synthetic sizes, recorded
- * shapes.
+ * renderer decodes them. The demo file is too small to fold, so the fold and
+ * filter tests scale its recorded target inventory to more Row Groups and
+ * apply the Worker's two states of detail (`withDetail`, the same fold and
+ * filter rules as `prisena-model`'s `Projection::finish`): synthetic sizes,
+ * recorded shapes.
+ * Hand-built accounts (`pictureAccount`) carry numbers chosen rather than read.
  */
 
 export function recordedQuickLook(request: QuickLookRequest): QuickLookAccount {
   return decodeQuickLookAccount(parquetDocument.projection(
     operation("parquet.quick-look", { subject: request.subject, detail: request.detail }),
   ));
+}
+
+/** The catalog and the formatters as the card's `useI18n` holds them, for the readings that print words. */
+export const t: QuickLookTranslate = (key, params) => interpolate(en[key], params);
+export const formats = createFormatters("en");
+
+export function load(
+  bytes: number,
+  records: number | null,
+  leaves: number,
+  deleteRecords: number | null = null,
+): QuickLookLoad {
+  return { bytes, records, deleteRecords, leaves };
+}
+
+export function head(
+  key: string,
+  label: string,
+  value: QuickLookLoad,
+  folded: number | null = null,
+): QuickLookHead {
+  return { key, label, short: label, load: value, identity: null, folded };
+}
+
+export function cell(row: number, column: number, value: QuickLookLoad): QuickLookCell {
+  return { row, column, load: value, identity: null, flags: [] };
+}
+
+/** A target account in the Parquet words that draws nothing until a test hands it axes. */
+export function pictureAccount(overrides: Partial<QuickLookAccount> = {}): QuickLookAccount {
+  return {
+    subject: { kind: "target" },
+    detail: "folded",
+    rowKind: "rowGroup",
+    columnKind: "column",
+    rowsNative: true,
+    columnsNative: true,
+    leafKind: "page",
+    recordWord: "values",
+    rows: [],
+    columns: [],
+    cells: [],
+    ribbon: null,
+    coverage: { kind: "notApplicable", reason: "a page has no members to cross" },
+    provenance: "accountDerived",
+    notes: [],
+    ...overrides,
+  };
 }
 
 const EMPTY_LOAD: QuickLookLoad = { bytes: 0, records: 0, deleteRecords: 0, leaves: 0 };
@@ -148,25 +201,14 @@ function withRowFilter(inventory: QuickLookAccount, subject: QuickLookSubject): 
   };
 }
 
-/** One inventory in the state of detail a request asks for, by the Worker's rules. */
+/**
+ * One inventory in the state of detail a request asks for, by the Worker's
+ * fold and filter rules. No test asks for a whole layer past its bounds, so
+ * the refusal is not mirrored here.
+ */
 export function withDetail(whole: QuickLookAccount, request: QuickLookRequest): QuickLookAccount {
   const inventory = withRowFilter(whole, request.subject);
-  if (request.detail === "all") {
-    const refusal = (axis: string, attempted: number, limit: number): QuickLookAccount => ({
-      ...inventory, detail: "all", rows: [], columns: [], cells: [],
-      coverage: { kind: "notRetained", axis, attempted, limit },
-    });
-    if (inventory.rows.length > QUICK_LOOK_LIMITS.allRows) {
-      return refusal("Row Groups", inventory.rows.length, QUICK_LOOK_LIMITS.allRows);
-    }
-    if (inventory.columns.length > QUICK_LOOK_LIMITS.allColumns) {
-      return refusal("columns", inventory.columns.length, QUICK_LOOK_LIMITS.allColumns);
-    }
-    if (inventory.cells.length > QUICK_LOOK_LIMITS.allCells) {
-      return refusal("cells", inventory.cells.length, QUICK_LOOK_LIMITS.allCells);
-    }
-    return { ...inventory, detail: "all" };
-  }
+  if (request.detail === "all") return { ...inventory, detail: "all" };
   const rowFolds = foldAxis(inventory.rows.length, QUICK_LOOK_LIMITS.foldedRows);
   const columnFolds = foldAxis(inventory.columns.length, QUICK_LOOK_LIMITS.foldedColumns);
   const source = new Map<string, QuickLookCell>();

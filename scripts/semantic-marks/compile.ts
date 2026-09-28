@@ -15,9 +15,11 @@
  * What it deliberately does NOT do: migrate callers. ADR-0098 keeps ADR-0032's
  * local `WorkbenchIcon` seam in force and says the generated interface "does not
  * authorize a repository-wide caller migration". The generated module is read
- * behind that seam — `WorkbenchIcon` for Target and Structure marks,
- * `storageMarkAdapter` for Value Encoding and Compression Codec — and by nothing
- * that asks for a mark by anything other than a name or a typed source token.
+ * behind that seam — `WorkbenchIcon` for every bound name, `Glyphs.tsx` for
+ * the hand-drawn Workbench marks, each by a fixed id — and by nothing that asks
+ * for a mark by anything other than a name or a fixed id. (A storage adapter
+ * looked up Value Encoding and Compression Codec tokens until ADR-0155's
+ * phase P8 removed it with the storage marks.)
  *
  *   bun run scripts/semantic-marks/compile.ts check
  *   bun run scripts/semantic-marks/compile.ts write
@@ -359,6 +361,21 @@ function validate(registry: Registry, marks: { mark: Mark; dir: string }[]) {
         fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", which no binding names`);
       } else if (actual !== mark.id) {
         fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", but the bindings send it to "${actual}"`);
+      }
+    }
+  }
+  // A Structure mark states the native kinds it draws the same way. This held
+  // only for storage until ADR-0155's phase P8 removed every storage mark and
+  // Parquet's native-kind rows, which would have left a Column Chunk mark
+  // still claiming `parquet.ColumnChunk` with nothing to contradict it.
+  for (const { mark, dir } of marks) {
+    if (mark.namespace !== "structure" || !mark.drawnFor) continue;
+    for (const identity of mark.drawnFor) {
+      const actual = structure.bindings.filter((b) => b.nativeKind === identity).map((b) => b.mark);
+      if (actual.length === 0) {
+        fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", which no binding names`);
+      } else if (!actual.includes(mark.id)) {
+        fail("drawn-for-agrees", relative(ROOT, dir), `claims to draw "${identity}", but the bindings send it to "${actual.join('", "')}"`);
       }
     }
   }

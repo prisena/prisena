@@ -2,13 +2,18 @@ import { describe, expect, test } from "bun:test";
 import type {
   PlanMetricLabel,
   PlanMetricUnit,
-  PlanProjection,
   PlanProjectionNode,
   RunMetric,
 } from "../src/types";
 import {
   createMetricProfileModel,
+  type MetricProfileModel,
 } from "../src/components/plan/metricProfileModel";
+import {
+  planMetric,
+  planNode,
+  planProjection as projection,
+} from "./planEvidenceFixtures";
 
 describe("Metric Profile model", () => {
   test("keeps an empty Projection empty", () => {
@@ -67,7 +72,7 @@ describe("Metric Profile model", () => {
       { name: "output_rows", unit: "rows", scope: "operator", partition: undefined, labels, observations: 1, nodes: 1 },
     ]);
 
-    const firstFrame = model.frame(frameRequest({ metricId: model.metricKeys[0].id }));
+    const firstFrame = firstKeyFrame(model);
     expect(firstFrame.rows.map((row) => row.observation.metric.value)).toEqual(["1", "2", "7"]);
     expect(new Set(firstFrame.rows.map((row) => row.observation.id)).size).toBe(3);
   });
@@ -126,9 +131,8 @@ describe("Metric Profile model", () => {
       metric("rows", value, "rows"),
     ]));
     const model = createMetricProfileModel(projection(nodes));
-    const metricId = model.metricKeys[0].id;
-    const planFrame = model.frame(frameRequest({ metricId, sort: "planOrder" }));
-    const valueFrame = model.frame(frameRequest({ metricId, sort: "valueDescending" }));
+    const planFrame = firstKeyFrame(model, { sort: "planOrder" });
+    const valueFrame = firstKeyFrame(model, { sort: "valueDescending" });
 
     expect(planFrame.rows.map((row) => row.observation.metric.value)).toEqual(values);
     expect(valueFrame.canSortByValue).toBe(true);
@@ -148,7 +152,7 @@ describe("Metric Profile model", () => {
 
   test("uses exact zero fractions and withholds ambiguous relative scales", () => {
     const positive = modelForValues(["10", "5", "0"]);
-    const positiveFrame = positive.frame(frameRequest({ metricId: positive.metricKeys[0].id }));
+    const positiveFrame = firstKeyFrame(positive);
     expect(positiveFrame.scale).toMatchObject({
       kind: "relativeMaximum",
       maximumRaw: "10",
@@ -157,10 +161,7 @@ describe("Metric Profile model", () => {
     expect(positiveFrame.rows.map((row) => row.relativeFraction)).toEqual([1, 0.5, 0]);
 
     const zero = modelForValues(["0", "000"]);
-    const zeroFrame = zero.frame(frameRequest({
-      metricId: zero.metricKeys[0].id,
-      sort: "valueDescending",
-    }));
+    const zeroFrame = firstKeyFrame(zero, { sort: "valueDescending" });
     expect(zeroFrame.scale).toEqual({
       kind: "allZero",
       comparableObservationCount: 2,
@@ -175,7 +176,7 @@ describe("Metric Profile model", () => {
     ]);
 
     const wideRange = modelForValues(["1000000000000", "1"]);
-    expect(wideRange.frame(frameRequest({ metricId: wideRange.metricKeys[0].id })).rows.map((row) => ({
+    expect(firstKeyFrame(wideRange).rows.map((row) => ({
       fraction: row.relativeFraction,
       belowResolution: row.belowResolution,
     }))).toEqual([
@@ -184,10 +185,7 @@ describe("Metric Profile model", () => {
     ]);
 
     const negative = modelForValues(["10", "-1"]);
-    const negativeFrame = negative.frame(frameRequest({
-      metricId: negative.metricKeys[0].id,
-      sort: "valueDescending",
-    }));
+    const negativeFrame = firstKeyFrame(negative, { sort: "valueDescending" });
     expect(negativeFrame.scale).toEqual({
       kind: "unavailable",
       reason: "negativeValues",
@@ -195,10 +193,7 @@ describe("Metric Profile model", () => {
     expect(negativeFrame).toMatchObject({ canSortByValue: true, sort: "valueDescending" });
 
     const nonNumeric = modelForValues(["10", "12ms"]);
-    const nonNumericFrame = nonNumeric.frame(frameRequest({
-      metricId: nonNumeric.metricKeys[0].id,
-      sort: "valueDescending",
-    }));
+    const nonNumericFrame = firstKeyFrame(nonNumeric, { sort: "valueDescending" });
     expect(nonNumericFrame.scale).toEqual({ kind: "unavailable", reason: "nonNumericValues" });
     expect(nonNumericFrame.canSortByValue).toBe(false);
     expect(nonNumericFrame.sort).toBe("planOrder");
@@ -211,24 +206,18 @@ describe("Metric Profile model", () => {
         node("one", [metric("value", "1", unit)]),
         node("two", [metric("value", "2", unit)]),
       ]));
-      expect(model.frame(frameRequest({ metricId: model.metricKeys[0].id })).scale).toEqual({
+      expect(firstKeyFrame(model).scale).toEqual({
         kind: "unavailable",
         reason: "nonQuantitativeUnit",
       });
-      expect(model.frame(frameRequest({
-        metricId: model.metricKeys[0].id,
-        sort: "valueDescending",
-      }))).toMatchObject({
+      expect(firstKeyFrame(model, { sort: "valueDescending" })).toMatchObject({
         canSortByValue: false,
         sort: "planOrder",
       });
     }
 
     const single = modelForValues(["1"]);
-    const singleFrame = single.frame(frameRequest({
-      metricId: single.metricKeys[0].id,
-      sort: "valueDescending",
-    }));
+    const singleFrame = firstKeyFrame(single, { sort: "valueDescending" });
     expect(singleFrame.scale).toEqual({
       kind: "unavailable",
       reason: "insufficientObservations",
@@ -239,11 +228,8 @@ describe("Metric Profile model", () => {
     const incomplete = createMetricProfileModel(projection([
       node("one", [metric("rows", "1", "rows")]),
       node("two", [metric("rows", "2", "rows")]),
-    ], [], "truncated"));
-    const incompleteFrame = incomplete.frame(frameRequest({
-      metricId: incomplete.metricKeys[0].id,
-      sort: "valueDescending",
-    }));
+    ], [], ["one", "two"], { completeness: "truncated" }));
+    const incompleteFrame = firstKeyFrame(incomplete, { sort: "valueDescending" });
     expect(incompleteFrame.scale).toEqual({
       kind: "unavailable",
       reason: "incompleteProjection",
@@ -258,7 +244,7 @@ describe("Metric Profile model", () => {
       node("missing"),
       node("reported-2", [metric("rows", "3", "rows")]),
     ]));
-    const frame = model.frame(frameRequest({ metricId: model.metricKeys[0].id }));
+    const frame = firstKeyFrame(model);
 
     expect(model.summary.capturedNodeCount).toBe(3);
     expect(frame.observationCount).toBe(2);
@@ -305,16 +291,12 @@ describe("Metric Profile model", () => {
   });
 
   test("keeps selection, windowing, and navigation in value order", () => {
-    const nodes = Array.from({ length: 100 }, (_, index) => node(`node-${index}`, [
-      metric("rows", String(index), "rows"),
-    ]));
-    const model = createMetricProfileModel(projection(nodes));
-    const frame = model.frame(frameRequest({
-      metricId: model.metricKeys[0].id,
+    const model = modelForValues(Array.from({ length: 100 }, (_, index) => String(index)));
+    const frame = firstKeyFrame(model, {
       sort: "valueDescending",
       selectedNodeId: "node-0",
       viewportHeight: 48,
-    }));
+    });
 
     expect(frame.sort).toBe("valueDescending");
     expect(frame.selectedIndex).toBe(99);
@@ -330,17 +312,9 @@ describe("Metric Profile model", () => {
   });
 
   test("keeps a selected observation mounted outside the dynamic window", () => {
-    const nodes = Array.from({ length: 2_048 }, (_, index) => node(`node-${index}`, [
-      metric("rows", String(index), "rows"),
-    ]));
-    const model = createMetricProfileModel(projection(nodes));
-    const metricId = model.metricKeys[0].id;
+    const model = modelForValues(Array.from({ length: 2_048 }, (_, index) => String(index)));
     const selectedNodeId = "node-2047";
-    const frame = model.frame(frameRequest({
-      metricId,
-      selectedNodeId,
-      viewportHeight: 96,
-    }));
+    const frame = firstKeyFrame(model, { selectedNodeId, viewportHeight: 96 });
 
     expect(frame.totalHeight).toBe(98_304);
     expect(frame.rows).toHaveLength(9);
@@ -352,20 +326,11 @@ describe("Metric Profile model", () => {
 
   test("clamps stale scrolling and returns deterministic navigation", () => {
     const model = modelForValues(["1", "2", "3", "4"]);
-    const metricId = model.metricKeys[0].id;
-    const stale = model.frame(frameRequest({
-      metricId,
-      scrollTop: 50_000,
-      viewportHeight: 96,
-    }));
+    const stale = firstKeyFrame(model, { scrollTop: 50_000, viewportHeight: 96 });
     expect(stale.clampedScrollTop).toBe(96);
     expect(stale.maxScrollTop).toBe(96);
 
-    const selected = model.frame(frameRequest({
-      metricId,
-      selectedNodeId: "node-1",
-      viewportHeight: 48,
-    }));
+    const selected = firstKeyFrame(model, { selectedNodeId: "node-1", viewportHeight: 48 });
     expect(selected.selectedIndex).toBe(1);
     expect(selected.navigation).toMatchObject({
       current: { index: 1 },
@@ -383,6 +348,11 @@ function modelForValues(values: string[]) {
   return createMetricProfileModel(projection(
     values.map((value, index) => node(`node-${index}`, [metric("value", value, "rows")])),
   ));
+}
+
+/** A frame of the model's first metric key; the rest of the request keeps its resting values. */
+function firstKeyFrame(model: MetricProfileModel, overrides: Parameters<typeof frameRequest>[0] = {}) {
+  return model.frame(frameRequest({ metricId: model.metricKeys[0].id, ...overrides }));
 }
 
 function frameRequest(overrides: Partial<{
@@ -406,31 +376,8 @@ function frameRequest(overrides: Partial<{
   };
 }
 
-function projection(
-  nodes: PlanProjectionNode[],
-  edges: PlanProjection["edges"] = [],
-  completeness: PlanProjection["completeness"] = "complete",
-): PlanProjection {
-  const targets = new Set(edges.map((edge) => edge.target));
-  return {
-    schema: { name: "prisena.operator-graph", version: 1 },
-    derivedFrom: "artifact:test",
-    completeness,
-    roots: nodes.filter((item) => !targets.has(item.id)).map((item) => item.id),
-    nodes,
-    edges,
-    warnings: [],
-  };
-}
-
 function node(id: string, metrics: RunMetric[] = []): PlanProjectionNode {
-  return {
-    id,
-    nativeKind: `Operator-${id}`,
-    nativeLabel: `Native label ${id}`,
-    attributes: [],
-    metrics,
-  };
+  return planNode(id, id, metrics);
 }
 
 function metric(
@@ -439,14 +386,5 @@ function metric(
   unit: PlanMetricUnit,
   overrides: Partial<Pick<RunMetric, "scope" | "partition" | "labels">> = {},
 ): RunMetric {
-  return {
-    name,
-    value,
-    unit,
-    mode: "actual",
-    scope: overrides.scope ?? "operator",
-    aggregation: "engineDefined",
-    ...(overrides.partition === undefined ? {} : { partition: overrides.partition }),
-    labels: overrides.labels ?? [],
-  };
+  return planMetric({ name, value, unit, ...overrides });
 }

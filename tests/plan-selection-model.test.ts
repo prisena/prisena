@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { PlanArtifact } from "../src/types";
+import type { PlanArtifact, PlanProjection } from "../src/types";
 import {
-  operatorProjection,
   rememberPlanProjectionNode,
   selectedPlanProjectionNode,
 } from "../src/components/plan/planModel";
-import { mockQueryRun } from "./tabularFixtures";
+import {
+  mockPlanArtifactFor as artifactFor,
+  requiredOperatorProjection as requiredProjection,
+} from "./planEvidenceFixtures";
 
 describe("Artifact-local Plan selection", () => {
   test("derives a valid root when the Artifact has no usable remembered node", () => {
@@ -90,23 +92,9 @@ describe("Artifact-local Plan selection", () => {
   });
 });
 
-function artifactFor(nativeId: string) {
-  const artifact = mockQueryRun.planEvidence.artifacts.find(
-    (candidate) => candidate.phase.nativeId === nativeId,
-  );
-  if (!artifact) throw new Error(`mock Plan Artifact ${nativeId} is required`);
-  return artifact;
-}
-
-function requiredProjection(artifact: PlanArtifact) {
-  const projection = operatorProjection(artifact);
-  if (!projection) throw new Error(`operator Projection for ${artifact.artifactId} is required`);
-  return projection;
-}
-
 function withProjection(
   artifact: PlanArtifact,
-  changes: Partial<ReturnType<typeof requiredProjection>>,
+  changes: Partial<PlanProjection>,
 ): PlanArtifact {
   const projection = requiredProjection(artifact);
   return {

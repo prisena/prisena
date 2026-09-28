@@ -143,10 +143,10 @@ files or execute DataFusion.
 
 Format contributions are declared under `plugins/formats/`; a declaration plus
 one Rust adapter and, optionally, a frontend module is what a new format
-needs — see [Format Plugin authoring](docs/FORMAT_PLUGIN_SDK.md) and
-[composition](docs/FORMAT_PLUGIN_COMPOSITION.md) for ownership and the
-remaining scope. Without a frontend module, a plugin is presented through an
-Inspection Document; `csv` is the worked example.
+needs — see the [plugin guide](docs/PLUGINS.md) for the adapter contract, the
+Inspection Document, ownership and the native lifecycle. Without a frontend
+module, a plugin is presented through its Inspection Document alone; `csv` is
+the worked example.
 
 ## Demo Parquet file
 
@@ -205,10 +205,9 @@ native-smoke checklist for a given change.
 - [Building Prisena](docs/BUILD.md) — commands, selection, and the build
   identity.
 - [Architecture](docs/ARCHITECTURE.md) — module boundaries and runtime contracts.
-- [Format Plugin Composition](docs/FORMAT_PLUGIN_COMPOSITION.md) — plugin
-  ownership, capabilities, and remaining format scope.
-- [Plugin SDK](docs/FORMAT_PLUGIN_SDK.md) — declaration schema, authoring, and
-  generated outputs.
+- [Format plugins](docs/PLUGINS.md) — declaration, adapter contract,
+  Inspection Document, frontend contribution, native lifecycle, and how to add
+  a format.
 - [Domain Glossary](CONTEXT.md) — Workspace, Session, Run, and evidence terms.
 - [Data Generator](docs/DATA_GENERATOR.md) — Parquet generation contract.
 - [Architecture Decisions](docs/decisions/) — the decisions behind the design.

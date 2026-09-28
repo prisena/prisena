@@ -25,7 +25,7 @@ This schema digest is one named input to ADR-0133's broader Format Plugin
 Contract Identity. It is not the complete contract digest. The complete digest
 must still cover the versioned manifest, semantic revisions, common control and
 accounting behavior, platform/architecture, and contract SDK inputs described
-in [the native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md#exact-compatibility-and-artifact-identity).
+in [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md#exact-compatibility-and-artifact-identity).
 
 ## Evaluated boundary
 

@@ -24,7 +24,7 @@ Original UTF-8 SHA-256: `a95db9b76dad248e54a377e20547c00db334c2236d8ccea2982eeb5
 > notarization and remote-release acceptance remain separate.
 
 > **SDK follow-up, 2026-09-26 (ADR-0154):** all complete Parquet plugins use the
-> [typed same-build SDK](../FORMAT_PLUGIN_SDK.md). Public declaration fingerprints,
+> [typed same-build SDK](FORMAT_PLUGIN_SDK.md). Public declaration fingerprints,
 > canonical plugin-private `.schema2` profiles and exact V4 artifact receipts
 > have separate inputs. The [SDK final report](parquet-plugin-sdk-acceptance-20260926.md)
 > records default/basic/verifier/auditor build-and-verify receipts and local gates.
@@ -130,7 +130,7 @@ these are representative real packages for the 16 capability declarations.
 > Vite/frontend composition became closed V3 source inputs. The V4 package
 > bindings above implement the backend selection slice; complete private
 > module ownership and final composition proof remain pending. See
-> [Format Plugin composition](../FORMAT_PLUGIN_COMPOSITION.md). The remaining V3
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md). The remaining V3
 > descriptions below record the preceding build baseline.
 
 > [!IMPORTANT]
@@ -161,9 +161,9 @@ planner has not supplied an explicit selection.
 
 Read this document before changing `crates/prisena-format-plugin-build`,
 `scripts/check-host-graph.sh` or the `prisena:*` scripts. The
-[startup document](../FORMAT_PLUGIN_STARTUP.md) owns what the host does with the
+[startup document](FORMAT_PLUGIN_STARTUP.md) owns what the host does with the
 staged inventory at runtime; the
-[native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md) owns Worker behavior.
+[native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) owns Worker behavior.
 
 ## Commands
 

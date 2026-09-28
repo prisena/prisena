@@ -97,6 +97,15 @@ export function buildSpecimenCatalog(input: SpecimenInput): string {
 
   const sections = Object.entries(input.namespaces).map(([nsId, ns]) => {
     const marks = input.marks.filter((m) => m.namespace === nsId);
+    // A declared namespace with no marks draws nothing, so it has neither a
+    // token to list nor a neutral ink to claim (storage since ADR-0155's P8).
+    if (marks.length === 0) {
+      return `<section id="${escape(nsId)}">
+<h2>${escape(nsId)} <small>0 marks · 0 renditions · colour ${escape(ns.colorOwner)}</small></h2>
+<p class="note">${escape(ns.note)}</p>
+<p class="note">No marks, so no colour token and no specimen.</p>
+</section>`;
+    }
     const tokens = input.colours
       .filter((c) => marks.some((m) => m.colorOwner === c.id))
       .map((c) => `<li><code>${escape(c.token)}</code>${tones.map((tone) =>

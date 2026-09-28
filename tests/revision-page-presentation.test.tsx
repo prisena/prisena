@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { RevisionAccountPage } from "../src/components/revision/RevisionAccountPage";
-import { I18nProvider } from "../src/i18n";
 import { mockOverview, mockRemoteOverview } from "./documentFixtures";
 import type { DocumentOverview, InspectionSessionBinding } from "../src/types";
+import { englishMarkup } from "./markupQueries";
 import { fileTabBinding, sessionBinding } from "./sessionFixtures";
 
 /**
@@ -27,11 +26,7 @@ function session(overview: DocumentOverview): InspectionSessionBinding {
 }
 
 function render(overview: DocumentOverview): string {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <RevisionAccountPage session={session(overview)} />
-    </I18nProvider>,
-  );
+  return englishMarkup(<RevisionAccountPage session={session(overview)} />);
 }
 
 describe("Revision page identity and composition", () => {
@@ -53,7 +48,7 @@ describe("Revision page identity and composition", () => {
     // No claims band: a Revision has no magnitude to headline. No boundary
     // account: the page performed no read.
     expect(markup).not.toContain("account-page__claims");
-    expect(markup).not.toContain("account-boundary");
+    expect(markup).not.toContain('aria-label="Boundary account"');
   });
 });
 

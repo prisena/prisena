@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { inspectorApi } from "../src/api";
-import type { DocumentRowsWindow, InspectionRoute, WorkerPresentationBinding } from "../src/types";
+import type { DocumentRowsWindow, InspectionRoute, QueryRun, WorkerPresentationBinding } from "../src/types";
 import { offeredRunPages } from "../src/workbench/runPages";
 import { WorkbenchPluginLifetimes } from "../src/workbench/pluginLifetimeScope";
 import { createInspectionSessionIO } from "../src/workbench/useInspectionSessionIO";
@@ -41,6 +41,16 @@ function opened(sessionId = "session-a", worker = producer): InspectorWorkspaceS
       openedAt: "2026-09-24T00:00:00Z",
     },
   });
+}
+
+/** Session A after one Query published `query`, with the Run Tab it opened. */
+function queried(attemptId: string, query: QueryRun, initial = opened()) {
+  let state = reduce(initial, { type: "run/started", sessionId: "session-a", tabId: "session-a",
+    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId } });
+  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a", attemptId, query });
+  const run = Object.values(state.tabs).find((tab) => tab.kind === "run");
+  if (run?.kind !== "run") throw new Error("Missing Run Tab");
+  return { state, run };
 }
 
 /** One owner over `state`, with the document I/O the application builds. */
@@ -98,13 +108,7 @@ test("one owner mints only exact Session and Tab leases; a Tab move preserves th
 });
 
 test("closing one Tab preserves its peer; Worker loss and epoch replacement abort old leases", () => {
-  let state = opened();
-  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
-  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
-  if (!run) throw new Error("Missing Run Tab");
+  let { state, run } = queried("query-1", mockParquetPluginRun("job-1"));
   const lifetimes = new WorkbenchPluginLifetimes(() => state);
   const session = lifetimes.acquireSession("session-a");
   const file = lifetimes.acquireTab("session-a", "session-a");
@@ -134,13 +138,7 @@ test("closing one Tab preserves its peer; Worker loss and epoch replacement abor
 });
 
 test("File and Run Tabs of one Session keep independent routes", () => {
-  let state = opened();
-  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
-  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
-  if (!run) throw new Error("Missing Run Tab");
+  let { state, run } = queried("query-1", mockParquetPluginRun("job-1"));
   const schema: InspectionRoute = { root: "file", file: { kind: "parquetFile", page: { page: "document", pageId: "schema" } } };
   state = reduce(state, { type: "tab/navigate", sourceTabId: "session-a", route: schema });
   state = reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: { root: "run", page: "plans" } });
@@ -242,11 +240,7 @@ test("a delayed Preview read cannot publish after its exact Worker epoch is lost
 });
 
 test("a delayed page projection cannot publish into a closed File Tab's Session", async () => {
-  let state = opened("session-a", nativeProducer);
-  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-1" } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-1", query: mockParquetPluginRun("job-1") });
+  const { state } = queried("query-1", mockParquetPluginRun("job-1"), opened("session-a", nativeProducer));
   const o = owner(state);
   let release!: (value: unknown) => void;
   const held = new Promise<unknown>((resolve) => { release = resolve; });
@@ -269,35 +263,18 @@ test("a delayed page projection cannot publish into a closed File Tab's Session"
 });
 
 test("a Run Tab starts on the shared Summary and refuses pages its Run does not offer", () => {
-  let state = opened();
-  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-private" } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-private", query: mockParquetPluginRun("job-private") });
-  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
-  if (!run) throw new Error("Missing Run Tab");
+  const { state, run } = queried("query-private", mockParquetPluginRun("job-private"));
   expect(run.route).toEqual({ root: "run", page: "summary" });
   // A retired plugin-private Run route is not an address any Run offers.
   const retired = { root: "run", page: "plugin", providerId: producer.workerGroupId,
     key: "plans" } as unknown as InspectionRoute;
   expect(reduce(state, { type: "tab/navigate", sourceTabId: run.id, route: retired })).toBe(state);
-  state = reduce(state, { type: "tab/navigate", sourceTabId: run.id,
-    route: { root: "run", page: "plans" } });
-  const navigated = state.tabs[run.id];
-  if (navigated?.kind !== "run") throw new Error("Missing navigated Run Tab");
-  expect(navigated.route).toEqual({ root: "run", page: "plans" });
 });
 
 test("a Run without retained Plan or Arrow evidence offers only its Summary page", () => {
-  let state = opened();
-  state = reduce(state, { type: "run/started", sessionId: "session-a", tabId: "session-a",
-    execution: { sql: "SELECT 1", startedAtMillis: 0, attemptId: "query-bounded" } });
-  state = reduce(state, { type: "run/succeeded", sessionId: "session-a", tabId: "session-a",
-    attemptId: "query-bounded", query: mockParquetPluginRun("job-bounded", {
-      planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
-      batches: [], totalBatches: 0 }) });
-  const run = Object.values(state.tabs).find(tab => tab.kind === "run");
-  if (!run || run.kind !== "run") throw new Error("Missing bounded Run Tab");
+  const { state, run } = queried("query-bounded", mockParquetPluginRun("job-bounded", {
+    planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] },
+    batches: [], totalBatches: 0 }));
   expect(offeredRunPages(run.run)).toEqual(["summary"]);
   expect(run.route).toEqual({ root: "run", page: "summary" });
   for (const page of ["plans", "arrow"] as const) {

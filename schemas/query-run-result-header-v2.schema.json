@@ -85,7 +85,7 @@
       "type": "string"
     },
     "DataTypeFamily": {
-      "description": "One of the seven Data Type families of the Semantic Mark Registry.\n\nSerialises to the registry's source identity (`number`, `text`, …), which is what `storageMarkFor(\"data-type\", family)` resolves on the other side.",
+      "description": "One of the seven Data Type families a Format Adapter classifies a type into.\n\nSerialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label.",
       "oneOf": [
         {
           "description": "Integers, floats and decimals of any width or precision.",

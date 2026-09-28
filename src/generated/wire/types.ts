@@ -202,9 +202,9 @@ export type CredentialVaultMode = ("masterPassword" | "defaultKey");
  */
 export type CredentialVaultStateKind = ("uninitialized" | "locked" | "unlocked" | "unavailable");
 /**
- * One of the seven Data Type families of the Semantic Mark Registry.
+ * One of the seven Data Type families a Format Adapter classifies a type into.
  *
- * Serialises to the registry's source identity (`number`, `text`, …), which is what `storageMarkFor("data-type", family)` resolves on the other side.
+ * Serialises to the family's lowercase name (`number`, `text`, …) beside the untouched type label, so a consumer reads the family and never parses the label.
  *
  * This interface was referenced by `WireRoots`'s JSON-Schema
  * via the `definition` "DataTypeFamily".
@@ -2585,12 +2585,9 @@ export interface RunMetric {
  */
 export interface SessionPresentationResponse {
     readonly fileReferences: number;
-    readonly latestRunId?: string;
     readonly runReferences: number;
     readonly sourceReference: string;
-    readonly sqlDraft: string;
     readonly state: SessionPresentationState;
-    readonly validatedRouteIntentJson?: string;
     readonly worker: WorkerPresentationBinding;
 }
 /**

@@ -1,190 +1,100 @@
-import { openableFormatManifests } from "../src/formats/frontend/targetPresentation";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  InspectorWorkbench,
-} from "../src/components/workbench/InspectorWorkbench";
 import { nextWorkbenchTabIndex } from "../src/components/workbench/PaneNavigation";
-import { I18nProvider } from "../src/i18n";
-import { ThemeProvider } from "../src/theme";
-import { offeredRunPages } from "../src/workbench/runPages";
+import { lostSessionAllowsRoute } from "../src/components/workbench/SessionRoute";
+import { createReducedFormatFrontendsForTest } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { idleGeneratorController } from "./generationFixtures";
+import { offeredRunPages } from "../src/workbench/runPages";
 import type {
   DocumentOperationRef,
   DocumentPreviewSlot,
-  FileRoute,
   InspectionRoute,
   InspectionSessionBinding,
-  InspectionSessionReference,
   InspectionTabBinding,
-  InspectorWorkspaceActions,
+  OpeningTabBinding,
   QueryRun,
   RunRoutePage,
   WorkspaceEntryBinding,
-  WorkspacePaneBinding,
   WorkspaceRootBinding,
-  WorkspaceSplitNode,
 } from "../src/types";
-import { documentFileRoute, overviewFileRoute } from "../src/workbench/inspectionRoute";
-import {
-  FormatFrontendProvider,
-  createReducedFormatFrontendsForTest,
-  type FormatCapabilities,
-  createCompleteFormatFrontendsForTest,
-  createFixedFormatCapabilityStore,
-} from "../src/formats/frontend";
-import { lostSessionAllowsRoute } from "../src/components/workbench/SessionRoute";
-import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
-import { mockQueryRun } from "./tabularFixtures";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedListing, recordedPage, recordedRows } from "./documentFixtures";
-import { documentView, noopSessionActions } from "./sessionFixtures";
+import { buttonsNamed, elementWith, elements, elementsWith, labelled, openingTag, textOf } from "./markupQueries";
 import { completeNativeCapabilities } from "./nativeHostFake";
+import { mockParquetPluginRun, twoParquetPluginStore } from "./pluginRunFixtures";
+import { documentView, fileTabBinding, noopSessionActions, parquetPageRoute, sessionUi } from "./sessionFixtures";
+import { mockQueryRun } from "./tabularFixtures";
+import {
+  emptyPane,
+  installWindowStub,
+  paneOf,
+  renderWorkbench,
+  twoColumns,
+  type ShellOptions,
+} from "./workbenchFixtures";
 
 // Deferred views load after the first paint in the app; these server renders
 // assert the loaded pages, so their modules are fetched first.
 beforeAll(() => preloadDeferredPresentations());
 
-const completeFormatFrontends = createCompleteFormatFrontendsForTest();
+installWindowStub();
 
-Object.defineProperty(globalThis, "window", {
-  configurable: true,
-  value: {
-    matchMedia: () => ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }),
-  },
-});
-
-const actions = noopSessionActions();
-
-const workspaceActions: InspectorWorkspaceActions = {
-  async openFormat() {},
-  async openFile() {},
-  async openGeneratedTarget() {},
-  openGenerationTab() {},
-  async pickWorkspaceRoot() {},
-  async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {},
-  async removeWorkspaceRoot() { return true; },
-  async openMountedRoot() {},
-  async cancelOpenAttempt() {},
-  async retryFailedOpen() {},
-  async reopenLostSession() {},
-  activatePane() {},
-  activateTab() {},
-  async closeTab() {},
-  moveTab() {},
-  splitTab() {},
-  movePaneGroup() {},
-  splitPaneGroup() {},
-  async openLatestRevision() {},
-  dismissError() {},
-  navigate() {},
-  setSplitRatio() {},
-};
+const page = parquetPageRoute;
+const REDUCED_OPEN_ONLY = ["parquet.recognize", "parquet.open"];
 
 describe("Inspector Workbench shell", () => {
   test("shows query loading only on the initiating File Tab and keeps its editor mounted but hidden", () => {
     const source = session("query-source", { root: "query" });
     if (source.tab.kind !== "file") throw Error("Expected File Tab");
     source.tab.queryProgress = { sql: "SELECT * FROM data", startedAtMillis: 1000 };
-    const markup = renderWorkbench([pane("pane-1", source)], { kind: "pane", paneId: "pane-1" }, "pane-1", "query-source");
-    expect(markup).toContain('hidden="" class="session-page-scroll is-fill"');
-    expect(markup).toContain('query-loading-page');
-    // The lazy editor can emit only its mount node during SSR after preload;
-    // the containing Query editor remains mounted in either module state.
-    expect(markup).toContain('query-editor-panel');
-    expect(markup).toContain('sql-editor--codemirror');
-    expect(markup).toContain('aria-busy="true"');
+    const editor = editorOf(renderOne(source, { runningSessionId: "query-source" }));
+    // The running Query's own page reports the work…
+    expect(elements(editor, (tag) => tag.includes('aria-busy="true"'))
+      .some((element) => textOf(element).includes("The query is executing."))).toBe(true);
+    // …while the Query editor stays mounted, hidden, behind it. The lazy editor
+    // can emit only its mount node during SSR after preload; the containing
+    // Query editor remains mounted in either module state.
+    expect(elements(editor, (tag) => tag.includes(' hidden=""'))
+      .some((element) => element.includes('aria-label="SQL query"'))).toBe(true);
     const oldRun = session("query-source", { root: "run", page: "summary" }, mockQueryRun);
-    expect(renderWorkbench([pane("pane-1", oldRun)], { kind: "pane", paneId: "pane-1" }, "pane-1", "query-source"))
-      .not.toContain('query-loading-page');
+    expect(renderOne(oldRun, { runningSessionId: "query-source" })).not.toContain("The query is executing.");
   });
 
   test("keeps another Session's Query action available while one Query runs", () => {
     const first = session("session-first", { root: "query" });
     const second = session("session-second", { root: "query" });
     const markup = renderWorkbench(
-      [pane("pane-1", first), pane("pane-2", second)],
-      { kind: "split", id: "split-query", orientation: "vertical", ratio: 50,
-        first: { kind: "pane", paneId: "pane-1" },
-        second: { kind: "pane", paneId: "pane-2" } },
-      "pane-2", "session-first",
+      [paneOf(first, "pane-1"), paneOf(second, "pane-2")],
+      twoColumns("pane-1", "pane-2", "split-query"),
+      { activePaneId: "pane-2", runningSessionId: "session-first" },
     );
-    expect(markup).toContain("Run &amp; Observe");
-    expect(markup).not.toContain("Another Session’s query is running");
-    expect(markup).not.toMatch(/<button[^>]*disabled=""[^>]*>Run &amp; Observe<\/button>/);
+    const run = buttonsNamed(elementWith(markup, "id", "inspection-panel-session-second"), "Run & Observe");
+    expect(run).toHaveLength(1);
+    expect(run[0]!.match(/^<[^>]*>/)![0]).not.toContain('disabled=""');
   });
 
   test("renders a true Welcome workspace with every Tool Region closed", () => {
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [],
-      activeTabId: null,
-      activeSession: null,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+    // The Welcome's own Start, target and shortcut rows are
+    // tests/workspace-welcome.test.tsx; this is what the Shell puts around it.
+    const markup = renderWorkbench([emptyPane()]);
 
     expect(markup).toContain("Your data engineering workbench");
-    expect(markup).toContain(
-      "Open a supported file to inspect its structure and data, or add a local folder to explore.",
-    );
-    expect(markup).toContain('class="workspace-welcome__container"');
-    expect(markup).toContain(">Open File…<");
-    expect(markup).toContain(">Open Folder…<");
-    expect(markup).toContain(">Open from Connection…<");
-    expect(markup).toContain("Supported targets");
-    // Three Start rows and one row per presented target, every one a flat link.
-    expect(markup.match(/class="workspace-welcome__link"/g) ?? [])
-      .toHaveLength(3 + openableFormatManifests().length);
-    expect(markup).toContain("<dt>Quick Access</dt>");
-    expect(markup).toContain("<dd><kbd>⌘</kbd><kbd>P</kbd></dd>");
-    // Welcome's Start/target actions remain flat links. Inactive Activities
-    // stay mounted while hidden and can legitimately own their own menus.
-    expect(markup).not.toContain('workspace-welcome-command');
-    expect(markup).not.toContain('workspace-welcome__action-card');
-    expect(markup).not.toContain('open-source-split-button__separator');
-    expect(markup).not.toContain('aria-label="Open File… options"');
-    expect(markup).not.toContain('aria-label="Open workspace options"');
-    const welcomeStart = markup.indexOf('class="workspace-empty-column workspace-welcome"');
-    const welcomeEnd = markup.indexOf('class="workspace-welcome__footnote"', welcomeStart);
-    expect(welcomeStart).toBeGreaterThan(-1);
-    expect(welcomeEnd).toBeGreaterThan(welcomeStart);
-    expect(markup.slice(welcomeStart, welcomeEnd)).not.toContain('aria-haspopup="menu"');
-    expect(markup).not.toContain('aria-label="Open local source"');
     // No drag region anywhere: the row moves its own window by name (ADR-0127).
     expect(markup).not.toContain("data-tauri-drag-region");
-    expect(markup).toContain('class="app-chrome__native-controls"');
-    expect(markup).not.toContain('class="traffic-lights"');
-    expect(markup).toContain('class="command-center"');
-    expect(markup).toContain('aria-keyshortcuts="Meta+P"');
-    expect(markup).toContain('aria-expanded="false"');
-    expect(markup).toContain('aria-haspopup="dialog"');
+    const trigger = elementWith(markup, "aria-keyshortcuts", "Meta+P");
+    expect(trigger).toStartWith("<button");
+    expect(trigger).toContain('aria-expanded="false"');
+    expect(trigger).toContain('aria-haspopup="dialog"');
     // The keybinding moved out of the trigger and into its tooltip. The scope
     // is the trigger itself, not the page: the Welcome's own Quick Access row
     // draws the same shortcut as two `kbd` chips on purpose.
-    expect(markup).toContain(
-      'title="Search Open a Workspace Root or target… (⌘P)"',
-    );
-    expect(markup.match(/<button[^>]*class="command-center"[\s\S]*?<\/button>/)?.[0] ?? "")
-      .not.toContain("<kbd");
-    expect(markup).toContain('class="quick-input-anchor"');
+    expect(trigger).toContain('title="Search Open a Workspace Root or target… (⌘P)"');
+    expect(trigger).not.toContain("<kbd");
     expect(markup).toContain("Open a Workspace Root or target…");
-    expect(markup).not.toContain("Open Parquet…");
     expect(markup).not.toContain('data-workspace-tab=');
     expect(markup.match(/role="tabpanel"/g) ?? []).toHaveLength(0);
-    expect(markup).not.toContain('class="inspection-session-surface');
     expect(markup).toContain('aria-label="Activity Bar"');
     expect(markup).toContain('aria-label="Explorer"');
     expect(markup).toContain('aria-label="Connections"');
-    expect(markup).not.toContain('class="activity-bar__item is-command"');
-    expect(markup).not.toContain('aria-label="Reveal Outline"');
-    expect(markup).not.toContain('aria-label="Reveal Evidence"');
     expect(markup).not.toContain('aria-label="Primary Side Bar"');
     expect(markup).not.toContain('aria-label="Secondary Side Bar"');
     expect(markup).not.toContain('aria-label="Bottom Panel"');
@@ -195,72 +105,30 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("keeps Welcome Open commands available while another Session runs Query", () => {
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [],
-      activeTabId: null,
-      activeSession: null,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: pane.id },
-      pane.id,
-      "session-running",
-    );
+    const start = labelled(renderWorkbench([emptyPane()], undefined, { runningSessionId: "session-running" }), "Start");
 
-    const welcome = markup.match(
-      /<div class="workspace-welcome__container">[\s\S]*?<\/div>/,
-    )?.[0] ?? "";
-
-    expect(welcome).toContain("Open File…");
-    expect(welcome).not.toContain('aria-busy="true"');
-    expect(welcome).not.toContain(' disabled=""');
+    expect(start).toContain("Open File…");
+    expect(start).not.toContain('aria-busy="true"');
+    expect(start).not.toContain(' disabled=""');
   });
 
   test("shows one central busy status while a Workspace Root is being chosen", () => {
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [],
-      activeTabId: null,
-      activeSession: null,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: pane.id },
-      pane.id,
-      null,
-      null,
-      false,
-      true,
-    );
+    const markup = renderWorkbench([emptyPane()], undefined, { rootSelectionInFlight: true });
 
-    expect(markup).toContain('class="workbench-loading-state is-opening-local"');
     expect(markup.match(/role="status"/g) ?? []).toHaveLength(1);
     expect(markup).toContain('aria-busy="true"');
-    expect(markup).toContain('<span class="spinner" aria-hidden="true"></span>');
     // This state is the Root pick, and says so: a source Open has had its own
     // Tab and its own page since ADR-0116.
     expect(markup).toContain("Opening folder…");
     expect(markup).toContain(
       "Waiting for a folder to be chosen, then reading its top level.",
     );
-    expect(markup).not.toContain('class="workspace-empty-column"');
-    expect(markup).not.toContain("Explore local table structure");
-    expect(markup).not.toContain('class="empty-table"');
+    // The busy status replaces the Welcome rather than sitting beside it.
+    expect(markup).not.toContain("Your data engineering workbench");
   });
 
   test("shows source-scoped progress inside its named Tab without budget denominators", () => {
-    const tab = openingTab();
-    const currentPane: WorkspacePaneBinding = {
-      id: "pane-1", tabs: [tab], activeTabId: tab.tabId,
-      activeSession: null, activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
-      null, null, false, true,
-    );
+    const markup = renderOpening(openingTab(), { rootSelectionInFlight: true });
     expect(markup).toContain('role="tabpanel"');
     expect(markup).toContain('aria-labelledby="inspection-tab-opening-test"');
     expect(markup).toContain("orders.parquet");
@@ -281,27 +149,20 @@ describe("Inspector Workbench shell", () => {
     // Each of these was invisible to this suite while the page itself was
     // covered, which is how the Tab strip, breadcrumb, Status Bar and Command
     // Center each ended up with their own idea of what an Open looks like.
-    const tab = openingTab();
-    const currentPane: WorkspacePaneBinding = {
-      id: "pane-1", tabs: [tab], activeTabId: tab.tabId,
-      activeSession: null, activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
-      null, null, false, true,
-    );
-    // The Tab itself: busy, spinning, and named to a screen reader.
+    const markup = renderOpening(openingTab(), { rootSelectionInFlight: true });
+    // The Tab itself: busy, and named to a screen reader.
+    const tab = elementWith(markup, "id", "inspection-tab-opening-test");
     expect(markup).toContain('aria-busy="true"');
-    expect(markup).toContain('<span class="workbench-tab__icon" aria-hidden="true"><span class="spinner"');
-    expect(markup).toContain('<span class="visually-hidden">Opening…</span>');
+    expect(textOf(tab)).toContain("Opening…");
     // The breadcrumb wears the file tone every other surface already gives it,
     // so the crumb does not change colour when the Session lands in this slot.
-    expect(markup).toContain('class="structural-breadcrumbs__item is-tone-file"');
+    expect(breadcrumbsOf(markup)).toContain("is-tone-file");
     // Every Tab kind's Route strip is marked as taking no text selection
     // (ADR-0118), including one that has not published a Session yet.
-    expect(markup).toContain('class="session-navigation" data-no-text-selection=""');
-    // The Status Bar draws the format emblem its Session branch always draws.
-    expect(markup).toContain('class="status-bar__kind is-parquet"');
+    expect(elements(markup, (tag) => tag.includes("data-no-text-selection"))
+      .some((strip) => strip.includes('aria-label="Structural path"'))).toBe(true);
+    // The Status Bar draws the format mark its Session branch always draws.
+    expect(labelled(markup, "Status Bar")).toContain("workbench-icon--parquet");
     // The Outline says why it is empty rather than "no active tab".
     expect(markup).toContain("The outline will appear when this source is ready.");
     // The Command Center row says which column the Open went to.
@@ -311,16 +172,9 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("a failed Open is stated on its Tab and announced by the Shell exactly once", () => {
-    const failed = openingTab({
+    const markup = renderOpening(openingTab({
       failure: "The source changed.", hasError: true, attempt: null, cancellable: false,
-    });
-    const currentPane: WorkspacePaneBinding = {
-      id: "pane-1", tabs: [failed], activeTabId: failed.tabId,
-      activeSession: null, activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [currentPane], { kind: "pane", paneId: currentPane.id }, currentPane.id,
-    );
+    }));
     // Stated on the page…
     expect(markup).toContain("Could not open this source");
     expect(markup).toContain("The source changed.");
@@ -328,10 +182,9 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('data-account-action="retry"');
     // …and announced once, from the Shell, because the page renders only while
     // its Tab is active and its own copy invites the reader to switch away.
-    expect(markup.match(/role="alert"/g) ?? []).toHaveLength(1);
-    expect(markup).toContain(
-      '<div class="visually-hidden" role="alert">Could not open orders.parquet: The source changed.</div>',
-    );
+    const alerts = elements(markup, (tag) => tag.includes('role="alert"'));
+    expect(alerts).toHaveLength(1);
+    expect(textOf(alerts[0]!)).toBe("Could not open orders.parquet: The source changed.");
     // The Tab and its panel are no longer busy, and the readings are gone with
     // the attempt that produced them rather than shown as dashes.
     expect(markup).not.toContain('aria-busy="true"');
@@ -340,87 +193,46 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("switching to an existing file hides the other Tab's loading page", () => {
-    const current = session("session-existing-with-progress", {
-      root: "file", file: fileRoute(),
-    });
-    const currentPane = pane("pane-1", current);
+    const current = session("session-existing-with-progress", page());
+    const currentPane = paneOf(current);
     currentPane.tabs.push(openingTab());
-    const markup = renderWorkbench(
-      [currentPane], { kind: "pane", paneId: "pane-1" }, "pane-1",
-      null, null, false, true,
-    );
+    const markup = renderWorkbench([currentPane], undefined, { rootSelectionInFlight: true, browserPreview: false });
     expect(markup).toContain("orders.parquet");
-    expect(markup).not.toContain('class="opening-page ');
-    expect(markup).not.toContain('class="open-attempt-bar"');
-    expect(markup).toContain('class="inspection-session-surface');
-    expect(markup).toContain('class="structure-ledger account-facts"');
+    expect(markup).not.toContain('aria-labelledby="inspection-tab-opening-test"');
+    expect(markup).not.toContain("Cancel Open");
+    expect(editorOf(markup)).toContain('id="inspection-panel-session-existing-with-progress"');
+    expect(labelled(editorOf(markup), "Open account")).toContain("<table");
     expect(markup).not.toContain('role="dialog"');
   });
 
   test("keeps an existing Editor mounted while another local item is opening", () => {
-    const current = session("session-existing-while-opening", {
-      root: "file",
-      file: fileRoute(),
-    });
     // A source Open is an Opening Tab, not a Workspace-wide flag. This modelled
     // it with the flag that used to mean "a source Open is running" and now
     // means "a Root is being picked" — two domains, and only the second one has
     // any business greying out the Open Folder button.
-    const currentPane = pane("pane-1", current);
+    const current = session("session-existing-while-opening", page());
+    const currentPane = paneOf(current);
     currentPane.tabs.push(openingTab());
-    const markup = renderWorkbench(
-      [currentPane],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      null,
-      false,
-      false,
-    );
+    const markup = renderWorkbench([currentPane]);
 
-    expect(markup).not.toContain('class="workbench-loading-state is-opening-local"');
-    expect(markup).not.toContain("Preparing local access…");
-    expect(markup).toContain('class="inspection-session-surface');
-    expect(markup).toContain('aria-label="Open account"');
-    const openFolderButton = markup.match(
-      /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
-    )?.[0] ?? "";
-    const closeButton = markup.match(
-      /<button type="button" class="workbench-tab__close"[\s\S]*?<\/button>/,
-    )?.[0] ?? "";
-    const openLatestButton = markup.match(
-      /<button type="button"[^>]*aria-label="Open Latest"[\s\S]*?<\/button>/,
-    )?.[0] ?? "";
-    for (const control of [openFolderButton, closeButton, openLatestButton]) {
+    expect(markup).not.toContain("Opening folder…");
+    expect(editorOf(markup)).toContain('aria-label="Open account"');
+    for (const control of [
+      openingTag(markup, "id", "workspace-open-folder-button"),
+      openingTag(markup, "aria-label", `Close ${mockOverview.sourceName}`),
+      openingTag(markup, "aria-label", "Open Latest"),
+    ]) {
       expect(control).not.toContain("disabled");
     }
   });
 
   test("keeps both split Editors mounted while another source is opening", () => {
-    const left = session("session-left-while-opening", {
-      root: "file",
-      file: fileRoute(),
-    });
-    const right = session("session-right-while-opening", {
-      root: "file",
-      file: fileRoute("schema"),
-    });
-    const layout: WorkspaceSplitNode = {
-      kind: "split",
-      id: "split-opening",
-      orientation: "vertical",
-      ratio: 50,
-      first: { kind: "pane", paneId: "pane-1" },
-      second: { kind: "pane", paneId: "pane-2" },
-    };
+    const left = session("session-left-while-opening", page());
+    const right = session("session-right-while-opening", page("schema"));
     const markup = renderWorkbench(
-      [pane("pane-1", left), pane("pane-2", right)],
-      layout,
-      "pane-2",
-      null,
-      null,
-      false,
-      true,
+      [paneOf(left, "pane-1"), paneOf(right, "pane-2")],
+      twoColumns("pane-1", "pane-2", "split-opening"),
+      { activePaneId: "pane-2", rootSelectionInFlight: true },
     );
 
     // No status region that SAYS anything. A bare `role="status"` count stopped
@@ -428,8 +240,8 @@ describe("Inspector Workbench shell", () => {
     // always-mounted region for its sort announcement — a live region has to be
     // in the DOM before its first text, or the first sort is never announced.
     expect(markup).not.toMatch(/role="status"[^>]*>[^<]/);
-    expect(markup.match(/is-opening-local/g) ?? []).toHaveLength(0);
-    expect(markup.match(/class="inspection-session-surface/g) ?? []).toHaveLength(2);
+    expect(markup).not.toContain("Opening folder…");
+    expect(elements(markup, (tag) => /\sid="inspection-panel-/.test(tag))).toHaveLength(2);
   });
 
   // ADR-0075: the identity bar and boundary never vanish during hydration, and
@@ -441,12 +253,12 @@ describe("Inspector Workbench shell", () => {
   test("keeps the page and declares the waiting account pending during a page read", () => {
     const rowGroup = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
     const pageOne = recordedPage(parquetDocument, PARQUET_PAGES.page001, "page:0:0:1");
+    const question = "Projecting this page from the Session&#x27;s retained evidence…";
     const cases = [
       // A page the document lists, projected on arrival.
       {
         current: withLoadingPage(session("session-loading-row-groups", page("row-groups")), "row-groups", null),
         subject: "Row Groups",
-        question: "Projecting this page from the Session&#x27;s retained evidence…",
       },
       // A page a link opened, known only by its descriptor while it is read.
       {
@@ -454,77 +266,41 @@ describe("Inspector Workbench shell", () => {
           title: rowGroup.title, breadcrumbs: rowGroup.breadcrumbs, load: PARQUET_PAGES.rowGroup0,
         }),
         subject: "Row Group #0",
-        question: "Projecting this page from the Session&#x27;s retained evidence…",
       },
       {
         current: withLoadingPage(session("session-loading-page", page("page:0:0:1")), "page:0:0:1", {
           title: pageOne.title, breadcrumbs: pageOne.breadcrumbs, load: PARQUET_PAGES.page001,
         }),
         subject: "Page #1",
-        question: "Projecting this page from the Session&#x27;s retained evidence…",
       },
     ];
 
-    for (const { current, subject, question } of cases) {
+    for (const { current, subject } of cases) {
       current.ui.busy = "page";
-      const markup = renderWorkbench(
-        [pane("pane-1", current)],
-        { kind: "pane", paneId: "pane-1" },
-        "pane-1",
-        null,
-        null,
-        false,
-        false,
-        // The Worker's directory states each Function's class, which is
-        // what the waiting page says about its read.
-        completeNativeCapabilities(),
-      );
+      // The Worker's directory states each Function's class, which is what
+      // the waiting page says about its read.
+      const editor = editorOf(renderOne(current, { formats: completeNativeCapabilities() }));
 
-      expect(markup).not.toContain('class="workbench-loading-state is-structure"');
-      expect(markup).toContain('class="account-page__identity"');
-      expect(markup).toContain(subject);
-      expect(markup).toContain('class="account-chip account-chip--coverage is-pending">reading…');
-      expect(markup).toContain(question);
+      expect(editor).toContain(subject);
+      expect(editor).toContain(">reading…<");
+      expect(editor).toContain(question);
       // A read still in flight has settled nothing, so no card may title itself
       // with the outcome its own chip is still waiting for.
-      expect(markup).not.toContain("unavailable</span>");
+      expect(editor).not.toContain("unavailable</span>");
       // A pending card states no rows at all.
-      expect(markup).not.toContain('class="empty-table"');
+      expect(editor).not.toContain('role="table"');
     }
   });
 
   test("keeps the ready Editor visible during an Outline-only listing", () => {
     const current = session("session-outline-loading", page());
     current.ui.busy = "outline";
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-
-    expect(markup).not.toContain('class="workbench-loading-state is-structure"');
-    expect(markup).toContain("Open account");
+    expect(editorOf(renderOne(current))).toContain("Open account");
   });
 
   test("renders the Shell rails around an active Session", () => {
-    const current = session("session-shell", {
-      root: "file",
-      file: fileRoute(),
-    });
-    const paneBinding: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [current.tab],
-      activeTabId: current.tab.tabId,
-      activeSession: current,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [paneBinding],
-      { kind: "pane", paneId: paneBinding.id },
-      paneBinding.id,
-      current.tab.sessionId,
-      null,
-      true,
-    );
+    const current = session("session-shell", page());
+    const markup = renderOne(current, { runningSessionId: current.tab.sessionId, browserPreview: true });
 
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain('role="separator"');
@@ -534,127 +310,74 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Running query…");
     expect(markup).toContain(">guarded<");
     expect(markup).toContain("Browser mock");
-    expect(markup).not.toContain("structure-entrypoints");
+    // With a route to name, the trigger's tooltip still carries the keybinding.
+    expect(openingTag(markup, "aria-keyshortcuts", "Meta+P"))
+      .toContain(`title="Search ${mockOverview.sourceName} (⌘P) — Overview"`);
     // The landing page is the document's own: the Quick Look picture its
     // custom block draws, then one account card per block, each declaring
     // its own coverage. Counted over the Editor rather than the Shell: the
     // Evidence Tool docked below is an Account Grid page too (ADR-0108).
-    const editorHost = extractEditorHost(markup);
+    const editor = editorOf(markup);
     const blocks = mockOverview.document.pages[0]!.blocks;
-    expect(editorHost.match(/class="account-card /g)).toHaveLength(blocks.length);
-    expect(editorHost.match(/account-chip--coverage/g)).toHaveLength(blocks.length);
-    expect(editorHost).toContain('aria-label="Quick look"');
-    expect(editorHost).toContain('aria-label="Logical rows of the file"');
-    expect(markup).not.toContain("structure-ledger__group");
+    expect(editor.match(/<article [^>]*aria-label="/g)).toHaveLength(blocks.length);
+    expect(editor.match(/account-chip--coverage/g)).toHaveLength(blocks.length);
+    expect(editor).toContain('aria-label="Quick look"');
+    expect(editor).toContain('aria-label="Logical rows of the file"');
   });
 
   test("renders bounded Workspace discovery separately from open Tabs", () => {
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [],
-      activeTabId: null,
-      activeSession: null,
-      activeGeneration: null,
-    };
-    const root: WorkspaceRootBinding = {
-      kind: "localDirectory",
-      rootId: "opaque-root",
-      displayName: "Data",
-      displayPath: "/Users/test/Data",
-      removing: false,
-      entries: {
-        status: "loaded",
-        truncated: false,
-        error: null,
-        items: [{
-          entryId: "opaque-entry",
-          structuralKind: "file",
-          recognition: { status: "candidate", targetKind: "parquet" },
-          name: "events.parquet",
-          relativeDisplayPath: "events.parquet",
-          children: null,
-        }],
-      },
-    };
-    const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: pane.id },
-      pane.id,
-      null,
-      root,
-    );
+    const markup = renderWorkbench([emptyPane()], undefined, { workspaceRoot: eventsRoot() });
+    const explorer = labelled(markup, "Workspace Explorer");
 
-    expect(markup).toContain('class="workspace-explorer');
-    expect(markup).toContain("/Users/test/Data");
+    // The path is the Root toggle's title, so a 28px header keeps one line.
+    expect(explorer).toContain('title="/Users/test/Data"');
     expect(markup).toContain(
       "Open another folder in a new Window, or focus it if already open",
     );
     expect(markup).toContain('aria-label="Open from Connection"');
     expect(markup).toContain('id="workspace-open-connection-button"');
-    expect(markup).toContain("events.parquet");
+    expect(explorer).toContain("events.parquet");
     expect(markup).not.toContain("opaque-entry");
     expect(markup).not.toContain('data-workspace-tab=');
   });
 
   test("renders the Explorer without a Root as an upstream welcome pane", () => {
-    const only = session("session-welcome-pane", {
-      root: "file",
-      file: fileRoute(),
-    });
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [only.tab],
-      activeTabId: only.tab.tabId,
-      activeSession: only,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+    const markup = renderOne(session("session-welcome-pane", page()));
+    const explorer = labelled(markup, "Workspace Explorer");
 
-    // A pane, not a notice: the Root header's own 28px grammar, collapsible,
-    // titled with `EmptyView.NAME`.
-    expect(markup).toContain(
-      'class="workspace-explorer-root workspace-explorer__welcome-pane"',
-    );
-    expect(markup).toMatch(
-      /class="workspace-explorer-root__toggle" aria-expanded="true"[^>]*>[\s\S]*?<strong>No Folder Opened<\/strong>/,
-    );
+    // A pane, not a notice: titled with `EmptyView.NAME` on a Root header's own
+    // collapsible toggle.
+    expect(elements(explorer, (tag) => tag.startsWith("<button") && tag.includes('aria-expanded="true"'))
+      .some((toggle) => textOf(toggle) === "No Folder Opened")).toBe(true);
     // The welcome column, in upstream's order: lead, primary action, the
     // discovery sentence, the Connection lead, the Connection action.
-    const welcomeStart = markup.indexOf('class="workspace-explorer__welcome"');
-    const welcome = markup.slice(welcomeStart, markup.indexOf("</section>", welcomeStart));
-    expect(welcome).toContain("<p>You have not yet opened a folder.</p>");
+    const welcome = explorer.slice(explorer.indexOf("<p>You have not yet opened a folder.</p>"));
     expect(welcome).toContain(
       "<p>Open a local folder to discover supported candidates without reading them yet.</p>",
     );
     expect(welcome).toContain(
       "<p>You can also open a mounted S3 path from a Connection.</p>",
     );
-    const actions = [...welcome.matchAll(
-      /class="workspace-explorer__welcome-button"[^>]*>([^<]*)</g,
-    )].map((match) => match[1]);
-    expect(actions).toEqual(["Open Folder", "Open from Connection"]);
+    expect(elements(welcome, (tag) => tag.startsWith("<button")).map(textOf))
+      .toEqual(["Open Folder", "Open from Connection"]);
     expect(welcome.indexOf("You have not yet opened a folder."))
       .toBeLessThan(welcome.indexOf("Open Folder"));
     expect(welcome.indexOf("You can also open a mounted S3 path from a Connection."))
       .toBeLessThan(welcome.indexOf("Open from Connection"));
     // The heading keeps its own open-folder control and its focus target.
     expect(markup).toContain('id="workspace-open-folder-button"');
-    // Nothing is left of the centred glyph-and-chip empty state.
-    expect(markup).not.toContain("workspace-explorer__empty");
-    expect(markup).not.toContain("No folder open<");
   });
 
   test("keeps File Tab titles stable while routes change inside them", () => {
-    const first = session("session-a", { root: "file", file: fileRoute("row-groups") });
+    const first = session("session-a", page("row-groups"));
     const second = session("session-b", { root: "query" }, null, 2);
-    const pane: WorkspacePaneBinding = {
+    const markup = renderWorkbench([{
       id: "pane-1",
       tabs: [first.tab, second.tab],
       activeTabId: second.tab.tabId,
       activeSession: second,
       activeGeneration: null,
-    };
-    const markup = renderWorkbench([pane], { kind: "pane", paneId: pane.id });
+    }]);
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
     expect(markup.match(/role="tablist"/g)).toHaveLength(3);
@@ -663,8 +386,6 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('aria-label="More Editor actions"');
     expect(markup).toContain('aria-haspopup="menu"');
     expect(markup.match(/aria-keyshortcuts="[^"]*Alt\+Shift\+ArrowLeft[^"]*"/g)).toHaveLength(2);
-    expect(markup).not.toContain("PINNED");
-    expect(markup).not.toContain("PREVIEW");
     expect(markup).toContain("File size");
     expect(markup).toContain("#2");
     expect(markup).toContain(">File</button>");
@@ -672,27 +393,16 @@ describe("Inspector Workbench shell", () => {
     // Scoped to the Outline, which is where a Run destination would appear. The
     // Evidence Tool names the same words in its boundary scope — it restates
     // the Latest Run as a fact, which is exactly what it is allowed to do.
-    expect(extractSharedOutline(markup)).not.toContain("Latest Run");
+    const outline = outlineOf(markup);
+    expect(outline).not.toContain("Latest Run");
+    expect(outline).toContain('role="tree"');
     expect(markup).not.toContain(">Summary</button>");
-    expect(markup).toContain('class="inspection-session-outline shared-tab-outline__tree"');
     expect(markup).toContain('aria-haspopup="dialog"');
     expect(markup).toContain('aria-label="Structural path"');
-    expect(markup).not.toContain("Query ·");
-    expect(markup).not.toContain("session-root-nav");
-    expect(markup).not.toContain("side-navigator");
-    expect(markup).not.toContain("Pane 1");
   });
 
   test("renders one Run Tab whose Summary and evidence routes stay inside it", () => {
-    const current = session(
-      "run-tab-a",
-      { root: "run", page: "plans" },
-      mockQueryRun,
-    );
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
+    const markup = renderOne(session("run-tab-a", { root: "run", page: "plans" }, mockQueryRun));
 
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(1);
     expect(markup).toContain("Run · 01JQ4Q7B");
@@ -704,87 +414,47 @@ describe("Inspector Workbench shell", () => {
     expect(markup).not.toContain("Latest successful Run");
     expect(markup).not.toContain(">File</button>");
     expect(markup).not.toContain(">Query</button>");
-    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
-    const outlineTool = extractToolView(markup, "activeTabOutline");
-    expect(outlineTool).toContain('class="plan-node-inspector"');
+    expect(outlineOf(markup)).not.toContain(">Results</button>");
+    // The selected Plan node's inspector lives in the Outline Tool, once.
+    expect(toolOf(markup, "activeTabOutline")).toContain('class="plan-node-inspector"');
     expect(markup.match(/class="plan-node-inspector"/g)).toHaveLength(1);
   });
 
   test("renders two independent columns with their own tablists and one layout separator", () => {
-    const leftSession = withPage(session(
-      "session-left",
-      { root: "file", file: fileRoute("schema") },
-    ), "schema", PARQUET_PAGES.schema);
-    const rightSession = session(
-      "session-right",
-      { root: "run", page: "summary" },
-      mockQueryRun,
+    const leftSession = withPage(session("session-left", page("schema")), "schema", PARQUET_PAGES.schema);
+    const rightSession = session("session-right", { root: "run", page: "summary" }, mockQueryRun);
+    const markup = renderWorkbench(
+      [paneOf(leftSession, "pane-1"), paneOf(rightSession, "pane-2")],
+      twoColumns(),
+      { activePaneId: "pane-2" },
     );
-    const panes: WorkspacePaneBinding[] = [
-      pane("pane-1", leftSession),
-      pane("pane-2", rightSession),
-    ];
-    const layout: WorkspaceSplitNode = {
-      kind: "split",
-      id: "split-1",
-      orientation: "vertical",
-      ratio: 50,
-      first: { kind: "pane", paneId: "pane-1" },
-      second: { kind: "pane", paneId: "pane-2" },
-    };
-    const markup = renderWorkbench(panes, layout, "pane-2");
 
     expect(markup.match(/role="tablist"/g)).toHaveLength(4);
     expect(markup.match(/data-workspace-tab=/g)).toHaveLength(2);
     // Two Editor tabpanels plus the active Run Result Tool. File-only
     // Evidence and Preview are not mounted for an active Run Tab.
     expect(markup.match(/role="tabpanel"/g)).toHaveLength(3);
-    expect(
-      markup.match(/<section[^>]*class="workspace-column [^"]*" role="region"/g),
-    ).toHaveLength(2);
-    expect(markup.match(/class="workspace-split-divider[^"]*"/g)).toHaveLength(1);
-    expect(markup.match(/class="inspection-session-outline shared-tab-outline__tree"/g)).toHaveLength(1);
-    expect(markup).not.toContain('class="inspection-session-outline__toggle"');
+    expect(markup.match(/role="region" aria-label="Workspace column \d"/g)).toHaveLength(2);
+    expect(elementsWith(markup, "aria-label", "Resize panes")).toHaveLength(1);
+    // One shared Outline, not one per column.
+    expect(elements(markup, (tag) => tag.startsWith("<nav") && / tab outline"/.test(tag))).toHaveLength(1);
     expect(markup).toContain('id="shared-active-tab-outline"');
     expect(markup).toContain('aria-controls="workbench-tool-view-activeTabOutline"');
     expect(markup).toContain('aria-label="Workspace column 1"');
     expect(markup).toContain('aria-label="Workspace column 2"');
     expect(markup).toContain("Execution Run");
     // The left column's Schema page is account cards, its tree one of them.
-    expect(markup).toContain('class="account-card is-schema is-body-fields" aria-label="Parquet schema"');
+    expect(labelled(markup, "Parquet schema")).toStartWith("<article");
     expect(markup).toContain('role="tree" aria-label="Parquet schema"');
     expect(markup).not.toContain(">Compare<");
   });
 
   test("assigns one scroll owner for flowed and filled inspection routes", () => {
-    const overviewMarkup = renderWorkbench(
-      [pane("pane-overview", session("session-overview", {
-        root: "file",
-        file: fileRoute(),
-      }))],
-      { kind: "pane", paneId: "pane-overview" },
-    );
-    const resultsMarkup = renderWorkbench(
-      [pane("pane-results", session(
-        "session-results",
-        { root: "run", page: "results" },
-        mockQueryRun,
-      ))],
-      { kind: "pane", paneId: "pane-results" },
-    );
-    const rowGroupMarkup = renderWorkbench(
-      [pane("pane-row-group", withPage(session("session-row-group", page("row-group:0")),
-        "row-group:0", PARQUET_PAGES.rowGroup0))],
-      { kind: "pane", paneId: "pane-row-group" },
-    );
-    const plansMarkup = renderWorkbench(
-      [pane("pane-plans", session(
-        "session-plans",
-        { root: "run", page: "plans" },
-        mockQueryRun,
-      ))],
-      { kind: "pane", paneId: "pane-plans" },
-    );
+    const overviewMarkup = renderOne(session("session-overview", page()));
+    const resultsMarkup = renderOne(session("session-results", { root: "run", page: "results" }, mockQueryRun));
+    const rowGroupMarkup = renderOne(withPage(session("session-row-group", page("row-group:0")),
+      "row-group:0", PARQUET_PAGES.rowGroup0));
+    const plansMarkup = renderOne(session("session-plans", { root: "run", page: "plans" }, mockQueryRun));
 
     expect(overviewMarkup).toContain('class="session-page-scroll is-flow"');
     // Every Account Grid page flows: its cards own their heights, so the route
@@ -792,9 +462,6 @@ describe("Inspector Workbench shell", () => {
     // surfaces ADR-0075 exempts still fill.
     expect(rowGroupMarkup).toContain('class="session-page-scroll is-flow"');
     expect(resultsMarkup).toContain('class="session-page-scroll is-flow"');
-    // The filling table on the Results route belongs to the Run Result Tool
-    // View, which is where the rows live — not to the Editor.
-    expect(resultsMarkup).toContain('class="virtual-table is-fill"');
     expect(plansMarkup).toContain('class="session-page-scroll is-fill"');
   });
 
@@ -805,34 +472,18 @@ describe("Inspector Workbench shell", () => {
       "WHERE pickup_at >= timestamp '2025-01-01'",
       "ORDER BY pickup_at DESC",
     ].join("\n");
-    const query = { ...mockQueryRun, sql: fullSql };
-    const markup = renderWorkbench(
-      [pane("pane-results", session(
-        "session-results",
-        { root: "run", page: "results" },
-        query,
-      ))],
-      { kind: "pane", paneId: "pane-results" },
-    );
-    const runResultTool = extractToolView(markup, "runResult");
+    const markup = renderOne(session("session-results", { root: "run", page: "results" }, { ...mockQueryRun, sql: fullSql }));
+    const runResultTool = toolOf(markup, "runResult");
     expect(runResultTool).toContain('class="virtual-table is-fill"');
     expect(runResultTool).toContain("This Run snapshot");
-    expect(runResultTool).toContain('class="data-tool-view__context"');
     expect(runResultTool).toContain("Run result context");
     expect(runResultTool).toContain(mockQueryRun.runId);
-    expect(runResultTool).toContain("SQL");
-    expect(runResultTool).toContain('class="data-tool-view__sql-scroll"');
-    expect(runResultTool).toContain('role="region" aria-label="SQL" tabindex="0"');
-    expect(runResultTool).toContain('<code class="sql-highlighted-code__tokens">');
-    expect(runResultTool).toContain(
-      '<span class="sql-token sql-token--keyword">SELECT</span>',
-    );
-    expect(runResultTool).toContain(
-      '<span class="sql-token sql-token--identifier">vendor_id</span>',
-    );
-    expect(runResultTool).toContain(
-      '<span class="sql-token sql-token--keyword">DESC</span>',
-    );
+    // The complete SQL scrolls in its own keyboard-reachable region, highlighted.
+    const sql = labelled(runResultTool, "SQL");
+    expect(sql).toContain('role="region"');
+    expect(sql).toContain('tabindex="0"');
+    expect(sql).toContain('<span class="sql-token sql-token--keyword">SELECT</span>');
+    expect(sql).toContain('<span class="sql-token sql-token--keyword">DESC</span>');
     expect(markup.replace(runResultTool, "")).not.toContain('class="virtual-table is-fill"');
     expect(markup).toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="evidence"');
@@ -840,180 +491,120 @@ describe("Inspector Workbench shell", () => {
     // The Editor still says the rows are not its to hold, but as an account
     // whose coverage carries the reason rather than as a bare signpost — the
     // undeclared frame the Account Grid replaced.
-    expect(markup).toContain("account-page run-results-page");
-    expect(markup).toContain("not applicable");
-    expect(markup).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
-    expect(markup).not.toContain('class="run-result-tool-bridge"');
+    const editor = editorOf(markup);
+    expect(editor).toContain("not applicable");
+    expect(editor).toContain("This Run&#x27;s rows are shown in the Run Result Tool View.");
   });
 
   test("keeps Results out of Run Summary navigation because the Tool owns it", () => {
     // Every plugin's Run uses the shared pages, and only the pages that Run
     // offers are navigable from its Summary.
     const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
-    const run: QueryRun = { ...mockQueryRun, providerId };
-    const current = session("run-summary", { root: "run", page: "summary" }, run);
+    const current = session("run-summary", { root: "run", page: "summary" }, { ...mockQueryRun, providerId });
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
     current.tab = { ...current.tab, producer: { workerGroupId: providerId,
       entryReference: "entry-summary", epochReference: "entry-summary:1" } };
     current.latestRun = null;
-    const markup = renderWorkbench(
-      [pane("pane-summary", current)],
-      { kind: "pane", paneId: "pane-summary" },
-    );
+    const markup = renderOne(current);
+    const editor = editorOf(markup);
     // The Run's own readings carry the way in, so a destination is a metric
     // action label rather than a card in a separate entry row.
-    expect(markup).toContain('class="kpi-strip overview-metric-strip"');
-    const metrics = markup.slice(
-      markup.indexOf('class="kpi-strip'),
-      markup.indexOf("run-sql-evidence"),
-    );
+    const [metrics] = elements(editor, (tag) => tag.includes('role="list"'));
 
     expect(metrics).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
     expect(metrics).toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
-    expect(metrics).not.toContain("Results");
+    expect(editor).not.toContain("Results");
     // The strip carries exactly the three Overview readings, so a Results
     // destination cannot reappear as a fourth cell beside them.
-    expect(metrics.match(/class="kpi overview-metric/g)).toHaveLength(3);
-    expect(extractSharedOutline(markup)).not.toContain(">Results</button>");
+    expect(metrics!.match(/role="listitem"/g)).toHaveLength(3);
+    expect(outlineOf(markup)).not.toContain(">Results</button>");
   });
 
   test("renders a Run Tab's Plans and Tool from its own snapshot without a Session QueryRun", () => {
     const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
-    const producer = { workerGroupId: providerId,
-      entryReference: "entry-private", epochReference: "entry-private:1" };
-    const run: QueryRun = { ...mockQueryRun, providerId };
-    const current = session("run-private", { root: "run", page: "plans" }, run);
+    const current = session("run-private", { root: "run", page: "plans" }, { ...mockQueryRun, providerId });
     if (current.tab.kind !== "run") throw new Error("Expected Run Tab");
-    current.tab = { ...current.tab, producer };
+    current.tab = { ...current.tab, producer: { workerGroupId: providerId,
+      entryReference: "entry-private", epochReference: "entry-private:1" } };
     current.latestRun = null;
-    const markup = renderWorkbench([pane("pane-private", current)],
-      { kind: "pane", paneId: "pane-private" });
+    const markup = renderOne(current);
     expect(markup).toContain("Plan evidence");
-    expect(markup).toContain("shared-tab-outline__plan-inspector");
+    expect(toolOf(markup, "activeTabOutline")).toContain('class="plan-node-inspector"');
     expect(markup).toContain("Run result context");
     expect(markup).toContain('aria-label="Run result rows"');
   });
 
-  test("reads a File Tab's Latest producer-tagged Run evidence through the shared Evidence", () => {
-    const providerId = BUNDLED_PLUGINS[0]!.declaration.providerId;
-    const run: QueryRun = { ...mockQueryRun, providerId };
-    const current = session("file-private", { root: "query" });
-    current.latestRun = run;
-    const markup = renderWorkbench([pane("pane-private-file", current)],
-      { kind: "pane", paneId: "pane-private-file" });
-    expect(markup).toContain("Latest successful Run");
-    expect(markup).toContain(mockQueryRun.runId);
-    expect(markup).toContain("Output rows");
-  });
-
   test("keeps Run navigation out of a File Tab while the separate Evidence Tool may restate its Latest Run", () => {
-    const current = session(
-      "session-with-prior-run",
-      { root: "query" },
-      mockQueryRun,
-    );
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const outline = extractSharedOutline(markup);
-    const previewTool = extractToolView(markup, "preview");
-    const evidence = extractEvidenceTool(markup);
+    const markup = renderOne(session("session-with-prior-run", { root: "query" }, mockQueryRun));
+    const outline = outlineOf(markup);
+    const evidence = toolOf(markup, "evidence");
 
-    expect(outline).toBeDefined();
     expect(outline).not.toContain("Latest Run");
     expect(outline).not.toContain(">Run</span>");
     expect(outline).not.toContain("Summary");
     expect(outline).not.toContain("Plans");
-    expect(previewTool).toContain("No preview open");
+    expect(toolOf(markup, "preview")).toContain("No preview open");
     expect(markup).toContain('data-workbench-dock-tab-view="evidence"');
     expect(markup).toContain('data-workbench-dock-tab-view="preview"');
     expect(markup).not.toContain('data-workbench-dock-tab-view="runResult"');
     expect(markup).toContain(mockQueryRun.runId);
-    expect(markup).toContain("This Tool View restates existing typed Session and Run facts.");
 
     // The Tool speaks the middle page's grammar in the Panel's own form
     // (ADR-0108): one identity line about the Tab, then three ledger groups
     // that each declare their coverage and their origin the way a card does.
-    expect(evidence).toContain('class="evidence-strip__identity');
-    expect(evidence).toContain('<span class="eyebrow">File Tab</span>');
-    expect(evidence.match(/class="evidence-strip__group /g) ?? []).toHaveLength(3);
-    expect(evidence).toContain('<span class="evidence-strip__title">Source</span>');
-    expect(evidence).toContain('<span class="evidence-strip__title">Session</span>');
-    expect(evidence).toContain(
-      '<span class="evidence-strip__title">Latest successful Run</span>',
-    );
+    expect(evidence).toContain("File Tab");
+    expect(evidence.match(/<section [^>]*aria-label="/g) ?? []).toHaveLength(3);
+    for (const group of ["Source", "Session", "Latest successful Run"]) {
+      expect(evidence).toContain(`aria-label="${group}"`);
+    }
     expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(3);
     expect(evidence).toContain(mockQueryRun.runId);
+    expect(evidence).toContain("Output rows");
     // The notice is a footnote line now — no dashed boundary block, and no
     // table footer either.
     expect(evidence).toContain(
-      '<p class="evidence-strip__note">This Tool View restates existing typed Session and Run facts. It owns no evidence, history, native I/O, or shell process.</p>',
+      ">This Tool View restates existing typed Session and Run facts. It owns no evidence, history, native I/O, or shell process.</p>",
     );
-    // A Panel is not a page: the page form's frames stay out of it, and the
-    // File Tab's magnitudes stay on the page that owns them.
-    expect(evidence).not.toContain("account-card");
-    expect(evidence).not.toContain("account-page");
-    expect(evidence).not.toContain("account-boundary");
+    // A Panel is not a page: no account card frames it, and the File Tab's
+    // magnitudes stay on the page that owns them.
+    expect(evidence.slice(1)).not.toContain("<article");
     expect(evidence).not.toContain("overview-metric");
   });
 
   test("states the Evidence Run account as not applicable when no Run was captured", () => {
-    const current = session("session-without-run", { root: "query" });
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const evidence = extractEvidenceTool(markup);
+    const evidence = toolOf(renderOne(session("session-without-run", { root: "query" })), "evidence");
 
     // No Run means no rows, so the group is its head: it states its reason in
     // the chip rather than in prose, and takes the whole strip because that
     // reason is a sentence.
-    expect(evidence).toContain('class="evidence-strip__group is-data is-none"');
-    expect(evidence).toContain(
+    const runGroup = labelled(evidence, "Latest successful Run");
+    expect(runGroup).toContain(
       "not applicable · No successful Run is captured for this Session.",
     );
-    const runGroup = evidence.slice(
-      evidence.indexOf('class="evidence-strip__group is-data is-none"'),
-    );
-    expect(runGroup.slice(0, runGroup.indexOf("</section>"))).not.toContain("<table");
+    expect(runGroup).not.toContain("<table");
     // A group that renders no rows reports no reading, so it names no origin.
     expect(evidence.match(/account-chip--provenance/g) ?? []).toHaveLength(2);
     expect(evidence).not.toContain("observed read");
     // The two accounts that do hold evidence are untouched by the absence.
-    expect(evidence).toContain('<span class="evidence-strip__title">Source</span>');
-    expect(evidence).toContain('<span class="evidence-strip__title">Session</span>');
-    expect(evidence).toContain('<span class="account-chip account-chip--coverage is-settled">complete · 3</span>');
+    expect(evidence).toContain('aria-label="Source"');
+    expect(evidence).toContain('aria-label="Session"');
+    expect(evidence).toContain(">complete · 3</span>");
   });
 
   test("labels Query as single-file and maps data to the active file Revision", () => {
-    const current = session("session-single-file-query", { root: "query" });
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const binding = markup.match(
-      /<div class="query-source-binding"[\s\S]*?<\/div>/,
-    )?.[0];
+    const markup = renderOne(session("session-single-file-query", { root: "query" }));
+    const binding = labelled(markup, `Table data represents the current file ${mockOverview.sourceName}`);
 
     expect(markup).toContain('role="heading" aria-level="2">Single-file query</span>');
-    expect(binding).toBeDefined();
+    expect(binding).toContain('role="note"');
     expect(binding).toContain("Table binding");
     expect(binding).toContain("<code>data</code>");
     expect(binding).toContain(mockOverview.sourceName);
     expect(binding).toContain("Current file Revision");
-    expect(binding).toContain(
-      `aria-label="Table data represents the current file ${mockOverview.sourceName}"`,
-    );
   });
 
   test("lists the document's own pages in the Outline and marks the current one", () => {
-    const current = withPage(session("session-schema", page("schema")), "schema", PARQUET_PAGES.schema);
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const outline = extractSharedOutline(markup);
+    const outline = outlineOf(renderOne(withPage(session("session-schema", page("schema")), "schema", PARQUET_PAGES.schema)));
 
     // The document's outline, not a format's: its File node opens on the
     // current page, whose row is the location.
@@ -1037,11 +628,7 @@ describe("Inspector Workbench shell", () => {
         truncated: false, error: null,
       } },
     };
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const outline = extractSharedOutline(markup);
+    const outline = outlineOf(renderOne(current));
 
     // The listed page opens its ancestry, and is the location.
     expect(outline).toContain('aria-label="Collapse File"');
@@ -1053,12 +640,8 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("derives breadcrumbs from the page's own trail", () => {
-    const current = withPage(session("session-rg", page("row-group:0")), "row-group:0", PARQUET_PAGES.rowGroup0);
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    const breadcrumbs = extractBreadcrumbs(markup);
+    const breadcrumbs = breadcrumbsOf(renderOne(withPage(session("session-rg", page("row-group:0")), "row-group:0",
+      PARQUET_PAGES.rowGroup0)));
 
     expect(breadcrumbs).toContain(mockOverview.sourceName);
     expect(breadcrumbs).toContain("Row Groups");
@@ -1066,17 +649,16 @@ describe("Inspector Workbench shell", () => {
     expect(breadcrumbs).toContain("is-tone-file");
     expect(breadcrumbs).toContain("is-tone-page");
     expect(breadcrumbs).toMatch(/aria-current="page"[\s\S]*?Row Group #0/);
+    // A crumb too long for its share of the strip still names itself.
+    expect(breadcrumbs).toContain('title="Row Group #0"');
   });
 
   test("keeps trail entries that name no page this Session knows as text", () => {
     const pageOne = withPage(session("session-page-trail", page("page:0:0:1")), "page:0:0:1", PARQUET_PAGES.page001);
-    const buttons = (current: InspectionSessionBinding) => {
-      const breadcrumbs = extractBreadcrumbs(renderWorkbench(
-        [pane("pane-1", current)],
-        { kind: "pane", paneId: "pane-1" },
-      ));
-      return [...breadcrumbs.matchAll(/<button\b[\s\S]*?<\/button>/g)].map(([button]) => button);
-    };
+    const buttons = (current: InspectionSessionBinding) => elements(
+      breadcrumbsOf(renderOne(current)),
+      (tag) => tag.startsWith("<button"),
+    );
     // Opened straight from a link: only the listed Row Groups page and the
     // file are known, so the Row Group and Column Chunk are plain text.
     const direct = buttons(pageOne);
@@ -1093,30 +675,12 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("leaves Workbench-owned Revision and Run breadcrumbs interactive", () => {
-    const formats = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-    });
-    const routes = [
+    const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
+    for (const current of [
       session("reduced-revision-breadcrumb", { root: "revision" }),
-      session(
-        "reduced-run-breadcrumb",
-        { root: "run", page: "summary" },
-        mockQueryRun,
-      ),
-    ];
-
-    for (const current of routes) {
-      const markup = renderWorkbench(
-        [pane(`pane-${current.tab.tabId}`, current)],
-        { kind: "pane", paneId: `pane-${current.tab.tabId}` },
-        `pane-${current.tab.tabId}`,
-        null,
-        null,
-        false,
-        false,
-        formats,
-      );
-      const breadcrumbs = extractBreadcrumbs(markup);
+      session("reduced-run-breadcrumb", { root: "run", page: "summary" }, mockQueryRun),
+    ]) {
+      const breadcrumbs = breadcrumbsOf(renderOne(current, { formats }));
 
       expect(breadcrumbs).toContain('<button type="button"');
       expect(breadcrumbs).toContain('aria-current="page"');
@@ -1124,35 +688,24 @@ describe("Inspector Workbench shell", () => {
   });
 
   test("presents a projected table block as one bounded, sortable table in its account", () => {
-    const current = withPage(session("session-column-chunks", page("row-group:0")), "row-group:0",
-      PARQUET_PAGES.rowGroup0);
-    const markup = renderWorkbench(
-      [pane("pane-column-chunks", current)],
-      { kind: "pane", paneId: "pane-column-chunks" },
-    );
+    const markup = renderOne(withPage(session("session-column-chunks", page("row-group:0")), "row-group:0",
+      PARQUET_PAGES.rowGroup0));
 
-    expect(markup).toContain('class="account-card is-schema is-body-collection is-wide" aria-label="Column Chunks"');
+    // The collection is its page's widest account and takes the row.
+    expect(openingTag(markup, "aria-label", "Column Chunks")).toMatch(/^<article [^>]*\bis-wide\b/);
     expect(markup).toContain('role="table" aria-label="Column Chunks"');
-    expect(markup).toContain('class="account-chip account-chip--coverage is-settled">complete · 15</span>');
+    expect(markup).toContain(">complete · 15</span>");
     expect(markup).toContain('aria-label="Sort current window by Column path"');
     expect(markup).toContain('aria-label="Sort current window by Data offset"');
     // Each Column Chunk is a link to its own deferred page.
-    expect(markup).toContain('class="document-link is-deferredPage" aria-label="Open vendor_id"');
+    expect(markup).toContain('aria-label="Open vendor_id"');
   });
 
   test("gives every standard panel header the shared disclosure contract", () => {
     // The Plan pane is one of the two surfaces ADR-0075 exempts on principle,
     // so it is where a standard Panel header still lives: every evidence page
     // is an Account Grid, whose cards declare coverage instead.
-    const current = session(
-      "session-panel-disclosures",
-      { root: "run", page: "plans" },
-      mockQueryRun,
-    );
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
+    const markup = renderOne(session("session-panel-disclosures", { root: "run", page: "plans" }, mockQueryRun));
     const headerCount = markup.match(/class="panel__header(?: |")/g)?.length ?? 0;
     const disclosureCount = markup.match(/data-panel-disclosure="true"/g)?.length ?? 0;
 
@@ -1174,148 +727,92 @@ describe("Inspector Workbench shell", () => {
     for (const [pageId, load] of routes) {
       const current = session(`session-rows-${pageId}`, page(pageId));
       if (load !== null) withPage(current, pageId, load);
-      const markup = renderWorkbench(
-        [pane(`pane-rows-${pageId}`, current)],
-        { kind: "pane", paneId: `pane-rows-${pageId}` },
-      );
-      const editor = extractEditorHost(markup);
-      const previewTool = extractToolView(markup, "preview");
+      const markup = renderOne(current);
+      const editor = editorOf(markup);
+      const previewTool = toolOf(markup, "preview");
       // The page keeps a pointer card; the rows themselves are the Tool's.
       expect(editor).toContain("read into the Preview Tool on request");
       expect(editor).not.toContain('role="grid"');
       expect(previewTool).toContain("Preview this page");
-      expect(previewTool).toMatch(/<button type="button" class="document-action">Read [^<]+<\/button>/);
+      expect(readButtons(previewTool)).toHaveLength(1);
+      expect(readButtons(previewTool)[0]).not.toContain("disabled");
       expect(previewTool).not.toContain('role="grid"');
     }
 
     const reading = session("session-rows-reading", page());
     reading.ui.busy = "preview";
-    const readingTool = extractToolView(renderWorkbench(
-      [pane("pane-rows-reading", reading)],
-      { kind: "pane", paneId: "pane-rows-reading" },
-    ), "preview");
-    expect(readingTool).toMatch(/<button type="button" class="document-action" disabled="">Read /);
+    const busyRead = readButtons(toolOf(renderOne(reading), "preview"));
+    expect(busyRead[0]).toContain('disabled=""');
   });
 
   test("replaces a route whose Open cannot be requested while explaining why", () => {
-    const formats = createReducedFormatFrontendsForTest({ declared: [] });
-    const markup = renderWorkbench(
-      [pane("pane-no-open", session("no-open", page("schema")))],
-      { kind: "pane", paneId: "pane-no-open" },
-      "pane-no-open",
-      null,
-      null,
-      false,
-      false,
-      formats,
-    );
+    const markup = renderOne(session("no-open", page("schema")), {
+      formats: createReducedFormatFrontendsForTest({ declared: [] }),
+    });
 
     expect(markup).toContain('data-format-function-id="parquet.open"');
     expect(markup).toContain("No installed Worker declares this format function.");
     expect(markup).toContain('data-callability="notDeclared"');
-    expect(markup).not.toContain('class="account-page');
+    // No page is drawn in its place: no account of it at all.
+    expect(editorOf(markup)).not.toContain("<article");
   });
 
   test("keeps a page whose read the producer cannot serve, explaining it instead of offering it", () => {
-    const formats = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-    });
-    const render = (current: InspectionSessionBinding) => renderWorkbench(
-      [pane(`pane-${current.tab.tabId}`, current)],
-      { kind: "pane", paneId: `pane-${current.tab.tabId}` },
-      `pane-${current.tab.tabId}`,
-      null,
-      null,
-      false,
-      false,
-      formats,
-    );
+    const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
     // A listed page the Open-only Worker cannot project.
-    const schema = render(session("reduced-schema", page("schema")));
-    expect(schema).not.toContain("format-function-unavailable");
-    expect(schema).toContain('class="account-page');
+    const schema = renderOne(session("reduced-schema", page("schema")), { formats });
+    expect(schema).not.toContain("data-callability=");
+    expect(editorOf(schema)).toContain("<article");
     expect(schema).toContain("not served now");
     expect(schema).toContain("The plugin that opened this Session cannot serve this read now.");
-    expect(schema).not.toContain('<button type="button" class="document-action">Read</button>');
+    expect(buttonsNamed(schema, "Read")).toHaveLength(0);
 
     // The landing page still reads nothing, and offers no Preview read.
-    const overview = render(session("reduced-overview", page()));
-    const editor = extractEditorHost(overview);
+    const overview = renderOne(session("reduced-overview", page()), { formats });
+    const editor = editorOf(overview);
     expect(editor).toContain("Open account");
     expect(editor).toContain("not served now");
-    const previewTool = extractToolView(overview, "preview");
+    const previewTool = toolOf(overview, "preview");
     expect(previewTool).toContain("The plugin that opened this Session cannot serve this read now.");
-    expect(previewTool).not.toContain('class="document-action"');
+    expect(readButtons(previewTool)).toHaveLength(0);
 
     // An already projected page keeps its evidence; its explicit live read
     // (the Page detail link) still leads to a page that explains itself.
-    const pageOne = withPage(session("reduced-page", page("page:0:0:1")), "page:0:0:1", PARQUET_PAGES.page001);
-    const pageMarkup = render(pageOne);
+    const pageMarkup = renderOne(withPage(session("reduced-page", page("page:0:0:1")), "page:0:0:1",
+      PARQUET_PAGES.page001), { formats });
     expect(pageMarkup).toContain("Page identity");
     expect(pageMarkup).toContain('aria-label="Open Page #1 detail"');
   });
 
   test("keeps a custom block's own renderer on the landing page", () => {
-    const markup = renderWorkbench(
-      [pane("pane-quick-look", session("session-quick-look", page()))],
-      { kind: "pane", paneId: "pane-quick-look" },
-    );
-    const editor = extractEditorHost(markup);
+    const editor = editorOf(renderOne(session("session-quick-look", page())));
     // The Quick Look block is drawn by the producer's renderer, inside the
     // one Document page, before the page's facts.
-    expect(editor).toContain('class="document-custom" data-custom-kind="parquet.quick-look" data-page-id="overview"');
+    expect(editor).toContain('data-custom-kind="parquet.quick-look" data-page-id="overview"');
     expect(editor.indexOf("parquet.quick-look")).toBeLessThan(editor.indexOf('aria-label="Source"'));
   });
 
   test("gates managed Query without changing Run", () => {
-    const queryFormats = createReducedFormatFrontendsForTest({
-      declared: ["parquet.recognize", "parquet.open"],
-    });
-    const queryMarkup = renderWorkbench(
-      [pane("pane-reduced-query", session("reduced-query", { root: "query" }))],
-      { kind: "pane", paneId: "pane-reduced-query" },
-      "pane-reduced-query",
-      null,
-      null,
-      false,
-      false,
-      queryFormats,
-    );
+    const formats = createReducedFormatFrontendsForTest({ declared: REDUCED_OPEN_ONLY });
+    const queryMarkup = renderOne(session("reduced-query", { root: "query" }), { formats });
     expect(queryMarkup).toContain('data-format-function-id="parquet.query"');
-    expect(queryMarkup).not.toContain("query-editor-panel");
+    expect(queryMarkup).not.toContain('aria-label="SQL query"');
     expect(queryMarkup).not.toContain('data-data-action="run"');
 
-    const runMarkup = renderWorkbench(
-      [pane("pane-reduced-run", session(
-        "reduced-run",
-        { root: "run", page: "summary" },
-        mockQueryRun,
-      ))],
-      { kind: "pane", paneId: "pane-reduced-run" },
-      "pane-reduced-run",
-      null,
-      null,
-      false,
-      false,
-      queryFormats,
-    );
-    expect(runMarkup).not.toContain("format-function-unavailable");
-    expect(runMarkup).toContain("run-summary");
+    const runMarkup = renderOne(session("reduced-run", { root: "run", page: "summary" }, mockQueryRun), { formats });
+    expect(runMarkup).not.toContain("data-callability=");
+    expect(runMarkup).toContain("This Run snapshot");
   });
 
   test("drills from a Column Chunk into its physical Pages", () => {
-    const current = withPage(session("session-pages", page("column-chunk:0:0")), "column-chunk:0:0",
-      PARQUET_PAGES.columnChunk00);
-    const markup = renderWorkbench(
-      [pane("pane-pages", current)],
-      { kind: "pane", paneId: "pane-pages" },
-    );
+    const markup = renderOne(withPage(session("session-pages", page("column-chunk:0:0")), "column-chunk:0:0",
+      PARQUET_PAGES.columnChunk00));
 
     expect(markup).toContain('aria-label="Physical Pages"');
     expect(markup).toContain("Dictionary Page");
     expect(markup).toContain("Data Page V2");
-    expect(markup).toContain('class="document-link is-deferredPage" aria-label="Open Page #0"');
-    expect(markup).toContain('class="document-link is-deferredPage" aria-label="Open Page #1"');
+    expect(markup).toContain('aria-label="Open Page #0"');
+    expect(markup).toContain('aria-label="Open Page #1"');
   });
 
   test("shows a Page's ancestry, facts and the rows window read into the Preview Tool", () => {
@@ -1323,16 +820,10 @@ describe("Inspector Workbench shell", () => {
     const pageRows = { functionId: "parquet.preview",
       request: { scope: { column: 0, kind: "page", page: 1, rowGroup: 0 } } };
     current.document = { ...current.document, preview: previewSlot("page:0:0:1", "Logical rows of this Page", pageRows) };
-    const markup = renderWorkbench(
-      [pane("pane-page-preview", current)],
-      { kind: "pane", paneId: "pane-page-preview" },
-    );
-    const breadcrumbs = extractBreadcrumbs(markup);
-    const previewTool = extractToolView(markup, "preview");
-    const previewRail = previewTool.slice(
-      previewTool.indexOf('class="data-tool-frame__rail"'),
-      previewTool.indexOf('class="data-tool-frame__separator"'),
-    );
+    const markup = renderOne(current);
+    const breadcrumbs = breadcrumbsOf(markup);
+    const previewTool = toolOf(markup, "preview");
+    const previewRail = labelled(previewTool, "Preview context");
 
     expect(breadcrumbs).toContain("Row Group #0");
     expect(breadcrumbs).toContain("vendor_id");
@@ -1341,8 +832,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain("Parquet Offset Index");
     // The window is the Tool's: its scope, bounds, notes and provenance
     // columns are the plugin's own words, and positions are not rows.
-    expect(previewTool).toContain("<strong>Data preview</strong>");
-    expect(previewTool).toContain('aria-label="Preview context"');
+    expect(labelled(previewTool, "Data preview")).toContain("Data preview");
     expect(previewRail).toContain("Logical rows of this Page");
     expect(previewRail).toContain("Page-to-row mapping from the Parquet Offset Index.");
     expect(previewRail).toContain(mockOverview.sourceRevision);
@@ -1350,18 +840,14 @@ describe("Inspector Workbench shell", () => {
     expect(previewTool).toContain('aria-label="Sort current window by vendor_id"');
     expect(previewTool).toContain('aria-label="Close preview"');
     // The page states where its rows went instead of drawing them.
-    expect(extractEditorHost(markup)).toContain("shown in the Preview Tool");
+    expect(editorOf(markup)).toContain("shown in the Preview Tool");
   });
 
   test("reads Page detail as its own page, with physical entries in their Tool", () => {
-    const current = withPage(session("session-page-detail", page("page-detail:0:0:1")), "page-detail:0:0:1",
-      PARQUET_PAGES.pageDetail001);
-    const markup = renderWorkbench(
-      [pane("pane-page-detail", current)],
-      { kind: "pane", paneId: "pane-page-detail" },
-    );
-    const editor = extractEditorHost(markup);
-    const physicalTool = extractToolRegion(markup, "physicalEntries");
+    const markup = renderOne(withPage(session("session-page-detail", page("page-detail:0:0:1")), "page-detail:0:0:1",
+      PARQUET_PAGES.pageDetail001));
+    const editor = editorOf(markup);
+    const physicalTool = toolOf(markup, "physicalEntries");
 
     expect(editor).toContain("Page header");
     expect(editor).toContain("On-disk Page payload");
@@ -1371,7 +857,7 @@ describe("Inspector Workbench shell", () => {
     expect(markup).toContain('data-workbench-dock-tab-view="physicalEntries"');
     expect(physicalTool).toContain("Decoded physical entries");
     expect(physicalTool).toContain("Page #1 detail");
-    expect(extractBreadcrumbs(markup)).toContain("Detail");
+    expect(breadcrumbsOf(markup)).toContain("Detail");
   });
 
   test("implements local roving keyboard navigation for Workbench Tabs", () => {
@@ -1384,63 +870,22 @@ describe("Inspector Workbench shell", () => {
 
   test("disables closing a Tab whose Session query is running", () => {
     const current = session("session-running", { root: "query" });
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      current.tab.sessionId,
-    );
-    const closeButton = markup.match(
-      /<button type="button" class="workbench-tab__close"[\s\S]*?<\/button>/,
-    )?.[0];
+    const closeButton = labelled(renderOne(current, { runningSessionId: current.tab.sessionId }),
+      `Close ${mockOverview.sourceName}`);
 
-    expect(closeButton).toBeDefined();
     expect(closeButton).toContain("disabled");
     expect(closeButton).toContain("Wait for the current read or query");
   });
 
   test("accepts source-opening entry points while a query is running so native can queue them", () => {
     const current = session("session-running", { root: "query" });
-    const root: WorkspaceRootBinding = {
-      kind: "localDirectory",
-      rootId: "opaque-root",
-      displayName: "Data",
-      displayPath: "/Users/test/Data",
-      removing: false,
-      entries: {
-        status: "loaded",
-        truncated: false,
-        error: null,
-        items: [{
-          entryId: "opaque-entry",
-          structuralKind: "file",
-          recognition: { status: "candidate", targetKind: "parquet" },
-          name: "events.parquet",
-          relativeDisplayPath: "events.parquet",
-          children: null,
-        }],
-      },
-    };
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      current.tab.sessionId,
-      root,
-    );
-    const openFolderButton = markup.match(
-      /<button id="workspace-open-folder-button"[\s\S]*?<\/button>/,
-    )?.[0];
-    const explorerFileButton = markup.match(
-      /<button type="button" class="workspace-explorer-entry is-file"[\s\S]*?<\/button>/,
-    )?.[0];
+    const markup = renderOne(current, { runningSessionId: current.tab.sessionId, workspaceRoot: eventsRoot() });
+    const explorerFile = explorerRowButton(markup, "events.parquet");
 
-    expect(markup).toContain('class="command-center"');
-    expect(markup).not.toContain("Open Parquet file…");
-    expect(openFolderButton).not.toContain("disabled");
-    expect(markup).not.toContain('class="activity-bar__item is-command"');
-    expect(explorerFileButton).not.toContain("disabled");
-    expect(explorerFileButton).toContain('draggable="true"');
+    expect(openingTag(markup, "aria-keyshortcuts", "Meta+P")).not.toContain("disabled");
+    expect(openingTag(markup, "id", "workspace-open-folder-button")).not.toContain("disabled");
+    expect(explorerFile).not.toContain("disabled");
+    expect(explorerFile).toContain('draggable="true"');
   });
 
   test("keeps categorized Session failures visible on their owning Tab", () => {
@@ -1448,13 +893,8 @@ describe("Inspector Workbench shell", () => {
     current.ui.error = "SQL planning failed";
     current.ui.errorCategory = "query";
     current.tab.hasError = true;
+    const markup = renderOne(current);
 
-    const markup = renderWorkbench(
-      [pane("pane-error", current)],
-      { kind: "pane", paneId: "pane-error" },
-    );
-
-    expect(markup).toContain('class="workbench-tab__error"');
     expect(markup).toContain('data-error-category="query"');
     expect(markup).toContain("SQL planning failed");
     expect(markup).toContain("Dismiss");
@@ -1462,35 +902,26 @@ describe("Inspector Workbench shell", () => {
 });
 
 describe("a Run's evidence projection", () => {
-
   test("keeps target evidence in the Bottom Tool instead of duplicating it in Summary", () => {
-    const current = session("session-run", { root: "run", page: "summary" }, mockQueryRun);
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
+    const markup = renderOne(session("session-run", { root: "run", page: "summary" }, mockQueryRun));
 
-    expect(markup).not.toContain("What this Run read");
+    expect(editorOf(markup)).not.toContain("Target revision");
     expect(markup).toContain("This Run snapshot");
     expect(markup).toContain(mockQueryRun.runId);
     expect(markup).toContain(mockOverview.sourceRevision);
   });
 
   test("still invents no binding when the Run carries none", () => {
-    const current = session("session-run", { root: "run", page: "summary" }, {
+    const markup = renderOne(session("session-run", { root: "run", page: "summary" }, {
       ...mockQueryRun,
       targetBinding: null,
-    });
-    const markup = renderWorkbench(
-      [pane("pane-1", current)],
-      { kind: "pane", paneId: "pane-1" },
-    );
+    }));
 
-    expect(markup).not.toContain("What this Run read");
+    expect(toolOf(markup, "runResult")).not.toContain("Target revision");
   });
 
   test("keeps remote provenance and the cleartext warning on the immutable Run projection", () => {
-    const current = session("session-remote-run", { root: "run", page: "summary" }, {
+    const markup = renderOne(session("session-remote-run", { root: "run", page: "summary" }, {
       ...mockQueryRun,
       targetBinding: {
         targetKind: "parquetFile",
@@ -1534,11 +965,7 @@ describe("a Run's evidence projection", () => {
         warnings: [],
         omittedWarningCount: 0,
       },
-    });
-    const markup = renderWorkbench(
-      [pane("pane-remote-run", current)],
-      { kind: "pane", paneId: "pane-remote-run" },
-    );
+    }));
 
     expect(markup).toContain('data-run-http-warning="true"');
     expect(markup).toContain("HTTP cleartext");
@@ -1554,10 +981,7 @@ describe("a delivered Run stays readable through its own snapshot", () => {
   test("an older Run Tab renders its snapshot while the Session's Latest Run is newer", () => {
     const older = mockParquetPluginRun("run-older", { totalRows: 111 });
     const newer = mockParquetPluginRun("run-newer", { totalRows: 222 });
-    const markup = renderWorkbench([pane("pane-older",
-      runTabSession("session-older", older, "summary", newer))],
-    { kind: "pane", paneId: "pane-older" });
-    expect(markup).toContain("run-summary-page");
+    const markup = renderOne(runTabSession("session-older", older, "summary", newer));
     expect(markup).toContain("111 fully drained output rows");
     expect(markup).not.toContain("222 fully drained output rows");
     expect(markup).toContain("Run result context");
@@ -1570,9 +994,7 @@ describe("a delivered Run stays readable through its own snapshot", () => {
     store.setDefaultPlugins({ parquet: "parquet-second" });
     const capabilities = store.getSnapshot().capabilities;
     expect(capabilities.frontendModule("parquetFile").descriptor.providerId).toBe(openOnlyProvider);
-    const plans = renderWorkbench([pane("pane-default",
-      runTabSession("session-default", run, "plans"))],
-    { kind: "pane", paneId: "pane-default" }, undefined, null, null, false, false, capabilities);
+    const plans = renderOne(runTabSession("session-default", run, "plans"), { formats: capabilities });
     expect(plans).toContain("Plan evidence");
     expect(plans).toContain("Run result context");
     expect(plans).toContain('aria-label="Run result rows"');
@@ -1580,15 +1002,12 @@ describe("a delivered Run stays readable through its own snapshot", () => {
   });
 
   test("a lost Session keeps its Run Tab readable and navigable between retained pages", () => {
-    const run = mockParquetPluginRun("run-lost");
-    const current = runTabSession("session-lost", run, "summary");
+    const current = runTabSession("session-lost", mockParquetPluginRun("run-lost"), "summary");
     current.tab = { ...current.tab, presentation: { state: "lost",
       entryReference: "entry-session-lost", epochReference: "entry-session-lost:1",
       directoryRevision: "2" } };
-    const markup = renderWorkbench([pane("pane-lost", current)],
-      { kind: "pane", paneId: "pane-lost" });
-    expect(markup).toContain("run-summary-page");
-    expect(markup).not.toContain("session-lost__evidence");
+    const markup = renderOne(current);
+    expect(editorOf(markup)).not.toContain('aria-disabled="true"');
     expect(markup).toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
     expect(markup).toContain('aria-label="Run result rows"');
     const plans = { root: "run" as const, page: "plans" as const };
@@ -1605,15 +1024,12 @@ describe("a delivered Run stays readable through its own snapshot", () => {
       batches: [], totalBatches: 2,
     });
     expect(offeredRunPages(run)).toEqual(["summary"]);
-    const markup = renderWorkbench([pane("pane-bounded",
-      runTabSession("session-bounded", run, "summary"))],
-    { kind: "pane", paneId: "pane-bounded" });
+    const markup = renderOne(runTabSession("session-bounded", run, "summary"));
     expect(markup).toContain("this Run offers no Plans page");
     expect(markup).toContain("this Run offers no Arrow page");
     expect(markup).not.toMatch(/aria-label="Open [\d,]+ Plan artifacts"/);
     expect(markup).not.toMatch(/aria-label="Open [\d,]+ retained Arrow batches"/);
   });
-
 });
 
 describe("Explorer indentation and open-path highlighting", () => {
@@ -1621,197 +1037,113 @@ describe("Explorer indentation and open-path highlighting", () => {
   // The recorded Session's own folder, so its source is a discovered entry.
   const ROOT_PATH = mockOverview.sourcePath.slice(0, mockOverview.sourcePath.lastIndexOf("/"));
 
-  function twoEntryRoot(): WorkspaceRootBinding {
-    const fileEntry: WorkspaceEntryBinding = {
-      entryId: "opaque-file",
-      structuralKind: "file",
-      recognition: { status: "candidate", targetKind: "parquet" },
-      name: mockOverview.sourceName,
-      relativeDisplayPath: mockOverview.sourceName,
-      children: null,
-    };
-    const secondEntry: WorkspaceEntryBinding = {
-      entryId: "opaque-second-file",
-      structuralKind: "file",
-      recognition: { status: "candidate", targetKind: "parquet" },
-      name: SECOND_FILE,
-      relativeDisplayPath: `warehouse/${SECOND_FILE}`,
-      children: null,
-    };
+  function twoEntryRoot(entries: Partial<WorkspaceRootBinding["entries"]> = {}): WorkspaceRootBinding {
+    const items: WorkspaceEntryBinding[] = [
+      discovered("opaque-file", mockOverview.sourceName, mockOverview.sourceName),
+      discovered("opaque-second-file", SECOND_FILE, `warehouse/${SECOND_FILE}`),
+    ];
     return {
       kind: "localDirectory",
       rootId: "opaque-root",
       displayName: "Data",
       displayPath: ROOT_PATH,
       removing: false,
-      entries: {
-        status: "loaded",
-        truncated: false,
-        error: null,
-        items: [fileEntry, secondEntry],
-      },
+      entries: { status: "loaded", truncated: false, error: null, items, ...entries },
     };
+  }
+
+  /** A Root listing a hundred entries still being recognized. */
+  function hundredEntryRoot(): WorkspaceRootBinding {
+    return twoEntryRoot({
+      items: Array.from({ length: 100 }, (_, index) => ({
+        entryId: `opaque-${index}`,
+        structuralKind: "file" as const,
+        recognition: { status: "checking" as const },
+        name: `entry-${index}.parquet`,
+        relativeDisplayPath: `entry-${index}.parquet`,
+        children: null,
+      })),
+    });
   }
 
   function backgroundTab(tabId: string): InspectionTabBinding {
-    return {
+    return fileTabBinding({
+      ...mockOverview,
       sessionId: "session-background",
-      targetKind: "parquetFile",
       sourceName: SECOND_FILE,
       sourcePath: `${ROOT_PATH}/warehouse/${SECOND_FILE}`,
       sourceRevision: "rev · fhv:3b07",
-      fileSize: mockOverview.fileSize,
-      modifiedAt: mockOverview.modifiedAt,
-      openedAt: mockOverview.modifiedAt,
-      duplicateOrdinal: 1,
-      presentation: { state: "live" as const },
-      resourceReport: "notReported" as const,
-      tabId,
-      kind: "file",
-      hasError: false,
-      closing: false,
-      route: { root: "file", file: fileRoute() },
-      producer: null,
-    };
+    }, { tabId });
   }
 
-  /** One discovered file row, found by the name it shows. */
-  function fileRowNamed(markup: string, name: string): string | undefined {
-    return [...markup.matchAll(
-      /<button type="button" class="workspace-explorer-entry is-file[^>]*>[\s\S]*?<\/button>/g,
-    )].map((match) => match[0]).find((row) => row.includes(`>${name}</span>`));
+  /** The Explorer beside an empty Editor, over `root`. */
+  function explorerFor(root: WorkspaceRootBinding, options: ShellOptions = {}): string {
+    return labelled(renderWorkbench([emptyPane()], undefined, { ...options, workspaceRoot: root }), "Workspace Explorer");
+  }
+
+  /** The Explorer with the active Tab's source and one Tab open in the background. */
+  function highlightedExplorer(): string {
+    const active = session("tab-active", page());
+    return labelled(renderWorkbench([{ ...paneOf(active), tabs: [active.tab, backgroundTab("tab-background")] }],
+      undefined, { workspaceRoot: twoEntryRoot() }), "Workspace Explorer");
   }
 
   test("indents a Workspace Root's direct children one level in from the Root row", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      root,
-    );
-    const fileRow = markup.match(
-      /<div class="workspace-explorer-file workspace-explorer-tree__row"[^>]*style="[^"]*"/,
-    )?.[0];
-
     // Depth 1, not depth 0 — a child row flush with its Root's own row gives
     // no visual evidence of the hierarchy at all. One level is the tree's
     // 8px step, `workbench.tree.indent`'s own default.
-    expect(fileRow).toContain("--explorer-indent:8px");
+    expect(explorerRow(explorerFor(twoEntryRoot()), mockOverview.sourceName)).toContain("--explorer-indent:8px");
   });
 
   test("keeps discovered file rows free of hover actions", () => {
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      twoEntryRoot(),
-    );
-    const fileRow = markup.match(
-      /<div class="workspace-explorer-file workspace-explorer-tree__row"[\s\S]*?<\/div>/,
-    )?.[0] ?? "";
-    expect(fileRow).not.toContain("workspace-explorer-file__actions");
-    expect(fileRow).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
-    expect(fileRow).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
-    expect(fileRow).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
+    const row = explorerRow(explorerFor(twoEntryRoot()), mockOverview.sourceName);
+    // The row's one control is the entry itself.
+    expect(row.match(/<button\b/g)).toHaveLength(1);
+    expect(row).not.toContain(`aria-label="Open ${mockOverview.sourceName}`);
+    expect(row).toContain('aria-keyshortcuts="Alt+Enter Shift+Enter"');
+    expect(row).toContain("Press Alt+Enter for a fresh tab or Shift+Enter for a fresh tab to the side.");
   });
 
   test("mounts only an overscanned window of a large discovered page", () => {
-    const root: WorkspaceRootBinding = {
-      ...twoEntryRoot(),
-      entries: {
-        status: "loaded",
-        truncated: false,
-        error: null,
-        items: Array.from({ length: 100 }, (_, index) => ({
-          entryId: `opaque-${index}`,
-          structuralKind: "file" as const,
-          recognition: { status: "checking" as const },
-          name: `entry-${index}.parquet`,
-          relativeDisplayPath: `entry-${index}.parquet`,
-          children: null,
-        })),
-      },
-    };
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      root,
-    );
+    const explorer = explorerFor(hundredEntryRoot());
 
     // 100 rows of 22px: the scroll range is the row height's own arithmetic,
     // so a denser row shortens the range instead of stranding the listing.
-    expect(markup).toContain(
-      'class="workspace-explorer-tree__spacer" role="presentation" style="height:2200px;width:100%',
-    );
-    expect(markup.match(/workspace-explorer-file workspace-explorer-tree__row/g)?.length).toBeLessThan(20);
-    expect(markup).toContain("entry-0.parquet");
-    expect(markup).not.toContain("entry-99.parquet");
-    expect(markup).not.toContain("opaque-0");
+    expect(explorer).toContain('role="presentation" style="height:2200px;width:100%');
+    expect(explorer.match(/role="treeitem"/g)?.length).toBeLessThan(20);
+    expect(explorer).toContain("entry-0.parquet");
+    expect(explorer).not.toContain("entry-99.parquet");
+    expect(explorer).not.toContain("opaque-0");
   });
 
   test("offers a failed page a retry that keeps what was already listed", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      {
-        ...root,
-        entries: {
-          ...root.entries,
-          status: "error",
-          error: "Remote listing timed out",
-          nextCursor: "opaque-cursor",
-        },
-      },
-    );
+    const explorer = explorerFor(twoEntryRoot({
+      status: "error",
+      error: "Remote listing timed out",
+      nextCursor: "opaque-cursor",
+    }));
 
     // Retrying the page that failed is not the same ask as listing the whole
     // location again, and only one of them throws away loaded entries. Both
     // stay on offer: a transient remote failure leaves its Cursor usable, and
     // one dropped by the failure does not.
-    expect(markup).toContain(">Retry</button>");
-    expect(markup).toContain(">Retry from start</button>");
+    expect(buttonsNamed(explorer, "Retry")).toHaveLength(1);
+    expect(buttonsNamed(explorer, "Retry from start")).toHaveLength(1);
     // The cursor's own control would be a second name for the same request.
-    expect(markup).not.toContain("workspace-explorer__load-more");
-    expect(markup).toContain("Remote listing timed out");
+    expect(buttonsNamed(explorer, "Load more")).toHaveLength(0);
+    expect(explorer).toContain("Remote listing timed out");
   });
 
   test("offers only a restart when a failure left no page to resume", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      {
-        ...root,
-        entries: { ...root.entries, status: "error", error: "Root unreadable" },
-      },
-    );
+    const explorer = explorerFor(twoEntryRoot({ status: "error", error: "Root unreadable" }));
 
-    expect(markup).toContain(">Retry from start</button>");
-    expect(markup).not.toContain(">Retry</button>");
+    expect(buttonsNamed(explorer, "Retry from start")).toHaveLength(1);
+    expect(buttonsNamed(explorer, "Retry")).toHaveLength(0);
   });
 
   test("keeps a refreshing tree readable but stops it being acted on", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      { ...root, entries: { ...root.entries, status: "loading" } },
-    );
-    const rows = [...markup.matchAll(
-      /<button type="button" class="workspace-explorer-entry is-file[^>]*>/g,
-    )].map((match) => match[0]);
+    const explorer = explorerFor(twoEntryRoot({ status: "loading" }));
+    const rows = entryButtons(explorer);
 
     // Every Entry reference on screen belongs to the generation the refresh is
     // replacing, so a click would ask about an Entry the native side forgot.
@@ -1820,107 +1152,45 @@ describe("Explorer indentation and open-path highlighting", () => {
       expect(row).toContain('aria-disabled="true"');
       expect(row).toContain('draggable="false"');
     }
+    // It stays on screen instead of blanking.
+    expect(explorer).toContain(mockOverview.sourceName);
+    expect(explorer).toContain("Refreshing…");
+    expect(explorer).not.toContain("Loading entries…");
   });
 
   test("keeps a busy Load more standing rather than disabling it under the reader", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      {
-        ...root,
-        entries: { ...root.entries, status: "loading", nextCursor: "opaque-cursor" },
-      },
-    );
+    const explorer = explorerFor(twoEntryRoot({ status: "loading", nextCursor: "opaque-cursor" }));
+    const loadMore = buttonsNamed(explorer, "Loading more…");
 
     // A disabled control hands the reader's focus to the document; an
     // aria-disabled one reports the same state and keeps their place.
-    expect(markup).toContain('aria-disabled="true" aria-busy="true"');
-    expect(markup).toMatch(/class="workspace-explorer__load-more"(?![^>]*\sdisabled)/);
-    expect(markup).toContain("Loading more…");
+    expect(loadMore).toHaveLength(1);
+    expect(loadMore[0]).toContain('aria-disabled="true" aria-busy="true"');
+    expect(loadMore[0]!.match(/^<[^>]*>/)![0]).not.toMatch(/\sdisabled/);
     // Its own request already reports the work, so no second loading row.
-    expect(markup).not.toContain("Loading entries…");
-  });
-
-  test("keeps a refreshing listing on screen instead of blanking it", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      { ...root, entries: { ...root.entries, status: "loading" } },
-    );
-
-    expect(markup).toContain(mockOverview.sourceName);
-    expect(markup).toContain("Refreshing…");
-    expect(markup).not.toContain("Loading entries…");
+    expect(explorer).not.toContain("Loading entries…");
   });
 
   test("lets the keyboard reach the warning that the listing was capped", () => {
-    const root = twoEntryRoot();
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      { ...root, entries: { ...root.entries, truncated: true } },
-    );
+    const explorer = explorerFor(twoEntryRoot({ truncated: true }));
 
     // It owns no control, but it reports a real limit on what the tree shows,
     // so arrow keys have to be able to land on it.
-    expect(markup).toMatch(
-      /class="workspace-explorer__state is-warning"[^>]*data-explorer-row-index="2"[^>]*tabindex="-1"/,
-    );
-    expect(markup).toContain("Listing cap reached at 2 entries");
+    const warning = elements(explorer, (tag) => tag.includes('data-explorer-row-index="2"') && tag.includes('tabindex="-1"'));
+    expect(warning.some((row) => textOf(row).includes("Listing cap reached at 2 entries"))).toBe(true);
   });
 
   test("tells assistive technology how large a virtualized listing really is", () => {
-    const root: WorkspaceRootBinding = {
-      ...twoEntryRoot(),
-      entries: {
-        status: "loaded",
-        truncated: false,
-        error: null,
-        items: Array.from({ length: 100 }, (_, index) => ({
-          entryId: `opaque-${index}`,
-          structuralKind: "file" as const,
-          recognition: { status: "checking" as const },
-          name: `entry-${index}.parquet`,
-          relativeDisplayPath: `entry-${index}.parquet`,
-          children: null,
-        })),
-      },
-    };
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      root,
-    );
+    const explorer = explorerFor(hundredEntryRoot());
 
     // Fewer than twenty rows are mounted, so a reader told only what it can
     // see would hear a listing of twenty rather than one of a hundred.
-    expect(markup).toContain('aria-posinset="1" aria-setsize="100"');
-    expect(markup).toContain('aria-posinset="2" aria-setsize="100"');
+    expect(explorer).toContain('aria-posinset="1" aria-setsize="100"');
+    expect(explorer).toContain('aria-posinset="2" aria-setsize="100"');
   });
 
   test("keeps discovered sources visually stable while one activation is opening", () => {
-    const markup = renderWorkbench(
-      [{ id: "pane-1", tabs: [], activeTabId: null, activeSession: null, activeGeneration: null }],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      twoEntryRoot(),
-      false,
-      true,
-    );
-    const rows = [...markup.matchAll(
-      /<button type="button" class="workspace-explorer-entry is-file[^>]*>/g,
-    )].map((match) => match[0]);
+    const rows = entryButtons(explorerFor(twoEntryRoot(), { rootSelectionInFlight: true }));
 
     expect(rows).toHaveLength(2);
     for (const row of rows) {
@@ -1929,186 +1199,146 @@ describe("Explorer indentation and open-path highlighting", () => {
     }
   });
 
-  test("marks the active Tab's source with a strong highlight, not a dot", () => {
-    const active = session("tab-active", { root: "file", file: fileRoute() });
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [active.tab, backgroundTab("tab-background")],
-      activeTabId: active.tab.tabId,
-      activeSession: active,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      twoEntryRoot(),
-    );
-    const fileRow = fileRowNamed(markup, mockOverview.sourceName);
+  for (const [title, markup, name, current, dot] of [
+    ["marks the active Tab's source as current, not with a dot",
+      highlightedExplorer, mockOverview.sourceName, true, false],
+    ["marks a Tab open in the background with a subtle dot, not as current",
+      highlightedExplorer, SECOND_FILE, false, true],
+    ["highlights neither Tab affordance for a source that is not open anywhere",
+      () => renderOne(session("tab-active", page()), { workspaceRoot: twoEntryRoot() }), SECOND_FILE, false, false],
+  ] as const) {
+    test(title, () => {
+      const row = explorerRowButton(markup(), name);
 
-    expect(fileRow).toContain("is-active-source");
-    expect(fileRow).toContain('aria-current="true"');
-    expect(fileRow).not.toContain("workspace-explorer-entry__open-dot");
+      expect(row.includes('aria-current="true"')).toBe(current);
+      expect(row.includes("workspace-explorer-entry__open-dot")).toBe(dot);
+    });
+  }
+});
+
+describe("the Source Revision drill", () => {
+  test("makes the identity bar's hash the way to the Revision page", () => {
+    // ADR-0109. Inside the shell the hash is a control, because the shell is
+    // the one host that can say where it leads. Outside it the header stays a
+    // plain span, which is what keeps every format's presentation test able to
+    // render an identity bar with nowhere to navigate to.
+    const markup = renderOne(session("session-1", page()));
+    expect(labelled(markup, "Open Revision")).toStartWith("<button");
+    expect(markup).toContain(mockOverview.sourceRevision);
   });
 
-  test("marks a Tab open in the background with a subtle dot, not the active highlight", () => {
-    const active = session("tab-active", { root: "file", file: fileRoute() });
-    const pane: WorkspacePaneBinding = {
-      id: "pane-1",
-      tabs: [active.tab, backgroundTab("tab-background")],
-      activeTabId: active.tab.tabId,
-      activeSession: active,
-      activeGeneration: null,
-    };
-    const markup = renderWorkbench(
-      [pane],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      twoEntryRoot(),
-    );
-    const backgroundRow = fileRowNamed(markup, SECOND_FILE);
-
-    expect(backgroundRow).toContain("workspace-explorer-entry__open-dot");
-    expect(backgroundRow).not.toContain("is-active-source");
-    expect(backgroundRow).not.toContain('aria-current="true"');
-  });
-
-  test("highlights neither Tab affordance for a source that is not open anywhere", () => {
-    const active = session("tab-active", { root: "file", file: fileRoute() });
-    const markup = renderWorkbench(
-      [pane("pane-1", active)],
-      { kind: "pane", paneId: "pane-1" },
-      "pane-1",
-      null,
-      twoEntryRoot(),
-    );
-    const closedRow = fileRowNamed(markup, SECOND_FILE);
-
-    expect(closedRow).toBeDefined();
-    expect(closedRow).not.toContain("is-active-source");
-    expect(closedRow).not.toContain("workspace-explorer-entry__open-dot");
+  test("renders the page, the breadcrumb and the Outline leaf at the Revision root", () => {
+    const markup = renderOne(session("session-1", { root: "revision" }));
+    // `source › Revision`, the same shape as `source › Query`.
+    const breadcrumbs = breadcrumbsOf(markup);
+    expect(breadcrumbs).toContain(mockOverview.sourceName);
+    expect(breadcrumbs).toContain("Revision");
+    expect(outlineOf(markup)).toContain(">Revision</button>");
+    // The page itself: its subject, and the four accounts it states.
+    expect(markup).toContain("Source Revision");
+    expect(markup).toContain("Local file stamp");
+    expect(markup).toContain("What the Revision guards");
+    // The page names the hash rather than printing it as an address, so it
+    // offers no drill back to itself.
+    expect(markup).not.toContain('aria-label="Open Revision"');
   });
 });
 
-function renderWorkbench(
-  panes: WorkspacePaneBinding[],
-  layout: WorkspaceSplitNode,
-  activePaneId = panes[0]?.id ?? "pane-1",
-  runningSessionId: string | null = null,
-  workspaceRoot: WorkspaceRootBinding | null = null,
-  browserPreview = false,
-  rootSelectionInFlight = false,
-  admittedFormatFunctions: FormatCapabilities = completeFormatFrontends,
-) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <FormatFrontendProvider store={createFixedFormatCapabilityStore(admittedFormatFunctions)}>
-        <ThemeProvider>
-          <InspectorWorkbench
-            generatorController={idleGeneratorController()}
-            workspaceRoot={workspaceRoot}
-            panes={panes}
-            layout={layout}
-            activePaneId={activePaneId}
-            rootSelectionInFlight={rootSelectionInFlight}
-            runningSessionIds={runningSessionId ? [runningSessionId] : []}
-            error={null}
-            errorCategory={null}
-            browserPreview={browserPreview}
-            workspaceActions={workspaceActions}
-          />
-        </ThemeProvider>
-      </FormatFrontendProvider>
-    </I18nProvider>,
-  );
+/** The Shell over one Pane holding this Session's Tab. */
+function renderOne(current: InspectionSessionBinding, options: ShellOptions = {}): string {
+  return renderWorkbench([paneOf(current)], undefined, options);
+}
+
+/** The Shell over one Pane holding only an Opening Tab. */
+function renderOpening(tab: OpeningTabBinding, options: ShellOptions = {}): string {
+  return renderWorkbench([{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: null }],
+    undefined, options);
+}
+
+/** The active Editor's own tabpanel, without the Tool Views docked around it. */
+function editorOf(markup: string): string {
+  const [editor] = elements(markup, (tag) => /\sid="inspection-panel-/.test(tag));
+  if (editor === undefined) throw new Error("The Shell renders no Editor tabpanel");
+  return editor;
+}
+
+/** The shared Outline's tree. */
+function outlineOf(markup: string): string {
+  const [outline] = elements(markup, (tag) => tag.startsWith("<nav") && / tab outline"/.test(tag));
+  if (outline === undefined) throw new Error("The Shell renders no shared Outline");
+  return outline;
+}
+
+const breadcrumbsOf = (markup: string) => labelled(markup, "Structural path");
+
+/** One Tool View, balanced by its own element so account cards inside it cannot end it. */
+const toolOf = (markup: string, view: string) => elementWith(markup, "data-workbench-tool-view", view);
+
+/** The Preview Tool's explicit read controls. */
+const readButtons = (tool: string) => elements(tool, (tag) => tag.startsWith("<button"))
+  .filter((button) => textOf(button).startsWith("Read"));
+
+/** One discovered Explorer row (the tree item), found by the name it shows. */
+function explorerRow(markup: string, name: string): string {
+  const row = elements(markup, (tag) => tag.includes('role="treeitem"'))
+    .find((item) => item.includes(`>${name}</span>`));
+  if (row === undefined) throw new Error(`The Explorer lists no ${name}`);
+  return row;
+}
+
+/** The Explorer entry control of the row showing `name`. */
+const explorerRowButton = (markup: string, name: string) => elements(explorerRow(markup, name),
+  (tag) => tag.startsWith("<button"))[0]!;
+
+/** The opening tag of every discovered entry control in the Explorer tree, in order. */
+const entryButtons = (explorer: string) => elements(explorer, (tag) => tag.includes('role="treeitem"'))
+  .flatMap((row) => elements(row, (tag) => tag.startsWith("<button")).slice(0, 1))
+  .map((button) => button.match(/^<[^>]*>/)![0]);
+
+function discovered(entryId: string, name: string, relativeDisplayPath: string): WorkspaceEntryBinding {
+  return {
+    entryId,
+    structuralKind: "file",
+    recognition: { status: "candidate", targetKind: "parquet" },
+    name,
+    relativeDisplayPath,
+    children: null,
+  };
+}
+
+/** A local Root listing one Parquet candidate, `events.parquet`. */
+function eventsRoot(): WorkspaceRootBinding {
+  return {
+    kind: "localDirectory",
+    rootId: "opaque-root",
+    displayName: "Data",
+    displayPath: "/Users/test/Data",
+    removing: false,
+    entries: {
+      status: "loaded",
+      truncated: false,
+      error: null,
+      items: [discovered("opaque-entry", "events.parquet", "events.parquet")],
+    },
+  };
 }
 
 /** A Run Tab binding for one delivered, producer-tagged Run snapshot. */
 function runTabSession(
   sessionId: string,
   run: QueryRun,
-  page: RunRoutePage,
+  runPage: RunRoutePage,
   latestRun: QueryRun = run,
 ): InspectionSessionBinding {
   if (!run.providerId) throw new Error("A Run Tab fixture needs its producer");
   const producer = { workerGroupId: run.providerId,
     entryReference: `entry-${sessionId}`, epochReference: `entry-${sessionId}:1` };
-  const current = session(sessionId, { root: "run", page }, run);
+  const current = session(sessionId, { root: "run", page: runPage }, run);
   if (current.tab.kind !== "run") throw new Error("Expected a Run Tab");
   current.tab = { ...current.tab, producer, runId: run.runId };
   current.producer = producer;
   current.latestRun = latestRun;
   return current;
-}
-
-function trackedOpenAttempt() {
-  return {
-    openRequestId: "open-native-progress",
-    cancelRequest: "idle" as const,
-    snapshot: {
-      openRequestId: "open-native-progress",
-      status: "running" as const,
-      progress: {
-        phase: "capturingChildren" as const,
-        completedUnits: 3,
-        totalUnits: 8,
-        cancelRequested: false,
-        deadlineExceeded: false,
-        sealed: false,
-        elapsedMillis: 750,
-        retainedBytes: 65536,
-        reservedRetainedBytes: 524288,
-        workingBytes: 32768,
-        accountedHighWaterBytes: 131072,
-        metadataSourceReadBytes: 49152,
-        witnessedSubjects: 2,
-        providerPaths: 4,
-        opaqueHandles: 3,
-        inFlightBlockingTasks: 2,
-        openSubjects: 1,
-        outstandingReservations: 1,
-      },
-      remoteReadProgress: {
-        policyVersion: 1,
-        operation: "parquetOpen" as const,
-        logicalRequests: { completed: 2, limit: 8192 },
-        httpAttempts: { completed: 2, limit: 16384 },
-        admittedSourceBytes: { completed: 65536, limit: 536870912 },
-        wireBodyBytes: { completed: 49152, limit: 536870912 },
-        objectsObserved: { completed: 1, limit: 100000 },
-        listPages: { completed: 0, limit: 64 },
-        listItems: { completed: 0, limit: 100000 },
-        retries: 0,
-        cacheHitRequests: 1,
-        cacheHitBytes: 4096,
-        elapsedMillis: 700,
-        deadlineMillis: 60000,
-      },
-    },
-  };
-}
-
-function pane(id: string, current: InspectionSessionBinding): WorkspacePaneBinding {
-  return {
-    id,
-    tabs: [current.tab],
-    activeTabId: current.tab.tabId,
-    activeSession: current,
-    activeGeneration: null,
-  };
-}
-
-/** The File Route of one page of the recorded Parquet document; `overview` lands. */
-function fileRoute(pageId = "overview"): FileRoute {
-  return pageId === "overview"
-    ? overviewFileRoute("parquetFile")
-    : documentFileRoute("parquetFile", pageId, "overview");
-}
-
-function page(pageId = "overview"): Extract<InspectionRoute, { root: "file" }> {
-  return { root: "file", file: fileRoute(pageId) };
 }
 
 /**
@@ -2122,39 +1352,10 @@ function session(
   duplicateOrdinal = 1,
 ): InspectionSessionBinding {
   const overview = { ...mockOverview, sessionId };
-  const sessionReference: InspectionSessionReference = {
-    sessionId,
-    targetKind: "parquetFile",
-    sourceName: overview.sourceName,
-    sourcePath: overview.sourcePath,
-    sourceRevision: overview.sourceRevision,
-    fileSize: overview.fileSize,
-    modifiedAt: overview.modifiedAt,
-    openedAt: overview.modifiedAt,
-    duplicateOrdinal,
-    presentation: { state: "live" },
-    resourceReport: "notReported",
-  };
+  const fileTab = fileTabBinding(overview, { tabId: sessionId, duplicateOrdinal, producer: null });
   const tab: InspectionTabBinding = route.root === "run"
-    ? {
-        ...sessionReference,
-        tabId: sessionId,
-        kind: "run" as const,
-        hasError: false,
-        closing: false,
-        route,
-        runId: query?.runId ?? "run-test",
-        producer: null,
-      }
-    : {
-        ...sessionReference,
-        tabId: sessionId,
-        kind: "file" as const,
-        hasError: false,
-        closing: false,
-        route,
-        producer: null,
-      };
+    ? { ...fileTab, kind: "run", route, runId: query?.runId ?? "run-test" }
+    : { ...fileTab, route };
   return {
     tab,
     route,
@@ -2163,13 +1364,8 @@ function session(
     runPages: route.root === "run" && query ? offeredRunPages(query) : null,
     producer: null,
     latestRun: query,
-    ui: {
-      queryDraft: "SELECT * FROM data LIMIT 10",
-      busy: null,
-      error: null,
-      errorCategory: null,
-    },
-    actions,
+    ui: sessionUi({ queryDraft: "SELECT * FROM data LIMIT 10" }),
+    actions: noopSessionActions(),
   };
 }
 
@@ -2222,112 +1418,54 @@ function previewSlot(pageId: string, title: string, operation: DocumentOperation
   };
 }
 
-describe("the Source Revision drill", () => {
-  test("makes the identity bar's hash the way to the Revision page", () => {
-    // ADR-0109. Inside the shell the hash is a control, because the shell is
-    // the one host that can say where it leads. Outside it the header stays a
-    // plain span, which is what keeps every format's presentation test able to
-    // render an identity bar with nowhere to navigate to.
-    const markup = renderWorkbench(
-      [pane("pane-1", session(
-        "session-1",
-        { root: "file", file: fileRoute() },
-      ))],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    expect(markup).toContain('aria-label="Open Revision"');
-    expect(markup).toContain(`class="table-drill-link source-revision"`);
-    expect(markup).toContain(mockOverview.sourceRevision);
-  });
-
-  test("renders the page, the breadcrumb and the Outline leaf at the Revision root", () => {
-    const markup = renderWorkbench(
-      [pane("pane-1", session("session-1", { root: "revision" }))],
-      { kind: "pane", paneId: "pane-1" },
-    );
-    // `source › Revision`, the same shape as `source › Query`.
-    const breadcrumbs = extractBreadcrumbs(markup);
-    expect(breadcrumbs).toContain(mockOverview.sourceName);
-    expect(breadcrumbs).toContain("Revision");
-    expect(extractSharedOutline(markup)).toContain(">Revision</button>");
-    // The page itself: its subject, and the four accounts it states.
-    expect(markup).toContain("Source Revision");
-    expect(markup).toContain("Local file stamp");
-    expect(markup).toContain("What the Revision guards");
-    // Its own level class, so the route can be styled without a new hook.
-    expect(markup).toContain("is-level-revision");
-    // The page names the hash rather than printing it as an address, so it
-    // offers no drill back to itself.
-    expect(markup).not.toContain('aria-label="Open Revision"');
-  });
-});
-
-function extractBreadcrumbs(markup: string): string {
-  const match = markup.match(/<nav class="structural-breadcrumbs"[\s\S]*?<\/nav>/);
-  expect(match).toBeDefined();
-  return match![0];
+function trackedOpenAttempt() {
+  return {
+    openRequestId: "open-native-progress",
+    cancelRequest: "idle" as const,
+    snapshot: {
+      openRequestId: "open-native-progress",
+      status: "running" as const,
+      progress: {
+        phase: "capturingChildren" as const,
+        completedUnits: 3,
+        totalUnits: 8,
+        cancelRequested: false,
+        deadlineExceeded: false,
+        sealed: false,
+        elapsedMillis: 750,
+        retainedBytes: 65536,
+        reservedRetainedBytes: 524288,
+        workingBytes: 32768,
+        accountedHighWaterBytes: 131072,
+        metadataSourceReadBytes: 49152,
+        witnessedSubjects: 2,
+        providerPaths: 4,
+        opaqueHandles: 3,
+        inFlightBlockingTasks: 2,
+        openSubjects: 1,
+        outstandingReservations: 1,
+      },
+      remoteReadProgress: {
+        policyVersion: 1,
+        operation: "parquetOpen" as const,
+        logicalRequests: { completed: 2, limit: 8192 },
+        httpAttempts: { completed: 2, limit: 16384 },
+        admittedSourceBytes: { completed: 65536, limit: 536870912 },
+        wireBodyBytes: { completed: 49152, limit: 536870912 },
+        objectsObserved: { completed: 1, limit: 100000 },
+        listPages: { completed: 0, limit: 64 },
+        listItems: { completed: 0, limit: 100000 },
+        retries: 0,
+        cacheHitRequests: 1,
+        cacheHitBytes: 4096,
+        elapsedMillis: 700,
+        deadlineMillis: 60000,
+      },
+    },
+  };
 }
 
-function extractSharedOutline(markup: string): string {
-  const match = markup.match(
-    /<nav class="inspection-session-outline shared-tab-outline__tree"[\s\S]*?<\/nav>/,
-  );
-  expect(match).toBeDefined();
-  return match![0];
-}
-
-function extractToolView(markup: string, view: string): string {
-  const match = markup.match(new RegExp(
-    `<article[^>]*data-workbench-tool-view="${view}"[\\s\\S]*?<\\/article>`,
-  ));
-  expect(match).toBeDefined();
-  return match![0];
-}
-
-/**
- * One Tool View's markup up to the next Tool View, for a Tool whose body
- * holds account cards (each an `<article>` that ends `extractToolView`).
- */
-function extractToolRegion(markup: string, view: string): string {
-  const start = markup.indexOf(`data-workbench-tool-view="${view}"`);
-  expect(start).toBeGreaterThanOrEqual(0);
-  const next = markup.indexOf("data-workbench-tool-view=", start + 1);
-  return next < 0 ? markup.slice(start) : markup.slice(start, next);
-}
-
-/**
- * The Evidence Tool View's own markup.
- *
- * `extractToolView` cannot serve it: Evidence renders an Account Grid page
- * (ADR-0108) and an account card is itself an `<article>`, so that helper's
- * non-greedy close tag lands inside the first card. The Tool View markers bound
- * the region instead — Evidence runs to whichever view the Dock renders next.
- */
-function extractEvidenceTool(markup: string): string {
-  const start = markup.indexOf('data-workbench-tool-view="evidence"');
-  expect(start).toBeGreaterThanOrEqual(0);
-  const next = markup.indexOf('data-workbench-tool-view=', start + 1);
-  return next < 0 ? markup.slice(start) : markup.slice(start, next);
-}
-
-/**
- * The Editor's own page, without the Tool Views docked around it.
- *
- * Both the middle page and the Evidence Tool are Account Grid pages now, so a
- * count of cards taken over the whole Shell counts both. The Editor host is the
- * one region the middle page renders into, and in the default layout the Bottom
- * Panel follows it.
- */
-function extractEditorHost(markup: string): string {
-  const start = markup.indexOf('class="workspace-center-stack"');
-  expect(start).toBeGreaterThanOrEqual(0);
-  const end = markup.indexOf('data-workbench-tool-region="bottomPanel"', start);
-  return end < 0 ? markup.slice(start) : markup.slice(start, end);
-}
-
-function openingTab(
-  over: Partial<import("../src/types").OpeningTabBinding> = {},
-): import("../src/types").OpeningTabBinding {
+function openingTab(over: Partial<OpeningTabBinding> = {}): OpeningTabBinding {
   return {
     tabId: "opening-test", kind: "opening", openRequestId: "open-native-progress",
     target: {

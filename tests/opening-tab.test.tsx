@@ -3,17 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../src/i18n";
 import {
   FormatFrontendProvider,
-  createCompleteFormatFrontendsForTest,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
-
-const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { mockOverview } from "./documentFixtures";
+import { buttonsNamed } from "./markupQueries";
+import { completeFormatFrontends, driveWorkspaceSources } from "./workspaceFixtures";
 import { OpenAttemptProgress } from "../src/components/workbench/OpenAttemptProgress";
 import { OpenPluginProgress } from "../src/components/workbench/OpenPluginProgress";
 import { averageOpenDownloadSpeed } from "../src/workbench/openAttemptPresentation";
-import { useWorkspaceSources } from "../src/workbench/useWorkspaceSources";
-import { reduceWorkspaceAction, type WorkspaceDispatch } from "../src/workbench/useWorkspaceReducer";
 import { createInspectorWorkspaceState, inspectorWorkspaceReducer as reduce } from "../src/workbench/workspaceReducer";
 import { projectPaneState, sessionTabReferenceCount } from "../src/workbench/workspaceSelectors";
 import { phaseUnitsAreMeaningful } from "../src/workbench/workspaceState";
@@ -40,9 +37,9 @@ const target: OpeningTarget = {
     mode: "focusOrOpen", openToSide: false,
   },
 };
-function start(state: InspectorWorkspaceState) {
+function start(state: InspectorWorkspaceState, openTarget = target, openRequestId = "read-1") {
   return reduce(state, {
-    type: "workspace/open-started", openRequestId: "read-1", target,
+    type: "workspace/open-started", openRequestId, target: openTarget,
   });
 }
 const pendingId = "opening-read-1";
@@ -63,10 +60,12 @@ function progress(state: InspectorWorkspaceState, over: Partial<OpenAttemptSnaps
     snapshot: { ...snapshot, ...over },
   });
 }
-function markup(tab: OpeningTabBinding) {
+function markup(tab: OpeningTabBinding, Page: typeof OpenAttemptProgress = OpenAttemptProgress) {
   return renderToStaticMarkup(
     <I18nProvider>
-      <OpenAttemptProgress tab={tab} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+      <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
+        <Page tab={tab} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
+      </FormatFrontendProvider>
     </I18nProvider>,
   );
 }
@@ -83,64 +82,17 @@ test("a selected producer's Open keeps the one Opening page, its readings and Ca
     ...tab.attempt!, snapshot: { ...tab.attempt!.snapshot!,
       plugin: { pluginId: "parquet", workerGroupId: "prisena.plugin.parquet.v1" } },
   } };
-  const html = renderToStaticMarkup(<I18nProvider>
-    <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-      <OpenPluginProgress tab={withProducer} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
-    </FormatFrontendProvider>
-  </I18nProvider>);
+  const html = markup(withProducer, OpenPluginProgress);
   // No plugin draws its own Opening page: the readings are the Workbench's.
-  expect(html).toContain("opening-page");
+  expect(html).toContain('aria-label="Source loading status"');
   expect(html).toContain("24 / 60");
-  expect(html).toContain("Cancel Open");
+  expect(buttonsNamed(html, "Cancel Open")).toHaveLength(1);
   expect(html).not.toContain('role="progressbar"');
   // A producer whose compiled frontend disagrees with the Open fails loudly.
   const mismatched: OpeningTabBinding = { ...withProducer, attempt: { ...withProducer.attempt!,
     snapshot: { ...withProducer.attempt!.snapshot!, plugin: { pluginId: "csv", workerGroupId: "prisena.plugin.parquet.v1" } } } };
-  expect(() => renderToStaticMarkup(<I18nProvider>
-    <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-      <OpenPluginProgress tab={mismatched} onCancel={() => {}} onClose={() => {}} onRetry={() => {}} />
-    </FormatFrontendProvider>
-  </I18nProvider>)).toThrow("does not match its compiled frontend");
+  expect(() => markup(mismatched, OpenPluginProgress)).toThrow("does not match its compiled frontend");
 });
-
-/**
- * Drives the real Open controller over the real reducer.
- *
- * The hook's own callbacks are what own the Retry-to-Open handoff, and nothing
- * below them can see it: the reducer is handed the outcome, and the page is
- * rendered from state. `renderToStaticMarkup` runs the hook body — `useRef` and
- * `useCallback` are all this needs — and the callbacks stay valid afterwards
- * because they close over the ref rather than over a mounted instance. Effects
- * do not run, so the request poll never starts, which is what this wants.
- */
-function driveSources(initial: InspectorWorkspaceState) {
-  const workspaceRef = { current: initial };
-  const dispatch: WorkspaceDispatch = (action) => {
-    const result = reduceWorkspaceAction(workspaceRef.current, action);
-    if (!result.accepted) return false;
-    workspaceRef.current = result.state;
-    return true;
-  };
-  const captured: { actions: ReturnType<typeof useWorkspaceSources> | null } = { actions: null };
-  function Probe() {
-    captured.actions = useWorkspaceSources({
-      workspaceRef,
-      dispatch,
-      initializeSession: async () => {},
-    });
-    return null;
-  }
-  renderToStaticMarkup(
-    <I18nProvider>
-      <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-        <Probe />
-      </FormatFrontendProvider>
-    </I18nProvider>,
-  );
-  const actions = captured.actions;
-  if (!actions) throw new Error("the probe never ran the hook");
-  return { actions, state: () => workspaceRef.current };
-}
 
 describe("source Open Tab ownership", () => {
   test("creates a named Tab before a Session exists, then replaces its exact slot", () => {
@@ -210,7 +162,7 @@ describe("source Open Tab ownership", () => {
     expect(state.rootSelectionInFlight).toBe(false);
     expect(state.error).toBeNull();
     expect(markup(binding(state))).toContain("The source changed.");
-    expect(markup(binding(state))).not.toContain("opening-page__activity");
+    expect(markup(binding(state))).not.toContain('aria-busy="true"');
     state = reduce(state, { type: "tab/close", tabId: pendingId });
     expect(Object.keys(state.tabs)).toHaveLength(0);
     expect(Object.keys(state.sessions)).toHaveLength(0);
@@ -263,10 +215,16 @@ describe("source Open readings", () => {
     expect(html).toContain("2.0 s");
     // Not the shared hundredths formatter: this reading repaints at 4 Hz.
     expect(html).not.toContain("2.00 s");
-    const noBudget = binding(reduce(createInspectorWorkspaceState(), {
-      type: "workspace/open-started", openRequestId: "read-1", target,
-    }));
+    const noBudget = binding(start(createInspectorWorkspaceState()));
     expect(markup(noBudget)).not.toContain("deadline");
+    // The deadline arrives in the snapshot rather than from mutable settings,
+    // and its branch was reachable only through a reducer unit test before.
+    expect(html).toContain("60 s");
+    const undated = markup(binding(progress(
+      start(createInspectorWorkspaceState()), { deadlineMillis: undefined },
+    )));
+    expect(undated).toContain("Elapsed");
+    expect(undated).not.toContain("60 s");
   });
 
   test("a phase whose count is trivially satisfied is not a reading", () => {
@@ -327,14 +285,14 @@ describe("source Open readings", () => {
     const replayable = reduce(start(createInspectorWorkspaceState()), {
       type: "workspace/open-failed", openRequestId: "read-1", error: "The source changed.",
     });
-    expect(markup(binding(replayable))).toContain('data-account-action="retry"');
+    expect(buttonsNamed(markup(binding(replayable)), "Retry")).toHaveLength(1);
     const picked = reduce(
       reduce(createInspectorWorkspaceState(), { type: "workspace/open-started", openRequestId: "read-1" }),
       { type: "workspace/open-failed", openRequestId: "read-1", error: "The picker failed." },
     );
-    expect(markup(binding(picked))).not.toContain('data-account-action="retry"');
+    expect(buttonsNamed(markup(binding(picked)), "Retry")).toHaveLength(0);
     // A picker's request is its dialog; a Retry would reopen a different one.
-    expect(markup(binding(picked))).toContain("Close Tab");
+    expect(buttonsNamed(markup(binding(picked)), "Close Tab")).toHaveLength(1);
   });
 
   test("the remote reading set follows the request, not the snapshot that reports it", () => {
@@ -348,22 +306,19 @@ describe("source Open readings", () => {
       listItems: { completed: 96 }, retries: 1, cacheHitRequests: 12,
       cacheHitBytes: 480_000, elapsedMillis: 6120, deadlineMillis: 60000,
     };
-    const started = reduce(createInspectorWorkspaceState(), {
-      type: "workspace/open-started", openRequestId: "read-1", target: remoteTarget,
-    });
+    const started = start(createInspectorWorkspaceState(), remoteTarget);
     // Before any snapshot the band is already the remote one, so the claims
     // cannot change count — or change what the leading claim measures — while
     // the pointer is over the page's one control. Unread values are `—`, the
     // same answer every other unread reading here gives.
     const pending = markup(binding(started));
-    expect(pending).toContain("is-remote");
     expect(pending).toContain("Average download");
     expect(pending).toContain("Received");
     expect(pending).not.toContain("Metadata requested");
-    expect((pending.match(/class="kpi /g) ?? []).length).toBe(4);
+    expect((pending.match(/role="listitem"/g) ?? []).length).toBe(4);
     const withRemote = progress(started, { remoteReadProgress: remote });
     const html = markup(binding(withRemote));
-    expect((html.match(/class="kpi /g) ?? []).length).toBe(4);
+    expect((html.match(/role="listitem"/g) ?? []).length).toBe(4);
     expect(html).toContain("3.64 MiB");
     expect(html).toContain("608 KiB/s");
   });
@@ -401,17 +356,6 @@ describe("source Open readings", () => {
     expect(queued("query")).toContain("Waiting for this Window’s query to finish.");
   });
 
-  test("elapsed is stated against the deadline native froze for this attempt", () => {
-    // The deadline arrives in the snapshot rather than from mutable settings,
-    // and its branch was reachable only through a reducer unit test before.
-    expect(markup(binding(progress(start(createInspectorWorkspaceState()))))).toContain("60 s");
-    const undated = markup(binding(progress(
-      start(createInspectorWorkspaceState()), { deadlineMillis: undefined },
-    )));
-    expect(undated).toContain("Elapsed");
-    expect(undated).not.toContain("60 s");
-  });
-
   test("a Retry its own origin declines does not hand the failed Tab to the next Open", async () => {
     // The Retry-to-Open handoff is one ref, armed by `retryFailedOpen` and
     // consumed by the Open it delegates to. A delegate that returns before
@@ -420,15 +364,11 @@ describe("source Open readings", () => {
     // The reachable case: the same entry already has a live request, so the
     // ordinary activation focuses that one instead of starting a second.
     const failed = reduce(
-      reduce(createInspectorWorkspaceState(), {
-        type: "workspace/open-started", openRequestId: "read-1", target,
-      }),
+      start(createInspectorWorkspaceState()),
       { type: "workspace/open-failed", openRequestId: "read-1", error: "changed" },
     );
-    const alsoPending = reduce(failed, {
-      type: "workspace/open-started", openRequestId: "read-2", target,
-    });
-    const { actions, state } = driveSources(alsoPending);
+    const alsoPending = start(failed, target, "read-2");
+    const { actions, state } = driveWorkspaceSources(alsoPending);
 
     await actions.retryFailedOpen(pendingId);
     // The activation focused the live request rather than starting another.

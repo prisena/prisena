@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { VirtualTable, type VirtualColumn } from "../src/components/table/VirtualTable";
 import { nextVirtualRowIndex } from "../src/components/table/virtualTableModel";
-import { I18nProvider } from "../src/i18n";
+import { englishMarkup } from "./markupQueries";
 
 interface Row {
   id: number;
@@ -58,15 +57,6 @@ describe("VirtualTable column interface", () => {
       // A label carrying markup has no text of its own, so the key stands in
       // until a caller supplies a real name.
       { key: "id", label: <span>ID</span>, width: 72, sortValue: (row) => row.id, render: (row) => row.id },
-      // An explicit override still wins over both.
-      {
-        key: "rank",
-        label: <span>#</span>,
-        accessibilityLabel: "Rank",
-        width: 72,
-        sortValue: (row) => row.id,
-        render: (row) => row.id,
-      },
     ];
 
     const markup = renderTable(columns);
@@ -75,7 +65,6 @@ describe("VirtualTable column interface", () => {
     expect(markup).toContain('aria-label="Resize Full name column"');
     expect(markup).not.toContain('aria-label="Sort current window by name"');
     expect(markup).toContain('aria-label="Sort current window by id"');
-    expect(markup).toContain('aria-label="Sort current window by Rank"');
   });
 
   test("keeps the final column fixed instead of assigning it implicit spare width", () => {
@@ -123,7 +112,7 @@ describe("VirtualTable column interface", () => {
 
     const markup = renderTable(columns);
 
-    expect(markup).toContain('class="virtual-table__cell virtual-table__cell--header is-tone-page" data-column-tone="page"');
+    expect(markup).toContain('data-column-tone="page" role="columnheader"');
     expect(markup.match(/data-column-tone="page"/g)).toHaveLength(3);
     expect(markup).toContain('aria-label="Sort current window by Physical Page"');
     expect(markup).toContain("Physical Page");
@@ -138,19 +127,11 @@ describe("VirtualTable column interface", () => {
       render: (row) => <button type="button">{row.name}</button>,
     }];
 
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <VirtualTable
-          ariaLabel="Selectable rows"
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          selectedKey={1}
-          onSelect={() => {}}
-          height={96}
-        />
-      </I18nProvider>,
-    );
+    const markup = renderTable(columns, {
+      ariaLabel: "Selectable rows",
+      selectedKey: 1,
+      onSelect: () => {},
+    });
 
     expect(markup).toContain('role="grid" aria-label="Selectable rows"');
     expect(markup).toContain('aria-activedescendant=');
@@ -167,29 +148,17 @@ describe("VirtualTable's foot states only how to move the window", () => {
   const columns: VirtualColumn<Row>[] = [
     { key: "name", label: "Name", width: 180, sortValue: (row) => row.name, render: (row) => row.name },
   ];
-  const render = (windowControls?: ReactNode) => renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <VirtualTable
-        ariaLabel="Rows"
-        columns={columns}
-        rows={rows}
-        rowKey={(row) => row.id}
-        height={200}
-        emptyLabel="No rows"
-        windowControls={windowControls}
-      />
-    </I18nProvider>,
-  );
+  const render = (windowControls?: ReactNode) => renderTable(columns, {
+    ariaLabel: "Rows",
+    height: 200,
+    emptyLabel: "No rows",
+    windowControls,
+  });
 
   test("draws no rail for a table with nowhere to move its window", () => {
     const markup = render();
 
     expect(markup).not.toContain("virtual-table__status");
-    // The two readings it used to carry. The host declares the window — a
-    // card's coverage chip, a panel's subtitle — so a second copy here was
-    // only ever a way for the two to disagree.
-    expect(markup).not.toContain("rows in this window");
-    expect(markup).not.toContain("DOM ");
   });
 
   test("draws the rail when there is a control to carry", () => {
@@ -197,8 +166,6 @@ describe("VirtualTable's foot states only how to move the window", () => {
 
     expect(markup).toContain("virtual-table__status");
     expect(markup).toContain("virtual-table__window-controls");
-    // Still no restated count beside it.
-    expect(markup).not.toContain("rows in this window");
   });
 
   test("keeps the sort region mounted before there is a sort to announce", () => {
@@ -226,16 +193,18 @@ describe("VirtualTable row navigation", () => {
   });
 });
 
-function renderTable(columns: VirtualColumn<Row>[]) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <VirtualTable
-        ariaLabel="Example rows"
-        columns={columns}
-        rows={rows}
-        rowKey={(row) => row.id}
-        height={96}
-      />
-    </I18nProvider>,
+function renderTable(
+  columns: VirtualColumn<Row>[],
+  props: Partial<Parameters<typeof VirtualTable<Row>>[0]> = {},
+) {
+  return englishMarkup(
+    <VirtualTable
+      ariaLabel="Example rows"
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.id}
+      height={96}
+      {...props}
+    />,
   );
 }

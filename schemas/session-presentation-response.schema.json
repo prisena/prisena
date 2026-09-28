@@ -42,9 +42,6 @@
       "minimum": 0,
       "type": "integer"
     },
-    "latestRunId": {
-      "type": "string"
-    },
     "runReferences": {
       "format": "uint32",
       "maximum": 4294967295,
@@ -54,14 +51,8 @@
     "sourceReference": {
       "type": "string"
     },
-    "sqlDraft": {
-      "type": "string"
-    },
     "state": {
       "$ref": "#/definitions/SessionPresentationState"
-    },
-    "validatedRouteIntentJson": {
-      "type": "string"
     },
     "worker": {
       "$ref": "#/definitions/WorkerPresentationBinding"
@@ -71,7 +62,6 @@
     "fileReferences",
     "runReferences",
     "sourceReference",
-    "sqlDraft",
     "state",
     "worker"
   ],

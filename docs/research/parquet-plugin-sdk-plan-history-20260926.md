@@ -25,7 +25,7 @@ at the owner's request. Planning baseline was `main@a9ff8a6a`.
 the [S00 inventory](parquet-plugin-sdk-s00-20260926.md) and
 [S01a gate](parquet-plugin-sdk-s01a-20260926.md) retain their dated
 intermediate evidence. The work-package descriptions below are the execution
-checklist; current usage is documented in the [SDK guide](../FORMAT_PLUGIN_SDK.md).
+checklist; current usage is documented in the [SDK guide](FORMAT_PLUGIN_SDK.md).
 
 ## Outcome and scope
 

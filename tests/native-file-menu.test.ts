@@ -1,23 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { EventCallback, Options } from "@tauri-apps/api/event";
 import {
   connectNativeFileMenu,
   NATIVE_MENU_OPEN_FILE_EVENT,
   NATIVE_MENU_OPEN_FOLDER_EVENT,
   type NativeMenuListen,
 } from "../src/nativeFileMenu";
+import { nativeMenuHarness } from "./nativeMenuFixtures";
 
 describe("native File menu adapter", () => {
   test("routes the focused Window's picker intent only to its Workspace owner", async () => {
-    const subscriptions: {
-      event: string;
-      handler: EventCallback<unknown>;
-      options?: Options;
-    }[] = [];
-    const listen: NativeMenuListen = async (event, handler, options) => {
-      subscriptions.push({ event, handler, options });
-      return () => {};
-    };
+    const menu = nativeMenuHarness();
     const opened: [string, string, string | undefined][] = [];
     for (const owner of ["workspace-a", "workspace-b"]) {
       await connectNativeFileMenu({
@@ -27,35 +19,20 @@ describe("native File menu adapter", () => {
         openFolder: async (presentingWindow) => {
           opened.push([owner, "folder", presentingWindow]);
         },
-      }, listen, owner);
+      }, menu.listen, owner);
     }
 
     // A native emit_to reaches Any listeners and the exact labelled target.
     // An unscoped listener therefore reproduces the former multi-owner bug.
     for (const event of [NATIVE_MENU_OPEN_FILE_EVENT, NATIVE_MENU_OPEN_FOLDER_EVENT]) {
-      for (const subscription of subscriptions) {
-        const target = subscription.options?.target;
-        const receives = target === undefined
-          || target === "workspace-b"
-          || (typeof target === "object" && (
-            target.kind === "Any"
-            || ("label" in target && target.label === "workspace-b")
-          ));
-        if (subscription.event === event && receives) {
-          subscription.handler({
-            event,
-            id: 1,
-            payload: { presentingWindow: "editor-b-2" },
-          });
-        }
-      }
+      menu.emitTo("workspace-b", event, { presentingWindow: "editor-b-2" });
     }
 
     expect(opened).toEqual([
       ["workspace-b", "file", "editor-b-2"],
       ["workspace-b", "folder", "editor-b-2"],
     ]);
-    expect(subscriptions.map(({ options }) => options)).toEqual([
+    expect(menu.subscriptions.map(({ options }) => options)).toEqual([
       { target: { kind: "WebviewWindow", label: "workspace-a" } },
       { target: { kind: "WebviewWindow", label: "workspace-a" } },
       { target: { kind: "WebviewWindow", label: "workspace-b" } },
@@ -64,16 +41,12 @@ describe("native File menu adapter", () => {
   });
 
   test("ignores malformed picker origins without falling back to a different Window", async () => {
-    const handlers: EventCallback<unknown>[] = [];
-    const listen: NativeMenuListen = async (_event, handler) => {
-      handlers.push(handler);
-      return () => {};
-    };
+    const menu = nativeMenuHarness();
     const opened: (string | undefined)[] = [];
     await connectNativeFileMenu({
       openFile: async (presentingWindow) => { opened.push(presentingWindow); },
       openFolder: async (presentingWindow) => { opened.push(presentingWindow); },
-    }, listen, "workspace-a");
+    }, menu.listen, "workspace-a");
 
     const invalidPayloads = [
       undefined,
@@ -85,42 +58,35 @@ describe("native File menu adapter", () => {
       { presentingWindow: "editor a" },
       { presentingWindow: "editor-a-1", other: true },
     ];
-    for (const handler of handlers) {
-      for (const payload of invalidPayloads) {
-        handler({ event: NATIVE_MENU_OPEN_FILE_EVENT, id: 1, payload });
-      }
+    for (const event of [NATIVE_MENU_OPEN_FILE_EVENT, NATIVE_MENU_OPEN_FOLDER_EVENT]) {
+      for (const payload of invalidPayloads) menu.emitTo("workspace-a", event, payload);
     }
     expect(opened).toHaveLength(0);
   });
 
   test("routes fixed menu events through the existing picker actions", async () => {
-    const handlers = new Map<string, () => void>();
-    const disconnected: string[] = [];
-    const listen: NativeMenuListen = async (event, handler) => {
-      handlers.set(event, () => handler({ event, id: 1, payload: null }));
-      return () => disconnected.push(event);
-    };
+    const menu = nativeMenuHarness();
     let openedFiles = 0;
     let openedFolders = 0;
 
     const disconnect = await connectNativeFileMenu({
       openFile: async () => { openedFiles += 1; },
       openFolder: async () => { openedFolders += 1; },
-    }, listen);
+    }, menu.listen);
 
-    expect([...handlers.keys()]).toEqual([
+    expect(menu.subscriptions.map(({ event }) => event)).toEqual([
       NATIVE_MENU_OPEN_FILE_EVENT,
       NATIVE_MENU_OPEN_FOLDER_EVENT,
     ]);
-    handlers.get(NATIVE_MENU_OPEN_FILE_EVENT)?.();
-    handlers.get(NATIVE_MENU_OPEN_FOLDER_EVENT)?.();
+    menu.emitTo("main", NATIVE_MENU_OPEN_FILE_EVENT, null);
+    menu.emitTo("main", NATIVE_MENU_OPEN_FOLDER_EVENT, null);
     await Promise.resolve();
     expect(openedFiles).toBe(1);
     expect(openedFolders).toBe(1);
 
     disconnect();
     disconnect();
-    expect(disconnected).toEqual([
+    expect(menu.disconnected).toEqual([
       NATIVE_MENU_OPEN_FILE_EVENT,
       NATIVE_MENU_OPEN_FOLDER_EVENT,
     ]);

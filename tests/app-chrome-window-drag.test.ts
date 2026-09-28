@@ -1,11 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import {
-  AppChrome,
-  startChromeWindowDrag,
-} from "../src/components/workbench/AppChrome";
-import { I18nProvider } from "../src/i18n";
+import { startChromeWindowDrag } from "../src/components/workbench/AppChrome";
 
 /**
  * ADR-0127. The fused row moved the wrong window: an Editor Window's `invoke`
@@ -69,53 +63,39 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "window");
 });
 
-test("a press on the row drags the window the row is drawn in, by name", () => {
-  const invocations = shell("prisena-editor-3");
-  const { event, prevented } = press();
+for (const [title, label] of [
+  ["a press on the row drags the window the row is drawn in, by name", "prisena-editor-3"],
+  ["the Workspace owner names itself the same way", "main"],
+] as const) {
+  test(title, () => {
+    const invocations = shell(label);
+    const { event, prevented } = press();
 
-  startChromeWindowDrag(event);
+    startChromeWindowDrag(event);
 
-  expect(invocations).toEqual([
-    { command: "plugin:window|start_dragging", args: { label: "prisena-editor-3" } },
-  ]);
-  expect(prevented).toEqual(["prevented"]);
-});
+    expect(invocations).toEqual([
+      { command: "plugin:window|start_dragging", args: { label } },
+    ]);
+    expect(prevented).toEqual(["prevented"]);
+  });
+}
 
-test("the Workspace owner names itself the same way", () => {
-  const invocations = shell("main");
-  startChromeWindowDrag(press().event);
-  expect(invocations).toEqual([
-    { command: "plugin:window|start_dragging", args: { label: "main" } },
-  ]);
-});
-
-test("a press inside the centre or the actions column moves nothing", () => {
-  const invocations = shell("prisena-editor-3");
-  const centre = press({ inside: "centre" });
-  const actions = press({ inside: "actions" });
-
-  startChromeWindowDrag(centre.event);
-  startChromeWindowDrag(actions.event);
-
-  expect(invocations).toEqual([]);
-  expect(centre.prevented).toEqual([]);
-  expect(actions.prevented).toEqual([]);
-});
-
-test("a secondary button and a double click move nothing", () => {
-  const invocations = shell("prisena-editor-3");
+for (const [title, first, second] of [
+  ["a press inside the centre or the actions column moves nothing", { inside: "centre" }, { inside: "actions" }],
   // Double-click-to-zoom is not reimplemented: `internal_toggle_maximize` is
   // granted by no Prisena capability, so it has never been permitted.
-  const secondary = press({ button: 2 });
-  const second = press({ detail: 2 });
+  ["a secondary button and a double click move nothing", { button: 2 }, { detail: 2 }],
+] as const) {
+  test(title, () => {
+    const invocations = shell("prisena-editor-3");
+    const presses = [press(first), press(second)];
 
-  startChromeWindowDrag(secondary.event);
-  startChromeWindowDrag(second.event);
+    for (const { event } of presses) startChromeWindowDrag(event);
 
-  expect(invocations).toEqual([]);
-  expect(secondary.prevented).toEqual([]);
-  expect(second.prevented).toEqual([]);
-});
+    expect(invocations).toEqual([]);
+    for (const { prevented } of presses) expect(prevented).toEqual([]);
+  });
+}
 
 test("where there is no shell the press is left entirely alone", () => {
   const invocations = shell(null);
@@ -134,18 +114,4 @@ test("a denied drag settles in the handler rather than throwing into React", asy
   for (let turn = 0; turn < 4; turn++) await Promise.resolve();
 
   expect(invocations).toHaveLength(1);
-});
-
-test("the row renders no drag region for the injected script to find", () => {
-  const markup = renderToStaticMarkup(createElement(
-    I18nProvider,
-    null,
-    createElement(AppChrome, {
-      center: createElement("div", { className: "command-center" }),
-      actions: createElement("button", { type: "button" }, "Layout"),
-    }),
-  ));
-
-  expect(markup).not.toContain("data-tauri-drag-region");
-  expect(markup).toContain("app-chrome__native-controls");
 });

@@ -1,6 +1,6 @@
 # Local Acceptance
 
-Last reconciled: 2026-09-27. Acceptance binds to a Git commit, not a receipt
+Last reconciled: 2026-09-28. Acceptance binds to a Git commit, not a receipt
 ([ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 removed the receipt/package admission system on 2026-09-26). Editing this page
 does not perform another acceptance run.
@@ -8,10 +8,9 @@ does not perform another acceptance run.
 The default and only product is local macOS Parquet inspection, read-only SQL
 and Parquet test-data generation. The development `csv` plugin requires the
 explicit `build-configs/csv-development.json` selection. The current
-contracts are [plugin composition](FORMAT_PLUGIN_COMPOSITION.md),
-[frontend availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
-[native authority/lifetime](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](FORMAT_PLUGIN_STARTUP.md) and [credential vault](CREDENTIAL_VAULT.md).
+contracts are the [plugin guide](PLUGINS.md) (composition, frontend
+availability, native authority/lifetime and startup) and the
+[credential vault](CREDENTIAL_VAULT.md).
 
 ## Automated gate
 
@@ -49,7 +48,7 @@ completed run. Use the real native app, not the Browser Mock.
    binary, its build, and the admitted plugin(s) — for the default build,
    `parquet`. A missing/failing binary or a build mismatch is reported by the
    same line with an actionable remedy (see [Building Prisena](BUILD.md) and
-   [Format Worker startup](FORMAT_PLUGIN_STARTUP.md)).
+   [description and admission](PLUGINS.md#description-and-admission)).
 3. Choose **Open File…** and open `test-data/prisena-demo.parquet` (or another
    Parquet file). Confirm source identity, Revision, schema/counts and
    producer; browse Overview, Schema, Row Groups, Column Chunks and Pages
@@ -68,13 +67,14 @@ completed run. Use the real native app, not the Browser Mock.
    publishing a partial batch.
 6. Check the WebView and native application console/logs for errors.
 
-Select additional cases from the checklists in
-[`FORMAT_PLUGIN_STARTUP.md`](FORMAT_PLUGIN_STARTUP.md#regression-gates) and
-[`FORMAT_PLUGIN_FRONTEND_INTERFACE.md`](FORMAT_PLUGIN_FRONTEND_INTERFACE.md#required-regression-gates)
-by the changed ownership/behavior — Worker loss/Retry, concurrent Tabs and
-Windows, layout/theme matrices, and credential-vault flows
-([`CREDENTIAL_VAULT.md`](CREDENTIAL_VAULT.md)) — and state any omissions
-rather than relabelling an older report as fresh.
+Select additional cases by the changed ownership/behavior from what the plugin
+guide lists as [not verified automatically](PLUGINS.md#checks) — Worker
+loss/Retry, concurrent Tabs and Windows, the Channel transport — plus
+layout/theme matrices and credential-vault flows
+([`CREDENTIAL_VAULT.md`](CREDENTIAL_VAULT.md)), and state any omissions rather
+than relabelling an older report as fresh. The earlier startup and frontend
+regression checklists are archived under [research](research/) as historical
+inputs.
 
 ## Historical evidence
 

@@ -1,17 +1,17 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
   PhasePairNodeEvidence,
   PlanComparePane,
 } from "../src/components/plan/PlanComparePane";
-import { I18nProvider } from "../src/i18n";
 import type {
   PlanArtifact,
   PlanEvidence,
   PlanProjection,
   PlanProjectionNode,
 } from "../src/types";
+import { planArtifact, planMetric, planNode, planProjection } from "./planEvidenceFixtures";
+import { attributeOf, englishMarkup as render, escapeRegExp, openingTag } from "./markupQueries";
 
 describe("PhasePairNodeEvidence", () => {
   test("keeps colliding node references scoped to their own Artifact evidence", () => {
@@ -69,29 +69,14 @@ describe("PhasePairNodeEvidence", () => {
   });
 
   test("renders two independently controlled collapsed trays with named evidence regions", () => {
-    const leftNode = node({
-      label: "A node",
-      attributeValue: "left",
-      metricValue: "1",
-      metricLabel: "side=A",
-      partition: 0,
-    });
-    const rightNode = node({
-      label: "B node",
-      attributeValue: "right",
-      metricValue: "2",
-      metricLabel: "side=B",
-      partition: 1,
-    });
+    const { leftNode, rightNode } = pairNodes();
     const leftArtifact = artifact("artifact:A", "Phase A", "complete", leftNode);
     const rightArtifact = artifact("artifact:B", "Phase B", "complete", rightNode);
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <div>
-          <PhasePairNodeEvidence side="A" artifact={leftArtifact} projection={leftArtifact.projections[0]} node={leftNode} />
-          <PhasePairNodeEvidence side="B" artifact={rightArtifact} projection={rightArtifact.projections[0]} node={rightNode} />
-        </div>
-      </I18nProvider>,
+    const markup = render(
+      <div>
+        <PhasePairNodeEvidence side="A" artifact={leftArtifact} projection={leftArtifact.projections[0]} node={leftNode} />
+        <PhasePairNodeEvidence side="B" artifact={rightArtifact} projection={rightArtifact.projections[0]} node={rightNode} />
+      </div>,
     );
     const controlIds = [...markup.matchAll(/aria-controls="([^"]+)"/g)].map((match) => match[1]);
 
@@ -108,18 +93,12 @@ describe("PhasePairNodeEvidence", () => {
   });
 
   test("reports uncaptured metrics without inventing a zero observation", () => {
-    const emptyNode: PlanProjectionNode = {
-      id: "node-0",
-      nativeKind: "TableScan",
-      nativeLabel: "TableScan · data",
-      attributes: [],
-      metrics: [],
-    };
+    const emptyNode = planNode("node-0", "TableScan · data");
     const currentArtifact = artifact("artifact:empty", "Logical", "complete", emptyNode);
     const markup = renderEvidence("A", currentArtifact, emptyNode);
 
     expect(markup).toContain("No metrics were captured for this operator in this phase.");
-    expect(markup).not.toContain("Exact value</small><code>0</code>");
+    expect(markup).not.toContain("Exact value");
   });
 });
 
@@ -140,8 +119,8 @@ describe("Phase Pair view-scoped completeness", () => {
     const markup = renderTwinCanvas(evidence, "map");
     const panel = artifactPanel(markup, "A");
     const picker = artifactPicker(panel);
-    const surface = surfaceRegion(panel);
-    const surfaceLabel = attribute(surface, "aria-label");
+    const surface = openingTag(panel, "role", "region");
+    const surfaceLabel = attributeOf(surface, "aria-label");
 
     expect(picker).toContain("Projection");
     expect(picker).toContain("Truncated");
@@ -163,11 +142,11 @@ describe("Phase Pair view-scoped completeness", () => {
     }, "map");
     const panel = artifactPanel(markup, "A");
     const picker = artifactPicker(panel);
-    const surface = surfaceRegion(panel);
-    const surfaceLabel = attribute(surface, "aria-label");
+    const surface = openingTag(panel, "role", "region");
+    const surfaceLabel = attributeOf(surface, "aria-label");
 
-    expect(markup).not.toContain('class="plan-map-module"');
-    expect(markup.match(/class="plan-raw-view"/g)).toHaveLength(2);
+    expect(markup).not.toContain('aria-label="Operator map from typed Plan projection"');
+    expect(markup.match(/role="region" aria-label="Raw Plan artifact for /g)).toHaveLength(2);
     expect(picker).toContain("Raw");
     expect(picker).toContain("Complete");
     expect(surfaceLabel).toContain("Raw");
@@ -180,28 +159,24 @@ function renderEvidence(
   currentArtifact: PlanArtifact,
   currentNode: PlanProjectionNode,
 ) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <PhasePairNodeEvidence
-        side={side}
-        artifact={currentArtifact}
-        projection={currentArtifact.projections[0]}
-        node={currentNode}
-      />
-    </I18nProvider>,
+  return render(
+    <PhasePairNodeEvidence
+      side={side}
+      artifact={currentArtifact}
+      projection={currentArtifact.projections[0]}
+      node={currentNode}
+    />,
   );
 }
 
 function renderCompare(evidence: PlanEvidence) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <PlanComparePane
-        runId="run:phase-pair-completeness"
-        evidence={evidence}
-        height={420}
-        onClose={() => {}}
-      />
-    </I18nProvider>,
+  return render(
+    <PlanComparePane
+      runId="run:phase-pair-completeness"
+      evidence={evidence}
+      height={420}
+      onClose={() => {}}
+    />,
   );
 }
 
@@ -240,20 +215,7 @@ function renderTwinCanvas(evidence: PlanEvidence, requestedView: "map" | "raw") 
 }
 
 function mismatchedEvidence() {
-  const leftNode = node({
-    label: "A node",
-    attributeValue: "left",
-    metricValue: "1",
-    metricLabel: "side=A",
-    partition: 0,
-  });
-  const rightNode = node({
-    label: "B node",
-    attributeValue: "right",
-    metricValue: "2",
-    metricLabel: "side=B",
-    partition: 1,
-  });
+  const { leftNode, rightNode } = pairNodes();
   const leftArtifact = artifact("artifact:A", "Logical A", "truncated", leftNode);
   const rightArtifact = artifact("artifact:B", "Logical B", "truncated", rightNode);
   const evidence: PlanEvidence = {
@@ -266,6 +228,26 @@ function mismatchedEvidence() {
     warnings: [],
   };
   return { evidence, leftArtifact };
+}
+
+/** One distinct operator selection for each side of the pair. */
+function pairNodes() {
+  return {
+    leftNode: node({
+      label: "A node",
+      attributeValue: "left",
+      metricValue: "1",
+      metricLabel: "side=A",
+      partition: 0,
+    }),
+    rightNode: node({
+      label: "B node",
+      attributeValue: "right",
+      metricValue: "2",
+      metricLabel: "side=B",
+      partition: 1,
+    }),
+  };
 }
 
 function overviewRow(markup: string, artifactId: string) {
@@ -286,20 +268,8 @@ function artifactPanel(markup: string, side: "A" | "B") {
 
 function artifactPicker(panel: string) {
   return panel.match(
-    /<label[^>]*class="plan-phase-pair__artifact-picker"[^>]*>[\s\S]*?<\/label>/,
+    /<label[^>]*>[\s\S]*?<\/label>/,
   )?.[0] ?? "";
-}
-
-function surfaceRegion(panel: string) {
-  return panel.match(/<div[^>]*role="region"[^>]*>/)?.[0] ?? "";
-}
-
-function attribute(tag: string, name: string) {
-  return tag.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function node({
@@ -321,16 +291,14 @@ function node({
     nativeKind: "FilterExec",
     nativeLabel: label,
     attributes: [{ name: "predicate", value: attributeValue }],
-    metrics: [{
+    metrics: [planMetric({
       name: "output_rows",
       value: metricValue,
       unit: "rows",
-      mode: "actual",
       scope: "operatorPartition",
-      aggregation: "engineDefined",
       partition,
       labels: [{ name: labelName, value: labelValue }],
-    }],
+    })],
   };
 }
 
@@ -340,34 +308,13 @@ function artifact(
   completeness: PlanProjection["completeness"],
   currentNode: PlanProjectionNode,
 ): PlanArtifact {
-  const projection: PlanProjection = {
-    schema: { name: "prisena.operator-graph", version: 1 },
-    derivedFrom: artifactId,
-    completeness,
-    roots: [currentNode.id],
-    nodes: [currentNode],
-    edges: [],
-    warnings: [],
-  };
-  return {
+  return planArtifact({
     artifactId,
-    phase: {
-      nativeId: artifactId,
-      nativeName,
-      order: artifactId.endsWith("B") ? 1 : 0,
-      family: "logical",
-    },
-    executionBinding: "planOnly",
-    availability: "available",
-    raw: {
-      mediaType: "text/plain",
-      text: nativeName,
-      authoritative: true,
-      completeness: "complete",
-      originalBytes: nativeName.length,
-      capturedBytes: nativeName.length,
-    },
-    projections: [projection],
-    warnings: [],
-  };
+    nativeName,
+    order: artifactId.endsWith("B") ? 1 : 0,
+    projection: planProjection([currentNode], [], [currentNode.id], {
+      artifactId,
+      completeness,
+    }),
+  });
 }

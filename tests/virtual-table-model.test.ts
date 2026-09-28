@@ -15,16 +15,20 @@ const treeRows: TreeRow[] = [
   { id: "a-child", parentId: "root-a", value: "0" },
 ];
 
+/** The ids of `rows` sorted ascending by value, optionally as a hierarchy. */
+function orderedIds(rows: TreeRow[], hierarchical: boolean) {
+  return orderVirtualRows({
+    rows,
+    rowKey: (row) => row.id,
+    sortValue: (row) => row.value,
+    direction: "ascending",
+    hierarchy: hierarchical ? { parentKey: (row) => row.parentId } : undefined,
+  }).map(({ row }) => row.id);
+}
+
 describe("VirtualTable row ordering", () => {
   test("sorts a flat current window without hierarchy semantics", () => {
-    const ordered = orderVirtualRows({
-      rows: treeRows,
-      rowKey: (row) => row.id,
-      sortValue: (row) => row.value,
-      direction: "ascending",
-    });
-
-    expect(ordered.map(({ row }) => row.id)).toEqual([
+    expect(orderedIds(treeRows, false)).toEqual([
       "a-child",
       "z-child-1",
       "z-child-2",
@@ -34,15 +38,7 @@ describe("VirtualTable row ordering", () => {
   });
 
   test("sorts siblings while keeping every parent subtree contiguous", () => {
-    const ordered = orderVirtualRows({
-      rows: treeRows,
-      rowKey: (row) => row.id,
-      sortValue: (row) => row.value,
-      direction: "ascending",
-      hierarchy: { parentKey: (row) => row.parentId },
-    });
-
-    expect(ordered.map(({ row }) => row.id)).toEqual([
+    expect(orderedIds(treeRows, true)).toEqual([
       "root-a",
       "a-child",
       "root-z",
@@ -56,14 +52,7 @@ describe("VirtualTable row ordering", () => {
       { id: "child", parentId: "missing", value: "a" },
       { id: "root", parentId: null, value: "z" },
     ];
-    const ordered = orderVirtualRows({
-      rows: malformed,
-      rowKey: (row) => row.id,
-      sortValue: (row) => row.value,
-      direction: "ascending",
-      hierarchy: { parentKey: (row) => row.parentId },
-    });
 
-    expect(ordered.map(({ row }) => row.id)).toEqual(["child", "root"]);
+    expect(orderedIds(malformed, true)).toEqual(["child", "root"]);
   });
 });

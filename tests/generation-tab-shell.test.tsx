@@ -4,53 +4,38 @@ import type { CompiledPlugin } from "../src/formats/frontend/pluginCapabilities"
 import { beforeAll, describe, expect, test } from "bun:test";
 import { preloadDeferredPresentations } from "../src/components/workbench/deferredPresentations";
 import { renderToStaticMarkup } from "react-dom/server";
-import { InspectorWorkbench } from "../src/components/workbench/InspectorWorkbench";
 import { GenerationPluginPage } from "../src/components/workbench/GenerationPluginPage";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
   FormatFrontendProvider,
-  createCompleteFormatFrontendsForTest,
   createFormatCapabilities,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import {} from "../src/formats/frontend/pluginCapabilities";
-
-const completeFormatFrontends = createCompleteFormatFrontendsForTest();
 import { I18nProvider } from "../src/i18n";
-import { ThemeProvider } from "../src/theme";
-import type { GenerationTabBinding, InspectorWorkspaceActions, WorkspacePaneBinding } from "../src/types";
+import type { GenerationTabBinding, WorkspacePaneBinding } from "../src/types";
 import { generationJob, idleGeneratorController } from "./generationFixtures";
-import { createGenerationDraft } from "../src/generator/generationModel";
-import type { GeneratorController } from "../src/generator/useGenerator";
+import { installWindowStub, renderWorkbench } from "./workbenchFixtures";
 
 // Deferred views load after the first paint in the app; these server renders
 // assert the loaded pages, so their modules are fetched first.
 beforeAll(() => preloadDeferredPresentations());
 
-Object.defineProperty(globalThis, "window", {
-  configurable: true,
-  value: {
-    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-    setTimeout: () => 0,
-    clearTimeout() {},
-    addEventListener() {},
-    removeEventListener() {},
-  },
+installWindowStub({
+  setTimeout: () => 0,
+  clearTimeout() {},
+  addEventListener() {},
+  removeEventListener() {},
 });
-
-const workspaceActions = {
-  async openFormat() {},
-  activateTab() {}, activatePane() {}, async closeTab() {}, moveTab() {}, splitTab() {}, movePaneGroup() {}, splitPaneGroup() {},
-  navigate() {}, dismissError() {}, setSplitRatio() {}, openGenerationTab() {},
-  async openFile() {}, async openGeneratedTarget() {}, async pickWorkspaceRoot() {}, async loadWorkspaceEntries() {},
-  async activateWorkspaceEntry() {}, async removeWorkspaceRoot() { return true; }, async openMountedRoot() {}, async cancelOpenAttempt() {}, async retryFailedOpen() {}, async reopenLostSession() {},
-  async openLatestRevision() {},
-} satisfies InspectorWorkspaceActions;
 
 function generationTab(): GenerationTabBinding {
   const snapshot = generationJob("generating");
   return { tabId: "generation-tab-1", kind: "generation", jobId: snapshot.jobId, snapshot, hasError: false, closing: false };
+}
+
+/** A Pane whose active Tab is this generation. */
+function generationPane(tab: GenerationTabBinding): WorkspacePaneBinding {
+  return { id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab };
 }
 
 describe("generation Tab in the Workbench shell", () => {
@@ -90,53 +75,18 @@ describe("generation Tab in the Workbench shell", () => {
 
   test("an Editor Window keeps the owning generation's live actions without creating another job", () => {
     const tab = generationTab();
-    const controller: GeneratorController = {
-      draft: createGenerationDraft(), snapshot: tab.snapshot, busy: null, failure: null, active: true,
-      edit() {}, async pickDirectory() {}, async start() {}, async cancel() {},
-      async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
-    };
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-          <ThemeProvider>
-            <InspectorWorkbench auxiliaryWindow generatorController={controller}
-              workspaceRoot={null}
-              panes={[{ id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab }]}
-              layout={{ kind: "pane", paneId: "pane-1" }} activePaneId="pane-1"
-              rootSelectionInFlight={false} runningSessionIds={[]} error={null} errorCategory={null}
-              browserPreview workspaceActions={workspaceActions} />
-          </ThemeProvider>
-        </FormatFrontendProvider>
-      </I18nProvider>,
-    );
+    // The owner's live generation, mirrored by a controller that starts nothing.
+    const markup = renderWorkbench([generationPane(tab)], undefined, {
+      auxiliaryWindow: true,
+      generatorController: idleGeneratorController(tab.snapshot),
+      browserPreview: true,
+    });
     expect(markup).toContain("Cancel generation");
     expect(markup).not.toContain("A later generation replaced this batch");
     expect(markup).not.toContain('aria-label="Activity Bar"');
   });
   test("draws the Tab by its folder name, hosts the page in a tabpanel and offers no Session actions", () => {
-    const tab = generationTab();
-    const pane: WorkspacePaneBinding = { id: "pane-1", tabs: [tab], activeTabId: tab.tabId, activeSession: null, activeGeneration: tab };
-    const markup = renderToStaticMarkup(
-      <I18nProvider locale="en">
-        <FormatFrontendProvider store={createFixedFormatCapabilityStore(completeFormatFrontends)}>
-          <ThemeProvider>
-            <InspectorWorkbench
-              generatorController={idleGeneratorController()}
-              workspaceRoot={null}
-              panes={[pane]}
-              layout={{ kind: "pane", paneId: "pane-1" }}
-              activePaneId="pane-1"
-              rootSelectionInFlight={false}
-              runningSessionIds={[]}
-              error={null}
-              errorCategory={null}
-              browserPreview
-              workspaceActions={workspaceActions}
-            />
-          </ThemeProvider>
-        </FormatFrontendProvider>
-      </I18nProvider>,
-    );
+    const markup = renderWorkbench([generationPane(generationTab())], undefined, { browserPreview: true });
     expect(markup).toContain('data-workspace-tab-title="tpch-0.01-20260904-1711"');
     expect(markup).toContain('role="tab" id="inspection-tab-generation-tab-1" aria-controls="inspection-panel-generation-tab-1" aria-selected="true"');
     expect(markup).toContain('class="inspection-session-surface is-level-generation" id="inspection-panel-generation-tab-1" role="tabpanel"');
@@ -145,7 +95,8 @@ describe("generation Tab in the Workbench shell", () => {
     expect(markup).toContain("TPC-H generation");
     expect(markup).toContain('class="structural-breadcrumbs__item is-tone-generation" aria-current="page"');
     expect(markup).not.toContain('aria-label="Open Latest Revision"');
-    expect(markup).not.toContain("workspace-welcome");
+    // The generation page takes the Editor in place of the Welcome.
+    expect(markup).not.toContain("Your data engineering workbench");
     expect(markup).toContain("A generation has no outline.");
   });
 });

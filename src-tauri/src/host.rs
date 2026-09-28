@@ -891,6 +891,7 @@ async fn change_format_job_result<R: Runtime>(
 ) -> Result<FormatJobReceipt, String> {
     let workbench = state.workbench(window.label())?;
     let receipt = tauri::async_runtime::spawn_blocking(move || {
+        let worker = workbench.job_worker(&request.job_id);
         let snapshot = workbench
             .poll_job(&request.job_id)
             .map_err(command_error)?
@@ -898,7 +899,7 @@ async fn change_format_job_result<R: Runtime>(
         let reference = snapshot
             .result
             .ok_or_else(|| "formatPluginResultUnavailable".to_owned())?;
-        if acknowledge {
+        let receipt = if acknowledge {
             workbench.accept_decoded_result(&request.job_id, reference)
         } else {
             workbench
@@ -909,7 +910,12 @@ async fn change_format_job_result<R: Runtime>(
                     published_generation: None,
                 })
         }
-        .map_err(command_error)
+        .map_err(command_error)?;
+        // The settled result may complete what its connection can retire.
+        if let Some(worker) = worker {
+            crate::job_events::retire_settled(&workbench, &worker);
+        }
+        Ok::<_, String>(receipt)
     })
     .await
     .map_err(|_| "formatPluginReceiptFailed".to_owned())??;
@@ -1348,11 +1354,6 @@ fn accept_picked_path(
     })
 }
 
-fn private_payload_json(payload: PrivateFormatPayload) -> Result<String, String> {
-    String::from_utf8(payload.into_bytes())
-        .map_err(|_| "formatPluginPrivateResponseInvalid".to_owned())
-}
-
 #[tauri::command]
 fn read_session_presentation<R: Runtime>(
     window: WebviewWindow<R>,
@@ -1369,12 +1370,6 @@ fn read_session_presentation<R: Runtime>(
         source_reference: record.attachment.source_reference,
         file_references: record.file_references,
         run_references: record.run_references,
-        sql_draft: record.sql_draft,
-        latest_run_id: record.latest_run_id,
-        validated_route_intent_json: record
-            .validated_route_intent
-            .map(private_payload_json)
-            .transpose()?,
     })
 }
 
@@ -2028,7 +2023,9 @@ mod tests {
                 PlatformIdentity, lifecycle_test_operation_catalog_v1,
                 managed_operation_protocol_policy_v1,
             };
-            use prisena_format_plugin_host::{WorkerConnection, WorkerConnectionConfig};
+            use prisena_format_plugin_host::{
+                MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig,
+            };
             use prisena_format_worker_runtime::{GrpcWorkerRuntime, GrpcWorkerRuntimeConfig};
             use std::os::unix::net::UnixStream;
             let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
@@ -2066,6 +2063,7 @@ mod tests {
                     process_epoch: "epoch-1".into(),
                     connection_epoch: 1,
                     policy: managed_operation_protocol_policy_v1(),
+                    unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
                 },
             )
             .unwrap();

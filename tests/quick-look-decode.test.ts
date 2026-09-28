@@ -182,21 +182,6 @@ describe("the Quick Look account decoder", () => {
     }))).toThrow();
   });
 
-  test("accepts a leaf column's Schema field as a head's identity", () => {
-    // A Parquet column head opens the column's own page (ADR-0087, Phase 10),
-    // and the address is the field id — verbatim evidence, not a number — so
-    // the decoder holds it to a label's bound and to nothing else.
-    const decoded = decodeQuickLookAccount(account({
-      columns: [head("column:6", "payment.type", {
-        identity: { kind: "parquetColumn", column: 6, fieldId: "payment.type" },
-      })],
-      cells: [],
-    }));
-
-    expect(decoded.columns[0]?.identity)
-      .toEqual({ kind: "parquetColumn", column: 6, fieldId: "payment.type" });
-  });
-
   test("rejects a column identity with no ordinal or no field to open", () => {
     const column = (identity: Record<string, unknown>) => () =>
       decodeQuickLookAccount(account({

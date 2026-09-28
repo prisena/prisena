@@ -20,7 +20,7 @@ evolve and verify as more implementations arrive. A dynamic marketplace or a
 general service container would add policy and lifetime work before solving a
 demonstrated current problem.
 
-This assessment is an inference from [the current composition](../FORMAT_PLUGIN_COMPOSITION.md),
+This assessment is an inference from [the current composition](FORMAT_PLUGIN_COMPOSITION.md),
 [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md),
 [ADR-0153](../decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md)
 and [P09's native evidence](parquet-plugin-p09-native-acceptance-20260926.md).

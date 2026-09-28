@@ -18,8 +18,8 @@ Before making a change, read:
 
 Also read [`docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md`](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
 and [`docs/SIMPLIFICATION_PLAN.md`](docs/SIMPLIFICATION_PLAN.md), which govern
-the current plugin architecture and record which phases are done, in progress
-(P4: shared Query, Arrow IPC results), and pending (P5–P8).
+the current plugin architecture and record what each phase (P0–P8) changed and
+verified.
 
 ## Development environment
 
@@ -51,9 +51,8 @@ require a sibling DataFusion checkout.
 
 Prisena selects repository-owned format plugins at build time
 ([ADR-0155](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)).
-Before adding a plugin or changing composition, read
-[Format Plugin composition](docs/FORMAT_PLUGIN_COMPOSITION.md) and the
-[authoring SDK](docs/FORMAT_PLUGIN_SDK.md). Adding a format is:
+Before adding a plugin or changing composition, read the
+[plugin guide](docs/PLUGINS.md). Adding a format is:
 
 1. one `plugins/formats/<id>/plugin.json` declaration (schema
    `prisena-format-plugin-source-v3`);
@@ -61,8 +60,10 @@ Before adding a plugin or changing composition, read
 3. one `plugin-<id> = [...]` feature line in that crate's `Cargo.toml`;
 4. optionally, a frontend module under `src/formats/frontend/`.
 
-Nothing else in the repository enumerates plugins or formats. After adding or
-changing a declaration, run:
+Nothing else in the repository enumerates plugins or formats; a build
+configuration under `build-configs/` selects which plugins an application
+compiles ([selection](docs/BUILD.md#selection)). After adding or changing a
+declaration, run:
 
 ```bash
 bun run format-plugins:write
@@ -90,10 +91,9 @@ and commit the Rust change with `schemas/` and `src/generated/wire/`. Never
 hand-edit these files or write a TypeScript mirror of a wire type;
 `wire:check` fails on drift.
 
-Read [the native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](docs/FORMAT_PLUGIN_STARTUP.md) and
-[frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md) before changing
-source/output authority, Session/Run lifetime or Worker code. Current
+Read the plugin guide's [bounds and authority](docs/PLUGINS.md#bounds-and-authority)
+and [native lifecycle](docs/PLUGINS.md#native-lifecycle) sections before
+changing source/output authority, Session/Run lifetime or Worker code. Current
 credentials use the [vault contract](docs/CREDENTIAL_VAULT.md).
 
 ## Build and run
@@ -129,8 +129,10 @@ Parquet parsing, or DataFusion execution works.
 ## Change workflow
 
 1. Define the behavior being changed and verify that it fits the Product Map.
-2. Record an architecture decision when the change alters a durable constraint,
-   security posture, major dependency, or product direction.
+2. Write a decision record only for an irreversible choice — a dependency pin,
+   a security boundary, product scope or a cross-cutting contract; record UI,
+   copy and presentation choices in `CHANGELOG.md` and the owning document
+   instead ([when to write a decision record](docs/agents/domain.md#when-to-write-a-decision-record)).
 3. Keep frontend/native interfaces small and update both sides in one change.
 4. Add tests for new limits, parsing behavior, failure modes, or evidence
    semantics.

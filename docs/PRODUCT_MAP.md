@@ -157,8 +157,8 @@ usable.
 
 Plugins are repository-owned and statically compiled: a backend adapter that
 publishes an Inspection Document, presented by the one generic Workbench path,
-plus an optional frontend module from the [same-build SDK](FORMAT_PLUGIN_SDK.md)
-with custom block renderers and SQL defaults.
+plus an optional frontend module with custom block renderers and SQL defaults
+([plugin guide](PLUGINS.md)).
 This is not a downloadable extension marketplace, frontend isolation boundary
 or independently versioned public SDK.
 

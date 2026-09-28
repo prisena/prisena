@@ -4,6 +4,7 @@ import { I18nProvider } from "../src/i18n";
 import { WorkspaceWelcome } from "../src/components/workbench/WorkspaceWelcome";
 import { openableFormatManifests } from "../src/formats/frontend/targetPresentation";
 import { en } from "../src/i18n/en";
+import { elements, labelled, textOf } from "./markupQueries";
 
 /** One target row per format a selected plugin presents, in Open-menu order. */
 const openable = openableFormatManifests();
@@ -23,37 +24,27 @@ function renderWelcome(busy: boolean) {
   );
 }
 
+/** Every command row of one Welcome column. */
+const links = (column: string) => elements(column, (tag) => tag.startsWith("<button"));
+
 describe("Workspace Welcome", () => {
   test("draws the Getting Started header, not a tile and a kicker", () => {
     const markup = renderWelcome(false);
 
-    expect(markup).toContain('<div class="workspace-empty-column workspace-welcome">');
-    expect(markup).toContain('<div class="workspace-welcome__container">');
     expect(markup).toContain("<h1>Prisena</h1>");
-    expect(markup).toContain(
-      '<p class="workspace-welcome__subtitle">Your data engineering workbench</p>',
-    );
-    expect(markup).toContain('class="workspace-welcome__description"');
+    expect(markup).toContain("Your data engineering workbench");
     expect(markup).toContain("Open a supported file to inspect its structure and data, or add a local folder to explore.");
-    // The icon tile, the eyebrow kicker and the two split-button cards left
-    // with the composition they belonged to.
-    expect(markup).not.toContain("workspace-welcome__mark");
+    // The eyebrow kicker and the two split-button cards left with the
+    // composition they belonged to.
     expect(markup).not.toContain('class="eyebrow"');
-    expect(markup).not.toContain("workspace-welcome-command");
     expect(markup).not.toContain('aria-haspopup="menu"');
   });
 
   test("offers three Start commands and the Quick Access shortcut", () => {
-    const markup = renderWelcome(false);
-    const start = markup.match(
-      /<section class="workspace-welcome__column workspace-welcome__column--left"[\s\S]*?<\/section>/,
-    )?.[0] ?? "";
+    const start = labelled(renderWelcome(false), "Start");
 
-    expect(start).toContain('aria-label="Start"');
-    expect(start).toContain(
-      '<h2 class="workspace-welcome__category-title">Start</h2>',
-    );
-    expect(start.match(/class="workspace-welcome__link"/g) ?? []).toHaveLength(3);
+    expect(start).toContain(">Start</h2>");
+    expect(links(start)).toHaveLength(3);
     expect(start).toContain("<span>Open File…</span>");
     expect(start).toContain("<span>Open Folder…</span>");
     expect(start).toContain("<span>Open from Connection…</span>");
@@ -68,28 +59,20 @@ describe("Workspace Welcome", () => {
 
     // The keybinding is two upstream keys, not one "⌘P" string, so each key
     // gets its own chip.
-    expect(start).toContain('<dl class="workspace-welcome__shortcuts">');
     expect(start).toContain("<dt>Quick Access</dt>");
     expect(start).toContain("<dd><kbd>⌘</kbd><kbd>P</kbd></dd>");
   });
 
   test("lists every supported target in Open-menu order with its hint", () => {
     const markup = renderWelcome(false);
-    const targets = markup.match(
-      /<section class="workspace-welcome__column workspace-welcome__column--right"[\s\S]*?<\/section>/,
-    )?.[0] ?? "";
+    const targets = labelled(markup, "Supported targets");
 
-    expect(targets).toContain('aria-label="Supported targets"');
-    expect(targets).toContain(
-      '<h2 class="workspace-welcome__category-title">Supported targets</h2>',
-    );
-    expect(targets.match(/class="workspace-welcome__link"/g) ?? [])
-      .toHaveLength(openable.length);
-    expect([...targets.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]))
-      .toEqual(openable.map((manifest) => messages[manifest.open.label]));
-    expect([
-      ...targets.matchAll(/<span class="workspace-welcome__path">([^<]+)<\/span>/g),
-    ].map((m) => m[1])).toEqual(openable.map((manifest) => messages[manifest.open.hint]));
+    expect(targets).toContain(">Supported targets</h2>");
+    expect(links(targets)).toHaveLength(openable.length);
+    // Each row reads as its link's label, then the hint that says what binds.
+    expect(elements(targets, (tag) => tag.startsWith("<li")).map(textOf)).toEqual(openable.map((manifest) => (
+      `${messages[manifest.open.label]} ${messages[manifest.open.hint]}`
+    )));
     expect(targets).toContain("Parquet file");
     expect(targets).toContain(".parquet · .pq");
     // Each format keeps its own mark rather than a generic file glyph.

@@ -1,5 +1,7 @@
 # ADR-0111: Give every Outline concept its own Structure Glyph
 
+> **Glyphs removed under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md):** the Paimon, Iceberg, Delta Lake and Hudi Outline concepts this record drew left the tree with those formats in phase P1, the Outline has drawn generic icons from the Inspection Document since phase P5b-2, and phase P8 (2026-09-28) tombstoned the Structure Glyphs nothing drew any more; only `structure.data-file` and `structure.column-chunk` remain. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-09-07, on the owner's finding that a Paimon Outline
   "看起来全部是一个图表" — every row drew the same mark. Implemented the same
   day for Paimon; Iceberg, Delta Lake and Hudi have the same fallback and

@@ -201,6 +201,8 @@ export function parseManifest(value: unknown, label = "plugin.json"): PluginMani
   const functions = uniqueTexts(raw.functions, `${id} functions`, /^[^\s]+$/, MAX_FUNCTIONS);
   const recognitionRaw = closedRecord(raw.recognition, `${id} recognition`, ["extensions"], ["magic"]);
   const extensions = uniqueTexts(recognitionRaw.extensions, `${id} recognition.extensions`, EXTENSION, MAX_EXTENSIONS);
+  // The Host refuses a plugin that declares no extension (`missingRecognitionRule`).
+  if (extensions.length === 0) fail(`${id} recognition.extensions must name at least one extension`);
   const magicRaw = recognitionRaw.magic === undefined
     ? {}
     : closedRecord(recognitionRaw.magic, `${id} recognition.magic`, [], ["start", "end"]);

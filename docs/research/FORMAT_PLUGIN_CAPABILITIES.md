@@ -10,7 +10,7 @@
 > Preserve semantic Function IDs, prerequisites and format-native route meanings.
 > Do not follow the build/function selection, `available/notSelected`,
 > same-provider Query prerequisite or compiler-pruning instructions below. The
-> current [composition](../FORMAT_PLUGIN_COMPOSITION.md) packages only the selected
+> current [composition](FORMAT_PLUGIN_COMPOSITION.md) packages only the selected
 > plugin/development capabilities; live Callability follows their own Worker
 > and source applicability. The Application Worker Cutover landed on
 > 2026-09-20 by [#322](https://github.com/prisena/prisena/issues/322):

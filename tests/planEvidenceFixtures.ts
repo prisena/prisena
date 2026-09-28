@@ -1,4 +1,14 @@
-import type { PlanArtifact, PlanEvidence, PlanProjectionNode } from "../src/types";
+import { operatorProjection } from "../src/components/plan/planModel";
+import type {
+  PlanArtifact,
+  PlanCompleteness,
+  PlanEvidence,
+  PlanPhaseFamily,
+  PlanProjection,
+  PlanProjectionEdge,
+  PlanProjectionNode,
+  RunMetric,
+} from "../src/types";
 
 /**
  * An illustrative, hand-shaped DataFusion plan for plan-presentation tests:
@@ -95,65 +105,28 @@ function physicalNodes(withMetrics: boolean): MockPlanNode[] {
     ],
     metrics: withMetrics
       ? [
-          { name: index === 5 ? "repartition_time" : "elapsed_compute", value: String(elapsedNanoseconds[index]), unit: "nanoseconds", mode: "actual", scope: "operator", aggregation: "engineDefined", labels: [] },
-          { name: "output_rows", value: String(outputRows[index]), unit: "rows", mode: "actual", scope: "operator", aggregation: "engineDefined", labels: [] },
-          ...(index === 8
-            ? [{ name: "bytes_scanned", value: "9814000000", unit: "bytes" as const, mode: "actual" as const, scope: "operator" as const, aggregation: "engineDefined" as const, labels: [] }]
-            : []),
+          planMetric({ name: index === 5 ? "repartition_time" : "elapsed_compute", value: String(elapsedNanoseconds[index]), unit: "nanoseconds" }),
+          planMetric({ name: "output_rows", value: String(outputRows[index]), unit: "rows" }),
+          ...(index === 8 ? [planMetric({ name: "bytes_scanned", value: "9814000000", unit: "bytes" })] : []),
         ]
       : [],
   }));
 }
 
 function mockPlanArtifact({
-  artifactId,
-  nativeId,
-  nativeName,
-  order,
-  family,
-  raw,
   nodes,
-  executionBinding = "planOnly",
-}: {
-  artifactId: string;
-  nativeId: string;
-  nativeName: string;
-  order: number;
-  family: "logical" | "physical" | "runtime";
-  raw: string;
-  nodes: MockPlanNode[];
-  executionBinding?: "planOnly" | "sameExecutionInstance";
-}): PlanArtifact {
-  const projectedNodes = nodes.map((node, index) => ({ ...node, id: `${artifactId}/node/${index}` }));
-  const bytes = new TextEncoder().encode(raw).byteLength;
-  return {
-    artifactId,
-    phase: { nativeId, nativeName, order, family },
-    executionBinding,
-    availability: "available",
-    raw: {
-      mediaType: "text/plain",
-      text: raw,
-      authoritative: true,
-      completeness: "complete",
-      originalBytes: bytes,
-      capturedBytes: bytes,
-    },
-    projections: [{
-      schema: { name: "prisena.operator-graph", version: 1 },
-      derivedFrom: artifactId,
-      completeness: "complete",
-      roots: projectedNodes.length > 0 ? [projectedNodes[0].id] : [],
-      nodes: projectedNodes,
-      edges: projectedNodes.slice(1).map((node, index) => ({
-        source: projectedNodes[index].id,
-        target: node.id,
-        kind: "input",
-      })),
-      warnings: [],
-    }],
-    warnings: [],
-  };
+  ...artifact
+}: Omit<PlanArtifactOptions, "projection"> & { nodes: MockPlanNode[] }): PlanArtifact {
+  const projectedNodes = nodes.map((node, index) => ({ ...node, id: `${artifact.artifactId}/node/${index}` }));
+  return planArtifact({
+    ...artifact,
+    projection: planProjection(
+      projectedNodes,
+      projectedNodes.slice(1).map((node, index) => planEdge(projectedNodes[index].id, node.id)),
+      projectedNodes.length > 0 ? [projectedNodes[0].id] : [],
+      { artifactId: artifact.artifactId },
+    ),
+  });
 }
 
 export const mockPlanEvidence: PlanEvidence = {
@@ -187,3 +160,128 @@ export const mockPlanEvidence: PlanEvidence = {
   ],
   warnings: [],
 };
+
+/** The mock Artifact of one native phase, for example `physical.executed`. */
+export function mockPlanArtifactFor(nativeId: string): PlanArtifact {
+  const artifact = mockPlanEvidence.artifacts.find(
+    (candidate) => candidate.phase.nativeId === nativeId,
+  );
+  if (!artifact) throw new Error(`mock Plan Artifact ${nativeId} is required`);
+  return artifact;
+}
+
+/** The supported operator Projection a test requires `artifact` to carry. */
+export function requiredOperatorProjection(artifact: PlanArtifact): PlanProjection {
+  const projection = operatorProjection(artifact);
+  if (!projection) throw new Error(`operator Projection for ${artifact.artifactId} is required`);
+  return projection;
+}
+
+/*
+ * Minimal Plan evidence builders shared by the plan-presentation tests. A
+ * Projection without explicit roots is rooted at every node no edge targets;
+ * `planNode("leaf")` is a FilterExec and every other ID a ProjectionExec.
+ */
+
+export function planProjection(
+  nodes: PlanProjectionNode[],
+  edges: PlanProjectionEdge[] = [],
+  roots?: string[],
+  options: {
+    artifactId?: string;
+    completeness?: PlanCompleteness;
+  } = {},
+): PlanProjection {
+  const targets = new Set(edges.map((edge) => edge.target));
+  return {
+    schema: { name: "prisena.operator-graph", version: 1 },
+    derivedFrom: options.artifactId ?? "artifact:test",
+    completeness: options.completeness ?? "complete",
+    roots: roots ?? nodes.filter((node) => !targets.has(node.id)).map((node) => node.id),
+    nodes,
+    edges,
+    warnings: [],
+  };
+}
+
+/** A single-root chain `node-0` → … → `node-{length - 1}`. */
+export function planChainProjection(
+  length: number,
+  options: { completeness?: PlanCompleteness } = {},
+): PlanProjection {
+  const nodes = Array.from({ length }, (_, index) => planNode(`node-${index}`));
+  const edges = nodes.slice(1).map((node, index) => planEdge(nodes[index].id, node.id));
+  return planProjection(nodes, edges, ["node-0"], options);
+}
+
+export function planNode(
+  id: string,
+  nativeLabel = id,
+  metrics: RunMetric[] = [],
+): PlanProjectionNode {
+  return {
+    id,
+    nativeKind: id === "leaf" ? "FilterExec" : "ProjectionExec",
+    nativeLabel,
+    attributes: [],
+    metrics,
+  };
+}
+
+export function planEdge(source: string, target: string): PlanProjectionEdge {
+  return { source, target, kind: "input" };
+}
+
+export function planMetric(overrides: Partial<RunMetric> = {}): RunMetric {
+  return {
+    name: "metric",
+    value: "1",
+    unit: "count",
+    mode: "actual",
+    scope: "operator",
+    aggregation: "engineDefined",
+    labels: [],
+    ...overrides,
+  };
+}
+
+interface PlanArtifactOptions {
+  artifactId: string;
+  nativeId?: string;
+  nativeName: string;
+  order?: number;
+  family?: PlanPhaseFamily;
+  raw?: string;
+  executionBinding?: PlanArtifact["executionBinding"];
+  projection: PlanProjection;
+}
+
+/** One available Artifact with complete authoritative Raw text and one Projection. */
+export function planArtifact({
+  artifactId,
+  nativeId = artifactId,
+  nativeName,
+  order = 0,
+  family = "logical",
+  raw = nativeName,
+  executionBinding = "planOnly",
+  projection,
+}: PlanArtifactOptions): PlanArtifact {
+  const bytes = new TextEncoder().encode(raw).byteLength;
+  return {
+    artifactId,
+    phase: { nativeId, nativeName, order, family },
+    executionBinding,
+    availability: "available",
+    raw: {
+      mediaType: "text/plain",
+      text: raw,
+      authoritative: true,
+      completeness: "complete",
+      originalBytes: bytes,
+      capturedBytes: bytes,
+    },
+    projections: [projection],
+    warnings: [],
+  };
+}

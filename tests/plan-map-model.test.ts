@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  PlanProjection,
-  PlanProjectionEdge,
-  PlanProjectionNode,
-  RunMetric,
-} from "../src/types";
+import type { PlanProjectionNode } from "../src/types";
 import {
   calculateFitWidthScale,
   calculatePlanMapWindow,
@@ -19,6 +14,13 @@ import {
   planMapSelectedPath,
   revealPlanMapNodeScrollLeft,
 } from "../src/components/plan/planMapModel";
+import {
+  planChainProjection,
+  planEdge as edge,
+  planMetric as metric,
+  planNode as node,
+  planProjection as projection,
+} from "./planEvidenceFixtures";
 
 describe("Plan Map model", () => {
   test("does not invent a metric preview when no observation was captured", () => {
@@ -442,12 +444,7 @@ describe("Plan Map model", () => {
   });
 
   test("bounds path tokens for the maximum-depth chain", () => {
-    const nodes = Array.from({ length: 2_048 }, (_, index) => node(`node-${index}`));
-    const edges = Array.from(
-      { length: nodes.length - 1 },
-      (_, index) => edge(`node-${index}`, `node-${index + 1}`),
-    );
-    const map = compilePlanMap(projection(nodes, edges, ["node-0"]));
+    const map = compilePlanMap(planChainProjection(2_048));
 
     expect(map.items).toHaveLength(2_048);
     expect(map.byId.get("node-0")?.descendantCount).toBe(2_047);
@@ -616,20 +613,10 @@ describe("Plan Map model", () => {
 
     expect(expanded.contentWidth).toBe(634);
     expect(collapsed.contentWidth).toBe(568);
-    expect(calculateFitWidthScale({
-      contentWidth: expanded.contentWidth,
-      viewportWidth: 600,
-      padding: 16,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBeCloseTo(584 / 634);
-    expect(calculateFitWidthScale({
-      contentWidth: collapsed.contentWidth,
-      viewportWidth: 600,
-      padding: 16,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBe(1);
+    expect(fitWidthScale({ contentWidth: expanded.contentWidth, viewportWidth: 600, padding: 16 }))
+      .toBeCloseTo(584 / 634);
+    expect(fitWidthScale({ contentWidth: collapsed.contentWidth, viewportWidth: 600, padding: 16 }))
+      .toBe(1);
   });
 
   test("disables branch folding for multi-parent and cyclic graphs", () => {
@@ -678,27 +665,9 @@ describe("Plan Map model", () => {
   });
 
   test("sizes the virtual window from viewport height instead of a fixed slice", () => {
-    const initial = calculatePlanMapWindow({
-      itemCount: 2_048,
-      scrollTop: 0,
-      viewportHeight: 440,
-      rowHeight: 55,
-      overscan: 8,
-    });
-    const middle = calculatePlanMapWindow({
-      itemCount: 2_048,
-      scrollTop: 550,
-      viewportHeight: 440,
-      rowHeight: 55,
-      overscan: 8,
-    });
-    const end = calculatePlanMapWindow({
-      itemCount: 2_048,
-      scrollTop: 999_999,
-      viewportHeight: 440,
-      rowHeight: 55,
-      overscan: 8,
-    });
+    const initial = mapWindow({ itemCount: 2_048, scrollTop: 0 });
+    const middle = mapWindow({ itemCount: 2_048, scrollTop: 550 });
+    const end = mapWindow({ itemCount: 2_048, scrollTop: 999_999 });
 
     expect(initial).toMatchObject({ start: 0, end: 16, totalHeight: 112_640 });
     expect(middle).toMatchObject({ start: 2, end: 26 });
@@ -707,59 +676,26 @@ describe("Plan Map model", () => {
   });
 
   test("clamps fit-width scale and selected-node centering", () => {
-    expect(calculateFitWidthScale({
-      contentWidth: 1_000,
-      viewportWidth: 500,
-      padding: 20,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBe(0.8);
-    expect(calculateFitWidthScale({
-      contentWidth: 500,
-      viewportWidth: 470,
-      padding: 20,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBe(0.9);
-    expect(centerPlanMapScroll({
-      index: 50,
-      itemCount: 100,
-      rowHeight: 50,
-      viewportHeight: 500,
-    })).toBe(2_275);
-    expect(centerPlanMapScroll({
-      index: 99,
-      itemCount: 100,
-      rowHeight: 50,
-      viewportHeight: 500,
-    })).toBe(4_500);
+    expect(fitWidthScale({ contentWidth: 1_000, viewportWidth: 500, padding: 20 })).toBe(0.8);
+    expect(fitWidthScale({ contentWidth: 500, viewportWidth: 470, padding: 20 })).toBe(0.9);
+    expect(centeredScrollTop({ index: 50, itemCount: 100 })).toBe(2_275);
+    expect(centeredScrollTop({ index: 99, itemCount: 100 })).toBe(4_500);
   });
 
   test("reveals a fitting Map card with only the required horizontal movement", () => {
-    expect(revealPlanMapNodeScrollLeft({
-      scrollLeft: 120,
-      viewportWidth: 600,
-      contentWidth: 1_200,
-      nodeLeft: 150,
-      nodeWidth: 400,
-      padding: 14,
-    })).toBe(120);
-    expect(revealPlanMapNodeScrollLeft({
-      scrollLeft: 0,
-      viewportWidth: 600,
-      contentWidth: 1_200,
-      nodeLeft: 300,
-      nodeWidth: 540,
-      padding: 14,
-    })).toBe(254);
-    expect(revealPlanMapNodeScrollLeft({
-      scrollLeft: 300,
-      viewportWidth: 600,
-      contentWidth: 1_200,
-      nodeLeft: 200,
-      nodeWidth: 200,
-      padding: 14,
-    })).toBe(186);
+    // Each card sits in a 600px viewport over 1,200px of content.
+    const reveal = (card: { scrollLeft: number; nodeLeft: number; nodeWidth: number }) => (
+      revealPlanMapNodeScrollLeft({
+        ...card,
+        viewportWidth: 600,
+        contentWidth: 1_200,
+        padding: 14,
+      })
+    );
+
+    expect(reveal({ scrollLeft: 120, nodeLeft: 150, nodeWidth: 400 })).toBe(120);
+    expect(reveal({ scrollLeft: 0, nodeLeft: 300, nodeWidth: 540 })).toBe(254);
+    expect(reveal({ scrollLeft: 300, nodeLeft: 200, nodeWidth: 200 })).toBe(186);
   });
 
   test("anchors the operator edge when a scaled card is wider than the viewport", () => {
@@ -865,46 +801,17 @@ describe("Plan Map model", () => {
   });
 
   test("clamps empty and stale-scroll window inputs", () => {
-    expect(calculatePlanMapWindow({
-      itemCount: 0,
-      scrollTop: 5_000,
-      viewportHeight: 440,
-      rowHeight: 55,
-      overscan: 8,
-    })).toEqual({
+    expect(mapWindow({ itemCount: 0, scrollTop: 5_000 })).toEqual({
       start: 0,
       end: 0,
       totalHeight: 0,
       clampedScrollTop: 0,
       maxScrollTop: 0,
     });
-    expect(calculatePlanMapWindow({
-      itemCount: 1,
-      scrollTop: 5_000,
-      viewportHeight: 440,
-      rowHeight: 55,
-      overscan: 8,
-    }).clampedScrollTop).toBe(0);
-    expect(calculateFitWidthScale({
-      contentWidth: 500,
-      viewportWidth: 1_000,
-      padding: 20,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBe(1);
-    expect(calculateFitWidthScale({
-      contentWidth: 0,
-      viewportWidth: 0,
-      padding: 20,
-      minimum: 0.8,
-      maximum: 1,
-    })).toBe(1);
-    expect(centerPlanMapScroll({
-      index: 50,
-      itemCount: 0,
-      rowHeight: 50,
-      viewportHeight: 500,
-    })).toBe(0);
+    expect(mapWindow({ itemCount: 1, scrollTop: 5_000 }).clampedScrollTop).toBe(0);
+    expect(fitWidthScale({ contentWidth: 500, viewportWidth: 1_000, padding: 20 })).toBe(1);
+    expect(fitWidthScale({ contentWidth: 0, viewportWidth: 0, padding: 20 })).toBe(1);
+    expect(centeredScrollTop({ index: 50, itemCount: 0 })).toBe(0);
   });
 
   test("uses locale-independent operator search and ignores blank queries", () => {
@@ -919,51 +826,24 @@ describe("Plan Map model", () => {
   });
 });
 
-function projection(
-  nodes: PlanProjectionNode[],
-  edges: PlanProjectionEdge[],
-  roots: string[],
-  options: {
-    artifactId?: string;
-    completeness?: PlanProjection["completeness"];
-  } = {},
-): PlanProjection {
-  return {
-    schema: { name: "prisena.operator-graph", version: 1 },
-    derivedFrom: options.artifactId ?? "artifact:test",
-    completeness: options.completeness ?? "complete",
-    roots,
-    nodes,
-    edges,
-    warnings: [],
-  };
+/** The virtual window over the Map's 55px rows in a 440px viewport with eight rows of overscan. */
+function mapWindow(rows: { itemCount: number; scrollTop: number }) {
+  return calculatePlanMapWindow({
+    ...rows,
+    viewportHeight: 440,
+    rowHeight: 55,
+    overscan: 8,
+  });
 }
 
-function node(id: string, nativeLabel = id): PlanProjectionNode {
-  return {
-    id,
-    nativeKind: id === "leaf" ? "FilterExec" : "ProjectionExec",
-    nativeLabel,
-    attributes: [],
-    metrics: [],
-  };
+/** The fit-width scale, bounded by the Map's 0.8 minimum scale and 1. */
+function fitWidthScale(geometry: { contentWidth: number; viewportWidth: number; padding: number }) {
+  return calculateFitWidthScale({ ...geometry, minimum: 0.8, maximum: 1 });
 }
 
-function edge(source: string, target: string): PlanProjectionEdge {
-  return { source, target, kind: "input" };
-}
-
-function metric(overrides: Partial<RunMetric> = {}): RunMetric {
-  return {
-    name: "metric",
-    value: "1",
-    unit: "count",
-    mode: "actual",
-    scope: "operator",
-    aggregation: "engineDefined",
-    labels: [],
-    ...overrides,
-  };
+/** The scroll offset that centers one 50px row in a 500px viewport. */
+function centeredScrollTop(row: { index: number; itemCount: number }) {
+  return centerPlanMapScroll({ ...row, rowHeight: 50, viewportHeight: 500 });
 }
 
 function pathTokenSummary(token: {

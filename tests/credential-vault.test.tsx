@@ -117,13 +117,13 @@ describe("Credential protection presentation", () => {
   test("keeps lock status visible while collapsing infrequent protection controls", () => {
     const unlocked = renderVault(master);
     expect(unlocked).toContain("Master password · protected");
-    expect(unlocked).toContain(">Unlocked</span>");
+    expect(unlocked).toContain(">Unlocked<");
     expect(unlocked).not.toContain("Lock new credential use");
     expect(unlocked).not.toContain("Change master password…");
     expect(unlocked).not.toContain("Use public default key…");
     expect(unlocked.match(/<button /g)).toHaveLength(1);
     const locked = renderVault({ state: "locked", mode: "masterPassword", cleanupRequired: false });
-    expect(locked).toContain(">Locked</span>");
+    expect(locked).toContain(">Locked<");
     expect(locked).toContain("Unlock…");
     expect(locked).not.toContain("Reset credential vault…");
     expect(locked).not.toContain("Change master password…");

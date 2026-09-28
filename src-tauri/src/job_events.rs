@@ -10,7 +10,14 @@
 //! dropped. The Worker's `WatchLane` stream carries only lane liveness, so the
 //! Host keeps polling its private lane; a lost connection fails the Jobs it
 //! carried. An uncertain dispatch is resolved here through its submission
-//! sequence, so the WebView never looks a submission up itself.
+//! sequence, so the WebView never looks a submission up itself; one the
+//! Worker never saw is fenced so that no late copy can run.
+//!
+//! The watch also retires what has settled (see [`retire_settled`]): at every
+//! tick for each Window it reads, and again whenever a result is
+//! acknowledged or discarded. A connection's ledger of unretired submissions
+//! is bounded ([`prisena_format_plugin_host::MAX_UNRETIRED_SUBMISSIONS`]), so
+//! without retirement a long session would eventually refuse every dispatch.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -209,7 +216,8 @@ impl JobEventHub {
             let Some((batch, wake)) = self.batch(&worker) else {
                 return;
             };
-            let readings = tauri::async_runtime::spawn_blocking(move || read(batch))
+            let reader = worker.clone();
+            let readings = tauri::async_runtime::spawn_blocking(move || read(batch, &reader))
                 .await
                 .unwrap_or_default();
             let tasks = self.apply(&worker, readings);
@@ -426,9 +434,21 @@ impl WatchedJob {
     }
 }
 
+/// Retire what has settled for one Window on one Worker connection epoch:
+/// its terminal submissions whose results were acknowledged, discarded,
+/// attached, never produced or left unclaimed past their frozen
+/// `unclaimed_result_seconds`, contiguously through the highest such sequence
+/// (`Workbench::retire_settled_submissions`). A result that still waits for
+/// acknowledgement within that time holds the watermark below it. Blocking;
+/// a refusal leaves the ledger as it was and the next pass retries.
+pub(crate) fn retire_settled(workbench: &Workbench, worker: &WorkerPresentationBinding) {
+    let _ = workbench.retire_settled_submissions(worker);
+}
+
 /// Read one tick's batch: every watched Job of one Window with one batched
-/// poll, and each uncertain submission by its sequence. Blocking.
-fn read(batch: WatchBatch) -> Vec<(u64, Reading)> {
+/// poll, and each uncertain submission by its sequence; then retire what has
+/// settled for every Window read. Blocking.
+fn read(batch: WatchBatch, worker: &WorkerPresentationBinding) -> Vec<(u64, Reading)> {
     /// One Window's watched Jobs: watch ids and Host Job ids.
     struct WindowJobs {
         workbench: Arc<Workbench>,
@@ -436,15 +456,38 @@ fn read(batch: WatchBatch) -> Vec<(u64, Reading)> {
     }
     let mut readings = Vec::with_capacity(batch.len());
     let mut windows: Vec<WindowJobs> = Vec::new();
+    let mut read_windows: Vec<Arc<Workbench>> = Vec::new();
     for (id, workbench, target) in batch {
+        if !read_windows
+            .iter()
+            .any(|window| Arc::ptr_eq(window, &workbench))
+        {
+            read_windows.push(Arc::clone(&workbench));
+        }
         match target {
-            WatchTarget::Submission(sequence) => readings.push((
-                id,
-                Reading::Submission {
-                    sequence,
-                    lookup: Box::new(workbench.lookup_submission(sequence)),
-                },
-            )),
+            WatchTarget::Submission(sequence) => {
+                let lookup = workbench.lookup_submission(sequence);
+                // A submission the Worker never saw is fenced, so a late copy
+                // of the timed-out submit cannot run unwatched and the ledger
+                // can retire past it. Its event stays `failed` `unseen`.
+                if lookup.as_ref().is_ok_and(|snapshot| {
+                    snapshot.job.is_none()
+                        && snapshot
+                            .failure
+                            .as_ref()
+                            .and_then(|failure| failure.code.as_deref())
+                            == Some("unseen")
+                }) {
+                    let _ = workbench.cancel_submission(sequence);
+                }
+                readings.push((
+                    id,
+                    Reading::Submission {
+                        sequence,
+                        lookup: Box::new(lookup),
+                    },
+                ));
+            }
             WatchTarget::Job(job_id) => {
                 match windows
                     .iter_mut()
@@ -484,6 +527,9 @@ fn read(batch: WatchBatch) -> Vec<(u64, Reading)> {
                 },
             ));
         }
+    }
+    for workbench in read_windows {
+        retire_settled(&workbench, worker);
     }
     readings
 }
@@ -798,6 +844,8 @@ mod tests {
             events,
             [serde_json::json!({ "kind": "failed", "code": "unseen", "subject": "submission" })]
         );
+        // The watch fenced it: no late copy can run, and the ledger knows how it ended.
+        assert!(worker.connection.submission_reconciled(unseen));
 
         // One canceled before its Job existed ends `canceled`, still without a Job.
         let fenced = prepare_open(&workbench, "open-fenced", "{}");
@@ -815,6 +863,104 @@ mod tests {
             terminal,
         );
         assert_eq!(events, [serde_json::json!({ "kind": "canceled" })]);
+    }
+
+    /// Dispatch one Open with `payload`, follow it on the hub to its terminal
+    /// event, and return its submission sequence and Host Job id.
+    fn complete_open(
+        hub: &JobEventHub,
+        workbench: &Arc<Workbench>,
+        open_request_id: &str,
+    ) -> (u64, String) {
+        let sequence = prepare_open(workbench, open_request_id, "{}");
+        let dispatched = submit(workbench, sequence);
+        let job_id = dispatched.job_id.clone().unwrap();
+        let events = wait_until(&watch(hub, workbench, &dispatched), terminal);
+        assert_eq!(events.last().unwrap()["kind"], "completed", "{events:?}");
+        (sequence, job_id)
+    }
+
+    /// Settle a completed Job as the WebView does when it refuses a result:
+    /// read its result reference and discard it.
+    fn discard(workbench: &Workbench, job_id: &str) {
+        let reference = workbench.poll_job(job_id).unwrap().unwrap().result.unwrap();
+        workbench.discard_result(job_id, reference).unwrap();
+    }
+
+    #[test]
+    fn a_long_session_keeps_dispatching_past_the_unretired_ceiling() {
+        const LIMIT: usize = 3;
+        let worker = TestWorker::start_with_unretired_limit("epoch-events-ceiling", LIMIT);
+        let (_process, workbench) = worker.workbench("window-events-ceiling");
+        let hub = JobEventHub::default();
+        let mut sequences = Vec::new();
+        // Four times the ceiling: without retirement the fourth dispatch would
+        // be refused. Each Job is settled after its watch ended, and the next
+        // dispatch's watch retires it.
+        for index in 0..4 * LIMIT {
+            let (sequence, job_id) =
+                complete_open(&hub, &workbench, &format!("open-ceiling-{index}"));
+            discard(&workbench, &job_id);
+            sequences.push(sequence);
+            assert!(worker.connection.unretired_submissions() <= 2);
+        }
+        let last = *sequences.last().unwrap();
+        let watermark = worker.connection.retirement_watermark();
+        assert!(watermark >= sequences[sequences.len() - 2] && watermark < last);
+        complete_open(&hub, &workbench, "open-ceiling-final");
+        assert!(worker.connection.retirement_watermark() >= last);
+    }
+
+    #[test]
+    fn unacknowledged_results_are_not_retired() {
+        const LIMIT: usize = 4;
+        let worker = TestWorker::start_with_unretired_limit("epoch-events-unacknowledged", LIMIT);
+        let (_process, workbench) = worker.workbench("window-events-unacknowledged");
+        let hub = JobEventHub::default();
+        // The first result is neither acknowledged nor discarded yet; the
+        // three after it are settled, each followed by a retirement pass.
+        let (pending_sequence, pending_job) = complete_open(&hub, &workbench, "open-pending");
+        let binding = workbench.job_worker(&pending_job).unwrap();
+        let mut settled = Vec::new();
+        for name in ["open-settled-1", "open-settled-2", "open-settled-3"] {
+            let (sequence, job_id) = complete_open(&hub, &workbench, name);
+            discard(&workbench, &job_id);
+            retire_settled(&workbench, &binding);
+            settled.push(sequence);
+        }
+        // Nothing was retired past the pending result, which stays claimable
+        // and tracked, so the ledger is full and the next dispatch is refused.
+        assert!(worker.connection.retirement_watermark() < pending_sequence);
+        assert!(workbench.fetch_result(&pending_job).unwrap().is_some());
+        assert!(workbench.job_worker(&pending_job).is_some());
+        assert_eq!(worker.connection.unretired_submissions(), LIMIT);
+        let source = std::env::current_exe().unwrap().canonicalize().unwrap();
+        workbench
+            .accept_local_source(
+                "lifecycle.open",
+                "open-refused",
+                prisena_core::LocalSourceSelection::StandaloneFile(&source),
+            )
+            .unwrap();
+        let refused = workbench
+            .prepare_job(
+                "lifecycle.open",
+                &prisena_core::FormatJobTarget::Opening {
+                    open_request_id: "open-refused".into(),
+                },
+                prisena_core::PrivateFormatPayload::new(b"{}".to_vec()).unwrap(),
+                crate::test_worker::job_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(refused.code, SelectedHostErrorCode::CapacityExceeded);
+        // Once the held result is settled, everything through the last
+        // settled submission retires and dispatch is admitted again.
+        discard(&workbench, &pending_job);
+        retire_settled(&workbench, &binding);
+        assert!(worker.connection.retirement_watermark() >= *settled.last().unwrap());
+        assert_eq!(worker.connection.unretired_submissions(), 0);
+        assert!(workbench.job_worker(&pending_job).is_none());
+        complete_open(&hub, &workbench, "open-after-settlement");
     }
 
     #[test]

@@ -73,30 +73,73 @@ describe("semantic mark registry", () => {
     // exists exactly when it is bound, and every binding has to resolve to a
     // mark with a `standard` rendition the adapter can draw.
     const names = Object.keys(WORKBENCH_ICON_BINDINGS);
-    expect(names.length).toBeGreaterThanOrEqual(69);
+    expect(names.length).toBeGreaterThanOrEqual(59);
     for (const name of names) {
       const mark = SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name as keyof typeof WORKBENCH_ICON_BINDINGS]];
       expect(mark).toBeDefined();
       expect(mark.renditions.standard).toBeDefined();
     }
     expect(WORKBENCH_ICON_BINDINGS.parquet).toBe("target.apache-parquet");
-    expect(WORKBENCH_ICON_BINDINGS.rowGroup).toBe("structure.row-group");
-    expect(WORKBENCH_ICON_BINDINGS.pageDictionary).toBe("structure.dictionary-page");
+    expect(WORKBENCH_ICON_BINDINGS.csvFile).toBe("target.csv-file");
+    expect(WORKBENCH_ICON_BINDINGS.columnChunk).toBe("structure.column-chunk");
+    expect(WORKBENCH_ICON_BINDINGS.dataFile).toBe("structure.data-file");
     expect(WORKBENCH_ICON_BINDINGS.close).toBe("workbench.close");
     // The Workbench namespace spends no colour: a companion takes the surface's.
     for (const mark of SEMANTIC_MARKS.filter((m) => m.namespace === "workbench")) {
       expect(mark.colorOwner).toBeNull();
     }
-    for (const name of ["fieldRequired", "fieldOptional", "fieldRepeated"] as const) {
-      expect(SEMANTIC_MARK_BY_ID[WORKBENCH_ICON_BINDINGS[name]].colorOwner).toBeNull();
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(65);
+  });
+
+  test("every mark is reachable through a binding or the hand-drawn module", () => {
+    // ADR-0155's phase P8 removed the marks nothing reached any more. A mark
+    // no name, kind or source identity binds, and that `Glyphs.tsx` does not
+    // draw by id, is a mark nobody can ask for — so it may not stay.
+    const glyphs = readFileSync("src/components/primitives/Glyphs.tsx", "utf8");
+    const reachable = new Set<string>([
+      ...Object.values(WORKBENCH_ICON_BINDINGS),
+      ...Object.values(TARGET_MARK_BY_KIND),
+      ...STRUCTURE_MARK_BINDINGS.map((b) => b.mark),
+      ...STORAGE_MARK_BINDINGS.map((b) => b.mark),
+      ...[...glyphs.matchAll(/id="(workbench\.[a-z0-9-]+)"/g)].map((m) => m[1]),
+    ]);
+    expect(SEMANTIC_MARKS.map((m) => m.id).filter((id) => !reachable.has(id))).toEqual([]);
+  });
+
+  test("a tombstoned id stays out of the catalog", () => {
+    const retired: string[] = JSON.parse(readFileSync("design/icon-system/tombstones.json", "utf8")).retired;
+    for (const id of retired) expect(SEMANTIC_MARK_BY_ID[id]).toBeUndefined();
+    // A sample of what phase P8 retired, from each namespace it touched.
+    for (const id of [
+      "storage.data-type.number",
+      "storage.compression-codec.other",
+      "structure.row-group",
+      "structure.symbol-field",
+      "workbench.page-data",
+      "workbench.field-required",
+      "workbench.columns",
+    ]) {
+      expect(retired).toContain(id);
     }
-    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "workbench").length).toBe(70);
   });
 
   test("ids are unique and every binding resolves to one", () => {
     expect(new Set(SEMANTIC_MARKS.map((m) => m.id)).size).toBe(SEMANTIC_MARKS.length);
     for (const id of Object.values(TARGET_MARK_BY_KIND)) expect(SEMANTIC_MARK_BY_ID[id]).toBeDefined();
     for (const b of STRUCTURE_MARK_BINDINGS) expect(SEMANTIC_MARK_BY_ID[b.mark]).toBeDefined();
+  });
+
+  test("a structure mark reached only by a Shell name claims no native kind", () => {
+    // Parquet's native-kind rows left with phase P8; the two structure marks
+    // kept are asked for by name (`columnChunk`, `dataFile`). A `drawnFor`
+    // naming a kind no row binds is the contradiction `drawn-for-agrees`
+    // refuses, so the catalog must not carry one.
+    const kinds = new Set(STRUCTURE_MARK_BINDINGS.map((b) => b.nativeKind));
+    const structure = SEMANTIC_MARKS.filter((m) => m.namespace === "structure");
+    expect(structure.map((m) => m.id).sort()).toEqual(["structure.column-chunk", "structure.data-file"]);
+    for (const mark of structure) {
+      for (const identity of mark.drawnFor ?? []) expect(kinds.has(identity)).toBe(true);
+    }
   });
 
   test("no format draws two of its own node kinds with one mark", () => {
@@ -113,52 +156,44 @@ describe("semantic mark registry", () => {
   });
 
   test("each namespace owns colour the way its budget says", () => {
-    // ADR-0107 gives the seven typed Data Type families their own colours;
-    // encoding and codec still share their respective namespace colours.
-    const storageGroups = new Set<string>();
+    // ADR-0107 gave storage marks per-group colours (seven Data Type families,
+    // one each for encoding and codec). A storage mark may claim only a group
+    // the registry declares; phase P8 left the namespace with neither.
+    const registry = JSON.parse(readFileSync("design/icon-system/registry.json", "utf8"));
+    const storageGroups = Object.keys(registry.namespaces.storage.colours ?? {});
     for (const mark of SEMANTIC_MARKS) {
       if (mark.namespace === "structure") expect(mark.colorOwner).toBeNull();
       if (mark.namespace === "target") expect(mark.colorOwner).toBe(mark.id);
-      if (mark.namespace === "storage") {
-        expect(mark.colorOwner).toBe(mark.id.startsWith("storage.data-type.")
-          ? mark.id
-          : mark.id.split(".").slice(0, 2).join("."));
-        storageGroups.add(mark.colorOwner!);
-      }
+      if (mark.namespace === "storage") expect(storageGroups).toContain(mark.colorOwner ?? "");
     }
-    expect(storageGroups.size).toBe(9);
+    expect(registry.namespaces.storage.colorOwner).toBe("per-namespace");
+    expect(storageGroups).toEqual([]);
   });
 
-  test("every colour a mark claims has a token in the generated stylesheet", () => {
+  test("the stylesheet holds a token for every colour a mark claims, and no other", () => {
+    // A token no mark claims is a colour nobody draws; the nine storage
+    // tokens left with the storage marks in phase P8.
     const css = readFileSync("src/generated/semanticMarks.css", "utf8");
     const owners = new Set(SEMANTIC_MARKS.map((m) => m.colorOwner).filter((o): o is string => o !== null));
     expect(owners.size).toBeGreaterThan(0);
-    for (const owner of owners) expect(css).toContain(`--mark-${owner.replace(/\./g, "-")}:`);
+    const expected = [...owners].map((owner) => `--mark-${owner.replace(/\./g, "-")}`).sort();
+    for (const block of css.match(/\{[^}]*\}/g) ?? []) {
+      expect([...block.matchAll(/(--mark-[a-z0-9-]+):/g)].map((m) => m[1]).sort()).toEqual(expected);
+    }
+    expect(css).not.toContain("--mark-storage-");
   });
 
-  test("storage collapses codecs without merging their identities", () => {
-    // ADR-0104 draws fourteen source codecs with five marks. Asserted against
-    // the bindings rather than against `drawnFor` alone: the first version of
-    // this read a field the compiler was not emitting, so it compared an empty
-    // array with itself and would have passed however the codecs were bound.
-    const codecs = SEMANTIC_MARKS.filter((m) => m.id.startsWith("storage.compression-codec."));
-    expect(codecs).toHaveLength(5);
-
-    const bound = STORAGE_MARK_BINDINGS.filter((b) => b.namespace === "compression-codec");
-    expect(bound).toHaveLength(14);
-    expect(new Set(bound.map((b) => b.sourceIdentity)).size).toBe(14);
-    expect(new Set(bound.map((b) => b.mark)).size).toBe(5);
-    for (const b of bound) expect(SEMANTIC_MARK_BY_ID[b.mark]).toBeDefined();
-
-    // The catalog says the same thing, so a consumer reading only the generated
-    // module can see which identities share a drawing.
-    const drawn = codecs.flatMap((m) => m.drawnFor ?? []);
-    expect(drawn).toHaveLength(14);
-    expect(new Set(drawn).size).toBe(14);
-  });
-
-  test("every storage identity resolves, and none is bound twice", () => {
-    expect(STORAGE_MARK_BINDINGS.length).toBeGreaterThan(0);
+  test("storage binds and draws nothing, and a returning identity would bind once", () => {
+    // ADR-0155's phase P8: after P5b-2 no product surface resolved a storage
+    // identity, so the rows and the 20 marks they reached were removed and
+    // the ids tombstoned. The namespace stays declared with its profiles.
+    const registry = JSON.parse(readFileSync("design/icon-system/registry.json", "utf8"));
+    expect(registry.namespaces.storage.admitted).toBe(true);
+    expect(registry.namespaces.storage.renderProfiles).toEqual(["compact-12", "compact-16", "presentation-24", "presentation-32"]);
+    expect(STORAGE_MARK_BINDINGS).toEqual([]);
+    expect(SEMANTIC_MARKS.filter((m) => m.namespace === "storage")).toEqual([]);
+    // Several identities may share a drawing under ADR-0104, but one identity
+    // is bound once and to a mark that exists.
     const seen = new Set<string>();
     for (const b of STORAGE_MARK_BINDINGS) {
       const key = `${b.namespace}.${b.sourceIdentity}`;
@@ -200,7 +235,8 @@ describe("semantic mark registry", () => {
       expect(registry.surfaces[tone]).toBeDefined();
     }
     expect(html).toContain("--mark-target-apache-parquet");
-    expect(html).toContain("--mark-storage-data-type");
+    expect(html).toContain("--mark-target-csv-file");
+    expect(html).not.toContain("--mark-storage-");
   });
 
   test("compiling twice produces the same bytes", () => {

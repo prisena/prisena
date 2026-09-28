@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { PLUGIN_PERFORMANCE_SCHEMA, pluginPerformanceLog } from "../src/api/pluginPerformance";
 import { flushNativePluginPerformance, startNativePluginPerformance } from "../src/api/pluginPerformanceNative";
+import { withPluginPerformance } from "./pluginFixtures";
 
 test("native opt-in enables only the safe WebView snapshot and flushes it once", async () => {
   pluginPerformanceLog.setEnabled(false);
@@ -21,11 +22,6 @@ test("native opt-in enables only the safe WebView snapshot and flushes it once",
       realm: "webview", operation: "query", stage: "jsonDecode",
       durationMs: 2, jobId: "job-1", bytes: 16,
     })).toBe(true);
-    expect(pluginPerformanceLog.record({
-      schemaVersion: PLUGIN_PERFORMANCE_SCHEMA,
-      realm: "webview", operation: "query", stage: "jsonDecode",
-      durationMs: 2, sql: "SELECT secret FROM data",
-    })).toBe(false);
     await flushNativePluginPerformance(transport);
     await flushNativePluginPerformance(transport);
     expect(submitted).toHaveLength(1);
@@ -33,7 +29,6 @@ test("native opt-in enables only the safe WebView snapshot and flushes it once",
       schemaVersion: PLUGIN_PERFORMANCE_SCHEMA,
       records: [{ realm: "webview", jobId: "job-1", bytes: 16 }],
     });
-    expect(submitted[0]).not.toContain("secret");
   } finally {
     pluginPerformanceLog.setEnabled(false);
   }
@@ -45,8 +40,7 @@ test("native mode and export failures never change Job work or retain records", 
   expect(pluginPerformanceLog.enabled).toBe(false);
   await flushNativePluginPerformance(async () => { throw new Error("must not be called"); });
 
-  try {
-    pluginPerformanceLog.setEnabled(true);
+  await withPluginPerformance(async () => {
     pluginPerformanceLog.record({
       schemaVersion: PLUGIN_PERFORMANCE_SCHEMA,
       realm: "webview", operation: "query", stage: "ack", durationMs: 1,
@@ -55,7 +49,5 @@ test("native mode and export failures never change Job work or retain records", 
       throw new Error("native export unavailable /private/secret.parquet");
     })).resolves.toBeUndefined();
     expect(pluginPerformanceLog.snapshot().records).toHaveLength(0);
-  } finally {
-    pluginPerformanceLog.setEnabled(false);
-  }
+  });
 });

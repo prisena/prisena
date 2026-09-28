@@ -5,8 +5,8 @@
 S00–S05 and S07 completed locally on 2026-09-26; S06 is explicitly deferred.
 The [final acceptance report](parquet-plugin-sdk-acceptance-20260926.md)
 binds automated/native evidence to the four exact candidates. The
-[SDK guide](../FORMAT_PLUGIN_SDK.md) is the current authoring interface; the
-[composition contract](../FORMAT_PLUGIN_COMPOSITION.md) owns scope and lifetime.
+[SDK guide](FORMAT_PLUGIN_SDK.md) is the current authoring interface; the
+[composition contract](FORMAT_PLUGIN_COMPOSITION.md) owns scope and lifetime.
 
 | Package | Disposition | Implemented outcome |
 | --- | --- | --- |

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   createFormatCapabilityStore,
   safeNativeCode,
-  type FormatCapabilityRealmState,
   type FormatCapabilityStore,
 } from "../src/formats/frontend";
 import {
@@ -20,7 +19,6 @@ interface Harness {
   setDirectory(wire: WireRecord | (() => WireRecord)): void;
   failReads(error: unknown): void;
   release(): void;
-  states(): FormatCapabilityRealmState[];
   visible(): void;
   unlistened(): number;
   listenCalls(): number;
@@ -39,7 +37,6 @@ function harness(initial: WireRecord = directoryWire(), options: {
   const pending: Array<() => void> = [];
   let unlistened = 0;
   let listenCalls = 0;
-  const states: FormatCapabilityRealmState[] = [];
   const store = createFormatCapabilityStore({
     async listen(next) {
       listenCalls += 1;
@@ -75,7 +72,6 @@ function harness(initial: WireRecord = directoryWire(), options: {
     },
     maxConsecutiveRereads: options.maxConsecutiveRereads,
   });
-  store.subscribe(() => states.push(store.getSnapshot()));
   return {
     store,
     log,
@@ -90,7 +86,6 @@ function harness(initial: WireRecord = directoryWire(), options: {
       const settle = pending.shift();
       settle?.();
     },
-    states: () => states,
     visible: () => onVisible?.(),
     unlistened: () => unlistened,
     listenCalls: () => listenCalls,
@@ -269,11 +264,6 @@ describe("format capability store", () => {
   });
 
   test("reports a second retry as busy while one is in flight", async () => {
-    const h = harness(directoryWire({ revision: "2" }, [failedWorkerWire()]), { holdReads: true });
-    const started = h.store.start();
-    await settled();
-    h.release();
-    await started;
     let resolveRetry: (value: unknown) => void = () => {};
     const slow = createFormatCapabilityStore({
       listen: async () => () => {},

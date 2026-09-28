@@ -582,11 +582,6 @@ pub struct SessionPresentationResponse {
     pub source_reference: String,
     pub file_references: u32,
     pub run_references: u32,
-    pub sql_draft: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub latest_run_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub validated_route_intent_json: Option<String>,
 }
 
 /// `reopen_session_source`: the same source again for Open Latest.

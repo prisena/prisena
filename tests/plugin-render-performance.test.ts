@@ -6,6 +6,7 @@ import {
   type PluginPerformanceContext,
 } from "../src/api/pluginPerformance";
 import { PluginRenderPerformance } from "../src/api/pluginRenderPerformance";
+import { queryPerformanceContext } from "./pluginFixtures";
 
 function fixture(visible = true) {
   const log = new PluginPerformanceLog();
@@ -15,14 +16,7 @@ function fixture(visible = true) {
   let flushes = 0;
   const frames = new Map<number, FrameRequestCallback>();
   const timers = new Map<number, () => void>();
-  const context: PluginPerformanceContext = {
-    log,
-    operation: "query",
-    attemptId: "query-attempt-1",
-    providerId: "prisena.plugin.parquet.v1",
-    epochReference: "plugin-parquet:epoch-1",
-    now: () => ++clock,
-  };
+  const context = queryPerformanceContext(log, () => ++clock);
   const probe = new PluginRenderPerformance({
     requestFrame(callback) {
       const id = ++nextHandle;
@@ -52,6 +46,7 @@ function fixture(visible = true) {
     callback();
   };
   return { probe, log, context, frames, timers, nextFrame, nextTimeout,
+    stages: () => log.snapshot().records.map(record => record.stage),
     get flushes() { return flushes; } };
 }
 
@@ -62,14 +57,12 @@ test("published Run commit and first frame opportunity are correlated without do
   const strictCleanup = f.probe.committed("job-1");
   strictCleanup?.();
   const finalCleanup = f.probe.committed("job-1");
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["statePublish", "renderCommit"]);
+  expect(f.stages()).toEqual(["statePublish", "renderCommit"]);
   f.nextFrame();
-  expect(f.log.snapshot().records.some(record => record.stage === "firstFrameOpportunity")).toBe(false);
+  expect(f.stages()).not.toContain("firstFrameOpportunity");
   f.nextFrame();
   finalCleanup?.();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
+  expect(f.stages()).toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
   expect(f.log.snapshot().records.every(record => record.jobId === "job-1"
     && record.schemaVersion === PLUGIN_PERFORMANCE_SCHEMA)).toBe(true);
   expect(f.flushes).toBe(1);
@@ -84,8 +77,7 @@ test("closed or never presented Run expires without inventing a first frame", ()
   cleanup?.();
   f.nextFrame();
   f.nextFrame();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["renderCommit", "renderProbeExpired"]);
+  expect(f.stages()).toEqual(["renderCommit", "renderProbeExpired"]);
   expect(f.log.snapshot().records.at(-1)).toMatchObject({
     safeCode: "routeChanged", outcome: "canceled",
   });
@@ -122,60 +114,53 @@ test("capacity and hidden pages expire without publishing invented paint evidenc
   expect(f.log.snapshot().records.at(-1)).toMatchObject({
     stage: "renderProbeExpired", jobId: "job-8", safeCode: "notVisible",
   });
-  expect(f.log.snapshot().records.some(record => record.stage === "firstFrameOpportunity")).toBe(false);
+  expect(f.stages()).not.toContain("firstFrameOpportunity");
 });
 
-test("File publication correlates through the Open attempt without mislabelling a Session as a Job", () => {
-  const f = fixture();
-  const open: PluginPerformanceContext = {
-    ...f.context,
-    operation: "open",
-    attemptId: "open-attempt-1",
-  };
-  f.probe.arm(open, { key: "session-1" }, 0);
-  observePluginPerformance(open, "statePublish", 0);
-  const cleanup = f.probe.committed("session-1");
-  f.nextFrame();
-  f.nextFrame();
-  cleanup?.();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
-  expect(f.log.snapshot().records.every(record => record.operation === "open"
-    && record.attemptId === "open-attempt-1" && record.jobId === undefined)).toBe(true);
-  expect(f.flushes).toBe(1);
-});
+for (const [name, operation, attemptId, key] of [
+  ["File publication correlates through the Open attempt without mislabelling a Session as a Job",
+    "open", "open-attempt-1", "session-1"],
+  ["Preview publication retains its one request correlation through the visible data frame",
+    "dataPreview", "preview-42", "preview-42"],
+] as const) {
+  test(name, () => {
+    const f = fixture();
+    const context: PluginPerformanceContext = {
+      ...f.context,
+      operation,
+      attemptId,
+    };
+    f.probe.arm(context, { key }, 0);
+    observePluginPerformance(context, "statePublish", 0);
+    const cleanup = f.probe.committed(key);
+    f.nextFrame();
+    f.nextFrame();
+    cleanup?.();
+    expect(f.stages()).toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
+    expect(f.log.snapshot().records.every(record => record.operation === operation
+      && record.attemptId === attemptId && record.jobId === undefined)).toBe(true);
+    expect(f.flushes).toBe(1);
+  });
+}
 
-test("Preview publication retains its one request correlation through the visible data frame", () => {
-  const f = fixture();
-  const preview: PluginPerformanceContext = {
-    ...f.context,
-    operation: "dataPreview",
-    attemptId: "preview-42",
-  };
-  f.probe.arm(preview, { key: "preview-42" }, 0);
-  observePluginPerformance(preview, "statePublish", 0);
-  f.probe.committed("preview-42");
-  f.nextFrame();
-  f.nextFrame();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["statePublish", "renderCommit", "firstFrameOpportunity"]);
-  expect(f.log.snapshot().records.every(record => record.operation === "dataPreview"
-    && record.attemptId === "preview-42" && record.jobId === undefined)).toBe(true);
-});
-
-test("pending Query feedback uses its own commit and frame stages before the Run result", () => {
-  const f = fixture();
-  f.probe.arm(f.context,
-    { key: "feedback:query-attempt-1", kind: "feedback" }, 0);
-  const cleanup = f.probe.committed("feedback:query-attempt-1");
-  f.nextFrame();
-  f.nextFrame();
-  cleanup?.();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["feedbackCommit", "firstFeedbackFrame"]);
-  expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
-    && record.jobId === undefined)).toBe(true);
-});
+for (const [name, key, kind, stages] of [
+  ["pending Query feedback uses its own commit and frame stages before the Run result",
+    "feedback:query-attempt-1", "feedback", ["feedbackCommit", "firstFeedbackFrame"]],
+  ["cancel-requested UI uses a distinct feedback stage pair",
+    "cancel-feedback:query-attempt-1", "cancelFeedback", ["cancelFeedbackCommit", "firstCancelFeedbackFrame"]],
+] as const) {
+  test(name, () => {
+    const f = fixture();
+    f.probe.arm(f.context, { key, kind }, 0);
+    const cleanup = f.probe.committed(key);
+    f.nextFrame();
+    f.nextFrame();
+    cleanup?.();
+    expect(f.stages()).toEqual([...stages]);
+    expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
+      && record.jobId === undefined)).toBe(true);
+  });
+}
 
 test("a fast result may supersede feedback without inventing a visible loading frame", () => {
   const f = fixture();
@@ -183,25 +168,11 @@ test("a fast result may supersede feedback without inventing a visible loading f
     { key: "feedback:query-attempt-1", kind: "feedback" }, 0);
   f.probe.committed("feedback:query-attempt-1");
   f.probe.expire("feedback:query-attempt-1", "feedbackSuperseded", "canceled");
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["feedbackCommit", "renderProbeExpired"]);
+  expect(f.stages()).toEqual(["feedbackCommit", "renderProbeExpired"]);
   expect(f.log.snapshot().records.at(-1)).toMatchObject({
     safeCode: "feedbackSuperseded", outcome: "canceled",
   });
   expect(f.frames.size).toBe(0);
-});
-
-test("cancel-requested UI uses a distinct feedback stage pair", () => {
-  const f = fixture();
-  f.probe.arm(f.context,
-    { key: "cancel-feedback:query-attempt-1", kind: "cancelFeedback" }, 0);
-  f.probe.committed("cancel-feedback:query-attempt-1");
-  f.nextFrame();
-  f.nextFrame();
-  expect(f.log.snapshot().records.map(record => record.stage))
-    .toEqual(["cancelFeedbackCommit", "firstCancelFeedbackFrame"]);
-  expect(f.log.snapshot().records.every(record => record.attemptId === "query-attempt-1"
-    && record.jobId === undefined)).toBe(true);
 });
 
 test("old owner cleanup cannot publish into a fresh Worker epoch probe", () => {

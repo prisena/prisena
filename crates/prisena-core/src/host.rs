@@ -9,6 +9,7 @@ use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use prisena_format_plugin_contract::grpc::valid_wire_id;
 use prisena_format_plugin_contract::grpc_wire::{
@@ -139,8 +140,6 @@ impl PrivateFormatPayload {
     }
 }
 
-const MAX_SQL_DRAFT_BYTES: usize = 1024 * 1024;
-
 /// The Worker's fixed bound on one `PollJobs` page.
 pub const MAX_POLLED_JOBS: usize = 256;
 
@@ -173,19 +172,8 @@ pub struct SessionPresentationRecord {
     pub attachment: HostSessionAttachment,
     pub state: SessionPresentationState,
     pub private_overview: PrivateFormatPayload,
-    pub sql_draft: String,
-    pub validated_route_intent: Option<PrivateFormatPayload>,
-    pub latest_run_id: Option<String>,
     pub file_references: u32,
     pub run_references: u32,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReopenPresentationSeed {
-    pub open_request_id: String,
-    pub source_reference: String,
-    pub sql_draft: String,
-    pub requested_route_intent: Option<PrivateFormatPayload>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1013,6 +1001,10 @@ struct JobRecord {
     submission: SubmissionReference,
     submission_sequence: u64,
     retirable: bool,
+    /// When the Host first read this Job terminal. A result nobody claims
+    /// settles for retirement once the Job's frozen `unclaimed_result_seconds`
+    /// have passed since then: by that time the Worker has expired it.
+    terminal_observed_at: Option<Instant>,
     last_snapshot: Option<SubmissionSnapshot>,
     generation_publication_fenced: bool,
     fetched_result: Option<HostJobResult>,
@@ -1027,6 +1019,34 @@ struct JobRecord {
     job_policy_revision: String,
     job_policy: prisena_format_plugin_contract::WorkerJobPolicyV1,
     generation: Option<FrozenGenerationAuthority>,
+}
+
+impl JobRecord {
+    /// Record one validated Worker reading of this Job.
+    fn observe(&mut self, snapshot: &SubmissionSnapshot) {
+        if snapshot_is_terminal(snapshot) && self.terminal_observed_at.is_none() {
+            self.terminal_observed_at = Some(Instant::now());
+        }
+        if snapshot_is_retirable(snapshot) {
+            self.retirable = true;
+        }
+        self.last_snapshot = Some(snapshot.clone());
+    }
+
+    /// Whether this Job no longer holds its Window's retirement watermark at
+    /// `now`: its result was acknowledged, discarded, attached or never
+    /// produced, or nobody claimed it within the Job's frozen
+    /// `unclaimed_result_seconds` after the Host read it terminal. The Worker
+    /// counts that time from the Job's end, which the Host observes no
+    /// earlier, so such a result has expired in the Worker; retiring its
+    /// submission would not drop it in any case.
+    fn settled_at(&self, now: Instant) -> bool {
+        self.retirable
+            || self.terminal_observed_at.is_some_and(|observed| {
+                now.saturating_duration_since(observed)
+                    >= Duration::from_secs(self.job_policy.unclaimed_result_seconds)
+            })
+    }
 }
 
 struct DeliveredResult {
@@ -1054,7 +1074,6 @@ struct OpeningRecord {
     source: DelegatedSource,
     prepared_sequence: Option<u64>,
     job_id: Option<String>,
-    reopen: Option<ReopenRecord>,
 }
 
 #[derive(Clone)]
@@ -1131,12 +1150,6 @@ impl OpeningRoute {
             }
         }
     }
-}
-
-#[derive(Clone)]
-struct ReopenRecord {
-    replaced_session_handle: String,
-    sql_draft: String,
 }
 
 #[derive(Clone)]
@@ -1395,15 +1408,6 @@ impl Workbench {
                 wire,
             }),
         )
-    }
-
-    pub fn current_published_generation(&self) -> Option<PublishedGenerationBinding> {
-        self.state
-            .lock()
-            .ok()?
-            .published_generation
-            .as_ref()
-            .map(|record| record.binding.clone())
     }
 
     pub fn resolve_published_output(
@@ -1878,7 +1882,6 @@ impl Workbench {
                 source,
                 prepared_sequence: None,
                 job_id: None,
-                reopen: None,
             },
         );
         Ok(())
@@ -2514,7 +2517,6 @@ impl Workbench {
             .is_some()
         {
             let job_id = record.host_job_id.clone();
-            let retirable = snapshot_is_retirable(&snapshot);
             let mut state = lock(&self.state)?;
             if self.closed.load(Ordering::Acquire) {
                 return Err(SelectedHostError::new(
@@ -2548,8 +2550,7 @@ impl Workbench {
                 .get_mut(&job_id)
                 .expect("submission recorded its Job");
             validate_worker_snapshot(job, &snapshot)?;
-            job.retirable |= retirable;
-            job.last_snapshot = Some(snapshot.clone());
+            job.observe(&snapshot);
             if snapshot_is_terminal(&snapshot)
                 && record.generation.as_ref().is_some_and(|generation| {
                     state.unfinished_generation.as_deref()
@@ -2737,10 +2738,7 @@ impl Workbench {
         if let Some(snapshot) = &snapshot
             && let Some(job) = state.jobs.get_mut(job_id)
         {
-            job.last_snapshot = Some(snapshot.clone());
-            if snapshot_is_retirable(snapshot) {
-                job.retirable = true;
-            }
+            job.observe(snapshot);
         }
         if snapshot.as_ref().is_some_and(snapshot_is_terminal)
             && record.generation.as_ref().is_some_and(|generation| {
@@ -3035,7 +3033,61 @@ impl Workbench {
             .map_err(Into::into)
     }
 
-    pub fn retire_submissions(
+    /// Retire this Window's settled submissions on one Worker connection
+    /// epoch, contiguously: through the highest of its own submissions on that
+    /// connection below which every one of them has settled. A submission has
+    /// settled when its Job is terminal and its result was acknowledged,
+    /// discarded, attached, never produced or left unclaimed past the Job's
+    /// frozen `unclaimed_result_seconds`, or when it ended without a Job
+    /// (refused, fenced or retired) and the connection has reconciled it. A
+    /// result still waiting for acknowledgement, or a submission whose outcome
+    /// the Host does not know yet, holds the watermark below it. The
+    /// connection additionally refuses to pass another Window's unreconciled
+    /// submission; the next pass retries. Returns the sequence retired
+    /// through, or `None` when nothing new has settled.
+    pub fn retire_settled_submissions(
+        &self,
+        worker: &WorkerPresentationBinding,
+    ) -> Result<Option<u64>, SelectedHostError> {
+        self.retire_settled_submissions_at(worker, Instant::now())
+    }
+
+    fn retire_settled_submissions_at(
+        &self,
+        worker: &WorkerPresentationBinding,
+        now: Instant,
+    ) -> Result<Option<u64>, SelectedHostError> {
+        let through = {
+            let mut guard = lock(&self.state)?;
+            let WorkbenchState { prepared, jobs, .. } = &mut *guard;
+            let mut through = None;
+            for (sequence, record) in prepared.iter() {
+                if record.route.worker != *worker {
+                    continue;
+                }
+                let settled = match jobs.get_mut(&record.host_job_id) {
+                    Some(job) => {
+                        // An unclaimed result the Worker has expired settles
+                        // here, so that retirement also drops its record.
+                        job.retirable = job.settled_at(now);
+                        job.retirable
+                    }
+                    None => record.route.connection.submission_reconciled(*sequence),
+                };
+                if !settled {
+                    break;
+                }
+                through = Some(*sequence);
+            }
+            through
+        };
+        match through {
+            Some(through) => self.retire_submissions(through).map(|_| Some(through)),
+            None => Ok(None),
+        }
+    }
+
+    fn retire_submissions(
         &self,
         contiguous_through: u64,
     ) -> Result<AckDisposition, SelectedHostError> {
@@ -3046,11 +3098,20 @@ impl Workbench {
             .ok_or_else(|| {
                 SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "submission")
             })?;
-        let disposition = record
-            .route
-            .connection
-            .retire_submissions(contiguous_through)?;
-        if disposition == AckDisposition::Retired {
+        // Another Window sharing this connection may already have retired
+        // past these submissions; only this Window's records remain to drop.
+        let disposition = if contiguous_through <= record.route.connection.retirement_watermark() {
+            AckDisposition::AlreadyApplied
+        } else {
+            record
+                .route
+                .connection
+                .retire_submissions(contiguous_through)?
+        };
+        if matches!(
+            disposition,
+            AckDisposition::Retired | AckDisposition::AlreadyApplied
+        ) {
             let mut state = lock(&self.state)?;
             if let Some((_, watermark)) = state
                 .retirement_watermarks
@@ -3506,7 +3567,6 @@ impl Workbench {
         }
 
         let mut release_new_session = false;
-        let mut replaced_session = None;
         let attachment = {
             let mut state = lock(&self.state)?;
             if let Some(session) = state.sessions.values().find(|session| {
@@ -3552,7 +3612,6 @@ impl Workbench {
                 release_new_session = true;
                 None
             } else {
-                let opening = opening.expect("valid destination has an Opening record");
                 let source = record.source.clone().ok_or_else(|| {
                     SelectedHostError::new(
                         SelectedHostErrorCode::InvalidAuthority,
@@ -3564,11 +3623,6 @@ impl Workbench {
                     worker: record.route.worker.clone(),
                     source_reference: source.source_reference().into(),
                 };
-                let sql_draft = opening
-                    .reopen
-                    .as_ref()
-                    .map(|reopen| reopen.sql_draft.clone())
-                    .unwrap_or_default();
                 state.sessions.insert(
                     session_handle.clone(),
                     SessionRecord {
@@ -3591,9 +3645,6 @@ impl Workbench {
                             attachment: attachment.clone(),
                             state: SessionPresentationState::Live,
                             private_overview: overview,
-                            sql_draft,
-                            validated_route_intent: None,
-                            latest_run_id: None,
                             file_references: 1,
                             run_references: 0,
                         },
@@ -3621,10 +3672,6 @@ impl Workbench {
                 if let Some(open_request_id) = &record.open_request_id {
                     state.openings.remove(open_request_id);
                 }
-                if let Some(reopen) = opening.reopen {
-                    replaced_session =
-                        remove_file_reference(&mut state, &reopen.replaced_session_handle);
-                }
                 Some(attachment)
             }
         };
@@ -3638,9 +3685,6 @@ impl Workbench {
                 SelectedHostErrorCode::InvalidState,
                 "opening-closed",
             ));
-        }
-        if let Some(session) = replaced_session {
-            spawn_session_record_release(&self.window_id, session);
         }
         Ok(FormatResultReceipt {
             disposition,
@@ -3859,28 +3903,6 @@ impl Workbench {
         PrivateFormatPayload::new(bytes)
     }
 
-    pub fn retain_session_reference(
-        &self,
-        session_handle: &str,
-        kind: SessionReferenceKind,
-    ) -> Result<(), SelectedHostError> {
-        let mut state = lock(&self.state)?;
-        let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
-        })?;
-        let counter = match kind {
-            SessionReferenceKind::File => &mut session.presentation.file_references,
-            SessionReferenceKind::Run => &mut session.presentation.run_references,
-        };
-        *counter = counter.checked_add(1).ok_or_else(|| {
-            SelectedHostError::new(
-                SelectedHostErrorCode::CapacityExceeded,
-                "session-references",
-            )
-        })?;
-        Ok(())
-    }
-
     pub fn release_session_reference(
         &self,
         session_handle: &str,
@@ -3943,33 +3965,6 @@ impl Workbench {
             .clone()
     }
 
-    pub fn update_session_presentation(
-        &self,
-        session_handle: &str,
-        sql_draft: String,
-        validated_route_intent: Option<PrivateFormatPayload>,
-        latest_run_id: Option<String>,
-    ) -> Result<(), SelectedHostError> {
-        if sql_draft.len() > MAX_SQL_DRAFT_BYTES
-            || latest_run_id
-                .as_deref()
-                .is_some_and(|run_id| !valid_id(run_id))
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::PayloadTooLarge,
-                "session-presentation",
-            ));
-        }
-        let mut state = lock(&self.state)?;
-        let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
-        })?;
-        session.presentation.sql_draft = sql_draft;
-        session.presentation.validated_route_intent = validated_route_intent;
-        session.presentation.latest_run_id = latest_run_id;
-        Ok(())
-    }
-
     pub fn mark_worker_epoch_lost(
         &self,
         entry_reference: &str,
@@ -3993,106 +3988,6 @@ impl Workbench {
             }
         }
         Ok(changed)
-    }
-
-    pub fn begin_reopen(
-        &self,
-        failed_session_handle: &str,
-        open_request_id: &str,
-    ) -> Result<ReopenPresentationSeed, SelectedHostError> {
-        self.ensure_open()?;
-        if !valid_id(open_request_id) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidIdentity,
-                "open-request",
-            ));
-        }
-        let (old_route, source, sql_draft, requested_route_intent) = {
-            let mut state = lock(&self.state)?;
-            let session = state
-                .sessions
-                .get_mut(failed_session_handle)
-                .ok_or_else(|| {
-                    SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
-                })?;
-            if !session.route.connection.is_live() {
-                session.presentation.state = SessionPresentationState::Lost;
-            }
-            if session.presentation.state != SessionPresentationState::Lost
-                || session.presentation.file_references == 0
-            {
-                return Err(SelectedHostError::new(
-                    SelectedHostErrorCode::InvalidState,
-                    "reopen-session",
-                ));
-            }
-            (
-                session.route.clone(),
-                session.source.clone(),
-                session.presentation.sql_draft.clone(),
-                session.presentation.validated_route_intent.clone(),
-            )
-        };
-        let route = self
-            .process
-            .workers
-            .opening_route_provider(ProviderOperation::bound(&old_route))?;
-        if route
-            .bound()
-            .is_some_and(|current| same_worker_epoch(&old_route, current))
-        {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::InvalidState,
-                "reopen-worker",
-            ));
-        }
-        let mut state = lock(&self.state)?;
-        ensure_source_not_revoked(Some(&source), &state.revoked_connection_revisions)?;
-        if state.openings.contains_key(open_request_id) {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::RequestConflict,
-                "open-request",
-            ));
-        }
-        state.openings.insert(
-            open_request_id.into(),
-            OpeningRecord {
-                route,
-                open_request_id: open_request_id.into(),
-                source: source.clone(),
-                prepared_sequence: None,
-                job_id: None,
-                reopen: Some(ReopenRecord {
-                    replaced_session_handle: failed_session_handle.into(),
-                    sql_draft: sql_draft.clone(),
-                }),
-            },
-        );
-        Ok(ReopenPresentationSeed {
-            open_request_id: open_request_id.into(),
-            source_reference: source.source_reference().into(),
-            sql_draft,
-            requested_route_intent,
-        })
-    }
-
-    pub fn validate_reopened_route(
-        &self,
-        session_handle: &str,
-        route_intent: Option<PrivateFormatPayload>,
-    ) -> Result<(), SelectedHostError> {
-        let mut state = lock(&self.state)?;
-        let session = state.sessions.get_mut(session_handle).ok_or_else(|| {
-            SelectedHostError::new(SelectedHostErrorCode::OwnerMismatch, "session-handle")
-        })?;
-        if session.presentation.state != SessionPresentationState::Live {
-            return Err(SelectedHostError::new(
-                SelectedHostErrorCode::WorkerEpochFailed,
-                "session-epoch",
-            ));
-        }
-        session.presentation.validated_route_intent = route_intent;
-        Ok(())
     }
 
     pub fn close_opening(&self, open_request_id: &str) -> Result<bool, SelectedHostError> {
@@ -4340,6 +4235,7 @@ impl Workbench {
                         submission: submitted.submission.clone(),
                         submission_sequence: submitted.submission.sequence,
                         retirable: false,
+                        terminal_observed_at: None,
                         last_snapshot: None,
                         generation_publication_fenced: false,
                         fetched_result: None,
@@ -4689,19 +4585,6 @@ fn remove_pending_publication(
         if pending.is_empty() {
             state.pending_publications.remove(worker_session_id);
         }
-    }
-}
-
-fn remove_file_reference(
-    state: &mut WorkbenchState,
-    session_handle: &str,
-) -> Option<SessionRecord> {
-    let session = state.sessions.get_mut(session_handle)?;
-    session.presentation.file_references = session.presentation.file_references.saturating_sub(1);
-    if session.presentation.file_references == 0 && session.presentation.run_references == 0 {
-        state.sessions.remove(session_handle)
-    } else {
-        None
     }
 }
 
@@ -5117,7 +5000,7 @@ mod tests {
         lifecycle_test_operation_catalog_v1, lifecycle_test_peer_operation_catalog_v1,
         managed_operation_protocol_policy_v1,
     };
-    use prisena_format_plugin_host::WorkerConnectionConfig;
+    use prisena_format_plugin_host::{MAX_UNRETIRED_SUBMISSIONS, WorkerConnectionConfig};
     use prisena_format_worker_runtime::{
         AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GenerationExecution,
         GenerationOutputIdentity, GenerationPlan, GenerationWrittenOutput, GrpcRuntimeError,
@@ -5720,7 +5603,6 @@ mod tests {
             "generation-current",
             "current-output",
         );
-        assert_eq!(workbench.current_published_generation().unwrap(), second);
         let stale = workbench
             .resolve_published_output(&first_reference)
             .unwrap_err();
@@ -5760,7 +5642,11 @@ mod tests {
             .accept_decoded_result(&delayed_job_id, delayed_result.reference)
             .unwrap();
         assert!(delayed_receipt.published_generation.is_none());
-        assert_eq!(workbench.current_published_generation().unwrap(), latest);
+        assert!(
+            workbench
+                .resolve_published_output(&latest.outputs[0].output_reference)
+                .is_ok()
+        );
         let second = latest;
 
         worker.abort();
@@ -6150,6 +6036,155 @@ mod tests {
     }
 
     #[test]
+    fn settled_submissions_retire_contiguously_per_window_on_a_shared_connection() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let first = process.create_workbench("window-retire-first").unwrap();
+        let second = process.create_workbench("window-retire-second").unwrap();
+        let (worker, runtime) = connected_worker("worker-retire", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "worker-entry-retire".into(),
+                "worker-entry-retire:epoch-1".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let accept = |workbench: &Workbench, open_request_id: &str| {
+            workbench
+                .accept_local_source(
+                    "lifecycle.open",
+                    open_request_id,
+                    LocalSourceSelection::StandaloneFile(&executable),
+                )
+                .unwrap();
+        };
+        let prepare = |workbench: &Workbench, open_request_id: &str| {
+            accept(workbench, open_request_id);
+            workbench
+                .prepare_job(
+                    "lifecycle.open",
+                    &FormatJobTarget::Opening {
+                        open_request_id: open_request_id.into(),
+                    },
+                    PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                    frozen_policy(),
+                )
+                .unwrap()
+        };
+
+        // The first Window's Open completes and its result waits, fetched but
+        // neither attached nor discarded: nothing of that Window can retire.
+        let (pending_job, pending_reference, _) =
+            completed_open(&first, &worker, "open-retire-pending");
+        let binding = first.job_worker(&pending_job).unwrap();
+        assert_eq!(first.retire_settled_submissions(&binding).unwrap(), None);
+
+        // The second Window's Open fails (the adapter holds one Session at a
+        // time); a terminal Job without a result settles at its reading.
+        let failed_sequence = prepare(&second, "open-retire-failed");
+        let failed = second
+            .submit_prepared(failed_sequence)
+            .unwrap()
+            .job_id
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !snapshot_is_terminal(&second.poll_job(&failed).unwrap().unwrap()) {
+            assert!(std::time::Instant::now() < deadline, "Job did not finish");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        // That Window retires through it. The connection also passes the first
+        // Window's earlier, reconciled submission, but the Worker keeps its
+        // pending result until it is settled.
+        assert_eq!(
+            second.retire_settled_submissions(&binding).unwrap(),
+            Some(failed_sequence)
+        );
+        assert_eq!(worker.retirement_watermark(), failed_sequence);
+        assert_eq!(second.job_worker(&failed), None);
+        assert_eq!(
+            first
+                .discard_result(&pending_job, pending_reference)
+                .unwrap(),
+            AckDisposition::Discarded
+        );
+        // Settled now, the first Window's record is dropped locally: the
+        // connection's watermark already covers it.
+        let pending_sequence = first.retire_settled_submissions(&binding).unwrap();
+        assert!(pending_sequence.is_some_and(|sequence| sequence < failed_sequence));
+        assert_eq!(worker.retirement_watermark(), failed_sequence);
+        assert_eq!(first.job_worker(&pending_job), None);
+
+        // A submission fenced before its Job existed ended without one; once
+        // the connection has reconciled it, it retires on the connection.
+        let fenced = prepare(&first, "open-retire-fenced");
+        assert!(!worker.submission_reconciled(fenced));
+        assert_eq!(first.retire_settled_submissions(&binding).unwrap(), None);
+        first.cancel_submission(fenced).unwrap();
+        assert!(worker.submission_reconciled(fenced));
+        assert_eq!(
+            first.retire_settled_submissions(&binding).unwrap(),
+            Some(fenced)
+        );
+        assert_eq!(worker.retirement_watermark(), fenced);
+        assert_eq!(worker.unretired_submissions(), 0);
+        assert_eq!(first.retire_settled_submissions(&binding).unwrap(), None);
+
+        let _ = first.shutdown();
+        let _ = second.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
+    fn an_unclaimed_result_holds_retirement_only_until_the_worker_expires_it() {
+        let registry = Arc::new(FormatWorkerRegistry::default());
+        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
+        let workbench = process.create_workbench("window-retire-unclaimed").unwrap();
+        let (worker, runtime) = connected_worker("worker-retire-unclaimed", 1);
+        registry
+            .register_connection(
+                "test.parquet.worker".into(),
+                "worker-entry-unclaimed".into(),
+                "worker-entry-unclaimed:epoch-1".into(),
+                Arc::clone(&worker),
+            )
+            .unwrap();
+        // A completed Open whose result the WebView never acknowledges or
+        // discards, for example because its fetch failed.
+        let (job, _, _) = completed_open(&workbench, &worker, "open-retire-unclaimed");
+        let binding = workbench.job_worker(&job).unwrap();
+        let sequence = workbench.state.lock().unwrap().jobs[&job].submission_sequence;
+        let expiry =
+            std::time::Duration::from_secs(frozen_policy().values().unclaimed_result_seconds);
+        let now = Instant::now();
+        // Within its unclaimed-result time it holds the watermark below it.
+        assert_eq!(
+            workbench
+                .retire_settled_submissions_at(&binding, now + expiry / 2)
+                .unwrap(),
+            None
+        );
+        assert_eq!(worker.retirement_watermark(), 0);
+        // Once that time has passed since the Host read it terminal, the
+        // Worker has expired it: it settles, retires and leaves the Window.
+        assert_eq!(
+            workbench
+                .retire_settled_submissions_at(&binding, now + expiry)
+                .unwrap(),
+            Some(sequence)
+        );
+        assert_eq!(worker.retirement_watermark(), sequence);
+        assert_eq!(worker.unretired_submissions(), 0);
+        assert_eq!(workbench.job_worker(&job), None);
+
+        let _ = workbench.shutdown();
+        let _ = worker.shutdown();
+        let _ = runtime.join();
+    }
+
+    #[test]
     fn cold_start_sources_respect_cancel_window_close_and_operation_binding() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
@@ -6473,9 +6508,6 @@ mod tests {
                     },
                     state: SessionPresentationState::Live,
                     private_overview: PrivateFormatPayload::new(Vec::new()).unwrap(),
-                    sql_draft: String::new(),
-                    validated_route_intent: None,
-                    latest_run_id: None,
                     file_references: 1,
                     run_references: 0,
                 },
@@ -6613,20 +6645,9 @@ mod tests {
                 version: "54.1.0".into()
             }
         );
-        workbench
-            .retain_session_reference(&first_attachment.session_handle, SessionReferenceKind::Run)
-            .unwrap();
         assert_eq!(
             workbench.delivered_result_session_handle(&query_job),
             Some(first_attachment.session_handle.clone())
-        );
-        assert!(
-            !workbench
-                .release_session_reference(
-                    &first_attachment.session_handle,
-                    SessionReferenceKind::File,
-                )
-                .unwrap()
         );
         assert!(
             workbench
@@ -6637,11 +6658,13 @@ mod tests {
                 )
                 .is_ok()
         );
+        // Closing the final File reference releases the Session; its
+        // delivered Run stays with the Window.
         assert!(
             workbench
                 .release_session_reference(
                     &first_attachment.session_handle,
-                    SessionReferenceKind::Run,
+                    SessionReferenceKind::File,
                 )
                 .unwrap()
         );
@@ -6720,109 +6743,6 @@ mod tests {
     }
 
     #[test]
-    fn epoch_loss_and_reopen_keep_only_draft_and_freshly_validated_route_intent() {
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        let (old_worker, old_runtime) = connected_worker("worker-reopen-old", 1);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-reopen".into(),
-                "epoch-reopen-old".into(),
-                Arc::clone(&old_worker),
-            )
-            .unwrap();
-        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
-        let workbench = process.create_workbench("window-reopen").unwrap();
-        let (old_job, old_reference, _) =
-            completed_open(&workbench, &old_worker, "open-reopen-old");
-        let old_attachment = workbench
-            .accept_decoded_result(&old_job, old_reference)
-            .unwrap()
-            .attachment
-            .unwrap();
-        workbench
-            .update_session_presentation(
-                &old_attachment.session_handle,
-                "select * from data".into(),
-                Some(PrivateFormatPayload::new(br#"{"node":"old"}"#.to_vec()).unwrap()),
-                Some("run-old".into()),
-            )
-            .unwrap();
-
-        old_worker.abort();
-        assert_eq!(
-            workbench
-                .mark_worker_epoch_lost("entry-reopen", "epoch-reopen-old")
-                .unwrap(),
-            1
-        );
-        let (new_worker, new_runtime) = connected_worker("worker-reopen-new", 2);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-reopen".into(),
-                "epoch-reopen-new".into(),
-                Arc::clone(&new_worker),
-            )
-            .unwrap();
-        let old_call = workbench
-            .prepare_session_query(
-                "parquet.query",
-                &old_attachment.session_handle,
-                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
-                frozen_policy(),
-            )
-            .unwrap_err();
-        assert_eq!(old_call.code, SelectedHostErrorCode::WorkerEpochFailed);
-
-        let seed = workbench
-            .begin_reopen(&old_attachment.session_handle, "open-reopen-new")
-            .unwrap();
-        assert_eq!(seed.sql_draft, "select * from data");
-        assert_eq!(
-            seed.requested_route_intent.unwrap().as_bytes(),
-            br#"{"node":"old"}"#
-        );
-        let (new_job, new_reference, worker_session_id) =
-            completed_preaccepted_open(&workbench, &new_worker, "open-reopen-new");
-        assert_eq!(worker_session_id, "worker-session-reused");
-        let new_attachment = workbench
-            .accept_decoded_result(&new_job, new_reference)
-            .unwrap()
-            .attachment
-            .unwrap();
-        assert_ne!(new_attachment.session_handle, old_attachment.session_handle);
-        let presentation = workbench
-            .session_presentation(&new_attachment.session_handle)
-            .unwrap();
-        assert_eq!(presentation.sql_draft, "select * from data");
-        assert_eq!(presentation.latest_run_id, None);
-        assert_eq!(presentation.validated_route_intent, None);
-        assert!(
-            workbench
-                .session_presentation(&old_attachment.session_handle)
-                .is_err()
-        );
-        let new_route = PrivateFormatPayload::new(br#"{"node":"new"}"#.to_vec()).unwrap();
-        workbench
-            .validate_reopened_route(&new_attachment.session_handle, Some(new_route.clone()))
-            .unwrap();
-        assert_eq!(
-            workbench
-                .session_presentation(&new_attachment.session_handle)
-                .unwrap()
-                .validated_route_intent,
-            Some(new_route)
-        );
-
-        workbench.fence();
-        let _ = workbench.shutdown();
-        let _ = new_worker.shutdown();
-        let _ = old_runtime.join();
-        let _ = new_runtime.join();
-    }
-
-    #[test]
     fn lost_session_can_reopen_after_retry_before_new_epoch_registration() {
         let registry = Arc::new(FormatWorkerRegistry::default());
         let (old_worker, old_runtime) = connected_worker("worker-retry-old", 1);
@@ -6866,6 +6786,16 @@ mod tests {
                 Arc::clone(&new_worker),
             )
             .unwrap();
+        // The lost Session refuses new work even once a new epoch is registered.
+        let old_call = workbench
+            .prepare_session_query(
+                "parquet.query",
+                &old_attachment.session_handle,
+                PrivateFormatPayload::new(br#"{}"#.to_vec()).unwrap(),
+                frozen_policy(),
+            )
+            .unwrap_err();
+        assert_eq!(old_call.code, SelectedHostErrorCode::WorkerEpochFailed);
         let (new_job, new_reference, _) =
             completed_preaccepted_open(&workbench, &new_worker, "open-retry-new");
         let new_attachment = workbench
@@ -6875,66 +6805,6 @@ mod tests {
             .unwrap();
         assert_ne!(new_attachment.session_handle, old_attachment.session_handle);
         assert_eq!(new_attachment.worker.epoch_reference, "epoch-retry-new");
-
-        workbench.fence();
-        let _ = workbench.shutdown();
-        let _ = new_worker.shutdown();
-        let _ = old_runtime.join();
-        let _ = new_runtime.join();
-    }
-
-    #[test]
-    fn begin_reopen_waits_for_replacement_worker_registration() {
-        let registry = Arc::new(FormatWorkerRegistry::default());
-        let (old_worker, old_runtime) = connected_worker("worker-begin-reopen-old", 1);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-begin-reopen".into(),
-                "epoch-begin-reopen-old".into(),
-                Arc::clone(&old_worker),
-            )
-            .unwrap();
-        let process = Arc::new(ProcessWorkbenchRuntime::new(Arc::clone(&registry)));
-        let workbench = process.create_workbench("window-begin-reopen").unwrap();
-        let (old_job, old_reference, _) =
-            completed_open(&workbench, &old_worker, "open-begin-reopen-old");
-        let old_attachment = workbench
-            .accept_decoded_result(&old_job, old_reference)
-            .unwrap()
-            .attachment
-            .unwrap();
-
-        old_worker.abort();
-        workbench
-            .mark_worker_epoch_lost("entry-begin-reopen", "epoch-begin-reopen-old")
-            .unwrap();
-        let seed = workbench
-            .begin_reopen(&old_attachment.session_handle, "open-begin-reopen-new")
-            .unwrap();
-        assert_eq!(seed.source_reference, old_attachment.source_reference);
-
-        let (new_worker, new_runtime) = connected_worker("worker-begin-reopen-new", 2);
-        registry
-            .register_connection(
-                "test.parquet.worker".into(),
-                "entry-begin-reopen".into(),
-                "epoch-begin-reopen-new".into(),
-                Arc::clone(&new_worker),
-            )
-            .unwrap();
-        let (new_job, new_reference, _) =
-            completed_preaccepted_open(&workbench, &new_worker, "open-begin-reopen-new");
-        let new_attachment = workbench
-            .accept_decoded_result(&new_job, new_reference)
-            .unwrap()
-            .attachment
-            .unwrap();
-        assert_ne!(new_attachment.session_handle, old_attachment.session_handle);
-        assert_eq!(
-            new_attachment.worker.epoch_reference,
-            "epoch-begin-reopen-new"
-        );
 
         workbench.fence();
         let _ = workbench.shutdown();
@@ -7222,7 +7092,7 @@ mod tests {
             .accept_decoded_result(&continued_job, continued_reference)
             .unwrap();
         workbench
-            .begin_reopen(&first_attachment.session_handle, "reopen-first")
+            .reopen_session_source(&first_attachment.session_handle, "reopen-first", None)
             .unwrap();
         let reopening = FormatJobTarget::Opening {
             open_request_id: "reopen-first".into(),
@@ -7685,6 +7555,7 @@ mod tests {
                 connection_epoch,
                 selected_function_ids,
                 policy: managed_operation_protocol_policy_v1(),
+                unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
             },
         )
         .unwrap();
