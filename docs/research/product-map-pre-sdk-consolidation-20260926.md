@@ -42,7 +42,7 @@ retain their separate unpassed release gates.
 [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 records the design for adding a complete format contribution without editing
 each shared Workbench surface. The
-[composition design](../FORMAT_PLUGIN_COMPOSITION.md) owns the declaration,
+[composition design](FORMAT_PLUGIN_COMPOSITION.md) owns the declaration,
 frontend interface, generated build proof, six migration checkpoints and
 behavioral acceptance matrix. Source manifests now generate selection,
 frontend registration and generic Welcome/Open contributions. Page/state/I/O
@@ -1742,6 +1742,6 @@ separately in `CONTEXT.md`, ADR-0011, ADR-0013, and ADR-0014.
 - [Architecture decision records](../../DESIGN_DECISION.md)
 - [Security Policy](../../SECURITY.md)
 - [Contributing](../../CONTRIBUTING.md)
-- [Format Worker native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-- [Format Worker startup and availability](../FORMAT_PLUGIN_STARTUP.md)
-- [Format-native frontend registration and live availability](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md)
+- [Format Worker native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+- [Format Worker startup and availability](FORMAT_PLUGIN_STARTUP.md)
+- [Format-native frontend registration and live availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md)

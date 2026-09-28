@@ -67,7 +67,11 @@ use tower::service_fn;
 
 const NONCE_BYTES: usize = 32;
 const INLINE_PRIVATE_JSON_BYTES: usize = 32 * 1024;
-const MAX_UNRETIRED_SUBMISSIONS: usize = 4_096;
+/// The Host's fixed ceiling on one connection's unretired submissions: a
+/// prepared submission enters the connection's ledger and leaves it only when
+/// a retirement watermark passes it, so a connection whose ledger is full
+/// refuses new dispatches until settled submissions are retired.
+pub const MAX_UNRETIRED_SUBMISSIONS: usize = 4_096;
 const STAGED_INPUT_TTL: Duration = Duration::from_secs(30);
 static NEXT_HOST_SUBMISSION: AtomicU64 = AtomicU64::new(1);
 
@@ -79,6 +83,9 @@ pub struct WorkerConnectionConfig {
     pub connection_epoch: u64,
     pub selected_function_ids: BTreeSet<String>,
     pub policy: OperationProtocolPolicyV1,
+    /// This connection's bound on unretired submissions, from 1 to
+    /// [`MAX_UNRETIRED_SUBMISSIONS`]; production uses the ceiling itself.
+    pub unretired_submissions: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -208,6 +215,7 @@ struct ConnectionInner {
     monitor_stop: CancellationToken,
     next_transfer: AtomicU64,
     retirement_watermark: AtomicU64,
+    unretired_submissions: usize,
     submissions: Mutex<BTreeMap<u64, HostSubmissionRecord>>,
     policies: Mutex<HostPolicyState>,
 }
@@ -425,6 +433,7 @@ impl WorkerConnection {
         deadline: Instant,
     ) -> Result<Self, WorkerConnectionError> {
         if config.connection_epoch == 0
+            || !(1..=MAX_UNRETIRED_SUBMISSIONS).contains(&config.unretired_submissions)
             || !streams_are_distinct(&control, &bulk).unwrap_or(false)
             || config.policy != managed_operation_protocol_policy_v1()
             || validate_operation_catalog_v1(
@@ -582,6 +591,7 @@ impl WorkerConnection {
             monitor_stop: monitor_stop.clone(),
             next_transfer: AtomicU64::new(1),
             retirement_watermark: AtomicU64::new(0),
+            unretired_submissions: config.unretired_submissions,
             submissions: Mutex::new(BTreeMap::new()),
             policies: Mutex::new(HostPolicyState {
                 settings: WorkerJobSettingsV1::default(),
@@ -891,6 +901,40 @@ impl WorkerConnection {
         Ok(reply)
     }
 
+    /// The highest submission sequence this connection has retired. Host and
+    /// Worker have forgotten every submission at or below it; a late submit
+    /// of one is fenced.
+    pub fn retirement_watermark(&self) -> u64 {
+        self.inner.retirement_watermark.load(Ordering::Acquire)
+    }
+
+    /// Whether the Host knows how this submission ended (its submit reply, a
+    /// lookup that named its Job or found it fenced or retired, or a fence of
+    /// its own), so that retiring it can lose no late reply. A submission at
+    /// or below the watermark was retired; one the ledger does not hold above
+    /// it is not known here.
+    pub fn submission_reconciled(&self, sequence: u64) -> bool {
+        sequence <= self.retirement_watermark()
+            || self.inner.submissions.lock().is_ok_and(|submissions| {
+                submissions
+                    .get(&sequence)
+                    .is_some_and(|submission| submission.reconciled)
+            })
+    }
+
+    /// The number of submissions this connection's ledger holds unretired,
+    /// reconciled or not; dispatch is refused at the connection's bound.
+    pub fn unretired_submissions(&self) -> usize {
+        self.inner
+            .submissions
+            .lock()
+            .map_or(0, |submissions| submissions.len())
+    }
+
+    /// Retire every submission at or below `contiguous_through` on Host and
+    /// Worker. Refused unless the ledger holds a submission at or above it
+    /// and every submission at or below it is reconciled; the watermark
+    /// never moves backwards.
     pub fn retire_submissions(
         &self,
         contiguous_through: u64,
@@ -1541,7 +1585,7 @@ impl WorkerConnection {
             .submissions
             .lock()
             .map_err(|_| WorkerConnectionError::ProtocolFailure)?;
-        if submissions.len() >= MAX_UNRETIRED_SUBMISSIONS
+        if submissions.len() >= self.inner.unretired_submissions
             || submissions
                 .values()
                 .filter(|submission| !submission.reconciled)
@@ -2323,6 +2367,7 @@ mod tests {
                 "parquet.recognize".into(),
             ]),
             policy: managed_operation_protocol_policy_v1(),
+            unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
         };
         let started = Instant::now();
         let outcome = WorkerConnection::connect_until(

@@ -1,5 +1,7 @@
 # ADR-0107: Make schema and Preview metadata readable
 
+> **Marks removed on 2026-09-28 under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) (phase P8):** the seven Data Type family colours, their 16px compact glyphs and the three field-cardinality companions this record added were removed with the storage marks and the Workbench marks nothing drew any more, since phase P5b-2 replaced the Schema page and Preview components it refined with the generic Inspection Document renderer. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted by the repository owner through UI review on 2026-09-06
 - **Amends:** ADR-0104's single Data Type colour; preserves its codec and encoding budgets
 - **Preserves:** ADR-0098's compiled mark registry, typed format evidence, and revision-bound Preview

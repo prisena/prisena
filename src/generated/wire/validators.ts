@@ -24975,7 +24975,7 @@ return errors === 0;
 }
 
 export const validateSessionPresentationResponse = validate455 as unknown as WireValidator<SessionPresentationResponse>;
-const schema205 = {"additionalProperties":false,"properties":{"fileReferences":{"maximum":4294967295,"minimum":0,"type":"integer"},"latestRunId":{"type":"string"},"runReferences":{"maximum":4294967295,"minimum":0,"type":"integer"},"sourceReference":{"type":"string"},"sqlDraft":{"type":"string"},"state":{"$ref":"#/definitions/SessionPresentationState"},"validatedRouteIntentJson":{"type":"string"},"worker":{"$ref":"#/definitions/WorkerPresentationBinding"}},"required":["fileReferences","runReferences","sourceReference","sqlDraft","state","worker"],"type":"object"};
+const schema205 = {"additionalProperties":false,"properties":{"fileReferences":{"maximum":4294967295,"minimum":0,"type":"integer"},"runReferences":{"maximum":4294967295,"minimum":0,"type":"integer"},"sourceReference":{"type":"string"},"state":{"$ref":"#/definitions/SessionPresentationState"},"worker":{"$ref":"#/definitions/WorkerPresentationBinding"}},"required":["fileReferences","runReferences","sourceReference","state","worker"],"type":"object"};
 const schema206 = {"enum":["live","lost"],"type":"string"};
 
 function validate456(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -25000,14 +25000,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if(((((((data.fileReferences === undefined) && (missing0 = "fileReferences")) || ((data.runReferences === undefined) && (missing0 = "runReferences"))) || ((data.sourceReference === undefined) && (missing0 = "sourceReference"))) || ((data.sqlDraft === undefined) && (missing0 = "sqlDraft"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.worker === undefined) && (missing0 = "worker"))){
+if((((((data.fileReferences === undefined) && (missing0 = "fileReferences")) || ((data.runReferences === undefined) && (missing0 = "runReferences"))) || ((data.sourceReference === undefined) && (missing0 = "sourceReference"))) || ((data.state === undefined) && (missing0 = "state"))) || ((data.worker === undefined) && (missing0 = "worker"))){
 validate455.errors = [wireIssue(instancePath,"required",{missingProperty: missing0})];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((((key0 === "fileReferences") || (key0 === "latestRunId")) || (key0 === "runReferences")) || (key0 === "sourceReference")) || (key0 === "sqlDraft")) || (key0 === "state")) || (key0 === "validatedRouteIntentJson")) || (key0 === "worker"))){
+if(!(((((key0 === "fileReferences") || (key0 === "runReferences")) || (key0 === "sourceReference")) || (key0 === "state")) || (key0 === "worker"))){
 validate455.errors = [wireIssue(instancePath,"additionalProperties",{additionalProperty: key0})];
 return false;
 break;
@@ -25041,11 +25041,26 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.latestRunId !== undefined){
+if(data.runReferences !== undefined){
+let data1 = data.runReferences;
 const _errs4 = errors;
-if(typeof data.latestRunId !== "string"){
-validate455.errors = [wireIssue(instancePath+"/latestRunId","type",{type: "string"})];
+if(!(((typeof data1 == "number") && (!(data1 % 1) && !isNaN(data1))) && (isFinite(data1)))){
+validate455.errors = [wireIssue(instancePath+"/runReferences","type",{type: "integer"})];
 return false;
+}
+if(errors === _errs4){
+if((typeof data1 == "number") && (isFinite(data1))){
+if(data1 > 4294967295 || isNaN(data1)){
+validate455.errors = [wireIssue(instancePath+"/runReferences","maximum",{comparison: "<=", limit: 4294967295})];
+return false;
+}
+else {
+if(data1 < 0 || isNaN(data1)){
+validate455.errors = [wireIssue(instancePath+"/runReferences","minimum",{comparison: ">=", limit: 0})];
+return false;
+}
+}
+}
 }
 var valid0 = _errs4 === errors;
 }
@@ -25053,26 +25068,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.runReferences !== undefined){
-let data2 = data.runReferences;
+if(data.sourceReference !== undefined){
 const _errs6 = errors;
-if(!(((typeof data2 == "number") && (!(data2 % 1) && !isNaN(data2))) && (isFinite(data2)))){
-validate455.errors = [wireIssue(instancePath+"/runReferences","type",{type: "integer"})];
+if(typeof data.sourceReference !== "string"){
+validate455.errors = [wireIssue(instancePath+"/sourceReference","type",{type: "string"})];
 return false;
-}
-if(errors === _errs6){
-if((typeof data2 == "number") && (isFinite(data2))){
-if(data2 > 4294967295 || isNaN(data2)){
-validate455.errors = [wireIssue(instancePath+"/runReferences","maximum",{comparison: "<=", limit: 4294967295})];
-return false;
-}
-else {
-if(data2 < 0 || isNaN(data2)){
-validate455.errors = [wireIssue(instancePath+"/runReferences","minimum",{comparison: ">=", limit: 0})];
-return false;
-}
-}
-}
 }
 var valid0 = _errs6 === errors;
 }
@@ -25080,11 +25080,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.sourceReference !== undefined){
+if(data.state !== undefined){
 const _errs8 = errors;
-if(typeof data.sourceReference !== "string"){
-validate455.errors = [wireIssue(instancePath+"/sourceReference","type",{type: "string"})];
-return false;
+if(!(validate456(data.state, {instancePath:instancePath+"/state",parentData:data,parentDataProperty:"state",rootData}))){
+vErrors = vErrors === null ? validate456.errors : vErrors.concat(validate456.errors);
+errors = vErrors.length;
 }
 var valid0 = _errs8 === errors;
 }
@@ -25092,55 +25092,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.sqlDraft !== undefined){
-const _errs10 = errors;
-if(typeof data.sqlDraft !== "string"){
-validate455.errors = [wireIssue(instancePath+"/sqlDraft","type",{type: "string"})];
-return false;
-}
-var valid0 = _errs10 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.state !== undefined){
-const _errs12 = errors;
-if(!(validate456(data.state, {instancePath:instancePath+"/state",parentData:data,parentDataProperty:"state",rootData}))){
-vErrors = vErrors === null ? validate456.errors : vErrors.concat(validate456.errors);
-errors = vErrors.length;
-}
-var valid0 = _errs12 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.validatedRouteIntentJson !== undefined){
-const _errs13 = errors;
-if(typeof data.validatedRouteIntentJson !== "string"){
-validate455.errors = [wireIssue(instancePath+"/validatedRouteIntentJson","type",{type: "string"})];
-return false;
-}
-var valid0 = _errs13 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
 if(data.worker !== undefined){
-const _errs15 = errors;
+const _errs9 = errors;
 if(!(validate265(data.worker, {instancePath:instancePath+"/worker",parentData:data,parentDataProperty:"worker",rootData}))){
 vErrors = vErrors === null ? validate265.errors : vErrors.concat(validate265.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs15 === errors;
+var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
-}
-}
-}
 }
 }
 }

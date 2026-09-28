@@ -6,16 +6,16 @@ tenses describe earlier source states; they are not current implementation
 instructions or fresh acceptance claims. In particular, later P09 and SDK gates
 supersede the intermediate Parquet ownership and native-acceptance status here.
 
-Current contracts: [composition](../FORMAT_PLUGIN_COMPOSITION.md),
-[frontend registration and availability](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
-and the [same-build SDK](../FORMAT_PLUGIN_SDK.md). Exact tested artifacts remain
+Current contracts: [composition](FORMAT_PLUGIN_COMPOSITION.md),
+[frontend registration and availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
+and the [same-build SDK](FORMAT_PLUGIN_SDK.md). Exact tested artifacts remain
 in the original dated reports linked below.
 
 
 ## Format Plugin composition
 
 > **SDK completion, 2026-09-26:** [ADR-0154](../decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
-> is implemented through the [same-build authoring entry](../FORMAT_PLUGIN_SDK.md),
+> is implemented through the [same-build authoring entry](FORMAT_PLUGIN_SDK.md),
 > declaration-only public identity, plugin-private wire schemas and strict
 > plugin-owned conformance drivers. All four complete plugins use it, including
 > the independent all-capability `parquet-auditor`. The [SDK acceptance report](../research/parquet-plugin-sdk-acceptance-20260926.md)
@@ -218,9 +218,9 @@ in the original dated reports linked below.
 > [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
 > records the 2026-09-21 decision. This document specifies the destination and
 > implementation gates. Current runtime behavior remains described by the
-> [frontend](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
-> [native](../FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-> [startup](../FORMAT_PLUGIN_STARTUP.md) and
+> [frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md),
+> [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+> [startup](FORMAT_PLUGIN_STARTUP.md) and
 > [build](../APPLICATION_BUILD_PLAN.md) interfaces. V1 source manifests generate
 > selection, frontend imports and Welcome/Open dispatch. All eight selected
 > formats now own File rendering, typed Session-data projection, navigation,
@@ -811,7 +811,7 @@ implemented checkpoints whose tests are reported with the change.
 > plugins register per Plugin Identity. They receive Host-minted Session- and
 > Tab-scoped contexts, own private File/Session/Tab state and a private Run
 > result, and load their Plans and Generate pages from deferred chunks.
-> [Format Plugin composition](../FORMAT_PLUGIN_COMPOSITION.md) describes the
+> [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) describes the
 > current seam. The checkpoint notes below that call these later tasks are
 > dated history. P09's [local native acceptance](../research/parquet-plugin-p09-native-acceptance-20260926.md)
 > now covers File/Run/Tool, lazy first use and one-shot failure/Retry; its
@@ -830,7 +830,7 @@ implemented checkpoints whose tests are reported with the change.
 
 > **Accepted next design, partially implemented:**
 > [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
-> and [Format Plugin composition](../FORMAT_PLUGIN_COMPOSITION.md) extend the
+> and [Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md) extend the
 > current descriptor/route interface into complete typed frontend modules and
 > generated build composition. Source manifests now generate selection,
 > bundled module imports and Welcome/Open registration. All eight selected
@@ -869,8 +869,8 @@ implemented checkpoints whose tests are reported with the change.
 
 Read this document when changing Function/profile registration, route/action
 projection, live Worker availability, multi-realm updates, lost Session/Run
-presentation or Generator Function UI. Read [startup](../FORMAT_PLUGIN_STARTUP.md)
-for native states/retry and [the native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+presentation or Generator Function UI. Read [startup](FORMAT_PLUGIN_STARTUP.md)
+for native states/retry and [the native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
 for authority and Job behavior.
 
 ### One compiled Frontend Format Registry
@@ -934,7 +934,7 @@ passed 1,849 frontend tests and the required-size light/dark four-alignment
 Browser Mock matrix. [PR #356](https://github.com/prisena/prisena/pull/356)
 passed 1,853 frontend tests and the two reduced Rollup profiles. Those checks
 are not a fresh real WKWebView picker/Open/Query/Generate/loss/retry pass;
-the [dated native gate record](../FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
+the [dated native gate record](FORMAT_PLUGIN_NATIVE_INTERFACE.md#implementation-and-acceptance)
 keeps them separate.
 
 ### Native Format Capability Directory

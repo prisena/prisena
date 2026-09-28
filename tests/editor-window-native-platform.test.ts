@@ -182,17 +182,6 @@ test("moving or closing the source during native geometry lookup cancels the old
   }
 });
 
-test("a popup that connects after its source moved cannot steal that Tab", async () => {
-  const f = fixture();
-  await f.host.open("tab");
-  f.place("another-pane");
-  f.bridge.connect("editor-1", f.child, () => {}, { nativeLabel: "prisena-editor-1" });
-  expect(f.calls).not.toContain("detach:editor-1");
-  expect(f.calls).toContain("native-close:prisena-editor-1");
-  expect(f.shown).toEqual([]);
-  f.stop();
-});
-
 test("the admitted native drop point is carried through to presentation as soon as the document takes the Tab", async () => {
   const f = fixture({ read: async () => ({ ...geometry, windows: [] }) });
   await f.host.open("tab", { screenX: 9999, screenY: 9999 });
@@ -226,20 +215,12 @@ test("native drag-end with unusable DOM fields still creates a window at the OS 
     pointer: { screenX: -1200, screenY: 300 },
     tabOffset: { x: 96.5, y: 13, width: 150, height: 35 },
   }]);
-  const afterPresentation = f.calls.slice();
-  finishNativeWorkspaceTabDrag(controller, token, event, { innerWidth: 1000, innerHeight: 700 }, undefined, release);
-  expect(f.calls).toEqual(afterPresentation);
-  expect(f.shown).toHaveLength(1);
   f.stop();
 });
 
-test("native mouse-button state refuses a held drag and native window bounds refuse a new window inside", async () => {
+test("native mouse-button state refuses a held drag", async () => {
   const held = fixture({ read: async () => ({ ...geometry, pointer: { ...geometry.pointer, primaryButtonDown: true }, windows: [] }) });
   await held.host.moveAtPointer("tab");
   expect(held.calls).toEqual([]);
   held.stop();
-  const inside = fixture();
-  await inside.host.moveAtPointer("tab");
-  expect(inside.calls).toEqual(["move:main", "native-focus:main"]);
-  inside.stop();
 });

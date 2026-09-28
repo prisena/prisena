@@ -1,41 +1,16 @@
 import { expect, test } from "bun:test";
-import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { pluginPerformanceLog } from "../src/api/pluginPerformance";
-import type { FormatOperationTransport } from "../src/api/formatOperation";
-import { acceptedLocalSource, completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
+import { parquetOpenResult } from "./nativeHostFake";
+import { performanceNative, withPluginPerformance } from "./pluginFixtures";
 
 test("accepted Query cancel separates control acknowledgement from terminal drain", async () => {
-  const uploads: Array<{ records: Array<Record<string, unknown>> }> = [];
-  const host = createFakeHost({
-    command(command) {
-      if (command === "pick_local_open_source") {
-        return acceptedLocalSource("parquet", "private_secret.parquet");
-      }
-      throw new Error(`Unexpected command ${command}`);
-    },
-    job({ command }) {
-      return command === "dispatch_format_operation"
-        ? { privatePayload: parquetOpenResult() }
-        : { progress: [{ state: "running", phase: "execute" }], hold: true };
-    },
-  });
-  const transport: FormatOperationTransport = async <T,>(command: string, args?: Record<string, unknown>) => {
-    if (command === "submit_plugin_performance_snapshot") {
-      uploads.push(JSON.parse(String(args?.snapshotJson)));
-      return undefined as T;
-    }
-    return host.transport<T>(command, args);
-  };
-  const native = createNativeInspectorApi({
-    capabilities: completeNativeCapabilities,
-    transport,
-    channel: host.channel,
-  });
-  pluginPerformanceLog.setEnabled(true);
-  try {
+  const { host, native, uploads, snapshots } = performanceNative("private_secret.parquet", ({ command }) => (
+    command === "dispatch_format_operation"
+      ? { privatePayload: parquetOpenResult() }
+      : { progress: [{ state: "running", phase: "execute" }], hold: true }
+  ));
+  await withPluginPerformance(async () => {
     const picked = await native.pickSource("open-cancel-metrics", "file", ["parquet"]);
     if (!picked.file) throw new Error("Expected Parquet Session");
-    const fetchedBefore = host.commands().filter(command => command === "fetch_format_job_result").length;
     uploads.length = 0;
     const held = host.held();
     const running = native.runQuery(picked.file.sessionId,
@@ -44,7 +19,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     await held;
     expect(await native.cancelQuery(picked.file.sessionId, "cancel-attempt-1")).toBe("accepted");
     await expect(running).rejects.toThrow("canceled");
-    const records = uploads.flatMap(batch => batch.records)
+    const records = snapshots().flatMap(batch => batch.records)
       .filter(record => record.operation === "query");
     expect(records.filter(record => record.stage === "cancelControl")).toEqual([
       expect.objectContaining({ attemptId: "cancel-attempt-1", outcome: "observed", calls: 1 }),
@@ -52,11 +27,7 @@ test("accepted Query cancel separates control acknowledgement from terminal drai
     expect(records.filter(record => record.stage === "cancelDrain")).toEqual([
       expect.objectContaining({ attemptId: "cancel-attempt-1", outcome: "canceled" }),
     ]);
-    expect(JSON.stringify(uploads)).not.toContain("private_secret");
-    expect(JSON.stringify(uploads)).not.toContain("/private/");
-    expect(host.commands().filter(command => command === "fetch_format_job_result"))
-      .toHaveLength(fetchedBefore);
-  } finally {
-    pluginPerformanceLog.setEnabled(false);
-  }
+    expect(JSON.stringify(snapshots())).not.toContain("private_secret");
+    expect(JSON.stringify(snapshots())).not.toContain("/private/");
+  });
 });

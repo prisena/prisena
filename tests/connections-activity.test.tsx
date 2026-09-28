@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { ActivityBar } from "../src/components/workbench/ActivityBar";
 import { WorkbenchDockHost } from "../src/components/workbench/WorkbenchDockHost";
 import {
@@ -15,11 +14,25 @@ import {
 } from "../src/components/connections/connectionMutations";
 import { connectionCheckNoticeKey } from "../src/components/connections/connectionCheckNotice";
 import { en } from "../src/i18n/en";
-import { I18nProvider } from "../src/i18n";
 import {
   createWorkbenchLayout,
   projectWorkbenchLayout,
 } from "../src/workbenchLayout";
+import { englishMarkup as render } from "./markupQueries";
+
+function renderActivityBar(activeActivity: "explorer" | "connections") {
+  return render(
+    <ActivityBar
+      activeActivity={activeActivity}
+      explorerVisible
+      primarySidebarVisible
+      onSelectActivity={() => {}}
+      onToggleExplorer={() => {}}
+      onTogglePrimarySidebar={() => {}}
+      onOpenSettings={() => {}}
+    />,
+  );
+}
 
 describe("Connections Activity", () => {
   test("a missing credential after vault reset never publishes Check success", () => {
@@ -40,10 +53,8 @@ describe("Connections Activity", () => {
     }
   });
   test("defaults to the local vault and keeps all secret input native", () => {
-    const form = renderToStaticMarkup(
-      <I18nProvider>
-        <ConnectionAccessForm mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />
-      </I18nProvider>,
+    const form = render(
+      <ConnectionAccessForm mode="create" busy={false} onCancel={() => {}} onSubmit={() => {}} />,
     );
     expect(form).toContain('value="vaultStatic" selected=""');
     expect(form).toContain('value="anonymous"');
@@ -53,9 +64,7 @@ describe("Connections Activity", () => {
     expect(form).not.toContain("keychainStatic");
     expect(form).not.toContain('type="password"');
     expect(form).not.toContain('name="secret');
-    const guidance = renderToStaticMarkup(
-      <I18nProvider><CredentialSourceGuidance sourceKind="vaultStatic" /></I18nProvider>,
-    );
+    const guidance = render(<CredentialSourceGuidance sourceKind="vaultStatic" />);
     expect(guidance).toContain("Secret fields never enter this WebView");
     expect(guidance).not.toContain("signed macOS build");
   });
@@ -114,17 +123,15 @@ describe("Connections Activity", () => {
       credentialSource: { kind: "anonymous" as const },
       availability: "ready" as const,
     };
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <MountRootForm
-          connection={connection}
-          discovery={{ kind: "idle" }}
-          busy={false}
-          onCancel={() => {}}
-          onDiscover={() => {}}
-          onSubmit={() => {}}
-        />
-      </I18nProvider>,
+    const markup = render(
+      <MountRootForm
+        connection={connection}
+        discovery={{ kind: "idle" }}
+        busy={false}
+        onCancel={() => {}}
+        onDiscover={() => {}}
+        onSubmit={() => {}}
+      />,
     );
 
     expect(markup).toContain("Resolve AWS region");
@@ -137,15 +144,13 @@ describe("Connections Activity", () => {
   });
 
   test("offers an explicit inline recovery action only for a recoverable registry", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <RegistryUnavailable
-          runtime={{ status: "recoveryRequired", documentRevision: 7 }}
-          busy={false}
-          onRecover={async () => {}}
-          onRetry={async () => {}}
-        />
-      </I18nProvider>,
+    const markup = render(
+      <RegistryUnavailable
+        runtime={{ status: "recoveryRequired", documentRevision: 7 }}
+        busy={false}
+        onRecover={async () => {}}
+        onRetry={async () => {}}
+      />,
     );
 
     expect(markup).toContain("Settings revision 7 requires explicit recovery");
@@ -155,16 +160,14 @@ describe("Connections Activity", () => {
   });
 
   test("keeps portable exchange and destructive reset in an inline route", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <RegistrySettings
-          busy={false}
-          onBack={() => {}}
-          onExport={() => {}}
-          onImport={() => {}}
-          onReset={() => {}}
-        />
-      </I18nProvider>,
+    const markup = render(
+      <RegistrySettings
+        busy={false}
+        onBack={() => {}}
+        onExport={() => {}}
+        onImport={() => {}}
+        onReset={() => {}}
+      />,
     );
 
     expect(markup).toContain("Portable settings");
@@ -177,19 +180,7 @@ describe("Connections Activity", () => {
   });
 
   test("is a roving Activity Bar peer instead of an Editor tab", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <ActivityBar
-          activeActivity="connections"
-          explorerVisible
-          primarySidebarVisible
-          onSelectActivity={() => {}}
-          onToggleExplorer={() => {}}
-          onTogglePrimarySidebar={() => {}}
-          onOpenSettings={() => {}}
-        />
-      </I18nProvider>,
-    );
+    const markup = renderActivityBar("connections");
 
     expect(markup).toContain('role="tablist"');
     expect(markup).toContain('aria-orientation="vertical"');
@@ -206,25 +197,12 @@ describe("Connections Activity", () => {
   });
 
   test("offers Settings below the rail without making it an Activity", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <ActivityBar
-          activeActivity="explorer"
-          explorerVisible
-          primarySidebarVisible
-          onSelectActivity={() => {}}
-          onToggleExplorer={() => {}}
-          onTogglePrimarySidebar={() => {}}
-          onOpenSettings={() => {}}
-        />
-      </I18nProvider>,
-    );
+    const markup = renderActivityBar("explorer");
 
     expect(markup).toContain('id="activity-settings"');
     expect(markup).toContain('aria-label="Open Settings"');
     // Settings is application-wide, so it must not join the view tablist or
     // claim a selected state alongside Explorer and Connections.
-    expect(markup).toContain('class="activity-bar__global"');
     expect(markup.match(/role="tab"/g) ?? []).toHaveLength(3);
     expect(markup).not.toContain(
       'id="activity-settings" type="button" role="tab"',
@@ -240,22 +218,20 @@ describe("Connections Activity", () => {
     );
     if (!projected.ok) throw new Error("expected projection to succeed");
 
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <WorkbenchDockHost
-          state={state}
-          projection={projected.projection}
-          activity={<div>Activity rail</div>}
-          primaryActivity={{
-            active: true,
-            label: "Connections",
-            content: <div>Connections activity content</div>,
-          }}
-          editor={<div>Existing active target</div>}
-          renderView={(view) => <div>{view}-content</div>}
-          onTransition={() => {}}
-        />
-      </I18nProvider>,
+    const markup = render(
+      <WorkbenchDockHost
+        state={state}
+        projection={projected.projection}
+        activity={<div>Activity rail</div>}
+        primaryActivity={{
+          active: true,
+          label: "Connections",
+          content: <div>Connections activity content</div>,
+        }}
+        editor={<div>Existing active target</div>}
+        renderView={(view) => <div>{view}-content</div>}
+        onTransition={() => {}}
+      />,
     );
 
     expect(markup).toContain("Connections activity content");

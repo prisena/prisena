@@ -360,6 +360,29 @@ interfaces are still experimental.
   commands no WebView path called are gone (64 → 49 commands); the
   plugin-performance stages `jobRead` and `nativePoll` became `jobEvents` and
   `nativeWatch`.
+- Phase P8 of ADR-0155 (2026-09-28) fixed submission retirement and
+  consolidated governance. The Host now retires what has settled: the Job
+  watch at every tick, and the acknowledge and discard commands once they
+  settle a result, call `Workbench::retire_settled_submissions`, which advances
+  each Worker connection's contiguous watermark through a Window's settled
+  submissions (an unclaimed result settles once its frozen
+  `unclaimedResultSeconds` have passed, and a timed-out submission the Worker
+  never saw is fenced), so a long session no longer exhausts the 4,096
+  unretired submissions a connection admits. `docs/PLUGINS.md` replaces the
+  five `FORMAT_PLUGIN_*` guides, now archived under `docs/research/`;
+  `DESIGN_DECISION.md` indexes ADR-0155 with the records it supersedes and
+  retires, and `docs/agents/domain.md` reserves new decision records for
+  irreversible choices (dependency pins, security boundaries, product scope,
+  cross-cutting contracts). The 33 Semantic Marks no product surface drew any
+  more are tombstoned with their nine generated storage colour tokens, the 19
+  hand-written storage-era tokens no rule read left `src/styles/tokens.css`,
+  and the uncalled core `Workbench` methods and the unsettable Session
+  presentation fields are gone; the plugin generator now refuses a
+  declaration without a recognition extension, which the Host refused only at
+  startup. The Bun suite shrank from 34,681 to 30,103 lines (1,215 → 1,158
+  tests) by dropping assertions that pinned CSS classes, DOM nesting, pixel
+  geometry or colour literals where a layout, reducer or contract test covers
+  the behavior, and by sharing fixtures.
 
 ### Removed
 

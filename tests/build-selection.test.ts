@@ -52,14 +52,10 @@ describe("build selection and the Query test controls", () => {
       .toThrow("generate names unselected plugin parquet-second");
   });
 
-  test("testControls is an optional boolean that changes no frontend constant", () => {
+  test("testControls is a boolean under its exact key", () => {
     const raw = config("default.json");
     expect(() => parseBuildSelection({ ...raw, testControls: "yes" }, PLUGIN_MANIFESTS))
       .toThrow("testControls must be a boolean");
-    const enabled = parseBuildSelection({ ...raw, testControls: true }, PLUGIN_MANIFESTS);
-    expect(workerFeatures(enabled, PLUGIN_MANIFESTS)).toContain("query-test-controls");
-    expect(frontendDefines(enabled, PLUGIN_MANIFESTS))
-      .toEqual(frontendDefines(parseBuildSelection(raw, PLUGIN_MANIFESTS), PLUGIN_MANIFESTS));
     expect(() => parseBuildSelection({ ...raw, testControl: true }, PLUGIN_MANIFESTS))
       .toThrow("prisena-build-selection-v2");
   });

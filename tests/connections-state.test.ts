@@ -58,6 +58,15 @@ function snapshot(
   };
 }
 
+/** A bucket listing that belongs to connection `c1` at `rev-1`. */
+const listing: DiscoveryState = {
+  kind: "available",
+  taskId: "t1",
+  connectionId: "c1",
+  connectionRevision: "rev-1",
+  buckets: [],
+};
+
 function ready(registry: ConnectionRegistrySnapshot): ConnectionsState {
   return connectionsReducer(initialConnectionsState, {
     type: "registry/loaded",
@@ -104,13 +113,7 @@ describe("connections reducer", () => {
       ...initialConnectionsState,
       failure: "unreachable",
       notice: "Saved",
-      discovery: {
-        kind: "available",
-        taskId: "t1",
-        connectionId: "c1",
-        connectionRevision: "rev-1",
-        buckets: [],
-      },
+      discovery: listing,
     };
 
     const moved = connectionsReducer(busy, {
@@ -145,13 +148,7 @@ describe("connections reducer", () => {
       ...ready(snapshot([connection("c1")], [mount("m1", "c1")])),
       checks: { c1: { revision: "rev-1", availability: "ready" } },
       rootChecks: { m1: "Available" },
-      discovery: {
-        kind: "available",
-        taskId: "t1",
-        connectionId: "c1",
-        connectionRevision: "rev-1",
-        buckets: [],
-      },
+      discovery: listing,
     };
 
     const replaced = connectionsReducer(observed, {
@@ -225,14 +222,6 @@ describe("route survival", () => {
 });
 
 describe("discovery lifetime", () => {
-  const listing: DiscoveryState = {
-    kind: "available",
-    taskId: "t1",
-    connectionId: "c1",
-    connectionRevision: "rev-1",
-    buckets: [],
-  };
-
   test("survives while its connection is unchanged", () => {
     const registry = snapshot([connection("c1", "rev-1")]);
     expect(discoveryOutlivedItsConnection(listing, registry)).toBe(false);

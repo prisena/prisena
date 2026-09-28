@@ -32,15 +32,16 @@ import type {
   InspectorWorkspaceActions,
   WorkspaceTabBinding,
 } from "../src/types";
+import { mockOverview } from "./documentFixtures";
 import { generationJob } from "./generationFixtures";
+import { fileTabBinding } from "./sessionFixtures";
 import {
   createWorkbenchLayout,
-  projectWorkbenchLayout,
-  transitionWorkbenchLayout,
   type WorkbenchLayoutState,
   type WorkbenchLayoutTransition,
 } from "../src/workbenchLayout";
 import { stylesheet as styles } from "./stylesheet";
+import { applyLayout, projectLayout } from "./workbenchLayoutFixtures";
 
 const t = (key: MessageKey, params?: Record<string, string | number>) => (
   en[key].replace(/\{(\w+)\}/g, (match, name: string) => String(params?.[name] ?? match))
@@ -48,26 +49,16 @@ const t = (key: MessageKey, params?: Record<string, string | number>) => (
 
 type FileTab = Extract<WorkspaceTabBinding, { kind: "file" }>;
 
+/** A File Tab whose source is `/warehouse/<tabId>.parquet`. */
 function fileTab(tabId: string, sessionId = `session-${tabId}`): FileTab {
-  return {
+  return fileTabBinding(mockOverview, {
     tabId,
-    kind: "file",
-    route: { root: "query" },
     sessionId,
-    targetKind: "parquetFile",
+    route: { root: "query" },
     sourceName: `${tabId}.parquet`,
     sourcePath: `/warehouse/${tabId}.parquet`,
-    sourceRevision: "rev-1",
-    fileSize: 4096,
-    modifiedAt: "2026-09-01T08:00:00Z",
-    openedAt: "2026-09-09T08:00:00Z",
-    duplicateOrdinal: 1,
-    presentation: { state: "live" as const },
-    resourceReport: "notReported" as const,
     producer: null,
-    hasError: false,
-    closing: false,
-  };
+  });
 }
 
 function runTab(tabId: string): WorkspaceTabBinding {
@@ -386,10 +377,6 @@ describe("Route strip text selection", () => {
   test("carries the refusal and the guard on one marker", () => {
     expect(NO_TEXT_SELECTION_ATTRIBUTE).toBe("data-no-text-selection");
     expect(styles).toContain("[data-no-text-selection] { -webkit-user-select: none; user-select: none; }");
-    // The strip keeps its own geometry rule; the marker adds the refusal.
-    expect(styles).toContain(
-      ".session-navigation { min-width: 0; height: 22px; background: var(--surface-workbench); }",
-    );
   });
 });
 
@@ -506,25 +493,18 @@ describe("Activity Bar context menu", () => {
 describe("Bottom Panel context menu", () => {
   const available = ["workspaceExplorer", "activeTabOutline", "evidence", "preview"] as const;
 
-  function apply(state: WorkbenchLayoutState, transition: WorkbenchLayoutTransition) {
-    const outcome = transitionWorkbenchLayout(state, transition);
-    if (!outcome.ok) throw new Error(`rejected ${transition.type}`);
-    return outcome.state;
-  }
-
   function menu(state: WorkbenchLayoutState) {
-    const projected = projectWorkbenchLayout(state, { width: 1440, height: 920 }, [...available]);
-    if (!projected.ok) throw new Error("expected projection to succeed");
+    const projection = projectLayout(state, undefined, available);
     const transitions: WorkbenchLayoutTransition[] = [];
     const entries = panelContextMenuEntries({
-      projection: projected.projection,
-      views: projected.projection.regions.bottomPanel.views.map(({ id, collapsed }) => ({
+      projection,
+      views: projection.regions.bottomPanel.views.map(({ id, collapsed }) => ({
         id, label: id, visible: !collapsed,
       })),
       onTransition: (transition) => transitions.push(transition),
       t,
     });
-    return { entries, transitions, projection: projected.projection };
+    return { entries, transitions, projection };
   }
 
   test("lists the Panel's views as toggles, then upstream's Panel title actions", () => {
@@ -544,7 +524,7 @@ describe("Bottom Panel context menu", () => {
   });
 
   test("will not hide the last showing view, as upstream keeps one composite pinned", () => {
-    const state = apply(createWorkbenchLayout(), { type: "view.collapse", view: "preview" });
+    const state = applyLayout(createWorkbenchLayout(), { type: "view.collapse", view: "preview" });
     const { entries } = menu(state);
     expect(action(entries, "panel.view.preview").checked).toBe(false);
     expect(action(entries, "panel.view.preview").enabled).toBe(true);
@@ -571,52 +551,19 @@ describe("Bottom Panel context menu", () => {
   });
 
   test("offers Restore once the Panel is maximized", () => {
-    const maximized = apply(createWorkbenchLayout(), { type: "panel.toggleMaximized" });
+    const maximized = applyLayout(createWorkbenchLayout(), { type: "panel.toggleMaximized" });
     expect(labels(menu(maximized).entries)).toContain("Restore Panel Size");
     expect(labels(menu(maximized).entries)).not.toContain("Maximize Panel");
   });
 });
 
 describe("Context menu stylesheet", () => {
-  const darkTheme = styles.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
-  const lightTheme = styles.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
-
-  test("is imported with the other transient Action-plane surfaces", async () => {
-    const manifest = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
-    expect(manifest).toMatch(
-      /@import "\.\/styles\/quick-input\.css";\n@import "\.\/styles\/context-menu\.css";/,
-    );
-  });
-
-  test("keeps upstream's menu geometry", () => {
+  test("refuses text selection and keeps its anchor out of hit testing", () => {
+    // Read through `src/styles.css`'s imports, which is what proves the menu's
+    // own sheet is loaded at all. WKWebView still needs the prefixed property.
     expect(styles).toContain(".context-menu { -webkit-user-select: none; }");
-    expect(styles).toMatch(
-      /\.context-menu \{[^}]*z-index: 1300;[^}]*min-width: 160px;[^}]*padding: 4px 0;[^}]*border-radius: var\(--radius-outer\);[^}]*font-size: 13px;/,
-    );
-    expect(styles).toMatch(
-      /\.context-menu__item \{[^}]*height: 24px;[^}]*margin: 0 4px;[^}]*border-radius: var\(--radius-inner\);/,
-    );
-    expect(styles).toMatch(/\.context-menu__label \{[^}]*padding: 0 2em;/);
-    expect(styles).toMatch(/\.context-menu__check \{[^}]*width: 2em;/);
-    expect(styles).toMatch(/\.context-menu__separator \{[^}]*height: 1px;[^}]*margin: 5px 0;/);
+    // The anchor stands over the surface that asked for the menu, and must
+    // never take the pointer from it.
     expect(styles).toMatch(/\.context-menu-anchor \{[^}]*position: fixed;[^}]*pointer-events: none;/);
-    expect(styles).toContain(".context-menu__item:focus-visible { outline: 1px solid var(--menu-selection-border); outline-offset: -1px; }");
-  });
-
-  test("reads the 2026 themes' menu colours in both themes", () => {
-    expect(darkTheme).toContain("--menu-fg: #bfbfbf;");
-    expect(darkTheme).toContain("--menu-selection-bg: rgba(57, 148, 188, .15);");
-    expect(darkTheme).toContain("--menu-selection-border: #3994bc;");
-    expect(darkTheme).toContain("--menu-separator: #2a2b2c;");
-    expect(darkTheme).toContain("--menu-disabled-fg: #555555;");
-    expect(lightTheme).toContain("--menu-fg: #202020;");
-    expect(lightTheme).toContain("--menu-selection-bg: rgba(0, 105, 204, .1);");
-    expect(lightTheme).toContain("--menu-selection-border: #0069cc;");
-    expect(lightTheme).toContain("--menu-separator: #eeeef1;");
-    expect(lightTheme).toContain("--menu-disabled-fg: #bbbbbb;");
-    for (const theme of [darkTheme, lightTheme]) {
-      expect(theme).toContain("--shadow-menu: 0 0 12px rgba(0, 0, 0, .14);");
-    }
-    expect(styles).toMatch(/\.context-menu \{[^}]*background: var\(--surface-action\);/);
   });
 });

@@ -1,46 +1,24 @@
-import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { describe, expect, test } from "bun:test";
-import { BUNDLED_FORMAT_FRONTEND_MODULES, createFormatCapabilityStore } from "../src/formats/frontend";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { createNativeInspectorApi } from "../src/api/nativeInspectorApi";
-import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
-import { acceptedLocalSource, createFakeHost, functionClass, generationResultEnvelope, parquetOpenResult } from "./nativeHostFake";
+import { acceptedLocalSource, createFakeHost, generationResultEnvelope, parquetOpenResult } from "./nativeHostFake";
+import { twoParquetPluginStore } from "./pluginRunFixtures";
 
 const full = BUNDLED_PLUGINS[0]!;
-// An Open-only second plugin under a synthetic identity no manifest declares.
-const openOnly = defineDocumentPlugin({ ...full.declaration, pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
-  capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-});
-const plugins = [full, openOnly];
-const bindings = Object.fromEntries(plugins.map((plugin, index) => [plugin.declaration.providerId, {
-  workerGroupId: plugin.declaration.providerId, entryReference: `plugin-entry-${index}`, epochReference: `plugin-entry-${index}:1`,
-}]));
-
-async function fixture() {
-  const wire = directoryWire({ implementations: plugins.flatMap(plugin => plugin.declaration.functionIds.map(functionId => implementationWire({
-    functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
-    workerGroupId: plugin.declaration.providerId, entryReference: bindings[plugin.declaration.providerId]!.entryReference,
-  }))) }, plugins.map(plugin => pluginWorkerWire(
-    plugin.declaration.pluginId, plugin.declaration.providerId, plugin.declaration.functionIds, {
-      entryReference: bindings[plugin.declaration.providerId]!.entryReference,
-      epochReference: bindings[plugin.declaration.providerId]!.epochReference,
-    })));
-  const store = createFormatCapabilityStore({ modules: [...BUNDLED_FORMAT_FRONTEND_MODULES, openOnly.frontend],
-    read: async () => wire, listen: async () => () => {}, retry: async () => ({}),
-  });
-  await store.start();
-  expect(store.getSnapshot().fault).toBeNull();
-  expect(store.getSnapshot().phase).toBe("synced");
-  store.setDefaultPlugins({ parquet: "parquet" });
-  return store;
-}
 
 describe("whole-plugin defaults", () => {
   test("presentation changes for new requests while producer scopes keep the original renderer", async () => {
-    const store = await fixture();
+    // Full Parquet (A) and an Open-only plugin (B) under a synthetic identity no manifest declares.
+    const { store, openOnly, bindings } = await twoParquetPluginStore();
+    expect(store.getSnapshot().fault).toBeNull();
+    expect(store.getSnapshot().phase).toBe("synced");
     const a = store.getSnapshot().capabilities.forProvider(bindings[full.declaration.providerId]!);
     expect(a.projectQuery("parquetFile").kind).toBe("function");
     expect(a.projectGeneration("parquetFile").kind).toBe("function");
+    // The Query-less producer's own scope projects no Query.
+    const b = store.getSnapshot().capabilities.forProvider(bindings[openOnly.declaration.providerId]!);
+    expect(b.projectQuery("parquetFile").kind).toBe("notProvided");
+    expect(b.frontendModule("parquetFile").descriptor.capabilities).not.toContain("query");
     store.setDefaultPlugins({ parquet: "parquet-second" });
     const current = store.getSnapshot().capabilities;
     expect(current.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet-second");
@@ -62,7 +40,7 @@ describe("whole-plugin defaults", () => {
   });
 
   test("native resolution wins over stale presentation and an accepted Open stays frozen", async () => {
-    const store = await fixture();
+    const { store, openOnly, bindings } = await twoParquetPluginStore();
     let chosen = full;
     const host = createFakeHost({ workerBindings: bindings, defaultPlugin: () => ({ pluginId: chosen.declaration.pluginId, workerGroupId: chosen.declaration.providerId }),
       command: command => {
@@ -89,7 +67,7 @@ describe("whole-plugin defaults", () => {
   });
 
   test("an accepted Generate keeps A when the default becomes Open-only B", async () => {
-    const store = await fixture();
+    const { store, openOnly, bindings } = await twoParquetPluginStore();
     const root = { kind: "localDirectory", rootId: "root-1", displayName: "workspace", displayPath: "/workspace" } as const;
     let selected = full;
     // The UI can lag the settings owner; native selection is authoritative.

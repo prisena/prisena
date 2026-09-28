@@ -3,9 +3,6 @@
   "namespace": "structure",
   "meaning": "customer_id field segment",
   "colorOwner": null,
-  "drawnFor": [
-    "parquet.ColumnChunk"
-  ],
   "renditions": {
     "standard": {
       "kind": "authored",

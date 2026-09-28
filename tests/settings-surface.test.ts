@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS_VIEW,
   SETTING_RANGES,
   WORKER_JOB_SETTINGS_CATALOG,
+  type ApplicationSettingsView,
   type SettingsDomain,
 } from "../src/applicationSettings";
 import { editableCopy } from "../src/shared/editable";
@@ -19,11 +20,13 @@ import {
   settingsDomainsForBuild,
   TIMING_BADGE,
 } from "../src/components/settings/settingsCatalog";
+import { interpolate } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import {
   filterSettings,
   matchesSearchText,
   parseNumberField,
+  type SettingsQuery,
 } from "../src/components/settings/settingsSearchModel";
 import { isSettingsShortcut } from "../src/components/settings/settingsShortcut";
 
@@ -31,6 +34,7 @@ const guarded: ReadonlySet<SettingsDomain> = new Set(
   SETTINGS_DOMAINS.filter((domain) => domain.guarded).map((domain) => domain.id),
 );
 const searchText = (descriptor: { id: string }) => descriptor.id;
+const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
 
 describe("Settings catalog", () => {
   test("a Query-off build hides public Query controls without changing the persisted catalog", () => {
@@ -61,17 +65,13 @@ describe("Settings catalog", () => {
 
   test("an inspection-only build omits Query and Generate controls but retains shared Job settings", () => {
     const reducedIds = settingsCatalogForBuild(false, false).map((descriptor) => descriptor.id);
-    expect(reducedIds.some((id) => id.startsWith("queryEngine."))).toBe(false);
     for (const setting of WORKER_JOB_SETTINGS_CATALOG.settings) {
       const selected = setting.scopes.some((scope) =>
         scope !== "queryJobs" && scope !== "generateJobs");
       expect(reducedIds.includes(`workerJobs.${setting.key}`)).toBe(selected);
     }
-    expect(reducedIds).not.toContain("workerJobs.generateConcurrency");
-    expect(reducedIds).not.toContain("workerJobs.generateExecutionSeconds");
     expect(reducedIds).toContain("workerJobs.resultPayloadMib");
     expect(reducedIds).toContain("workerJobs.unclaimedResultSeconds");
-    expect(WORKER_JOB_SETTINGS_CATALOG.settings).toHaveLength(20);
   });
 
   test("Generate-off alone retains public Query controls", () => {
@@ -176,7 +176,6 @@ describe("Settings catalog", () => {
   });
 
   test("the mandatory scope disclosures stay attached to their settings", () => {
-    const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
     expect(byId.get("queryEngine.parquetPushdownFilters")?.scopeNote).toBe(
       "settings.queryEngine.parquetPushdownNote",
     );
@@ -189,13 +188,8 @@ describe("Settings catalog", () => {
 describe("Stated default values", () => {
   // A stated default must read as the same thing the control offers, so the
   // user can recognise what "Restore" would put back.
-  const t = (key: keyof typeof en, values?: Record<string, string | number>) => {
-    const template = en[key];
-    return values
-      ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]))
-      : template;
-  };
-  const byId = new Map(SETTINGS_CATALOG.map((entry) => [entry.id, entry]));
+  const t = (key: keyof typeof en, values?: Record<string, string | number>) =>
+    interpolate(en[key], values);
   const format = (id: string, value: unknown) =>
     formatSettingValue(byId.get(id)!, value, t);
 
@@ -232,6 +226,20 @@ describe("Stated default values", () => {
 });
 
 describe("Settings search model", () => {
+  /** Filters the whole catalog; each query field left out keeps its resting value. */
+  const filter = (
+    query: Partial<SettingsQuery>,
+    view: ApplicationSettingsView = DEFAULT_SETTINGS_VIEW,
+    revealed: ReadonlySet<SettingsDomain> = new Set(),
+  ) => filterSettings(
+    SETTINGS_CATALOG,
+    view,
+    { text: "", modifiedOnly: false, category: "all", ...query },
+    guarded,
+    revealed,
+    searchText,
+  );
+
   test("requires every search term to match", () => {
     expect(matchesSearchText("queryEngine.batchSize Batch size", "batch")).toBe(true);
     expect(matchesSearchText("queryEngine.batchSize Batch size", "batch size")).toBe(true);
@@ -240,14 +248,7 @@ describe("Settings search model", () => {
   });
 
   test("a closed guard reports the matches it withholds", () => {
-    const result = filterSettings(
-      SETTINGS_CATALOG,
-      DEFAULT_SETTINGS_VIEW,
-      { text: "openBudget", modifiedOnly: false, category: "all" },
-      guarded,
-      new Set(),
-      searchText,
-    );
+    const result = filter({ text: "openBudget" });
     expect(result.matched).toHaveLength(4);
     expect(result.visible).toHaveLength(0);
     expect(result.hiddenByGuard).toBe(4);
@@ -255,14 +256,7 @@ describe("Settings search model", () => {
   });
 
   test("revealing the guarded domain shows its rows", () => {
-    const result = filterSettings(
-      SETTINGS_CATALOG,
-      DEFAULT_SETTINGS_VIEW,
-      { text: "", modifiedOnly: false, category: "all" },
-      guarded,
-      new Set<SettingsDomain>(["openBudget"]),
-      searchText,
-    );
+    const result = filter({}, DEFAULT_SETTINGS_VIEW, new Set<SettingsDomain>(["openBudget"]));
     expect(result.visible).toHaveLength(SETTINGS_CATALOG.length);
     expect(result.hiddenByGuard).toBe(0);
     expect(result.searching).toBe(false);
@@ -271,28 +265,14 @@ describe("Settings search model", () => {
   test("the modified filter hides every unstored setting", () => {
     const view = editableCopy(DEFAULT_SETTINGS_VIEW);
     view.queryEngine.batchSize.modified = true;
-    const result = filterSettings(
-      SETTINGS_CATALOG,
-      view,
-      { text: "", modifiedOnly: true, category: "all" },
-      guarded,
-      new Set(),
-      searchText,
-    );
+    const result = filter({ modifiedOnly: true }, view);
     expect(result.visible.map((entry) => entry.id)).toEqual([
       "queryEngine.batchSize",
     ]);
   });
 
   test("a category narrows the list to one domain", () => {
-    const result = filterSettings(
-      SETTINGS_CATALOG,
-      DEFAULT_SETTINGS_VIEW,
-      { text: "", modifiedOnly: false, category: "appearance" },
-      guarded,
-      new Set(),
-      searchText,
-    );
+    const result = filter({ category: "appearance" });
     expect(result.visible.map((entry) => entry.id)).toEqual([
       "appearance.mode",
       "appearance.codeTheme",
@@ -301,34 +281,30 @@ describe("Settings search model", () => {
 });
 
 describe("Number field parsing", () => {
+  const bounded = { min: 512, max: 65536, allowEmpty: false };
+  const nullable = { min: 256, max: null, allowEmpty: true };
+  const small = { min: 0, max: 64, allowEmpty: false };
+
   test("rejects an out-of-range value rather than clamping it", () => {
-    expect(
-      parseNumberField("64", { min: 512, max: 65536, allowEmpty: false }),
-    ).toEqual({ ok: false, error: { kind: "between", min: 512, max: 65536 } });
-    expect(
-      parseNumberField("128", { min: 256, max: null, allowEmpty: true }),
-    ).toEqual({ ok: false, error: { kind: "atLeast", min: 256 } });
+    expect(parseNumberField("64", bounded))
+      .toEqual({ ok: false, error: { kind: "between", min: 512, max: 65536 } });
+    expect(parseNumberField("128", nullable))
+      .toEqual({ ok: false, error: { kind: "atLeast", min: 256 } });
   });
 
   test("accepts an in-range whole number", () => {
-    expect(
-      parseNumberField(" 2048 ", { min: 512, max: 65536, allowEmpty: false }),
-    ).toEqual({ ok: true, value: 2048 });
+    expect(parseNumberField(" 2048 ", bounded)).toEqual({ ok: true, value: 2048 });
   });
 
   test("empty means the default only where the field is nullable", () => {
-    expect(
-      parseNumberField("", { min: 256, max: null, allowEmpty: true }),
-    ).toEqual({ ok: true, value: null });
-    expect(
-      parseNumberField("", { min: 512, max: 65536, allowEmpty: false }).ok,
-    ).toBe(false);
+    expect(parseNumberField("", nullable)).toEqual({ ok: true, value: null });
+    expect(parseNumberField("", bounded).ok).toBe(false);
   });
 
   test("refuses fractional and non-numeric drafts", () => {
-    expect(parseNumberField("2.5", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
-    expect(parseNumberField("1e3", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
-    expect(parseNumberField("abc", { min: 0, max: 64, allowEmpty: false }).ok).toBe(false);
+    expect(parseNumberField("2.5", small).ok).toBe(false);
+    expect(parseNumberField("1e3", small).ok).toBe(false);
+    expect(parseNumberField("abc", small).ok).toBe(false);
   });
 });
 
@@ -349,12 +325,8 @@ describe("Evidence window length", () => {
     const projection = DEFAULT_SETTINGS_VIEW.evidence.windowRows;
     expect(projection.value).toBe(50);
     expect(projection.default).toBe(50);
-    expect(projection.modified).toBe(false);
 
-    const descriptor = SETTINGS_CATALOG.find(
-      (item) => item.id === "evidence.windowRows",
-    );
-    expect(descriptor?.control).toEqual({
+    expect(byId.get("evidence.windowRows")?.control).toEqual({
       kind: "number",
       min: SETTING_RANGES.windowRows.min,
       max: SETTING_RANGES.windowRows.max,

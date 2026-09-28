@@ -27,7 +27,7 @@ up; original headings and prose below are unchanged. Original file SHA-256:
 ## Accepted next: complete Format Frontend Modules
 
 [ADR-0150](../decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
-accepts [build-time Format Plugin composition](../FORMAT_PLUGIN_COMPOSITION.md).
+accepts [build-time Format Plugin composition](FORMAT_PLUGIN_COMPOSITION.md).
 Plugin-owned types, state transitions, loaders, views and navigation will sit
 behind one typed frontend interface. A declarative source catalog will
 generate native/frontend composition; the shared Workbench will retain its
@@ -81,9 +81,9 @@ subsets at build time while retaining one Worker and the featureless Host;
 [PR #356](https://github.com/prisena/prisena/pull/356) prunes unselected
 frontend format import roots. The broader direction is
 consolidated in the
-[native](../FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](../FORMAT_PLUGIN_STARTUP.md) and
-[frontend](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The dated
+[native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](FORMAT_PLUGIN_STARTUP.md) and
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) interfaces. The dated
 regression section below remains historical.
 
 | Merged change | Verified scope | Remaining acceptance |
@@ -1417,9 +1417,9 @@ general window mutation commands.
 | Format Capability Directory | Revisioned native projection plus one observable store per realm | Derive Function Callability, Status Bar recovery and lost-Session presentation without granting authority. |
 | Application build orchestration | Strict `build-configs/*.json` input, Application Build Plan, closed source manifest, per-role worktree caches, atomic staging and phase-complete receipt | Resolve and bind the selected Inspection/Query/Generate closure to one Host, one Worker and one frontend; verify the exact package and application receipt. |
 
-The [native](../FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup](../FORMAT_PLUGIN_STARTUP.md) and
-[frontend](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md) documents are the detailed
+The [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+[startup](FORMAT_PLUGIN_STARTUP.md) and
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) documents are the detailed
 interfaces. `format-host:check` must prove the host graph has no engine/format/
 Worker-runtime/helper path. One build selects the public format set together;
 there is no mixed-provider target state or in-process fallback.
@@ -3255,6 +3255,6 @@ interface.
 - [Architecture decision records](../../DESIGN_DECISION.md)
 - [Contributing](../../CONTRIBUTING.md)
 - [Security Policy](../../SECURITY.md)
-- [Format Worker native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md)
-- [Format Worker startup and availability](../FORMAT_PLUGIN_STARTUP.md)
-- [Format-native frontend registration and live availability](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md)
+- [Format Worker native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md)
+- [Format Worker startup and availability](FORMAT_PLUGIN_STARTUP.md)
+- [Format-native frontend registration and live availability](FORMAT_PLUGIN_FRONTEND_INTERFACE.md)

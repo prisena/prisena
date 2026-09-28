@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
-import {
-  PluginPerformanceLog,
-  type PluginPerformanceContext,
-} from "../src/api/pluginPerformance";
+import { PluginPerformanceLog } from "../src/api/pluginPerformance";
 import { PluginFramePerformance } from "../src/api/pluginFramePerformance";
+import { queryPerformanceContext } from "./pluginFixtures";
 
 function fixture({ frame = true, longTask = false, visible = true } = {}) {
   const log = new PluginPerformanceLog();
@@ -12,10 +10,7 @@ function fixture({ frame = true, longTask = false, visible = true } = {}) {
   let nextHandle = 0;
   let clock = 0;
   let isVisible = visible;
-  const context: PluginPerformanceContext = {
-    log, operation: "query", attemptId: "query-attempt-1",
-    providerId: "prisena.plugin.parquet.v1", now: () => clock,
-  };
+  const context = queryPerformanceContext(log, () => clock);
   const probe = new PluginFramePerformance({
     supportsFrame: () => frame,
     supportsLongTask: () => longTask,

@@ -1,4 +1,3 @@
-import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import {
   BUNDLED_FORMAT_FRONTEND_MODULES,
   createFormatCapabilityStore,
@@ -7,6 +6,7 @@ import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import type { QueryRun } from "../src/types";
 import { directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
 import { functionClass } from "./nativeHostFake";
+import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 import { mockQueryRun } from "./tabularFixtures";
 
 /** The default complete Parquet plugin compiled into the test build. */
@@ -33,15 +33,17 @@ export function mockParquetPluginRun(
 
 /**
  * Full Parquet plus a Query-less Open-only plugin under the synthetic
- * identity `parquet-second`, synced through the real store.
+ * identity `parquet-second`, synced through the real store. `bindings` holds
+ * each plugin's Worker binding by provider.
  */
 export async function twoParquetPluginStore() {
   const full = BUNDLED_PLUGINS[0]!;
-  const second = defineDocumentPlugin({ ...full.declaration, pluginId: "parquet-second",
-    providerId: "prisena.plugin.parquet-second.v1",
-    capabilities: ["open"], functionIds: ["parquet.recognize", "parquet.open"],
-  });
+  const second = sourceOnlyPlugin("parquet-second");
   const plugins = [full, second];
+  const bindings = Object.fromEntries(plugins.map((plugin, index) => [plugin.declaration.providerId, {
+    workerGroupId: plugin.declaration.providerId,
+    entryReference: `plugin-entry-${index}`, epochReference: `plugin-entry-${index}:1`,
+  }]));
   const wire = directoryWire({ implementations: plugins.flatMap((plugin, index) =>
     plugin.declaration.functionIds.map(functionId => implementationWire({
       functionId, operationKey: `${functionId}.v1`, class: functionClass(functionId),
@@ -56,5 +58,5 @@ export async function twoParquetPluginStore() {
   });
   await store.start();
   store.setDefaultPlugins({ parquet: "parquet" });
-  return { store, openOnlyProvider: second.declaration.providerId };
+  return { store, openOnlyProvider: second.declaration.providerId, openOnly: second, bindings };
 }

@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { DocumentRowsGrid } from "../src/components/document/DocumentRowsGrid";
-import { I18nProvider } from "../src/i18n";
 import { PARQUET_PAGES, operation, parquetDocument, recordedRows } from "./documentFixtures";
+import { englishMarkup as render } from "./markupQueries";
 
 /**
  * A rows window's per-row facts are the plugin's own metadata columns: they
@@ -10,10 +9,6 @@ import { PARQUET_PAGES, operation, parquetDocument, recordedRows } from "./docum
  * data column, and an unproven value stays absent rather than becoming a
  * number the Worker never stated.
  */
-
-const render = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(
-  <I18nProvider locale="en">{node}</I18nProvider>,
-);
 
 describe("File data Tool metadata columns", () => {
   test("a file-scope window leads with each row's Row Group, under the plugin's label", () => {

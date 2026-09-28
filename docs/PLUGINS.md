@@ -1,0 +1,772 @@
+# Format plugins
+
+This is the one guide to Prisena's format plugins: what a plugin is, the Rust
+adapter contract, the Inspection Document it publishes, its optional frontend
+contribution, the native lifecycle it runs under, recognition, and how to add
+a format. [ADR-0155](decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+governs it. [Building Prisena](BUILD.md) owns build commands, selection and
+the build identity; [Architecture](ARCHITECTURE.md) owns the module map and
+lifetime rules; [Application Settings](APPLICATION_SETTINGS.md) owns the
+configurable Job policy. It replaces the five `FORMAT_PLUGIN_*` guides, archived
+under [research](research/) on 2026-09-28.
+
+Everything below describes the implemented source tree unless it says
+**deferred** or **not verified**. Browser Mock evidence proves presentation
+only; native behavior needs the native checks in
+[Local Acceptance](LOCAL_ACCEPTANCE.md).
+
+## What a plugin is
+
+A plugin is repository-owned and statically compiled. Its own sources are:
+
+```text
+plugins/formats/<id>/plugin.json                  the declaration
+crates/prisena-default-worker/src/<adapter>.rs    the Rust adapter
+src/formats/frontend/<module>.ts[x]               optional frontend module
+src/formats/generator/<module>.ts                 Generator options, exactly when it declares Generate
+```
+
+plus one `plugin-<id> = [...]` feature line in
+`crates/prisena-default-worker/Cargo.toml`. Every selected plugin is compiled
+into the one Worker binary, `prisena-default-worker`, behind that feature; the
+Host runs one application-wide, lazily started process per plugin
+(`--plugin <id>`), shared by every owner Window. The Workbench presents every
+plugin the same way: from the Inspection Document its Worker returns. An
+optional frontend module adds only renderers for its own `custom` blocks and
+its SQL defaults. Changing a plugin means rebuilding the application.
+
+| Plugin | Capabilities | Selection |
+| --- | --- | --- |
+| `parquet` | Open, Metadata Preview, Data Preview, Query, Generate; frontend module (Quick Look block, SQL defaults) and Generator options | Default product (`build-configs/default.json`) |
+| `csv` | Open, Metadata Preview, Data Preview, Query; no frontend module | Development only (`build-configs/csv-development.json`) |
+
+These are the only declarations. Capability subsets and several plugins of one
+format are unit-tested with synthetic declarations (`tests/sourceOnlyPlugin.ts`,
+the Worker's catalog tests), not with extra repository plugins.
+
+| Owner | Owns |
+| --- | --- |
+| Declaration | Plugin, format and target identity, target shape, capabilities, Functions, recognition, Open presentation, entry points |
+| `scripts/format-plugins.ts` | Validation of every declaration and the generated frontend facts, registration, selection constants, Generator registration and Worker factory table |
+| Build configuration | Which plugins, Query and Generate are compiled, as Vite defines and Cargo features ([Building Prisena](BUILD.md#selection)) |
+| Worker adapter | Parsing, bounded evidence and live reads, the Inspection Document, the Session's DataFusion table, generation, the operation catalog |
+| Worker runtime | Jobs, scheduling, authority gates, cancellation and drain, result transfer, the one Query executor |
+| Host (`prisena-core`, `prisena-format-plugin-host`, `src-tauri`) | Description and admission, recognition, source and output authority, supervision, epochs, Job events, result delivery; engine-free (`bun run format-host:check`) |
+| Workbench | Windows, Tabs, layout, one typed Document state, one Document renderer, one Arrow grid, the shared Run pages |
+| Frontend module (optional) | Renderers of its own `custom` block kinds, SQL defaults and completion |
+
+Frontend modules share the Workbench's WebView. Process isolation is backend
+isolation, not a frontend or OS sandbox.
+
+## The declaration
+
+`plugins/formats/<id>/plugin.json` is a closed `prisena-format-plugin-source-v3`
+document of at most 1 MiB; unknown fields fail and the plugin directory holds
+nothing else.
+
+| Field | Rule |
+| --- | --- |
+| `schemaVersion` | `prisena-format-plugin-source-v3` |
+| `id` | Lowercase kebab-case, at most 64 bytes, equal to the directory name |
+| `formatId` | Lowercase alphanumeric, at most 64 bytes (`parquet`, `csv`); it prefixes Function ids and operation keys. Several plugins may share a format |
+| `targetKind` | Lower-camel Inspection target (`parquetFile`). Plugins of one format declare the same target and shape; a target belongs to one format |
+| `targetShape` | `file` or `directory`: whether a target, and a generated output, is one file or one directory tree |
+| `capabilities` | Unique subset of `open`, `metadataPreview`, `dataPreview`, `query`, `generate`; `open` is mandatory |
+| `functions` | Sorted, unique `<formatId>.<kebab-name>` ids, at most 128, each at most 96 bytes |
+| `recognition` | `extensions`: 1–16 unique lowercase extensions of at most 24 bytes (`.parquet`; the Host also refuses an empty list, `missingRecognitionRule`); optional `magic.start`/`magic.end`: printable ASCII (`PAR1`) or `0x`-prefixed lowercase hex, 1–64 bytes |
+| `open` | `label` and `hint` (keys of `src/i18n/en.ts`), `icon` (a Workbench icon name), `order` (unique, 0–65535), `picker` (`file` or `directory`), optional `start` (`label`, `help`) |
+| `frontend` | Optional `{entry, moduleExport}`: a `.ts`/`.tsx` file under `src/formats/frontend/` that exports it |
+| `generator` | `{entry, moduleExport}`: a `.ts` file under `src/formats/generator/`, present exactly when `generate` is declared; one Generator per format |
+| `native.adapter` | `{entry, factory}`: a `.rs` file directly under `crates/prisena-default-worker/src/` defining `struct <factory>` |
+
+Capabilities and Functions agree: `open` requires `<formatId>.open` and
+`<formatId>.recognize`; `dataPreview`, `query` and `generate` require
+`<formatId>.preview`, `.query` and `.generate`, and those names require their
+capability. Every other Function is a metadata read: it requires
+`metadataPreview`, which in turn needs at least one of them.
+
+Derived, never written in `plugin.json`: the provider identity
+`prisena.plugin.<id>.v1` and the Worker features a build enables
+(`plugin-<id>`, `query`, `generate`). `open.picker` chooses the native dialog;
+`targetShape` decides how a picked or generated source is accepted.
+
+The `csv` declaration needs no frontend module:
+
+```json
+{
+  "schemaVersion": "prisena-format-plugin-source-v3",
+  "id": "csv",
+  "formatId": "csv",
+  "targetKind": "csvFile",
+  "targetShape": "file",
+  "capabilities": ["open", "metadataPreview", "dataPreview", "query"],
+  "functions": ["csv.open", "csv.preview", "csv.query", "csv.recognize", "csv.schema"],
+  "recognition": { "extensions": [".csv", ".tsv"] },
+  "open": { "label": "app.csvFile", "hint": "app.csvExtensions", "icon": "csvFile", "order": 20, "picker": "file" },
+  "native": { "adapter": { "entry": "crates/prisena-default-worker/src/csv_adapter.rs", "factory": "CsvAdapter" } }
+}
+```
+
+`plugins/formats/parquet/plugin.json` shows the rest: `PAR1` magic at both
+ends, an Open `start` action, all five capabilities, a `frontend` entry and a
+`generator` entry.
+
+### Generated outputs
+
+```sh
+bun run format-plugins:write   # validate and rewrite the generated outputs
+bun run format-plugins:check   # validate, render to memory, fail on any difference
+```
+
+`scripts/format-plugins.ts` validates every declaration, the rules across them
+(unique `open.order`, one target per format, one Generator per format) and the
+facts they name: entry files exist, are not symlinks and literally export
+their symbol, the adapter defines its factory struct, the message keys and the
+icon name exist, and the Worker `Cargo.toml` declares `plugin-<id>`. It then
+renders:
+
+| Output | Content |
+| --- | --- |
+| `src/formats/frontend/manifests.generated.ts` | One frozen fact object per plugin (`PLUGIN_MANIFEST_<ID>`), `PLUGIN_MANIFESTS` and the derived types `PluginManifest`, `PluginId`, `FormatId`, `TargetKind`, `TargetShape`, `FormatFunctionId` |
+| `src/buildSelection.ts` | `PLUGIN_SELECTED_<ID>`, `BUILD_QUERY`, `BUILD_GENERATE`, `BUILD_GENERATOR`, `SELECTED_PLUGIN_MANIFESTS` and the built plugin ids, formats and target kinds (`BUILT_PLUGIN_IDS`, `BUILT_FORMAT_IDS`, `BUILT_TARGET_KINDS`) |
+| `src/formats/frontend/plugins.generated.ts` | `BUNDLED_PLUGINS`: `defineDocumentPlugin(pluginDeclaration(manifest, BUILD_QUERY, BUILD_GENERATE), frontend?, generator?)` per selected plugin |
+| `src/formats/generator/bundled.generated.ts` | `BUNDLED_FORMAT_GENERATOR_CONTRIBUTIONS`: one Generator contribution per format with a selected Generate plugin |
+| `crates/prisena-default-worker/src/plugin_factories.generated.rs` | `COMPILED`: each adapter behind `#[cfg(feature = "plugin-<id>")]` with the manifest facts the Worker describes |
+
+It evaluates no plugin code and reads no build configuration: selection enters
+only through Vite defines and Cargo features, so the tracked outputs never
+change with the selected build. Without Vite defines (Bun tests) each
+format's first plugin by `open.order` is selected, with Query and Generate.
+Commit the declaration with all five outputs; never edit them by hand.
+
+## The Worker adapter
+
+An adapter module defines `struct <factory>` with
+`fn new(admission: Arc<SessionAdmission>) -> Self` and implements
+`DefaultFormatAdapter` (`crates/prisena-default-worker/src/adapter.rs`):
+
+| Method | Contract |
+| --- | --- |
+| `contribution(platform)` | The adapter's `AdapterContribution`: format, owned target kinds, Functions with their prerequisites, private profiles, and one operation declaration per callable entry point |
+| `execute(job, context)` | Serve every declared operation except engine-backed ones; return an `AdapterResult` (private bytes, an optional published Session, optional Query/generation envelopes) or an `AdapterFailure` code and subject |
+| `table_provider(session_id, request)` | Bind one retained Session as a DataFusion table for one Query Job (below); the default refuses with `unsupported` |
+| `project_retained(request)` | Answer one zero-source-I/O projection of a retained Session; the default refuses |
+| `release_session`, `release_owner` | Drop a Session, or everything one owner holds: an Open request, a Session, a generation, or (owner kind `process`) a closing Window's whole hold on the process; called once logically, but a retried Host release can repeat `release_owner`, so it must be idempotent |
+| `revoke_connection_revision` | Install a read fence for a revoked remote Connection revision before acknowledging |
+
+Each operation declares its class (`open`, `retainedProjection`, `liveRead`,
+`engineExecution`, `generation`, or `control` for `<formatId>.recognize`,
+which never runs as a Job), the source or output authority it needs,
+request and response bounds, cancellation and its execution permit.
+`plugin_support::function` and `plugin_support::production_operation` build
+these declarations; engine-backed ones name the
+`settings.datafusion.<format>.v1` and the five
+`evidence.datafusion.<kind>.<format>.v1` profiles plus the editor profile the
+adapter declares (`editor.datafusion.<format>.v1` in both adapters). The
+declarations are the only definition of Function semantics: they
+become the operation catalog that `--describe` and the startup Hello carry.
+
+At assembly the Worker keeps only the declared Functions whose features are
+compiled (`<formatId>.query` needs `query`, `<formatId>.generate` needs
+`generate`) and refuses an adapter that disagrees with its declaration
+(`manifestMismatch`: another format or target, a missing or extra Function)
+or whose catalog is inconsistent (`uncallableFunction`, `prerequisiteCycle`,
+`invalidOperationCatalog` and the other catalog codes). Further support
+modules are declared in the Worker's `lib.rs` behind the plugin's own
+feature (Parquet's `parquet_document.rs`, `parquet_plugin_support.rs`,
+`parquet_source.rs`, `remote_store.rs`); shared leaf crates (`prisena-parquet`,
+`prisena-csv`, `prisena-capture`, `prisena-query`, `prisena-generator`)
+remain reusable.
+
+### Bounds and authority
+
+- The Host authorizes a canonical local file, or a remote object under a
+  prepared S3 Mount; the Worker receives the delegated location and enforces
+  read-only access, containment and the format-native Revision. The WebView
+  never submits a path, object key or byte offset.
+- A local Revision is canonical path, size and modification time, not a
+  content hash. Retained projections read no source; live reads and Query
+  revalidate the Revision and fail with a source failure (`sourceChanged`) on
+  drift.
+- A remote reading Job asks the Host for a fresh credential through the
+  Session's original binding; the Worker has no ambient credential chain.
+  Vault lock blocks later acquisition only ([Credential Vault](CREDENTIAL_VAULT.md)).
+- A Job's result allowance is the smaller of its operation's declared maximum
+  and its frozen `resultPayloadMib` (default 8 MiB). Query operations declare
+  the 64 MiB private-payload ceiling; every other operation declares 2 MiB.
+  `production_operation` declares a 1 MiB request bound. Private requests are
+  JSON objects; a private result is JSON unless it is a tabular frame (a
+  Query Run or a `rows` window), and the fetching client names which.
+- Progress is one latest snapshot (phase at most 64 ASCII bytes); failure code
+  and subject are at most 96 ASCII bytes, and invalid text is replaced, not
+  truncated.
+- An Open publishes its Session only after complete capture and validation;
+  a failed or canceled Open publishes nothing. The Worker admits published
+  Sessions and retained bytes under each Open's frozen policy
+  (`SessionAdmission`); these are Worker reports, not host-verified RSS.
+
+### Query is a runtime service
+
+A plugin that declares Query writes no Query handler. It implements
+`table_provider`, returning a `QueryTable`: the DataFusion provider, the
+Session's source Revision (restated by the Run), the bound table profile and a
+`QueryTableGuard` that validates the Revision after execution and explains an
+engine failure by the source failure it recorded (`UnguardedTable` for
+retained rows). The shared executor (`query_engine.rs`) decodes the closed
+`{sql}` request, applies the frozen engine settings, registers the provider as
+`data`, plans under the read-only guard (one statement; no DDL, DML or `SET`),
+executes and fully drains one physical plan with cancellation, keeps terminal
+metrics from that exact plan, and encodes the Run frame within the Job's
+row, cell and byte bounds. Planning refusals fail `queryPlanningFailed`,
+engine failures `queryExecutionFailed` or the recorded source failure. Plugins
+never see SQL and define no Run type.
+
+A build configuration with `testControls: true` that compiles Query also
+compiles the Worker feature `query-test-controls`: a statement beginning with
+`/* prisena-test:hold */` holds until canceled (at most 120 s, then
+`queryHoldExpired`), one beginning with `/* prisena-test:fail */` fails with
+`queryInjectedFailure`. The development configurations set it; `default.json`
+never does.
+
+### Generation
+
+A Generate operation receives `DelegatedOutputAuthority`: one normal child
+name under a canonical parent the Host authorized for that Window. The Worker
+revalidates the parent, writes into an exclusive hidden mode-0700 staging
+directory, validates the complete output set and publishes once by a
+same-parent no-replace rename. Cancellation and publication race at one
+Worker-local claim; the disposition is `notPublished`, `published` or
+`unknown`, and nothing retries, adopts, overwrites or deletes after a lost
+race. A forced exit can leave an unpublished staging directory, which no later
+epoch scans for. See [Data Generator](DATA_GENERATOR.md).
+
+## Payloads across the boundary
+
+Every payload the WebView receives is a Rust type with a `schemars` schema,
+generated into `src/generated/wire/` (`bun run wire:write`; see
+[Architecture](ARCHITECTURE.md#types-across-the-webview-boundary)). A plugin
+that gives a `custom` payload a Rust type registers it in
+`crates/prisena-schemas/src/registry.rs` so its renderer can decode it with
+the generated validator, as Parquet's Quick Look does with `QuickLookSeedV1`
+and `QuickLookAccount`. The Host passes private payloads through without
+decoding them (it checks only that a JSON payload is JSON).
+
+| Payload | Produced by | Contract |
+| --- | --- | --- |
+| Open result | the plugin's `open` operation | JSON `prisena-open-document-v1`: `overview` (Session id, source name, path and Revision, size, modification time, warnings) and `document` |
+| Page | the operation a page's `load`, a descriptor or a table's `more`/`previous` names: a retained projection, or a live read the reader opened | JSON `prisena-document-page-v1`: the whole page, under the id asked for |
+| Outline listing | the retained projection an outline node's `more` names | JSON `prisena-document-outline-v1`: at most 1,024 child nodes and an optional `more` |
+| Custom block account | a retained projection the producer's renderer names | the plugin's private JSON, decoded only by that renderer |
+| Rows window | the live read a `rows` block or link names, requested as `{request, offset, limit}` (limit 1–100) | tabular frame with header `prisena-document-rows-v1` |
+| Query Run | the shared executor | tabular frame with header `prisena-query-run-result-v2` |
+
+A tabular frame is `[u32 big-endian header length][UTF-8 JSON header][Arrow
+IPC stream]`: the header at most 16 MiB, header and stream together within the
+Job's result allowance, the stream written by Arrow's `StreamWriter` with its
+end marker even for zero rows (`tabular_frame.rs`; decoded by
+`src/api/tabularPayload.ts`). A Query header restates `runId`, `sql` and
+`targetRevision` and carries the engine version, plan evidence, columns (name,
+exact type label and family per Arrow field), batch summaries, observed engine
+options and coverage (`totalRows`, `retainedRows`, `totalBatches`,
+`retainedBatchSummaries`, `rowLimit` (default 500), `cellCharacterLimit`
+(default 4,096), `truncatedCells`, `payloadLimitBytes`, `rowLimited`,
+`byteLimited`). A rows header carries `offset`, `limit`, the
+exact `total` or null, columns, captured and total columns, `retainedRows`,
+`byteLimited`, `cellCharacterLimit`, `truncatedCells`, per-row `annotations`
+(at most 8, one value per retained row), `notes` (at most 16) and warnings.
+Top-level string and binary cells longer than the limit are cut in the Worker
+and counted; nested values are not cut. Rows beyond the row bound are counted,
+not retained, and trailing rows are trimmed to the longest prefix whose
+measured encoding fits (`byteLimited`); only a header that, with the Arrow
+schema and end marker, alone exceeds the allowance fails the Job
+(`resultTooLarge`).
+
+`document_support.rs` holds the adapter helpers: `encode_open_document`,
+`encode_document_page` and `encode_outline_children` validate and encode,
+`operation_of` names one of the plugin's own Functions, `decode_rows_request`
+reads a window request, and `encode_rows_frame` retains at most `limit` rows,
+cuts cells to 4,096 characters and trims to the smaller of the allowance and
+2 MiB. The Worker validates every document, page and listing before encoding
+and fails the Job rather than emit an invalid payload.
+
+## The Inspection Document
+
+`crates/prisena-model/src/document.rs` is the only definition.
+`src/formats/frontend/documentModel.ts` decodes with the generated validators
+plus what a schema cannot state: UTF-8 byte bounds, whole-tree node and depth
+totals, table shape, Tool admission and links to listed pages.
+
+| Element | Shape |
+| --- | --- |
+| `InspectionDocumentV1` | `schemaVersion` `prisena-inspection-document-v1`, `title`, `outline`, `pages`; the first page is the landing page |
+| `OutlineNode` | `id`, `label`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
+| `Page` | `id`, `title`, `breadcrumbs` (outermost first, ending with its own crumb), then `blocks` or a `load` operation that projects the whole page later |
+| `PageDescriptor` | A page the document does not list: `id`, `title`, `breadcrumbs` and its `load` operation (retained projection or live read) |
+| `Block`, tagged `type` | `keyValues`; `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `tree`; `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload) |
+| Block `tool` | Where it appears: `evidence` (page and Evidence Tool; default for `keyValues`), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (page only). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
+| `Value`, tagged `kind` | `text`, `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label and a target: `page` by id, `deferredPage` by descriptor, `rows` by operation); `absent` with the reason it is not stated |
+| `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
+
+| Bound | Limit |
+| --- | --- |
+| Pages; blocks per page | 256; 64 |
+| Table rows; table columns; key-value rows | 4,096; 64; 256 |
+| Outline nodes (per document and per listing) and depth; tree nodes and depth | 1,024 and 8; 4,096 and 32 |
+| Badges; warnings; breadcrumbs; `columnsHint` | 32; 64; 8; 4,096 |
+| Identifier; label; text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
+| Operation request; custom payload (encoded JSON) | 4 KiB; 64 KiB |
+| A `rows` window | 100 rows, 1,024 columns, 8 annotations, 16 notes |
+| Integers | exact, up to 2^53 − 1 |
+
+A new field or bound is a change to the Rust type followed by
+`bun run wire:write`. The frontend mirrors every bound in `DOCUMENT_BOUNDS`
+(`documentModel.ts`), which `tests/inspection-document.test.tsx` holds equal to
+the Rust constants, so a new bound or a rule a schema cannot state is also
+added there. The `csv` adapter (`csv_adapter.rs`) is the smallest worked
+example. The Parquet adapter (`parquet_adapter.rs`, whose Functions return the
+pages `parquet_document.rs` builds) is the complete one: an
+Overview with the Quick Look `custom` block, a Schema tree with field pages,
+Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
+read, lazily listed outline children, and rows windows whose annotations name
+what their scope does not fix (a row's Row Group, Page or Page row); an absent
+annotation means no trustworthy Page-to-row mapping, never a guessed one.
+
+### How the Workbench presents a Document
+
+The Document path is `src/formats/frontend/documentPlugin.ts`,
+`src/components/document/`, `src/workbench/documentState.ts` and
+`src/workbench/useInspectionSessionIO.ts`. The Workbench knows Sessions, Tabs,
+Runs, Documents and Arrow tables, never a format's pages:
+
+- The landing page is the target's `overview` route; every other page is the
+  File Route `document/<pageId>`. An unknown page id lands on the overview.
+- The Outline follows `outline` (`label · count` when a count is stated) and
+  lists a node's `more` children on expansion, with "load more" while a
+  listing continues; a Session keeps at most 4,096 listed nodes and 128
+  opened deferred-page descriptors (the oldest a Tab is not showing goes
+  first). Breadcrumbs, Quick Navigation and the Outline read the same pages.
+- Each block is one Account Grid card, ordered by the depth of what it states.
+  Numbers, bytes, durations and timestamps go through the i18n formatters;
+  text, paths and revisions appear as the plugin wrote them.
+- Navigation projects a page only when its `load` is a retained projection. A
+  live read runs only from an explicit reader action (the link that opens the
+  page, its Read, a Read rows action) and does not start while the Session's
+  Query holds its lane. A failure keeps its reason and a Retry.
+- A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
+  held by the File Tab (at most eight). A `preview` block leaves a pointer and
+  reads into the fixed Preview Tool, as a `rows` link does; the Preview window
+  is page-local and its annotations are metadata columns, never data.
+  `physical` blocks are drawn only by the Physical entries Tool, offered while
+  the page has any; `evidence` blocks are restated by the Evidence Tool.
+- A read the producer cannot serve now (Function undeclared or not
+  requestable) is explained where it would be offered, with no native call.
+  A lost Session keeps its delivered pages and windows and offers no read.
+- A `custom` block draws only through its producer's renderer; any other kind
+  shows an explained placeholder.
+- Query needs nothing: the draft starts as `SELECT * FROM data LIMIT 100`
+  unless the frontend module writes its own, and completion offers the
+  document's column hints and loaded windows' columns. Every Run is one shared
+  `QueryRun`, admitted only for the Session's frozen producer when it declares
+  Query, and presented by the shared Summary, Plans, Results (`ArrowGrid`) and
+  Arrow pages; a Run offers Plans and Arrow only when it retained them and
+  stays readable after Worker or Session loss.
+
+## The frontend contribution
+
+A frontend module exports one `DocumentPluginFrontend`, named by the
+declaration's `frontend` entry:
+
+```tsx
+import type { DocumentBlockRenderInput } from "../../components/document/documentBlockRenderer";
+import type { DocumentOverview, DocumentSessionView } from "../../types";
+import { documentCompletionFields, type DocumentPluginFrontend } from "./documentPlugin";
+
+// `Object.freeze` passes no contextual type to its argument, so parameters are
+// annotated, as in `parquet.ts`.
+export const myFrontend: DocumentPluginFrontend = /* @__PURE__ */ Object.freeze({
+  blockRenderers: Object.freeze({
+    // `MyGauge` decodes its own payload and keeps its state as React state.
+    "myformat.gauge": ({ payload, blockKey, project, live }: DocumentBlockRenderInput) => (
+      <MyGauge key={blockKey} seed={payload} project={project} live={live} />
+    ),
+  }),
+  query: Object.freeze({
+    defaultQuery: (overview: DocumentOverview) => `SELECT * FROM data -- ${overview.sourceName}`,
+    queryCompletionFields: (view: DocumentSessionView) => documentCompletionFields(view),
+  }),
+});
+```
+
+`defineDocumentPlugin(declaration, frontend?, generator?)` requires Open,
+requires Generator options exactly when Generate is declared, checks that
+every renderer kind is `<formatId>.<name>` and a function, and supplies the
+generic SQL defaults to a Query plugin without its own. `pluginDeclaration`
+removes Query or Generate from the capabilities and Functions when the build
+compiles them out. The registry (`registry.ts`) then checks each module
+against its declaration (identity, Function roster, capability rules), keeps
+modules per target kind, selects by producer, and rejects duplicate plugin or
+provider identities; it never invokes a renderer.
+
+A block renderer (`src/components/document/documentBlockRenderer.ts`) receives
+the bounded `payload`, a `blockKey` stable while its page is shown, whether the
+Session is `live`, and three scoped reads: `project` (one retained projection
+of one of the producer's own Functions), `rows` (one Arrow window of one of
+its live reads) and `openLink` (follow a link as a page link would). It keeps
+its UI state as React state and adds no Workbench state or action; the Host's
+authority checks apply to every read. `parquet.ts` and `parquetQuickLook.tsx`
+are the worked example.
+
+- **Copy and icons.** `open.label`, `open.hint` and `open.start` are keys of
+  the typed catalog `src/i18n/en.ts`; static renderer copy belongs there too
+  (a plugin-only catalog may live at `src/i18n/plugins/<plugin-id>.ts`; none
+  exists today). `open.icon` names a Workbench icon from
+  `design/icon-system/bindings/workbench.json`; a new target mark is a mark
+  plus a binding in the registry ([Semantic Mark System](SEMANTIC_MARK_SYSTEM.md)),
+  and its identity colour is one `--icon-*` alias and `.workbench-icon--<name>`
+  rule in `src/styles/tokens.css`. Source values stay verbatim.
+- **Bundles.** Vite resolves an unselected plugin's frontend and Generator
+  imports from the generated registry to empty stubs; mark side-effect-free
+  constructors `/* @__PURE__ */` so unused values drop out too.
+  `frontend-selection:check` proves removal and `plugin-imports:check`
+  rejects imports of Workspace state, dispatch, Workbench modules or raw
+  native APIs from a plugin module.
+- **Compiler contract.** `tests/plugin-sdk.typecheck.ts` makes a private page,
+  route or Run contribution, constant SQL defaults, a non-function renderer, a
+  renderer reaching for Workspace state or dispatch, a Generator page instead
+  of typed options, and a declaration naming another target or format or an
+  undeclared Function fail TypeScript.
+
+### Browser Mock recordings
+
+The Browser Mock replays recorded Worker responses, never hand-written ones.
+`test-data/mock/documents/<plugin-id>/` holds the Open result, every page,
+listing and custom-block projection a bounded crawl reaches, the first
+50-row window of every `rows` block it meets (and of up to four `rows`
+links) and, with Query, one Query frame, named by `index.json` (the Rust
+`BrowserMockDocumentIndexV1`) with each recorded Function's operation class,
+so a live read waits for the same explicit action. Only Vite's dev server and
+the `bun test` preload serve them (under `/__prisena-mock/`);
+`scripts/check-dist-assets.ts` fails a build that carries one
+([Building Prisena](BUILD.md#browser-mock-recordings)). A plugin
+without a recording opens nothing in the Browser Mock. The Worker crate's
+ignored `record_browser_mock_payloads` test re-records them from a copy under
+`/tmp/prisena-browser-mock/`, so no checkout path enters a fixture; a new
+plugin adds one `record_document_payloads` call there:
+
+```sh
+cargo test -p prisena-default-worker --lib --no-default-features \
+  --features plugin-parquet,query record_browser_mock_payloads -- --ignored
+cargo test -p prisena-default-worker --lib --no-default-features \
+  --features plugin-csv,query record_browser_mock_payloads -- --ignored
+```
+
+## Native lifecycle
+
+### Description and admission
+
+At application start the Host locates `prisena-default-worker` beside its own
+executable (never on `PATH`) and runs `--describe` once: empty environment,
+`/` as working directory, at most 1 MiB of output, 10 s. The Worker prints its
+`BUILD_ID`, `WORKER_PROTOCOL_VERSION` and, per compiled plugin, its id,
+format, provider, target kind and shape, recognition, Functions and exact
+operation catalog. The Host admits the description only with its own build
+identity and protocol version, then admits each plugin on its own facts: a
+valid id with the derived provider, every Function owned by its format, Open
+and recognize present, a catalog that validates against the Host's compiled
+operation contract, owns exactly the declared target and whose Query and
+Generate classes match their Functions, and recognition within bounds.
+
+| Outcome | Published state |
+| --- | --- |
+| Admitted plugin | One `notStarted` entry with its verified provider, format, Functions and implementations |
+| Refused plugin | `failed`/`repairRequired` with the refusal code; valid peers stay usable |
+| Another build or protocol | Every plugin `failed`/`repairRequired` with `workerIdentityMismatch`, subject `worker-<worker id>-host-<host id>` |
+| Binary missing, failing (including a Worker-side catalog refusal such as `manifestMismatch`, which fails the whole description), unreadable or describing more than 32 plugins | No entry; the directory root fails with `missingWorkerArtifact`, `workerLaunchFailed`, `workerProtocolFailure` or `descriptionBoundsExceeded` |
+
+The Host logs one `prisena format worker:` line naming the binary, its build
+and the admitted plugins, or the remedy. It describes only once: restart the
+application after rebuilding the Worker.
+
+### Start, Hello and epochs
+
+The first authorized action for an entry, or an explicit Retry, spawns
+`prisena-default-worker --plugin <id> --startup-fd 198 --operation-control-fd
+199 --operation-data-fd 200 --connection-epoch <n>` with `posix_spawn`, its own
+process group, an empty environment, `/` as working directory and `/dev/null`
+standard streams; the Worker refuses any other environment, working directory
+or inherited descriptor. On the startup stream the Host sends its build
+identity, protocol version, plugin id, a fresh 32-byte nonce and a process
+epoch; the Worker always answers with its own identity, protocol, plugin,
+provider, operation catalog and the echoed nonce and epoch, and exits without
+serving on a mismatch. The Host requires equal build identity and protocol
+version, the requested plugin, provider, nonce and epoch, and exactly the
+catalog admitted at startup; anything else is `workerIdentityMismatch`
+(rebuild, or restart after a rebuilt catalog). Five seconds cover spawn, Hello
+and both lane handshakes: a timeout is `workerHelloTimeout`, a spawn failure
+`workerLaunchFailed` (both retryable), a malformed Hello or early exit
+`workerProtocolFailure`; every failure kills and reaps the process group.
+
+Host and Worker then speak tonic/prost gRPC over two private inherited Unix
+streams: the control lane (Hello, lane watch, submit, lookup, retirement,
+poll, credentials, cancel, acknowledge/discard, release, revocation, policy,
+shutdown) and the bulk lane (Hello, lane watch, staged input, result fetch,
+retained projections). There is no TCP port, socket path or reconnect. Each
+connection has its own epoch; loss of either lane, the process or a protocol
+invariant fences that epoch with every Job and Session handle bound to it, and
+old-epoch messages stay invalid even when a private id repeats. These checks
+detect mixed builds; they are not code signing, an OS sandbox or Gatekeeper
+acceptance.
+
+| Status | Meaning |
+| --- | --- |
+| `notStarted` | Admitted, no process; the first authorized request starts it |
+| `starting` | One spawn and Hello in progress; concurrent requests join it |
+| `ready` | The current epoch and both lanes accept declared work |
+| `failed` | Description, launch, protocol or the epoch failed; recovery says cleanup pending, retryable or repair/restart required |
+| `stopping` | Application exit fenced new work and is draining the Worker |
+
+Rendering, hover, the Status Bar, Settings and recognition never start a
+Worker. A waiting request keeps its Window, submission identity, frozen
+authority and cancellation; a startup failure completes each waiter with its
+typed outcome. Retry is offered only for `failed/retryable` with the exact
+Entry State Revision, waits until the old process group is reaped, re-describes
+nothing, and mints a fresh epoch. It restores Callability only: it never
+replays Jobs, rebinds Sessions or regenerates output.
+
+The Host publishes one bounded capability directory
+(`prisena-format-capability-directory-v2`: at most 32 Workers, 512 Function
+implementations, 64 diagnostics, 1 MiB; no paths or process ids) with a
+monotonic revision. Every realm (main and Editor Windows) subscribes before a
+full read, applies only newer revisions and rereads on gaps; a sync failure
+makes Functions unavailable rather than falling back to the compiled bundle
+(`src/formats/frontend/store.ts`). The Status Bar summarizes Worker
+availability and opens the non-modal Retry panel.
+
+### Jobs and events
+
+Open, live reads, Query and Generate are Worker Jobs; retained projections are
+synchronous, zero-source-I/O calls with their own capacity. A Job moves
+`queued` → (`awaitingCredentials`) → `running` → (`canceling`) → `succeeded`,
+`failed` or `canceled`; each accepted Job freezes its policy snapshot, and
+settings changes affect only later admission. One Session has at most one
+unfinished Query; one Window at most one unfinished Generation Request.
+
+`dispatch_format_operation`, `dispatch_format_query` and
+`dispatch_format_generation` take a `tauri::ipc::Channel<FormatJobEvent>`
+beside the request (private payloads are nested JSON objects). The reply is
+the disposition (`accepted`, `duplicate`, `fenced`, `unspecified` or
+`uncertain`) with the submission sequence and, when known, the Host Job id.
+The Host then pushes, in order:
+
+| Event | When |
+| --- | --- |
+| `submitted {jobId, submissionSequence}` | Once the Host knows the Job |
+| `progress {jobId, state, phase?, completed?, total?, generation counters}` | Whenever a nonterminal reading differs from the last one pushed |
+| `completed {jobId}` | The Job succeeded; its result is ready to fetch |
+| `failed {jobId?, code, subject?}` | The Worker's code and subject, or the Host's own when it can no longer follow the Job (lost epoch, closed Window, fenced source) |
+| `canceled {jobId?}` | The Job, or a submission fenced before its Job existed, was canceled |
+
+Exactly one terminal event ends the stream; a dispatch refused without a Job
+pushes nothing. The watch (`src-tauri/src/job_events.rs`) runs one task per
+Worker connection epoch: it reads a joining Job at once, then every 150 ms
+reads all watched Jobs with one batched `PollJobs` per Window (in pages of at
+most 256 ids), answers credential requests, and pushes changed readings. An
+`uncertain` dispatch is resolved by submission lookup: `submitted` when the
+Worker knows the Job, otherwise `failed` (`unseen`, `retired`) or `canceled`
+(fenced); a submission the Worker never saw is fenced so a late copy cannot
+run. It never resubmits. Cancellation is `cancel_format_job` for a named Job and
+`cancel_format_submission` before the Job is named; the outcome is the Job's
+own terminal event. `src/api/formatOperation.ts` is the one client
+(`runFormatJob`): it validates every event and its order, resolves on
+`completed` and rejects on `failed` or `canceled` with the Host's code.
+
+### Results, acknowledgement and retirement
+
+`fetch_format_job_result {jobId, payloadKind}` returns one raw response,
+`[u32 big-endian envelope length][UTF-8 JSON envelope][payload]`: the
+envelope (`FormatJobResultEnvelope`: `workerJobId`, `payloadKind`,
+`payloadBytes`, `publishesSession`, optional `queryRun`/`generationResult`) at
+most 1 MiB, the payload at most 64 MiB, a JSON payload checked as JSON and a
+binary payload passed through untouched. `project_retained_format_evidence`
+answers with the same framing. Fetch is repeatable while the result is
+retained; an absent one is `formatPluginResultUnavailable`. The client then
+acknowledges (`acknowledge_format_job_result`; for an Open this attaches the
+Session, for a generation it installs the published binding) or discards
+(`discard_format_job_result`) what its decoder refused.
+
+Every prepared submission enters its connection's ledger. The ledger refuses a
+dispatch (`capacityExceeded`) when it holds 4,096 unretired submissions
+(`MAX_UNRETIRED_SUBMISSIONS`), or when its unreconciled submissions reach the
+frozen `queuedJobs` (default 64) or `queuedJobsPerWindow` (default 32) or
+would exceed `queuedParametersMib` (default 64 MiB); the Worker keeps a
+matching 4,096-entry window that also counts its owner and Window fences. The
+Host retires what has settled: the watch at every tick for each Window it
+reads, and the acknowledge and discard commands once they settle a result,
+call `Workbench::retire_settled_submissions`, which retires, contiguously,
+through the highest of the Window's own submissions on that connection below
+which every one has settled (a terminal Job whose result was acknowledged,
+discarded, attached or never produced, or a submission that ended without a
+Job and is reconciled). A result still waiting for acknowledgement holds the
+watermark below it until the Job's frozen `unclaimedResultSeconds` (default
+600 s) have passed since the Host read the Job terminal: the Worker has
+expired it by then, so it settles and its record is dropped. The connection
+refuses to pass another Window's submission whose outcome it does not know
+yet; the next pass retries. A late submit at or below the watermark is
+fenced. Retirement forgets submission identities only: the Worker keeps an
+available result until it is claimed, discarded or expires.
+
+The Host keeps each Window's delivered results (Query Run snapshots included)
+until owner teardown, even after the last Session reference closes; zero
+Workbench references do not mean zero native result bytes, and automatic
+eviction is **deferred**. Delivered Runs and a received published-generation
+binding survive Worker loss.
+
+### Sessions
+
+The Worker mints the Session id inside its epoch; the Host stores one
+Window-owned opaque handle bound to the Worker, epoch and producer. Attaching
+an Open result reserves the handle for the exact live Opening and settles at
+most one attachment; a closed owner or a decode failure releases only the new
+Session. Session-derived work always resolves through the Session's producer
+and epoch, never the new-request default. The Workbench releases a Session
+once, when the last File or Run Tab referencing it closes
+(`close_format_session`); the Host drops the handle and releases in the
+background, and slow release never kills a shared Worker. Epoch loss marks
+every matching Session lost: pending reads are rejected, delivered pages,
+windows and Runs stay as labelled last-delivered evidence, reports become
+`lastReported`. Explicit Reopen and Open Latest install the retained source
+under a new Opening (`reopen_session_source`) and create a fresh Session in
+the same slot, keeping only the SQL draft and validated route; Retry alone
+restores no File.
+
+### Shutdown and diagnostics
+
+Application exit enters `stopping` and fences new start, Job and Retry work.
+Each started Worker's lane shutdown cancels every unfinished Job and waits up
+to the largest frozen cancel-drain budget; the Host then sends Shutdown on
+the startup stream, and a Worker that has not stopped cleanly within a 2 s
+grace has its process group killed and the child reaped. With the developer
+opt-in `PRISENA_TRACE_PLUGIN_PERF`, bounded timing records (no values, SQL or
+paths) cover the WebView stages
+(`dispatch`, `jobEvents`, `firstJobReading`, `terminalObserved`,
+`resultBridge`, decode, `ack`, cancellation, render), the native ones
+(`nativeDispatch`, `nativeWatch`, `nativeFetch`, `nativeCancel`) and the
+Worker's reported `workerExecute` and `workerFinalize` timings, plus
+per-process lane byte counters that attribute nothing to a single Job
+([diagnostics record](research/plugin-performance-diagnostics-v1.md)).
+
+## Recognition
+
+Recognition rules come from each plugin's declaration, reach the Host through
+`--describe`, and are compiled at admission (`recognition.rs`). A file
+candidate matches when its name ends with a declared extension (ASCII
+case-insensitive) and every declared magic matches at its start or end; the
+Host reads at most the declared magic bytes within Workspace discovery bounds,
+with no Worker RPC, so a rule stays usable while its Worker is not started,
+starting or failed. A refused plugin publishes no rule. How a recognized
+source can be opened follows the authority the plugin's Open operations
+declare: local descriptors and, for remote reads, the S3 Mount proxy, where
+object-store discovery recognizes by extension without reading bytes. Two
+formats matching one candidate is `Ambiguous`; symlinks, I/O failures, changed
+candidates and enumeration limits reject. Recognition names a candidate
+format; it is not Open, validation or a Session promise. Parquet declares
+`.parquet`/`.pq` with `PAR1` at both ends; CSV declares `.csv`/`.tsv`.
+
+## How to add a format
+
+The disposable `csv-probe` extension proof (P3 of
+[the simplification plan](SIMPLIFICATION_PLAN.md)) added an Open-only plugin
+with a new format and target through exactly one hand-written shared edit.
+A plugin touches:
+
+1. **`plugins/formats/<id>/plugin.json`** (new): the declaration above.
+2. **`crates/prisena-default-worker/src/<id>_adapter.rs`** (new): the adapter
+   with its `contribution`, `execute` for Open and metadata reads (encoding
+   the Document with `document_support.rs`), `table_provider` if it declares
+   Query, and the release hooks. Further modules go behind the plugin's
+   feature in the Worker's `lib.rs`; a new leaf crate is a workspace member
+   with locked dependencies under the dependency policy.
+3. **`crates/prisena-default-worker/Cargo.toml`**: one
+   `plugin-<id> = ["dep:…"]` feature line (plus an optional dependency entry
+   for a crate the Worker does not name yet). This is the one shared edit.
+4. **Generated outputs**: run `bun run format-plugins:write` and commit the
+   five files it renders; never edit them.
+5. **A build configuration** to compile it, such as
+   `build-configs/<id>-development.json` (`prisena-build-selection-v2`).
+
+Optional, when the plugin needs them:
+
+- its own Open copy: keys in `src/i18n/en.ts` (reusing existing keys needs
+  none) and an icon: a mark and binding in `design/icon-system/` followed by
+  `bun run marks:write`, plus its colour rule in `src/styles/tokens.css`;
+- a frontend module under `src/formats/frontend/` for `custom` block renderers
+  or SQL defaults, with its payload types registered in
+  `crates/prisena-schemas/src/registry.rs` and `bun run wire:write`;
+- Generator options under `src/formats/generator/` when it declares Generate;
+- a fixture under `test-data/`, Host-API tests in
+  `crates/prisena-default-worker/src/host_query_tests.rs`, and Browser Mock
+  recordings via one `record_document_payloads` call.
+
+The `csv` plugin is the worked example: `plugins/formats/csv/plugin.json`,
+`csv_adapter.rs` over the `prisena-csv` leaf crate (which captures through
+`prisena-capture`), the `plugin-csv` feature line, two message keys
+(`app.csvFile`, `app.csvExtensions`), one icon (`csvFile` →
+`target.csv-file`, coloured by `.workbench-icon--csvFile` in
+`src/styles/tokens.css`), `build-configs/csv-development.json`,
+`test-data/csv-standard-v1.csv`, its `csv_documents` tests and
+`test-data/mock/documents/csv/`. It changed nothing in the Workbench, shared
+types, the API layer, the Host or Tauri.
+
+## Checks
+
+```sh
+bun run format-plugins:check && bun run wire:check && bun run typecheck
+bun run plugin-imports:check && bun run frontend-selection:check && bun run default-worker:check
+```
+
+plus the unit tests of what a plugin touches. `tests/format-plugins-generator.test.ts`
+covers the declaration rules; `tests/inspection-document.test.tsx` the
+decoder, renderer and Document state; `tests/wire-validators.test.ts` holds
+every recorded payload to its generated validator;
+`tests/inspection-session-io.test.ts` walks the recorded Parquet document from
+Open to Page detail and rows, counting every read; `tests/format-operation-api.test.ts`
+and `tests/native-inspector-api.test.ts` cover the Job client over a
+Channel-emulating host fake. On the Rust side, the host, runtime and contract
+crates unit-test description admission, Hello refusals, launch and Retry
+rules; `src-tauri/src/job_events.rs` drives the watch over the lifecycle test
+Worker (event order, uncertain and fenced dispatch, retirement past the
+ceiling, unacknowledged results held); and `host_query_tests.rs` drives the
+real Parquet and CSV adapters through the Host API over an in-process gRPC
+runtime, from Open to Page detail, rows windows and Query frames, and with
+`query-test-controls` the test controls (`default-worker:check` runs both
+feature sets):
+
+```sh
+cargo test -p prisena-default-worker --no-default-features \
+  --features plugin-parquet,plugin-csv,query,generate
+cargo test -p prisena-default-worker --no-default-features \
+  --features plugin-parquet,plugin-csv,query,generate,query-test-controls
+```
+
+**Not verified automatically:** real Worker processes (the unit suites use
+in-process runtimes and scripted fakes; none spawns the real binary),
+concurrent first use across Windows, cancellation during every startup phase,
+lane loss with process-group reaping, the multi-realm directory UI, both
+macOS architectures, and a WKWebView click-through of the Channel transport.
+These stay native checks after bridge or backend changes.
+Signing, notarization, distribution, third-party or dynamically installed
+plugins, independent plugin versioning and hostile-code sandboxing are out of
+scope.
+
+## Diagnose authoring failures
+
+| Failure | Action |
+| --- | --- |
+| `format-plugins:check` reports stale outputs | Run `format-plugins:write` and review the whole generated diff |
+| `format-plugins` names a declaration rule | Fix the declaration; the message names the plugin and field |
+| `wire:check` reports drift | A Rust wire type changed: run `bun run wire:write` and review `schemas/` and `src/generated/wire/` together |
+| `--describe` fails with `manifestMismatch` | The adapter's contribution disagrees with its declaration (format, target or Functions); the whole description fails, so at startup the directory root reports `workerLaunchFailed` and the log line carries the code |
+| An entry is `repairRequired` at startup | Read the `prisena format worker:` log line; rebuild after changing the Worker and restart |
+| Dispatch fails with `capacityExceeded` | A limit is full: queued Jobs or parameters (clears as queued work runs), the Worker's pool of unclaimed results (acknowledge or discard them), or the 4,096-submission ledger, whose retirement stops at the oldest unacknowledged result or another Window's unresolved submission until that settles (an unclaimed result settles after `unclaimedResultSeconds`) |
+| An unselected frontend appears in a bundle | Check import-boundary violations and `@__PURE__` annotations; rerun `frontend-selection:check` |
+| Retry succeeds but a File stays lost | Reopen the File; Retry changes the epoch and rebinds nothing |

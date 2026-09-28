@@ -14,13 +14,14 @@ const column = evidenceColumns(formats);
 const row: Row = { rows: 12_345, bytes: 2048 };
 
 describe("measured column grammar", () => {
+  const counted = column.number<Row>({
+    key: "rows",
+    label: "Rows",
+    width: 100,
+    value: (item) => item.rows,
+  });
+
   test("renders one accessor through the locale formatter and sorts by the same reading", () => {
-    const counted = column.number<Row>({
-      key: "rows",
-      label: "Rows",
-      width: 100,
-      value: (item) => item.rows,
-    });
     const sized = column.bytes<Row>({
       key: "bytes",
       label: "Size",
@@ -37,18 +38,11 @@ describe("measured column grammar", () => {
   });
 
   test("aligns every measured column to its last digit without asking the caller", () => {
-    const counted = column.number<Row>({
-      key: "rows",
-      label: "Rows",
-      width: 100,
-      value: (item) => item.rows,
-    });
-
     expect(counted.align).toBe("end");
   });
 
   test("marks a measurement the source never retained as absent, not as zero", () => {
-    const counted = column.number<Row>({
+    const optional = column.number<Row>({
       key: "optional",
       label: "Optional",
       width: 100,
@@ -62,16 +56,16 @@ describe("measured column grammar", () => {
       absent: <span className="muted">not mapped</span>,
     });
 
-    expect(renderToStaticMarkup(<>{counted.render(row, 0)}</>)).toBe("—");
+    expect(renderToStaticMarkup(<>{optional.render(row, 0)}</>)).toBe("—");
     expect(renderToStaticMarkup(<>{custom.render(row, 0)}</>))
       .toBe('<span class="muted">not mapped</span>');
     // Missing stays missing for the sort too, so the table model can place it
     // last rather than treating a sentinel as a real reading.
-    expect(counted.sortValue?.(row)).toBeUndefined();
+    expect(optional.sortValue?.(row)).toBeUndefined();
   });
 
   test("carries presentation metadata through untouched", () => {
-    const counted = column.number<Row>({
+    const styled = column.number<Row>({
       key: "rows",
       label: <span>Rows</span>,
       accessibilityLabel: "Rows",
@@ -83,7 +77,7 @@ describe("measured column grammar", () => {
       value: (item) => item.rows,
     });
 
-    expect(counted).toMatchObject({
+    expect(styled).toMatchObject({
       key: "rows",
       accessibilityLabel: "Rows",
       width: "120px",
@@ -94,7 +88,7 @@ describe("measured column grammar", () => {
     });
     // `value` and `absent` are the grammar's own inputs; they must not leak
     // into the column contract the table consumes.
-    expect(counted).not.toHaveProperty("value");
-    expect(counted).not.toHaveProperty("absent");
+    expect(styled).not.toHaveProperty("value");
+    expect(styled).not.toHaveProperty("absent");
   });
 });

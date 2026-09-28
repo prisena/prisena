@@ -7,7 +7,7 @@ statements; they are not current controls or instructions. Current policy is
 [ADR-0152](../decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
 and [the vault contract](../CREDENTIAL_VAULT.md). Complete Parquet plugin ownership
 is governed by [ADR-0151](../decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
-and the [native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md).
+and the [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md).
 
 This archive does not change a security decision, close a release gate or
 reclassify historical test evidence. Local vault and plugin acceptance remain
@@ -47,7 +47,7 @@ application: the host keeps only engine-free S3 discovery
 object bodies are read only by the Default Format Worker under a delegated
 `SessionSourceAuthority`, and remote Worker Sessions publish no in-process host
 read ledger. No remote or release acceptance follows from the cutover itself.
-The [native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
+The [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) is the
 implementation reference; later sections preserve current controls and risks.
 
 [ADR-0141](../decisions/0141-own-inspection-sessions-in-format-workers.md)

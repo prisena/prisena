@@ -7,6 +7,8 @@ what the baseline proves; it is not a release performance SLA. Track the task in
 [#425](https://github.com/prisena/prisena/issues/425) and the
 [execution plan](PARQUET_PLUGIN_INTERFACE_AND_PERFORMANCE_PLAN.md).
 
+> Stage names since ADR-0155 phase P7 (2026-09-28): the per-poll `jobRead` and `nativePoll` below are now `jobEvents` (one record per Job: its Channel event count and WebView handling time) and `nativeWatch` (one record per Job: dispatch to terminal reading and the batched readings that covered it); the rest of this record is unchanged.
+
 ## Record contract
 
 `src/api/pluginPerformance.ts` retains at most 2,048 records in one realm.

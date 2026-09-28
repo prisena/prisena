@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mockOverview } from "./documentFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
-import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { admitRunPublication, offeredRunPages } from "../src/workbench/runPages";
 import { inspectorApi } from "../src/api";
 import { freshMockOverview, loadBrowserMockSeed } from "../src/api/browserFixtures";
@@ -20,7 +19,6 @@ import {
   mockParquetPluginRun,
   parquetPluginRun,
   PARQUET_PROVIDER_ID,
-  twoParquetPluginStore,
 } from "./pluginRunFixtures";
 import { mockQueryRun, recordedQueryRun } from "./tabularFixtures";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
@@ -30,11 +28,7 @@ const full = BUNDLED_PLUGINS[0]!;
 // declares them. `counting` declares Query, the other two do not.
 const counting = sourceOnlyPlugin("parquet-count", { defaultQuery: "SELECT COUNT(*) AS total FROM data" });
 const COUNT_PROVIDER = counting.declaration.providerId;
-const openOnly = defineDocumentPlugin({
-  ...full.declaration, pluginId: "parquet-second",
-  providerId: "prisena.plugin.parquet-second.v1",
-  functionIds: ["parquet.recognize", "parquet.open"], capabilities: ["open"],
-});
+const openOnly = sourceOnlyPlugin("parquet-second");
 const producer: WorkerPresentationBinding = Object.freeze({
   workerGroupId: PARQUET_PROVIDER_ID,
   entryReference: "entry-a",
@@ -67,9 +61,6 @@ describe("every plugin's Run is the one shared Run", () => {
     expect(offeredRunPages(parquet)).toEqual(["summary", "plans", "arrow"]);
     expect(offeredRunPages(counted)).toEqual(offeredRunPages(parquet));
     expect(offeredRunPages(parquet)).toBe(offeredRunPages(parquet));
-    const bare = { ...parquet, runId: "run-bare",
-      planEvidence: { ...parquet.planEvidence, artifacts: [] }, batches: [] };
-    expect(offeredRunPages(bare)).toEqual(["summary"]);
   });
 });
 
@@ -96,28 +87,6 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     expect(canceled.sessions["session-a"]?.latestRun?.runId).toBe("run-a");
     expect(canceled.tabs["session-b"]?.kind === "file"
       && canceled.tabs["session-b"].queryProgress).toBeUndefined();
-  });
-
-  test("an admitted Run starts on the shared Summary page with its evidence's pages", () => {
-    const run = mockParquetPluginRun("run-admitted");
-    const state = reduce(running(opened()), { type: "run/succeeded", sessionId: "session-a",
-      tabId: "session-a", attemptId: "attempt-1", query: run });
-    const [tab] = runTabs(state);
-    if (tab?.kind !== "run") throw new Error("Missing Run Tab");
-    expect(tab.run).toBe(run);
-    expect(tab.route).toEqual({ root: "run", page: "summary" });
-    expect(state.sessions["session-a"]?.latestRun).toBe(run);
-    // A Run Tab addresses only the pages its own Run offers.
-    const bare = reduce(running(opened(), "session-a", "attempt-2"), { type: "run/succeeded",
-      sessionId: "session-a", tabId: "session-a", attemptId: "attempt-2",
-      query: mockParquetPluginRun("run-bare", { planEvidence: { ...mockQueryRun.planEvidence, artifacts: [] } }) });
-    const [bareTab] = runTabs(bare);
-    if (bareTab?.kind !== "run") throw new Error("Missing Run Tab");
-    expect(reduce(bare, { type: "tab/navigate", sourceTabId: bareTab.id,
-      route: { root: "run", page: "plans" } })).toBe(bare);
-    const results = reduce(bare, { type: "tab/navigate", sourceTabId: bareTab.id,
-      route: { root: "run", page: "results" } }).tabs[bareTab.id];
-    expect(results?.kind === "run" ? results.route : null).toEqual({ root: "run", page: "results" });
   });
 
   test("another producer's or a producer-less Run publishes nothing", () => {
@@ -160,20 +129,6 @@ describe("the Workbench admits a Run only from its Session's frozen producer", (
     const { worker: _producer, ...withoutProducer } = overview;
     const producerless = createInspectorWorkspaceState(withoutProducer, mockQueryRun);
     expect(runTabs(producerless)).toHaveLength(1);
-  });
-
-  test("a Query-less producer's Session projects no Query and no Run pages", async () => {
-    const { store, openOnlyProvider } = await twoParquetPluginStore();
-    const openOnlyProducer = { workerGroupId: openOnlyProvider,
-      entryReference: "plugin-entry-1", epochReference: "plugin-entry-1:1" };
-    const scoped = store.getSnapshot().capabilities.forProvider(openOnlyProducer);
-    expect(scoped.projectQuery("parquetFile").kind).toBe("notProvided");
-    expect(scoped.frontendModule("parquetFile").descriptor.capabilities).not.toContain("query");
-    const fullProducer = { workerGroupId: PARQUET_PROVIDER_ID,
-      entryReference: "plugin-entry-0", epochReference: "plugin-entry-0:1" };
-    expect(store.getSnapshot().capabilities.forProvider(fullProducer)
-      .projectQuery("parquetFile").kind).toBe("function");
-    store.stop();
   });
 
   test("another Session, a stale attempt and late completions cannot publish", () => {

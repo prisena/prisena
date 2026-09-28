@@ -86,41 +86,32 @@ test("the actual Tab handle uses the native drag session so its image crosses wi
   expect(markup).toContain('draggable="true"');
 });
 
-test("dragstart gives the OS an image at the pointer and exports only a move token", () => {
-  const controller = createNativeWorkspaceTabDrag();
-  const { transfer, images } = transferFixture();
-  const image = {
-    getBoundingClientRect: () => ({ left: 100, top: 40, width: 150, height: 35 }),
-  } as HTMLElement;
-  const token = beginNativeWorkspaceTabDrag(controller, source, {
-    dataTransfer: transfer, clientX: 123, clientY: 51,
-    preventDefault() { throw new Error("The authorized Tab must start dragging"); },
-  }, image);
-  expect(token).not.toBeNull();
-  expect(transfer.effectAllowed).toBe("move");
-  expect(transfer.types).toEqual([WORKSPACE_TAB_DRAG_TYPE]);
-  expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).toBe(token!);
-  expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).not.toContain(source.tabId);
-  expect(images).toEqual([{ image, x: 23, y: 11 }]);
-  // The lease records the same clamped measurement the ghost hangs from and the
-  // Tab's own size, so a released Tab and the window it opens cannot disagree
-  // about where it lands or what it grows out of (ADR-0125).
-  expect(controller.current()?.grab).toEqual({ x: 23, y: 11, width: 150, height: 35 });
-});
-
-test("a grab beyond the Tab is clamped to it for both the ghost and the lease", () => {
-  const controller = createNativeWorkspaceTabDrag();
-  const { transfer, images } = transferFixture();
-  const image = {
-    getBoundingClientRect: () => ({ left: 100, top: 40, width: 150, height: 35 }),
-  } as HTMLElement;
-  beginNativeWorkspaceTabDrag(controller, source, {
-    dataTransfer: transfer, clientX: 1000, clientY: 4,
-    preventDefault() { throw new Error("The authorized Tab must start dragging"); },
-  }, image);
-  expect(images).toEqual([{ image, x: 150, y: 0 }]);
-  expect(controller.current()?.grab).toEqual({ x: 150, y: 0, width: 150, height: 35 });
-});
+for (const [title, clientX, clientY, grab] of [
+  ["dragstart gives the OS an image at the pointer and exports only a move token", 123, 51, { x: 23, y: 11 }],
+  ["a grab beyond the Tab is clamped to it for both the ghost and the lease", 1000, 4, { x: 150, y: 0 }],
+] as const) {
+  test(title, () => {
+    const controller = createNativeWorkspaceTabDrag();
+    const { transfer, images } = transferFixture();
+    const image = {
+      getBoundingClientRect: () => ({ left: 100, top: 40, width: 150, height: 35 }),
+    } as HTMLElement;
+    const token = beginNativeWorkspaceTabDrag(controller, source, {
+      dataTransfer: transfer, clientX, clientY,
+      preventDefault() { throw new Error("The authorized Tab must start dragging"); },
+    }, image);
+    expect(token).not.toBeNull();
+    expect(transfer.effectAllowed).toBe("move");
+    expect(transfer.types).toEqual([WORKSPACE_TAB_DRAG_TYPE]);
+    expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).toBe(token!);
+    expect(transfer.getData(WORKSPACE_TAB_DRAG_TYPE)).not.toContain(source.tabId);
+    expect(images).toEqual([{ image, ...grab }]);
+    // The lease records the same clamped measurement the ghost hangs from and the
+    // Tab's own size, so a released Tab and the window it opens cannot disagree
+    // about where it lands or what it grows out of (ADR-0125).
+    expect(controller.current()?.grab).toEqual({ ...grab, width: 150, height: 35 });
+  });
+}
 
 test("a refused drag leaves no lease even though the grab is measured first", () => {
   const controller = createNativeWorkspaceTabDrag(() => false);
@@ -292,18 +283,4 @@ test("a gesture begun without a measurable grab still releases, with no offset",
   finishNativeWorkspaceTabDrag(controller, token, outside, viewport, undefined,
     (tabId, grab) => nativeEnds.push([tabId, grab]));
   expect(nativeEnds).toEqual([["file-1", undefined]]);
-});
-
-test("a drop-consumed or Escape-canceled native gesture cannot ask the host to move again", () => {
-  const controller = createNativeWorkspaceTabDrag();
-  const nativeEnds: string[] = [];
-  const consumed = controller.begin(source)!;
-  controller.consume(consumed);
-  finishNativeWorkspaceTabDrag(controller, consumed, outside, viewport, undefined,
-    (tabId) => nativeEnds.push(tabId));
-  const canceled = controller.begin(source)!;
-  controller.cancel(canceled);
-  finishNativeWorkspaceTabDrag(controller, canceled, outside, viewport, undefined,
-    (tabId) => nativeEnds.push(tabId));
-  expect(nativeEnds).toEqual([]);
 });

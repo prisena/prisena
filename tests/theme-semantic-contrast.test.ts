@@ -4,28 +4,6 @@ import { stylesheet as css } from "./stylesheet";
 const darkTokens = readThemeTokens(":root");
 const lightTokens = readThemeTokens('[data-theme="light"]');
 
-const storageTokenNames = [
-  "type-number",
-  "type-text",
-  "type-temporal",
-  "type-boolean",
-  "type-nested",
-  "type-binary",
-  "type-other",
-  "codec-zstd",
-  "codec-snappy",
-  "codec-gzip",
-  "codec-brotli",
-  "codec-lz4",
-  "codec-plain",
-  "ratio-below-one",
-  "ratio-low",
-  "ratio-moderate",
-  "ratio-elevated",
-  "ratio-high",
-  "sort-ascending",
-  "sort-descending",
-] as const;
 
 describe("semantic theme contrast", () => {
   test("keeps the title bar foreground readable in both themes", () => {
@@ -67,14 +45,14 @@ describe("semantic theme contrast", () => {
     }
   });
 
-  test("keeps small storage tags readable on table and inspector surfaces", () => {
+  test("keeps the encoded-column tone readable on table and inspector surfaces", () => {
+    // The one storage-era tone a rule still draws: encoded Virtual Table cells.
+    expect(css).toContain(".virtual-table__cell.is-tone-encoded { --virtual-column-tone: var(--type-binary); }");
     for (const tokens of [darkTokens, lightTokens]) {
-      for (const name of storageTokenNames) {
-        const foreground = tokens[name];
-        for (const surface of ["surface-code", "surface-sidebar"] as const) {
-          const tintedBackground = mix(foreground, tokens[surface], 0.1);
-          expect(contrast(foreground, tintedBackground)).toBeGreaterThanOrEqual(4.5);
-        }
+      const foreground = tokens["type-binary"];
+      for (const surface of ["surface-code", "surface-sidebar"] as const) {
+        const tintedBackground = mix(foreground, tokens[surface], 0.1);
+        expect(contrast(foreground, tintedBackground)).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

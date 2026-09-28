@@ -7,16 +7,14 @@ import { WorkbenchLayoutControls } from "../src/components/workbench/WorkbenchLa
 import {
   createWorkbenchLayout,
   projectWorkbenchLayout,
-  transitionWorkbenchLayout,
   WORKBENCH_VIEW_IDS,
   type WorkbenchLayoutProjection,
-  type WorkbenchLayoutState,
-  type WorkbenchViewId,
 } from "../src/workbenchLayout";
+import { applyLayout, projectLayout, toggleRegion } from "./workbenchLayoutFixtures";
 
 describe("Workbench layout controls", () => {
   test("keeps the common title-bar path compact and exposes a labelled dialog", () => {
-    const markup = renderControls(project(defaultLayout()));
+    const markup = renderControls(projectLayout(createWorkbenchLayout()));
 
     expect(markup).toContain('role="group"');
     expect(markup).toContain('aria-label="Workbench layout controls"');
@@ -28,7 +26,7 @@ describe("Workbench layout controls", () => {
   });
 
   test("matches the Code-OSS title-bar order for layout toggles", () => {
-    const markup = renderControls(project(defaultLayout()));
+    const markup = renderControls(projectLayout(createWorkbenchLayout()));
     const primary = markup.indexOf('data-region="primarySidebar"');
     const panel = markup.indexOf('data-region="bottomPanel"');
     const secondary = markup.indexOf('data-region="secondarySidebar"');
@@ -72,13 +70,9 @@ describe("Workbench layout controls", () => {
   });
 
   test("uses requested visibility for both the toolbar and dialog controls", () => {
-    const hiddenSecondary = transitionWorkbenchLayout(defaultLayout(), {
-      type: "region.toggle",
-      region: "secondarySidebar",
-    });
-    if (!hiddenSecondary.ok) throw new Error(hiddenSecondary.error.message);
+    const hiddenSecondary = applyLayout(createWorkbenchLayout(), toggleRegion("secondarySidebar"));
 
-    const markup = renderControls(project(hiddenSecondary.state));
+    const markup = renderControls(projectLayout(hiddenSecondary));
     const secondaryControls = markup.match(
       /<button[^>]*data-region="secondarySidebar"[^>]*>/g,
     ) ?? [];
@@ -88,13 +82,18 @@ describe("Workbench layout controls", () => {
       expect(control).toContain('aria-pressed="false"');
     }
     expect(markup).toContain("Toggle Secondary Side Bar · Hidden");
+    // A Region the window is too narrow to show is still requested open.
+    const suppressed = renderControls(projectLayout(createWorkbenchLayout(), { width: 900, height: 500 }));
+    expect(suppressed.match(/<button[^>]*data-region="secondarySidebar"[^>]*>/)?.[0])
+      .toContain('aria-pressed="true"');
+    expect(suppressed).toContain("Toggle Secondary Side Bar · Temporarily unavailable at this window size");
   });
 
   test("offers no switch for a Region this window could only open empty", () => {
     // An Editor Window has no Explorer, so its Primary Side Bar holds nothing
     // it could ever show — and the toggle would be the only way back out of it.
     const editorWindow = projectWorkbenchLayout(
-      defaultLayout(),
+      createWorkbenchLayout(),
       { width: 1440, height: 920, activityBarVisible: false },
       WORKBENCH_VIEW_IDS,
       WORKBENCH_VIEW_IDS.filter((view) => view !== "workspaceExplorer"),
@@ -111,7 +110,7 @@ describe("Workbench layout controls", () => {
     expect(markup).not.toContain("Primary Side Bar");
     // A Region the *active Tab* has nothing for is a different absence: it
     // keeps its switch, and stays an explicit drop destination.
-    const betweenTabs = project(defaultLayout(), ["workspaceExplorer"]);
+    const betweenTabs = projectLayout(createWorkbenchLayout(), undefined, ["workspaceExplorer"]);
     expect(betweenTabs.regions.bottomPanel.available).toBe(true);
     expect(renderControls(betweenTabs)).toContain('data-region="bottomPanel"');
   });
@@ -132,28 +131,11 @@ describe("Workbench layout controls", () => {
   });
 });
 
-function defaultLayout(): WorkbenchLayoutState {
-  return createWorkbenchLayout();
-}
-
 function componentSource(): Promise<string> {
   return Bun.file(new URL(
     "../src/components/workbench/WorkbenchLayoutControls.tsx",
     import.meta.url,
   )).text();
-}
-
-function project(
-  state: WorkbenchLayoutState,
-  availableViews: readonly WorkbenchViewId[] = WORKBENCH_VIEW_IDS,
-): WorkbenchLayoutProjection {
-  const outcome = projectWorkbenchLayout(
-    state,
-    { width: 1440, height: 920 },
-    availableViews,
-  );
-  if (!outcome.ok) throw new Error(outcome.error.message);
-  return outcome.projection;
 }
 
 function renderControls(projection: WorkbenchLayoutProjection): string {

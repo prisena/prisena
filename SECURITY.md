@@ -51,14 +51,14 @@ plugin with `--plugin <id>` and Windows share that plugin's process. Scheduling,
 resource limits and failure stay scoped to that plugin and its current epoch.
 Frontend plugins share the Workbench WebView, so this composition is process
 isolation, not frontend isolation or an OS sandbox. The default selects only the
-`parquet` plugin; the other three Parquet plugins require explicit development
-configurations. See [composition](docs/FORMAT_PLUGIN_COMPOSITION.md) and
-[the native contract](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md).
+`parquet` plugin; the development `csv` plugin requires an explicit
+development configuration. See the [plugin guide](docs/PLUGINS.md), in
+particular its [native lifecycle](docs/PLUGINS.md#native-lifecycle).
 
 At startup the Host runs the Worker binary with `--describe`, admits its
 plugins only against the Host's own compiled `BUILD_ID` and protocol version,
 and repeats that check in every process's startup Hello (`docs/BUILD.md`,
-`docs/FORMAT_PLUGIN_STARTUP.md`). A build or protocol mismatch fences the
+`docs/PLUGINS.md`). A build or protocol mismatch fences the
 Worker with an actionable error instead of running mixed code. This build
 identity detects a stale or mismatched binary; it is not tamper resistance,
 code signing, or Gatekeeper acceptance, and it is unrelated to the receipt and
@@ -239,10 +239,10 @@ Root and several revision-bound Inspection Sessions. The native Window
 directory derives ownership from the trusted WebviewWindow label and isolates
 Root, opaque handle and Open-attempt state between Windows. The Host owns
 Window/Connection/vault authority, engine-free discovery and bounded
-presentation records. The one selected Parquet plugin's Worker owns its
-Sessions, source-body reads and Jobs. The default and only build selects
-Parquet inspection, Query and the Parquet writer; explicit development
-configurations may select the other three Parquet plugins. The implemented
+presentation records. Each selected plugin's Worker owns its Sessions,
+source-body reads and Jobs. The default build selects Parquet inspection,
+Query and the Parquet writer; an explicit development configuration may add
+the development `csv` plugin. The implemented
 S3-compatible data plane is not release-accepted. The application has no
 multi-user isolation, inbound server, telemetry or update channel.
 

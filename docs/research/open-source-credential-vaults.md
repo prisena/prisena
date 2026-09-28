@@ -294,7 +294,7 @@ cleanup obligations and late-result rejection. Locked/corrupt/unavailable storag
 must not become plaintext fallback or automatic deletion.
 [Current native seam](../../crates/prisena-core/src/connection_registry.rs:405),
 [stage and commit](../../crates/prisena-core/src/connection_registry.rs:1181),
-[Worker authority](../FORMAT_PLUGIN_NATIVE_INTERFACE.md#delegated-source-authority).
+[Worker authority](FORMAT_PLUGIN_NATIVE_INTERFACE.md#delegated-source-authority).
 
 ADR-0053 currently selects direct Data Protection Keychain and excludes SQLite
 and app-encrypted secret files. The user's newer master-password goal changes

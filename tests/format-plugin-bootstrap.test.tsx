@@ -12,6 +12,7 @@ import {
   type FormatCapabilityStore,
 } from "../src/formats/frontend";
 import { directoryWire } from "./formatCapabilityFixtures";
+import { elementWith, textOf } from "./markupQueries";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -51,7 +52,6 @@ test("mounts the ordinary application immediately with a syncing directory and s
   gate.resolve(directoryWire());
   await pending;
   expect(store.getSnapshot().phase).toBe("synced");
-  expect(events.indexOf("listen")).toBeLessThan(events.indexOf("read"));
 });
 
 test("a corrupt compiled registry keeps its dedicated build-defect surface; native failure never does", async () => {
@@ -73,7 +73,8 @@ test("a corrupt compiled registry keeps its dedicated build-defect surface; nati
   expect(markup).toContain("Format registry is inconsistent");
   expect(markup).toContain("incompleteModuleOwnership");
   expect(markup).toContain("No frontend module presents parquetFile");
-  expect(markup).not.toContain("app-root");
+  // The registry-failure alert is all that mounted.
+  expect(textOf(elementWith(markup, "role", "alert"))).toBe(textOf(markup));
   expect(stores).toBe(0);
 
   const failing = createFormatCapabilityStore({

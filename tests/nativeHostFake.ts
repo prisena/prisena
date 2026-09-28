@@ -468,7 +468,6 @@ export function createFakeHost(script: FakeHostScript) {
           state: "live",
           sourceReference: attachment.sourceReference,
           worker: attachment.worker,
-          sqlDraft: "",
           fileReferences: 1,
           runReferences: 0,
         } satisfies SessionPresentationResponse;

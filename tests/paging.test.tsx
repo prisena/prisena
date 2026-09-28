@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
   boundedRangeSpan,
   pageMarks,
@@ -7,7 +6,7 @@ import {
   windowOffsetFor,
 } from "../src/shared/paging";
 import { Pager } from "../src/components/table/Pager";
-import { I18nProvider } from "../src/i18n";
+import { englishMarkup } from "./markupQueries";
 
 describe("pageWindow", () => {
   test("derives bounded navigation and display positions", () => {
@@ -133,18 +132,16 @@ describe("boundedRangeSpan", () => {
 
 describe("the window control's placement and grammar", () => {
   const render = (props: Partial<Parameters<typeof Pager>[0]> = {}) =>
-    renderToStaticMarkup(
-      <I18nProvider>
-        <Pager
-          offset={200}
-          limit={50}
-          total={320}
-          itemCount={50}
-          subject="Row Groups"
-          onPageChange={() => {}}
-          {...props}
-        />
-      </I18nProvider>,
+    englishMarkup(
+      <Pager
+        offset={200}
+        limit={50}
+        total={320}
+        itemCount={50}
+        subject="Row Groups"
+        onPageChange={() => {}}
+        {...props}
+      />,
     );
 
   test("offers every window by the offset it opens, not by a page ordinal", () => {
@@ -154,7 +151,6 @@ describe("the window control's placement and grammar", () => {
     expect(markup).toContain(">200</button>");
     expect(markup).toContain(">0</button>");
     expect(markup).toContain(">300</button>");
-    expect(markup).not.toContain("5 / 7");
   });
 
   test("names the rows behind each mark, and which one the reader is on", () => {
@@ -178,7 +174,6 @@ describe("the window control's placement and grammar", () => {
     // is how the two came to disagree. The range survives only where it cannot
     // be seen: the accessible names, and the live region.
     const markup = render();
-    expect(markup).not.toContain("pager__range");
     const seen = markup
       .replace(/<span class="visually-hidden"[\s\S]*?<\/span>/g, "")
       .replace(/<[^>]*>/g, "");
@@ -190,7 +185,7 @@ describe("the window control's placement and grammar", () => {
   test("keeps a stepped form for the surface that declares nothing", () => {
     const markup = render({ compact: true });
     expect(markup).toContain("200–249 of 320");
-    expect(markup).not.toContain("pager__mark");
+    expect(markup).not.toContain('aria-label="Open rows');
   });
 
   test("refuses to step past either end", () => {
@@ -198,15 +193,6 @@ describe("the window control's placement and grammar", () => {
       .toMatch(/aria-label="Previous window of Row Groups"[^>]*disabled/);
     expect(render({ offset: 300, itemCount: 20 }))
       .toMatch(/aria-label="Next window of Row Groups"[^>]*disabled/);
-  });
-
-  test("names the collection in its steps, from one sentence with a hole", () => {
-    // One key per collection and direction spelled out what is one sentence,
-    // and every new collection added two more. The subject is the name the
-    // collection already carries.
-    const markup = render();
-    expect(markup).toContain('aria-label="Previous window of Row Groups"');
-    expect(markup).toContain('aria-label="Next window of Row Groups"');
   });
 
   test("draws nothing when the window is the whole sequence", () => {

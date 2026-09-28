@@ -2,11 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  admitFormatCapabilityDirectory,
   createFormatCapabilitiesFromDirectory as createCapabilities,
-  directoryAdmissionPlugins,
   BUNDLED_FORMAT_FRONTEND_MODULES,
-  decodeFormatCapabilityDirectory,
   createFixedFormatCapabilityStore,
   FormatFrontendProvider,
   useFormatCapabilities,
@@ -25,7 +22,8 @@ import { overviewFileRoute } from "../src/workbench/inspectionRoute";
 import { WorkbenchPaneProjectionProvider, WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
 import { projectActiveTabTools } from "../src/components/workbench/activeTabTools";
 import { PARQUET_FUNCTION_IDS, directoryWire, implementationWire, pluginWorkerWire } from "./formatCapabilityFixtures";
-import { acceptedLocalSource, createFakeHost, functionClass, parquetOpenResult, queryRunEnvelope } from "./nativeHostFake";
+import { createFakeHost, functionClass, parquetOpenResult, queryRunEnvelope } from "./nativeHostFake";
+import { pickerCommand } from "./pluginFixtures";
 import { noopSessionActions } from "./sessionFixtures";
 import { tableFromArrays } from "apache-arrow";
 import { documentRowsFrame, queryFrame } from "./tabularFixtures";
@@ -118,23 +116,12 @@ describe("producer-qualified frontend routing", () => {
   });
 
   test("same Function and operation names stay distinct, while bare lookup refuses ambiguity", () => {
-    const admitted = admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(twoProviders()),
-      directoryAdmissionPlugins(providerModules()));
-    expect(admitted.workers.map(({ rejection }) => rejection)).toEqual([null, null]);
-    expect(admitted.ownersByFunction.get("parquet.query")).toEqual(["entry-a", "entry-b"]);
-    expect(admitted.ownerByFunction.has("parquet.query")).toBe(false);
     const capabilities = createFormatCapabilitiesFromDirectory(twoProviders());
     // No compiled producer is chosen on the caller's behalf, and one compiled
     // module still refuses to choose between two declaring Workers.
     expect(capabilities.capability("parquet.open").callability).toMatchObject({
       state: "unavailable", reason: "notDeclared", code: "pluginDefaultNotSelected",
     });
-    // A build that compiles neither producer rejects both Workers at their own
-    // scope, and its own module's provider declares nothing.
-    expect(admitFormatCapabilityDirectory(decodeFormatCapabilityDirectory(twoProviders()))
-      .workers.map(({ rejection }) => rejection?.code)).toEqual(["unknownPlugin", "unknownPlugin"]);
-    expect(createCapabilities(twoProviders()).capability("parquet.open").callability)
-      .toMatchObject({ state: "unavailable", reason: "notDeclared" });
     for (const producer of producers) {
       const scoped = capabilities.forProvider(producer);
       expect(scoped.requireRequestable("parquet.query").implementation).toMatchObject({
@@ -219,10 +206,7 @@ describe("producer-qualified frontend routing", () => {
     let queries = 0;
     const host = createFakeHost({
       workerBindings: { "parquet-a": producerA, "parquet-b": producerB },
-      command: (command) => {
-        if (command === "pick_local_open_source") return acceptedLocalSource("parquet", "orders.parquet");
-        throw new Error(`Unexpected command ${command}`);
-      },
+      command: pickerCommand("orders.parquet"),
       projection: () => parquetDocument.projection(PARQUET_PAGES.rowGroups),
       job: ({ command, operationKey }) => {
         if (operationKey === "parquet.open.v1") {

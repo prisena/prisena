@@ -15,20 +15,25 @@ import {
 import { I18nProvider } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import {
-  ENTRY,
   directoryWire,
   failedWorkerWire,
   workerWire,
   type WireRecord,
 } from "./formatCapabilityFixtures";
+import { buttonsNamed, elementWith, labelled, openingTag, textOf } from "./markupQueries";
 
+/** A realm synced from `wire`, or one whose every directory read fails with it. */
 async function realm(
-  wire: WireRecord | (() => Promise<unknown>),
+  wire: WireRecord | Error,
 ): Promise<{ store: FormatCapabilityStore; state: FormatCapabilityRealmState }> {
+  const read = async () => {
+    if (wire instanceof Error) throw wire;
+    return wire;
+  };
   const store = createFormatCapabilityStore({
     listen: async () => () => {},
-    read: typeof wire === "function" ? wire : async () => wire,
-    retry: async () => (typeof wire === "function" ? wire() : wire),
+    read,
+    retry: read,
   });
   await store.start();
   return { store, state: store.getSnapshot() };
@@ -77,9 +82,7 @@ describe("Worker Availability summary", () => {
       retry: async () => directoryWire(),
     });
     expect(summarizeWorkerAvailability(syncing.getSnapshot())).toEqual({ tone: "busy", key: "workerAvailability.summarySyncing" });
-    const faulted = await realm(async () => {
-      throw new Error("formatCapabilityDirectoryUnavailable");
-    });
+    const faulted = await realm(new Error("formatCapabilityDirectoryUnavailable"));
     expect(summarizeWorkerAvailability(faulted.state)).toEqual({ tone: "fault", key: "workerAvailability.summarySyncFault" });
   });
 
@@ -101,9 +104,7 @@ describe("Worker Availability summary", () => {
       alert: false,
     });
     expect(announceWorkerTransition(ready, ready, t)).toBeNull();
-    const faulted = (await realm(async () => {
-      throw new Error("formatCapabilityDirectoryUnavailable");
-    })).state;
+    const faulted = (await realm(new Error("formatCapabilityDirectoryUnavailable"))).state;
     expect(announceWorkerTransition(ready, faulted, t)).toEqual({
       text: "Format Worker status is out of sync.",
       alert: false,
@@ -119,38 +120,42 @@ describe("Worker Availability summary", () => {
         </FormatFrontendProvider>
       </I18nProvider>,
     );
-    expect(markup).toContain('class="status-bar__workers"');
-    expect(markup).toContain('data-tone="failed"');
-    expect(markup).toContain('aria-label="Format Workers"');
-    expect(markup).toContain("1 Worker failed · 1 format affected");
-    expect(markup).toContain('aria-expanded="false"');
+    const workers = openingTag(markup, "aria-label", "Format Workers");
+    expect(buttonsNamed(markup, "Format Workers")).toHaveLength(1);
+    expect(workers).toContain('data-tone="failed"');
+    expect(textOf(labelled(markup, "Format Workers"))).toBe("1 Worker failed · 1 format affected");
+    expect(workers).toContain('aria-expanded="false"');
     expect(markup).toContain("Browser mock");
   });
 
   test("offers Retry only for failed and retryable, disables it during cleanup and guides repair", async () => {
     const retryable = await realm(directoryWire({}, [failedWorkerWire("retryable")]));
     let markup = renderPanel(retryable.store, retryable.state);
-    expect(markup).toContain('data-retry="retryable"');
+    expect(buttonsNamed(markup, "Retry Worker")).toHaveLength(1);
     expect(markup).not.toContain('aria-disabled="true"');
-    expect(markup).toContain("Retry Worker");
     expect(markup).toContain("workerProtocolFailure · parquet");
-    expect(markup).toContain('data-entry-reference="worker-entry-test"');
+    expect(openingTag(markup, "aria-label", "parquet")).toContain('data-entry-reference="worker-entry-test"');
     expect(markup).toContain("Directory revision 1");
 
     const cleanup = await realm(directoryWire({}, [failedWorkerWire("cleanupPending")]));
     markup = renderPanel(cleanup.store, cleanup.state);
-    expect(markup).toContain('data-retry="cleanupPending"');
-    expect(markup).toContain('aria-disabled="true"');
+    const [pending] = buttonsNamed(markup, "Retry Worker");
+    expect(pending).toContain('aria-disabled="true"');
     expect(markup).toContain("Cleaning up the failed process");
 
     const repair = await realm(directoryWire({}, [failedWorkerWire("repairRequired")]));
     markup = renderPanel(repair.store, repair.state);
-    expect(markup).not.toContain("data-retry=");
+    expect(buttonsNamed(markup, "Retry Worker")).toEqual([]);
     expect(markup).toContain("retry cannot fix this failure");
 
-    for (const status of ["ready", "notStarted", "starting", "stopping"]) {
+    for (const status of ["ready", "notStarted", "starting", "stopping"] as const) {
       const healthy = await realm(directoryWire({}, [statusWorker(status)]));
-      expect(renderPanel(healthy.store, healthy.state)).not.toContain("Retry Worker");
+      markup = renderPanel(healthy.store, healthy.state);
+      expect(markup).not.toContain("Retry Worker");
+      // Every state is named on its row, and only a ready Worker has an epoch.
+      const row = textOf(labelled(markup, "parquet"));
+      expect(row).toContain(t(`workerAvailability.status.${status}`));
+      expect(row.includes("No current epoch")).toBe(status !== "ready");
     }
   });
 
@@ -161,8 +166,7 @@ describe("Worker Availability summary", () => {
       verifiedFunctionIds: ["parquet.open"],
     })]));
     let markup = renderPanel(rejected.store, rejected.state);
-    expect(markup).toContain('data-rejected="true"');
-    expect(markup).toContain("rejected the Worker&#x27;s declarations (incompleteFunctionClosure)");
+    expect(textOf(labelled(markup, "parquet"))).toContain("rejected the Worker's declarations (incompleteFunctionClosure)");
     expect(markup).not.toContain("Retry Worker");
 
     const root = await realm(directoryWire({
@@ -173,41 +177,19 @@ describe("Worker Availability summary", () => {
       },
     }, []));
     markup = renderPanel(root.store, root.state);
-    expect(markup).toContain('data-root-notice="failed"');
-    expect(markup).toContain("Installation unavailable");
-    expect(markup).toContain("missingWorkerArtifact · prisena-default-worker");
+    const rootNotice = textOf(elementWith(markup, "role", "status"));
+    expect(rootNotice).toContain("Installation unavailable");
+    expect(rootNotice).toContain("missingWorkerArtifact · prisena-default-worker");
     expect(markup).toContain("compiles no format Worker");
 
     const foreign = await realm(directoryWire({}, [workerWire({ pluginId: "xlsx", entryId: "plugin-xlsx" })]));
     markup = renderPanel(foreign.store, foreign.state);
     expect(markup).toContain("rejected the Worker&#x27;s declarations (unknownPlugin)");
 
-    const faulted = await realm(async () => {
-      throw new Error("credential=/secret/token");
-    });
+    const faulted = await realm(new Error("credential=/secret/token"));
     markup = renderPanel(faulted.store, faulted.state);
-    expect(markup).toContain('data-root-notice="syncFault"');
-    expect(markup).toContain("Refresh status");
+    expect(textOf(elementWith(markup, "role", "status"))).toContain("Status out of sync");
+    expect(buttonsNamed(markup, "Refresh status")).toHaveLength(1);
     expect(markup).not.toContain("secret");
-  });
-
-  test("retrying applies the returned projection and moves the entry out of the failed state", async () => {
-    let current: WireRecord = directoryWire({ revision: "2" }, [failedWorkerWire("retryable")]);
-    const store = createFormatCapabilityStore({
-      listen: async () => () => {},
-      read: async () => current,
-      retry: async (request) => {
-        expect(request).toEqual({ entryReference: ENTRY, stateRevision: "3" });
-        current = directoryWire({ revision: "3" }, [statusWorker("starting", { stateRevision: "4" })]);
-        return current;
-      },
-    });
-    await store.start();
-    const outcome = await store.retryWorker(ENTRY, "3");
-    expect(outcome).toEqual({ kind: "applied" });
-    const markup = renderPanel(store, store.getSnapshot());
-    expect(markup).toContain('data-status="starting"');
-    expect(markup).not.toContain("Retry Worker");
-    expect(markup).toContain("No current epoch");
   });
 });

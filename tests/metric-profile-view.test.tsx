@@ -1,19 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nProvider } from "../src/i18n";
 import { MetricProfileView } from "../src/components/plan/MetricProfileView";
-import { operatorProjection } from "../src/components/plan/planModel";
-import { mockQueryRun } from "./tabularFixtures";
+import type { PlanProjection } from "../src/types";
+import {
+  mockPlanArtifactFor,
+  requiredOperatorProjection,
+} from "./planEvidenceFixtures";
+import { englishMarkup, openingTag } from "./markupQueries";
 
 describe("MetricProfileView accessibility contract", () => {
   test("renders a focusable labeled listbox with option semantics", () => {
     const projection = executedProjection();
     const markup = renderProfile(projection, projection.nodes[0]?.id ?? null);
-    const list = markup.match(
-      /<div[^>]*class="plan-profile-observations"[^>]*>/,
-    )?.[0] ?? "";
+    const list = openingTag(markup, "role", "listbox");
 
-    expect(list).toContain('role="listbox"');
     expect(list).toContain('tabindex="0"');
     expect(list).toContain("aria-label=\"Captured operator observations");
     expect(list).toContain("aria-describedby=");
@@ -37,29 +36,21 @@ describe("MetricProfileView accessibility contract", () => {
 });
 
 function executedProjection() {
-  const artifact = mockQueryRun.planEvidence.artifacts.find(
-    (candidate) => candidate.phase.nativeId === "physical.executed",
-  );
-  if (!artifact) throw new Error("mock executed Plan Artifact is required");
-  const projection = operatorProjection(artifact);
-  if (!projection) throw new Error("mock operator Projection is required");
-  return projection;
+  return requiredOperatorProjection(mockPlanArtifactFor("physical.executed"));
 }
 
 function renderProfile(
-  projection: ReturnType<typeof executedProjection>,
+  projection: PlanProjection,
   selectedNodeId: string | null,
 ) {
-  return renderToStaticMarkup(
-    <I18nProvider locale="en">
-      <MetricProfileView
-        projection={projection}
-        selectedNodeId={selectedNodeId}
-        onSelectNode={() => {}}
-        durationMs={1_840}
-        totalRows={1_200}
-        totalBatches={12}
-      />
-    </I18nProvider>,
+  return englishMarkup(
+    <MetricProfileView
+      projection={projection}
+      selectedNodeId={selectedNodeId}
+      onSelectNode={() => {}}
+      durationMs={1_840}
+      totalRows={1_200}
+      totalBatches={12}
+    />,
   );
 }

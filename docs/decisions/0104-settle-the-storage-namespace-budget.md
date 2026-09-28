@@ -1,5 +1,7 @@
 # ADR-0104: Settle what the Storage namespace spends
 
+> **Marks removed on 2026-09-28 under [ADR-0155](0155-simplify-to-one-format-generic-plugin-path.md) (phase P8):** all 20 storage marks were tombstoned with their colour tokens and the `storageMarkAdapter` was deleted, because nothing in the product drew a Compression Codec, Value Encoding or Data Type mark once phase P5b-2 had replaced the Parquet evidence components with the generic Inspection Document renderer. The `storage` namespace stays admitted with no marks, and a returning mark follows this record's budget under a fresh id. The body below is preserved verbatim as the historical record and is not a current instruction.
+
 - **Status:** Accepted 2026-09-03; seeded into the registry the same day. The
   namespace is admitted with 20 marks and 80 authored renditions, three colour
   tokens, and 32 source identities bound. The Compression Codec and Value

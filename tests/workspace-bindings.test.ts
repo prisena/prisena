@@ -6,7 +6,9 @@ import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import {
   createInspectorWorkspaceState,
   inspectorWorkspaceReducer,
+  type InspectorWorkspaceAction,
 } from "../src/workbench/workspaceReducer";
+import type { InspectorWorkspaceState } from "../src/workbench/workspaceState";
 import { createWorkspacePaneBindingsProjector } from "../src/workbench/workspaceBindings";
 import { mockQueryRun } from "./tabularFixtures";
 import { noopSessionActions } from "./sessionFixtures";
@@ -35,23 +37,16 @@ describe("Workspace Pane binding projector", () => {
   });
 
   test("preserves unaffected Pane projections across reducer changes", () => {
-    let state = createInspectorWorkspaceState();
-    state = inspectorWorkspaceReducer(state, {
-      type: "session/opened",
-      placement: "current",
-      session: sessionSeed("session-a", "2026-08-05T09:00:00Z"),
-    });
-    state = inspectorWorkspaceReducer(state, {
-      type: "session/opened",
-      placement: "current",
-      session: sessionSeed("session-b", "2026-08-05T09:01:00Z"),
-    });
-    state = inspectorWorkspaceReducer(state, {
-      type: "tab/split",
-      tabId: "session-b",
-      targetPaneId: "pane-1",
-      direction: "right",
-    });
+    let state = reduce(
+      opened("session-a", "2026-08-05T09:00:00Z"),
+      opened("session-b", "2026-08-05T09:01:00Z"),
+      {
+        type: "tab/split",
+        tabId: "session-b",
+        targetPaneId: "pane-1",
+        direction: "right",
+      },
+    );
 
     const project = createWorkspacePaneBindingsProjector(
       () => inspectorActions,
@@ -90,12 +85,7 @@ describe("Workspace Pane binding projector", () => {
   });
 
   test("reuses a projection when only action-object identity changes", () => {
-    let state = createInspectorWorkspaceState();
-    state = inspectorWorkspaceReducer(state, {
-      type: "session/opened",
-      placement: "current",
-      session: sessionSeed("session-a", "2026-08-05T09:00:00Z"),
-    });
+    const state = reduce(opened("session-a", "2026-08-05T09:00:00Z"));
     const project = createWorkspacePaneBindingsProjector(
       () => ({ ...inspectorActions }),
     );
@@ -107,12 +97,7 @@ describe("Workspace Pane binding projector", () => {
   });
 
   test("invalidates the affected projection for observable Tab, data, and UI changes", () => {
-    let state = createInspectorWorkspaceState();
-    state = inspectorWorkspaceReducer(state, {
-      type: "session/opened",
-      placement: "current",
-      session: sessionSeed("session-a", "2026-08-05T09:00:00Z"),
-    });
+    let state = reduce(opened("session-a", "2026-08-05T09:00:00Z"));
     const project = createWorkspacePaneBindingsProjector(
       () => inspectorActions,
     );
@@ -134,40 +119,38 @@ describe("Workspace Pane binding projector", () => {
     const afterDraft = project(state);
     expect(afterDraft[0]).not.toBe(afterRoute[0]);
 
-    state = {
-      ...state,
-      sessions: {
-        ...state.sessions,
-        "session-a": {
-          ...state.sessions["session-a"],
-          latestRun: mockQueryRun,
-        },
-      },
-    };
+    state = withSessionA(state, (session) => ({ ...session, latestRun: mockQueryRun }));
     const afterLatestRun = project(state);
     expect(afterLatestRun[0]).not.toBe(afterDraft[0]);
     expect(afterLatestRun[0].activeSession?.latestRun).toBe(mockQueryRun);
 
-    state = {
-      ...state,
-      sessions: {
-        ...state.sessions,
-        "session-a": {
-          ...state.sessions["session-a"],
-          overview: {
-            ...state.sessions["session-a"].overview,
-            warnings: ["new observable warning"],
-          },
-        },
-      },
-    };
+    state = withSessionA(state, (session) => ({
+      ...session,
+      overview: { ...session.overview, warnings: ["new observable warning"] },
+    }));
     expect(project(state)[0]).not.toBe(afterLatestRun[0]);
   });
 });
 
-function sessionSeed(sessionId: string, openedAt: string) {
+/** The actions applied in order to an empty Workspace. */
+function reduce(...actions: InspectorWorkspaceAction[]): InspectorWorkspaceState {
+  return actions.reduce(inspectorWorkspaceReducer, createInspectorWorkspaceState());
+}
+
+function opened(sessionId: string, openedAt: string): InspectorWorkspaceAction {
   return {
-    overview: { ...mockOverview, sessionId },
-    openedAt,
+    type: "session/opened",
+    placement: "current",
+    session: { overview: { ...mockOverview, sessionId }, openedAt },
   };
+}
+
+type SessionState = InspectorWorkspaceState["sessions"][string];
+
+/** Session A replaced outside the reducer, as a data change the projector must see. */
+function withSessionA(
+  state: InspectorWorkspaceState,
+  update: (session: SessionState) => SessionState,
+): InspectorWorkspaceState {
+  return { ...state, sessions: { ...state.sessions, "session-a": update(state.sessions["session-a"]) } };
 }

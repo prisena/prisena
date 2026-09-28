@@ -17,14 +17,14 @@ bun run format-plugins:check   # validate and fail on drift
 `scripts/format-plugins.ts` validates every declaration and renders the
 frontend manifest facts and registration, the build-selection constants, the
 Generator registration and the Worker factory table. Never hand-edit those
-outputs; the [plugin guide](../docs/FORMAT_PLUGIN_SDK.md) lists them with the
-schema rules.
+outputs; the [plugin guide](../docs/PLUGINS.md#the-declaration) lists them with
+the schema rules.
 
 Adding a format is one declaration here, one adapter module under
 `crates/prisena-default-worker/src/`, one `plugin-<id>` feature line in that
 crate's `Cargo.toml` and, optionally, a frontend module. Without a frontend
 module the plugin's Open returns an Inspection Document that the Workbench
-presents itself ([document plugins](../docs/FORMAT_PLUGIN_SDK.md#document-plugins)).
+presents itself ([the Inspection Document](../docs/PLUGINS.md#the-inspection-document)).
 No other shared file enumerates plugins or formats.
 
 Two plugins are declared. `parquet` (all five capabilities, with its own

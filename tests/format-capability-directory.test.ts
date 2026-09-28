@@ -107,19 +107,6 @@ describe("format capability directory decoder", () => {
     expect(decodeError(directoryWire({ schemaVersion: "prisena-format-capability-directory-v1" }))).toBe("schemaMismatch");
   });
 
-  test("rejects every field the v2 directory retired", () => {
-    const root = directoryWire().root as WireRecord;
-    expect(decodeError(directoryWire({ root: { ...root, functionCatalogSha256: "a".repeat(64) } }))).toBe("unknownField");
-    expect(decodeError(directoryWire({ root: { ...root, startupContract: {
-      startupContractVersion: "prisena-format-plugin-startup-contract-v1",
-      startupContractDigestSha256: "a".repeat(64),
-    } } }))).toBe("unknownField");
-    expect(decodeError(directoryWire({}, [workerWire({ launchPolicy: "lazy" })]))).toBe("unknownField");
-    expect(decodeError(directoryWire({}, [workerWire({ verifiedPackageId: "prisena.default-worker" })]))).toBe("unknownField");
-    expect(decodeError(directoryWire({ implementations: [implementationWire({ requestSchemaSha256: "d".repeat(64) })] }))).toBe("unknownField");
-    expect(decodeError(directoryWire({ implementations: [implementationWire({ responseSchemaSha256: "e".repeat(64) })] }))).toBe("unknownField");
-  });
-
   test("rejects unsafe references, identifiers, digests, revisions and display names", () => {
     expect(decodeError(directoryWire({ streamId: "../availability" }))).toBe("invalidReference");
     expect(decodeError(directoryWire({ revision: "01" }))).toBe("invalidRevision");
@@ -178,10 +165,7 @@ describe("format capability directory decoder", () => {
     for (const code of FORMAT_PLUGIN_DIAGNOSTIC_CODES) {
       expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code, subject: "parquet" }] })]))).toBeNull();
     }
-    for (const retired of [
-      "inventoryUnavailable", "invalidManifest", "artifactIdentityMismatch",
-      "startupContractMismatch", "functionCatalogMismatch", "packageVerificationTimeout", "diskOnFire",
-    ]) {
+    for (const retired of ["inventoryUnavailable", "diskOnFire"]) {
       expect(decodeError(directoryWire({}, [workerWire({ diagnostics: [{ code: retired, subject: "x" }] })])))
         .toBe("invalidDiagnostic");
     }
@@ -240,6 +224,12 @@ describe("format capability directory decoder", () => {
 });
 
 describe("format capability directory admission", () => {
+  /** A second compiled plugin of the same format that declares only Open. */
+  const second: DirectoryAdmissionPlugin = {
+    pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
+    formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
+  };
+
   test("admits a compiled plugin's Worker and maps its implementations by Function", () => {
     const admitted = admit(directoryWire({ implementations: [implementationWire()] }));
     expect(admitted.workers).toHaveLength(1);
@@ -264,10 +254,6 @@ describe("format capability directory admission", () => {
   });
 
   test("admits a Worker against the compiled plugins it is given", () => {
-    const second: DirectoryAdmissionPlugin = {
-      pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
-      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
-    };
     const worker = pluginWorkerWire(second.pluginId, second.providerId, second.functionIds);
     expect(admit(directoryWire({}, [worker])).workers[0]?.rejection).toEqual({ code: "unknownPlugin" });
     const admitted = admit(directoryWire({}, [worker]), [second]);
@@ -280,10 +266,6 @@ describe("format capability directory admission", () => {
     expect(unknown.workers[0]?.rejection).toEqual({ code: "unknownFunction" });
     expect(unknown.ownerByFunction.size).toBe(0);
 
-    const second: DirectoryAdmissionPlugin = {
-      pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
-      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
-    };
     const undeclared = admit(directoryWire({}, [
       pluginWorkerWire(second.pluginId, second.providerId, PARQUET_FUNCTION_IDS),
     ]), [second]);
@@ -311,10 +293,6 @@ describe("format capability directory admission", () => {
   });
 
   test("keeps separate providers of one Function and leaves bare ownership ambiguous", () => {
-    const second: DirectoryAdmissionPlugin = {
-      pluginId: "parquet-second", providerId: "prisena.plugin.parquet-second.v1",
-      formatId: "parquet", functionIds: ["parquet.open", "parquet.recognize"],
-    };
     const other = pluginWorkerWire(second.pluginId, second.providerId, second.functionIds, {
       entryReference: "worker-entry-other",
       epochReference: "worker-entry-other:1",

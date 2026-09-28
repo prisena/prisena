@@ -87,12 +87,28 @@ Decision records:
   every normal Panel Alignment enter a temporary full-Workbench maximize mode
   without rewriting peer-region or remembered normal Panel state
 
+## Current plugin architecture
+
+- [ADR-0155: Simplify to one format-generic plugin path, a single Worker binary and build-identity admission](docs/decisions/0155-simplify-to-one-format-generic-plugin-path.md)
+  — accepted on 2026-09-26 and executed in phases P0–P8 of the
+  [simplification plan](docs/SIMPLIFICATION_PLAN.md). One `plugin.json`
+  declaration, one Rust adapter and an optional frontend module per format;
+  one Worker binary with one process per plugin; a build identity exchanged in
+  the Hello instead of receipts; Query as a Worker runtime service with Arrow
+  IPC results; the Inspection Document and one renderer; wire types generated
+  from Rust; Job events on Tauri Channels. Supersedes ADR-0144, ADR-0148,
+  ADR-0150, ADR-0151 and ADR-0154; retires ADR-0022, ADR-0066, ADR-0082
+  through ADR-0086 and ADR-0090 by removing their formats; leaves ADR-0147,
+  ADR-0149, ADR-0152 and ADR-0153 unchanged. Its decision 8 sets the record
+  policy below. The [plugin guide](docs/PLUGINS.md) is the current contract.
+
 ## Format Worker redirect decisions
 
 - [ADR-0139: Track Format Worker availability independently](docs/decisions/0139-track-format-worker-availability-independently.md)
   — accepted on 2026-09-15 and implemented by the 2026-09-20 cutover (#322). Records independent
-  availability, lazy first-use startup, offline recognition and manual recovery
-  under fixed package identities.
+  availability, lazy first-use startup, offline recognition and manual recovery;
+  the fixed package identities it assumed are replaced by ADR-0155's build
+  identity.
 
 - [ADR-0140: Delegate Session source authority to Format Workers](docs/decisions/0140-delegate-session-source-authority-to-format-workers.md)
   — accepted on 2026-09-15 and implemented by #322. Keeps source bindings fixed
@@ -121,11 +137,10 @@ Decision records:
 - [ADR-0144: Build one default Format Worker with the application](docs/decisions/0144-build-one-default-format-worker-with-the-application.md)
   — accepted on 2026-09-16; the Application Build Plan was implemented on
   2026-09-19 by #321 and the Application Worker Cutover landed on 2026-09-20
-  via #322. Keeps one engine-free Host, one first-party Rust Worker and one
-  frontend with exact receipts/caches/staging. The former cohort and migration
-  flags, per-format cutovers and embedded providers are retired. ADR-0147
-  removed two non-Rust Generate closures; ADR-0148 now selects public formats,
-  Query and the six Rust writers at build time.
+  via #322. Superseded by ADR-0155 on 2026-09-26: its engine-free Host and one
+  first-party Rust Worker remain, while the Application Build Plan, receipts,
+  caches, staging and package admission are replaced by one build identity and
+  the Tauri CLI build.
 
 - [ADR-0145: Derive frontend capability availability from live Worker state](docs/decisions/0145-derive-frontend-capability-availability-from-live-worker-state.md)
   — accepted on 2026-09-16 and implemented by #322. Separates the compiled
@@ -134,27 +149,84 @@ Decision records:
   lost-Session/Run presentation.
 
 - [ADR-0146: Own generation, publication and helpers in the Worker](docs/decisions/0146-own-generation-publication-and-helpers-in-the-worker.md)
-  — accepted on 2026-09-16 and implemented by #322 for six retained Rust
-  writers. Delegates one create-only
-  output scope per Job, puts writers/staging/publication in the Worker,
-  retains host Reveal/Open bindings, and keeps cancel/result expiry distinct
-  from user-owned published files. ADR-0147 retires the ORC/Hudi helpers.
+  — accepted on 2026-09-16 and implemented by #322 for the Rust writers of
+  that time; the Parquet writer is the only one since ADR-0155. Delegates one
+  create-only output scope per Job, puts writers/staging/publication in the
+  Worker, retains host Reveal/Open bindings, and keeps cancel/result expiry
+  distinct from user-owned published files. ADR-0147 retires the ORC/Hudi
+  helpers.
 
 - [ADR-0147: Retire non-Rust ORC and Hudi generation](docs/decisions/0147-retire-non-rust-orc-and-hudi-generation.md)
-  — accepted and implemented by #353 on 2026-09-20; removes the C++/JVM
-  writer Functions and resources while retaining all eight default inspection
-  adapters and six Rust generators.
+  — accepted and implemented by #353 on 2026-09-20; removed the C++/JVM
+  writer Functions and resources. Its rule stays in force; ADR-0155 later
+  removed every writer but Parquet's and every format integration but
+  Parquet's (CSV returned as a development plugin on the generic path).
 
 - [ADR-0148: Select first-party format capabilities at application build time](docs/decisions/0148-select-first-party-format-capabilities-at-build-time.md)
-  — accepted and implemented by #355 and #356 on 2026-09-20; one explicit
-  build configuration selects public inspection formats, Query and per-format
-  Rust Generate while preserving one Worker, private table child readers and
-  exact package/receipt verification.
+  — accepted and implemented by #355 and #356 on 2026-09-20. Superseded by
+  ADR-0155 on 2026-09-26: the build configuration file remains, mapped to
+  Cargo features and Vite defines; the plan, receipt and cache mechanics and
+  the V1 format roster are removed.
 
-Implementation follows the [native interface](docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-[startup contract](docs/FORMAT_PLUGIN_STARTUP.md) and
-[frontend interface](docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md). Those documents
-describe the implemented seams and state which native and release gates remain open.
+- [ADR-0149: Focus the default data engineering product on Parquet](docs/decisions/0149-focus-the-default-product-on-parquet.md)
+  — accepted on 2026-09-21; unchanged by ADR-0155. Parquet inspection, Query
+  and the Parquet writer are the default and only product.
+
+- [ADR-0150: Assemble complete format frontend modules at build time](docs/decisions/0150-assemble-complete-format-frontend-modules-at-build-time.md)
+  — superseded by ADR-0155 on 2026-09-26: the V1 development-format assembly
+  was removed rather than completed; every format uses the generalized plugin
+  path.
+
+- [ADR-0151: Select complete format plugins with isolated processes](docs/decisions/0151-select-complete-format-plugins-with-isolated-processes.md)
+  — superseded by ADR-0155 on 2026-09-26: one process per plugin remains;
+  per-plugin packages, package verification and receipts give way to one
+  Worker binary and a build-identity Hello.
+
+- [ADR-0152: Own credentials in a user-controlled SQLCipher vault](docs/decisions/0152-own-credentials-in-a-user-controlled-sqlcipher-vault.md)
+  — accepted design on 2026-09-22 and current, unchanged by ADR-0155. See
+  [Credential Vault](docs/CREDENTIAL_VAULT.md).
+
+- [ADR-0153: Keep frontend plugin state in Workbench-owned lifetime slots](docs/decisions/0153-keep-frontend-plugin-state-in-workbench-owned-slots.md)
+  — accepted on 2026-09-23; ADR-0155 leaves it unchanged. Since phase P5b-2
+  the Workbench's one typed Document state holds each Session's and File Tab's
+  state for every plugin, and a plugin renderer keeps only React state.
+
+- [ADR-0154: Narrow complete-plugin authoring and distinguish contract identities](docs/decisions/0154-narrow-complete-plugin-authoring-and-contract-identities.md)
+  — superseded by ADR-0155 on 2026-09-26: the typed authoring SDK remains,
+  generalized beyond Parquet; its three contract identities are replaced by
+  one build identity.
+
+Implementation follows the [plugin guide](docs/PLUGINS.md), which replaced the
+native interface, startup, frontend interface, composition and SDK documents
+on 2026-09-28; those five are archived under [research](docs/research/). The
+guide describes the implemented seams and states which native and release
+gates remain open.
+
+## Retired by removal
+
+ADR-0155 removed these formats and their dependencies on 2026-09-26. Each
+record keeps its body verbatim under a status preface; the source is preserved
+on the Git branch `archive/v1-formats-20260926`.
+
+- [ADR-0022: Adopt the Paimon crates under a bounded dependency policy](docs/decisions/0022-adopt-the-paimon-crates-under-a-bounded-dependency-policy.md)
+  — the Paimon integration and its pinned `paimon`/`paimon-datafusion`
+  revision.
+- [ADR-0066: Admit ORC and Avro structure through fixed scale gates](docs/decisions/0066-admit-orc-and-avro-structure-through-fixed-scale-gates.md)
+  — the ORC and Avro development integrations and their scale gates.
+- [ADR-0082: Add Iceberg, Delta, and Hudi as static Table Format Targets](docs/decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
+  — the three table-format integrations; ADR-0144 had earlier moved their
+  top-level adapters into the Default Worker.
+- [ADR-0083: Temporarily adopt an exact unreleased delta-rs DF54 revision](docs/decisions/0083-adopt-an-exact-unreleased-delta-rs-df54-revision.md)
+  — the delta-rs pin and `prisena-delta`.
+- [ADR-0084: Temporarily adopt an exact unreleased Iceberg Rust DF54 revision](docs/decisions/0084-temporarily-adopt-an-exact-unreleased-iceberg-rust-df54-revision.md)
+  — the Iceberg Rust pin and `prisena-iceberg`.
+- [ADR-0085: Use an audited vendored Hudi Rust snapshot temporarily](docs/decisions/0085-use-an-audited-vendored-hudi-rust-snapshot.md)
+  — the vendored `third_party/hudi-rs` snapshot.
+- [ADR-0086: Admit a local exact-Instant Hudi module](docs/decisions/0086-admit-a-local-exact-instant-hudi-module.md)
+  — `prisena-hudi`.
+- [ADR-0090: Fix fragmented Avro sync markers and terminate failed readers](docs/decisions/0090-fix-fragmented-avro-sync-markers.md)
+  — the checked Arrow Avro base under `third_party/arrow-avro` and
+  `prisena-avro`.
 
 ## Superseded decisions and clauses
 
@@ -166,17 +238,15 @@ describe the implemented seams and state which native and release gates remain o
   — Session-shaped format-native modules remain; ADR-0141/0143/0145 replace
   closed static host dispatch and availability with Worker Sessions/catalogs
   and one compiled frontend/live directory.
-- [ADR-0082: Add Iceberg, Delta, and Hudi as static Table Format Targets](docs/decisions/0082-add-iceberg-delta-and-hudi-as-static-table-format-targets.md)
-  — distinct target/revision/account/provider semantics remain; ADR-0144 moves
-  their top-level adapters from static core dispatch into the Default Worker.
-
 - [ADR-0089: Expose format-native generation options](docs/decisions/0089-expose-format-native-generation-options.md)
-  — typed validation for six Rust writers remains; ADR-0146 moves execution
-  into Worker Jobs, and ADR-0147 removes ORC/Hudi writer options.
+  — typed Generator options remain for the Parquet writer, the only one since
+  ADR-0155; ADR-0146 moves execution into Worker Jobs, and ADR-0147 removes
+  ORC/Hudi writer options.
 - [ADR-0091: Add an offline test-data Generator Activity](docs/decisions/0091-add-an-offline-test-data-generator.md)
   — ADR-0146 replaces host-composed execution/staging/helper ownership with
   Worker generation and leaves picker, Window, Reveal/Open presentation in the
-  host. ADR-0147 reduces the Generator to six Rust formats.
+  host. ADR-0147 reduced the Generator to six Rust formats and ADR-0155 to the
+  Parquet writer.
 - [ADR-0092: Show a generation as a Workbench Tab](docs/decisions/0092-show-a-generation-as-a-workbench-tab.md)
   — ADR-0146 binds the Tab from host request through Worker Job/result and adds
   honest publication disposition; its layout and terminal snapshot remain.
@@ -220,14 +290,15 @@ describe the implemented seams and state which native and release gates remain o
   by ADR-0140. ADR-0143 separates unique Inspection ownership from Query
   implementation declarations. ADR-0144 replaces selectable/embedded package
   composition with one complete Default Format Worker. ADR-0145 replaces the
-  frontend Ready/Blocked gate. Fixed inventory and artifact admission remain;
-  the earlier runtime is historical evidence.
+  frontend Ready/Blocked gate. ADR-0155 replaces its fixed inventory and
+  artifact admission with the build-identity description; the earlier runtime
+  is historical evidence.
 
 - [ADR-0137: Build selected format worker cohorts before startup](docs/decisions/0137-build-selected-format-worker-cohorts.md)
-  — superseded by ADR-0144. Source manifests, cache isolation, exact receipts,
-  reports and atomic staging survive in the Application Build Plan; its old
-  selection flags and numeric gates do not. ADR-0148 provides the new strict
-  build configuration.
+  — superseded by ADR-0144. Its source manifests, cache isolation, exact
+  receipts, reports and atomic staging survived in the Application Build Plan
+  until ADR-0155 removed them; its old selection flags and numeric gates did
+  not. The build configuration file remains.
 - [ADR-0138: Migrate formats through selected worker cohorts](docs/decisions/0138-migrate-formats-through-selected-worker-cohorts.md)
   — superseded by ADR-0144's single complete Application Worker Cutover. Two
   cohorts, eight product cutovers, `embeddedMigration` and compiled fallback
@@ -239,9 +310,14 @@ instructions for the redirect.
 
 ## Record policy
 
-Architecture Decision Records capture decisions that are expensive to reverse
-or define a durable project constraint. Each record contains status, context,
-decision, consequences, alternatives, and revisit conditions.
+Architecture Decision Records capture decisions that are expensive to reverse.
+Since ADR-0155 (decision 8) a new record is reserved for an irreversible
+choice: a dependency pin, a security boundary, product scope or a
+cross-cutting contract. UI, copy and presentation choices go to
+[CHANGELOG.md](CHANGELOG.md) and the document that owns the behavior; see
+[when to write a decision record](docs/agents/domain.md#when-to-write-a-decision-record).
+Each record contains status, context, decision, consequences, alternatives,
+and revisit conditions.
 
 Accepted decision bodies are historical evidence. Do not silently rewrite
 their context, decision, consequences, alternatives, revisit conditions or

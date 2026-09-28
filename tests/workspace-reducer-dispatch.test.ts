@@ -7,28 +7,6 @@ import {
 import { reduceWorkspaceAction } from "../src/workbench/useWorkspaceReducer";
 
 describe("Workspace reducer admission", () => {
-  test("accepts only one Root selection until it reaches a terminal action", () => {
-    const initial = createInspectorWorkspaceState();
-    const first = reduceWorkspaceAction(initial, {
-      type: "workspace-root/selection-started",
-    });
-
-    expect(first.accepted).toBe(true);
-    expect(first.state.rootSelectionInFlight).toBe(true);
-
-    const duplicate = reduceWorkspaceAction(first.state, {
-      type: "workspace-root/selection-started",
-    });
-    expect(duplicate.accepted).toBe(false);
-    expect(duplicate.state).toBe(first.state);
-
-    const cancelled = reduceWorkspaceAction(first.state, {
-      type: "workspace-root/selection-cancelled",
-    });
-    expect(cancelled.accepted).toBe(true);
-    expect(cancelled.state.rootSelectionInFlight).toBe(false);
-  });
-
   test("serializes queries while accepting independent source requests", () => {
     const ready = inspectorWorkspaceReducer(createInspectorWorkspaceState(), {
       type: "session/opened",

@@ -1,5 +1,5 @@
 {
-  "note": "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0103 forbids two kinds of the SAME format sharing one.",
+  "note": "Native Kind to mark, per format. Several kinds may resolve to one mark across formats; ADR-0103 forbids two kinds of the SAME format sharing one. ADR-0155's phase P8 (2026-09-28) removed Parquet's nine rows: after P5b-2 no product code resolved a mark by native kind. The roles stay declared for the next format that binds its kinds.",
   "roles": {
     "schema-contract": {
       "semanticId": "structure.role.schema-contract",
@@ -50,60 +50,5 @@
       "label": "Other"
     }
   },
-  "bindings": [
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.ColumnChunk",
-      "role": "field-segment",
-      "mark": "structure.column-chunk"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.page-stored-payload",
-      "role": "stored-payload",
-      "mark": "structure.stored-payload"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.Page.dataPageV1",
-      "role": "encoded-unit",
-      "mark": "structure.data-page-v1"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.Page.dataPageV2",
-      "role": "encoded-unit",
-      "mark": "structure.data-page-v2"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.Page.dictionary",
-      "role": "encoded-unit",
-      "mark": "structure.dictionary-page"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.Page.index",
-      "role": "pruning-structure",
-      "mark": "structure.page-index"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.Page.unknown",
-      "role": "encoded-unit",
-      "mark": "structure.unknown-page"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.RowGroup",
-      "role": "physical-group",
-      "mark": "structure.row-group"
-    },
-    {
-      "format": "parquet",
-      "nativeKind": "parquet.SchemaField",
-      "role": "schema-contract",
-      "mark": "structure.symbol-field"
-    }
-  ]
+  "bindings": []
 }

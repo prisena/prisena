@@ -5,17 +5,9 @@ import { preloadGenerationTabPage } from "../src/components/generator/DeferredGe
 import { GenerationPluginPage } from "../src/components/workbench/GenerationPluginPage";
 import { FormatFrontendProvider, createCompleteFormatFrontendsForTest, createFixedFormatCapabilityStore } from "../src/formats/frontend";
 import { I18nProvider } from "../src/i18n";
-import { createGenerationDraft } from "../src/generator/generationModel";
-import type { GeneratorController } from "../src/generator/useGenerator";
 import type { GenerationSnapshot, GenerationTabBinding } from "../src/types";
-import { generationJob } from "./generationFixtures";
+import { generationJob, idleGeneratorController as controller } from "./generationFixtures";
 
-function controller(snapshot: GenerationSnapshot | null): GeneratorController {
-  return { draft: createGenerationDraft(), snapshot, busy: null, failure: null,
-    active: snapshot !== null && ["preparing", "generating", "finalizing", "canceling"].includes(snapshot.phase),
-    edit() {}, async pickDirectory() {}, async start() {}, async cancel() {}, async useOutput() {}, async retryStatus() {}, newBatch() {}, show() {},
-  };
-}
 function tab(snapshot: GenerationSnapshot): GenerationTabBinding {
   return { tabId: "generation-tab-1", kind: "generation", jobId: snapshot.jobId, snapshot, hasError: snapshot.phase === "failed", closing: false };
 }
@@ -38,22 +30,19 @@ describe("generation Tab page", () => {
     </I18nProvider>);
     // The producer's Generate contribution renders the one Generation page;
     // no plugin draws its own loading content.
-    expect(markup).toContain('class="account-page generation-page is-generating"');
-    expect(markup).toContain("nation · Parquet");
-    expect(markup).toContain("1 of 2");
+    expect(markup).toBe(render(snapshot));
     expect(markup).toContain("Cancel generation");
-    expect(markup).not.toContain("parquet-generation-loading");
     expect(markup).not.toContain('role="progressbar"');
   });
   test("states the batch as an Account Grid page with the step rail in its identity band", () => {
     const markup = render(generationJob("generating"));
-    expect(markup).toContain('class="account-page generation-page is-generating"');
+    expect(markup).toMatch(/<h1[^>]*>tpch-0\.01-20260904-1711<\/h1>/);
     expect(markup).toContain("TPC-H generation");
-    expect(markup).toContain("tpch-0.01-20260904-1711");
     expect(markup).toContain('aria-label="Generation steps"');
-    expect(markup).toContain('class="generation-flow__step is-done"');
-    expect(markup).toContain('class="generation-flow__step is-current" aria-current="step"');
-    expect(markup.match(/generation-flow__step is-pending/g)).toHaveLength(2);
+    expect(markup).toContain("Prepare · done");
+    expect(markup).toContain('aria-current="step"');
+    expect(markup).toContain("Generate · in progress");
+    expect(markup.match(/ · not started</g)).toHaveLength(2);
     expect(markup).toContain("SF 0.01");
     expect(markup).toContain("region · nation");
     expect(markup).toContain("1 of 2");
@@ -71,8 +60,7 @@ describe("generation Tab page", () => {
   });
   test("lists every published target with its own Open once the batch is complete", () => {
     const markup = render(generationJob("completed"));
-    expect(markup).toContain('class="generation-flow is-complete"');
-    expect(markup.match(/generation-flow__step is-done/g)).toHaveLength(4);
+    expect(markup.match(/ · done</g)).toHaveLength(4);
     expect(markup).toContain("Published outputs");
     expect(markup).toContain('aria-label="Open region · Parquet"');
     expect(markup).toContain('aria-label="Open nation · Parquet"');
@@ -86,20 +74,19 @@ describe("generation Tab page", () => {
   test("keeps an ended batch's record but hands its actions to the later generation", () => {
     const markup = render(generationJob("completed"), generationJob("preparing", { jobId: "job-2" }));
     expect(markup).toContain("Published outputs");
-    expect(markup.match(/generation-outputs__open" disabled=""/g)).toHaveLength(2);
+    expect(markup.match(/disabled=""[^>]*aria-label="Open [a-z]+ · Parquet"/g)).toHaveLength(2);
     expect(markup).toContain("A later generation replaced this batch in this window.");
     expect(markup).not.toContain("Reveal in Finder");
     expect(markup).not.toContain("New batch");
   });
   test("stops the rail where a failed walk was and names the failure in the boundary", () => {
     const markup = render(generationJob("failed"));
-    expect(markup).toContain('class="generation-flow is-stopped"');
-    expect(markup).toContain("generation-flow__step is-stopped");
+    expect(markup).toContain("Prepare · stopped");
     expect(markup).toContain("Generation failed");
     expect(markup).toContain("Native output failed.");
     expect(markup).toContain("No output batch was published.");
     expect(markup).toContain("writeFailed");
-    expect(markup).toContain('<details class="evidence-warnings is-standalone" open="">');
+    expect(markup).toMatch(/<details[^>]*open=""><summary>1 caveat\(s\) on this reading/);
     expect(markup).not.toContain("Published outputs");
     // The outcome is a reading of the same depth as the configuration and is
     // authored first; a wrapper that forgot to declare its body would sort it

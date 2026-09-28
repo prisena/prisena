@@ -29,7 +29,9 @@ use prisena_format_plugin_contract::grpc_wire::{JobState, SubmissionSnapshot};
 use prisena_format_plugin_contract::{
     WorkerJobSettingsV1, WorkerOpenReadPolicyV1, managed_operation_protocol_policy_v1,
 };
-use prisena_format_plugin_host::{FrozenHostJobPolicy, WorkerConnection, WorkerConnectionConfig};
+use prisena_format_plugin_host::{
+    FrozenHostJobPolicy, MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig,
+};
 use prisena_format_worker_runtime::{
     GrpcRuntimeError, GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobRuntimePolicy,
 };
@@ -108,6 +110,7 @@ impl HostedPlugin {
                     process_epoch: process_epoch.clone(),
                     connection_epoch: 1,
                     policy: managed_operation_protocol_policy_v1(),
+                    unretired_submissions: MAX_UNRETIRED_SUBMISSIONS,
                 },
             )
             .unwrap(),

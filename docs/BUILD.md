@@ -156,7 +156,7 @@ the binary, the build and the admitted plugins. Outcomes:
 
 Each process later proves the same identity, the plugin, the fresh nonce and
 epoch, and exactly the described catalog in its startup Hello; see
-[Format Worker startup](FORMAT_PLUGIN_STARTUP.md). The Host describes only
+[Start, Hello and epochs](PLUGINS.md#start-hello-and-epochs). The Host describes only
 once, so restart the application after rebuilding the Worker; a changed
 catalog is refused with a restart instruction instead of being adopted.
 

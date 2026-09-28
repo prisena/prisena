@@ -19,7 +19,9 @@ use prisena_format_plugin_host::contract::{
     PlatformIdentity, WorkerJobSettingsV1, WorkerOpenReadPolicyV1,
     lifecycle_test_operation_catalog_v1, managed_operation_protocol_policy_v1,
 };
-use prisena_format_plugin_host::{FrozenHostJobPolicy, WorkerConnection, WorkerConnectionConfig};
+use prisena_format_plugin_host::{
+    FrozenHostJobPolicy, MAX_UNRETIRED_SUBMISSIONS, WorkerConnection, WorkerConnectionConfig,
+};
 use prisena_format_worker_runtime::{
     AdapterFailure, AdapterJob, AdapterResult, FormatWorkerAdapter, GrpcRuntimeError,
     GrpcWorkerRuntime, GrpcWorkerRuntimeConfig, JobExecutionContext, JobRuntimePolicy,
@@ -118,6 +120,14 @@ impl TestWorker {
     /// Serve the lifecycle catalog for `epoch` and connect to it. Blocking;
     /// call it outside an async runtime.
     pub(crate) fn start(epoch: &str) -> Self {
+        Self::start_with_unretired_limit(epoch, MAX_UNRETIRED_SUBMISSIONS)
+    }
+
+    /// [`Self::start`] with the Host bounding the connection's unretired
+    /// submissions at `limit` instead of the production ceiling, so a test
+    /// reaches the ceiling within a few dispatches. (The Worker keeps its own
+    /// default window, which also bounds recently settled results.)
+    pub(crate) fn start_with_unretired_limit(epoch: &str, limit: usize) -> Self {
         let catalog = lifecycle_test_operation_catalog_v1(&PlatformIdentity {
             operating_system: std::env::consts::OS.into(),
             architecture: std::env::consts::ARCH.into(),
@@ -156,6 +166,7 @@ impl TestWorker {
                 process_epoch: epoch.into(),
                 connection_epoch: 1,
                 policy: managed_operation_protocol_policy_v1(),
+                unretired_submissions: limit,
             },
         )
         .unwrap();

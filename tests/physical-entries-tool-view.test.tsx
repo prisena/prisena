@@ -1,16 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
   FormatFrontendProvider,
   createCompleteFormatFrontendsForTest,
   createFixedFormatCapabilityStore,
 } from "../src/formats/frontend";
-import { I18nProvider } from "../src/i18n";
 import type { InspectionSessionBinding, WorkspacePaneBinding } from "../src/types";
 import { WorkbenchProjectionProvider } from "../src/components/workbench/WorkbenchProjectionContext";
 import { FileDataToolPresentationProvider } from "../src/components/workbench/FileDataToolPresentation";
 import { PhysicalEntriesToolView } from "../src/components/workbench/PhysicalEntriesToolView";
 import { PARQUET_PAGES, parquetDocument, recordedPage } from "./documentFixtures";
+import { englishMarkup } from "./markupQueries";
 import { noopWorkspaceActions, sessionBinding } from "./sessionFixtures";
 
 const fixedCapabilityStore = createFixedFormatCapabilityStore(createCompleteFormatFrontendsForTest());
@@ -26,22 +25,20 @@ function renderPhysicalEntries(session: InspectionSessionBinding): string {
     activeSession: session,
     activeGeneration: null,
   };
-  return renderToStaticMarkup(
+  return englishMarkup(
     <FormatFrontendProvider store={fixedCapabilityStore}>
-      <I18nProvider locale="en">
-        <WorkbenchProjectionProvider
-          panes={[pane]}
-          activePaneId={pane.id}
-          rootSelectionInFlight={false}
-          runningSessionIds={[]}
-          scrollMemory={{ read: () => 0, write() {} }}
-          actions={noopWorkspaceActions()}
-        >
-          <FileDataToolPresentationProvider>
-            <PhysicalEntriesToolView />
-          </FileDataToolPresentationProvider>
-        </WorkbenchProjectionProvider>
-      </I18nProvider>
+      <WorkbenchProjectionProvider
+        panes={[pane]}
+        activePaneId={pane.id}
+        rootSelectionInFlight={false}
+        runningSessionIds={[]}
+        scrollMemory={{ read: () => 0, write() {} }}
+        actions={noopWorkspaceActions()}
+      >
+        <FileDataToolPresentationProvider>
+          <PhysicalEntriesToolView />
+        </FileDataToolPresentationProvider>
+      </WorkbenchProjectionProvider>
     </FormatFrontendProvider>,
   );
 }

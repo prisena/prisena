@@ -15,10 +15,10 @@ contract identities and stricter independent conformance.
 
 Use these current documents for new changes:
 
-- [Composition](../FORMAT_PLUGIN_COMPOSITION.md): ownership, capability and remaining format scope.
-- [SDK](../FORMAT_PLUGIN_SDK.md): actual authoring entry points and generated facts.
-- [Native interface](../FORMAT_PLUGIN_NATIVE_INTERFACE.md),
-  [startup](../FORMAT_PLUGIN_STARTUP.md) and [frontend interface](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md): runtime contracts.
+- [Composition](FORMAT_PLUGIN_COMPOSITION.md): ownership, capability and remaining format scope.
+- [SDK](FORMAT_PLUGIN_SDK.md): actual authoring entry points and generated facts.
+- [Native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md),
+  [startup](FORMAT_PLUGIN_STARTUP.md) and [frontend interface](FORMAT_PLUGIN_FRONTEND_INTERFACE.md): runtime contracts.
 - [Application Build Plan](APPLICATION_BUILD_PLAN.md): selected packages and exact receipts.
 
 The [original implementation plan](parquet-plugin-refactor-plan-history-20260926.md)

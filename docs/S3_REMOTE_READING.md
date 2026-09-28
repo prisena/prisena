@@ -29,7 +29,7 @@ explicitly replace its credential backend and move execution into Workers:
 | [#135](https://github.com/prisena/prisena/issues/135), [#138](https://github.com/prisena/prisena/issues/138) | Version/conditioned Object Revision, preserved Session semantics, and Open Latest through the original still-live Connection Revision. |
 | [#137](https://github.com/prisena/prisena/issues/137) | Frozen remote read budgets, bounded requests, source/wire accounting and explicit transport/caching policy. Current enforcement and historical differences are distinguished below. |
 | [#139](https://github.com/prisena/prisena/issues/139) | Deterministic protocol evidence, a pinned Silo subset and separate native/final-package gates. |
-| [ADR-0140](decisions/0140-delegate-session-source-authority-to-format-workers.md), [native interface](FORMAT_PLUGIN_NATIVE_INTERFACE.md) | Host owns discovery and source authority; Worker owns body reads, format evidence, Jobs and Session lifetime. |
+| [ADR-0140](decisions/0140-delegate-session-source-authority-to-format-workers.md), [plugin guide](PLUGINS.md#bounds-and-authority) | Host owns discovery and source authority; Worker owns body reads, format evidence, Jobs and Session lifetime. |
 
 The scope is AWS Regional endpoints and explicitly configured S3-compatible
 origins, read-only discovery, selected standalone file targets and contained table

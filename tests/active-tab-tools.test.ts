@@ -1,21 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { projectActiveTabTools as projectActiveTabToolsWith } from "../src/components/workbench/activeTabTools";
 import {
   createCompleteFormatFrontendsForTest,
   createReducedFormatFrontendsForTest,
 } from "../src/formats/frontend";
 import type { DocumentPreviewSlot, InspectionRoute } from "../src/types";
 import { PARQUET_PAGES, mockOverview, parquetDocument, recordedPage, recordedRows } from "./documentFixtures";
-import { fileTabBinding, sessionBinding } from "./sessionFixtures";
-import { mockQueryRun } from "./tabularFixtures";
+import { sessionBinding } from "./sessionFixtures";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
-
-const completeFormatFrontends = createCompleteFormatFrontendsForTest();
-/** Test-local default: production call sites read the live realm directory. */
-const projectActiveTabTools = (
-  a0: Parameters<typeof projectActiveTabToolsWith>[0],
-  capabilities: Parameters<typeof projectActiveTabToolsWith>[1] = completeFormatFrontends,
-) => projectActiveTabToolsWith(a0, capabilities);
+import { projectActiveTabTools } from "./workspaceFixtures";
 
 function route(pageId: string): Extract<InspectionRoute, { root: "file" }> {
   return pageId === "overview"
@@ -103,24 +95,5 @@ describe("active Tab Tool availability", () => {
     // A producer that declares no data Preview has no Preview Tool at all.
     const openOnly = createCompleteFormatFrontendsForTest([sourceOnlyPlugin("parquet-source").frontend]);
     expect(projectActiveTabTools(sessionBinding(), openOnly).availableViews).not.toContain("preview");
-  });
-
-  test("a Run Tab exposes only its immutable result", () => {
-    const tab = {
-      ...fileTabBinding(),
-      kind: "run" as const,
-      tabId: "run-tab",
-      runId: mockQueryRun.runId,
-      route: { root: "run" as const, page: "results" as const },
-      producer: null,
-    };
-    const tools = projectActiveTabTools(sessionBinding({ tab, runSnapshot: mockQueryRun, latestRun: mockQueryRun }));
-    expect(tools).toMatchObject({
-      activeTabKind: "run",
-      availableViews: ["workspaceExplorer", "activeTabOutline", "runResult"],
-      preview: null,
-      physicalEntries: null,
-      runResult: { run: mockQueryRun },
-    });
   });
 });

@@ -28,13 +28,15 @@ source repository.
 (2026-09-26) replaced the multi-format V1/V2 plugin split, receipts, staging and
 per-plugin packages with one format-generic plugin path, a single Worker
 binary and build-identity admission. `docs/SIMPLIFICATION_PLAN.md` is the
-execution plan and status ledger: P0–P6 (archive branch, V1-format removal,
+execution plan and status ledger: P0–P7 (archive branch, V1-format removal,
 build-identity Hello, generalized `plugin.json`, shared Query with Arrow IPC,
 the Inspection Document and the CSV plugin, Parquet's own pages as Documents,
-generated TypeScript types) are merged; P7 (Job events on Tauri Channels and
-framed raw responses) is the current stage; P8 (governance consolidation) is
-pending. Each stage lands as its own pull request. Read the plan before
-touching plugin composition, Query, Documents or the documents named below.
+generated TypeScript types, Job events on Tauri Channels and framed raw
+responses) are merged; P8 (governance consolidation: one plugin guide, the
+decision-record policy, submission retirement, contract-oriented tests) is
+the final stage. Each stage lands as its own pull request. Read the plan
+before touching plugin composition, Query, Documents or the documents named
+below.
 
 ## Repository scope
 
@@ -51,10 +53,10 @@ touching plugin composition, Query, Documents or the documents named below.
   contract, native admission and Worker runtime; `prisena-credential-vault`
   owns the SQLCipher vault; `prisena-default-worker` compiles every selected
   plugin into one binary. `spikes/` stays outside the workspace.
-- **Format plugins (ADR-0155, ADR-0151, ADR-0153):** read
-  `docs/FORMAT_PLUGIN_COMPOSITION.md` and `docs/FORMAT_PLUGIN_SDK.md` before
-  changing plugin composition, Worker ownership, Inspection Document
-  presentation, or Run presentation. Every plugin is presented through its
+- **Format plugins (ADR-0155, ADR-0151, ADR-0153):** read `docs/PLUGINS.md`,
+  the one plugin guide, before changing plugin composition, Worker ownership,
+  Inspection Document presentation, or Run presentation. Every plugin is
+  presented through its
   Inspection Document. Exactly two `plugins/formats/<id>/plugin.json` documents
   (schema `prisena-format-plugin-source-v3`) exist: `parquet`, the default
   product, whose frontend module adds only its Quick Look block renderer and
@@ -69,11 +71,11 @@ touching plugin composition, Query, Documents or the documents named below.
   Git branch `archive/v1-formats-20260926` with their adoption decisions
   (ADR-0022, ADR-0066, ADR-0082 through ADR-0086, ADR-0090). Do not resurrect
   their adapters, frontend, fixtures or documentation as current.
-- For Worker source/output authority, Sessions, Jobs, Query and generation,
-  read `docs/FORMAT_PLUGIN_NATIVE_INTERFACE.md`; for admission, Hello and
-  recognition, read `docs/FORMAT_PLUGIN_STARTUP.md`; for registration and live
-  Callability, read `docs/FORMAT_PLUGIN_FRONTEND_INTERFACE.md`; for build
-  selection and the build identity, read `docs/BUILD.md`.
+- For Worker source/output authority, Sessions, Jobs, submission retirement,
+  Query, generation, admission, Hello, recognition, registration and live
+  Callability, read the matching section of `docs/PLUGINS.md`; for build
+  selection and the build identity, read `docs/BUILD.md`. The five former
+  `FORMAT_PLUGIN_*` guides are archived under `docs/research/` as history.
 - DataFusion is pinned at `54.1.0` (Parquet/Arrow `58.4.0`); the root
   `Cargo.lock` fixes the exact resolved graph — do not replace it with a local
   path or Git revision without an explicit dependency-policy decision. The
@@ -100,9 +102,11 @@ and lifetime/authority rules), `docs/LOCAL_ACCEPTANCE.md` (the native smoke
 workflow; acceptance binds to a Git commit, not a receipt), and
 `docs/CREDENTIAL_VAULT.md` / `docs/S3_REMOTE_READING.md` (credentials and
 remote development scope, with separate release gates). Before changing
-inspection, Query/Generate, source authority, evidence bounds or Workbench
-lifecycle, also read `docs/agents/inspection-contracts.md` for the detailed
-module map, containment/revision rules and UI lifetime invariants.
+inspection, Query/Generate presentation, evidence bounds or Workbench
+lifecycle, also read `docs/agents/inspection-contracts.md` for the Workbench
+module map, the Workspace/Tab/Tool/Run lifetime invariants and the Parquet
+adapter's evidence rules; `docs/PLUGINS.md` owns the plugin, authority and
+native lifecycle contracts.
 
 ## Backend conventions
 
@@ -277,18 +281,26 @@ does not create a new native acceptance.
 - `docs/ARCHITECTURE.md` owns module interfaces, command contracts, state
   lifetime, collection/length limits, and security assumptions.
 - `docs/BUILD.md` owns build/dev commands, selection, and the build identity.
-- `docs/FORMAT_PLUGIN_SDK.md` owns plugin authoring, the declaration schema,
-  the adapter contract, and generated outputs; `docs/FORMAT_PLUGIN_STARTUP.md`
-  owns admission, the Hello, and recognition.
+- `docs/PLUGINS.md` owns plugin authoring, the declaration schema, the
+  adapter contract, the Inspection Document, generated outputs, the frontend
+  contribution and the native lifecycle (admission, the Hello, Jobs, results
+  and retirement, Sessions, recognition). It replaced the five
+  `FORMAT_PLUGIN_*` guides on 2026-09-28.
 - `docs/APP_ICON_SPEC.md` is a specification, not current behavior.
   `docs/SEMANTIC_MARK_SYSTEM.md` owns every other mark: the source graph,
   namespaces, colour derivation, bindings and generated outputs. A change to a
-  mark's meaning, Semantic Role or Color Owner is a new decision record.
+  mark's meaning, Semantic Role or Color Owner is recorded there and in
+  `CHANGELOG.md`.
 - `CONTRIBUTING.md` owns setup, checks, and review workflow;
   `SECURITY.md` owns the threat model, known risks, and release blockers.
-- `docs/decisions/` contains immutable decision bodies. Supersede an accepted
-  decision with a new record; a later ADR may add a status/supersession
-  preface linking it, but must preserve the original body verbatim.
+- `docs/decisions/` contains immutable decision bodies, indexed by
+  `DESIGN_DECISION.md`. Write a new record only for an irreversible choice
+  (dependency pin, security boundary, product scope, cross-cutting contract);
+  UI, copy and presentation choices go to `CHANGELOG.md` and the owning
+  document (`docs/agents/domain.md#when-to-write-a-decision-record`).
+  Supersede an accepted decision with a new record; a later ADR may add a
+  status/supersession preface linking it, but must preserve the original body
+  verbatim.
 
 Update documentation in the same change when modifying prerequisites, commands,
 native payloads, table names, query semantics, data limits, supported sources,

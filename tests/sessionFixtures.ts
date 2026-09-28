@@ -9,7 +9,7 @@ import type {
   SessionActions,
   SessionUiState,
 } from "../src/types";
-import { overviewFileRoute } from "../src/workbench/inspectionRoute";
+import { documentFileRoute, overviewFileRoute } from "../src/workbench/inspectionRoute";
 import { mockOverview } from "./documentFixtures";
 
 /**
@@ -75,6 +75,16 @@ export function fileTabBinding(
     route: { root: "file", file: overviewFileRoute(overview.targetKind) },
     producer: overview.worker ?? null,
     ...overrides,
+  };
+}
+
+/** The File Route of one page of the recorded Parquet document; `overview` lands. */
+export function parquetPageRoute(pageId = "overview"): Extract<InspectionRoute, { root: "file" }> {
+  return {
+    root: "file",
+    file: pageId === "overview"
+      ? overviewFileRoute("parquetFile")
+      : documentFileRoute("parquetFile", pageId, "overview"),
   };
 }
 

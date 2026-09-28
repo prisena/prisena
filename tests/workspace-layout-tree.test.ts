@@ -52,5 +52,7 @@ describe("recursive Workspace Split Tree", () => {
     );
     expect(getLeafPaneIds(result)).toEqual(["left", "right", "bottom-right"]);
     expect(result.kind === "split" ? result.first : null).toBe(existing.first);
+    expect(result.kind === "split" && result.second.kind === "split" ? result.second.orientation : null)
+      .toBe("horizontal");
   });
 });

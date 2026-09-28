@@ -8,17 +8,24 @@ import {
 import { I18nProvider } from "../src/i18n";
 import { ThemeProvider } from "../src/theme";
 import { stylesheet as styles } from "./stylesheet";
+import { installWindowStub } from "./workbenchFixtures";
 
-Object.defineProperty(globalThis, "window", {
-  configurable: true,
-  value: {
-    matchMedia: () => ({
-      matches: true,
-      addEventListener() {},
-      removeEventListener() {},
-    }),
-  },
-});
+installWindowStub();
+
+function renderPanel(props: Partial<Parameters<typeof AppearancePanel>[0]> = {}) {
+  return renderToStaticMarkup(
+    <I18nProvider>
+      <AppearancePanel
+        mode="system"
+        resolvedMode="dark"
+        titleId="appearance-title"
+        descriptionId="appearance-description"
+        onModeChange={() => {}}
+        {...props}
+      />
+    </I18nProvider>,
+  );
+}
 
 describe("Appearance menu", () => {
   test("exposes one labelled dialog trigger", () => {
@@ -37,17 +44,7 @@ describe("Appearance menu", () => {
   });
 
   test("presents mode preference as one native radio group", () => {
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <AppearancePanel
-          mode="system"
-          resolvedMode="dark"
-          titleId="appearance-title"
-          descriptionId="appearance-description"
-          onModeChange={() => {}}
-        />
-      </I18nProvider>,
-    );
+    const markup = renderPanel();
 
     expect(markup).toContain('<h2 id="appearance-title">Appearance</h2>');
     expect(markup).toContain(
@@ -65,35 +62,13 @@ describe("Appearance menu", () => {
     expect(markup).toContain("Follow macOS");
     expect(markup).toContain("Light surfaces");
     expect(markup).toContain("Dark surfaces");
-    expect(markup).not.toContain("Changes apply to this session only.");
   });
 
   test("offers the full settings surface only when the shell can open it", () => {
-    const withEntry = renderToStaticMarkup(
-      <I18nProvider>
-        <AppearancePanel
-          mode="system"
-          resolvedMode="dark"
-          titleId="appearance-title"
-          descriptionId="appearance-description"
-          onModeChange={() => {}}
-          onOpenSettings={() => {}}
-        />
-      </I18nProvider>,
-    );
+    const withEntry = renderPanel({ onOpenSettings: () => {} });
     expect(withEntry).toContain("All Settings…");
 
-    const withoutEntry = renderToStaticMarkup(
-      <I18nProvider>
-        <AppearancePanel
-          mode="system"
-          resolvedMode="dark"
-          titleId="appearance-title"
-          descriptionId="appearance-description"
-          onModeChange={() => {}}
-        />
-      </I18nProvider>,
-    );
+    const withoutEntry = renderPanel();
     expect(withoutEntry).not.toContain("All Settings…");
   });
 
@@ -107,21 +82,8 @@ describe("Appearance menu", () => {
     expect(appearanceModeAfterKey("system", "Tab")).toBeNull();
   });
 
-  test("removes the parked palette and language settings", async () => {
-    const theme = await Bun.file(
-      new URL("../src/theme/index.tsx", import.meta.url),
-    ).text();
-    const markup = renderToStaticMarkup(
-      <I18nProvider>
-        <AppearancePanel
-          mode="light"
-          resolvedMode="light"
-          titleId="appearance-title"
-          descriptionId="appearance-description"
-          onModeChange={() => {}}
-        />
-      </I18nProvider>,
-    );
+  test("removes the parked palette and language settings", () => {
+    const markup = renderPanel({ mode: "light", resolvedMode: "light" });
 
     for (const removedCopy of [
       "Accent color",
@@ -134,10 +96,6 @@ describe("Appearance menu", () => {
     ]) {
       expect(markup).not.toContain(removedCopy);
     }
-    expect(theme).not.toMatch(/accentOptions|ThemeAccent|setAccent|dataset\.accent/);
-    expect(styles).not.toContain("[data-accent=");
-    expect(styles).not.toContain(".appearance-accents");
-    expect(styles).not.toContain(".appearance-language");
     expect(styles).toContain("--accent: #62a7f6;");
     expect(styles).toContain("--focus-ring: var(--accent);");
   });

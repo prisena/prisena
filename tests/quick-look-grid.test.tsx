@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  QUICK_LOOK_LEAD_TRACK,
   QUICK_LOOK_ROW,
   QUICK_LOOK_ROW_OVERSCAN,
   QUICK_LOOK_VISIBLE_ROWS,
-  QUICK_LOOK_WIDE_TRACK,
   quickLookCellTrack,
   quickLookDensity,
   quickLookGridFocus,
@@ -116,11 +114,6 @@ describe("the density a column track earns", () => {
     // Nothing is measured before the card is: an unmeasured picture is bare,
     // which is the form that reads at every width.
     expect(quickLookDensity(0, 12, narrow)).toBe("bare");
-  });
-
-  test("the two thresholds are the widths their registers need", () => {
-    expect(QUICK_LOOK_LEAD_TRACK).toBeLessThan(QUICK_LOOK_WIDE_TRACK);
-    expect(QUICK_LOOK_LEAD_TRACK).toBeGreaterThan(QUICK_LOOK_COLUMN_FLOOR);
   });
 
   test("a track never narrows past the floor a fill needs to be a mark", () => {

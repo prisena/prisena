@@ -4,6 +4,39 @@ import { bindNativeFormatCapabilities } from "../src/api/nativeInspectorApi";
 import { mockOverview } from "./documentFixtures";
 import { completeNativeCapabilities, createFakeHost, parquetOpenResult } from "./nativeHostFake";
 
+type Invocation = { command: string; args: Record<string, unknown> };
+
+/**
+ * Runs `body` with `internals` installed as `window.__TAURI_INTERNALS__`, then
+ * restores the previous `window` whether or not the body passed.
+ */
+async function withTauriInternals(
+  internals: Record<string, unknown>,
+  body: () => Promise<void>,
+): Promise<void> {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { __TAURI_INTERNALS__: internals },
+  });
+  try {
+    await body();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
+
+/** An IPC `invoke` that records every call and answers each through `reply`. */
+function recordingInvoke(reply: (command: string) => unknown) {
+  const invocations: Invocation[] = [];
+  const invoke = async (command: string, args: Record<string, unknown>) => {
+    invocations.push({ command, args });
+    return reply(command);
+  };
+  return { invocations, invoke };
+}
+
 describe("Workspace discovery native facade", () => {
   test("opens a newly mounted Parquet entry without a separate Root synchronization", async () => {
     const format = "parquet";
@@ -47,122 +80,77 @@ describe("Workspace discovery native facade", () => {
         throw new Error(`unexpected command ${command}`);
       },
     });
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
     // The real Tauri Channel registers its callback with the IPC internals;
     // the fake host pushes each Job's events through the Channel directly.
     let callbacks = 0;
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: host.transport,
-          transformCallback: () => ++callbacks,
-          unregisterCallback: () => {},
-        },
-      },
+    await withTauriInternals({
+      invoke: host.transport,
+      transformCallback: () => ++callbacks,
+      unregisterCallback: () => {},
+    }, async () => {
+      const capabilities = completeNativeCapabilities();
+      bindNativeFormatCapabilities(() => capabilities);
+
+      try {
+        const opened = await inspectorApi.openMountedRoot(root.remote.mountId);
+        expect(opened).toEqual({ kind: "boundCaller", root });
+        const page = await inspectorApi.listWorkspaceEntries(root.rootId);
+        await inspectorApi.recognizeWorkspaceEntries(root.rootId, page.generation);
+        const activation = await inspectorApi.activateWorkspaceEntry(
+          root.rootId, entry.entryId, "focusOrOpen", `open.mounted.${format}`,
+        );
+        if (activation.kind !== "opened") throw new Error("expected a new Session");
+        expect(activation.overview.targetKind).toBe("parquetFile");
+        expect(activation.overview.sourceAccess).toMatchObject({
+          kind: "remote", connectionId: root.remote.connectionId,
+          connectionRevision: root.remote.connectionRevision,
+        });
+        expect(host.commands()).not.toContain("get_window_workspace_root");
+        // The Open was followed on one real Tauri Channel.
+        expect(callbacks).toBe(1);
+        await inspectorApi.closeInspectionSession(activation.overview.sessionId);
+      } finally {
+        await inspectorApi.removeWorkspaceRoot(root.rootId);
+      }
     });
-    const capabilities = completeNativeCapabilities();
-    bindNativeFormatCapabilities(() => capabilities);
-
-    try {
-      const opened = await inspectorApi.openMountedRoot(root.remote.mountId);
-      expect(opened).toEqual({ kind: "boundCaller", root });
-      const page = await inspectorApi.listWorkspaceEntries(root.rootId);
-      await inspectorApi.recognizeWorkspaceEntries(root.rootId, page.generation);
-      const activation = await inspectorApi.activateWorkspaceEntry(
-        root.rootId, entry.entryId, "focusOrOpen", `open.mounted.${format}`,
-      );
-      if (activation.kind !== "opened") throw new Error("expected a new Session");
-      expect(activation.overview.targetKind).toBe("parquetFile");
-      expect(activation.overview.sourceAccess).toMatchObject({
-        kind: "remote", connectionId: root.remote.connectionId,
-        connectionRevision: root.remote.connectionRevision,
-      });
-      expect(activation.overview.worker).toMatchObject({ workerGroupId: "prisena.plugin.parquet.v1" });
-      expect(host.calls.find((call) => call.command === "accept_workspace_entry_source")?.args).toEqual({
-        request: {
-          operationKey: `${format}.open.v1`, openRequestId: `open.mounted.${format}`,
-          workerGroupId: "prisena.plugin.parquet.v1",
-          selection: {
-            kind: "standaloneFile",
-            rootId: root.rootId, entryId: entry.entryId,
-          },
-        },
-      });
-      expect(host.commands()).toContain("acknowledge_format_job_result");
-      expect(host.commands()).not.toContain("get_window_workspace_root");
-      // The Open was followed on one real Tauri Channel.
-      expect(callbacks).toBe(1);
-
-      // Discovery removal forgets the Root but keeps an already-open Session.
-      await inspectorApi.removeWorkspaceRoot(root.rootId);
-      await expect(inspectorApi.activateWorkspaceEntry(
-        root.rootId, entry.entryId, "fresh", `open.removed.${format}`,
-      )).rejects.toThrow("not listed in this Window");
-      expect(host.commands()).not.toContain("close_format_session");
-      await inspectorApi.closeInspectionSession(activation.overview.sessionId);
-    } finally {
-      await inspectorApi.removeWorkspaceRoot(root.rootId);
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
   });
 });
 
 describe("Workspace discovery browser adapter", () => {
   test("keeps an explicit empty relative path for a mounted root's own entry", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async () => ({
-            rootId: "root.table",
-            generation: 1,
-            items: [{
-              entryId: "entry.mounted-root",
-              structuralKind: "directory",
-              recognition: { status: "notTarget" },
-              name: "orders",
-              relativeDisplayPath: "",
-            }],
-            truncated: false,
-          }),
-        },
-      },
-    });
-
-    try {
+    await withTauriInternals({
+      invoke: async () => ({
+        rootId: "root.table",
+        generation: 1,
+        items: [{
+          entryId: "entry.mounted-root",
+          structuralKind: "directory",
+          recognition: { status: "notTarget" },
+          name: "orders",
+          relativeDisplayPath: "",
+        }],
+        truncated: false,
+      }),
+    }, async () => {
       const page = await inspectorApi.listWorkspaceEntries("root.table");
       expect(page.items[0]).toMatchObject({
         structuralKind: "directory",
         recognition: { status: "notTarget" },
         relativeDisplayPath: "",
       });
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
   });
 
   test("keeps a native child page bound to its opaque parent identity", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async () => ({
-            rootId: "root.remote",
-            parentEntryId: "entry.table",
-            generation: 4,
-            items: [],
-            truncated: false,
-          }),
-        },
-      },
-    });
-
-    try {
+    await withTauriInternals({
+      invoke: async () => ({
+        rootId: "root.remote",
+        parentEntryId: "entry.table",
+        generation: 4,
+        items: [],
+        truncated: false,
+      }),
+    }, async () => {
       await expect(
         inspectorApi.listWorkspaceEntries("root.remote", "entry.table"),
       ).resolves.toMatchObject({
@@ -170,70 +158,52 @@ describe("Workspace discovery browser adapter", () => {
         parentEntryId: "entry.table",
         generation: 4,
       });
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
   });
 
   test("keeps AWS bucket-region resolution exact-revision and path-free over IPC", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const invocations: { command: string; args: Record<string, unknown> }[] = [];
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: Record<string, unknown>) => {
-            invocations.push({ command, args });
-            return {
-              requestId: "request.region.1",
-              taskId: "task.mount.1",
-              connectionId: "connection.aws",
-              connectionRevision: "revision.aws.1",
-              bucket: "warehouse",
-              region: "us-west-2",
-              status: "resolved",
-              proof: "awsHeadBucketRegionHeader",
-              remoteReadSummary: {
-                policyVersion: 1,
-                operation: "bucketRegionResolution",
-                outcome: "succeeded",
-                logicalRequests: 1,
-                httpAttempts: 1,
-                retries: 0,
-                throttlingRetries: 0,
-                admittedSourceBytes: 0,
-                wireBodyBytes: 0,
-                coalescingOverreadBytes: 0,
-                discardedLateBodyBytes: 0,
-                listPages: 0,
-                listItems: 0,
-                uniqueObjects: 0,
-                cacheHitRequests: 0,
-                cacheHitBytes: 0,
-                cacheMissRequests: 0,
-                cacheJoins: 0,
-                cacheInsertions: 0,
-                cacheEvictions: 0,
-                cacheBypasses: 0,
-                byteLimited: false,
-                warnings: [],
-                omittedWarningCount: 0,
-              },
-            };
-          },
-        },
+    const request = {
+      connectionId: "connection.aws",
+      connectionRevision: "revision.aws.1",
+      bucket: "warehouse",
+      requestId: "request.region.1",
+      taskId: "task.mount.1",
+    };
+    const { invocations, invoke } = recordingInvoke(() => ({
+      ...request,
+      region: "us-west-2",
+      status: "resolved",
+      proof: "awsHeadBucketRegionHeader",
+      remoteReadSummary: {
+        policyVersion: 1,
+        operation: "bucketRegionResolution",
+        outcome: "succeeded",
+        logicalRequests: 1,
+        httpAttempts: 1,
+        retries: 0,
+        throttlingRetries: 0,
+        admittedSourceBytes: 0,
+        wireBodyBytes: 0,
+        coalescingOverreadBytes: 0,
+        discardedLateBodyBytes: 0,
+        listPages: 0,
+        listItems: 0,
+        uniqueObjects: 0,
+        cacheHitRequests: 0,
+        cacheHitBytes: 0,
+        cacheMissRequests: 0,
+        cacheJoins: 0,
+        cacheInsertions: 0,
+        cacheEvictions: 0,
+        cacheBypasses: 0,
+        byteLimited: false,
+        warnings: [],
+        omittedWarningCount: 0,
       },
-    });
+    }));
 
-    try {
-      await expect(inspectorApi.resolveAwsBucketRegion({
-        connectionId: "connection.aws",
-        connectionRevision: "revision.aws.1",
-        bucket: "warehouse",
-        requestId: "request.region.1",
-        taskId: "task.mount.1",
-      })).resolves.toMatchObject({
+    await withTauriInternals({ invoke }, async () => {
+      await expect(inspectorApi.resolveAwsBucketRegion(request)).resolves.toMatchObject({
         region: "us-west-2",
         proof: "awsHeadBucketRegionHeader",
         status: "resolved",
@@ -244,71 +214,37 @@ describe("Workspace discovery browser adapter", () => {
       });
       expect(invocations.at(-1)).toEqual({
         command: "resolve_aws_bucket_region",
-        args: {
-          connectionId: "connection.aws",
-          connectionRevision: "revision.aws.1",
-          bucket: "warehouse",
-          requestId: "request.region.1",
-          taskId: "task.mount.1",
-        },
+        args: request,
       });
       expect(JSON.stringify(invocations)).not.toContain("endpoint");
       expect(JSON.stringify(invocations)).not.toContain("credential");
       expect(JSON.stringify(invocations)).not.toContain("path");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
   });
 
   test("requests explicit native recovery and normalizes the recovered registry", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const invocations: { command: string; args: Record<string, unknown> }[] = [];
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: Record<string, unknown>) => {
-            invocations.push({ command, args });
-            return {
-              status: "ready",
-              registry: {
-                documentRevision: 7,
-                connections: [],
-                mountedRoots: [],
-                connectionDeletionTombstoneCount: 0,
-                credentialCleanupTombstoneCount: 0,
-              },
-            };
-          },
-        },
+    const recovered = {
+      status: "ready" as const,
+      registry: {
+        documentRevision: 7,
+        connections: [],
+        mountedRoots: [],
+        connectionDeletionTombstoneCount: 0,
+        credentialCleanupTombstoneCount: 0,
       },
-    });
+    };
+    const { invocations, invoke } = recordingInvoke(() => recovered);
 
-    try {
-      await expect(inspectorApi.recoverConnectionRegistry()).resolves.toEqual({
-        status: "ready",
-        registry: {
-          documentRevision: 7,
-          connections: [],
-          mountedRoots: [],
-          connectionDeletionTombstoneCount: 0,
-          credentialCleanupTombstoneCount: 0,
-        },
-      });
+    await withTauriInternals({ invoke }, async () => {
+      await expect(inspectorApi.recoverConnectionRegistry()).resolves.toEqual(recovered);
       expect(invocations.at(-1)).toEqual({
         command: "recover_connection_registry",
         args: {},
       });
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
   });
 
   test("keeps portable file paths native while normalizing import, export, and reset", async () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
-    const invocations: Array<{ command: string; args: Record<string, unknown> }> = [];
     const registry = {
       documentRevision: 9,
       connections: [],
@@ -316,22 +252,14 @@ describe("Workspace discovery browser adapter", () => {
       connectionDeletionTombstoneCount: 1,
       credentialCleanupTombstoneCount: 0,
     };
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: Record<string, unknown>) => {
-            invocations.push({ command, args });
-            if (command === "export_connection_settings") {
-              return { kind: "exported", documentRevision: 8 };
-            }
-            return { changed: true, registry };
-          },
-        },
-      },
+    const { invocations, invoke } = recordingInvoke((command) => {
+      if (command === "export_connection_settings") {
+        return { kind: "exported", documentRevision: 8 };
+      }
+      return { changed: true, registry };
     });
 
-    try {
+    await withTauriInternals({ invoke }, async () => {
       await expect(inspectorApi.exportConnectionSettings()).resolves.toEqual({
         kind: "exported",
         documentRevision: 8,
@@ -356,10 +284,7 @@ describe("Workspace discovery browser adapter", () => {
         },
       ]);
       expect(JSON.stringify(invocations)).not.toContain("path");
-    } finally {
-      if (previous) Object.defineProperty(globalThis, "window", previous);
-      else Reflect.deleteProperty(globalThis, "window");
-    }
+    });
   });
 
   test("manages a non-secret Connection registry through revision-bound mutations", async () => {
@@ -370,9 +295,7 @@ describe("Workspace discovery browser adapter", () => {
     }
 
     const suffix = before.registry.documentRevision.toString(36);
-    const created = await inspectorApi.applyConnectionMutation({
-      kind: "createConnection",
-      expectedDocumentRevision: before.registry.documentRevision,
+    const settings = {
       displayName: `Contract ${suffix}`,
       presentationOrder: 90,
       endpoint: {
@@ -384,6 +307,11 @@ describe("Workspace discovery browser adapter", () => {
       addressing: "pathStyle",
       transport: "httpCleartext",
       credentialSource: { kind: "anonymous" },
+    } as const;
+    const created = await inspectorApi.applyConnectionMutation({
+      kind: "createConnection",
+      expectedDocumentRevision: before.registry.documentRevision,
+      ...settings,
     });
     expect(created.kind).toBe("applied");
     if (created.kind !== "applied" || created.target.kind !== "connection") {
@@ -403,20 +331,10 @@ describe("Workspace discovery browser adapter", () => {
       (candidate) => candidate.connectionId === createdConnection.connectionId,
     );
     expect(connection).toEqual({
+      ...settings,
       connectionId: createdConnection.connectionId,
-      displayName: `Contract ${suffix}`,
-      presentationOrder: 90,
       connectionRevision: createdConnection.connectionRevision,
-      endpoint: {
-        kind: "custom",
-        baseUrl: "http://127.0.0.1:8333",
-        signingRegion: "us-east-1",
-        defaultBucketRegion: "us-east-1",
-      },
-      addressing: "pathStyle",
-      transport: "httpCleartext",
       credentialBindingId: created.target.credentialBindingId,
-      credentialSource: { kind: "anonymous" },
       availability: "unchecked",
     });
 
@@ -511,18 +429,15 @@ describe("Workspace discovery browser adapter", () => {
       "open-request-1",
     );
     expect(activation.kind).toBe("opened");
-    await expect(inspectorApi.checkMountedRoot({
+    const check = {
       mountId: "mount.mock.warehouse",
       connectionRevision: "revision.mock.1",
       requestId: "request.mock.mount-check.1",
       taskId: "task.mock.mount-check.1",
       rootGeneration: page.generation,
-    })).resolves.toMatchObject({
-      mountId: "mount.mock.warehouse",
-      connectionRevision: "revision.mock.1",
-      requestId: "request.mock.mount-check.1",
-      taskId: "task.mock.mount-check.1",
-      rootGeneration: page.generation,
+    };
+    await expect(inspectorApi.checkMountedRoot(check)).resolves.toMatchObject({
+      ...check,
       status: "available",
       proof: "headBucket",
       remoteReadSummary: {
@@ -537,13 +452,13 @@ describe("Workspace discovery browser adapter", () => {
   });
 
   test("keeps Bucket Discovery pagination opaque and task-bound", async () => {
-    const first = await inspectorApi.discoverBuckets({
+    const task = {
       connectionId: "connection.mock",
       connectionRevision: "revision.mock.1",
-      requestId: "request.mock.1",
       taskId: "task.mock.1",
       pageSize: 2,
-    });
+    };
+    const first = await inspectorApi.discoverBuckets({ ...task, requestId: "request.mock.1" });
     expect(first.capability).toBe("available");
     expect(first.page.paging).toBe("boundedSnapshot");
     expect(first.page.buckets).toHaveLength(2);
@@ -556,11 +471,8 @@ describe("Workspace discovery browser adapter", () => {
     if (!first.nextCursor) throw new Error("Mock continuation is required");
 
     const second = await inspectorApi.discoverBuckets({
-      connectionId: "connection.mock",
-      connectionRevision: "revision.mock.1",
+      ...task,
       requestId: "request.mock.2",
-      taskId: "task.mock.1",
-      pageSize: 2,
       cursor: first.nextCursor,
     });
     expect(second.page.buckets).toHaveLength(2);
@@ -568,11 +480,8 @@ describe("Workspace discovery browser adapter", () => {
     expect(second.nextCursor).toBeUndefined();
 
     await expect(inspectorApi.discoverBuckets({
-      connectionId: "connection.mock",
-      connectionRevision: "revision.mock.1",
+      ...task,
       requestId: "request.mock.3",
-      taskId: "task.mock.1",
-      pageSize: 2,
       cursor: first.nextCursor,
     })).rejects.toThrow("invalid or stale");
   });
@@ -588,16 +497,18 @@ describe("Workspace discovery browser adapter", () => {
       throw new Error("Mock Workspace Root is required");
     }
     expect(picked.root.kind).toBe("localDirectory");
-
-    const firstRootPage = await inspectorApi.listWorkspaceEntries(
-      picked.root.rootId,
+    const { rootId } = picked.root;
+    const activate = (entryId: string, mode: "focusOrOpen" | "fresh", openRequestId: string) => (
+      inspectorApi.activateWorkspaceEntry(rootId, entryId, mode, openRequestId)
     );
+
+    const firstRootPage = await inspectorApi.listWorkspaceEntries(rootId);
     expect(firstRootPage.items.every(
       (entry) => entry.recognition.status === "checking",
     )).toBe(true);
     expect(firstRootPage.nextCursor).toBeTruthy();
     const rootRecognition = await inspectorApi.recognizeWorkspaceEntries(
-      picked.root.rootId,
+      rootId,
       firstRootPage.generation,
     );
     const directory = rootRecognition.items.find(
@@ -612,10 +523,7 @@ describe("Workspace discovery browser adapter", () => {
     expect(primary?.name).toBe(mockOverview.sourceName);
     if (!directory || !primary) throw new Error("Mock root entries are required");
 
-    const childPage = await inspectorApi.listWorkspaceEntries(
-      picked.root.rootId,
-      directory.entryId,
-    );
+    const childPage = await inspectorApi.listWorkspaceEntries(rootId, directory.entryId);
     expect(childPage.parentEntryId).toBe(directory.entryId);
     expect(childPage.items.every(
       (entry) => entry.parentEntryId === directory.entryId,
@@ -624,21 +532,14 @@ describe("Workspace discovery browser adapter", () => {
       (entry) => entry.recognition.status === "checking",
     )).toBe(true);
     const childRecognition = await inspectorApi.recognizeWorkspaceEntries(
-      picked.root.rootId,
+      rootId,
       childPage.generation,
     );
 
-    const refreshedRootPage = await inspectorApi.listWorkspaceEntries(
-      picked.root.rootId,
-    );
+    const refreshedRootPage = await inspectorApi.listWorkspaceEntries(rootId);
     expect(refreshedRootPage.generation).toBeGreaterThan(firstRootPage.generation);
 
-    const existingPrimary = await inspectorApi.activateWorkspaceEntry(
-      picked.root.rootId,
-      primary.entryId,
-      "focusOrOpen",
-      "open-request-2",
-    );
+    const existingPrimary = await activate(primary.entryId, "focusOrOpen", "open-request-2");
     expect(existingPrimary.kind).toBe("existing");
     if (existingPrimary.kind !== "existing") {
       throw new Error("Primary mock Session should already be open");
@@ -652,52 +553,30 @@ describe("Workspace discovery browser adapter", () => {
         && entry.recognition.targetKind === "parquet",
     );
     if (!childCandidate) throw new Error("Mock child candidate is required");
-    const firstOpen = await inspectorApi.activateWorkspaceEntry(
-      picked.root.rootId,
-      childCandidate.entryId,
-      "focusOrOpen",
-      "open-request-3",
-    );
+    const firstOpen = await activate(childCandidate.entryId, "focusOrOpen", "open-request-3");
     expect(firstOpen.kind).toBe("opened");
     if (firstOpen.kind !== "opened") throw new Error("Mock open is required");
 
-    const exactFocus = await inspectorApi.activateWorkspaceEntry(
-      picked.root.rootId,
-      childCandidate.entryId,
-      "focusOrOpen",
-      "open-request-4",
-    );
+    const exactFocus = await activate(childCandidate.entryId, "focusOrOpen", "open-request-4");
     expect(exactFocus).toEqual({
       kind: "existing",
       sessionIds: [firstOpen.overview.sessionId],
       sourceRevision: firstOpen.overview.sourceRevision,
     });
 
-    const freshOpen = await inspectorApi.activateWorkspaceEntry(
-      picked.root.rootId,
-      childCandidate.entryId,
-      "fresh",
-      "open-request-5",
-    );
+    const freshOpen = await activate(childCandidate.entryId, "fresh", "open-request-5");
     expect(freshOpen.kind).toBe("opened");
     if (freshOpen.kind === "opened") {
       expect(freshOpen.overview.sessionId).not.toBe(firstOpen.overview.sessionId);
       expect(freshOpen.overview.sourceRevision).toBe(firstOpen.overview.sourceRevision);
     }
 
-    expect(await inspectorApi.removeWorkspaceRoot(picked.root.rootId)).toBe(true);
-    await expect(inspectorApi.listWorkspaceEntries(picked.root.rootId)).rejects.toThrow(
-      "not open",
-    );
+    expect(await inspectorApi.removeWorkspaceRoot(rootId)).toBe(true);
+    await expect(inspectorApi.listWorkspaceEntries(rootId)).rejects.toThrow("not open");
 
     // Removing discovery does not close revision-bound Inspection Sessions.
     await inspectorApi.pickWorkspaceRoot();
-    const afterReopen = await inspectorApi.activateWorkspaceEntry(
-      picked.root.rootId,
-      childCandidate.entryId,
-      "focusOrOpen",
-      "open-request-6",
-    );
+    const afterReopen = await activate(childCandidate.entryId, "focusOrOpen", "open-request-6");
     expect(afterReopen.kind).toBe("existing");
   });
 });

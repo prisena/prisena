@@ -4,9 +4,9 @@
 
 The #422 round completed P01–P07 and P09 locally by 2026-09-26. P08 is deferred
 on measured evidence. The current interfaces are defined by
-[composition](../FORMAT_PLUGIN_COMPOSITION.md), the [SDK](../FORMAT_PLUGIN_SDK.md),
-and the [native](../FORMAT_PLUGIN_NATIVE_INTERFACE.md)/
-[frontend](../FORMAT_PLUGIN_FRONTEND_INTERFACE.md) contracts.
+[composition](FORMAT_PLUGIN_COMPOSITION.md), the [SDK](FORMAT_PLUGIN_SDK.md),
+and the [native](FORMAT_PLUGIN_NATIVE_INTERFACE.md)/
+[frontend](FORMAT_PLUGIN_FRONTEND_INTERFACE.md) contracts.
 
 | Package | Disposition | Evidence |
 | --- | --- | --- |
