@@ -14,52 +14,14 @@ import {
 import type { EvidenceRow } from "./structureEvidence";
 
 /**
- * Route-scoped actions, handed to the shell instead of placed by the route.
- *
- * Which actions a page offers is the route's to know — only it holds the scope
- * a Preview reads or the Page an Introspect expands. *Where they sit* is not:
- * the identity bar is the shell's, and it is the one strip on the page that is
- * frame rather than evidence, which is exactly what an action is. A route that
- * placed its own controls had nowhere to put them but above the shell, and that
- * cost a band of the page to hold one right-aligned button directly over the
- * identity bar's own right-aligned tags.
- *
- * The value is deliberately `ReactNode` and not an action vocabulary. A shell
- * that knew what a Preview was would be a shell that could be wrong about one.
- */
-const RouteActionsContext = createContext<ReactNode>(null);
-
-/**
- * Offer actions to whichever `AccountGridPage` this route renders.
- *
- * A route cannot pass them down directly: six format modules sit between the
- * route and the shell, and none of them has any business in a decision about
- * Preview. Threading a prop through all six is how the identity bar and the
- * route strip came to disagree about where the same control lives.
- */
-export function RouteActionScope({
-  actions,
-  children,
-}: {
-  actions: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <RouteActionsContext.Provider value={actions}>
-      {children}
-    </RouteActionsContext.Provider>
-  );
-}
-
-/**
  * Where the identity bar's Revision hash leads (ADR-0109).
  *
- * A context for the same reason `RouteActionScope` is one: eight format
- * modules sit between the route that owns navigation and the `TargetHeader`
- * that prints the hash, and none of them has any business carrying a
- * destination through. Absence is meaningful — outside a host that provides
- * this scope the hash stays a plain span, which is what keeps the header
- * renderable in a test and in any surface with nowhere to navigate to.
+ * A context because the page renderers sit between the route that owns
+ * navigation and the `TargetHeader` that prints the hash, and none of them has
+ * any business carrying a destination through. Absence is meaningful — outside
+ * a host that provides this scope the hash stays a plain span, which is what
+ * keeps the header renderable in a test and in any surface with nowhere to
+ * navigate to.
  */
 const RevisionLinkContext = createContext<(() => void) | null>(null);
 
@@ -106,8 +68,8 @@ export function AccountGridPage({
   identity?: ReactNode;
   claims?: readonly AccountClaim[];
   /**
-   * Page-scoped affordances (Introspect). Actions are frame, not evidence, so
-   * they sit outside the card grammar rather than inside a card.
+   * Page-scoped affordances (a Run's own controls). Actions are frame, not
+   * evidence, so they sit in the identity bar rather than inside a card.
    */
   actions?: ReactNode;
   boundary?: ReactNode;
@@ -119,13 +81,7 @@ export function AccountGridPage({
   // height. Only the page can see that, so it is the page that says it.
   const soleAccount = accounts.length === 1;
   const ordered = orderByDepth(accounts);
-  // The route's actions lead: a Preview reads the whole subject this bar names,
-  // and a page's own action is always narrower than that — the Page detail
-  // behind one card, not the rows behind the file.
-  const routeActions = useContext(RouteActionsContext);
-  const bar = (routeActions || actions)
-    ? <div className="account-page__actions">{routeActions}{actions}</div>
-    : null;
+  const bar = actions ? <div className="account-page__actions">{actions}</div> : null;
   return (
     <AccountPageScope soleAccount={soleAccount} deepestId={deepestAccountId(ordered)}>
       <div className={cx("account-page", className)}>
@@ -154,13 +110,7 @@ export function AccountGridPage({
             />
           </div>
         )}
-        <div className="account-page__grid">
-          {/* Claimed here, so a shell composed inside a card cannot draw a
-            * second copy of the controls this bar is already showing. The grid
-            * is the only place a nested one can appear — identity, claims and
-            * boundary are this page's own strips. */}
-          <RouteActionScope actions={null}>{ordered}</RouteActionScope>
-        </div>
+        <div className="account-page__grid">{ordered}</div>
         {boundary}
       </div>
     </AccountPageScope>

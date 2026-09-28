@@ -118,6 +118,8 @@ pub const MAX_TABLE_ROWS: usize = 4_096;
 pub const MAX_TABLE_COLUMNS: usize = 64;
 /// Rows of one `keyValues` block.
 pub const MAX_KEY_VALUE_ROWS: usize = 256;
+/// Parts of one key-value row's composed detail.
+pub const MAX_DETAIL_PARTS: usize = 8;
 /// Outline nodes in one document, or in one lazily listed result, at every
 /// depth together.
 pub const MAX_OUTLINE_NODES: usize = 1_024;
@@ -480,10 +482,37 @@ pub struct KeyValueRow {
     pub icon: Option<String>,
     /// A short line under a metric tile's reading, as the plugin wrote it,
     /// such as what the number counts; a facts row offers it as its label's
-    /// description.
+    /// description. A row names `detail` or `detailParts`, never both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
     pub detail: Option<String>,
+    /// The same line composed of words and typed readings, which the
+    /// Workbench formats as it formats any value (a byte count through its
+    /// byte formatter), such as `of <uncompressed bytes> uncompressed ·
+    /// <ratio>×`. The parts join with nothing between them, so words carry
+    /// their own spaces; their words together are bounded as one label.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = "MAX_DETAIL_PARTS"))]
+    pub detail_parts: Vec<DetailPart>,
+}
+
+/// One part of a key-value row's composed detail: words as the plugin wrote
+/// them, or a reading the Workbench formats through its i18n formatters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "DocumentDetailPart")]
+pub enum DetailPart {
+    /// Words, spaces included.
+    Text {
+        #[schemars(regex = "LABEL_PATTERN", length(max = "MAX_LABEL_BYTES"))]
+        value: String,
+    },
+    /// A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].
+    Number { value: f64 },
+    /// A byte count.
+    Bytes { value: u64 },
+    /// A duration in milliseconds.
+    Duration { value: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -764,6 +793,30 @@ impl Value {
     }
 }
 
+impl DetailPart {
+    pub fn text(value: impl Into<String>) -> Self {
+        Self::Text {
+            value: value.into(),
+        }
+    }
+
+    pub fn number(value: impl Into<f64>) -> Self {
+        Self::Number {
+            value: value.into(),
+        }
+    }
+
+    pub fn bytes(value: u64) -> Self {
+        Self::Bytes { value }
+    }
+
+    pub fn duration(milliseconds: u64) -> Self {
+        Self::Duration {
+            value: milliseconds,
+        }
+    }
+}
+
 impl KeyValueRow {
     /// A row with no icon and no detail.
     pub fn new(label: impl Into<String>, value: Value) -> Self {
@@ -772,6 +825,7 @@ impl KeyValueRow {
             value,
             icon: None,
             detail: None,
+            detail_parts: Vec::new(),
         }
     }
 
@@ -784,6 +838,13 @@ impl KeyValueRow {
     /// This row with a short line under its metric tile's reading.
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
+        self
+    }
+
+    /// This row with a detail line composed of words and typed readings the
+    /// Workbench formats.
+    pub fn with_detail_parts(mut self, parts: Vec<DetailPart>) -> Self {
+        self.detail_parts = parts;
         self
     }
 }
@@ -1290,6 +1351,45 @@ impl Value {
     }
 }
 
+/// A composed detail: within its part bound, its words labels and together
+/// no longer than one, its readings finite and exact, never beside `detail`.
+fn detail_parts(row: &KeyValueRow) -> Checked {
+    if row.detail_parts.is_empty() {
+        return Ok(());
+    }
+    if row.detail.is_some() {
+        return Err(DocumentError::new(
+            "documentInvalidValue",
+            "key-value detail and detail parts",
+        ));
+    }
+    limit(
+        row.detail_parts.len(),
+        MAX_DETAIL_PARTS,
+        "key-value detail parts",
+    )?;
+    let mut words = 0;
+    for part in &row.detail_parts {
+        match part {
+            DetailPart::Text { value } => {
+                label(value, "key-value detail part")?;
+                words += value.len();
+            }
+            DetailPart::Number { value } if !value.is_finite() => {
+                return Err(DocumentError::new(
+                    "documentInvalidValue",
+                    "key-value detail part",
+                ));
+            }
+            DetailPart::Number { .. } => {}
+            DetailPart::Bytes { value } | DetailPart::Duration { value } => {
+                exact_integer(*value, "key-value detail part")?;
+            }
+        }
+    }
+    limit(words, MAX_LABEL_BYTES, "key-value detail words")
+}
+
 fn optional_title(title: &Option<String>) -> Checked {
     title
         .as_deref()
@@ -1359,6 +1459,7 @@ impl Block {
                     if let Some(detail) = &row.detail {
                         label(detail, "key-value detail")?;
                     }
+                    detail_parts(row)?;
                     row.value.validate("key-value value")
                 })
             }
@@ -2560,6 +2661,80 @@ mod tests {
         let mut layout = serde_json::to_value(drawn_page()).unwrap();
         layout["blocks"][0]["layout"] = serde_json::json!("grid");
         assert!(serde_json::from_value::<Page>(layout).is_err());
+    }
+
+    #[test]
+    fn a_composed_detail_carries_words_and_typed_readings() {
+        let compressed = || {
+            KeyValueRow::new("Compressed", Value::bytes(1_000))
+                .with_icon("parquet")
+                .with_detail_parts(vec![
+                    DetailPart::text("of "),
+                    DetailPart::bytes(3_210),
+                    DetailPart::text(" uncompressed · "),
+                    DetailPart::number(3.21),
+                    DetailPart::text("×"),
+                ])
+        };
+        let page = |row: KeyValueRow| {
+            let mut page = drawn_page();
+            if let Block::KeyValues { rows, .. } = &mut page.blocks[0] {
+                rows.push(row);
+            }
+            page
+        };
+        let drawn = page(compressed());
+        drawn.validate().unwrap();
+        let wire = serde_json::to_value(&drawn).unwrap();
+        assert_eq!(
+            wire["blocks"][0]["rows"][2]["detailParts"],
+            serde_json::json!([
+                { "kind": "text", "value": "of " },
+                { "kind": "bytes", "value": 3_210 },
+                { "kind": "text", "value": " uncompressed · " },
+                { "kind": "number", "value": 3.21 },
+                { "kind": "text", "value": "×" },
+            ])
+        );
+        // A row without parts keeps them off the wire.
+        assert!(wire["blocks"][0]["rows"][0].get("detailParts").is_none());
+        assert_eq!(serde_json::from_value::<Page>(wire).unwrap(), drawn);
+
+        let code = |row: KeyValueRow| page(row).validate().unwrap_err().code;
+        assert_eq!(
+            code(compressed().with_detail("stored column data")),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![DetailPart::bytes(1); MAX_DETAIL_PARTS + 1])),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![DetailPart::text("")])),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![DetailPart::text("two\nlines")])),
+            "documentInvalidText"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![
+                DetailPart::text("a".repeat(200)),
+                DetailPart::bytes(1),
+                DetailPart::text("b".repeat(100)),
+            ])),
+            "documentLimitExceeded"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![DetailPart::number(f64::NAN)])),
+            "documentInvalidValue"
+        );
+        assert_eq!(
+            code(compressed().with_detail_parts(vec![DetailPart::bytes(MAX_EXACT_INTEGER + 1)])),
+            "documentInvalidValue"
+        );
+        let unknown = serde_json::json!({ "kind": "link", "value": 1 });
+        assert!(serde_json::from_value::<DetailPart>(unknown).is_err());
     }
 
     #[test]

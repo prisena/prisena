@@ -575,6 +575,7 @@ mod tests {
         format_id: "parquet",
         target_kind: "parquetFile",
         target_shape: InspectionTargetShapeV1::File,
+        open_order: 10,
         functions: &["parquet.generate", "parquet.query", "parquet.recognize"],
         recognition: PluginRecognition {
             extensions: &[".parquet"],

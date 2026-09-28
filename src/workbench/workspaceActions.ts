@@ -3,6 +3,7 @@ import type {
   DocumentOutlineListing,
   DocumentPage,
   DocumentPageDescriptor,
+  DocumentReadRefusal,
   DocumentRowsWindow,
   GenerationSnapshot,
   InspectionRoute,
@@ -223,7 +224,15 @@ export type InspectorWorkspaceAction =
 export type DocumentAction =
   | { type: "document/page-started"; sessionId: string; pageId: string; requestId: string }
   | { type: "document/page-loaded"; sessionId: string; pageId: string; requestId: string; page: DocumentPage }
-  | { type: "document/page-failed"; sessionId: string; pageId: string; requestId: string; error: string }
+  | {
+      type: "document/page-failed";
+      sessionId: string;
+      pageId: string;
+      requestId: string;
+      error: string;
+      /** The read was refused before it reached the Worker. */
+      refusal?: DocumentReadRefusal;
+    }
   /** A link or an Outline node opened a page the document does not list. */
   | { type: "document/descriptor-recorded"; sessionId: string; descriptor: DocumentPageDescriptor }
   | { type: "document/outline-started"; sessionId: string; nodeId: string; requestId: string }
@@ -252,7 +261,15 @@ export type DocumentAction =
       requestId: string;
       data: DocumentRowsWindow;
     }
-  | { type: "document/rows-failed"; sessionId: string; tabId: string; key: string; requestId: string; error: string }
+  | {
+      type: "document/rows-failed";
+      sessionId: string;
+      tabId: string;
+      key: string;
+      requestId: string;
+      error: string;
+      refusal?: DocumentReadRefusal;
+    }
   | {
       type: "document/preview-started";
       sessionId: string;
@@ -265,5 +282,12 @@ export type DocumentAction =
       limit: number;
     }
   | { type: "document/preview-loaded"; sessionId: string; tabId: string; requestId: string; data: DocumentRowsWindow }
-  | { type: "document/preview-failed"; sessionId: string; tabId: string; requestId: string; error: string }
+  | {
+      type: "document/preview-failed";
+      sessionId: string;
+      tabId: string;
+      requestId: string;
+      error: string;
+      refusal?: DocumentReadRefusal;
+    }
   | { type: "document/preview-dismissed"; sessionId: string; tabId: string };

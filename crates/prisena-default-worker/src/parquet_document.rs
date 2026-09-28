@@ -39,10 +39,10 @@
 
 use datafusion::arrow::datatypes::SchemaRef;
 use prisena_model::document::{
-    Block, BlockTool, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow, KeyValuesLayout,
-    LinkTarget, MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES, MAX_TEXT_BYTES,
-    MAX_TREE_NODES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn, TreeNode, Value,
-    ValueKind,
+    Block, BlockTool, DetailPart, DocumentOverviewV1, InspectionDocumentV1, KeyValueRow,
+    KeyValuesLayout, LinkTarget, MAX_BREADCRUMBS, MAX_LABEL_BYTES, MAX_REQUEST_BYTES,
+    MAX_TEXT_BYTES, MAX_TREE_NODES, OperationRef, OutlineNode, Page, PageDescriptor, TableColumn,
+    TreeNode, Value, ValueKind,
 };
 use prisena_model::quick_look::{QuickLookSeedV1, QuickLookSubject};
 use prisena_model::storage_mark::{codec_token, compression_codec_mark, value_encoding_mark};
@@ -157,13 +157,36 @@ fn optional_count(value: Option<impl TryInto<u64>>, reason: &str) -> Value {
     value.map_or_else(|| Value::absent(reason), count)
 }
 
-/// Uncompressed ÷ compressed, rounded to two places, or absent when nothing
-/// was stored.
+/// Uncompressed ÷ compressed, rounded to two places; `None` when nothing was
+/// stored.
+fn compression_ratio(uncompressed: u64, compressed: u64) -> Option<f64> {
+    (compressed > 0).then(|| (uncompressed as f64 / compressed as f64 * 100.0).round() / 100.0)
+}
+
+/// The compression ratio as a value, or absent when nothing was stored.
 fn ratio(uncompressed: u64, compressed: u64) -> Value {
-    if compressed == 0 {
-        return Value::absent("nothing stored");
+    compression_ratio(uncompressed, compressed)
+        .map_or_else(|| Value::absent("nothing stored"), Value::number)
+}
+
+/// What a compressed size is a part of, as the metric tile's detail: the
+/// uncompressed size and the ratio between them, as readings the Workbench
+/// formats (`of 3.1 MiB uncompressed · 3.21×`). With nothing stored there is
+/// no ratio to state.
+fn compressed_detail(uncompressed: u64, compressed: u64) -> Vec<DetailPart> {
+    let mut parts = vec![
+        DetailPart::text("of "),
+        DetailPart::bytes(uncompressed),
+        DetailPart::text(" uncompressed"),
+    ];
+    if let Some(ratio) = compression_ratio(uncompressed, compressed) {
+        parts.extend([
+            DetailPart::text(" · "),
+            DetailPart::number(ratio),
+            DetailPart::text("×"),
+        ]);
     }
-    Value::number((uncompressed as f64 / compressed as f64 * 100.0).round() / 100.0)
+    parts
 }
 
 /// A retained fraction as a percentage, rounded to one place.
@@ -731,9 +754,10 @@ pub(crate) fn open_document(
 
 /// The file's four headline readings, the metric strip the Overview and the
 /// Row Groups listing open with: rows, Row Groups, leaf columns and stored
-/// bytes, each with the icon and tone of what it counts (as before the
-/// Inspection Document). A page does not link to itself, so the Row Groups
-/// listing passes `link_row_groups: false`.
+/// bytes (of how many uncompressed, at what ratio), each with the icon and
+/// tone of what it counts (as before the Inspection Document). A page does
+/// not link to itself, so the Row Groups listing passes
+/// `link_row_groups: false`.
 fn file_metrics(overview: &ParquetOverview, link_row_groups: bool) -> Block {
     let row_groups = if link_row_groups {
         Value::link(
@@ -764,7 +788,10 @@ fn file_metrics(overview: &ParquetOverview, link_row_groups: bool) -> Block {
             .with_detail("physical leaves"),
             key("Compressed", Value::bytes(overview.compressed_bytes))
                 .with_icon(icon::PARQUET)
-                .with_detail("stored column data"),
+                .with_detail_parts(compressed_detail(
+                    overview.uncompressed_bytes,
+                    overview.compressed_bytes,
+                )),
         ],
     )
 }
@@ -1362,6 +1389,7 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
                 count(chunk.values),
                 codec_value(&chunk.codec),
                 Value::bytes(chunk.compressed_bytes),
+                Value::bytes(chunk.uncompressed_bytes),
                 ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
                 statistic(&chunk.min),
                 statistic(&chunk.max),
@@ -1392,6 +1420,7 @@ pub(crate) fn row_group_page(group: &RowGroup, chunks: &ColumnChunkPage) -> Page
             column("values", "Values", ValueKind::Number),
             column("codec", "Codec", ValueKind::Text),
             column("compressed", "Compressed", ValueKind::Bytes),
+            column("uncompressed", "Uncompressed", ValueKind::Bytes),
             column("ratio", "Ratio (×)", ValueKind::Number),
             column("min", "Minimum", ValueKind::Text),
             column("max", "Maximum", ValueKind::Text),
@@ -2476,7 +2505,28 @@ mod tests {
                 ("Compressed", Some("parquet")),
             ]
         );
-        assert!(rows.iter().all(|row| row.detail.is_some()));
+        // Each tile states exactly one detail line: words, or typed parts.
+        assert!(
+            rows.iter()
+                .all(|row| row.detail.is_some() == row.detail_parts.is_empty())
+        );
+        // The stored bytes are a part of the uncompressed bytes, at a ratio:
+        // both are typed readings the Workbench formats, not words.
+        assert_eq!(
+            rows[3].detail_parts,
+            compressed_detail(overview.uncompressed_bytes, overview.compressed_bytes)
+        );
+        assert!(matches!(
+            rows[3].detail_parts.as_slice(),
+            [
+                DetailPart::Text { .. },
+                DetailPart::Bytes { value },
+                DetailPart::Text { .. },
+                DetailPart::Text { .. },
+                DetailPart::Number { .. },
+                DetailPart::Text { .. },
+            ] if *value == overview.uncompressed_bytes
+        ));
         let cards = landing
             .blocks
             .iter()
@@ -2546,13 +2596,18 @@ mod tests {
         let groups = get_row_groups(&subject, 0, 100).unwrap();
         let listing = whole(row_groups_page(&overview, &groups));
         assert_eq!(listing.icon.as_deref(), Some(icon::ROW_GROUP));
-        assert!(matches!(
-            &listing.blocks[0],
-            Block::KeyValues {
-                layout: Some(KeyValuesLayout::Metrics),
-                ..
-            }
-        ));
+        let Block::KeyValues {
+            rows: strip,
+            layout: Some(KeyValuesLayout::Metrics),
+            ..
+        } = &listing.blocks[0]
+        else {
+            panic!("the Row Groups page opens with the file's metric strip");
+        };
+        assert_eq!(
+            strip[3].detail_parts,
+            compressed_detail(overview.uncompressed_bytes, overview.compressed_bytes)
+        );
         assert_eq!(listing.blocks[1].icon(), Some(icon::ROW_GROUP));
         assert!(links(&listing).iter().all(|(_, target)| match target {
             LinkTarget::DeferredPage { page } => page.icon.as_deref() == Some(icon::ROW_GROUP),
@@ -2674,6 +2729,90 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(lines.len(), 2);
         assert!(lines[1].starts_with("00000010  41 41 41 41 "));
+    }
+
+    /// Every level states what it stores, what that decodes to and the ratio
+    /// between them (as the Parquet pages did before the Inspection Document).
+    #[test]
+    fn every_level_states_compressed_and_uncompressed_sizes_and_their_ratio() {
+        fn column_ids(block: &Block) -> Vec<&str> {
+            let Block::Table { columns, .. } = block else {
+                panic!("a listing is a table");
+            };
+            columns.iter().map(|column| column.id.as_str()).collect()
+        }
+        fn fact_labels<'a>(page: &'a Page, title: &str) -> Vec<&'a str> {
+            page.blocks
+                .iter()
+                .find_map(|block| match block {
+                    Block::KeyValues {
+                        title: Some(named),
+                        rows,
+                        ..
+                    } if named == title => {
+                        Some(rows.iter().map(|row| row.label.as_str()).collect())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{} states {title}", page.id))
+        }
+        let sizes = ["compressed", "uncompressed", "ratio"];
+        let facts = ["Compressed", "Uncompressed", "Compression ratio (×)"];
+        let (subject, overview) = demo();
+        let groups = get_row_groups(&subject, 0, 100).unwrap();
+        let listing = whole(row_groups_page(&overview, &groups));
+        assert_eq!(column_ids(&listing.blocks[1])[2..5], sizes);
+
+        let chunks = get_column_chunks(&subject, 0, 0, 100).unwrap();
+        let group = whole(row_group_page(&groups.items[0], &chunks));
+        let table = group
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::COLUMN_CHUNK))
+            .expect("the Row Group page lists its Column Chunks");
+        assert_eq!(column_ids(table)[6..9], sizes);
+        let Block::Table { rows, .. } = table else {
+            unreachable!()
+        };
+        let chunk = &chunks.items[0];
+        assert_eq!(
+            rows[0][6..9],
+            [
+                Value::bytes(chunk.compressed_bytes),
+                Value::bytes(chunk.uncompressed_bytes),
+                ratio(chunk.uncompressed_bytes, chunk.compressed_bytes),
+            ]
+        );
+        assert_eq!(fact_labels(&group, "Physical layout")[..3], facts);
+
+        let pages = get_parquet_pages(&subject, 0, 0, 0, 100).unwrap();
+        let column_chunk = whole(column_chunk_page(chunk, &pages));
+        assert_eq!(fact_labels(&column_chunk, "Physical layout")[..3], facts);
+        let physical = column_chunk
+            .blocks
+            .iter()
+            .find(|block| block.icon() == Some(icon::PAGE))
+            .expect("the Column Chunk page lists its Pages");
+        assert_eq!(column_ids(physical)[6..8], ["compressed", "uncompressed"]);
+        let page = whole(physical_page_page(chunk, &pages.items[0]));
+        assert_eq!(
+            fact_labels(&page, "Physical layout")[1..4],
+            [
+                "Compressed size",
+                "Uncompressed size",
+                "Compression ratio (×)"
+            ]
+        );
+
+        // With nothing stored the detail states no ratio.
+        assert_eq!(
+            compressed_detail(0, 0),
+            [
+                DetailPart::text("of "),
+                DetailPart::bytes(0),
+                DetailPart::text(" uncompressed"),
+            ]
+        );
     }
 
     #[test]

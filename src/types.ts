@@ -45,6 +45,8 @@ export type {
   DocumentBadgeTone,
   DocumentBlock,
   DocumentBlockTool,
+  DocumentDetailPart,
+  DocumentKeyValueRow,
   DocumentLinkTarget,
   DocumentOperationRef,
   DocumentOutlineNode,
@@ -136,7 +138,12 @@ export type RemoteReadOperation =
  */
 export type SessionResourceReportState = "current" | "lastReported" | "notReported";
 
-export type SessionPresentationState =
+/**
+ * Whether a Session is live, or lost once the capability directory proved its
+ * Worker epoch ended. Distinct from the generated wire enum
+ * `SessionPresentationState`, which only names the two states.
+ */
+export type SessionLiveness =
   | { state: "live" }
   | {
       state: "lost";
@@ -441,6 +448,14 @@ export interface DocumentRowsWindow {
  * A page as its Session projected it so far. A reload keeps the page it
  * replaces visible, so a table's next window never blanks the page it pages.
  */
+/**
+ * Why the Workbench did not start a live read it was asked for, without
+ * asking the Worker: `queryRunning`, the Session's own Query holds its Worker
+ * lane. A refusal is stated where the read was asked for, and is not a
+ * failure of the source.
+ */
+export type DocumentReadRefusal = "queryRunning";
+
 export type DocumentPageState =
   | { readonly status: "loading"; readonly requestId: string; readonly page: DocumentPage | null }
   | { readonly status: "loaded"; readonly page: DocumentPage }
@@ -449,6 +464,8 @@ export type DocumentPageState =
       readonly requestId: string;
       readonly error: string;
       readonly page: DocumentPage | null;
+      /** The read was refused before it reached the Worker, and why. */
+      readonly refusal?: DocumentReadRefusal;
     };
 
 /** The lazily listed children of one outline node, as far as the reader asked. */
@@ -471,6 +488,8 @@ export interface DocumentRowsState {
   readonly loading: boolean;
   readonly data: DocumentRowsWindow | null;
   readonly error: string | null;
+  /** The last read was refused before it reached the Worker, and why. */
+  readonly refusal?: DocumentReadRefusal;
 }
 
 /**
@@ -702,7 +721,7 @@ export interface InspectionSessionReference {
   openedAt: string;
   duplicateOrdinal: number;
   /** Live, or lost once the directory proved this Session's Worker epoch ended. */
-  presentation: SessionPresentationState;
+  presentation: SessionLiveness;
   resourceReport: SessionResourceReportState;
 }
 

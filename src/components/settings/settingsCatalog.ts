@@ -49,15 +49,36 @@ export interface SettingDescriptor {
   engineKey?: string;
   domain: SettingsDomain;
   label: MessageKey;
+  /**
+   * Messages the label names, each translated into its placeholder, such as
+   * the format a whole-plugin default applies to (`settingLabel`).
+   */
+  labelParams?: Readonly<Record<string, MessageKey>>;
   description: MessageKey;
   /** Absent for `immediate`, which needs no badge. */
   timing: EffectTimingClass;
   /** A mandatory disclosure the catalog requires next to the control. */
   scopeNote?: MessageKey;
   control: ControlSpec;
+  /**
+   * Whether the view presents this setting; absent means always. A plugin
+   * default exists only for a format the Host's Worker described.
+   */
+  present?(view: ApplicationSettingsView): boolean;
   read(view: ApplicationSettingsView): SettingProjection<never>;
   /** `null` restores the registered default. */
   mutate(value: string | number | boolean | null): SettingsMutation;
+}
+
+/** A setting's label, its message parameters translated first. */
+export function settingLabel(
+  descriptor: Pick<SettingDescriptor, "label" | "labelParams">,
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+): string {
+  const params = descriptor.labelParams === undefined
+    ? undefined
+    : Object.fromEntries(Object.entries(descriptor.labelParams).map(([name, key]) => [name, t(key)]));
+  return t(descriptor.label, params);
 }
 
 export interface DomainDescriptor {
@@ -87,8 +108,6 @@ export const SETTINGS_DOMAINS = settingsDomainsForBuild(BUILD_QUERY);
 type AnyProjection = SettingProjection<never>;
 const project = (value: unknown): AnyProjection => value as AnyProjection;
 
-/** The format of the one whole-plugin default the schema-V5 document persists. */
-const PERSISTED_DEFAULT_FORMAT = "parquet" satisfies keyof ApplicationSettingsView["pluginDefaults"];
 
 const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
   {
@@ -309,19 +328,37 @@ const BASE_SETTINGS_CATALOG: ReadonlyArray<SettingDescriptor> = [
       value: value === null ? null : Number(value),
     }),
   },
-  {
-    // Schema-V5 persists one whole-plugin default under its format key; the
-    // choices are that format's selected plugins, read from their manifests.
-    id: `pluginDefaults.${PERSISTED_DEFAULT_FORMAT}`, domain: "pluginDefaults",
-    label: "settings.plugins.parquet", description: "settings.plugins.description",
-    timing: "nextOpenOrGenerate",
-    control: { kind: "enum", options: SELECTED_PLUGIN_MANIFESTS
-      .filter(plugin => plugin.formatId === PERSISTED_DEFAULT_FORMAT)
-      .map(plugin => ({ value: plugin.id, literalLabel: plugin.id })) },
-    read: view => project(view.pluginDefaults[PERSISTED_DEFAULT_FORMAT]),
-    mutate: value => ({ kind: "setParquetPlugin", value: value === null ? null : String(value) }),
-  },
 ];
+
+/**
+ * One whole-plugin default per built format, in `open.order`: the Settings
+ * document keys each by its format, and its choices are that format's
+ * selected plugins, read from their manifests. A format the Host describes no
+ * plugin of has no projection, so its row is not presented.
+ */
+export function pluginDefaultDescriptors(
+  manifests: typeof SELECTED_PLUGIN_MANIFESTS = SELECTED_PLUGIN_MANIFESTS,
+): ReadonlyArray<SettingDescriptor> {
+  const formats = new Map<string, (typeof manifests)[number][]>();
+  for (const manifest of manifests) {
+    formats.set(manifest.formatId, [...(formats.get(manifest.formatId) ?? []), manifest]);
+  }
+  return [...formats].map(([formatId, plugins]): SettingDescriptor => {
+    return {
+      id: `pluginDefaults.${formatId}`,
+      domain: "pluginDefaults",
+      // The format's name is its first plugin's Open label, e.g. "Parquet file".
+      label: "settings.plugins.default",
+      labelParams: { format: plugins[0]!.open.label },
+      description: "settings.plugins.description",
+      timing: "nextOpenOrGenerate",
+      control: { kind: "enum", options: plugins.map((plugin) => ({ value: plugin.id, literalLabel: plugin.id })) },
+      present: (view) => Object.hasOwn(view.pluginDefaults, formatId),
+      read: (view) => project(view.pluginDefaults[formatId]),
+      mutate: (value) => ({ kind: "setPluginDefault", formatId, value: value === null ? null : String(value) }),
+    };
+  });
+}
 
 const WORKER_MUTATIONS = {
   openConcurrency: "setWorkerOpenConcurrency",
@@ -390,6 +427,7 @@ export function settingsCatalogForBuild(
 ): ReadonlyArray<SettingDescriptor> {
   return [
     ...BASE_SETTINGS_CATALOG.filter((descriptor) => querySelected || descriptor.domain !== "queryEngine"),
+    ...pluginDefaultDescriptors(),
     ...WORKER_JOB_SETTINGS_CATALOG.settings
       // Scope comes from the shared native catalog. Retain settings that govern
       // any selected Job class, all Jobs, admissions, or control/bulk calls.

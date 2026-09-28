@@ -12,7 +12,12 @@ import {
   landingPageId,
   resolveDocumentPage,
 } from "../../formats/frontend/documentModel";
-import type { DocumentOperationRef, FileRoute, InspectionSessionBinding } from "../../types";
+import type {
+  DocumentOperationRef,
+  DocumentReadRefusal,
+  FileRoute,
+  InspectionSessionBinding,
+} from "../../types";
 import type { DocumentBlockRenderer } from "./documentBlockRenderer";
 import { DocumentRenderer, type DocumentPageActions } from "./DocumentRenderer";
 
@@ -61,11 +66,35 @@ export function documentOperationReadable(
 }
 
 /**
+ * Why one of the Session's operations cannot run now although its producer
+ * serves it: the Session's own Query holds its Worker lane, and live reads
+ * (anything but a retained projection, by the producer's directory) wait for
+ * it, as the Session I/O refuses them. `null` when it may run.
+ */
+export function documentReadWait(
+  session: InspectionSessionBinding,
+  capabilities: FormatCapabilities,
+  operation: DocumentOperationRef,
+): DocumentReadRefusal | null {
+  return liveReadWait(session.ui.busy === "query", capabilities, operation);
+}
+
+function liveReadWait(
+  queryRunning: boolean,
+  capabilities: FormatCapabilities,
+  operation: DocumentOperationRef,
+): DocumentReadRefusal | null {
+  return queryRunning && documentOperationClass(capabilities, operation.functionId) !== "retainedProjection"
+    ? "queryRunning" : null;
+}
+
+/**
  * One File Route of a Session: the page of its Inspection Document the route
  * addresses, drawn by the one Document renderer. A page whose projection has
  * not been read says whether reading it costs a source read; a read the
- * producer cannot serve now says so instead of offering it; a lost Session
- * keeps its last delivered pages and offers no read.
+ * producer cannot serve now says so instead of offering it; a live read waits
+ * while the Session's Query runs, and says so; a lost Session keeps its last
+ * delivered pages and offers no read.
  */
 export function DocumentFileView({ session, route }: {
   session: InspectionSessionBinding;
@@ -81,13 +110,16 @@ export function DocumentFileView({ session, route }: {
   const load = resolved?.load ?? null;
   const readCost = load === null ? null : documentOperationClass(capabilities, load.functionId);
   const { actions: sessionActions } = session;
+  const queryRunning = session.ui.busy === "query";
   const actions = useMemo((): DocumentPageActions => {
     if (!readable || pageId === null) return {};
     const canRead = (operation: DocumentOperationRef) => module !== null
       && documentFunctionIsRequestable(capabilities, module, operation.functionId);
+    const waitFor = (operation: DocumentOperationRef) => liveReadWait(queryRunning, capabilities, operation);
     return {
       ...(load !== null && canRead(load) ? { readPage: () => void sessionActions.loadDocumentPage(pageId) } : {}),
       canRead,
+      waitFor,
       pageTable: (blockIndex, direction) => void sessionActions.loadDocumentPage(pageId, { blockIndex, direction }),
       loadRows: (blockIndex, offset) => void sessionActions.loadDocumentRows(pageId, blockIndex, offset),
       readPreview: (blockIndex) => void sessionActions.readPreview(pageId, { kind: "block", blockIndex }, 0),
@@ -95,7 +127,7 @@ export function DocumentFileView({ session, route }: {
       project: (operation) => sessionActions.projectDocument(operation),
       rows: (operation, offset, limit) => sessionActions.readDocumentRows(operation, offset, limit),
     };
-  }, [capabilities, load, module, pageId, readable, sessionActions]);
+  }, [capabilities, load, module, pageId, queryRunning, readable, sessionActions]);
   if (!resolved || pageId === null) {
     return (
       <div className="empty-table document-state" role="status">

@@ -192,18 +192,6 @@
       ],
       "type": "object"
     },
-    "PluginDefaultsProjection": {
-      "additionalProperties": false,
-      "properties": {
-        "parquet": {
-          "$ref": "#/definitions/StringSetting"
-        }
-      },
-      "required": [
-        "parquet"
-      ],
-      "type": "object"
-    },
     "QueryEngineProjection": {
       "additionalProperties": false,
       "description": "The Query Engine domain as the settings surface sees it.",
@@ -636,7 +624,11 @@
       "$ref": "#/definitions/OpenBudgetProjection"
     },
     "pluginDefaults": {
-      "$ref": "#/definitions/PluginDefaultsProjection"
+      "additionalProperties": {
+        "$ref": "#/definitions/StringSetting"
+      },
+      "description": "One whole-plugin default per format the Worker described, keyed by format identity; empty when no plugin is described.",
+      "type": "object"
     },
     "queryEngine": {
       "$ref": "#/definitions/QueryEngineProjection"

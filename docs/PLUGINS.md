@@ -302,7 +302,7 @@ totals, table shape, Tool admission and links to listed pages.
 | `OutlineNode` | `id`, `label`, optional `icon`, then `pageId` (a listed page) or `deferredPage` (a `PageDescriptor`), never both, or neither for a grouping node (a lazily listed node never names `pageId`); optional `count`, `children` and `more` (a retained projection listing further children) |
 | `Page` | `id`, `title`, optional `icon`, `breadcrumbs` (outermost first, ending with its own crumb), then `blocks` or a `load` operation that projects the whole page later |
 | `PageDescriptor` | A page the document does not list: `id`, `title`, optional `icon`, `breadcrumbs` and its `load` operation (retained projection or live read) |
-| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon` and `detail`; optional `layout`: `facts`, the default, or `metrics`); `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card |
+| `Block`, tagged `type` | `keyValues` (rows of `label`, `value`, optional `icon`, and a detail line: `detail`, words as written, or `detailParts`, never both: parts tagged `kind` — `text` words, `number`, `bytes` or `duration` readings the Workbench formats — joined with nothing between them, such as Parquet's `of <bytes> uncompressed · <number>×`; optional `layout`: `facts`, the default, or `metrics`); `table` (typed columns, rows, optional `offset`/`total`, `more`/`previous` operations for the next or previous window); `tree` (nodes of `label`, optional `icon` and `value`, `children`); `code` (`language`, text); `badges` (tone `neutral`, `info`, `success`, `warning`, `danger`); `warnings`; `rows` (an operation and optional `columnsHint`); `custom` (`kind`, bounded payload). Every block may name the `icon` of its card |
 | Block `tool` | Where it appears: `evidence` (page and Evidence Tool; default for `keyValues`), `preview` (the Preview Tool; default for `rows`), `physical` (the Physical entries Tool) or `none` (page only). Only `rows` blocks admit `preview`, and they admit only `preview` and `none`; a page holds at most one `preview` block |
 | `Value`, tagged `kind` | `text` (optional `mark`), `number`, `bytes`, `duration`, `timestamp`, `boolean`, `path`, `revision`; `link` (label, a target: `page` by id, `deferredPage` by descriptor, `rows` by operation, and an optional `icon` or `mark`, never both); `absent` with the reason it is not stated |
 | `OperationRef` | `functionId`, one of the plugin's own `<formatId>.<name>` Functions, and a private `request` object |
@@ -311,10 +311,10 @@ totals, table shape, Tool admission and links to listed pages.
 | Bound | Limit |
 | --- | --- |
 | Pages; blocks per page | 256; 64 |
-| Table rows; table columns; key-value rows | 4,096; 64; 256 |
+| Table rows; table columns; key-value rows; parts of one composed detail | 4,096; 64; 256; 8 |
 | Outline nodes (per document and per listing) and depth; tree nodes and depth | 1,024 and 8; 4,096 and 32 |
 | Badges; warnings; breadcrumbs; `columnsHint` | 32; 64; 8; 4,096 |
-| Identifier; label (and `detail`); text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
+| Identifier; label (and `detail`, and the words of `detailParts` together); text; code (UTF-8 bytes) | 128; 256; 4,096; 16,384 |
 | Icon name; mark id (bytes) | 64; 128 |
 | Operation request; custom payload (encoded JSON) | 4 KiB; 64 KiB |
 | A `rows` window | 100 rows, 1,024 columns, 8 annotations, 16 notes |
@@ -327,7 +327,8 @@ the Rust constants, so a new bound or a rule a schema cannot state is also
 added there. The `csv` adapter (`csv_adapter.rs`) is the smallest worked
 example. The Parquet adapter (`parquet_adapter.rs`, whose Functions return the
 pages `parquet_document.rs` builds) is the complete one: an
-Overview with the file's metric strip and the Quick Look `custom` block, a
+Overview with the file's metric strip (its Compressed tile's `detailParts`
+state the uncompressed size and ratio) and the Quick Look `custom` block, a
 Schema tree with field pages,
 Row Groups → Row Group → Column Chunk → Page, Page detail as an explicit live
 read, lazily listed outline children, and rows windows whose annotations name
@@ -363,8 +364,9 @@ Runs, Documents and Arrow tables, never a format's pages:
   its kind's own. A `keyValues` block in the `metrics` layout is the page's
   metric strip above the cards: one tile per row with the row's icon (else the
   block's), its value through the formatters as the reading, its label and its
-  `detail`; a link value is the tile's way in and its label the reading (the
-  Physical entries Tool draws a physical strip inside its card).
+  detail line (`detail` as written, or `detailParts` with each reading through
+  the formatters); a link value is the tile's way in and its label the reading
+  (the Physical entries Tool draws a physical strip inside its card).
 - A text value's mark and a link's icon or mark draw before the words, a
   key-value row's or tree node's icon beside its label; a crumb draws the icon
   of the page it leads to, the subject bar the page's own, and an Outline row
@@ -374,7 +376,18 @@ Runs, Documents and Arrow tables, never a format's pages:
 - Navigation projects a page only when its `load` is a retained projection. A
   live read runs only from an explicit reader action (the link that opens the
   page, its Read, a Read rows action) and does not start while the Session's
-  Query holds its lane. A failure keeps its reason and a Retry.
+  own Query holds its Worker lane: every live-read action (Read rows, Read into
+  Preview, a live page's Read, a table's paging when it is a live read, a
+  `rows` link and a link to an undelivered live page such as Introspect) is
+  then drawn disabled with "Waits for the running Query on this Session", on
+  the page and in the Preview Tool, while retained projections still run. A
+  read that still arrives is refused without a native call and never dropped:
+  its block, page or Preview window records the typed refusal (`queryRunning`)
+  and says it was not read, and a custom renderer's `rows` read rejects with
+  an error whose `refusal` is `queryRunning` (the Workbench's
+  `DocumentReadRefusedError`, which a plugin module recognizes by that field,
+  not by import). Once the Query ends a refusal is moot and the read is
+  offered again. A failure keeps its reason and a Retry.
 - A `rows` block with `tool: "none"` reads windows of 50 rows on its card,
   held by the File Tab (at most eight). A `preview` block leaves a pointer and
   reads into the fixed Preview Tool, as a `rows` link does; the Preview window
@@ -491,13 +504,18 @@ At application start the Host locates `prisena-default-worker` beside its own
 executable (never on `PATH`) and runs `--describe` once: empty environment,
 `/` as working directory, at most 1 MiB of output, 10 s. The Worker prints its
 `BUILD_ID`, `WORKER_PROTOCOL_VERSION` and, per compiled plugin, its id,
-format, provider, target kind and shape, recognition, Functions and exact
-operation catalog. The Host admits the description only with its own build
-identity and protocol version, then admits each plugin on its own facts: a
-valid id with the derived provider, every Function owned by its format, Open
-and recognize present, a catalog that validates against the Host's compiled
-operation contract, owns exactly the declared target and whose Query and
-Generate classes match their Functions, and recognition within bounds.
+format, provider, target kind and shape, its declaration's `open.order`,
+recognition, Functions and exact operation catalog. The Host admits the
+description only with its own build identity and protocol version, then admits
+each plugin on its own facts: a valid id with the derived provider, every
+Function owned by its format, Open and recognize present, a catalog that
+validates against the Host's compiled operation contract, owns exactly the
+declared target and whose Query and Generate classes match their Functions, and
+recognition within bounds. The described plugins that open a format, refused
+ones included, are that format's whole-plugin default candidates: a new
+independent Open or Generate uses the Settings choice when it names one of
+them, else the one with the lowest `open.order`
+([Application Settings](APPLICATION_SETTINGS.md#whole-plugin-default)).
 
 | Outcome | Published state |
 | --- | --- |

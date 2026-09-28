@@ -223,6 +223,7 @@ describe("Inspection Document decoding", () => {
       tableRows: constant("MAX_TABLE_ROWS"),
       tableColumns: constant("MAX_TABLE_COLUMNS"),
       keyValueRows: constant("MAX_KEY_VALUE_ROWS"),
+      detailParts: constant("MAX_DETAIL_PARTS"),
       outlineNodes: constant("MAX_OUTLINE_NODES"),
       outlineDepth: constant("MAX_OUTLINE_DEPTH"),
       treeNodes: constant("MAX_TREE_NODES"),
@@ -451,6 +452,35 @@ describe("Inspection Document decoding", () => {
       .toThrow("must be at least 0 at /overview/fileSize");
     expect(() => decodeOpen(openWith((_document, open) => { open.schemaVersion = "prisena-open-document-v0"; })))
       .toThrow('must be "prisena-open-document-v1" at /schemaVersion');
+  });
+
+  test("holds a composed detail to its parts, its words' bound and never beside plain words", () => {
+    const parts = [
+      { kind: "text", value: "of " },
+      { kind: "bytes", value: 3_210 },
+      { kind: "text", value: " uncompressed · " },
+      { kind: "number", value: 3.21 },
+      { kind: "text", value: "×" },
+    ];
+    const tile = (row: JsonObject) => decodeDocumentBlock({
+      type: "keyValues", layout: "metrics", rows: [{ label: "Compressed", value: { kind: "bytes", value: 1_000 }, ...row }],
+    });
+    expect(tile({ detailParts: parts })).toMatchObject({ rows: [{ detailParts: parts }] });
+    expect(() => tile({ detail: "stored column data", detailParts: parts }))
+      .toThrow("key-value row names both a detail and detail parts");
+    expect(() => tile({ detailParts: Array.from({ length: DOCUMENT_BOUNDS.detailParts + 1 }, () => ({ kind: "bytes", value: 1 })) }))
+      .toThrow("exceeds its bound of 8 items at /page/blocks/0/rows/0/detailParts");
+    expect(() => tile({ detailParts: [{ kind: "text", value: "two\nlines" }] }))
+      .toThrow("does not match its pattern at /page/blocks/0/rows/0/detailParts/0/value");
+    expect(() => tile({ detailParts: [{ kind: "text", value: "" }] }))
+      .toThrow("does not match its pattern at /page/blocks/0/rows/0/detailParts/0/value");
+    // The words together are one label: 200 + 100 bytes are over 256.
+    expect(() => tile({ detailParts: [{ kind: "text", value: "a".repeat(200) }, { kind: "text", value: "b".repeat(100) }] }))
+      .toThrow("key-value detail words exceed their bound of 256 bytes");
+    // A part is a reading the formatters know, never a link.
+    expect(() => tile({ detailParts: [{ kind: "link", label: "x", target: { kind: "page", pageId: "p" } }] }))
+      .toThrow();
+    expect(() => tile({ detailParts: [{ kind: "bytes", value: -1 }] })).toThrow("must be at least 0");
   });
 
   test("names Functions only as <formatId>.<kebab-name>", () => {
@@ -711,6 +741,73 @@ describe("the Document renderer", () => {
     expect(keptWindow).toContain("Ada");
     expect(keptWindow).toContain("The next window failed");
     expect(live.reads.windows).toEqual([]);
+  });
+
+  test("draws a live read the Session's running Query holds back disabled with its reason, and a refused read as refused", () => {
+    const readsWait = (operation: { functionId: string }) => (operation.functionId === "csv.preview" ? "queryRunning" as const : null);
+    const waiting: DocumentPageActions = { ...readActions(), waitFor: readsWait };
+    const buttonNamed = (html: string, label: string) => html.match(new RegExp(`<button[^>]*>${label}</button>`))?.[0] ?? "";
+    const held = renderPage({ pageId: "sample", actions: waiting });
+    expect(held).toContain(escaped(en["document.readWaits"]));
+    expect(held).toContain(en["document.readWaitsShort"]);
+    const read = buttonNamed(held, en["document.rowsRead"]);
+    expect(read).toContain('disabled=""');
+    expect(read).toContain(`title="${escaped(en["document.readWaits"])}"`);
+    // Not waiting, the same control is offered.
+    expect(buttonNamed(renderPage({ pageId: "sample", actions: readActions() }), en["document.rowsRead"]))
+      .not.toContain("disabled");
+
+    // A read refused while the Query ran says it was refused, never as a
+    // failure of the source; once the Query ends it is simply not read.
+    const refusedView = view({ rows: rowsState({ error: "This read waits for the running Query on this Session", refusal: "queryRunning" }) });
+    const refused = renderPage({ pageId: "sample", documentView: refusedView, actions: waiting });
+    expect(refused).toContain(escaped(en["document.readRefused"]));
+    expect(refused).not.toContain('role="alert"');
+    expect(refused).not.toContain(`>${en["document.retry"]}</button>`);
+    const after = renderPage({ pageId: "sample", documentView: refusedView, actions: readActions() });
+    expect(after).not.toContain(escaped(en["document.readRefused"]));
+    expect(after).not.toContain("This read waits");
+    expect(buttonNamed(after, en["document.rowsRead"])).not.toContain("disabled");
+
+    // A page whose projection is a live read waits too.
+    const page = renderPage({ pageId: "schema", actions: { ...readActions(), waitFor: () => "queryRunning" }, readCost: "liveRead" });
+    expect(page).toContain(escaped(en["document.readWaits"]));
+    expect(buttonNamed(page, en["document.pageRead"])).toContain('disabled=""');
+    // A delivered page asked to read again meanwhile keeps its blocks and says it was not read.
+    const rereadView = view({ pages: { schema: {
+      status: "failed", requestId: "page-2", error: "This read waits for the running Query on this Session",
+      page: decodeDocumentPage(recordedSchemaPage, "schema"), refusal: "queryRunning",
+    } } });
+    const reread = renderPage({ pageId: "schema", documentView: rereadView, actions: { ...readActions(), waitFor: () => "queryRunning" } });
+    expect(reread).toContain(escaped(en["document.windowRefused"]));
+    expect(reread).toContain("Inferred type");
+    expect(reread).not.toContain(escaped(en["document.windowFailed"]));
+    expect(renderPage({ pageId: "schema", documentView: rereadView, actions: readActions() }))
+      .not.toContain(escaped(en["document.windowRefused"]));
+
+    // A link that would start a live read stays a focusable control that says why.
+    const live = { id: "detail:1", title: "Detail", breadcrumbs: ["Detail"], load: { functionId: "csv.preview", request: {} } };
+    const retained = { id: "member:1", title: "Member", breadcrumbs: ["Member"], load: { functionId: "csv.schema", request: {} } };
+    const linked = syntheticOverview(documentJson([pageJson("home", [
+      { type: "keyValues", title: "Ways on", rows: [
+        { label: "Detail", value: { kind: "link", label: "Read the detail", target: { kind: "deferredPage", page: live } } },
+        { label: "Member", value: { kind: "link", label: "Open the member", target: { kind: "deferredPage", page: retained } } },
+        { label: "Rows", value: { kind: "link", label: "Preview rows", target: { kind: "rows", operation: { functionId: "csv.preview", request: { scope: 1 } } } } },
+      ] },
+    ])]));
+    const links = renderPage({ pageId: "home", documentView: view({ overview: linked }), actions: waiting });
+    const detail = buttonNamed(links, "Read the detail");
+    expect(detail).toContain("is-waiting");
+    expect(detail).toContain('aria-disabled="true"');
+    expect(detail).toContain(`aria-description="${escaped(en["document.readWaits"])}"`);
+    expect(buttonNamed(links, "Preview rows")).toContain("is-waiting");
+    expect(buttonNamed(links, "Open the member")).not.toContain("is-waiting");
+    // A deferred page the Session already delivered opens without a read.
+    const delivered = renderPage({
+      pageId: "home", actions: waiting,
+      documentView: view({ overview: linked, pages: { "detail:1": { status: "loaded", page: decodeDocumentPageValue(pageJson("detail:1")) } } }),
+    });
+    expect(buttonNamed(delivered, "Read the detail")).not.toContain("is-waiting");
   });
 
   test("draws every block kind, links, table windows, and a custom block only through its producer's renderer", () => {

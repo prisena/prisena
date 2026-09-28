@@ -31,7 +31,14 @@ import { defineDocumentPlugin } from "../src/formats/frontend/documentPlugin";
 import { PLUGIN_MANIFEST_PARQUET } from "../src/formats/frontend/manifests.generated";
 import { BUILT_TARGET_KINDS, SELECTED_PLUGIN_MANIFESTS } from "../src/buildSelection";
 import type { FileRoute } from "../src/types";
-import { directoryWire, implementationWire, workerWire } from "./formatCapabilityFixtures";
+import {
+  ENTRY,
+  PARQUET_PROVIDER,
+  directoryWire,
+  implementationWire,
+  pluginWorkerWire,
+  workerWire,
+} from "./formatCapabilityFixtures";
 import { BUNDLED_PLUGINS } from "../src/formats/frontend/plugins.generated";
 import { sourceOnlyPlugin } from "./sourceOnlyPlugin";
 
@@ -180,6 +187,34 @@ describe("format frontend registry", () => {
     expect(lone.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet");
     const unresolved = createFormatCapabilities({ ...phase, defaultPlugins: { parquet: null } }, [parquetFrontendModule]);
     expect(unresolved.frontendModule("parquetFile").descriptor.pluginId).toBe("parquet");
+  });
+
+  test("refuses to guess between two described Workers of one provider that nothing narrows", () => {
+    // Two described entries resolve the target's Functions to one provider;
+    // a new request names only the provider, so neither entry is chosen.
+    const twins = directoryWire({}, [
+      workerWire(),
+      workerWire({ entryReference: "worker-entry-twin", entryId: "plugin-parquet-twin", epochReference: "worker-entry-twin:1" }),
+    ]);
+    const capabilities = createFormatCapabilitiesFromDirectory(twins, [parquetFrontendModule]);
+    expect(capabilities.capability("parquet.open").callability).toEqual({
+      state: "unavailable", reason: "workerRejected", entryReference: null, code: "ambiguousProvider",
+    });
+    expect(documentFunctionIsRequestable(capabilities, parquetFrontendModule, "parquet.open")).toBe(false);
+    // A Session's producer names its own entry, which is not ambiguous.
+    const producer = capabilities.forProvider({ workerGroupId: PARQUET_PROVIDER, entryReference: ENTRY });
+    expect(producer.capability("parquet.open").callability).toMatchObject({ state: "requestable", entryReference: ENTRY });
+    // Two plugins of one target with no producer and no default never reach
+    // their Workers: the missing default is what is explained.
+    const twoPlugins = createFormatCapabilitiesFromDirectory(directoryWire({}, [
+      workerWire(),
+      pluginWorkerWire(second.declaration.pluginId, second.declaration.providerId, second.declaration.functionIds, {
+        entryReference: "worker-entry-second", epochReference: "worker-entry-second:1",
+      }),
+    ]), twoModules);
+    expect(twoPlugins.capability("parquet.open").callability).toMatchObject({
+      state: "unavailable", reason: "notDeclared", code: "pluginDefaultNotSelected",
+    });
   });
 
   test("a frontend-less build registers nothing and presents no target", () => {

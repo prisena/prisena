@@ -21,6 +21,7 @@ import type {
   DocumentOutlineNode,
   DocumentPage,
   DocumentPreviewSource,
+  DocumentReadRefusal,
   DocumentRowsWindow,
   DocumentValue,
   InspectionRoute,
@@ -42,6 +43,10 @@ import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceStat
  *   reader's explicit action: its link, or the page's own Read.
  * - `rows` windows, the Preview Tool and custom block row reads are live
  *   reads and run only on an explicit action.
+ * - A live read asked for while the Session's own Query holds its Worker
+ *   lane is refused without a native call, never dropped: the block (or the
+ *   page, or the Preview Tool) records the typed refusal, and a custom block
+ *   renderer's read rejects with a `DocumentReadRefusedError`.
  * - Every call names only the Session producer's own Functions, holds a
  *   frontend lease on the Session (or File Tab) and publishes only while
  *   that lease holds; the reducer fences each reply by its request id.
@@ -49,6 +54,22 @@ import { sessionIsLive, type InspectionSessionState, type InspectorWorkspaceStat
 
 /** Rows one window asks for, inline or in the Preview Tool. */
 export const DOCUMENT_ROWS_WINDOW = 50;
+
+/** What a refused read says where no translated copy is drawn (custom renderers, logs). */
+const REFUSAL_MESSAGES: Readonly<Record<DocumentReadRefusal, string>> = Object.freeze({
+  queryRunning: "This read waits for the running Query on this Session",
+});
+
+/** A live read the Workbench refused before asking the Worker, with its typed reason. */
+export class DocumentReadRefusedError extends Error {
+  readonly refusal: DocumentReadRefusal;
+
+  constructor(refusal: DocumentReadRefusal) {
+    super(REFUSAL_MESSAGES[refusal]);
+    this.name = "DocumentReadRefusedError";
+    this.refusal = refusal;
+  }
+}
 
 interface InspectionSessionIODependencies {
   readonly workspaceRef: RefObject<InspectorWorkspaceState>;
@@ -124,6 +145,11 @@ function findOutlineNode(session: InspectionSessionState, nodeId: string): Docum
   return null;
 }
 
+/** The failure fields of a refused read: its typed reason and the words it logs. */
+function refused(refusal: DocumentReadRefusal): { readonly error: string; readonly refusal: DocumentReadRefusal } {
+  return { error: REFUSAL_MESSAGES[refusal], refusal };
+}
+
 /**
  * Builds the Session I/O without a React renderer, so lifecycle tests count
  * native calls at the actual admission boundary.
@@ -188,7 +214,14 @@ export function createInspectionSessionIO({
     }
     if (operation === null || !requestable(scope, operation)) return;
     const live = documentOperationClass(scope.capabilities, operation.functionId) !== "retainedProjection";
-    if (live && queryRunning(sessionId)) return;
+    if (live && queryRunning(sessionId)) {
+      // Refused, not dropped: the page states why it was not read.
+      const requestId = nextRequestId();
+      if (dispatch({ type: "document/page-started", sessionId, pageId, requestId })) {
+        dispatch({ type: "document/page-failed", sessionId, pageId, requestId, ...refused("queryRunning") });
+      }
+      return;
+    }
     const lease = lifetimes.acquireSession(sessionId);
     if (!lease) return;
     const requestId = nextRequestId();
@@ -285,12 +318,20 @@ export function createInspectionSessionIO({
     if (!Number.isSafeInteger(offset) || offset < 0) return;
     const scope = scoped(sessionId);
     const tab = fileTabOf(sessionId, tabId);
-    if (!scope || !tab || queryRunning(sessionId)) return;
+    if (!scope || !tab) return;
     const block = sessionPage(scope.session, pageId)?.page?.blocks[blockIndex];
     if (block?.type !== "rows" || !requestable(scope, block.operation)) return;
     const key = documentRowsKey(pageId, blockIndex);
     const held = tab.rows[key];
     if (held?.loading && held.offset === offset) return;
+    if (queryRunning(sessionId)) {
+      // Refused, not dropped: the block states why its window was not read.
+      const request = { sessionId, tabId, key, requestId: nextRequestId() } as const;
+      if (dispatch({ type: "document/rows-started", ...request, offset, limit: DOCUMENT_ROWS_WINDOW })) {
+        dispatch({ type: "document/rows-failed", ...request, ...refused("queryRunning") });
+      }
+      return;
+    }
     const lease = lifetimes.acquireTab(sessionId, tabId);
     if (!lease) return;
     const requestId = nextRequestId();
@@ -323,7 +364,7 @@ export function createInspectionSessionIO({
     if (!Number.isSafeInteger(offset) || offset < 0) return;
     const scope = scoped(sessionId);
     const tab = fileTabOf(sessionId, tabId);
-    if (!scope || !tab || queryRunning(sessionId)) return;
+    if (!scope || !tab) return;
     const page = sessionPage(scope.session, pageId)?.page;
     if (!page) return;
     let operation: DocumentOperationRef;
@@ -342,21 +383,30 @@ export function createInspectionSessionIO({
     const slot = tab.preview;
     if (slot?.rows.loading && slot.pageId === pageId && slot.rows.offset === offset
       && sameOperation(slot.operation, operation)) return;
+    const started = (requestId: string) => dispatch({
+      type: "document/preview-started",
+      sessionId,
+      tabId,
+      requestId,
+      pageId,
+      title,
+      operation,
+      offset,
+      limit: DOCUMENT_ROWS_WINDOW,
+    });
+    if (queryRunning(sessionId)) {
+      // Refused, not dropped: the Preview Tool states why it read nothing.
+      const requestId = nextRequestId();
+      if (started(requestId)) {
+        dispatch({ type: "document/preview-failed", sessionId, tabId, requestId, ...refused("queryRunning") });
+      }
+      return;
+    }
     const lease = lifetimes.acquireTab(sessionId, tabId);
     if (!lease) return;
     const requestId = nextRequestId();
     try {
-      if (!dispatch({
-        type: "document/preview-started",
-        sessionId,
-        tabId,
-        requestId,
-        pageId,
-        title,
-        operation,
-        offset,
-        limit: DOCUMENT_ROWS_WINDOW,
-      })) return;
+      if (!started(requestId)) return;
       try {
         const data = await inspectorApi.readDocumentRows(sessionId, operation, offset, DOCUMENT_ROWS_WINDOW);
         if (lease.current()) dispatch({ type: "document/preview-loaded", sessionId, tabId, requestId, data });
@@ -432,9 +482,10 @@ export function createInspectionSessionIO({
     limit: number,
   ): Promise<DocumentRowsWindow> {
     const scope = scoped(sessionId);
-    if (!scope || !fileTabOf(sessionId, tabId) || !requestable(scope, operation) || queryRunning(sessionId)) {
+    if (!scope || !fileTabOf(sessionId, tabId) || !requestable(scope, operation)) {
       throw new Error("This Session cannot read those rows now");
     }
+    if (queryRunning(sessionId)) throw new DocumentReadRefusedError("queryRunning");
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) {
       throw new Error("A rows window needs a non-negative offset and a positive limit");
     }

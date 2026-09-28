@@ -60,14 +60,31 @@ pub struct ConnectionRegistrySnapshot {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PreferenceMutation {
-    SetAppearanceMode { mode: Option<AppearanceMode> },
-    SetCodeTheme { theme: Option<CodeTheme> },
-    SetQueryEngineSetting { setting: QueryEngineSetting },
-    SetOpenBudgetSetting { setting: OpenBudgetSetting },
-    SetEvidenceSetting { setting: EvidenceSetting },
-    SetWorkerJobSetting { setting: WorkerJobSetting },
-    SetParquetPlugin { plugin_id: Option<String> },
-    ResetSettingsDomain { domain: SettingsDomain },
+    SetAppearanceMode {
+        mode: Option<AppearanceMode>,
+    },
+    SetCodeTheme {
+        theme: Option<CodeTheme>,
+    },
+    SetQueryEngineSetting {
+        setting: QueryEngineSetting,
+    },
+    SetOpenBudgetSetting {
+        setting: OpenBudgetSetting,
+    },
+    SetEvidenceSetting {
+        setting: EvidenceSetting,
+    },
+    SetWorkerJobSetting {
+        setting: WorkerJobSetting,
+    },
+    SetPluginDefault {
+        format_id: String,
+        plugin_id: Option<String>,
+    },
+    ResetSettingsDomain {
+        domain: SettingsDomain,
+    },
 }
 
 /// One current Connection without credential material or a reusable client.
@@ -656,9 +673,13 @@ impl ConnectionAuthority {
 
     /// Projects every application-wide setting with its effective value,
     /// modified flag, registered default, and the current Settings Document
-    /// Revision. This resolves no credential and performs no remote operation.
-    pub fn application_settings_view(&self) -> ApplicationSettingsView {
-        self.settings.snapshot().application_settings_view()
+    /// Revision; whole-plugin defaults for the formats of the described
+    /// `plugins`. This resolves no credential and performs no remote operation.
+    pub fn application_settings_view(
+        &self,
+        plugins: &[crate::application_preferences::PluginDefaultCandidate],
+    ) -> ApplicationSettingsView {
+        self.settings.snapshot().application_settings_view(plugins)
     }
 
     /// The Query Engine settings in effect, with every registered default
@@ -687,11 +708,14 @@ impl ConnectionAuthority {
 
     /// Applies one typed preference mutation against the exact current Settings
     /// Document Revision. An out-of-range value is refused rather than clamped,
-    /// and a value equal to its registered default unsets the stored field.
+    /// and a value equal to its registered default unsets the stored field. The
+    /// described `plugins` register each format's default plugin and scope the
+    /// returned view's plugin defaults.
     pub fn apply_preference_mutation(
         &mut self,
         expected_document_revision: u64,
         mutation: PreferenceMutation,
+        plugins: &[crate::application_preferences::PluginDefaultCandidate],
     ) -> Result<ApplicationSettingsView, ConnectionAuthorityError> {
         self.ensure_document_revision(expected_document_revision)?;
         let mutation = match mutation {
@@ -711,9 +735,14 @@ impl ConnectionAuthority {
             PreferenceMutation::SetWorkerJobSetting { setting } => {
                 SettingsMutation::SetWorkerJobSetting { setting }
             }
-            PreferenceMutation::SetParquetPlugin { plugin_id } => {
-                SettingsMutation::SetParquetPlugin { plugin_id }
-            }
+            PreferenceMutation::SetPluginDefault {
+                format_id,
+                plugin_id,
+            } => SettingsMutation::SetPluginDefault {
+                format_id,
+                plugin_id,
+                plugins: plugins.to_vec(),
+            },
             PreferenceMutation::ResetSettingsDomain { domain } => {
                 SettingsMutation::ResetSettingsDomain { domain }
             }
@@ -721,7 +750,7 @@ impl ConnectionAuthority {
         self.settings
             .apply(expected_document_revision, mutation)
             .map_err(ConnectionAuthorityError::Settings)?;
-        Ok(self.settings.snapshot().application_settings_view())
+        Ok(self.settings.snapshot().application_settings_view(plugins))
     }
 
     /// Exports preferences plus desired Connection and Mounted Root
@@ -2735,6 +2764,7 @@ mod tests {
                 .apply_preference_mutation(
                     revision,
                     PreferenceMutation::SetWorkerJobSetting { setting },
+                    &[],
                 )
                 .expect("seed every portable Worker Job preference")
                 .document_revision;
@@ -3464,6 +3494,7 @@ mod tests {
                 PreferenceMutation::SetAppearanceMode {
                     mode: Some(AppearanceMode::Dark),
                 },
+                &[],
             )
             .unwrap();
         let presented = Arc::new(AtomicBool::new(false));
@@ -3607,7 +3638,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("create isolated app config directory");
         let mut authority = first_run_authority(directory.path());
 
-        let view = authority.application_settings_view();
+        let view = authority.application_settings_view(&[]);
         assert_eq!(view.document_revision, 0);
         assert!(!view.query_engine.batch_size.modified);
         assert_eq!(view.query_engine.batch_size.value, 8_192);
@@ -3621,6 +3652,7 @@ mod tests {
                 PreferenceMutation::SetQueryEngineSetting {
                     setting: QueryEngineSetting::BatchSize(Some(1_024)),
                 },
+                &[],
             )
             .expect("commit one batch size");
         assert_eq!(view.document_revision, 1);
@@ -3645,6 +3677,7 @@ mod tests {
                 PreferenceMutation::SetAppearanceMode {
                     mode: Some(AppearanceMode::Dark),
                 },
+                &[],
             )
             .expect("commit one appearance change");
 
@@ -3665,6 +3698,7 @@ mod tests {
                 PreferenceMutation::SetAppearanceMode {
                     mode: Some(AppearanceMode::Light),
                 },
+                &[],
             )
             .expect("commit the first change");
 
@@ -3674,6 +3708,7 @@ mod tests {
                 PreferenceMutation::SetAppearanceMode {
                     mode: Some(AppearanceMode::Dark),
                 },
+                &[],
             )
             .expect_err("a stale writer must be refused");
         assert!(matches!(
@@ -3684,7 +3719,11 @@ mod tests {
             }
         ));
         assert_eq!(
-            authority.application_settings_view().appearance.mode.value,
+            authority
+                .application_settings_view(&[])
+                .appearance
+                .mode
+                .value,
             AppearanceMode::Light
         );
     }
@@ -3700,6 +3739,7 @@ mod tests {
                 PreferenceMutation::SetQueryEngineSetting {
                     setting: QueryEngineSetting::MemoryLimitMib(Some(1)),
                 },
+                &[],
             )
             .expect_err("an under-floor memory limit must be refused");
         assert!(matches!(
@@ -3707,7 +3747,7 @@ mod tests {
             ConnectionAuthorityError::Settings(SettingsApplyError::InvalidPreference(_))
         ));
 
-        let view = authority.application_settings_view();
+        let view = authority.application_settings_view(&[]);
         assert_eq!(view.document_revision, 0);
         assert!(!view.query_engine.memory_limit_mib.modified);
         assert_eq!(view.query_engine.memory_limit_mib.value, None);
@@ -3730,6 +3770,7 @@ mod tests {
                 PreferenceMutation::SetEvidenceSetting {
                     setting: EvidenceSetting::WindowRows(Some(120)),
                 },
+                &[],
             )
             .expect("commit an Evidence window");
 
@@ -3746,6 +3787,7 @@ mod tests {
                         crate::application_preferences::DEFAULT_EVIDENCE_WINDOW_ROWS,
                     )),
                 },
+                &[],
             )
             .expect("commit the registered default");
 
@@ -3766,6 +3808,7 @@ mod tests {
                 PreferenceMutation::SetOpenBudgetSetting {
                     setting: OpenBudgetSetting::OpenDeadlineSeconds(Some(45)),
                 },
+                &[],
             )
             .expect("commit a deadline");
         let view = authority
@@ -3774,6 +3817,7 @@ mod tests {
                 PreferenceMutation::SetOpenBudgetSetting {
                     setting: OpenBudgetSetting::ProcessSessions(Some(4)),
                 },
+                &[],
             )
             .expect("commit a session ceiling");
 
@@ -3783,6 +3827,7 @@ mod tests {
                 PreferenceMutation::ResetSettingsDomain {
                     domain: SettingsDomain::OpenBudget,
                 },
+                &[],
             )
             .expect("reset the domain");
 

@@ -7,7 +7,7 @@
 
 use prisena_core::application_preferences::{
     AppearanceMode, ApplicationSettingsView, EffectiveEvidence, EffectiveOpenBudget,
-    EffectiveQueryEngine,
+    EffectiveQueryEngine, PluginDefaultCandidate, PluginDefaultsSection,
 };
 use prisena_core::application_settings::{
     DamagedSettings, NativeSettings, PORTABLE_SETTINGS_MAX_BYTES, RecoverableSettings,
@@ -159,7 +159,8 @@ pub(crate) fn install_application_registry<R: Runtime>(app: &mut App<R>) {
     app.manage(vault);
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        if let Ok(view) = state.application_settings_view().await {
+        // Only the appearance is read here, so no plugin is projected.
+        if let Ok(view) = state.application_settings_view(&[]).await {
             handle.set_theme(native_appearance(view.appearance.mode.value));
         }
     });
@@ -210,30 +211,31 @@ impl ApplicationRegistryState {
             .map(|snapshot| LocalExecutionSettings::from_snapshot(&snapshot))
     }
 
-    /// The effective Settings default for `format_id`, when the document
-    /// stores one for that format.
-    pub(crate) async fn plugin_default(&self, format_id: &str) -> Result<Option<String>, String> {
-        Ok(self
-            .local_execution_settings()
-            .await?
-            .plugin_defaults
-            .effective_for(format_id)
-            .map(str::to_owned))
+    /// The whole-plugin choices the settings document stores, which new
+    /// independent work resolves against the described plugins.
+    pub(crate) async fn plugin_defaults(&self) -> Result<PluginDefaultsSection, String> {
+        Ok(self.local_execution_settings().await?.plugin_defaults)
     }
 
-    pub(crate) async fn local_plugin_default_view(&self) -> Result<LocalPluginDefaultView, String> {
+    /// Every described format's effective whole-plugin default, readable
+    /// from a second application process too.
+    pub(crate) async fn local_plugin_default_view(
+        &self,
+        plugins: &[PluginDefaultCandidate],
+    ) -> Result<LocalPluginDefaultView, String> {
         let local = self.local_execution_settings().await?;
         Ok(LocalPluginDefaultView {
             document_revision: local.document_revision,
-            plugin_id: local.plugin_defaults.effective_parquet().to_owned(),
+            plugin_defaults: local.plugin_defaults.effective_by_format(plugins),
         })
     }
 
     pub(crate) async fn application_settings_view(
         &self,
+        plugins: &[PluginDefaultCandidate],
     ) -> Result<ApplicationSettingsView, String> {
         let runtime = self.runtime.lock().await;
-        Ok(ready_authority_ref(&runtime)?.application_settings_view())
+        Ok(ready_authority_ref(&runtime)?.application_settings_view(plugins))
     }
 
     pub(crate) async fn worker_job_policy(
@@ -394,13 +396,24 @@ async fn read_secondary_settings_snapshot(directory: PathBuf) -> Result<Settings
     .map_err(|_| "localSettingsUnavailable".to_owned())
 }
 
+/// The settings view every Window receives: plugin defaults projected for the
+/// described `plugins`, and the Worker Job policy's application state.
 async fn projected_application_settings(
     state: &ApplicationRegistryState,
     host: &crate::SelectedHostState,
+    plugins: &[PluginDefaultCandidate],
 ) -> Result<ApplicationSettingsView, String> {
-    let mut view = state.application_settings_view().await?;
+    let mut view = state.application_settings_view(plugins).await?;
     view.worker_jobs.application = host.worker_job_application_projection();
     Ok(view)
+}
+
+/// The plugins whole-plugin defaults are chosen among, from the Window's app.
+fn described_plugins<R: Runtime>(window: &WebviewWindow<R>) -> Vec<PluginDefaultCandidate> {
+    window
+        .try_state::<crate::format_plugin_runtime::FormatPluginRuntime>()
+        .map(|runtime| runtime.plugin_default_candidates())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -455,7 +468,8 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
     let _ = host
         .apply_worker_job_settings(revision, worker_settings)
         .await;
-    let view = projected_application_settings(&state, &host).await?;
+    let view =
+        projected_application_settings(&state, &host, &described_plugins(&owner_window)).await?;
     owner_window
         .app_handle()
         .set_theme(native_appearance(view.appearance.mode.value));
@@ -470,18 +484,22 @@ pub(crate) async fn recover_connection_registry<R: Runtime>(
 pub(crate) async fn read_application_settings(
     state: State<'_, ApplicationRegistryState>,
     host: State<'_, crate::SelectedHostState>,
+    format_plugins: State<'_, crate::format_plugin_runtime::FormatPluginRuntime>,
 ) -> Result<ApplicationSettingsView, String> {
     if let Ok((revision, settings)) = state.worker_job_policy().await {
         let _ = host.apply_worker_job_settings(revision, settings).await;
     }
-    projected_application_settings(&state, &host).await
+    projected_application_settings(&state, &host, &format_plugins.plugin_default_candidates()).await
 }
 
 #[tauri::command]
 pub(crate) async fn read_local_plugin_default(
     state: State<'_, ApplicationRegistryState>,
+    format_plugins: State<'_, crate::format_plugin_runtime::FormatPluginRuntime>,
 ) -> Result<LocalPluginDefaultView, String> {
-    state.local_plugin_default_view().await
+    state
+        .local_plugin_default_view(&format_plugins.plugin_default_candidates())
+        .await
 }
 
 #[tauri::command]
@@ -501,20 +519,19 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     expected_document_revision: u64,
     mutation: PreferenceMutationRequest,
 ) -> Result<ApplicationSettingsView, String> {
-    if let PreferenceMutationRequest::SetParquetPlugin {
+    let plugins = format_plugins.plugin_default_candidates();
+    if let PreferenceMutationRequest::SetPluginDefault {
+        format_id,
         value: Some(plugin_id),
     } = &mutation
     {
-        format_plugins.validate_plugin_default(
-            prisena_core::application_preferences::PLUGIN_DEFAULT_FORMAT_ID,
-            plugin_id,
-        )?;
+        format_plugins.validate_plugin_default(format_id, plugin_id)?;
     }
     let (committed_revision, appearance, worker_settings) = {
         let mut runtime = state.runtime.lock().await;
         let authority = ready_authority(&mut runtime)?;
         let view = authority
-            .apply_preference_mutation(expected_document_revision, mutation.into())
+            .apply_preference_mutation(expected_document_revision, mutation.into(), &plugins)
             .map_err(safe_registry_mutation_error)?;
         (
             view.document_revision,
@@ -525,7 +542,7 @@ pub(crate) async fn apply_application_settings_mutation<R: Runtime>(
     let _ = host
         .apply_worker_job_settings(committed_revision, worker_settings)
         .await;
-    let view = projected_application_settings(&state, &host).await?;
+    let view = projected_application_settings(&state, &host, &plugins).await?;
     owner_window
         .app_handle()
         .set_theme(native_appearance(appearance));
@@ -621,7 +638,8 @@ pub(crate) async fn apply_connection_mutation<R: Runtime>(
         let _ = host
             .apply_worker_job_settings(policy_revision, worker_settings)
             .await;
-        let view = projected_application_settings(&state, &host).await?;
+        let view = projected_application_settings(&state, &host, &described_plugins(&owner_window))
+            .await?;
         let _ = owner_window
             .app_handle()
             .emit(APPLICATION_SETTINGS_CHANGED_EVENT, &view);
@@ -786,7 +804,8 @@ async fn finalize_registry_replacement<R: Runtime>(
         let _ = host
             .apply_worker_job_settings(policy_revision, settings)
             .await;
-        let view = projected_application_settings(state, host).await?;
+        let view =
+            projected_application_settings(state, host, &described_plugins(owner_window)).await?;
         owner_window
             .app_handle()
             .set_theme(native_appearance(view.appearance.mode.value));
@@ -1013,8 +1032,10 @@ mod tests {
         owner
             .apply(
                 0,
-                prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
+                prisena_core::application_settings::SettingsMutation::SetPluginDefault {
+                    format_id: "parquet".to_owned(),
                     plugin_id: Some("parquet-second".to_owned()),
+                    plugins: described(),
                 },
             )
             .expect("commit the selected plugin");
@@ -1023,13 +1044,15 @@ mod tests {
                 directory: directory.path().to_path_buf(),
             })),
         };
-        let plugin = tauri::async_runtime::block_on(state.plugin_default("parquet"));
+        let defaults = tauri::async_runtime::block_on(state.plugin_defaults())
+            .expect("a second process reads the stored choices");
         let policy = tauri::async_runtime::block_on(state.frozen_worker_job_policy());
-        assert_eq!(plugin, Ok(Some("parquet-second".to_owned())));
+        assert_eq!(defaults.stored("parquet"), Some("parquet-second"));
         assert_eq!(
-            tauri::async_runtime::block_on(state.plugin_default("csvProbe")),
-            Ok(None)
+            defaults.effective("parquet", &described()).as_deref(),
+            Some("parquet-second")
         );
+        assert_eq!(defaults.effective("csvProbe", &described()), None);
         assert!(policy.is_ok(), "local Open needs a Job policy: {policy:?}");
         let (revision, _) = tauri::async_runtime::block_on(state.worker_job_policy())
             .expect("local Job policy follows the committed settings revision");
@@ -1047,8 +1070,10 @@ mod tests {
         owner
             .apply(
                 0,
-                prisena_core::application_settings::SettingsMutation::SetParquetPlugin {
+                prisena_core::application_settings::SettingsMutation::SetPluginDefault {
+                    format_id: "parquet".to_owned(),
                     plugin_id: Some("parquet-second".to_owned()),
+                    plugins: described(),
                 },
             )
             .expect("commit the selected plugin");
@@ -1057,11 +1082,38 @@ mod tests {
                 directory: directory.path().to_path_buf(),
             })),
         };
-        assert!(tauri::async_runtime::block_on(second.application_settings_view()).is_err());
-        let view = tauri::async_runtime::block_on(second.local_plugin_default_view())
+        assert!(
+            tauri::async_runtime::block_on(second.application_settings_view(&described())).is_err()
+        );
+        let view = tauri::async_runtime::block_on(second.local_plugin_default_view(&described()))
             .expect("second process can read its local plugin selection");
         assert_eq!(view.document_revision, 1);
-        assert_eq!(view.plugin_id, "parquet-second");
+        // Every described format's effective default, keyed by format.
+        assert_eq!(
+            view.plugin_defaults,
+            std::collections::BTreeMap::from([
+                ("csv".to_owned(), "csv".to_owned()),
+                ("parquet".to_owned(), "parquet-second".to_owned()),
+            ])
+        );
+    }
+
+    /// Two plugins of one format and one of another, as a Worker describes them.
+    fn described() -> Vec<PluginDefaultCandidate> {
+        [
+            ("parquet", "parquet", 10),
+            ("parquet-second", "parquet", 40),
+            ("csv", "csv", 20),
+        ]
+        .into_iter()
+        .map(
+            |(plugin_id, format_id, open_order)| PluginDefaultCandidate {
+                plugin_id: plugin_id.into(),
+                format_id: format_id.into(),
+                open_order,
+            },
+        )
+        .collect()
     }
 
     #[test]

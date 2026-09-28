@@ -25,6 +25,7 @@ import {
   formatSettingValue,
   SETTINGS_CATALOG,
   SETTINGS_DOMAINS,
+  settingLabel,
   TIMING_BADGE,
   type SettingDescriptor,
 } from "./settingsCatalog";
@@ -134,7 +135,7 @@ export function SettingsWindow({ onClose }: { onClose(): void }) {
     (descriptor: SettingDescriptor) =>
       [
         descriptor.id,
-        t(descriptor.label),
+        settingLabel(descriptor, t),
         t(descriptor.description),
         t(domainLabel(descriptor.domain)),
       ].join(" "),
@@ -577,7 +578,7 @@ function SettingRow({
       aria-label={descriptor.id}
     >
       <div className="settings-row__head">
-        <span className="settings-row__title">{t(descriptor.label)}</span>
+        <span className="settings-row__title">{settingLabel(descriptor, t)}</span>
         {descriptor.engineKey ? (
           <code className="settings-row__key">{descriptor.engineKey}</code>
         ) : null}
@@ -589,7 +590,7 @@ function SettingRow({
         <span
           className="settings-row__tools"
           role="toolbar"
-          aria-label={t(descriptor.label)}
+          aria-label={settingLabel(descriptor, t)}
         >
           <button
             type="button"
@@ -675,7 +676,7 @@ function SettingControl({
         <input
           type="checkbox"
           checked={checked}
-          aria-label={t(descriptor.label)}
+          aria-label={settingLabel(descriptor, t)}
           onChange={(event) => onCommit(descriptor, event.target.checked)}
         />
         <span>{t(checked ? "settings.value.on" : "settings.value.off")}</span>
@@ -689,7 +690,7 @@ function SettingControl({
     return (
       <select
         className="settings-control settings-control--enum"
-        aria-label={t(descriptor.label)}
+        aria-label={settingLabel(descriptor, t)}
         value={String(value)}
         onChange={(event) => onCommit(descriptor, event.target.value)}
       >
@@ -785,7 +786,7 @@ function NumberControl({
       <input
         type="text"
         inputMode="numeric"
-        aria-label={t(descriptor.label)}
+        aria-label={settingLabel(descriptor, t)}
         aria-invalid={error !== null}
         placeholder={control.emptyLabel ? t(control.emptyLabel) : undefined}
         value={draft}

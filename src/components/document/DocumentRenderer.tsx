@@ -6,6 +6,7 @@ import type {
   DocumentBlock,
   DocumentOperationRef,
   DocumentPreviewSlot,
+  DocumentReadRefusal,
   DocumentRowsState,
   DocumentRowsWindow,
   DocumentSessionView,
@@ -32,12 +33,16 @@ import { DocumentRowsGrid, DocumentRowsNotes } from "./DocumentRowsGrid";
 import { DocumentIconGlyph } from "./documentMarks";
 import { boundIcon, cardVisual, metricFallback, metricVisual, type DocumentVisual } from "./documentIcons";
 import {
+  DocumentLinkWaitScope,
   DocumentValueView,
+  documentDetailText,
   documentEvidenceValue,
   documentLinkDestination,
+  documentReadRefusalCopy,
   documentValueSortKey,
   documentValueText,
   type DocumentLinkOpener,
+  type DocumentLinkWait,
 } from "./documentValues";
 
 /**
@@ -52,7 +57,9 @@ import {
  * population steps through the plugin's own `more` and `previous`. A block a
  * Tool presents instead of the page leaves a pointer here, and a `custom`
  * block draws only through the renderer its producer declares. Loading,
- * failure, absence and "not read yet" always say which they are.
+ * failure, absence, "not read yet" and "waits for the running Query" always
+ * say which they are: a live read the Session's own Query holds back is
+ * drawn disabled with its reason, and a refused read says it was refused.
  *
  * Every card, tile, crumb and subject bar draws the icon its document names,
  * with the tone of the level that icon stands for; a name this build does not
@@ -77,11 +84,42 @@ export interface DocumentPageActions {
   readonly project?: (operation: DocumentOperationRef) => Promise<unknown>;
   /** A custom block's live rows read. */
   readonly rows?: (operation: DocumentOperationRef, offset: number, limit: number) => Promise<DocumentRowsWindow>;
+  /**
+   * Why one operation the producer serves cannot run now: the Session's own
+   * Query holds its Worker lane and live reads wait (retained projections
+   * never do). Absent or `null` when it may run. A waiting read is drawn
+   * disabled with its reason rather than offered.
+   */
+  readonly waitFor?: (operation: DocumentOperationRef) => DocumentReadRefusal | null;
 }
 
 /** Whether the page offers one operation's read: the Session reads and the producer serves it. */
 function offers(actions: DocumentPageActions, operation: DocumentOperationRef): boolean {
   return actions.canRead?.(operation) ?? false;
+}
+
+/** Why one operation's read waits now, or `null`. */
+function waits(actions: DocumentPageActions, operation: DocumentOperationRef | null | undefined): DocumentReadRefusal | null {
+  return operation ? actions.waitFor?.(operation) ?? null : null;
+}
+
+/**
+ * Why following a link would wait: a rows read, or a page the Session has not
+ * delivered whose projection is a live read. A listed page opens by route,
+ * which never starts a live read.
+ */
+function linkWaits(actions: DocumentPageActions, view: DocumentSessionView): DocumentLinkWait | null {
+  if (!actions.waitFor) return null;
+  return (target) => {
+    switch (target.kind) {
+      case "rows":
+        return waits(actions, target.operation);
+      case "deferredPage":
+        return view.pages[target.page.id]?.status === "loaded" ? null : waits(actions, target.page.load);
+      case "page":
+        return null;
+    }
+  };
 }
 
 /** The Session can read, but its producer cannot serve this operation now. */
@@ -135,13 +173,14 @@ export function DocumentRenderer({
   // The page's metric strips, drawn as the grid's claims band.
   const claims: AccountClaim[] = [];
   const pageTitle = (pageId: string) => overview.document.pages.find((candidate) => candidate.id === pageId)?.title;
+  const linkWait = useMemo(() => linkWaits(actions, view), [actions, view]);
   if (page === null) {
     accounts.push(
       <UnprojectedPageCard key="unprojected" resolved={resolved} readCost={readCost} actions={actions}
         pageIcon={pageVisual.icon} />,
     );
   } else {
-    if (state?.status === "failed") {
+    if (state?.status === "failed" && state.refusal === undefined) {
       // The blocks below are the window this page last delivered.
       accounts.push(
         <AccountCard key="window-failure" id="document-window-failure" icon="error" tone="page"
@@ -150,6 +189,16 @@ export function DocumentRenderer({
           <p className="document-state is-failed" role="alert">
             <span className="document-state__evidence">{state.error}</span>
           </p>
+        </AccountCard>,
+      );
+    } else if (state?.status === "failed" && state.refusal !== undefined && waits(actions, resolved.load) !== null) {
+      // Refused while the Query runs; once it ends the page is simply as delivered.
+      const copy = documentReadRefusalCopy(state.refusal);
+      accounts.push(
+        <AccountCard key="window-refused" id="document-window-refused" icon={pageVisual.icon} tone="page"
+          title={t("document.windowRefused")} bodyKind="facts" wide
+          coverage={{ kind: "onDemand", reason: t(copy.short) }}>
+          <p className="document-state" role="status">{t("document.readRefused")}</p>
         </AccountCard>,
       );
     }
@@ -161,7 +210,7 @@ export function DocumentRenderer({
     }
     page.blocks.forEach((block, index) => {
       if (documentBlockIsStrip(block)) {
-        claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle));
+        claims.push(...documentMetricClaims(`${page.id}/${index}`, block, t, formats, actions.openLink, pageTitle, linkWait));
         return;
       }
       accounts.push(
@@ -183,9 +232,11 @@ export function DocumentRenderer({
     });
   }
   return (
-    <AccountGridPage className="document-page" identity={identity} claims={claims}>
-      {accounts}
-    </AccountGridPage>
+    <DocumentLinkWaitScope value={linkWait}>
+      <AccountGridPage className="document-page" identity={identity} claims={claims}>
+        {accounts}
+      </AccountGridPage>
+    </DocumentLinkWaitScope>
   );
 }
 
@@ -206,7 +257,8 @@ export function documentBlockIsStrip(block: DocumentBlock): block is KeyValuesBl
 /**
  * One metric strip's tiles: each row's icon (else the block's) in the tone of
  * the level it names, its value read through the i18n formatters, its label
- * and its detail. A link value is the tile's way in, named by where it leads.
+ * and its detail. A link value is the tile's way in, named by where it leads,
+ * unless following it would wait for the Session's running Query.
  */
 export function documentMetricClaims(
   key: string,
@@ -215,19 +267,21 @@ export function documentMetricClaims(
   formats: Formatters,
   openLink?: DocumentLinkOpener,
   pageTitle?: (pageId: string) => string | undefined,
+  linkWait?: DocumentLinkWait | null,
 ): AccountClaim[] {
   const fallback = metricFallback(block.icon);
   return block.rows.map((row, position): AccountClaim => {
     const visual = metricVisual(row.icon, fallback);
     const value = row.value;
+    const detail = documentDetailText(row, formats);
     return {
       id: `${key}/${position}`,
       icon: visual.icon,
       tone: visual.tone,
       label: row.label,
       value: documentValueText(value, t, formats),
-      ...(row.detail === undefined ? {} : { of: row.detail }),
-      ...(value.kind === "link" && openLink
+      ...(detail === undefined ? {} : { of: detail }),
+      ...(value.kind === "link" && openLink && (linkWait?.(value.target) ?? null) === null
         ? {
             action: {
               label: documentLinkDestination(value.target, value.label, t, pageTitle),
@@ -249,6 +303,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
 }) {
   const { t } = useI18n();
   const state = resolved.state;
+  const wait = waits(actions, resolved.load);
   if (state?.status === "loading") {
     return (
       <AccountCard id="document-unprojected" icon={pageIcon} tone="page" title={resolved.title}
@@ -259,7 +314,7 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
       </AccountCard>
     );
   }
-  if (state?.status === "failed") {
+  if (state?.status === "failed" && state.refusal === undefined) {
     return (
       <AccountCard id="document-unprojected" icon="error" tone="page" title={resolved.title}
         bodyKind="facts" coverage={{ kind: "unavailable", reason: t("document.pageFailed") }} wide>
@@ -276,18 +331,25 @@ function UnprojectedPageCard({ resolved, readCost, actions, pageIcon }: {
   }
   const live = readCost !== "retainedProjection";
   const refused = resolved.load !== null && refuses(actions, resolved.load);
+  // A refusal is moot once the Query ends: the page is then simply not read.
+  const refusal = state?.status === "failed" && wait !== null ? state.refusal ?? null : null;
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   return (
     <AccountCard id="document-unprojected" icon={pageIcon} tone="page" title={resolved.title}
       bodyKind="facts" wide
       coverage={refused
         ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
-        : { kind: "onDemand", reason: t(live ? "document.pageReadLive" : "document.pageReadRetained") }}>
+        : waitCopy !== null
+          ? { kind: "onDemand", reason: t(waitCopy.short) }
+          : { kind: "onDemand", reason: t(live ? "document.pageReadLive" : "document.pageReadRetained") }}>
       <div className="document-state" role="status">
         <p>{t(actions.readPage
           ? (live ? "document.pageReadLive" : "document.pageReadRetained")
           : refused ? "document.readUnavailable" : "document.pageNotReadable")}</p>
+        {waitCopy !== null && <p>{t(refusal !== null ? "document.readRefused" : waitCopy.full)}</p>}
         {actions.readPage && (
-          <button type="button" className="document-action" onClick={actions.readPage}>
+          <button type="button" className="document-action" onClick={actions.readPage}
+            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
             {t("document.pageRead")}
           </button>
         )}
@@ -402,7 +464,8 @@ export function DocumentBlockCard({
     return (
       <PreviewPointerCard id={id} title={title} block={block} shown={shown}
         onRead={actions.readPreview && offers(actions, block.operation) ? () => actions.readPreview?.(index) : undefined}
-        refused={refuses(actions, block.operation)} visual={documentBlockVisual(block, targetIcon)} />
+        refused={refuses(actions, block.operation)} wait={waits(actions, block.operation)}
+        visual={documentBlockVisual(block, targetIcon)} />
     );
   }
   if (tool === "physical") {
@@ -482,7 +545,7 @@ export function DocumentBlockBody({
             rows={block.rows.map((row) => ({
               term: row.label,
               value: documentEvidenceValue(row.value, t, formats, actions.openLink),
-              ...documentRowGlyph(row),
+              ...documentRowGlyph(row, formats),
             }))}
           />
         </AccountCard>
@@ -557,11 +620,15 @@ export function DocumentBlockBody({
 }
 
 /** A key-value row's icon beside its term and its detail as the term's description. */
-function documentRowGlyph(row: KeyValuesBlock["rows"][number]): { icon?: WorkbenchIconName; description?: string } {
+function documentRowGlyph(
+  row: KeyValuesBlock["rows"][number],
+  formats: Formatters,
+): { icon?: WorkbenchIconName; description?: string } {
   const icon = boundIcon(row.icon);
+  const detail = documentDetailText(row, formats);
   return {
     ...(icon === null ? {} : { icon }),
-    ...(row.detail === undefined ? {} : { description: row.detail }),
+    ...(detail === undefined ? {} : { description: detail }),
   };
 }
 
@@ -633,6 +700,8 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
   // Each direction is its own operation; one the producer cannot serve is not offered.
   const more = block.more && offers(actions, block.more) ? block.more : null;
   const previous = block.previous && offers(actions, block.previous) ? block.previous : null;
+  // A window whose paging is a live read waits while the Session's Query runs.
+  const pagingWait = waits(actions, more) ?? waits(actions, previous);
   const pager = pageTable && (more || previous)
     ? (
       <Pager
@@ -642,7 +711,7 @@ function DocumentTableCard({ id, title, block, index, busy, actions, visual }: {
         itemCount={shown}
         previousOffset={previous ? Math.max(0, offset - Math.max(shown, 1)) : null}
         nextOffset={more ? offset + shown : null}
-        disabled={busy}
+        disabled={busy || pagingWait !== null}
         subject={title}
         compact
         onPageChange={(target) => pageTable(index, target < offset ? "previous" : "more")}
@@ -691,7 +760,7 @@ function RowsHint({ block }: { block: RowsBlock }): ReactNode {
 }
 
 /** Where a `preview` rows block went: the Preview Tool reads it on request. */
-function PreviewPointerCard({ id, title, block, shown, onRead, refused, visual }: {
+function PreviewPointerCard({ id, title, block, shown, onRead, refused, wait, visual }: {
   id: string;
   title: string;
   block: RowsBlock;
@@ -699,19 +768,26 @@ function PreviewPointerCard({ id, title, block, shown, onRead, refused, visual }
   onRead?: () => void;
   /** The producer cannot serve this read now. */
   refused: boolean;
+  /** The read waits for the Session's running Query. */
+  wait: DocumentReadRefusal | null;
   visual: DocumentVisual<OverviewDetailTone>;
 }) {
   const { t } = useI18n();
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
   return (
     <AccountCard id={id} icon={visual.icon} tone={visual.tone} title={title} bodyKind="none"
       coverage={refused
         ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
-        : { kind: "onDemand", reason: t(shown ? "document.inPreviewToolShown" : "document.inPreviewTool") }}>
+        : waitCopy !== null
+          ? { kind: "onDemand", reason: t(waitCopy.short) }
+          : { kind: "onDemand", reason: t(shown ? "document.inPreviewToolShown" : "document.inPreviewTool") }}>
       <div className="document-state" role="status">
         <RowsHint block={block} />
         {refused && <p>{t("document.readUnavailable")}</p>}
+        {waitCopy !== null && <p>{t(waitCopy.full)}</p>}
         {onRead && (
-          <button type="button" className="document-action" onClick={onRead}>
+          <button type="button" className="document-action" onClick={onRead}
+            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
             {t(shown ? "document.previewReadAgain" : "document.previewRead")}
           </button>
         )}
@@ -734,6 +810,16 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
   const read = offers(actions, block.operation) ? actions.loadRows : undefined;
   const refused = refuses(actions, block.operation);
   const load = (offset: number) => read?.(index, offset);
+  // Every rows read is a live read: it waits while the Session's Query runs.
+  const wait = waits(actions, block.operation);
+  const waitCopy = wait === null ? null : documentReadRefusalCopy(wait);
+  // A refused read is not a failure of the source, and once the Query ends
+  // the window is simply not read (or as last delivered).
+  const refusal = rows?.refusal !== undefined && waitCopy !== null ? rows.refusal : null;
+  const failure = rows?.refusal === undefined ? rows?.error ?? null : null;
+  const waiting = waitCopy === null ? null : (
+    <p className="document-state__wait">{t(refusal !== null ? "document.readRefused" : waitCopy.full)}</p>
+  );
   let coverage: AccountCoverage;
   let body: ReactNode;
   if (data !== null) {
@@ -757,13 +843,14 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
               total={reachable}
               totalIsExact={data.total !== null}
               itemCount={shown}
-              disabled={rows?.loading === true}
+              disabled={rows?.loading === true || waitCopy !== null}
               subject={t("document.rowsSubject")}
               onPageChange={load}
             />
           )}
         />
-        {rows?.error && <p className="document-state is-failed" role="alert">{rows.error}</p>}
+        {failure && <p className="document-state is-failed" role="alert">{failure}</p>}
+        {waiting}
         <DocumentRowsNotes window={data} />
       </div>
     );
@@ -775,20 +862,24 @@ function DocumentRowsCard({ id, title, block, index, rows, actions, visual }: {
       </div>
     );
   } else {
-    coverage = rows?.error
+    coverage = failure
       ? { kind: "unavailable", reason: t("document.rowsFailed") }
       : refused
         ? { kind: "unavailable", reason: t("document.readUnavailableShort") }
-        : { kind: "onDemand", reason: t("document.rowsOnDemand") };
+        : waitCopy !== null
+          ? { kind: "onDemand", reason: t(waitCopy.short) }
+          : { kind: "onDemand", reason: t("document.rowsOnDemand") };
     body = (
-      <div className={rows?.error ? "document-state is-failed" : "document-state"}
-        role={rows?.error ? "alert" : "status"}>
-        {rows?.error && <p className="document-state__evidence">{rows.error}</p>}
+      <div className={failure ? "document-state is-failed" : "document-state"}
+        role={failure ? "alert" : "status"}>
+        {failure && <p className="document-state__evidence">{failure}</p>}
         <RowsHint block={block} />
         {refused && <p>{t("document.readUnavailable")}</p>}
+        {waiting}
         {read && (
-          <button type="button" className="document-action" onClick={() => load(0)}>
-            {rows?.error ? t("document.retry") : t("document.rowsRead")}
+          <button type="button" className="document-action" onClick={() => load(0)}
+            disabled={waitCopy !== null} title={waitCopy === null ? undefined : t(waitCopy.full)}>
+            {failure ? t("document.retry") : t("document.rowsRead")}
           </button>
         )}
       </div>

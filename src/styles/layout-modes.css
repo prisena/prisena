@@ -9,8 +9,7 @@
 
 .data-action-button { min-width: 142px; height: 30px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: var(--semantic-data-fg); background: var(--semantic-data-soft); border: 1px solid var(--semantic-data-border); border-radius: var(--radius-inner); font-size: 11px; font-weight: 680; }
 .data-action-button:hover:not(:disabled) { color: var(--semantic-data-fg); background: color-mix(in srgb, var(--semantic-data-soft) 68%, var(--surface-hover)); border-color: var(--semantic-data); }
-.data-action-button.is-introspect { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 8%, var(--surface-panel)); border-color: color-mix(in srgb, var(--level-page) 40%, var(--border-subtle)); }
-.data-action-button.is-introspect:hover:not(:disabled) { color: var(--level-page); background: color-mix(in srgb, var(--level-page) 13%, var(--surface-hover)); border-color: var(--level-page); }
+
 .data-action-button > .workbench-icon,
 .data-action-button > svg { width: 13px; height: 13px; flex: 0 0 auto; font-size: 13px; }
 .data-action-button > svg path { fill: currentColor; stroke: none; }

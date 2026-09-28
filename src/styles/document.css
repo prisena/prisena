@@ -25,6 +25,8 @@
   white-space: pre-wrap;
 }
 .document-state p { margin: 0; }
+/* A read that waits for the Session's running Query: a statement, not an alarm. */
+.document-state__wait { color: var(--text-secondary); }
 
 .document-action {
   padding: 3px 10px;
@@ -36,7 +38,8 @@
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.document-action:hover { background: var(--button-secondary-hover); }
+.document-action:hover:not(:disabled) { background: var(--button-secondary-hover); }
+.document-action:disabled { cursor: not-allowed; }
 .document-action:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
 
 .document-badges {
@@ -152,6 +155,10 @@
 .document-link:hover { color: var(--accent-fg); text-decoration-color: currentColor; }
 .document-link:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-control); }
 .document-link.is-inert { color: var(--text-secondary); text-decoration: none; cursor: default; }
+/* A link whose read waits for the running Query stays focusable, says why in
+ * its description, and does nothing; it reads as a label, not a way in. */
+.document-link.is-waiting,
+.document-link.is-waiting:hover { color: var(--text-secondary); text-decoration-style: dotted; cursor: not-allowed; }
 
 /* A custom block draws its own account card inside the page's grid. */
 .document-custom { display: contents; }

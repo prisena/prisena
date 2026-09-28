@@ -12,6 +12,7 @@ import type {
 import type {
   DocumentBlock,
   DocumentBlockTool,
+  DocumentKeyValueRow,
   DocumentLinkTarget,
   DocumentOperationRef,
   DocumentOutlineListing,
@@ -40,7 +41,8 @@ import type {
  * text patterns), then by the rules a schema cannot state, checked here as
  * `InspectionDocumentV1::validate` checks them: UTF-8 byte bounds, whole-tree
  * node and depth bounds, table shape, Tool admission, a link naming an icon
- * and a mark at once, and references to listed pages. A payload the Worker
+ * and a mark at once, a row naming both a detail and detail parts, and
+ * references to listed pages. A payload the Worker
  * would have refused is refused here too, before the Workbench keeps it.
  * Icon names and mark ids are held to their patterns only: whether this build
  * binds one is the renderer's question, and an unbound one draws the kind's
@@ -59,6 +61,7 @@ export const DOCUMENT_BOUNDS = Object.freeze({
   tableRows: 4_096,
   tableColumns: 64,
   keyValueRows: 256,
+  detailParts: 8,
   outlineNodes: 1_024,
   outlineDepth: 8,
   treeNodes: 4_096,
@@ -187,6 +190,18 @@ class DocumentRules {
     }
   }
 
+  /** A composed detail: never beside `detail`, its words together no longer than one label. */
+  detailParts(row: DocumentKeyValueRow): void {
+    const parts = row.detailParts ?? [];
+    if (parts.length === 0) return;
+    if (row.detail !== undefined) fail("key-value row names both a detail and detail parts");
+    let words = 0;
+    for (const part of parts) {
+      if (part.kind === "text") words += utf8ByteLength(part.value);
+    }
+    if (words > DOCUMENT_BOUNDS.labelBytes) fail(`key-value detail words exceed their bound of ${DOCUMENT_BOUNDS.labelBytes} bytes`);
+  }
+
   columns(columns: readonly DocumentTableColumn[], subject: string): void {
     const seen = new Set<string>();
     for (const column of columns) {
@@ -222,6 +237,7 @@ class DocumentRules {
         for (const row of block.rows) {
           bytes(row.label, DOCUMENT_BOUNDS.labelBytes, "key-value label");
           if (row.detail !== undefined) bytes(row.detail, DOCUMENT_BOUNDS.labelBytes, "key-value detail");
+          this.detailParts(row);
           this.glyph(row.icon, undefined, "key-value row");
           this.value(row.value, "key-value value");
         }

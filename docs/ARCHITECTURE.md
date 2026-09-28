@@ -326,7 +326,7 @@ credentials continue. The immutable native adapter pin and storage/recovery gate
 are specified in [Credential Vault](CREDENTIAL_VAULT.md).
 
 Settings persist non-secret Connections/Mounts, appearance, engine/Open/Worker
-policies and the whole-plugin default. They do not persist runtime Tabs,
+policies and the whole-plugin defaults, one per format. They do not persist runtime Tabs,
 Sessions, Runs, Root references or Workspace layout. Secret material belongs
 only to the vault.
 

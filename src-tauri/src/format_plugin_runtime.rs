@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use prisena_core::application_preferences::{PluginDefaultCandidate, PluginDefaultsSection};
 use prisena_core::host_api::RetryFormatCapabilityEntryRequest;
 use prisena_core::workspace_root::{
     BoundWorkspaceFormatRecognizer, RemoteRecognition, WorkspaceFormatRecognition,
@@ -201,26 +202,43 @@ impl FormatPluginRuntime {
         }
     }
 
-    /// The plugin that serves new independent work for `format_id`: the only
-    /// described plugin that opens it, otherwise the settings default.
+    /// Every described plugin a whole-plugin default may name (admitted or
+    /// not), with the format it opens and its declared `open.order`.
+    pub(crate) fn plugin_default_candidates(&self) -> Vec<PluginDefaultCandidate> {
+        self.supervisor()
+            .map(|supervisor| {
+                supervisor
+                    .plugin_openers()
+                    .into_iter()
+                    .map(|opener| PluginDefaultCandidate {
+                        plugin_id: opener.plugin_id,
+                        format_id: opener.format_id,
+                        open_order: opener.open_order,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The plugin that serves new independent work for `format_id`: the
+    /// Settings choice when it names a described plugin of that format,
+    /// otherwise the format's described plugin with the lowest `open.order`.
     pub(crate) fn default_plugin(
         &self,
         format_id: &str,
-        settings_default: Option<&str>,
+        defaults: &PluginDefaultsSection,
     ) -> Result<String, String> {
         if !valid_format_identifier(format_id) {
             return Err("formatPluginDefaultUnknown".to_owned());
         }
-        let supervisor = self
-            .supervisor()
-            .ok_or_else(|| BLOCKED_INVOKE_CODE.to_owned())?;
-        let candidates = supervisor.plugins_declaring(&format!("{format_id}.open"));
-        if let [only] = candidates.as_slice() {
-            return Ok(only.clone());
+        if self.supervisor().is_none() {
+            return Err(BLOCKED_INVOKE_CODE.to_owned());
         }
-        let chosen = settings_default.ok_or_else(|| "formatPluginDefaultUnresolved".to_owned())?;
-        self.validate_plugin_default(format_id, chosen)?;
-        Ok(chosen.to_owned())
+        let chosen = defaults
+            .effective(format_id, &self.plugin_default_candidates())
+            .ok_or_else(|| "formatPluginDefaultUnresolved".to_owned())?;
+        self.validate_plugin_default(format_id, &chosen)?;
+        Ok(chosen)
     }
 
     pub(crate) fn select_plugin_function(
@@ -395,6 +413,7 @@ mod selected_tests {
             provider_id: plugin_provider_id(id),
             target_kind: operation_catalog.inspection_target_kinds[0].clone(),
             target_shape: InspectionTargetShapeV1::File,
+            open_order: 10,
             recognition: PluginRecognitionV1 {
                 extensions: vec![".parquet".into()],
                 magic_start_hex: None,
@@ -453,17 +472,33 @@ mod selected_tests {
         assert!(!FormatPluginRuntime::unsupported().opens_file_targets());
     }
 
+    /// Settings that store `choice` for the Parquet-like format.
+    fn choosing(choice: &str) -> PluginDefaultsSection {
+        let mut defaults = PluginDefaultsSection::default();
+        defaults.set("parquet", Some(choice.to_owned()), &[]);
+        defaults
+    }
+
     #[test]
-    fn plugin_defaults_resolve_the_sole_plugin_or_the_validated_setting() {
+    fn plugin_defaults_resolve_the_setting_or_the_lowest_open_order_plugin() {
         // `parquet-second` and `parquet-undeclared` are synthetic identities
         // that no `plugins/formats` declaration provides.
+        let none = PluginDefaultsSection::default();
         let single = described_runtime(vec![plugin("parquet")]);
-        assert_eq!(single.default_plugin("parquet", None).unwrap(), "parquet");
+        assert_eq!(single.default_plugin("parquet", &none).unwrap(), "parquet");
         assert_eq!(
             single
-                .default_plugin("parquet", Some("parquet-second"))
+                .default_plugin("parquet", &choosing("parquet-second"))
                 .unwrap(),
             "parquet"
+        );
+        assert_eq!(
+            single.plugin_default_candidates(),
+            [PluginDefaultCandidate {
+                plugin_id: "parquet".into(),
+                format_id: "parquet".into(),
+                open_order: 10,
+            }]
         );
         single
             .validate_plugin_default("parquet", "parquet")
@@ -487,20 +522,28 @@ mod selected_tests {
             "formatPluginDefaultUnknown"
         );
 
-        let pair = described_runtime(vec![plugin("parquet"), plugin("parquet-second")]);
+        // Without a choice the lowest `open.order` serves new work; a choice
+        // this build does not describe falls back to it too.
+        let mut second = plugin("parquet-second");
+        second.open_order = 5;
+        let pair = described_runtime(vec![plugin("parquet"), second]);
         assert_eq!(
-            pair.default_plugin("parquet", Some("parquet-second"))
+            pair.default_plugin("parquet", &choosing("parquet"))
+                .unwrap(),
+            "parquet"
+        );
+        assert_eq!(
+            pair.default_plugin("parquet", &none).unwrap(),
+            "parquet-second"
+        );
+        assert_eq!(
+            pair.default_plugin("parquet", &choosing("parquet-undeclared"))
                 .unwrap(),
             "parquet-second"
         );
         assert_eq!(
-            pair.default_plugin("parquet", None).unwrap_err(),
-            "formatPluginDefaultUnresolved"
-        );
-        assert_eq!(
-            pair.default_plugin("parquet", Some("parquet-undeclared"))
-                .unwrap_err(),
-            "formatPluginDefaultNotSelected"
+            pair.default_plugin("Parquet file", &none).unwrap_err(),
+            "formatPluginDefaultUnknown"
         );
         assert_eq!(
             pair.select_plugin_function("parquet-undeclared", "parquet.query")
@@ -515,9 +558,18 @@ mod selected_tests {
             "prisena.plugin.parquet-second.v1"
         );
         assert_eq!(
-            empty_runtime().default_plugin("parquet", None).unwrap_err(),
+            empty_runtime()
+                .default_plugin("parquet", &none)
+                .unwrap_err(),
             "formatPluginDefaultUnresolved"
         );
+        assert_eq!(
+            FormatPluginRuntime::unsupported()
+                .default_plugin("parquet", &none)
+                .unwrap_err(),
+            BLOCKED_INVOKE_CODE
+        );
+        assert!(empty_runtime().plugin_default_candidates().is_empty());
     }
 
     #[test]

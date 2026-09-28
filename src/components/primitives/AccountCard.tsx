@@ -264,8 +264,6 @@ export function AccountCard({
 
 export function CoverageChip({ coverage }: { coverage: AccountCoverage }) {
   const { t, formats } = useI18n();
-  const label = coverageLabel(coverage, t, formats);
-  const admit = coverage.kind === "onDemand" ? coverage.admit : undefined;
   return (
     <span
       className={cx(
@@ -274,43 +272,7 @@ export function CoverageChip({ coverage }: { coverage: AccountCoverage }) {
         `is-${coverageTone(coverage)}`,
       )}
     >
-      {admit ? <AdmitLabel label={label} admit={admit} /> : label}
-    </span>
-  );
-}
-
-/**
- * The operation a chip names, as the operation.
- *
- * Split rather than templated because the sentence is one translated string
- * and the operation is another from the same call site: the caller knows both,
- * so the seam needs no placeholder to be found. A translation that renames the
- * operation without renaming it here loses the control, not the sentence —
- * which is the right way round for a chip whose job is to state a coverage.
- */
-function AdmitLabel({
-  label,
-  admit,
-}: {
-  label: string;
-  admit: { operation: string; onActivate(): void };
-}) {
-  const at = label.lastIndexOf(admit.operation);
-  if (at < 0) return <>{label}</>;
-  // One span, because the chip is `inline-flex`: left as bare siblings the
-  // sentence and its control become flex items and the space between them is
-  // dropped, so the chip reads "admitted by StreamIntrospect".
-  return (
-    <span className="account-chip__sentence">
-      {label.slice(0, at)}
-      <button
-        type="button"
-        className="account-chip__admit"
-        onClick={admit.onActivate}
-      >
-        {admit.operation}
-      </button>
-      {label.slice(at + admit.operation.length)}
+      {coverageLabel(coverage, t, formats)}
     </span>
   );
 }

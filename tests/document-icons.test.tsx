@@ -11,6 +11,7 @@ import {
   decodeOutlineListing,
   resolveDocumentPage,
 } from "../src/formats/frontend/documentModel";
+import { createFormatters } from "../src/format";
 import { SEMANTIC_MARK_BY_ID, SEMANTIC_MARKS, WORKBENCH_ICON_BINDINGS } from "../src/generated/semanticMarks";
 import { I18nProvider } from "../src/i18n";
 import type {
@@ -190,6 +191,18 @@ describe("the Document renderer draws what a document names", () => {
     expect(strip).toContain('aria-label="Open Row Groups"');
     expect(strip).toContain('aria-label="Open Schema"');
     expect(strip).toContain("declared logical rows");
+    // The stored bytes read against what they decode to: the Worker states
+    // both numbers and the ratio, the byte formatter spells them.
+    const metrics = mockOverview.document.pages[0]!.blocks[0]!;
+    if (metrics.type !== "keyValues") throw new Error("the Overview opens with its metric strip");
+    const compressed = metrics.rows.find((row) => row.label === "Compressed")!;
+    const [, uncompressed, , , ratio] = compressed.detailParts ?? [];
+    if (uncompressed?.kind !== "bytes" || ratio?.kind !== "number") throw new Error("the Compressed tile states its whole and ratio");
+    expect(compressed.value).toMatchObject({ kind: "bytes" });
+    const formats = createFormatters("en");
+    const detail = `of ${formats.bytes(uncompressed.value)} uncompressed · ${formats.number(ratio.value)}×`;
+    expect(detail).toMatch(/^of \d+(\.\d+)? KiB uncompressed · \d+(\.\d+)?×$/);
+    expect(strip).toContain(detail);
     // The cards carry their own icons: Source and Storage the data file,
     // Format the target, Encoding and indexes the Column Chunk.
     const card = (title: string) => {
@@ -203,6 +216,22 @@ describe("the Document renderer draws what a document names", () => {
     // The codec is a tag after its Compression Codec mark, its label whole.
     expect(html).toContain('data-color-owner="storage.compression-codec"');
     expect(html).toContain(">ZSTD(ZstdLevel(1))<");
+  });
+
+  test("a Row Group page lists every Column Chunk's compressed and uncompressed sizes and their ratio", () => {
+    const page = recordedPage(parquetDocument, PARQUET_PAGES.rowGroup0, "row-group:0");
+    const table = page.blocks.find((block) => block.type === "table" && block.title === "Column Chunks");
+    if (table?.type !== "table") throw new Error("the Row Group page lists its Column Chunks");
+    expect(table.columns.map((column) => column.label).slice(6, 9)).toEqual(["Compressed", "Uncompressed", "Ratio (×)"]);
+    const formats = createFormatters("en");
+    const [compressed, uncompressed] = [table.rows[0]![6]!, table.rows[0]![7]!];
+    if (compressed.kind !== "bytes" || uncompressed.kind !== "bytes") throw new Error("sizes are byte counts");
+    const html = render(mockOverview, page);
+    expect(html).toContain(">Uncompressed<");
+    expect(html).toContain(formats.bytes(uncompressed.value));
+    const layout = page.blocks.find((block) => block.type === "keyValues" && block.title === "Physical layout");
+    if (layout?.type !== "keyValues") throw new Error("the Row Group page states its physical layout");
+    expect(layout.rows.map((row) => row.label).slice(0, 3)).toEqual(["Compressed", "Uncompressed", "Compression ratio (×)"]);
   });
 
   test("a Column Chunk page draws its level, its type and codec marks and each Page's kind", () => {

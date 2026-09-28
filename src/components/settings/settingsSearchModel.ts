@@ -47,6 +47,7 @@ export function filterSettings(
 ): SettingsFilterResult {
   const searching = query.text.trim().length > 0 || query.modifiedOnly;
   const matched = catalog.filter((descriptor) => {
+    if (descriptor.present !== undefined && !descriptor.present(view)) return false;
     if (query.category !== "all" && descriptor.domain !== query.category) {
       return false;
     }

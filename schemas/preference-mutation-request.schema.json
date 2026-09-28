@@ -56,14 +56,20 @@
   "oneOf": [
     {
       "additionalProperties": false,
+      "description": "Selects the whole plugin of one format for new independent Open and Generate requests; `None` restores the format's registered default.",
       "properties": {
+        "formatId": {
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$",
+          "type": "string"
+        },
         "kind": {
           "enum": [
-            "setParquetPlugin"
+            "setPluginDefault"
           ],
           "type": "string"
         },
         "value": {
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
           "type": [
             "string",
             "null"
@@ -71,6 +77,7 @@
         }
       },
       "required": [
+        "formatId",
         "kind",
         "value"
       ],

@@ -5,17 +5,14 @@ import {
   AccountCard,
   CoverageChip,
 } from "../src/components/primitives/AccountCard";
-import {
-  AccountGridPage,
-  RouteActionScope,
-} from "../src/components/primitives/AccountGridPage";
+import { AccountGridPage } from "../src/components/primitives/AccountGridPage";
 import type { AccountBodyKind } from "../src/components/primitives/accountEvidence";
 import { DrillLink } from "../src/components/primitives/DrillLink";
 import { Spinner } from "../src/components/primitives/Spinner";
 import { Tag } from "../src/components/primitives/Tag";
 import { PlanEvidenceBadge } from "../src/components/plan/PlanEvidenceBadge";
 import { cx } from "../src/shared/classNames";
-import { buttonsNamed, englishMarkup as shell } from "./markupQueries";
+import { englishMarkup as shell } from "./markupQueries";
 
 const card = (id: string, bodyKind: AccountBodyKind, body?: ReactNode) => (
   <AccountCard
@@ -183,96 +180,37 @@ describe("the identity bar's actions", () => {
       markup.indexOf('class="account-page__identity"'),
       markup.indexOf('class="account-page__grid"'),
     );
-  const routed = (page: ReactNode) => shell(
-    <RouteActionScope actions={<button type="button" id="route-action">Preview</button>}>
-      {page}
-    </RouteActionScope>,
-  );
-
-  test("puts a route's actions in the bar rather than a strip of its own", () => {
-    // The route knows which actions this page offers; only the shell knows
-    // where they go. Before this the route drew a strip above the page, which
-    // spent a band on one right-aligned button directly over the bar's own
-    // right-aligned tags.
-    const markup = routed(
-      <AccountGridPage identity={<h1>subject</h1>}>{card("facts", "facts", "terms")}</AccountGridPage>,
-    );
-
-    expect(bar(markup)).toContain('id="route-action"');
-    expect(markup.match(/id="route-action"/g)).toHaveLength(1);
-  });
-
-  test("seats a page's own action beside the route's, the route's leading", () => {
-    // A Preview reads the whole subject the bar names; a page's own action is
-    // always narrower than that, so it follows.
-    const markup = routed(
+  test("puts a page's own actions in the bar rather than a strip of its own", () => {
+    const markup = shell(
       <AccountGridPage
         identity={<h1>subject</h1>}
-        actions={<button type="button" id="page-action">Introspect</button>}
+        actions={<button type="button" id="page-action">Cancel</button>}
       >
         {card("facts", "facts", "terms")}
       </AccountGridPage>,
     );
     const identity = bar(markup);
 
-    expect(identity).toContain('id="route-action"');
     expect(identity).toContain('id="page-action"');
     expect(identity.match(/class="account-page__actions"/g)).toHaveLength(1);
-    expect(identity.indexOf('id="route-action"'))
-      .toBeLessThan(identity.indexOf('id="page-action"'));
+    expect(markup.match(/id="page-action"/g)).toHaveLength(1);
   });
 
-  test("opens a bar for actions on a page that declares no identity", () => {
-    const markup = routed(<AccountGridPage>{card("facts", "facts", "terms")}</AccountGridPage>);
-
-    expect(bar(markup)).toContain('id="route-action"');
-  });
-
-  test("does not repeat the route's actions in a shell nested inside a card", () => {
-    // A format view can compose a second Account Grid inside a card. Both would
-    // read the same context, and the reader would meet one Preview twice.
-    const markup = routed(
-      <AccountGridPage identity={<h1>outer</h1>}>
-        {card(
-          "nested",
-          "facts",
-          <AccountGridPage identity={<h1>inner</h1>}>{card("inner-facts", "facts", "terms")}</AccountGridPage>,
-        )}
+  test("opens a bar for actions on a page that declares no identity, and none without actions", () => {
+    const withActions = shell(
+      <AccountGridPage actions={<button type="button" id="page-action">Cancel</button>}>
+        {card("facts", "facts", "terms")}
       </AccountGridPage>,
     );
-
-    expect(markup.match(/id="route-action"/g)).toHaveLength(1);
-    expect(bar(markup)).toContain('id="route-action"');
+    expect(bar(withActions)).toContain('id="page-action"');
+    const bare = shell(<AccountGridPage>{card("facts", "facts", "terms")}</AccountGridPage>);
+    expect(bare).not.toContain("account-page__identity");
+    expect(bare).not.toContain("account-page__actions");
   });
 
-  test("makes a chip's named operation the way to invoke it", () => {
-    const invoked: string[] = [];
-    const chip = (
-      admit?: { operation: string; onActivate(): void },
-      reason = "admitted by Page Introspect",
-    ) => shell(<CoverageChip coverage={{ kind: "onDemand", reason, admit }} />);
-
-    // Without an action the chip is a sentence, exactly as before.
-    expect(chip()).toContain("admitted by Page Introspect");
-    expect(chip()).not.toContain("<button");
-
-    // With one, the operation it names becomes that operation — the page's own
-    // control is still the primary offer; this is the same offer where the wait
-    // is stated.
-    const live = chip({ operation: "Introspect", onActivate: () => invoked.push("run") });
-    expect(live).toContain("admitted by Page <button");
-    expect(buttonsNamed(live, "Introspect")).toHaveLength(1);
-    // One inline context, because the chip is `inline-flex`: bare siblings
-    // become flex items and the space between them is dropped.
-    expect(live).toContain("account-chip__sentence");
-
-    // A reason that does not contain the operation keeps its sentence rather
-    // than losing it to a split that found nothing.
-    const mismatched = chip(
-      { operation: "Introspect", onActivate: () => {} },
-      "admitted by a later read",
-    );
-    expect(mismatched).toContain("admitted by a later read");
-    expect(mismatched).not.toContain("<button");
+  test("a waiting chip states the wait as a sentence, never a control", () => {
+    const chip = shell(<CoverageChip coverage={{ kind: "onDemand", reason: "admitted by Page Introspect" }} />);
+    expect(chip).toContain("admitted by Page Introspect");
+    expect(chip).not.toContain("<button");
   });
 });

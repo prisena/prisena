@@ -7,6 +7,7 @@ import {
 } from "@tauri-apps/api/event";
 import { isTauri } from "./api/realm";
 import { validateWire } from "./api/wire";
+import { SELECTED_PLUGIN_MANIFESTS } from "./buildSelection";
 import { editableCopy, type Editable } from "./shared/editable";
 import type {
   ApplicationSettingsView,
@@ -160,8 +161,20 @@ function validateDecodedWorkerJobs(workerJobs: ApplicationSettingsView["workerJo
   }
 }
 
+/**
+ * Each built format's registered whole-plugin default, as the Host registers
+ * it: the format's selected plugin with the lowest `open.order`.
+ */
+function registeredPluginDefaults(): ApplicationSettingsView["pluginDefaults"] {
+  const defaults: Record<string, SettingProjection<string>> = {};
+  for (const manifest of SELECTED_PLUGIN_MANIFESTS) {
+    defaults[manifest.formatId] ??= projection<string>(manifest.id);
+  }
+  return defaults;
+}
+
 export const DEFAULT_SETTINGS_VIEW: ApplicationSettingsView = {
-  pluginDefaults: { parquet: { value: "parquet", modified: false, default: "parquet" } },
+  pluginDefaults: registeredPluginDefaults(),
   documentRevision: 0,
   appearance: {
     mode: { value: "system", modified: false, default: "system" },
@@ -300,8 +313,8 @@ export class SettingsMutationError extends Error {
  * One native settings view: the generated validator, then what its schema
  * cannot state — the offline Worker Job catalog this build compiled, each
  * Worker Job setting inside its declared range with a coherent `modified`
- * flag, the application state of the Job policy, and the plugin default's
- * identity.
+ * flag, the application state of the Job policy, and each plugin default's
+ * format and plugin identities.
  */
 export function decodeApplicationSettingsView(value: unknown): ApplicationSettingsView {
   let view: ApplicationSettingsView;
@@ -314,8 +327,10 @@ export function decodeApplicationSettingsView(value: unknown): ApplicationSettin
     throw invalidSettings("workerJobCatalogMismatch");
   }
   checkWorkerJobApplication(view.workerJobs.application, view.documentRevision);
-  for (const setting of [view.pluginDefaults.parquet.value, view.pluginDefaults.parquet.default]) {
-    decodePluginId(setting);
+  for (const [formatId, setting] of Object.entries(view.pluginDefaults)) {
+    decodeFormatId(formatId);
+    decodePluginId(setting.value);
+    decodePluginId(setting.default);
   }
   validateDecodedWorkerJobs(view.workerJobs);
   return view;
@@ -382,19 +397,20 @@ export async function readApplicationSettings(): Promise<ApplicationSettingsView
 /**
  * Narrow read-only fallback for local work in a second application process,
  * keyed like the full view's `pluginDefaults`: the frontend's reading of the
- * native `LocalPluginDefaultView`.
+ * native `LocalPluginDefaultView`, one effective plugin per described format.
  */
 export interface LocalPluginDefaults {
   documentRevision: number;
-  pluginDefaults: Readonly<Record<keyof ApplicationSettingsView["pluginDefaults"], string>>;
+  pluginDefaults: Readonly<Record<string, string>>;
 }
 
 export async function readLocalPluginDefault(): Promise<LocalPluginDefaults> {
   if (!isTauri()) return {
     documentRevision: mockView.documentRevision,
-    pluginDefaults: { parquet: mockView.pluginDefaults.parquet.value },
+    pluginDefaults: Object.fromEntries(
+      Object.entries(mockView.pluginDefaults).map(([formatId, setting]) => [formatId, setting.value]),
+    ),
   };
-  // The native fallback answers the one persisted schema-V5 default.
   let view: LocalPluginDefaultView;
   try {
     view = validateWire(await invoke<unknown>("read_local_plugin_default"), validateLocalPluginDefaultView,
@@ -404,7 +420,9 @@ export async function readLocalPluginDefault(): Promise<LocalPluginDefaults> {
   }
   return {
     documentRevision: view.documentRevision,
-    pluginDefaults: { parquet: decodePluginId(view.pluginId) },
+    pluginDefaults: Object.fromEntries(
+      Object.entries(view.pluginDefaults).map(([formatId, pluginId]) => [decodeFormatId(formatId), decodePluginId(pluginId)]),
+    ),
   };
 }
 
@@ -489,6 +507,23 @@ function applyMockMutation(
         changed = true;
       }
     }
+  } else if (mutation.kind === "setPluginDefault") {
+    // Keyed by format: only a format the view presents has a default to set.
+    const projection = next.pluginDefaults[mutation.formatId];
+    if (projection === undefined) {
+      return Promise.reject(new SettingsMutationError("outOfRange:pluginDefaults", false));
+    }
+    if (mutation.value !== null) {
+      try { decodePluginId(mutation.value); } catch {
+        return Promise.reject(new SettingsMutationError("outOfRange:pluginDefaults", false));
+      }
+    }
+    // The native write rule: the registered default is not stored.
+    const resolved = mutation.value ?? projection.default;
+    const modified = resolved !== projection.default;
+    changed = projection.value !== resolved || projection.modified !== modified;
+    projection.value = resolved;
+    projection.modified = modified;
   } else {
     const target = MOCK_MUTATION_TARGETS[mutation.kind];
     const domain = next[target.section] as unknown as Record<
@@ -523,14 +558,13 @@ function isSettingProjection(value: unknown): value is Editable<SettingProjectio
 }
 
 const MOCK_MUTATION_TARGETS: Record<
-  Exclude<PreferenceMutationRequest["kind"], "resetDomain">,
+  Exclude<PreferenceMutationRequest["kind"], "resetDomain" | "setPluginDefault">,
   {
     domain: SettingsDomain;
-    section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs" | "pluginDefaults";
+    section: "appearance" | "queryEngine" | "openBudget" | "evidence" | "workerJobs";
     field: string;
   }
 > = {
-  setParquetPlugin: { domain: "pluginDefaults", section: "pluginDefaults", field: "parquet" },
   setAppearanceMode: { domain: "appearance", section: "appearance", field: "mode" },
   setCodeTheme: { domain: "appearance", section: "appearance", field: "codeTheme" },
   setMemoryLimitMib: { domain: "queryEngine", section: "queryEngine", field: "memoryLimitMib" },
@@ -601,12 +635,9 @@ export const SETTING_RANGES = {
 } as const satisfies Record<string, { min: number; max: number | null }>;
 
 function validateMockValue(
-  mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" }>,
+  mutation: Exclude<PreferenceMutationRequest, { kind: "resetDomain" | "setPluginDefault" }>,
   next: ApplicationSettingsView,
 ): string | null {
-  if (mutation.kind === "setParquetPlugin" && mutation.value !== null) {
-    try { decodePluginId(mutation.value); } catch { return "outOfRange:pluginDefaults.parquet"; }
-  }
   if (typeof mutation.value !== "number") return null;
   const field = MOCK_MUTATION_TARGETS[mutation.kind].field;
   const range = Reflect.get(SETTING_RANGES, field) as
@@ -651,5 +682,11 @@ function validateMockValue(
 
 function decodePluginId(value: unknown): string {
   if (typeof value !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(value)) throw invalidSettings("pluginDefaultInvalid");
+  return value;
+}
+
+/** A format identity keying a plugin default, as the Host's `valid_format_identifier`. */
+function decodeFormatId(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z][A-Za-z0-9]{0,63}$/.test(value)) throw invalidSettings("pluginDefaultInvalid");
   return value;
 }

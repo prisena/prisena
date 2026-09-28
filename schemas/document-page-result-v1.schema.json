@@ -379,14 +379,116 @@
       ],
       "type": "string"
     },
+    "DocumentDetailPart": {
+      "description": "One part of a key-value row's composed detail: words as the plugin wrote them, or a reading the Workbench formats through its i18n formatters.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Words, spaces included.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "text"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A finite number; integers are exact up to [`MAX_EXACT_INTEGER`].",
+          "properties": {
+            "kind": {
+              "enum": [
+                "number"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A byte count.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "bytes"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A duration in milliseconds.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "duration"
+              ],
+              "type": "string"
+            },
+            "value": {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DocumentKeyValueRow": {
       "additionalProperties": false,
       "properties": {
         "detail": {
-          "description": "A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description.",
+          "description": "A short line under a metric tile's reading, as the plugin wrote it, such as what the number counts; a facts row offers it as its label's description. A row names `detail` or `detailParts`, never both.",
           "maxLength": 256,
           "pattern": "^[^\\u0000-\\u001F\\u007F-\\u009F]+$",
           "type": "string"
+        },
+        "detailParts": {
+          "description": "The same line composed of words and typed readings, which the Workbench formats as it formats any value (a byte count through its byte formatter), such as `of <uncompressed bytes> uncompressed · <ratio>×`. The parts join with nothing between them, so words carry their own spaces; their words together are bounded as one label.",
+          "items": {
+            "$ref": "#/definitions/DocumentDetailPart"
+          },
+          "maxItems": 8,
+          "type": "array"
         },
         "icon": {
           "description": "The row's Workbench icon, drawn beside its label (and as a metric tile's icon); absent draws none, or the block's icon on a tile.",

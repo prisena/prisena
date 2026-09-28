@@ -6,6 +6,7 @@ import type {
   DocumentPageDescriptor,
   DocumentPageState,
   DocumentPreviewSlot,
+  DocumentReadRefusal,
   DocumentRowsState,
   DocumentRowsWindow,
 } from "../types";
@@ -94,18 +95,20 @@ export function finishPage(
   });
 }
 
+/** A projection fails, or with `refusal` was refused before reaching the Worker. */
 export function failPage(
   state: DocumentSessionState,
   pageId: string,
   requestId: string,
   error: string,
+  refusal?: DocumentReadRefusal,
 ): DocumentSessionState {
   const current = state.pages[pageId];
   if (current?.status !== "loading" || current.requestId !== requestId) return state;
   return Object.freeze({
     ...state,
     pages: withEntry(state.pages, pageId, Object.freeze({
-      status: "failed", requestId, error, page: current.page,
+      status: "failed", requestId, error, page: current.page, ...(refusal === undefined ? {} : { refusal }),
     })),
   });
 }
@@ -311,15 +314,19 @@ export function finishRows(
   return withEntry(rows, key, Object.freeze({ ...current, loading: false, data, error: null }));
 }
 
+/** A window read fails, or with `refusal` was refused before reaching the Worker. */
 export function failRows(
   rows: Readonly<Record<string, DocumentRowsState>>,
   key: string,
   requestId: string,
   error: string,
+  refusal?: DocumentReadRefusal,
 ): Readonly<Record<string, DocumentRowsState>> {
   const current = rows[key];
   if (current?.requestId !== requestId) return rows;
-  return withEntry(rows, key, Object.freeze({ ...current, loading: false, error }));
+  return withEntry(rows, key, Object.freeze({
+    ...current, loading: false, error, ...(refusal === undefined ? {} : { refusal }),
+  }));
 }
 
 /**
@@ -354,13 +361,18 @@ export function finishPreview(
   return Object.freeze({ ...slot, rows: Object.freeze({ ...slot.rows, loading: false, data, error: null }) });
 }
 
+/** The Preview Tool's read fails, or with `refusal` was refused before reaching the Worker. */
 export function failPreview(
   slot: DocumentPreviewSlot | null,
   requestId: string,
   error: string,
+  refusal?: DocumentReadRefusal,
 ): DocumentPreviewSlot | null {
   if (slot?.rows.requestId !== requestId) return slot;
-  return Object.freeze({ ...slot, rows: Object.freeze({ ...slot.rows, loading: false, error }) });
+  return Object.freeze({
+    ...slot,
+    rows: Object.freeze({ ...slot.rows, loading: false, error, ...(refusal === undefined ? {} : { refusal }) }),
+  });
 }
 
 /** A lost Session's File Tab keeps delivered windows and drops pending ones. */
